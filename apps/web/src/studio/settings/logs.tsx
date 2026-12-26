@@ -9,6 +9,7 @@ import { useList } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { Switch } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
+import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, Notice, State } from "../../ui/parts.tsx";
 import { exposedName } from "../../ui/text.ts";
@@ -29,20 +30,20 @@ export default function Logs(_: PageProps) {
   return (
     <Page title={words.logs.title} about={words.logs.about}>
       <Part title={words.logs.numbers}>
-        {found.error !== null && found.data === undefined ? (
-          <Notice tone="warn" sign="ask" title={words.logs.failedToRead} />
-        ) : found.data === undefined ? (
-          <p className="text-secondary">{words.logs.loading}</p>
-        ) : traces.length === 0 ? (
-          <p className="text-secondary">{words.logs.none}</p>
-        ) : (
-          <Facts>
-            <Fact name={words.logs.listed}>{format.number(traces.length)}</Fact>
-            <Fact name={words.logs.failedCount}>{format.number(failed)}</Fact>
-            <Fact name={words.logs.slowest}>{format.duration(slowest)}</Fact>
-            {found.isMore && <Fact name={words.logs.more}>{words.logs.moreAbout}</Fact>}
-          </Facts>
-        )}
+        <Loaded found={found}>
+          {(all) =>
+            all.length === 0 ? (
+              <p className="text-secondary">{words.logs.none}</p>
+            ) : (
+              <Facts>
+                <Fact name={words.logs.listed}>{format.number(all.length)}</Fact>
+                <Fact name={words.logs.failedCount}>{format.number(failed)}</Fact>
+                <Fact name={words.logs.slowest}>{format.duration(slowest)}</Fact>
+                {found.isMore && <Fact name={words.logs.moreTitle}>{words.logs.moreAbout}</Fact>}
+              </Facts>
+            )
+          }
+        </Loaded>
         <a href="/metrics" className="underline underline-offset-4">
           {words.logs.metrics}
         </a>
@@ -90,7 +91,7 @@ export default function Logs(_: PageProps) {
             </ul>
           )}
           {found.error !== null && found.data !== undefined && (
-            // A next page that did not load: the rows above stay, and the words say that the next ones did not come.
+            // The next page did not come, or the rows could not be read again: they stay, and the words beside the button say it.
             <Notice tone="warn" sign="ask" title={words.logs.moreFailed} />
           )}
           {found.isMore && (

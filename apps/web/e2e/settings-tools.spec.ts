@@ -1,6 +1,7 @@
 /** Tool servers (plan §14, H9, J2) through the real server and the person's own file. A server is written there and starts nothing; a
  * removal takes it out of the own file only. */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -49,7 +50,7 @@ test.describe("tool servers", () => {
       .fill("server.js\n--quiet");
     await page.getByRole("button", { name: "Add the server" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Add the server" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Added" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "The server is added" })).toBeVisible();
     const row = page.getByRole("listitem").filter({ hasText: "notes-tool" });
     await expect(row).toContainText("node server.js --quiet");
     await expect(row).toContainText("Your own file, for every project");
@@ -60,8 +61,37 @@ test.describe("tool servers", () => {
 
     await row.getByRole("button", { name: "Remove notes-tool" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove the server" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Removed" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "is removed." })).toBeVisible();
     await expect(page.getByRole("listitem").filter({ hasText: "notes-tool" })).toHaveCount(0);
+  });
+
+  test("each line of the arguments reaches the file exactly as it was typed, also an empty one between two", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    await page.getByRole("textbox", { name: "Name of the server" }).fill("lines-tool");
+    await page.getByRole("textbox", { name: "Program to run" }).fill("node");
+    await page
+      .getByRole("textbox", { name: "Arguments, one line each" })
+      .fill("--say\n  two spaces first\n\nlast");
+    await page.getByRole("button", { name: "Add the server" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Add the server" }).click();
+    await expect(page.getByRole("region", { name: "Servers" })).toContainText("lines-tool");
+    const file = JSON.parse(
+      readFileSync(join(stage.shop.at.home, "config", "mcp.json"), "utf8"),
+    ) as { mcpServers: Record<string, { args: string[] }> };
+    expect(file.mcpServers["lines-tool"]?.args).toEqual([
+      "--say",
+      "  two spaces first",
+      "",
+      "last",
+    ]);
+    await page.getByRole("button", { name: "Remove lines-tool" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove the server" }).click();
+    await expect(page.getByText("lines-tool is removed.")).toBeVisible();
   });
 
   test("the add can be sent with the keyboard alone", async ({ page, context }) => {
@@ -76,7 +106,7 @@ test.describe("tool servers", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("dialog").getByRole("button", { name: "Add the server" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("status").filter({ hasText: "Added" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "The server is added" })).toBeVisible();
     await expect(page.getByRole("listitem").filter({ hasText: "keys-tool" })).toBeVisible();
     // Tidy the own file again, so that the looks below start from none.
     await page
@@ -85,7 +115,7 @@ test.describe("tool servers", () => {
       .getByRole("button", { name: "Remove keys-tool" })
       .click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove the server" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Removed" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "is removed." })).toBeVisible();
   });
 
   for (const [size, [width, height]] of Object.entries({
@@ -171,7 +201,7 @@ test.describe
       await open(page);
       await settled(page);
       const row = serverRow(page, "docs-tool");
-      await expect(row).toContainText("Without a credential");
+      await expect(row).toContainText("Left out, because it looks like a credential:");
       await expect(row).toContainText("API_KEY");
       await expect(page.locator("body")).not.toContainText(KEY_VALUE);
     });
@@ -208,7 +238,9 @@ test.describe
         return status;
       };
       expect(await add("first.js", false)).toBeLessThan(400);
-      await expect(page.getByRole("status").filter({ hasText: "Added" })).toBeVisible();
+      await expect(
+        page.getByRole("status").filter({ hasText: "The server is added" }),
+      ).toBeVisible();
       const own = serverRow(page, "own-tool");
       await expect(own).toHaveCount(1);
       await expect(own).toContainText("first.js");
@@ -223,7 +255,7 @@ test.describe
       await expect(own).toContainText("second.js");
       await own.getByRole("button", { name: "Remove own-tool" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Remove the server" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Removed" })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "is removed." })).toBeVisible();
     });
 
     test("a project server with the name of one of the person's own is hidden, and the page says so", async ({
@@ -238,7 +270,9 @@ test.describe
       await page.getByRole("textbox", { name: "Arguments, one line each" }).fill("mine.js");
       await page.getByRole("button", { name: "Add the server" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Add the server" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Added" })).toBeVisible();
+      await expect(
+        page.getByRole("status").filter({ hasText: "The server is added" }),
+      ).toBeVisible();
       const projectRow = serverRow(page, "shared-tool").filter({ hasText: "This project's file" });
       await expect(
         projectRow.getByText(
@@ -250,6 +284,6 @@ test.describe
         .getByRole("button", { name: "Remove shared-tool" })
         .click();
       await page.getByRole("dialog").getByRole("button", { name: "Remove the server" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Removed" })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "is removed." })).toBeVisible();
     });
   });

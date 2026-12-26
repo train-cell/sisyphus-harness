@@ -8,6 +8,7 @@ import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
+import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Fact, Facts, LinkButton, State } from "../../ui/parts.tsx";
@@ -15,6 +16,9 @@ import { exposed, exposedName } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 type Empty = Record<string, never>;
+
+/** The curator names this profile when nobody has given it a tokenizer of the model: then the number is an estimate. */
+const NO_TOKENIZER = "estimate-without-tokenizer";
 
 export default function Skills(_: PageProps) {
   const words = useSettingsWords();
@@ -33,20 +37,9 @@ function Shelf({ view }: { view: SiteSkills }) {
   const tell = (text: string) => setTold(text);
   const away = new Set(view.away);
   const inUse = view.skills.filter((skill) => !away.has(skill.skill));
-  // A skill that is put away is not in the list of the curator any more: its ID is all that is left, and the name comes from it.
-  const put = view.away.map(
-    (id) =>
-      view.skills.find((skill) => skill.skill === id) ?? {
-        skill: id,
-        name: id.replace(/^skill\./, ""),
-        description: "",
-        source: "installed",
-        only_by_name: false,
-        asks_for: [],
-        state: "archived",
-        is_pinned: false,
-      },
-  );
+  const format = useFormat();
+  const { tokens, counted_with } = view.listing;
+  const isEstimate = counted_with === "" || counted_with === NO_TOKENIZER;
   return (
     <div className="space-y-8">
       <p role="status" className="empty:hidden">
@@ -63,11 +56,16 @@ function Shelf({ view }: { view: SiteSkills }) {
           </ul>
         )}
       </Part>
-      {put.length > 0 && (
+      {view.away.length > 0 && (
         <Part title={words.skills.away} about={words.skills.awayAbout}>
           <ul aria-label={words.skills.away} className="space-y-3">
-            {put.map((skill) => (
-              <SkillRow key={skill.skill} skill={skill} tell={tell} />
+            {view.away.map((id) => (
+              <AwayRow
+                key={id}
+                id={id}
+                listed={view.skills.find((skill) => skill.skill === id)}
+                tell={tell}
+              />
             ))}
           </ul>
         </Part>
@@ -75,12 +73,12 @@ function Shelf({ view }: { view: SiteSkills }) {
       <Part title={words.skills.listing.title} about={words.skills.listing.about}>
         <Facts>
           <Fact name={words.skills.listing.size}>
-            {words.skills.listing.counted(view.listing.tokens, view.listing.counted_with)}
+            {isEstimate
+              ? words.skills.listing.estimated(format.number(tokens))
+              : words.skills.listing.counted(format.number(tokens), exposedName(counted_with))}
           </Fact>
           {view.listing.left > 0 && (
-            <Fact name={words.skills.listing.title}>
-              {words.skills.listing.left(view.listing.left)}
-            </Fact>
+            <Fact name={words.skills.listing.left}>{String(view.listing.left)}</Fact>
           )}
         </Facts>
       </Part>
@@ -90,7 +88,7 @@ function Shelf({ view }: { view: SiteSkills }) {
             {view.problems.map((problem) => (
               <li key={problem.where} className="rounded-md border border-subtle p-3">
                 <p className="font-semibold">{exposedName(problem.where)}</p>
-                <p>{exposed(problem.reason)}</p>
+                <p lang="en">{exposed(problem.reason)}</p>
               </li>
             ))}
           </ul>
@@ -124,13 +122,6 @@ function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => v
     touches: ["/skills"],
     onDone: () => tell(words.skills.putAwayDone(name)),
   });
-  const restore = useChange<Empty, unknown>({
-    method: "POST",
-    path: `${path}/restore`,
-    touches: ["/skills"],
-    onDone: () => tell(words.skills.bringBackDone(name)),
-  });
-  const isAway = skill.state === "archived";
   const origin = words.skills.sources[skill.source] ?? exposed(skill.source);
   const stateText = words.skills.states[skill.state] ?? exposed(skill.state);
   return (
@@ -159,43 +150,67 @@ function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => v
         <Fact name={words.skills.used}>{words.skills.notMeasured}</Fact>
       </Facts>
       <div className="flex flex-wrap items-start gap-3">
-        {!isAway && (
-          <ConsequenceButton
-            change={pin}
-            body={{}}
-            isSmall
-            title={skill.is_pinned ? words.skills.letGoTitle(name) : words.skills.keepTitle(name)}
-            about={skill.is_pinned ? words.skills.letGoAbout : words.skills.keepAbout}
-            yes={skill.is_pinned ? words.skills.letGoYes : words.skills.keepYes}
-            done={words.common.saved}
-          >
-            {skill.is_pinned ? words.skills.letGo : words.skills.keep}
-          </ConsequenceButton>
-        )}
-        {isAway ? (
-          <ConsequenceButton
-            change={restore}
-            body={{}}
-            isSmall
-            title={words.skills.bringBackTitle(name)}
-            about={words.skills.bringBackAbout}
-            yes={words.skills.bringBackYes}
-          >
-            {words.skills.bringBack}
-          </ConsequenceButton>
-        ) : (
-          <ConsequenceButton
-            change={archive}
-            body={{}}
-            isSmall
-            title={words.skills.putAwayTitle(name)}
-            about={words.skills.putAwayAbout}
-            yes={words.skills.putAwayYes}
-          >
-            {words.skills.putAway}
-          </ConsequenceButton>
-        )}
+        <ConsequenceButton
+          change={pin}
+          body={{}}
+          isSmall
+          title={skill.is_pinned ? words.skills.letGoTitle(name) : words.skills.keepTitle(name)}
+          about={skill.is_pinned ? words.skills.letGoAbout : words.skills.keepAbout}
+          yes={skill.is_pinned ? words.skills.letGoYes : words.skills.keepYes}
+          done={words.common.saved}
+        >
+          {skill.is_pinned ? words.skills.letGo : words.skills.keep}
+        </ConsequenceButton>
+        <ConsequenceButton
+          change={archive}
+          body={{}}
+          isSmall
+          title={words.skills.putAwayTitle(name)}
+          about={words.skills.putAwayAbout}
+          yes={words.skills.putAwayYes}
+        >
+          {words.skills.putAway}
+        </ConsequenceButton>
       </div>
+    </li>
+  );
+}
+
+/**
+ * A skill that is put away. The curator names only its ID, so the page shows its name and nothing that it does not know: not where it came
+ * from, and not what it asks for.
+ */
+function AwayRow({
+  id,
+  listed,
+  tell,
+}: {
+  id: string;
+  listed: SiteSkill | undefined;
+  tell: (text: string) => void;
+}) {
+  const words = useSettingsWords();
+  const name = exposedName(listed?.name ?? id.replace(/^skill\./, ""));
+  const restore = useChange<Empty, unknown>({
+    method: "POST",
+    path: `/skills/${encodeURIComponent(id)}/restore`,
+    touches: ["/skills"],
+    onDone: () => tell(words.skills.bringBackDone(name)),
+  });
+  return (
+    <li className="space-y-3 rounded-md border border-subtle p-3">
+      <p className="font-semibold">{name}</p>
+      {listed !== undefined && listed.description !== "" && <p>{exposed(listed.description)}</p>}
+      <ConsequenceButton
+        change={restore}
+        body={{}}
+        isSmall
+        title={words.skills.bringBackTitle(name)}
+        about={words.skills.bringBackAbout}
+        yes={words.skills.bringBackYes}
+      >
+        {words.skills.bringBack}
+      </ConsequenceButton>
     </li>
   );
 }

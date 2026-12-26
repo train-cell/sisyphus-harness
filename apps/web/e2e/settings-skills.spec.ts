@@ -38,6 +38,10 @@ test.describe("skills", () => {
     await expect(row).toContainText("Rules for Greek text");
     await expect(row).toContainText("Built in");
     await expect(row).toContainText("Not measured yet");
+    // Without a tokenizer of the model the size of the list is an estimate, and the page says so in words.
+    const listing = page.getByRole("region", { name: "What the AI reads of them" });
+    await expect(listing).toContainText(/\d tokens, estimated/);
+    await expect(listing).not.toContainText("estimate-without");
   });
 
   test("a skill is kept only after a yes, and let go the same way", async ({ page, context }) => {
@@ -68,6 +72,9 @@ test.describe("skills", () => {
     await expect(page.getByRole("status").filter({ hasText: "Put away" })).toBeVisible();
     const away = page.getByRole("list", { name: "Put away" });
     await expect(away.getByRole("listitem").filter({ hasText: "greek-text" })).toBeVisible();
+    // The curator names only the ID of such a skill, so the page may not say where it came from or what it asks for.
+    await expect(away).not.toContainText("Installed by you");
+    await expect(away).not.toContainText("Asks for");
     await away
       .getByRole("listitem")
       .filter({ hasText: "greek-text" })

@@ -59,7 +59,7 @@ export default function ToolServersPage(_: PageProps) {
                   {view.notes.map((note) => (
                     <li key={note.path} className="rounded-md border border-subtle p-3">
                       <p className="font-semibold">{exposed(note.path)}</p>
-                      <p>{exposed(note.text)}</p>
+                      <p lang="en">{exposed(note.text)}</p>
                     </li>
                   ))}
                 </ul>
@@ -92,14 +92,12 @@ function ServerOf({ server, tell }: { server: SiteToolServer; tell: (text: strin
             : server.variables.map(exposedName).join(", ")}
         </Fact>
       </Facts>
+      {server.without.length > 0 && (
+        <Notice tone="warn" sign="skip" title={words.tools.without}>
+          {server.without.map(exposedName).join(", ")}
+        </Notice>
+      )}
       {!own && <p className="text-secondary">{words.tools.projectNote}</p>}
-      <Facts>
-        <Fact name={words.tools.without}>
-          {server.without.length === 0
-            ? words.tools.withoutNone
-            : server.without.map(exposedName).join(", ")}
-        </Fact>
-      </Facts>
       {server.is_hidden && <Notice tone="warn" sign="skip" title={words.tools.hidden} />}
       {own && <RemoveServer name={server.name} tell={tell} />}
     </li>
@@ -113,7 +111,7 @@ function RemoveServer({ name, tell }: { name: string; tell: (text: string) => vo
     method: "DELETE",
     path: "/mcp",
     touches: ["/mcp"],
-    onDone: () => tell(words.tools.removed),
+    onDone: () => tell(words.tools.removed(exposedName(name))),
   });
   return (
     <ConsequenceButton
@@ -127,6 +125,12 @@ function RemoveServer({ name, tell }: { name: string; tell: (text: string) => vo
     </ConsequenceButton>
   );
 }
+
+/** Each line is one argument, exactly as it stands: spaces can belong to it, and so can an empty line between two others. */
+const argumentsIn = (text: string): string[] => {
+  const lines = text.replace(/(?:\r?\n)+$/, "");
+  return lines === "" ? [] : lines.split(/\r?\n/);
+};
 
 /** Adds a server to the person's own file. The server asks nothing and starts nothing; a run asks before it starts one. */
 function AddServer() {
@@ -151,14 +155,7 @@ function AddServer() {
   });
   const settings: Settings =
     kind === "stdio"
-      ? {
-          kind,
-          command: command.trim(),
-          args: args
-            .split("\n")
-            .map((line) => line.trim())
-            .filter((line) => line !== ""),
-        }
+      ? { kind, command: command.trim(), args: argumentsIn(args) }
       : { kind, url: url.trim() };
   return (
     <div className="space-y-3">
@@ -190,8 +187,12 @@ function AddServer() {
               value={args}
               onChange={(event) => setArgs(event.target.value)}
               rows={3}
+              aria-describedby={`${id}-args-hint`}
               className="block w-full rounded-md border border-control bg-surface px-3 py-2 font-mono"
             />
+            <p id={`${id}-args-hint`} className="text-sm text-muted">
+              {words.tools.addArgsHint}
+            </p>
           </div>
         </>
       ) : (

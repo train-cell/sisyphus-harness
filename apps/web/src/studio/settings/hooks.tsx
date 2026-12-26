@@ -23,7 +23,7 @@ export default function Hooks(_: PageProps) {
       <Loaded found={found}>
         {(view) => (
           <>
-            <Part title={words.hooks.switch}>
+            <Part title={words.hooks.switchTitle}>
               <Facts>
                 <Fact name={words.hooks.switch}>
                   {view.is_on ? words.hooks.on : words.hooks.off}
@@ -69,23 +69,29 @@ function HookRow({ hook }: { hook: SiteHook }) {
         </State>
       </p>
       <Facts>
+        {/* Without an event its file was not read, so nobody knows what kind it is either. */}
         <Fact name={words.hooks.runsAt}>
-          {hook.event === null ? words.common.notSet : <code>{exposed(hook.event)}</code>}
+          {hook.event === null ? words.common.notRead : <code>{exposed(hook.event)}</code>}
         </Fact>
         <Fact name={words.hooks.kind}>
-          {hook.security ? words.hooks.security : words.hooks.notSecurity}
+          {hook.event === null
+            ? words.common.notRead
+            : hook.security
+              ? words.hooks.security
+              : words.hooks.notSecurity}
         </Fact>
       </Facts>
-      {hook.state === "blocked" && (
-        <div className="space-y-2">
-          <p>{words.hooks.approve}</p>
-          <CommandLine>{`${command} hooks approve ${hook.hook_id}`}</CommandLine>
-        </div>
-      )}
       {hook.problem !== null && (
         <p>
-          <span className="font-semibold">{words.hooks.problem}:</span> {exposed(hook.problem)}
+          <span className="font-semibold">{words.hooks.problem}:</span>{" "}
+          <span lang="en">{exposed(hook.problem)}</span>
         </p>
+      )}
+      {(hook.state === "off" || hook.state === "blocked") && (
+        <div className="space-y-2">
+          <p>{hook.state === "off" ? words.hooks.approve : words.hooks.approveAgain}</p>
+          <CommandLine>{`${command} hooks approve ${hook.hook_id}`}</CommandLine>
+        </div>
       )}
     </li>
   );

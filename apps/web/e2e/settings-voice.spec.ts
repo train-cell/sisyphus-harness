@@ -40,7 +40,7 @@ test.describe("voice, with the program of this computer", () => {
     // The default speech of a fresh home is the voice of the system: it speaks both languages here.
     await expect(speaking).toContainText("English: system voice");
     await expect(speaking).toContainText("Greek: system voice");
-    await expect(speaking).toContainText("not checked");
+    await expect(speaking).toContainText("Nobody checks whether the file of the model has changed");
   });
 
   test("with no hearing program, the page says so and says how to name one", async ({
@@ -64,9 +64,9 @@ test.describe("voice, with the program of this computer", () => {
     await settled(page);
     const sound = page.getByRole("region", { name: "Sound and sandbox" });
     await expect(sound).toContainText(/ffmpeg is (here|not here)/);
-    await expect(sound).toContainText("The sandbox is");
+    await expect(sound).toContainText(/Sandbox: \S+\./);
     const test_ = page.getByRole("region", { name: "Test sentence" });
-    await expect(test_).toContainText("The test sentence is not offered here:");
+    await expect(test_).toContainText("You cannot hear a test sentence from here yet:");
     await expect(test_).toContainText("joins the page with M6.4");
     await expect(test_.getByRole("button")).toHaveCount(0);
   });
@@ -91,7 +91,7 @@ test.describe("voice, with the program of this computer", () => {
     await open(page);
     await settled(page);
     await expect(page.getByRole("heading", { level: 1, name: "Φωνή" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Ομιλία" })).toContainText(
+    await expect(page.getByRole("region", { name: "Μιλά" })).toContainText(
       "Ελληνικά: system voice",
     );
   });
@@ -151,13 +151,16 @@ test.describe("voice, with the states that a fresh home does not have", () => {
     const speaking = page.getByRole("region", { name: "Speaking" });
     await expect(speaking).toContainText("Greek: no program speaks it yet.");
     await expect(speaking).toContainText("English: piper");
+    // What is missing for one language is said for that language, and the other one is there.
+    await expect(speaking).toContainText("Greek: Missing: no voice file for Greek");
+    await expect(speaking).toContainText("English: here.");
     await expect(speaking).toContainText("License: MIT");
     await expect(speaking).toContainText("is checked against its digest");
     await expect(page.getByRole("region", { name: "Sound and sandbox" })).toContainText(
       "ffmpeg is not here",
     );
     await expect(page.getByRole("region", { name: "Sound and sandbox" })).toContainText(
-      "The sandbox is bwrap.",
+      "Sandbox: bwrap.",
     );
   });
 

@@ -58,7 +58,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
     const whatsapp = page.getByRole("region", { name: "WhatsApp" });
     await expect(whatsapp).toContainText("Not connected");
     await expect(whatsapp).toContainText("WhatsApp is not part of this version yet");
-    await expect(whatsapp).toContainText("WhatsApp may restrict an account that uses it.");
+    await expect(whatsapp).toContainText("WhatsApp may restrict an account that uses one.");
     await expect(whatsapp.getByRole("button")).toHaveCount(0);
   });
 
@@ -70,18 +70,20 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await open(page);
     await settled(page);
     const phones = page.getByRole("region", { name: "Phones" });
-    await expect(phones).toContainText("No phone is paired with this computer.");
-    const pairing = page.getByRole("region", { name: "Pair a phone" });
+    await expect(phones).toContainText("No phone is connected to this computer.");
+    const pairing = page.getByRole("region", { name: "Connect a phone" });
     await expect(pairing).toContainText(
-      "Pairing a phone gives it no right to a project or to publishing.",
+      "A phone gets no right to a project or to publishing from this.",
     );
-    await expect(pairing).toContainText("Pairing a phone needs an address on the home network.");
+    await expect(pairing).toContainText(
+      "To connect a phone, the page needs an address in your home network.",
+    );
     await expect(pairing).toContainText("this server has no address there");
     await expect(pairing.getByRole("button")).toHaveCount(0);
-    await expect(phones).toContainText("No phone is paired with this computer.");
+    await expect(phones).toContainText("No phone is connected to this computer.");
   });
 
-  test("when the server offers the pairing, the words are shown once, with the time they stop", async ({
+  test("when the server offers the pairing, the words are shown once with the time they stop, and then they go", async ({
     page,
     context,
   }) => {
@@ -100,25 +102,31 @@ test.describe("channels and webhooks, in a fresh home", () => {
         status: 201,
         json: {
           ok: true,
-          data: { words: "amber-quiet-river-stone", expires_at: "2026-12-26T10:02:00.000Z" },
+          data: {
+            words: "amber-quiet-river-stone",
+            expires_at: new Date(Date.now() + 4_000).toISOString(),
+          },
         },
       });
     });
     await open(page);
     await settled(page);
-    const pairing = page.getByRole("region", { name: "Pair a phone" });
+    const pairing = page.getByRole("region", { name: "Connect a phone" });
     await pairing.getByRole("button", { name: "Make the words" }).click();
     await expect(pairing).toContainText("Type these words in the phone. They are shown once.");
     await expect(pairing.locator("code")).toHaveText("amber-quiet-river-stone");
-    await expect(pairing).toContainText("Valid until");
+    await expect(pairing).toContainText("They count until");
     expect(asked).toBe(1);
+    // Two minutes are four seconds here. Words that no longer count are not left on the page.
+    await expect(pairing).toContainText("The time of these words is over. Make new ones.");
+    await expect(pairing.locator("code")).toHaveCount(0);
     // The words are not a phone: the list stays as it was until a phone types them.
     await expect(page.getByRole("region", { name: "Phones" })).toContainText(
-      "No phone is paired with this computer.",
+      "No phone is connected to this computer.",
     );
   });
 
-  test("a webhook with a wrong name is refused beside its name field, with the sentence of the server", async ({
+  test("a webhook with a wrong name, event or secret says what is wrong beside each field, and sends nothing", async ({
     page,
     context,
   }) => {
@@ -126,12 +134,22 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await open(page);
     await settled(page);
     const adding = page.getByRole("region", { name: "Add a webhook" });
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/webhooks"))
+        sent.push(request.url());
+    });
     await adding.getByLabel("Name", { exact: true }).fill("Bad Name");
-    await adding.getByLabel("Event", { exact: true }).fill("order_created");
+    await adding.getByLabel("Event", { exact: true }).fill("Order-Created");
+    await adding.getByLabel("Secret (optional)").fill("my-own-word");
     await adding.getByRole("button", { name: "Add the webhook" }).click();
-    await expect(
-      adding.getByRole("alert").filter({ hasText: "NAME has small letters, digits and dashes" }),
-    ).toBeVisible();
+    for (const said of [
+      "Up to 40 small Latin letters, digits and dashes.",
+      "Up to 64 small Latin letters, digits and _.",
+      "A secret begins with whsec_",
+    ])
+      await expect(adding.getByRole("alert").filter({ hasText: said })).toBeVisible();
+    expect(sent).toEqual([]);
     await expect(page.getByRole("region", { name: "Webhooks" })).not.toContainText("Bad Name");
   });
 
@@ -146,9 +164,9 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await adding.getByLabel("Name", { exact: true }).fill("orders");
     await adding.getByLabel("Event", { exact: true }).fill("order_created");
     await adding.getByRole("button", { name: "Add the webhook" }).click();
-    await expect(page.getByText("Added. Its secret is shown below once.")).toBeVisible();
+    await expect(page.getByText("Added. Its secret is shown below, once.")).toBeVisible();
     await expect(page.getByText(/^whsec_/)).toBeVisible();
-    await expect(page.getByText("Shown once. Copy it now: it is not shown again.")).toBeVisible();
+    await expect(page.getByText("Copy it now. It is not shown again.")).toBeVisible();
 
     await page.reload();
     await settled(page);
@@ -161,6 +179,39 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(listed).toContainText("Set");
   });
 
+  test("a second webhook with the same name is refused beside its name, and one with an own secret promises none", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const adding = page.getByRole("region", { name: "Add a webhook" });
+    const fill = async (name: string) => {
+      await adding.getByLabel("Name", { exact: true }).fill(name);
+      await adding.getByLabel("Event", { exact: true }).fill("order_created");
+    };
+    await fill("orders");
+    await adding.getByRole("button", { name: "Add the webhook" }).click();
+    await expect(
+      adding.getByRole("alert").filter({ hasText: "There is a webhook with this name." }),
+    ).toBeVisible();
+    await fill("orders-two");
+    await adding.getByLabel("Secret (optional)").fill(`whsec_${"A".repeat(43)}=`);
+    await adding.getByRole("button", { name: "Add the webhook" }).click();
+    await expect(adding).toContainText("Added, with the secret that you gave.");
+    await expect(adding).not.toContainText("shown below");
+    await expect(page.locator("body")).not.toContainText("whsec_A");
+    const second = page
+      .getByRole("region", { name: "Webhooks" })
+      .getByRole("listitem")
+      .filter({ hasText: "/hooks/orders-two" });
+    await second.getByRole("button", { name: "Take away" }).click();
+    await page.getByRole("button", { name: "Yes, take it away" }).click();
+    await expect(second).toHaveCount(0);
+    await expect(page.getByText("The webhook orders-two is taken away.")).toBeVisible();
+  });
+
   test("a webhook is taken away with one yes", async ({ page, context }) => {
     await prefers(context, { language: "en" });
     await open(page);
@@ -171,7 +222,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await listed.getByRole("button", { name: "Take away" }).click();
     await page.getByRole("button", { name: "Yes, take it away" }).click();
     await expect(page.getByRole("region", { name: "Webhooks" })).toContainText(
-      "No webhook is set up.",
+      "There is no webhook yet.",
     );
   });
 
@@ -225,10 +276,11 @@ test.describe("channels and webhooks, with the states that a fresh home does not
     await expect(phones).toContainText("Kitchen tablet");
     await phones.getByRole("button", { name: "Look at the phones again" }).click();
     await expect(phones).toContainText("Kitchen tablet");
-    await expect(phones).toContainText("Only reads");
-    await phones.getByRole("button", { name: "Take away" }).click();
-    await page.getByRole("button", { name: "Yes, take it away" }).click();
-    await expect(phones).toContainText("No phone is paired with this computer.");
+    await expect(phones).toContainText("It only reads");
+    await phones.getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("button", { name: "Yes, disconnect it" }).click();
+    await expect(phones).toContainText("No phone is connected to this computer.");
+    await expect(phones.getByRole("status").first()).toHaveText("Kitchen tablet is disconnected.");
   });
 
   test("a webhook with messages that wait says how many, and its secret is set", async ({
@@ -259,7 +311,7 @@ test.describe("channels and webhooks, with the states that a fresh home does not
     const listed = page.getByRole("region", { name: "Webhooks" }).getByRole("listitem").filter({
       hasText: "orders",
     });
-    await expect(listed).toContainText("2 waiting");
+    await expect(listed).toContainText("2 messages wait");
     await expect(listed).toContainText("Set");
   });
 });
@@ -314,7 +366,7 @@ test("a webhook is added with the keyboard alone", async ({ page, context }) => 
     await page.keyboard.type("order_created");
     await tabTo(page, page.getByRole("button", { name: "Add the webhook" }));
     await page.keyboard.press("Enter");
-    await expect(page.getByText("Added. Its secret is shown below once.")).toBeVisible();
+    await expect(page.getByText("Added. Its secret is shown below, once.")).toBeVisible();
   } finally {
     await stage.close();
   }

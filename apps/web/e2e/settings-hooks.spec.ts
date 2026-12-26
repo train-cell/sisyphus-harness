@@ -54,19 +54,16 @@ test.describe("hooks", () => {
     await open(page);
     await settled(page);
     await expect(page.getByRole("heading", { level: 1, name: "Hooks" })).toBeVisible();
-    await expect(
-      page.getByText("Off. Nothing runs at a step until you switch them on."),
-    ).toBeVisible();
+    await expect(page.getByText("Off. No hook runs until you switch them on.")).toBeVisible();
     const product = page.getByRole("listitem").filter({ hasText: "protected-path" });
     await expect(product).toContainText("Runs at");
     await expect(product).toContainText("PreToolUse");
     await expect(product).toContainText("A security check");
-    // The hooks are off here, so every hook says Off; its approval is not known until they are on.
     const own = page.getByRole("listitem").filter({ hasText: "planted-check" });
-    await expect(own).toContainText("Off");
+    await expect(own).toContainText("Not approved, so it does not run");
   });
 
-  test("with the hooks off, no approval command is shown, and the page starts nothing", async ({
+  test("a hook that nobody has approved names the command that approves it, and has no button", async ({
     page,
     context,
   }) => {
@@ -74,8 +71,12 @@ test.describe("hooks", () => {
     await open(page);
     await settled(page);
     const own = page.getByRole("listitem").filter({ hasText: "planted-check" });
-    await expect(own).not.toContainText("To approve it, type this in the terminal:");
-    await expect(own.getByRole("button")).toHaveCount(0);
+    await expect(own).toContainText("To read it and approve it, type this in the terminal:");
+    await expect(own.locator("code").last()).toHaveText(
+      `${BRAND.command} hooks approve planted-check`,
+    );
+    // The only button copies the command.
+    await expect(own.getByRole("button")).toHaveText([/^Copy/]);
   });
 
   test("a secret in a hook never reaches the page", async ({ page, context }) => {
@@ -95,7 +96,7 @@ test.describe("hooks", () => {
     await settled(page);
     await expect(page.getByText("This page starts no hook.")).toBeVisible();
     await expect(
-      page.getByText("What the hooks said lately is not on the server yet."),
+      page.getByText("What the hooks said lately cannot be shown here yet."),
     ).toBeVisible();
   });
 
@@ -166,14 +167,16 @@ test.describe("hooks, switched on", () => {
   });
   test.afterAll(() => stage.close());
 
-  test("a hook that waits for approval names the approval with the program that the server names", async ({
+  test("a hook that has changed since its approval says that it is stopped and why, and how to approve it again", async ({
     page,
     context,
   }) => {
     await prefers(context, { language: "en" });
     const origin = new URL(web.url).origin;
     await signIn(page, `${origin}/settings/hooks`, await web.anotherCode());
-    await expect(page.getByText("Waits for your approval")).toBeVisible();
+    const changed = page.getByRole("listitem").filter({ hasText: "planted-check" });
+    await expect(changed).toContainText("Approved before, and stopped now");
+    await expect(changed).toContainText("its files have changed since the owner approved them");
     // The program's name is the brand's command, which the server gives in its session answer (packages/cli/src/web/ports.ts).
     await expect(
       page.getByRole("main").locator("code").filter({ hasText: "hooks approve planted-check" }),

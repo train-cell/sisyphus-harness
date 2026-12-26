@@ -5,9 +5,9 @@
  */
 
 import type { Capabilities } from "@harness/bff/wire";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useChange } from "../../api/change.ts";
-import { change, isSignedOut } from "../../api/client.ts";
+import { ApiFailed, change, isSignedOut } from "../../api/client.ts";
 import { useRead, useReadAgain } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton, Outcome } from "../../ui/consequence.tsx";
@@ -17,7 +17,6 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, Notice, Wrong } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
-import { useWords } from "../../words/index.ts";
 import { reasonOf } from "./unavailable.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -61,7 +60,7 @@ export default function ChannelsPage(_: PageProps) {
                 <div className="space-y-3">
                   <p className="text-lg font-semibold">{words.channels.whatsappState}</p>
                   <p className="text-secondary">{words.channels.whatsappAbout}</p>
-                  {reason !== null && <p>{exposed(reason)}</p>}
+                  {reason !== null && <p lang="en">{exposed(reason)}</p>}
                   <Notice tone="warn" sign="skip" title={words.channels.whatsappRisk} />
                 </div>
               );
@@ -89,8 +88,13 @@ function Phones() {
   const words = useSettingsWords();
   const again = useReadAgain();
   const found = useRead<{ devices: readonly Phone[] }>("/devices");
+  // Said here, because the row of the phone goes away with it.
+  const [told, setTold] = useState("");
   return (
     <div className="space-y-3">
+      <p role="status" className="empty:hidden">
+        {told}
+      </p>
       <Loaded found={found}>
         {(view) =>
           view.devices.length === 0 ? (
@@ -98,7 +102,7 @@ function Phones() {
           ) : (
             <ul className="space-y-3">
               {view.devices.map((phone) => (
-                <PhoneRow key={phone.device_id} phone={phone} />
+                <PhoneRow key={phone.device_id} phone={phone} tell={setTold} />
               ))}
             </ul>
           )
@@ -111,13 +115,14 @@ function Phones() {
   );
 }
 
-function PhoneRow({ phone }: { phone: Phone }) {
+function PhoneRow({ phone, tell }: { phone: Phone; tell: (text: string) => void }) {
   const words = useSettingsWords();
   const format = useFormat();
   const take = useChange<object, unknown>({
     method: "DELETE",
     path: `/devices/${encodeURIComponent(phone.device_id)}`,
     touches: ["/devices"],
+    onDone: () => tell(words.channels.taken(exposed(phone.name))),
   });
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
@@ -155,10 +160,24 @@ function PairWords({ reason }: { reason: string | null }) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [isAsking, setAsking] = useState(false);
   const [refusal, setRefusal] = useState<unknown>(null);
+  const [isOver, setOver] = useState(false);
+  // The words go when their time is over: nobody has to type words that no longer count.
+  useEffect(() => {
+    if (offer === null) return;
+    const left = Date.parse(offer.expires_at) - Date.now();
+    const timer = setTimeout(
+      () => {
+        setOffer(null);
+        setOver(true);
+      },
+      Math.max(0, left),
+    );
+    return () => clearTimeout(timer);
+  }, [offer]);
   if (reason !== null)
     return (
       <Notice tone="warn" sign="skip" title={words.channels.pairNoHome}>
-        {exposed(reason)}
+        <span lang="en">{exposed(reason)}</span>
       </Notice>
     );
   return (
@@ -167,7 +186,11 @@ function PairWords({ reason }: { reason: string | null }) {
         label={words.channels.acting}
         about={words.channels.actingAbout}
         isOn={acting}
-        onChange={setActing}
+        onChange={(next) => {
+          setActing(next);
+          // The words that are shown were made with the other answer.
+          setOffer(null);
+        }}
       />
       <Button
         look="main"
@@ -175,6 +198,7 @@ function PairWords({ reason }: { reason: string | null }) {
         onClick={() => {
           setAsking(true);
           setRefusal(null);
+          setOver(false);
           // A pairing is an invitation, which the kernel does not keep as a change: it carries no command id.
           change<Offer>("POST", "/devices/pair", { acts_for_owner: acting })
             .then((made) => setOffer(made))
@@ -187,6 +211,9 @@ function PairWords({ reason }: { reason: string | null }) {
       {refusal !== null && !isSignedOut(refusal) && (
         <Wrong error={refusal} title={words.common.refused} />
       )}
+      <p role="status" className="empty:hidden">
+        {isOver ? words.channels.wordsOver : ""}
+      </p>
       {offer !== null && (
         <div className="space-y-2 rounded-md border border-subtle p-3">
           <p>{words.channels.wordsOnce}</p>
@@ -201,29 +228,36 @@ function PairWords({ reason }: { reason: string | null }) {
 function Webhooks() {
   const words = useSettingsWords();
   const found = useRead<{ items: readonly Webhook[] }>("/webhooks");
+  const [told, setTold] = useState("");
   return (
-    <Loaded found={found}>
-      {(view) =>
-        view.items.length === 0 ? (
-          <Empty sign="dot" title={words.channels.webhooksNone} />
-        ) : (
-          <ul className="space-y-3">
-            {view.items.map((hook) => (
-              <WebhookRow key={hook.name} hook={hook} />
-            ))}
-          </ul>
-        )
-      }
-    </Loaded>
+    <div className="space-y-3">
+      <p role="status" className="empty:hidden">
+        {told}
+      </p>
+      <Loaded found={found}>
+        {(view) =>
+          view.items.length === 0 ? (
+            <Empty sign="dot" title={words.channels.webhooksNone} />
+          ) : (
+            <ul className="space-y-3">
+              {view.items.map((hook) => (
+                <WebhookRow key={hook.name} hook={hook} tell={setTold} />
+              ))}
+            </ul>
+          )
+        }
+      </Loaded>
+    </div>
   );
 }
 
-function WebhookRow({ hook }: { hook: Webhook }) {
+function WebhookRow({ hook, tell }: { hook: Webhook; tell: (text: string) => void }) {
   const words = useSettingsWords();
   const take = useChange<object, unknown>({
     method: "DELETE",
     path: "/webhooks",
     touches: ["/webhooks"],
+    onDone: () => tell(words.channels.webhookTaken(exposed(hook.name))),
   });
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
@@ -243,33 +277,28 @@ function WebhookRow({ hook }: { hook: Webhook }) {
         body={{ name: hook.name }}
         title={words.channels.webhookTitle(exposed(hook.name))}
         about={words.channels.webhookAbout}
-        yes={words.channels.takeYes}
+        yes={words.channels.webhookYes}
       >
-        {words.channels.takeAway}
+        {words.channels.webhookTake}
       </ConsequenceButton>
     </li>
   );
 }
 
-/** Which field a refusal of the server is about: its sentence names the field. */
-function fieldOf(message: string): "name" | "event" | "secret" | null {
-  if (message.startsWith("NAME ") || message.includes("is called")) return "name";
-  if (message.startsWith("--event")) return "event";
-  if (message.startsWith("the secret of a sender")) return "secret";
-  return null;
-}
+/** The forms that the server accepts (`packages/cli/src/gateway/senders.ts`). It checks them again: here they are said beside the field. */
+const NAME = /^[a-z][a-z0-9-]{0,39}$/;
+const EVENT = /^[a-z][a-z0-9_]{0,63}$/;
+const SECRET = /^whsec_[A-Za-z0-9+/]{32,88}={0,2}(?: whsec_[A-Za-z0-9+/]{32,88}={0,2}){0,3}$/;
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "");
-
-/** Adds a webhook. The server refuses a wrong name, event or secret with its sentence, which stands beside that field. */
+/** Adds a webhook. A name, an event or a secret in a wrong form is said beside its field, and nothing is sent. */
 function AddWebhook() {
   const words = useSettingsWords();
-  const shared = useWords();
   const [name, setName] = useState("");
   const [event, setEvent] = useState("");
   const [secret, setSecret] = useState("");
   const [replaces, setReplaces] = useState(false);
   const [added, setAdded] = useState<Added | null>(null);
+  const [isTried, setTried] = useState(false);
   const add = useChange<{ name: string; event: string; replaces: boolean; secret?: string }, Added>(
     {
       method: "POST",
@@ -282,12 +311,18 @@ function AddWebhook() {
         setEvent("");
         setSecret("");
         setReplaces(false);
+        setTried(false);
       },
     },
   );
   const refused = add.state.at === "refused" ? add.state.error : null;
-  const message = refused === null ? "" : messageOf(refused);
-  const field = refused === null ? null : fieldOf(message);
+  const isTaken = refused instanceof ApiFailed && refused.code === "ERR_EXISTS";
+  const given = { name: name.trim(), event: event.trim(), secret: secret.trim() };
+  const wrong = {
+    name: NAME.test(given.name) ? null : words.channels.nameHint,
+    event: EVENT.test(given.event) ? null : words.channels.eventHint,
+    secret: given.secret === "" || SECRET.test(given.secret) ? null : words.channels.secretForm,
+  };
   return (
     <div className="space-y-3">
       <TextField
@@ -297,7 +332,9 @@ function AddWebhook() {
         onChange={setName}
         isCode
         most={64}
-        problem={field === "name" ? message : null}
+        problem={
+          isTried && wrong.name !== null ? wrong.name : isTaken ? words.channels.nameTaken : null
+        }
       />
       <TextField
         label={words.channels.event}
@@ -306,7 +343,7 @@ function AddWebhook() {
         onChange={setEvent}
         isCode
         most={64}
-        problem={field === "event" ? message : null}
+        problem={isTried ? wrong.event : null}
       />
       <TextField
         label={words.channels.secretLabel}
@@ -316,7 +353,7 @@ function AddWebhook() {
         isSecret
         isCode
         most={1024}
-        problem={field === "secret" ? message : null}
+        problem={isTried ? wrong.secret : null}
       />
       <Switch
         label={words.channels.replace}
@@ -329,21 +366,24 @@ function AddWebhook() {
         isBusy={add.state.at === "sending"}
         onClick={() => {
           setAdded(null);
+          setTried(true);
+          if (wrong.name !== null || wrong.event !== null || wrong.secret !== null) return;
           void add.send({
-            name: name.trim(),
-            event: event.trim(),
+            name: given.name,
+            event: given.event,
             replaces,
-            ...(secret.trim() === "" ? {} : { secret: secret.trim() }),
+            ...(given.secret === "" ? {} : { secret: given.secret }),
           });
         }}
       >
         {words.channels.addButton}
       </Button>
-      {(refused === null || field === null) && (
-        <Outcome state={add.state} done={words.channels.added} />
-      )}
-      {refused !== null && field === null && !isSignedOut(refused) && (
-        <Wrong error={refused} title={shared.sent.refused} />
+      {!isTaken && (
+        <Outcome
+          state={add.state}
+          // With a secret of the person nothing is shown below, so nothing is promised.
+          done={added?.value == null ? words.channels.addedOwn : words.channels.added}
+        />
       )}
       {added !== null && added.value !== null && (
         <div className="space-y-2 rounded-md border border-subtle p-3">

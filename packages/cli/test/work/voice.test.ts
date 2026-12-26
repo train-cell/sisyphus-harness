@@ -1,13 +1,19 @@
 /** What the voice program says it has, asked of the real program (`python -m harness_voice`, operation `status`). The status starts no engine
  * and gives no sound, so these tests need no model, no microphone and no loudspeaker. */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { voiceStatusAsked, voiceStatusOf } from "../../src/work/voice.ts";
+
+const homes: string[] = [];
+afterAll(() => {
+  for (const home of homes) rmSync(home, { recursive: true, force: true });
+});
 
 function homeWith(settings?: string): string {
   const home = mkdtempSync(join(tmpdir(), "voice-home-"));
+  homes.push(home);
   if (settings !== undefined) {
     mkdirSync(join(home, "config"), { recursive: true });
     writeFileSync(join(home, "config", "voice.json"), settings);

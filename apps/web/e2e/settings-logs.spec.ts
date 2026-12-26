@@ -203,9 +203,11 @@ test.describe("logs, after a run", () => {
     await settled(page);
     const list = page.getByRole("list", { name: "Recent traces" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
-    await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("button", { name: "Show more" }).click();
     await expect(
-      page.getByText("The next traces did not load. The rows above stay as they are; try again."),
+      page.getByText(
+        "The server did not answer. The rows above stay, and they may be old. Try again.",
+      ),
     ).toBeVisible();
     await expect(list.getByRole("listitem")).toHaveCount(1);
     await expect(list).toContainText("Only run");

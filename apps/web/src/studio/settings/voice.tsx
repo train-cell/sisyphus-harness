@@ -98,14 +98,7 @@ function SpeakingView({ speech }: { speech: readonly SiteVoiceSpeech[] }) {
         {speech.map((engine) => (
           <li key={engine.name} className="space-y-2 rounded-md border border-subtle p-3">
             <p className="font-semibold">{exposed(engine.name)}</p>
-            {engine.el === "" && engine.en === "" ? (
-              <p>{words.voice.present}</p>
-            ) : (
-              <>
-                {engine.el !== "" && <p>{words.voice.missing(exposed(engine.el))}</p>}
-                {engine.en !== "" && <p>{words.voice.missing(exposed(engine.en))}</p>}
-              </>
-            )}
+            <Languages engine={engine} />
             {engine.license !== "" && (
               <p className="text-secondary">{words.voice.license(exposed(engine.license))}</p>
             )}
@@ -123,13 +116,28 @@ function SpeakingView({ speech }: { speech: readonly SiteVoiceSpeech[] }) {
   );
 }
 
+/** What an engine has for each language. The same sentence for both is said once, and a sentence for one says which one. */
+function Languages({ engine }: { engine: SiteVoiceSpeech }) {
+  const { voice } = useSettingsWords();
+  if (engine.el === engine.en)
+    return <p>{engine.el === "" ? voice.present : voice.missing(exposed(engine.el))}</p>;
+  const line = (name: string, missing: string) =>
+    missing === "" ? voice.speaks(name) : `${name}: ${voice.missing(exposed(missing))}`;
+  return (
+    <>
+      <p>{line(voice.el, engine.el)}</p>
+      <p>{line(voice.en, engine.en)}</p>
+    </>
+  );
+}
+
 /** The test sentence is spoken only after a press, and that press is not offered yet: the reason of the server stands in its place. */
 function TestSentence({ reason }: { reason: string | null }) {
   const words = useSettingsWords();
   if (reason === null) return null;
   return (
     <Notice tone="warn" sign="skip" title={words.voice.testNone}>
-      {exposed(reason)}
+      <span lang="en">{exposed(reason)}</span>
     </Notice>
   );
 }
