@@ -5,33 +5,71 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
+import shutil
 import subprocess
+import sys
+import tarfile
+from importlib.metadata import Distribution
 from pathlib import Path
 
 import pytest
 import sign
-from archive import check_sum
-from conftest_archive import DEBUG_KERNEL
-from release import build
-from sbom import not_read_here, packages_of
+from archive import private_copy
+from conftest_archive import debug_kernel, whole_release
+from contents import Refused, runtime_distributions
+from parts import check_is_release, other_names, whole
+from release import KIT, arguments, npm_packages, reuse_sources
+from sbom import build_sbom, key_of, not_read_here, packages_of
 
 from conftest import ROOT
+from crates import linked
 
 
 @pytest.fixture(scope="module")
-def dist(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    out = tmp_path_factory.mktemp("dist") / "release"
-    return build(ROOT, DEBUG_KERNEL, out, version="0.1.0")
+def dist(release_folder: Path) -> dict[str, Path]:
+    return whole_release(release_folder)[1]
+
+
+@pytest.fixture(scope="module")
+def parts(release_folder: Path) -> Path:
+    return whole_release(release_folder)[0]
+
+
+@pytest.fixture(scope="module")
+def unpacked(dist: dict[str, Path], tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("unpacked")
+    with tarfile.open(dist["archive"]) as tar:
+        tar.extractall(folder, filter="data")
+    return folder
 
 
 def test_the_build_writes_the_archive_the_sums_and_the_kit(dist: dict[str, Path]) -> None:
-    check_sum(dist["archive"], dist["sums"])
+    with private_copy(dist["archive"], dist["sums"]) as (copy, _digest):
+        assert copy.is_file()
     lines = dist["sums"].read_text(encoding="utf-8").splitlines()
     assert lines[0].endswith(dist["archive"].name)
     assert dist["archive"].name.endswith("-macos-arm64.tar.gz")
-    for name in ("installer.py", "lifecycle.py", "archive.py", "contents.py", "manifest.toml"):
+    for name in KIT:
         assert dist[name].is_file()
         assert any(line.endswith(f"  {name}") for line in lines)
+
+
+def test_the_kit_starts_alone_in_its_folder(dist: dict[str, Path], tmp_path: Path) -> None:
+    """The two commands load every module that they need from the files beside them."""
+    alone = tmp_path / "from the internet"
+    alone.mkdir()
+    for name in KIT:
+        shutil.copy2(dist[name], alone / name)
+    for command in ("installer.py", "lifecycle.py"):
+        done = subprocess.run(
+            [sys.executable, "-E", "-s", str(alone / command), "--help"],
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
 
 
 def test_the_sbom_lists_every_package_of_the_licence_gate(dist: dict[str, Path]) -> None:
@@ -71,13 +109,57 @@ def test_the_notices_name_every_component_inside_the_archive(dist: dict[str, Pat
     assert len(inside) < len(packages_of(ROOT))
 
 
+def inside_by_the_sbom(document: dict[str, object]) -> set[tuple[str, str, str]]:
+    names = {"pypi": "python", "npm": "npm", "cargo": "cargo"}
+    components = document["components"]
+    assert isinstance(components, list)
+    return {
+        key_of(names[item["purl"][4:].split("/")[0]], item["name"], item["version"])
+        for item in components
+        if {"name": "harness:in-archive", "value": "yes"} in item["properties"]
+    }
+
+
+def test_the_sbom_names_the_libraries_that_really_lie_in_the_archive(
+    unpacked: Path, parts: Path
+) -> None:
+    """The other way round: the files of the archive are read, and nothing is asked of the build."""
+    found = {key_of("npm", item.name, item.version) for item in npm_packages(unpacked)}
+    for folder in (unpacked / ".venv/lib/python3.12/site-packages").glob("*.dist-info"):
+        dist = Distribution.at(folder)
+        found.add(key_of("python", dist.metadata["Name"], dist.version))
+    said = inside_by_the_sbom(json.loads((unpacked / "sbom.cdx.json").read_text("utf-8")))
+    of_the_page = {
+        key_of("npm", item.name, item.version) for item in npm_packages(parts / "page-modules")
+    }
+    assert {name for _kind, name, _version in of_the_page} > {"react", "mermaid", "dompurify"}
+    of_the_programs = {item for item in said if item[0] == "cargo"}
+    assert len(found) > 100 and len(of_the_programs) > 150
+    assert said - of_the_programs == found | of_the_page
+
+
+def test_the_archive_carries_its_notices_and_its_sbom(
+    dist: dict[str, Path], unpacked: Path
+) -> None:
+    for role, name in (("notices", "NOTICES.txt"), ("sbom", "sbom.cdx.json")):
+        assert (unpacked / name).read_bytes() == dist[role].read_bytes()
+    notices = dist["notices"].read_text(encoding="utf-8")
+    assert "== npm:react@" in notices and "== npm:mermaid@" in notices
+
+
+def test_a_library_that_the_licence_gate_does_not_know_stops_the_build() -> None:
+    with pytest.raises(Refused) as caught:
+        build_sbom(ROOT, "0.1.0", "2026-12-26T00:00:00Z", {("npm", "from-nowhere", "1.0.0")})
+    assert caught.value.code == "ERR_SBOM" and "from-nowhere" in caught.value.message
+
+
 def test_the_formula_has_the_digest_of_the_archive_and_is_syntax_checked(
     dist: dict[str, Path],
 ) -> None:
     formula = dist["formula"]
     text = formula.read_text(encoding="utf-8")
     assert dist["sums"].read_text(encoding="utf-8").split()[0] in text
-    assert f'write_exec_script libexec/"bin/{formula.stem}"' in text
+    assert f'bin.write_exec_script libexec/"bin/{formula.stem}"' in text
     done = subprocess.run(
         ["/usr/bin/ruby", "-c", str(formula)], capture_output=True, text=True, check=False
     )
@@ -86,30 +168,81 @@ def test_the_formula_has_the_digest_of_the_archive_and_is_syntax_checked(
 
 
 def test_signing_stops_with_a_text_when_the_identity_is_missing(
-    dist: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv(sign.IDENTITY, raising=False)
-    assert sign.main(["--dist", str(dist["sums"].parent), "--dry-run"]) == 3
+    assert sign.main(["--parts", "parts", "--dist", "dist", "--dry-run"]) == 3
     assert "Nothing was signed" in capsys.readouterr().err
 
 
-def test_the_dry_run_prints_each_command_and_runs_none(
-    dist: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def dry_run(
+    parts: Path, dist: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> list[list[str]]:
     monkeypatch.setenv(sign.IDENTITY, "a test name, not a certificate")
-    assert sign.main(["--dist", str(dist["sums"].parent), "--dry-run"]) == 0
-    printed = capsys.readouterr().out.splitlines()
-    assert any(line.startswith("would run: codesign --force") for line in printed)
-    assert any("notarytool submit" in line for line in printed)
-    assert any("release.py" in line for line in printed)
-    assert len(printed) == 5
+    assert sign.main(["--parts", str(parts), "--dist", str(dist), "--dry-run"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert all(line.startswith("would run: ") for line in lines)
+    return [shlex.split(line.removeprefix("would run: ")) for line in lines]
+
+
+def test_every_program_is_signed_before_anything_is_packed(
+    parts: Path,
+    unpacked: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commands = dry_run(parts, tmp_path / "dist", monkeypatch, capsys)
+    assert not (tmp_path / "dist").exists()
+    kinds = ["sign" if "--force" in command else command[0] for command in commands]
+    count = kinds.count("sign")
+    assert kinds == ["sign"] * count + ["codesign", "zip", "xcrun", "python3.12", "sh"]
+    signed = {Path(command[-1]).read_bytes() for command in commands[:count]}
+    # `file` of the system says what is machine code, for every file of the archive.
+    told = subprocess.run(
+        ["/usr/bin/find", str(unpacked), "-type", "f", "-exec", "/usr/bin/file", "{}", "+"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    programs = {
+        Path(line.partition(":")[0]).read_bytes()
+        for line in told
+        if "Mach-O" in line and "for architecture" not in line
+    }
+    assert len(programs) >= 4 and signed == programs
+    submitted = commands[count + 2]
+    assert submitted[1:3] == ["notarytool", "submit"] and submitted[3].endswith(".zip")
+
+
+def test_the_pack_command_of_the_dry_run_is_one_that_the_build_knows(
+    parts: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pack = next(c for c in dry_run(parts, tmp_path, monkeypatch, capsys) if c[0] == "python3.12")
+    known = arguments().parse_args(pack[2:])
+    assert (known.parts, known.out) == (parts, tmp_path)
+
+
+def test_the_last_command_of_the_dry_run_checks_the_real_sums(
+    parts: Path,
+    dist: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    last = dry_run(parts, dist["sums"].parent, monkeypatch, capsys)[-1]
+    done = subprocess.run(last, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert f"{dist['archive'].name}: OK" in done.stdout
 
 
 def test_the_real_run_is_refused_here(
-    dist: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    parts: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(sign.IDENTITY, "a test name, not a certificate")
-    assert sign.main(["--dist", str(dist["sums"].parent), "--execute"]) == 3
+    assert sign.main(["--parts", str(parts), "--dist", str(tmp_path), "--execute"]) == 3
     assert "ERR_NOT_HERE" in capsys.readouterr().err
 
 
@@ -159,21 +292,7 @@ def test_the_sbom_agrees_with_the_licence_gate_on_the_count(dist: dict[str, Path
     assert len(read) == int(counted.group(1))
 
 
-def test_the_signing_order_is_sign_then_pack_then_notarize(
-    dist: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("RELEASE_SIGN_IDENTITY", "placeholder for the dry run only")
-    assert sign.main(["--dist", str(dist["archive"].parent), "--dry-run"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    signed = next(i for i, line in enumerate(lines) if "codesign --force" in line)
-    packed = next(i for i, line in enumerate(lines) if "release.py" in line)
-    notarized = next(i for i, line in enumerate(lines) if "notarytool" in line)
-    assert signed < packed < notarized
-
-
 def test_the_notices_hold_the_licence_text_of_each_shipped_library(dist: dict[str, Path]) -> None:
-    from contents import runtime_distributions
-
     notices = dist["notices"].read_text(encoding="utf-8")
     shipped = runtime_distributions(ROOT)
     assert {name for name, _version, _folder in shipped} >= {"pydantic", "PyYAML"}
@@ -201,8 +320,6 @@ def test_the_sbom_says_which_components_are_in_the_archive(dist: dict[str, Path]
 def test_the_notices_hold_a_text_for_each_crate_the_programs_link(dist: dict[str, Path]) -> None:
     """Every crate that the two programs link is named with its licence text, or it is one of the
     program's own crates, which are named in a short list with the reason."""
-    from crates import linked
-
     notices = dist["notices"].read_text(encoding="utf-8")
     crates = linked(ROOT)
     own = sorted(crate.name for crate in crates if crate.name.startswith("harness-"))
@@ -216,8 +333,6 @@ def test_the_notices_hold_a_text_for_each_crate_the_programs_link(dist: dict[str
 
 
 def test_the_vendored_sources_carry_their_licence_text(dist: dict[str, Path]) -> None:
-    from release import reuse_sources
-
     notices = dist["notices"].read_text(encoding="utf-8")
     sources = reuse_sources(ROOT)
     assert [name for name, _licence, _texts in sources] == ["pi"]
@@ -225,26 +340,61 @@ def test_the_vendored_sources_carry_their_licence_text(dist: dict[str, Path]) ->
     assert "MIT" in notices
 
 
-def test_only_package_roots_are_read_as_npm_packages(tmp_path: Path) -> None:
-    # A package.json that only marks a folder as ESM or CommonJS is not a package: it has no name.
-    from release import npm_packages
+def npm_package(folder: Path, name: str, version: str) -> None:
+    folder.mkdir(parents=True)
+    card = {"name": name, "version": version, "license": "MIT"}
+    (folder / "package.json").write_text(json.dumps(card), encoding="utf-8")
 
-    modules = tmp_path / "prod"
-    left = modules / "node_modules" / "left-pad"
-    (left / "dist" / "esm").mkdir(parents=True)
-    (left / "package.json").write_text(
-        json.dumps({"name": "left-pad", "version": "1.0.0", "license": "MIT"}), encoding="utf-8"
-    )
-    (left / "LICENSE").write_text("MIT text\n", encoding="utf-8")
-    (left / "dist" / "esm" / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-    tool = modules / "node_modules" / "@scope" / "tool"
-    tool.mkdir(parents=True)
-    (tool / "package.json").write_text(
-        json.dumps({"name": "@scope/tool", "version": "2.0.0", "license": "ISC"}), encoding="utf-8"
-    )
-    (modules / "node_modules" / "long" / "umd").mkdir(parents=True)
-    (modules / "node_modules" / "long" / "umd" / "package.json").write_text(
-        '{"type": "commonjs"}', encoding="utf-8"
-    )
-    found = {(item.name, item.version, item.licence) for item in npm_packages(modules)}
-    assert found == {("left-pad", "1.0.0", "MIT"), ("@scope/tool", "2.0.0", "ISC")}
+
+def test_each_package_is_read_also_below_another_one(tmp_path: Path) -> None:
+    modules = tmp_path / "node_modules"
+    npm_package(modules / "left-pad", "left-pad", "1.0.0")
+    npm_package(modules / "@scope" / "tool", "@scope/tool", "2.0.0")
+    # Another version, only for the package around it.
+    npm_package(modules / "@scope" / "tool" / "node_modules" / "left-pad", "left-pad", "0.9.0")
+    npm_package(modules / "a" / "node_modules" / "@scope" / "deep", "@scope/deep", "3.0.0")
+    npm_package(modules / "a" / "lib", "not a package, but a folder of one", "0.0.0")
+    # A package.json that only says how the files beside it are read.
+    (modules / "a" / "dist").mkdir()
+    (modules / "a" / "dist" / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (modules / "a" / "package.json").write_text('{"name": "a", "version": "1.0.0"}', "utf-8")
+    found = [(item.name, item.version) for item in npm_packages(tmp_path)]
+    assert sorted(found) == [
+        ("@scope/deep", "3.0.0"),
+        ("@scope/tool", "2.0.0"),
+        ("a", "1.0.0"),
+        ("left-pad", "0.9.0"),
+        ("left-pad", "1.0.0"),
+    ]
+
+
+def test_a_release_with_a_part_missing_is_refused(parts: Path, tmp_path: Path) -> None:
+    less = tmp_path / "parts"
+    shutil.copytree(parts, less, symlinks=True)
+    shutil.rmtree(less / "page")
+    with pytest.raises(Refused) as caught:
+        whole(less)
+    assert caught.value.code == "ERR_PARTS" and "page/index.html" in caught.value.message
+
+
+def test_a_kernel_that_was_built_for_tests_is_refused() -> None:
+    with pytest.raises(Refused) as caught:
+        check_is_release(debug_kernel())
+    assert caught.value.code == "ERR_KERNEL" and "tests" in caught.value.message
+
+
+def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) -> None:
+    """One small file, compiled with the options of the release: it says where it stood."""
+    root = tmp_path / "home of somebody" / "checkout"
+    root.mkdir(parents=True)
+    source = root / "main.rs"
+    source.write_text('fn main() { println!("{}", file!()); }\n', encoding="utf-8")
+    program = tmp_path / "program"
+    environ = {"HOME": str(root.parent), "CARGO_HOME": "", "RUSTUP_HOME": ""}
+    options = [
+        f"--remap-path-prefix={folder}={name}"
+        for folder, name in other_names(root, tmp_path / "target", environ)
+    ]
+    subprocess.run(["rustc", *options, str(source), "-o", str(program)], check=True)
+    done = subprocess.run([str(program)], capture_output=True, text=True, check=True)
+    assert done.stdout == "/program/main.rs\n"

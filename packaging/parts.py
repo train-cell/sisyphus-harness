@@ -1,0 +1,197 @@
+"""What has to be built before a release can be packed: the two programs, the production libraries
+and the page of the Studio (plan section 16.6).
+
+    python3.12 parts.py --out FOLDER
+
+Everything comes from the checkout, offline and by the lock files. The folder of the checkout, the
+home of the person and the name of the person are written into no program: the compilers call these
+folders by other names (`--remap-path-prefix`), so two computers build the same bytes.
+
+    bin/           harness-kernel, harness-code
+    modules/       the production libraries of the command line
+    library/       the Python libraries of the program
+    page/          the built Studio
+    page-modules/  the libraries that the page was built from: only their licences are read
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import prod_root
+from contents import ROOT, Refused, manifest, runtime_members
+
+PROGRAMS = {"harness-kernel": "harness-kernel", "harness-code": "harness-codeidx"}
+
+
+@dataclass(frozen=True)
+class Parts:
+    """A release has all of them. A test that looks at one thing builds with fewer."""
+
+    kernel: Path
+    code: Path | None = None
+    modules: Path | None = None
+    library: Path | None = None
+    page: Path | None = None
+    page_modules: Path | None = None
+
+
+def whole(folder: Path) -> Parts:
+    """The parts that `make` has built. A release without one of them would be a program that stops
+    in the middle of its work, so it is refused here. So is a kernel that was built for tests."""
+    parts = Parts(
+        kernel=folder / "bin" / "harness-kernel",
+        code=folder / "bin" / "harness-code",
+        modules=folder / "modules",
+        library=folder / "library",
+        page=folder / "page",
+        page_modules=folder / "page-modules",
+    )
+    needed = (
+        parts.kernel,
+        folder / "bin" / "harness-code",
+        folder / "modules" / "node_modules",
+        folder / "library",
+        folder / "page" / "index.html",
+        folder / "page-modules" / "node_modules",
+    )
+    missing = [str(path.relative_to(folder)) for path in needed if not path.exists()]
+    if missing:
+        raise Refused("ERR_PARTS", f"{folder} has no {', no '.join(missing)}: run parts.py first")
+    check_is_release(parts.kernel)
+    named = [
+        path
+        for name in ("bin", "modules/node_modules", "library", "page")
+        for path in sorted((folder / name).rglob("*"))
+        if path.is_file() and not path.is_symlink()
+    ]
+    check_names_nobody(named, ROOT, os.environ)
+    return parts
+
+
+def check_names_nobody(files: list[Path], root: Path, environ: Mapping[str, str]) -> None:
+    """No file of a release says in which folder, and so by whom, it was built."""
+    folders = {os.fsencode(folder) for folder, _name in other_names(root, root, environ)}
+    for path in files:
+        data = path.read_bytes()
+        if any(folder in data for folder in folders):
+            raise Refused("ERR_PRIVATE", f"{path} names a folder of the computer that built it")
+
+
+def check_is_release(kernel: Path) -> None:
+    """A kernel for tests can be told to keep secrets in memory, and says so in its help."""
+    done = subprocess.run([str(kernel), "--help"], capture_output=True, text=True, check=False)
+    if done.returncode != 0 or "--secret-store" not in done.stdout:
+        raise Refused("ERR_KERNEL", f"{kernel} does not start here: {done.stderr.strip()[-200:]}")
+    words = done.stdout.partition("--secret-store")[2].partition("--")[0]
+    if "memory" in words:
+        raise Refused("ERR_KERNEL", f"{kernel} was built for tests: build it with parts.py")
+
+
+def other_names(root: Path, target: Path, environ: Mapping[str, str]) -> list[tuple[str, str]]:
+    """The folders that no program may name, and what the compilers write for them. The compilers
+    take the last one that fits, so the folder inside comes after the one around it."""
+    home = environ.get("HOME", "")
+    folders = [
+        (Path(home), "/home"),
+        (Path(environ.get("CARGO_HOME") or Path(home) / ".cargo"), "/cargo"),
+        (Path(environ.get("RUSTUP_HOME") or Path(home) / ".rustup"), "/rustup"),
+        (root, "/program"),
+        (target, "/build"),
+    ]
+    found = {}
+    for folder, name in folders:
+        if len(folder.parts) > 1:
+            found[str(folder.absolute())] = name
+            found[str(folder.resolve())] = name
+    return sorted(found.items(), key=lambda pair: len(pair[0]))
+
+
+def _run(command: list[str], root: Path, environ: Mapping[str, str], what: str) -> None:
+    done = subprocess.run(
+        command, cwd=root, env=dict(environ), capture_output=True, text=True, check=False
+    )
+    if done.returncode != 0:
+        said = (done.stderr.strip() or done.stdout.strip())[-600:]
+        raise Refused("ERR_BUILD", f"{what} was not built: {said}")
+
+
+def build_programs(root: Path, out: Path, target: Path) -> None:
+    names = other_names(root, target, os.environ)
+    environ = dict(os.environ)
+    # One word for each option, whatever is in the name of a folder: a space does not cut it.
+    flags = [f"--remap-path-prefix={folder}={name}" for folder, name in names]
+    environ.pop("RUSTFLAGS", None)
+    environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    if not any(" " in folder for folder, _name in names):
+        c_flags = " ".join(f"-ffile-prefix-map={folder}={name}" for folder, name in names)
+        environ["CFLAGS"] = f"{environ.get('CFLAGS', '')} {c_flags}".strip()
+    environ["CARGO_TARGET_DIR"] = str(target)
+    rust_target = manifest()["release"]["rust_target"]
+    command = ["cargo", "build", "--release", "--locked", "--offline", "--target", rust_target]
+    for package in PROGRAMS.values():
+        command += ["-p", package]
+    _run(command, root, environ, "a program")
+    (out / "bin").mkdir(parents=True, exist_ok=True)
+    for name in PROGRAMS:
+        built = target / rust_target / "release" / name
+        (out / "bin" / name).write_bytes(built.read_bytes())
+        (out / "bin" / name).chmod(0o755)
+
+
+def build_page(root: Path, out: Path) -> None:
+    page = ["pnpm", "--filter", "@harness/web", "exec", "vite", "build", "--emptyOutDir"]
+    _run([*page, "--outDir", str(out.resolve() / "page")], root, os.environ, "the page")
+
+
+def copy_library(root: Path, out: Path) -> None:
+    """The Python libraries, apart from the checkout: a release signs them, and the checkout keeps
+    its own as they came."""
+    for member in runtime_members(root, set(manifest()["contents"]["skip_caches"])):
+        final = out / "library" / member.arcname.removeprefix(manifest()["contents"]["library"])
+        final.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(member.source), final)
+
+
+def make(root: Path, out: Path, target: Path | None = None) -> None:
+    """Builds every part into `out`. `target` is the build folder of cargo."""
+    if out.exists() and any(out.iterdir()):
+        raise Refused("ERR_EXISTS", f"{out} is not empty: a release is built into a new folder")
+    out.mkdir(parents=True, exist_ok=True)
+    build_programs(root, out, (target or out / "cargo").absolute())
+    make_the_rest(root, out)
+
+
+def make_the_rest(root: Path, out: Path) -> None:
+    """Everything but the two programs: seconds, not minutes."""
+    copy_library(root, out)
+    build_page(root, out)
+    prod_root.make(root, out / "modules")
+    prod_root.make(root, out / "page-modules", "@harness/web...")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="parts.py")
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--target", type=Path, help="the build folder of cargo")
+    args = parser.parse_args(argv)
+    try:
+        make(args.root, args.out, args.target)
+        whole(args.out)
+    except Refused as error:
+        sys.stderr.write(f"{error}\n")
+        return 2
+    print(f"parts: {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

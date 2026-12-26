@@ -117,6 +117,10 @@ def build_sbom(
                 ],
             }
         )
+    known = {key_of(item.ecosystem, item.name, item.version) for item in packages_of(root)}
+    unknown = sorted(inside - known)
+    if unknown:
+        raise Refused("ERR_SBOM", f"in the archive and not known to the licence gate: {unknown}")
     components += [_component_of_label(label) for label in not_read_here(root)]
     digest = hashlib.sha256(json.dumps(components, sort_keys=True).encode("utf-8")).hexdigest()
     return {

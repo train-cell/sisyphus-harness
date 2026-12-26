@@ -10,4 +10,10 @@ while [ -L "$SELF" ]; do
   esac
 done
 ROOT="$(cd "$(dirname "$SELF")/.." && pwd -P)"
-exec "$ROOT/.venv/bin/node" "$ROOT/@ENTRY@" "$@"
+NODE="$ROOT/.venv/bin/node"
+if [ ! -x "$NODE" ]; then
+  echo "Node is not where it was when this program was installed: $(readlink "$NODE")" >&2
+  echo "Install it there again, or uninstall this program and install it once more: your data stays." >&2
+  exit 127
+fi
+exec "$NODE" "$ROOT/@ENTRY@" "$@"

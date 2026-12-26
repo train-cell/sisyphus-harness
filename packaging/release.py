@@ -1,9 +1,10 @@
 """The release build: archive, checksums, SBOM, provenance, notices and the Homebrew formula.
 
-    python3.12 release.py --kernel K --out FOLDER [--version V]
+    python3.12 release.py --out FOLDER [--version V]                builds all of it, in one command
+    python3.12 release.py --out FOLDER --parts PARTS [--version V]  packs what `parts.py` has built
 
-Built from a git checkout, with the release kernel (`cargo build --release --locked --offline`).
-Everything it writes is local: nothing is signed, uploaded or published (plan section 16.6).
+Built from a git checkout, offline, by the lock files. Everything it writes is local: nothing is
+signed, uploaded or published (plan section 16.6). `sign.py` says what comes between the two halves.
 """
 
 from __future__ import annotations
@@ -32,15 +33,29 @@ from contents import (
     Member,
     Refused,
     commit_of,
+    is_package,
     manifest,
     plan,
     runtime_distributions,
 )
+from parts import Parts, make, whole
 from sbom import build_sbom, key_of
 
 from crates import linked
 
-KIT = ("installer.py", "lifecycle.py", "archive.py", "contents.py", "manifest.toml")
+# What a person needs beside the archive: the two commands and every module that they load.
+KIT = (
+    "installer.py",
+    "lifecycle.py",
+    "archive.py",
+    "contents.py",
+    "copies.py",
+    "durable.py",
+    "home.py",
+    "journal.py",
+    "place.py",
+    "manifest.toml",
+)
 
 
 def write_archive(members: list[Member], out: Path, epoch: int) -> str:
@@ -49,7 +64,7 @@ def write_archive(members: list[Member], out: Path, epoch: int) -> str:
     temporary = out.with_name(out.name + ".partial")
     with (
         temporary.open("wb") as handle,
-        gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as packed,
+        gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0, compresslevel=6) as packed,
         tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as tar,
     ):
         for member in sorted(members, key=lambda item: item.arcname):
@@ -118,46 +133,47 @@ def render_formula(root: Path, archive: Path, digest: str, version: str) -> str:
     return template
 
 
-def build(
-    root: Path,
-    kernel: Path,
-    out: Path,
-    *,
-    version: str | None = None,
-    extra: tuple[tuple[str, Path], ...] = (),
-    modules: Path | None = None,
-    code: Path | None = None,
-) -> dict[str, Path]:
-    """Writes every file of one release into `out`. Returns the paths by their role. `code` is the
-    helper that the kernel starts beside itself (`bin/harness-code`)."""
+def build(root: Path, parts: Parts, out: Path, *, version: str | None = None) -> dict[str, Path]:
+    """Writes every file of one release into `out`. Returns the paths by their role."""
     release = manifest()["release"]
     version = version or str(release["version"])
     epoch = _commit_time(root)
-    if code is not None:
-        extra = (*extra, ("bin/harness-code", code))
-    members = plan(root, kernel, extra=extra, version=version, modules=modules)
+    inside = shipped(root, parts)
+    own = sorted(crate.name for crate in linked(root) if crate.name.startswith("harness-"))
+    document = build_sbom(root, version, _iso(epoch), {item.key for item in inside})
+    texts = {
+        "NOTICES.txt": _notices(inside, own, reuse_sources(root)),
+        "sbom.cdx.json": json.dumps(document, indent=2, sort_keys=True) + "\n",
+    }
+    extra = () if parts.code is None else (("bin/harness-code", parts.code),)
+    members = plan(
+        root,
+        parts.kernel,
+        extra=extra,
+        version=version,
+        modules=parts.modules,
+        page=parts.page,
+        library=parts.library,
+        texts=texts,
+    )
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"{_brand(root)['command']}-{version}-{release['platform']}.tar.gz"
     digest = write_archive(members, archive, epoch)
-    kit = []
-    for name in KIT:
-        shutil.copy2(PACKAGING / name, out / name)
-        kit.append(out / name)
+    beside = [out / name for name in (*KIT, *texts)]
+    for path in beside:
+        if path.name in texts:
+            path.write_text(texts[path.name], encoding="utf-8")
+        else:
+            shutil.copy2(PACKAGING / path.name, path)
     sums = out / "SHA256SUMS"
     lines = [f"{digest}  {archive.name}"]
-    lines += [f"{sha256_of(path)}  {path.name}" for path in kit]
+    lines += [f"{sha256_of(path)}  {path.name}" for path in beside]
     sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    sbom = out / "sbom.cdx.json"
-    document = build_sbom(root, version, _iso(epoch), shipped_keys(root, modules))
-    sbom.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     provenance = out / "provenance.intoto.json"
     provenance.write_text(
         json.dumps(_provenance(root, archive, digest, epoch, version), indent=2) + "\n",
         encoding="utf-8",
     )
-    notices = out / "NOTICES.txt"
-    own = sorted(crate.name for crate in linked(root) if crate.name.startswith("harness-"))
-    notices.write_text(_notices(shipped(root, modules), own, reuse_sources(root)), encoding="utf-8")
     formula_folder = out / "homebrew"
     formula_folder.mkdir(exist_ok=True)
     formula = formula_folder / f"{_brand(root)['command']}.rb"
@@ -165,11 +181,11 @@ def build(
     return {
         "archive": archive,
         "sums": sums,
-        "sbom": sbom,
+        "sbom": out / "sbom.cdx.json",
         "provenance": provenance,
-        "notices": notices,
+        "notices": out / "NOTICES.txt",
         "formula": formula,
-        **{path.name: path for path in kit},
+        **{name: out / name for name in KIT},
     }
 
 
@@ -206,9 +222,9 @@ class Shipped:
     licence: str
     texts: tuple[tuple[str, str], ...]
 
-
-def _norm(name: str) -> str:
-    return name.lower().replace("_", "-")
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return key_of(self.ecosystem, self.name, self.version)
 
 
 def reuse_sources(root: Path) -> list[tuple[str, str, tuple[tuple[str, str], ...]]]:
@@ -243,9 +259,9 @@ def reuse_sources(root: Path) -> list[tuple[str, str, tuple[tuple[str, str], ...
     return found
 
 
-def shipped(root: Path, modules: Path | None) -> list[Shipped]:
-    """The libraries inside the archive: the Rust crates of the programs, the Python ones of the
-    program and the production ones."""
+def shipped(root: Path, parts: Parts) -> list[Shipped]:
+    """The libraries inside the archive: the Rust crates of the programs, the Python ones, the
+    production ones, and those that the build has put into the page of the Studio."""
     found: list[Shipped] = []
     for crate in linked(root):
         if not crate.name.startswith("harness-"):
@@ -253,29 +269,30 @@ def shipped(root: Path, modules: Path | None) -> list[Shipped]:
     for name, version, folder in runtime_distributions(root):
         dist = Distribution.at(folder)
         texts = []
-        for licence in sorted([*folder.glob("LICENSE*"), *(folder / "licenses").glob("*")]):
-            texts.append((licence.name, licence.read_text(encoding="utf-8")))
+        for file in sorted([*folder.glob("LICENSE*"), *(folder / "licenses").glob("*")]):
+            texts.append((file.name, file.read_text(encoding="utf-8")))
         licence = dist.metadata["License-Expression"] or dist.metadata["License"] or ""
         found.append(Shipped("python", name, version, licence or "NOASSERTION", tuple(texts)))
-    if modules is not None:
-        found.extend(npm_packages(modules))
-    return sorted(found, key=lambda item: (item.ecosystem, item.name.lower()))
+    npm = {
+        item.key: item
+        for folder in (parts.modules, parts.page_modules)
+        if folder is not None
+        for item in npm_packages(folder)
+    }
+    found.extend(npm.values())
+    return sorted(found, key=lambda item: (item.ecosystem, item.name.lower(), item.version))
 
 
 def npm_packages(modules: Path) -> list[Shipped]:
-    """The packages of a production folder. A package is a folder directly under node_modules, or
-    directly under a scope folder; a package.json inside a package only marks a folder as ESM or
-    CommonJS, and it has no name, so it is not one."""
+    """The packages of a production folder, also those that lie below another package because that
+    one needs another version. A package.json deeper in a package only marks a folder as ESM or
+    CommonJS, so it is not one. The packages of this project are links here, and no third party."""
     base = modules / "node_modules"
     found: list[Shipped] = []
     for card in sorted(base.glob("**/package.json")):
-        parts = card.parent.relative_to(base).parts
-        is_root = len(parts) == 1 or (len(parts) == 2 and parts[0].startswith("@"))
-        if not is_root:
+        if not is_package(card.parent.relative_to(base).parts):
             continue
         meta = json.loads(card.read_text(encoding="utf-8"))
-        if "name" not in meta:
-            continue
         texts = [
             (path.name, path.read_text(encoding="utf-8"))
             for path in sorted(card.parent.iterdir())
@@ -292,10 +309,6 @@ def npm_packages(modules: Path) -> list[Shipped]:
             )
         )
     return found
-
-
-def shipped_keys(root: Path, modules: Path | None) -> set[tuple[str, str, str]]:
-    return {key_of(item.ecosystem, item.name, item.version) for item in shipped(root, modules)}
 
 
 def _notices(found: list[Shipped], own: list[str], sources: list[tuple[str, str, Any]]) -> str:
@@ -323,24 +336,22 @@ def _notices(found: list[Shipped], own: list[str], sources: list[tuple[str, str,
     return "\n".join(lines) + "\n"
 
 
-def main(argv: list[str] | None = None) -> int:
+def arguments() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="release.py")
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--parts", type=Path, help="the folder that parts.py has built")
     parser.add_argument("--version")
-    parser.add_argument("--modules", type=Path, help="the production folder of prod_root.py")
-    parser.add_argument("--code", type=Path, help="the helper bin/harness-code of the kernel")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = arguments().parse_args(argv)
     try:
-        done = build(
-            args.root,
-            args.kernel,
-            args.out,
-            version=args.version,
-            modules=args.modules,
-            code=args.code,
-        )
+        folder = args.parts or args.out / "parts"
+        if args.parts is None:
+            make(args.root, folder)
+        done = build(args.root, whole(folder), args.out, version=args.version)
     except Refused as error:
         sys.stderr.write(f"{error}\n")
         return 2
