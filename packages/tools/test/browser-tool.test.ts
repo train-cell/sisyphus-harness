@@ -83,6 +83,40 @@ describe("a page that is not the one of the question", () => {
   });
 });
 
+describe("a page that wants to fill the conversation", () => {
+  const pieceOf = (words: string) =>
+    JSON.parse(words.split("\n")[1] ?? "") as {
+      text: string;
+      links?: unknown[];
+      more_links?: number;
+      next_from?: number;
+    };
+
+  it("with signs that take ten letters each when they are written out: less of it comes at once, and nothing is left out", async () => {
+    const letters = `${"\u{e0101}".repeat(20_000)}end`;
+    let whole = "";
+    for (let from = 0, times = 0; ; times += 1) {
+      const { text: words } = await said({ do: "text", from }, { text: letters });
+      expect(words.length).toBeLessThan(40_000);
+      const { text, next_from } = pieceOf(words);
+      whole += text;
+      if (next_from === undefined) break;
+      expect([next_from > from, times < 20]).toEqual([true, true]);
+      from = next_from;
+    }
+    expect(whole).toBe(`${"‹U+E0101›".repeat(20_000)}end`);
+  });
+
+  it("with addresses of thousands of letters: the first ones come, and it says how many more there are", async () => {
+    const link = { text: "x".repeat(200), url: `https://site.example/${"y".repeat(1_900)}` };
+    const { text: words } = await said({ do: "text" }, { links: Array(80).fill(link) });
+    expect(words.length).toBeLessThan(20_000);
+    const { links = [], more_links = 0 } = pieceOf(words);
+    expect(links.length).toBeGreaterThan(3);
+    expect(links.length + more_links).toBe(80);
+  });
+});
+
 describe("the words of a page", () => {
   it("have no sign that nobody sees: what never belongs to a text is gone, and the rest is written out", async () => {
     // Letters hidden behind one that everybody sees, as variants of it, and ends of lines that only a program knows.

@@ -14,7 +14,11 @@ export type PictureSize = (typeof SIZES)[number];
 
 /** So many letters of a page at once. The rest comes with `from`. */
 const MOST_LETTERS = 12_000;
+/** So many as they are written: a sign that nobody sees takes nine. */
+const MOST_WRITTEN = 24_000;
 const MOST_LINKS = 60;
+/** All links of a page together. An address alone can have 2,000 letters. */
+const MOST_LINK_LETTERS = 16_000;
 const MOST_HOSTS = 10;
 const MOST_REFUSED = 10;
 /** The start of the browser, the page and what belongs to it. */
@@ -194,16 +198,33 @@ function openedText({ ok, url, title, reason, refused }: OpenedPage): Outcome {
 function readText({ url, title, text, links, isCut }: ReadPage, from: number): Outcome {
   // Whole letters: the half of one is a sign that nobody can read.
   const letters = [...text];
-  const words = letters.slice(from, from + MOST_LETTERS);
+  let words = letters.slice(from, from + MOST_LETTERS);
+  while (words.length > 1 && lineOfData({ text: words.join("") }).length > MOST_WRITTEN)
+    words = words.slice(0, words.length >> 1);
   const next = from + words.length;
   const hasMore = next < letters.length;
+  const shown = from === 0 ? firstOf(links) : [];
   return framed({
     ...{ url, title, text: words.join("") },
-    ...(from === 0 ? { links: links.slice(0, MOST_LINKS).map((link) => ({ ...link })) } : {}),
-    ...(from === 0 && links.length > MOST_LINKS ? { more_links: links.length - MOST_LINKS } : {}),
+    ...(from === 0 ? { links: shown } : {}),
+    ...(from === 0 && links.length > shown.length
+      ? { more_links: links.length - shown.length }
+      : {}),
     ...(hasMore ? { next_from: next } : {}),
     ...(!hasMore && isCut ? { is_cut: true } : {}),
   });
+}
+
+/** The first links of a page, so many as have room. */
+function firstOf(links: ReadPage["links"]): { text: string; url: string }[] {
+  let room = MOST_LINK_LETTERS;
+  const end = links.findIndex((link) => {
+    room -= lineOfData({ ...link }).length;
+    return room < 0;
+  });
+  return links
+    .slice(0, Math.min(MOST_LINKS, end < 0 ? links.length : end))
+    .map((link) => ({ ...link }));
 }
 
 /** The model does not see it, and says so to nobody as if it had. */
