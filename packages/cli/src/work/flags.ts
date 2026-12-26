@@ -117,6 +117,10 @@ export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> 
   return rows;
 }
 
+/** Whether a run of this model may propose jobs to the person: the owner has switched the tool on. */
+export const maySchedule = async (system: KernelClient, modelId: string): Promise<boolean> =>
+  isOn(OWN_TOOL_FLAGS.schedule.flag_id, modelId, await storedFlags(system));
+
 /** Stores a value for one model or for every model. What was measured about the flag stays with it. */
 export function storeFlag(
   owner: KernelClient,

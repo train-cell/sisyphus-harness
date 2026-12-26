@@ -47,6 +47,11 @@ run, whatever the row does not name, and nobody is asked about it.** They can on
 gets exactly what its description needs (`rightsOf` in `packages/cron/src/rights.ts`), and you see that list before your yes. The network is never
 in it by itself: a job that needs a host names it. Every answer of the kernel about a job has `permissions_applied: true`.
 
+A model can propose a job with the tool `schedule`, when you have switched it on (`flags set tools.schedule on`). The proposal is a question that
+waits for you, at most for a day and never longer than until its first moment, also when the conversation is over. `approve CODE` shows what the
+job does, its next moments and its rights, and only your yes makes it a job. It never has more rights, tokens or money than the run that
+proposes it, and a job never proposes a job.
+
 ## Say when
 
 | Greek | English | Stored |

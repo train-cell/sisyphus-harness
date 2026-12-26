@@ -12,17 +12,10 @@ import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
-import { storedFlags } from "../work/flags.ts";
+import { maySchedule, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
-import {
-  announced,
-  bytesOf,
-  type Chosen,
-  chooseForRun,
-  recordOfChoice,
-  routedOf,
-} from "../work/route.ts";
+import { announced, bytesOf, chooseForRun, recordOfChoice, routedOf } from "../work/route.ts";
 import { waysOn, whatChanged } from "../work/same-model.ts";
 import { heldIn, staysHere, storyOf } from "../work/story.ts";
 import type { Choices, Last } from "./choices.ts";
@@ -56,9 +49,10 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { mode, caps, last, preference } = choices;
   const { widerChecks: isWide } = EFFORTS[preference];
   let cast: Judged | null = null;
-  const choose = async (goal: string): Promise<Chosen["privacy"]> => {
+  const choose = async (goal: string) => {
     cast = await castIn(given, goal);
-    return cast.chosen.privacy;
+    const { privacy, model } = cast.chosen;
+    return { privacy, mayPropose: await maySchedule(system, model.info.id) };
   };
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {

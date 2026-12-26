@@ -40,16 +40,23 @@ export interface PipelineOptions {
 const NOT_STOPPED = "ERR_NOT_STOPPED";
 const DEFAULT_GRACE_MS = 4_000;
 
-/** Tools that ask the kernel for nothing, because they can do nothing but call other tools through this same way. */
+/** Tools that ask the kernel for nothing here: they only call other tools through this same way, or the kernel judges their one call itself. */
 const RIGHTLESS = new WeakSet<Tool>();
 
 /**
- * For a tool that asks nothing of its own: the two tools of this package that call others, and a tool of a grown tool pack, whose every
- * call the kernel judges itself (`trust.run_part`, D51). Such a tool may give no ask; any other tool that gives none is refused.
+ * For a tool that asks nothing of its own: the two tools of this package that call others, a tool of a grown tool pack, whose every call the
+ * kernel judges itself (`trust.run_part`, D51), and `schedule`, whose one call the kernel judges too (`cron.propose`). Such a tool may give no
+ * ask; any other tool that gives none is refused.
  */
 export function withoutRights(tool: Tool): Tool {
   RIGHTLESS.add(tool);
   return tool;
+}
+
+/** The same tool with something around its `prepare`. It needs what the first one needs, also when that is nothing. */
+export function withPrepare(tool: Tool, prepare: Tool["prepare"]): Tool {
+  const copy = { ...tool, prepare };
+  return RIGHTLESS.has(tool) ? withoutRights(copy) : copy;
 }
 
 /** A call on its way. It can begin once, and only after a yes. */

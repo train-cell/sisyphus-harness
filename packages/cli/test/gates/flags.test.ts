@@ -153,6 +153,8 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         system: shop.at.system,
         // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
         helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+        // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.
+        calendar: { propose: () => Promise.reject(new Error("nobody proposes here")) },
       }).tools.some((tool) => tool.name === name),
     ),
   ),

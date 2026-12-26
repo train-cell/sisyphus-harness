@@ -3,7 +3,7 @@
  * the jobs and decides who may change them; the scheduler starts them.
  */
 import { createHash } from "node:crypto";
-import type { ContractTypes } from "@harness/protocol";
+import type { ApprovalQuestion, ContractTypes } from "@harness/protocol";
 import { type Blueprint, blueprintText, parseBlueprint } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
@@ -163,6 +163,20 @@ export class CronService {
     });
     this.#onChange();
     return job;
+  }
+
+  /**
+   * A run wants this job. The kernel asks the person and registers nothing, and it refuses a job that may do more than the run. The answer is
+   * the question, which stays open when the run has ended.
+   */
+  async ask(
+    proposal: Proposal,
+    run: { readonly run_id: string; readonly lease_epoch: number },
+  ): Promise<ApprovalQuestion> {
+    this.#refuseJobs();
+    const { run_id, lease_epoch } = run;
+    const job = await this.#stored(proposal);
+    return this.#call("cron.propose", { run_id, lease_epoch, job });
   }
 
   /** Every job, by name. One that cannot be read is in the list too. */

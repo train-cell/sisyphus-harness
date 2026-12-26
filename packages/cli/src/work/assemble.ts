@@ -85,9 +85,10 @@ import { askedByPerson } from "./begin.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { isOn, storedFlags } from "./flags.ts";
+import { EVERY_MODEL, isOn, storedFlags, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
+import { scheduleDesk } from "./job-wish.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
@@ -262,6 +263,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers },
+      // The contract says whether the run may, and it says so only for a run of a person (`begin`).
+      calendar: contract.tool_classes.includes("cron")
+        ? scheduleDesk({
+            ...{ system, run, model: model.name, note },
+            hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
+          })
+        : null,
     }),
     close,
   );

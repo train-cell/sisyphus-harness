@@ -7,6 +7,7 @@ import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from
 import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
+import { maySchedule } from "./flags.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
@@ -90,7 +91,10 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
         git_branch: copy?.branch ?? project.branch,
       })
     ).session_id;
-  const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
+  // Only a run that a person asks for: the kernel refuses the proposal of any other one too.
+  const isOfPerson = !WITHOUT_PERSON.has(surface) && origin === undefined;
+  const mayPropose = isOfPerson && (await maySchedule(system, chosen.model.info.id));
+  const contract = contractOf({ ...given, sessionId, mayPropose, privacy: chosen.privacy });
   return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);
 }
 

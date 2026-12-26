@@ -30,6 +30,7 @@ export {
   type JobLine,
   type JobWish,
   type Proposal,
+  proposalOf,
   type ServiceOptions,
 } from "./service.ts";
 export { HELD_BY_QUIET_HOURS, Messages } from "./tell.ts";

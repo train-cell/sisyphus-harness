@@ -55,6 +55,7 @@ it("lists every flag of the program, all off", async () => {
     "tools.note",
     "tools.past",
     "tools.recall",
+    "tools.schedule",
     "tools.shortlist",
     "trust.auto_review",
     "voice.hear",

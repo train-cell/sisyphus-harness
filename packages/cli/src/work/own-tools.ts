@@ -11,7 +11,10 @@ import {
   type OwnTool,
   pastTool,
   recallTool,
+  type ScheduleDesk,
+  scheduleTool,
   type Tool,
+  withPrepare,
 } from "@harness/tools";
 import { memoryProgramOf } from "../web/memory.ts";
 import { type FeatureFlag, isOn } from "./flags.ts";
@@ -25,6 +28,8 @@ export interface OwnToolsGiven {
   readonly system: Pick<KernelClient, "call">;
   /** Null for a run that is a helper itself. */
   readonly helpers: HelperDesk | null;
+  /** Null for a run that may not propose a job. */
+  readonly calendar: ScheduleDesk | null;
 }
 
 export class OwnTools {
@@ -32,7 +37,7 @@ export class OwnTools {
   readonly #uses = new Map<string, number>();
   readonly #memory: ReturnType<typeof memoryProgramOf>;
 
-  constructor({ appHome, modelId, isLocal, flags, system, helpers }: OwnToolsGiven) {
+  constructor({ appHome, modelId, isLocal, flags, system, helpers, calendar }: OwnToolsGiven) {
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
@@ -46,6 +51,7 @@ export class OwnTools {
             (await system.call("trust.redact_many", { texts: [...texts], pieces: [] })).changed
               .length > 0,
         }),
+      schedule: () => (calendar === null ? null : scheduleTool(calendar)),
       helper: () => (helpers === null ? null : helperTool(helpers)),
     };
     const names = (Object.keys(all) as OwnTool[]).filter((name) =>
@@ -67,18 +73,15 @@ export class OwnTools {
   }
 
   #counted(flag: string, tool: Tool): Tool {
-    return {
-      ...tool,
-      prepare: async (...given) => {
-        const action = await tool.prepare(...given);
-        return {
-          ...action,
-          run: (context) => {
-            this.#uses.set(flag, (this.#uses.get(flag) ?? 0) + 1);
-            return action.run(context);
-          },
-        };
-      },
-    };
+    return withPrepare(tool, async (...given) => {
+      const action = await tool.prepare(...given);
+      return {
+        ...action,
+        run: (context) => {
+          this.#uses.set(flag, (this.#uses.get(flag) ?? 0) + 1);
+          return action.run(context);
+        },
+      };
+    });
   }
 }
