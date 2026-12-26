@@ -42,7 +42,7 @@ import { takenBack } from "../work/learn.ts";
 import { quietly } from "../work/learn-lines.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
+import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { heldIn, staysHere, storyOf } from "../work/story.ts";
@@ -99,6 +99,8 @@ ${WAY_HELP}`,
 
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
+  // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
+  const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   const typed = await goalOf(invocation);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
@@ -231,6 +233,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
   output.note(look.quiet(`· ${announced(chosen, atTerminal ? null : caps)}`));
+  const noKey = await keyMissing(chosen.model, system);
+  if (noKey !== null) output.note(look.warn(`· ${noKey}`));
   if (way.plan !== null) note(wayText(way.choice, planner, model.name));
 
   // A surface of this program may have named the run, so that a message that comes again finds it (the phone task).
@@ -295,6 +299,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       ...(copy === null
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+      ...(origin === undefined ? {} : { origin }),
     });
     return { grant, ...stood };
   };
@@ -316,12 +321,26 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
+    ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);
+}
+
+/** A try of a plugin (plan §12, point 6): the run has the parts of `folder` in place of the stored ones, and its origin is a test. */
+export function runTested(invocation: Invocation, folder: string, goal: string): Promise<ExitCode> {
+  const { given } = invocation;
+  return start({
+    ...invocation,
+    given: {
+      ...given,
+      places: [goal],
+      options: { ...given.options, parts: folder, origin: "test" },
+    },
+  });
 }
 
 export function preferenceIn(given: Given, usual: Preference = "balanced"): Preference {

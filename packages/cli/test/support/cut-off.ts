@@ -7,15 +7,20 @@ const PROGRAM = join(import.meta.dirname, "../../src/bin.ts");
 /** The kernel gives a run away five seconds after its worker is gone. */
 const LOST_MS = 5_500;
 
+/** A run in a program of its own, which waits long enough for an answer. */
+export function startRun(shop: Workshop, goal: string, words: readonly string[] = []): Started {
+  return startProgram(shop, ["run", goal, "--wait-minutes", "5", ...words]);
+}
+
 /** The real program as a process of its own, without a terminal. `gone` has its exit code, or null when a signal has ended it. */
-export function startRun(
-  shop: Workshop,
-  goal: string,
-  words: readonly string[] = [],
-): { readonly child: ChildProcess; readonly gone: Promise<number | null> } {
+export interface Started {
+  readonly child: ChildProcess;
+  readonly gone: Promise<number | null>;
+}
+
+export function startProgram(shop: Workshop, words: readonly string[]): Started {
   const { PATH = "", TMPDIR = "" } = process.env;
-  const all = [PROGRAM, "run", goal, "--wait-minutes", "5", ...words];
-  const child = spawn(process.execPath, all, {
+  const child = spawn(process.execPath, [PROGRAM, ...words], {
     env: { PATH, TMPDIR, ...shop.env },
     cwd: shop.root,
     stdio: "ignore",

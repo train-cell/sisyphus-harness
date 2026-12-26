@@ -1,0 +1,36 @@
+[
+  {
+    "name": "sum",
+    "description": "Προσθέτει αριθμούς. Δώσε args.numbers, μια λίστα με έως 50 αριθμούς. (Adds numbers: give args.numbers, a list of up to 50 numbers.)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "numbers": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 50
+        }
+      },
+      "required": ["numbers"],
+      "additionalProperties": false
+    },
+    "reads_only": true
+  },
+  {
+    "name": "count_words",
+    "description": "Μετράει τις λέξεις ενός κειμένου. Δώσε args.text. (Counts the words of a text: give args.text.)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "reads_only": true
+  }
+]

@@ -137,11 +137,17 @@ export {
   openAiCompatible,
 } from "./providers/adapter.ts";
 export {
+  CONFORMANCE_CHECKS,
+  type ConformanceFinding,
+  conformanceOf,
+} from "./providers/conformance.ts";
+export {
   type Credential,
   type CredentialBroker,
   type CredentialRequest,
   Secret,
 } from "./providers/credentials.ts";
+export type { Carrier } from "./providers/transport.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,

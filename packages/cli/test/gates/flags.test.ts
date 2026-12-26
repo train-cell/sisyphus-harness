@@ -28,6 +28,7 @@ import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flags.ts";
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
+import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
 import {
   EVOLVE_FLAGS,
@@ -176,6 +177,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
   ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
   [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
+  [TOOLPACKS_FLAG.flag_id, fromRows((rows) => isOn(TOOLPACKS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 

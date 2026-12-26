@@ -17,6 +17,10 @@ All are off in a new profile. While one is off, nothing of it is asked and nothi
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
 
+**No switch takes a change back.** `sisyphus evolve auto off` only means that nothing more comes into use without your yes. A change that is on
+trial already goes on in one of five new conversations of its project, and `sisyphus evolve` names it with the command that takes it
+back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation gets it, and those that have it keep it.
+
 ## Commands
 
 ```bash
@@ -174,6 +178,9 @@ you can refuse it, so that its part is free again.
   A conversation whose numbers are damaged is left out, and `doctor` names it.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
   The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
+- **The tries of a lesson** (each lesson that you teach is tried twice before you see it) stand in lines of their own, with what they have
+  used in the last 30 days. A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
+  lesson, so this is one sum for all of them.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
   When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
   computer is shown in tokens. Work whose price nobody knows says so, and does not look free.

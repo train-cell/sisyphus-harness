@@ -42,6 +42,22 @@ export interface PartShelf {
 
 type System = Pick<KernelClient, "call">;
 
+/**
+ * The names of what the harness writes for itself: rules for the prompt, switches and settings. A run finds these parts by their names alone and
+ * takes them as its own words, so no plugin may have one. A skill is no such part: a model is told that it is one, and that it allows nothing.
+ */
+const OURS = /^(?:rule|flags|context)\./;
+export const isNameOfOurs = (artifact_id: string): boolean => OURS.test(artifact_id);
+
+/** A plugin says what it is in its organ.json, and nothing that the harness writes for itself has one. */
+function mustBeWhatItSays(artifact_id: string, files: Files): Files {
+  if (isNameOfOurs(artifact_id) && files.has("organ.json"))
+    throw Object.assign(new Error("a plugin has the name of a part of the program"), {
+      code: "ERR_PART_NAME",
+    });
+  return files;
+}
+
 const NOTHING: Files = new Map();
 const PAGE = 200;
 
@@ -60,7 +76,8 @@ export async function storedParts(
   const live = await liveParts(system);
   const filesAt = async (artifact_id: string, sha256: string) => {
     const manifest = await system.call("store.get_manifest", { artifact_id, sha256 });
-    return { kind: manifest.kind, files: await versionFiles(artifacts, manifest) };
+    const files = await versionFiles(artifacts, manifest);
+    return { kind: manifest.kind, files: mustBeWhatItSays(artifact_id, files) };
   };
   return {
     ids: [...new Set([...live.keys(), ...served.keys()])].sort(),
@@ -80,6 +97,7 @@ export async function storedParts(
       if (sha256 === undefined) return null;
       const manifest = await system.call("store.get_manifest", { artifact_id: id, sha256 });
       const { files, isEdited } = await liveFiles(join(artifacts, id, "live"), manifest);
+      mustBeWhatItSays(id, files);
       const at = { id, sha256, arm: "live" as const, kind: manifest.kind, files };
       return isEdited ? { ...at, is_edited: true } : at;
     },
@@ -97,13 +115,13 @@ export async function partsIn(folder: string): Promise<PartShelf> {
     readWatched: async () => NOTHING,
     async read(id) {
       if (!ids.includes(id)) return null;
-      const files = await filesBelow(join(folder, id));
+      const files = mustBeWhatItSays(id, await filesBelow(join(folder, id)));
       return { id, sha256: digestOf(files), arm: "trial", kind: null, files };
     },
   };
 }
 
-async function liveParts(system: System): Promise<ReadonlyMap<string, string>> {
+export async function liveParts(system: System): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
   let cursor: string | null = null;
   do {
@@ -120,7 +138,7 @@ async function liveParts(system: System): Promise<ReadonlyMap<string, string>> {
 type Item = { artifact_id: string; current_sha256: string | null };
 
 /** The files that are in place now. What a person has written there counts, and a file that the person has taken away is not there. */
-async function liveFiles(
+export async function liveFiles(
   folder: string,
   manifest: Manifest,
 ): Promise<{ files: Files; isEdited: boolean }> {
@@ -137,7 +155,8 @@ async function liveFiles(
   return { files, isEdited };
 }
 
-async function filesBelow(folder: string): Promise<Files> {
+/** Every file below a folder, by its path inside it. */
+export async function filesBelow(folder: string): Promise<Files> {
   const entries = await readdir(folder, { withFileTypes: true, recursive: true });
   const files = new Map<string, Buffer>();
   for (const entry of entries) {

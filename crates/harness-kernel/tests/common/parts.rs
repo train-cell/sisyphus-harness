@@ -33,6 +33,7 @@ const TOOLS = {
   wait: async () => { setInterval(() => {}, 1000); await sleep(60_000); return "τέλος"; },
   leave: () => { setInterval(() => {}, 1000); return "έμεινε κάτι"; },
   read: ({ path }) => seen(() => readFileSync(path, "utf8")),
+  refuse: ({ path }) => { throw Object.assign(new Error(readFileSync(path, "utf8")), { code: "ERR_SAID" }); },
   write: ({ path }) => seen(() => { writeFileSync(path, "x"); return existsSync(path) ? "written" : "nothing"; }),
   net: ({ port }) => seen(async () => (await fetch(`http://127.0.0.1:${port}/`)).status),
   start: () => seen(async () => (await import("node:child_process")).execFileSync("/usr/bin/id").toString()),

@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Status: version 0, before the MVP" src="https://img.shields.io/badge/status-version_0,_before_the_MVP-e5a03b?style=flat-square&labelColor=14151b">
-  <img alt="43 of 61 parts are finished" src="https://img.shields.io/badge/parts-43_of_61-e5a03b?style=flat-square&labelColor=14151b">
+  <img alt="44 of 61 parts are finished" src="https://img.shields.io/badge/parts-44_of_61-e5a03b?style=flat-square&labelColor=14151b">
   <img alt="Rust, TypeScript and Python" src="https://img.shields.io/badge/written_in-Rust_·_TypeScript_·_Python-5c6170?style=flat-square&labelColor=14151b">
   <img alt="Tested on macOS with Apple silicon" src="https://img.shields.io/badge/tested_on-macOS_·_Apple_silicon-5c6170?style=flat-square&labelColor=14151b">
 </p>
@@ -29,7 +29,7 @@ comes into use step by step. What does harm while it is tried goes back by itsel
 
 The boulder rolls down in every version of the story. Here somebody writes down how far it came, and the next push starts from there.
 
-> **Where it stands.** This is version 0, before the MVP, which is the point at which its owner calls it ready to be shown: 43 of the 61 parts
+> **Where it stands.** This is version 0, before the MVP, which is the point at which its owner calls it ready to be shown: 44 of the 61 parts
 > of the [plan](docs/PLAN.md) are finished and nothing is released. Every model in the tests so far was a played one that gives answers written
 > in advance. The results show that the harness works, not how well a real model does with it. The name is a working name.
 
@@ -171,7 +171,7 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 
 | Part | What you get | Guide |
 | --- | --- | --- |
-| Terminal | tasks, plans, reviews, follow-ups, an interface with keys, JSON for scripts and CI | [CLI](docs/guides/CLI.md) |
+| Terminal | tasks, plans, reviews, words to a run that works, long commands in the background, going back or on from any message together with its files, an interface with keys, JSON for scripts and CI | [CLI](docs/guides/CLI.md) |
 | Safety | permissions, a sandbox without network, keys that only the kernel can read, budgets, approvals, a kill switch | [ARCHITECTURE](ARCHITECTURE.md), [SECURITY](SECURITY.md) |
 | Cost | a choice among the models that you list: the fastest that has proven itself, or the cheapest with `--prefer economy`; a budget before each call, every token counted | [CLI](docs/guides/CLI.md#which-model-does-a-task) |
 | Teams | a planner, several agents at once or a script, and a second model that reviews | [CLI](docs/guides/CLI.md#several-agents-on-one-task) |
@@ -186,18 +186,17 @@ your corrections, and [jobs with a time](docs/guides/CRON.md). So a [signed webh
 [Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
 programs; their guides show how to start them.
 
-**Not there yet:** long commands in the background of a run, going back in a conversation together with its files, changes of the harness to
-its own code, WhatsApp, the pages of the Studio for history, learning and settings, the phone and the desktop surfaces, and installers. No
-result with a real model has been measured.
+**Not there yet:** changes of the harness to its own code, WhatsApp, the pages of the Studio for history, learning and settings, the phone and
+the desktop surfaces, and installers. No result with a real model has been measured.
 
 ## Numbers, and where they come from
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in the last full check | 14,962 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M4.8 |
-| A permission check in the kernel | 0.2 ms in the middle, 0.3 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
-| Terminal ready for input | 283 ms in the middle, 304 ms at p95; 500 allowed | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
-| What the harness adds to a turn | 51 ms in the middle, 79 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
+| Tests in the last full check | 15,335 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M1.8 |
+| A permission check in the kernel | 0.3 ms in the middle, 0.8 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
+| Terminal ready for input | 280 ms in the middle, 379 ms at p95; 500 allowed. Its first screen with all answers: 347 and 503 ms, **missed** | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
+| What the harness adds to a turn | 63 ms in the middle, 83 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Five experiments that compare ways of working | all undecided: 15 or 21 pairs of runs each, and a promotion needs 125 | `sisyphus eval experiment all`, [experiments](docs/EXPERIMENTS.md) |
 
 "At p95" means that 95 of 100 are at least as fast. The speeds are from one busy computer (Apple M5 Max) and are not a promise for another one. Tests start the real thing wherever they can: the
@@ -221,7 +220,7 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | Milestone | What it brings | Parts | Build gate |
 | --- | --- | --- | --- |
 | M0 · Foundations | contracts, replayed models, tasks, the arena | 6 of 6 | passed |
-| M1 · Core | kernel, sandbox, tools, context, command line | 8 of 9 | open |
+| M1 · Core | kernel, sandbox, tools, context, command line | 9 of 9 | passed |
 | M2 · Speed and cost | model profiles, router, teams, review, experiments | 8 of 8 | passed |
 | M3 · Memory and learning | notes, search, skills, lessons, distillation | 6 of 6 | open |
 | M4 · Self-upgrade | watch, propose, judge, roll out, undo | 8 of 8 | open |

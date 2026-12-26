@@ -6,6 +6,7 @@ mod common;
 use common::evolving::{Lab, PILOT, Task, code_of, text};
 use common::machine::{ok, refused};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 const PART: &str = "rule.follow-up";
 
@@ -80,6 +81,30 @@ fn nothing_goes_on_by_itself_without_the_seal_and_the_switch() {
     );
     lab.home.switches(true, true);
     assert_eq!(lab.step(promote, "cand-1")["status"], "promoted");
+}
+
+/// What `evolve auto off` says to the person (`packages/cli/src/history/status.ts`) stands on this.
+#[test]
+fn a_trial_that_has_begun_goes_on_without_the_switch_until_somebody_takes_it_back() {
+    let mut lab = Lab::new();
+    lab.accepted("cand-1", PART, "Κράτα το έργο.");
+    let story = lab.step("promotion.start_shadow", "cand-1");
+    assert_eq!(story["way"]["decided_by"], "automatic");
+    lab.step("promotion.start_canary", "cand-1");
+    lab.autopromote(false);
+    // What forty new conversations have of it.
+    let had = |lab: &mut Lab, when: &str| -> BTreeSet<Option<String>> {
+        let one = |number| {
+            let went = lab.session(&format!("{when}-{number}"), PILOT, |_| Task::Good);
+            went.arms.get("cand-1").cloned()
+        };
+        (0..40).map(one).collect()
+    };
+    let [new, old] = ["new", "old"].map(|arm| Some(arm.to_owned()));
+    assert_eq!(had(&mut lab, "off"), BTreeSet::from([new, old]));
+    lab.undo("cand-1", json!({}));
+    assert_eq!(lab.status("cand-1"), "rolled_back");
+    assert_eq!(had(&mut lab, "undone"), BTreeSet::from([None]));
 }
 
 #[test]

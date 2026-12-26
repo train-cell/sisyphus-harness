@@ -4,7 +4,7 @@
  * (`word-probe`). How the gate comes to it stands in `python/tests/harness_eval/gate`.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -27,8 +27,18 @@ export const RULE = ruleId(MODEL);
 export const SWITCHES = switchesId(MODEL);
 /** The run of the calendar that the changes are from. It stays open. */
 export const NIGHT = "run-night";
+const PILOT = "pilot";
 
 export type Texts = Readonly<Record<string, string>>;
+
+/** Who decides after the gate: the owner, or nobody but the gate (Ring 2A with the switch of the owner). */
+type Decides = "owner" | "automatic";
+
+/** The place of a version of the harness's own parts: a skill, a policy or a context, in ring 2A when the test names no other ring. */
+export function placeOf(artifact_id: string, ring: Place["ring"] = "ring_2a"): Place {
+  const kind = KINDS[artifact_id.split(".")[0] ?? ""] ?? "prompt_module";
+  return { kind, ring };
+}
 
 /** The files of a setting for a model. */
 export const settingOf = (trigger_ratio: number, procedural_allowance_tokens: number): Texts => ({
@@ -73,6 +83,31 @@ const KINDS: Readonly<Record<string, Manifest["kind"]>> = {
   flags: "context_policy",
 };
 
+/** Where a version goes in the store: its kind and its ring. A tool pack is `mcp_policy` in ring 2B (`organ-sdk` kinds.ts and policy.ts). */
+export interface Place {
+  readonly kind: Manifest["kind"];
+  readonly ring: Manifest["ring"];
+  /** The files that are programs: they get the execute bit, and the manifest says so. */
+  readonly executable?: readonly string[];
+}
+export const TOOL_PACK: Place = { kind: "mcp_policy", ring: "ring_2b" };
+/** A hook that a plugin brings: a hook file puts it in ring 2B, and the store keeps it as a `hook`. */
+export const HOOK_PLACE: Place = { kind: "hook", ring: "ring_2b" };
+
+/** The text of every file of a folder, with the names that it has inside it. The modes are not kept: no part of a test has one that runs. */
+export function folderTexts(folder: string): Texts {
+  const texts: Record<string, string> = {};
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) walk(join(dir, entry.name), path);
+      else texts[path] = readFileSync(join(dir, entry.name), "utf8");
+    }
+  };
+  walk(folder, "");
+  return texts;
+}
+
 export class Changes {
   readonly #home: string;
   readonly #system: System;
@@ -106,7 +141,7 @@ export class Changes {
     artifact_id: string,
     texts: Texts,
     old: string | null,
-    ring: "ring_1" | "ring_2a",
+    place: Place,
   ): Promise<string> {
     const folder = join(this.#home, "candidates", artifact_id);
     rmSync(folder, { recursive: true, force: true });
@@ -114,19 +149,26 @@ export class Changes {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([path, text]) => {
         mkdirSync(dirname(join(folder, path)), { recursive: true });
-        writeFileSync(join(folder, path), text, { mode: 0o644 });
+        const executable = place.executable?.includes(path) ?? false;
+        writeFileSync(join(folder, path), text, { mode: executable ? 0o755 : 0o644 });
         const sha256 = createHash("sha256").update(text).digest("hex");
-        return { path, sha256, bytes: Buffer.byteLength(text), executable: false };
+        return { path, sha256, bytes: Buffer.byteLength(text), executable };
       });
     const sha256 = canonicalSha256(files);
-    const kind = KINDS[artifact_id.split(".")[0] ?? ""] ?? "prompt_module";
     this.#number += 1;
     const before =
       old === null
         ? null
         : await this.#system.call("store.get_manifest", { artifact_id, sha256: old });
     const manifest: Manifest = {
-      ...{ artifact_id, kind, ring, version: `1.0.${this.#number}`, sha256, files },
+      ...{
+        artifact_id,
+        kind: place.kind,
+        ring: place.ring,
+        version: `1.0.${this.#number}`,
+        sha256,
+        files,
+      },
       origin: { kind: "harness", reference: "case-1" },
       ...(before === null
         ? {}
@@ -147,10 +189,10 @@ export class Changes {
     artifact_id: string,
     texts: Texts,
     cluster = `case-${id}`,
-    ring: "ring_1" | "ring_2a" = "ring_2a",
+    place: Place = placeOf(artifact_id),
   ) {
     const old = await this.live(artifact_id);
-    const sha256 = await this.#stage(artifact_id, texts, old, ring);
+    const sha256 = await this.#stage(artifact_id, texts, old, place);
     const lock = { kind: "artifact", name: artifact_id } as const;
     const { trial } = await this.#system.call("guards.acquire_lock", {
       ...{ locks: [lock], owner: id, wait_ms: 0 },
@@ -195,15 +237,17 @@ export class Changes {
   }
 
   /**
-   * The word of the gate. `decides` says who decides after it: the owner, or the gate itself (`automatic`, Ring 2A: the change is then a
-   * line of the daily digest, and no card).
+   * The word of the gate. A part of ring 2B has the receipt of the kit first: the kernel starts the kit itself. `decides` says who decides
+   * after the gate: the owner, or the gate itself (`automatic`, Ring 2A: the change is then a line of the daily digest, and no card).
    */
   async decide(
     id: string,
     decision: "accept" | "reject",
-    decides: "owner" | "automatic" = "owner",
+    decides: Decides = "owner",
   ): Promise<void> {
     const candidate = await this.#candidate(id);
+    if (candidate.trust_ring === "ring_2b")
+      await this.#system.call("promotion.check_part", { candidate_id: id });
     const passed = { state: "passed", code: "PASS" };
     const failed = { state: "failed", code: "REJECT_REGRESSION" };
     const said = {
@@ -220,6 +264,7 @@ export class Changes {
       policy_sha256: createHash("sha256").update(RULES).digest("hex"),
       evidence_sha256: "ab".repeat(32),
     };
+    // stands in: a whole trial of the arena, some two thousand attempts. Everything after the word is the kernel's own work.
     probeWord(this.#home, JSON.stringify(said));
   }
 
@@ -264,16 +309,33 @@ export class Changes {
     artifact_id: string,
     texts: Texts,
     project: string,
-    decides: "owner" | "automatic" = "owner",
+    place: Place = placeOf(artifact_id),
+    decides: Decides = "owner",
   ): Promise<string> {
-    const sha256 = await this.propose(id, artifact_id, texts);
+    const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
+    await this.#watch(id, project, decides);
+    return sha256;
+  }
+
+  async #watch(id: string, project: string, decides: Decides = "owner"): Promise<void> {
     await this.decide(id, "accept", decides);
     if (decides === "owner") {
       await this.step("promotion.start_shadow", id, project);
       await this.yes(id);
     }
     await this.step("promotion.start_shadow", id, project);
+  }
+
+  /** The same, up to the moment from which some of the new conversations of the project "pilot" get it. */
+  async onTrial(id: string, artifact_id: string, texts: Texts): Promise<string> {
+    const sha256 = await this.watched(id, artifact_id, texts, PILOT);
+    await this.#toTrial(id);
     return sha256;
+  }
+
+  async #toTrial(id: string): Promise<void> {
+    while ((await this.story(id)).waits_for === "choices") await this.conversation();
+    await this.step("promotion.start_canary", id);
   }
 
   /** The same, and then tried in conversations that all go well, until it is in use. */
@@ -281,31 +343,42 @@ export class Changes {
     id: string,
     artifact_id: string,
     texts: Texts,
-    decides: "owner" | "automatic" = "owner",
+    place?: Place,
+    decides: Decides = "owner",
   ): Promise<string> {
-    const project = "pilot";
-    const sha256 = await this.watched(id, artifact_id, texts, project, decides);
-    while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
-    await this.step("promotion.start_canary", id);
+    const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
+    await this.wins(id, decides);
+    return sha256;
+  }
+
+  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. */
+  async wins(id: string, decides: Decides = "owner"): Promise<void> {
+    await this.#watch(id, PILOT, decides);
+    await this.#toTrial(id);
     while ((await this.story(id)).status === "canary") {
-      await this.#conversation(project);
+      await this.conversation();
       await this.step("promotion.promote", id);
     }
     const { status, reason } = await this.story(id);
     if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
-    return sha256;
   }
 
   /** A change of the gate alone that cannot choose in a conversation, so that the kernel takes it back by itself. */
   async failed(id: string, artifact_id: string, texts: Texts): Promise<void> {
     const project = "pilot-of-a-failure";
-    await this.watched(id, artifact_id, texts, project, "automatic");
-    await this.#conversation(project, "error");
+    await this.watched(id, artifact_id, texts, project, undefined, "automatic");
+    await this.conversation(project, "error");
     await this.step("promotion.start_canary", id);
   }
 
-  /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
-  async #conversation(project_id: string, new_choice = "yes"): Promise<void> {
+  /**
+   * One new conversation of a project, "pilot" when nothing is said, with one task that is solved. No model has a part in it: the kernel only
+   * sees how it ends. Gives the version that it had of each change.
+   */
+  async conversation(
+    project_id = PILOT,
+    new_choice = "yes",
+  ): Promise<Readonly<Record<string, string>>> {
     this.#number += 1;
     const run_id = `run-talk-${this.#number}`;
     const { session_id } = await this.#system.call("ledger.session_create", {
@@ -345,6 +418,7 @@ export class Changes {
     } finally {
       worker.close();
     }
+    return Object.fromEntries(versions.map(({ candidate_id, arm }) => [candidate_id, arm]));
   }
 
   /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the name of what changes. */

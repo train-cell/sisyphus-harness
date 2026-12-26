@@ -214,15 +214,17 @@ fn only_the_owner_gives_the_mark_and_only_on_a_connection_of_the_owner() {
 }
 
 /// Secrets, pairing, the mark, the switches, a promotion: none of these is a question that somebody could answer, and a device that acts for
-/// the owner cannot call them. It can do the three things that every device can.
+/// the owner cannot call them. It can do the three things that every device can, and it can refuse a change of the harness or take one back
+/// (D67). A device without the mark cannot do these two either.
 #[test]
-fn a_device_with_the_mark_can_call_nothing_new() {
+fn a_device_with_the_mark_can_call_only_two_methods_more() {
     let home = Home::new();
     let _kernel = start_calm(&home);
     let (_, token) = marked(&home, GREEK);
     let mut device = connect(&home, &token);
     let before = state(&home);
     let own = ["kernel.ping", "kernel.version", "trust.approval_resolve"];
+    let with_the_mark = ["promotion.reject", "promotion.roll_back"];
     let there: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.state, State::Registered))
@@ -245,10 +247,24 @@ fn a_device_with_the_mark_can_call_nothing_new() {
     let not_own = |method: &&&str| !own.contains(method) && **method != "kernel.handshake";
     for method in there.iter().filter(not_own) {
         let code = refused(&mut device, method, json!({}));
-        assert_eq!(code, "ERR_DENIED", "{method}");
+        if with_the_mark.contains(method) {
+            assert_eq!(code, "ERR_SCHEMA_TYPE", "{method}");
+        } else {
+            assert_eq!(code, "ERR_DENIED", "{method}");
+        }
     }
     ok(&mut device, "kernel.ping", json!({}));
     assert_unchanged(&home, &before);
+    let (_, token) = pair(&home, "tablet");
+    let mut unmarked = connect(&home, &token);
+    for method in with_the_mark {
+        let change = json!({"candidate_id": "cand-1", "reason": "no"});
+        assert_eq!(
+            refused(&mut unmarked, method, change),
+            "ERR_DENIED",
+            "{method}"
+        );
+    }
 }
 
 /// Ring 3 is a question, and it is one for the owner alone.

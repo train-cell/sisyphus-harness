@@ -9,12 +9,13 @@ import type {
   SimpleStreamOptions,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
+import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
 import type { CredentialBroker } from "./credentials.ts";
+import { compatOf, habitsOf, withSignatures } from "./habits.ts";
 import {
   type Carrier,
   endpointUrl,
@@ -39,6 +40,8 @@ import { AnthropicWire, OpenAiWire, type WireReader } from "./wire.ts";
 /** One response is far smaller. More than this is a broken or a hostile server. */
 const DEFAULT_MAX_RESPONSE_BYTES = 32 << 20;
 const MAX_MODEL_LIST_BYTES = 4 << 20;
+/** The client of each vendor is loaded with the first request. Together they have 350 files, and most commands ask no model. */
+const [openAi, anthropic] = [openAICompletionsApi(), anthropicMessagesApi()];
 
 export interface AdapterOptions {
   /** The provider ID of the task contracts, for example `local-ollama`. */
@@ -62,6 +65,8 @@ interface DialectParts {
   readonly modelsPath: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly reader: () => WireReader;
+  /** What the server at this address wants to have changed in the body that the vendor client has written. */
+  readonly finish: (body: Body, request: ModelRequest, provider: string, host: string) => Body;
   readonly open: (
     model: ModelInfo,
     provider: string,
@@ -70,6 +75,9 @@ interface DialectParts {
     options: SimpleStreamOptions,
   ) => AssistantMessageEventStream;
 }
+
+/** With a prefix no name here is one of the providers that pi-ai treats in a special way. */
+const nameOf = (provider: string): string => `endpoint:${provider}`;
 
 function modelOf<A extends Dialect>(
   api: A,
@@ -81,8 +89,7 @@ function modelOf<A extends Dialect>(
     id: info.id,
     name: info.id,
     api,
-    // With a prefix no name here is one of the providers that pi-ai treats in a special way.
-    provider: `endpoint:${provider}`,
+    provider: nameOf(provider),
     baseUrl,
     input: ["text"],
     // Costs are counted by usage.ts, which keeps an unknown number unknown.
@@ -100,12 +107,15 @@ const OPENAI: DialectParts = {
   modelsPath: "models",
   headers: {},
   reader: () => new OpenAiWire(),
+  finish: (body, { model, context }, provider, host) =>
+    habitsOf(host).signsCalls
+      ? withSignatures(body, context, { provider: nameOf(provider), model: model.id })
+      : body,
   open: (model, provider, baseUrl, context, options) =>
-    openaiStream(
+    openAi.streamSimple(
       {
         ...modelOf("openai-completions", model, provider, baseUrl),
-        // The key is sent only with a cache that was asked for. Otherwise only OpenAI's own address would get it.
-        compat: { promptCacheKeyMode: "enabled" },
+        compat: compatOf(habitsOf(new URL(baseUrl).hostname), model.id),
       },
       context,
       options,
@@ -119,8 +129,9 @@ const ANTHROPIC: DialectParts = {
   modelsPath: "v1/models",
   headers: { "anthropic-version": "2023-06-01" },
   reader: () => new AnthropicWire(),
+  finish: (body) => body,
   open: (model, provider, baseUrl, context, options) =>
-    anthropicStream(
+    anthropic.streamSimple(
       {
         ...modelOf("anthropic-messages", model, provider, baseUrl),
         // A thread keeps the conversation on the server, so the request would no longer show what the model reads.
@@ -131,7 +142,7 @@ const ANTHROPIC: DialectParts = {
     ),
 };
 
-/** Any server with the OpenAI chat completions API: local ones (Ollama, llama.cpp, LM Studio, vLLM) and remote ones. */
+/** Any server with the OpenAI chat completions API: local ones (Ollama, llama.cpp, LM Studio, vLLM) and remote ones (`habits.ts`). */
 export function openAiCompatible(options: AdapterOptions): ProviderAdapter {
   return adapter(OPENAI, options);
 }
@@ -164,7 +175,8 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
     const admit = async (written: unknown) => {
       // Both vendor clients stream, and one of them says so only after this.
-      const body: Body = { ...(written as Body), stream: true };
+      const whole: Body = { ...(written as Body), stream: true };
+      const body = parts.finish(whole, request, options.id, base.hostname);
       admitted = await request.admit(weightOf(body));
       if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
       return withAnswerOf(body, admitted.maxOutputTokens);

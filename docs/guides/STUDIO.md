@@ -95,6 +95,8 @@ The phone types them at the HTTPS address. The page at `127.0.0.1` does not take
 - **It answers no question for you unless you say so**, at the invitation or later with `devices allow`. Until then it does not see the
   questions that are addressed to you. The stream of a run still tells it that a question waits, what the run asks for and the short code. The
   code is for the terminal of this computer: the phone cannot answer with it.
+- **A change of the harness** can be such a question too. The page shows a phone no line of a change, so it takes the phone's no, and you say yes
+  at this computer. A change that asks for new rights, for example the network or a command, never comes to a phone.
 - When you withdraw it, here or in the terminal, its next request is refused, and a stream that is open ends within some seconds.
 
 ## Stored secrets

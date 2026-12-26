@@ -178,7 +178,13 @@ describe("the daily digest (function 3)", () => {
     await setWhatsApp(shop.at.owner, true);
     const changes = await Changes.in(shop);
     await shop.at.owner.call("guards.set_autopromote", { enabled: true });
-    await changes.tried("cand-in-use", ARTIFACT, ruleOf("a line that helps"), "automatic");
+    await changes.tried(
+      "cand-in-use",
+      ARTIFACT,
+      ruleOf("a line that helps"),
+      undefined,
+      "automatic",
+    );
     await changes.failed("cand-back", OWN_ARTIFACT, ruleOf("a line that cannot choose"));
     expect((await changes.story("cand-in-use")).status).toBe("promoted");
     expect((await changes.story("cand-back")).status).toBe("rolled_back");

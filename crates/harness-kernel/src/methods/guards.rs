@@ -406,7 +406,8 @@ pub fn set_autopromote(context: &Context<'_>, params: &Value) -> Result<Value, K
     })?;
     let method = "guards.set_autopromote";
     let act = || {
-        // A device or a channel has a principal of its own, and never the one of the owner.
+        // Each connection comes over the socket of this computer from the user of this process: `server::accept` closes every other one. So
+        // whoever holds the token of the owner is at this computer. A device or a channel has a principal of its own, and never that token.
         let is_owner = *context.principal == Principal::Owner;
         let asker = Asker {
             kind: if is_owner {

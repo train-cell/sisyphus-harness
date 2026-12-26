@@ -13,7 +13,15 @@ import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { projectId } from "../src/work/project.ts";
-import { Changes, RULE, ruleOf, SETTING, settingOf, type Texts } from "./support/changes.ts";
+import {
+  Changes,
+  placeOf,
+  RULE,
+  ruleOf,
+  SETTING,
+  settingOf,
+  type Texts,
+} from "./support/changes.ts";
 import { startGatewayProcess } from "./support/gateway-process.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -83,7 +91,7 @@ async function waitingChange(
   await shop.scene([says(text("Γεια σου."))]);
   const channel: FakeChannel = await startFakeChannel();
   const changes = await Changes.in(shop);
-  await changes.propose(id, artifact, texts, `case-${id}`, ring);
+  await changes.propose(id, artifact, texts, `case-${id}`, placeOf(artifact, ring));
   // A ring 1 change needs the receipt of the plugin kit before the gate decides; the kernel runs the kit itself.
   if (ring === "ring_1") await shop.at.system.call("promotion.check_part", { candidate_id: id });
   await changes.decide(id, "accept");
@@ -272,7 +280,8 @@ describe("a change that waits for the owner, from the gateway process (function 
     const shop = await Workshop.open({ keepsSecrets: true });
     onTestFinished(() => shop.close());
     const changes = await Changes.in(shop);
-    await changes.propose(CORE, RULE, ruleOf("a line of the core"), `case-${CORE}`, "ring_1");
+    const place = placeOf(RULE, "ring_1");
+    await changes.propose(CORE, RULE, ruleOf("a line of the core"), `case-${CORE}`, place);
     await shop.at.system.call("promotion.check_part", { candidate_id: CORE });
     await changes.decide(CORE, "accept", "automatic");
     const before = await recordOf(shop, CORE, RULE);

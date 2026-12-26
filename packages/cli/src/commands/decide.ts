@@ -5,12 +5,13 @@
  */
 
 import { isForOutside } from "@harness/orchestrator";
-import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
+import { type ApprovalQuestion, askedChange, BRAND, type KernelClient } from "@harness/protocol";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { evolveApprove, evolveReject } from "../history/commands.ts";
 import { hasPerson } from "../io.ts";
 import { questionText } from "../show/question.ts";
 import { decisionOn } from "../work/decision.ts";
@@ -21,7 +22,8 @@ export const approve: Command = {
   name: "approve",
   places: ["ID"],
   options: { yes: { type: "boolean", short: "y" }, ...REVISION },
-  summary: "allow one action that a run has asked for",
+  summary:
+    "allow one action that a run has asked for, or accept a change of the harness that waits for you",
   help: `ID is the short code or the whole ID of the question.
   -y, --yes       do not ask again. Needed where there is no terminal. It does not count for the start of a program of somebody else
   --revision N    only when the question still has revision N`,
@@ -32,7 +34,8 @@ export const deny: Command = {
   name: "deny",
   places: ["ID"],
   options: REVISION,
-  summary: "refuse one action that a run has asked for",
+  summary:
+    "refuse one action that a run has asked for, or a change of the harness that waits for you",
   help: `ID is the short code or the whole ID of the question.
   --revision N    only when the question still has revision N`,
   run: (invocation) => decide(invocation, false),
@@ -50,6 +53,13 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
     throw new UsageError(
       `the question has revision ${approval.decision_revision} now, not ${wanted}. Look at it again`,
     );
+  }
+  const change = askedChange(approval);
+  if (change !== null) {
+    // Here the person has room for the whole change, so a yes is the one that `evolve approve` asks for.
+    const options = isYes ? given.options : { ...given.options, yes: true };
+    const about = { ...invocation, given: { ...given, places: [change], options } };
+    return (isYes ? evolveApprove : evolveReject).run(about);
   }
   if (isYes && !(await isConfirmed(invocation, given, question, await isStrange(owner, question))))
     throw new PersonNeeded(UNDECIDED);

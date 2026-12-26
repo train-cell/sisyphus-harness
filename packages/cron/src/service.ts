@@ -9,10 +9,19 @@ import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
 import { CRON_PROJECT } from "./execution.ts";
 import type { Call } from "./kernel.ts";
+import { readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
 import { readSchedule } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
-import { type Language, languageOf, permissionsText, stateText, statusText } from "./say.ts";
+import {
+  type Language,
+  languageOf,
+  offerNote,
+  offerText,
+  permissionsText,
+  stateText,
+  statusText,
+} from "./say.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
@@ -93,6 +102,18 @@ export interface ServiceOptions {
   readonly origin?: string;
   /** After every change, for example to wake the scheduler. */
   readonly onChange?: () => void;
+  /** The version folders where the cron blueprints that the store has live are copied (offers.ts). list() offers them, and registers none. */
+  readonly offersFolders?: readonly string[];
+}
+
+/** An offer is named `offer:<part>`. It is a blueprint that the store has live, and it is not a job: nothing can pause, resume or run it. */
+function refuseOffer(jobId: string): void {
+  if (!jobId.startsWith("offer:")) return;
+  throw new CronError(
+    "ERR_CRON_OFFER",
+    "this is an offer of a blueprint, not a job: it has no schedule of its own. Make a job of it with a schedule of your own first",
+    "/job_id",
+  );
 }
 
 export class CronService {
@@ -100,12 +121,14 @@ export class CronService {
   readonly #clock: Clock;
   readonly #isJob: boolean;
   readonly #onChange: () => void;
+  readonly #offersFolders: readonly string[];
 
   constructor(options: ServiceOptions) {
     this.#call = options.call;
     this.#clock = options.clock;
     this.#isJob = (options.origin ?? process.env.HARNESS_ORIGIN) === JOB_ORIGIN;
     this.#onChange = options.onChange ?? (() => undefined);
+    this.#offersFolders = options.offersFolders ?? [];
   }
 
   propose(wish: JobWish): Proposal {
@@ -200,12 +223,27 @@ export class CronService {
       const state = stateText(enabled, false, languageOf(name));
       return { job_id, name, job: null, schedule: null, state, next: null, notes: [], problem };
     });
-    return [...lines, ...others].sort((a, b) => a.name.localeCompare(b.name));
+    // An offer is named by its part, and its job_id says that it is not a job yet: it can be neither paused nor run.
+    const offered = (await readOffers(this.#offersFolders)).map((offer): JobLine => {
+      const language = languageOf(offer.artifact_id);
+      return {
+        job_id: `offer:${offer.artifact_id}`,
+        name: offer.artifact_id,
+        job: null,
+        schedule: null,
+        state: offerText(language),
+        next: null,
+        notes: offer.blueprint === null ? [] : [offerNote(language)],
+        problem: offer.problem,
+      };
+    });
+    return [...lines, ...others, ...offered].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** The answer is null for a job that is paused now and cannot be read. */
   async pause(jobId: string): Promise<Job | null> {
     this.#refuseJobs();
+    refuseOffer(jobId);
     const job = await this.#call("cron.pause", { job_id: jobId });
     this.#onChange();
     return job;
@@ -214,6 +252,7 @@ export class CronService {
   /** Goes on from now. What came during the pause was not missed, because the person did not want it. */
   async resume(jobId: string): Promise<Job> {
     this.#refuseJobs();
+    refuseOffer(jobId);
     const job = await this.#job(jobId);
     const next = this.#nextOf(job.trigger, job.timezone);
     // A run that somebody asked for still waits in such a timer, and it begins with the resume.
@@ -237,6 +276,7 @@ export class CronService {
    * until a run begins, and asking again before that is the same request.
    */
   async runNow(jobId: string): Promise<Job> {
+    refuseOffer(jobId);
     this.#refuseJobs();
     // The kernel does not know every reason why a job could never run, and its yes would then be empty.
     await this.#job(jobId);
