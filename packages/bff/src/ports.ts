@@ -103,6 +103,8 @@ export interface SiteJob {
   readonly schedule: string | null;
   readonly timezone: string | null;
   readonly next: readonly SiteJobMoment[];
+  /** A planned moment that has come and for which nothing has begun yet. */
+  readonly due_utc: string | null;
   readonly asked_utc: string | null;
   readonly consecutive_failures: number;
   readonly rights: readonly { readonly permission: string; readonly scopes: readonly string[] }[];
@@ -190,6 +192,7 @@ export interface SiteStorage {
   readonly complete: boolean;
 }
 
+/** One answer of a program that the page can use: the value, or why the program could not be asked. */
 export type SiteMemory<T> =
   | { readonly kind: "answered"; readonly value: T }
   | { readonly kind: "unavailable"; readonly reason: string };
@@ -427,6 +430,8 @@ export interface Site {
   readonly saveJob?: (
     wish: SiteJobWish & { readonly shown: readonly string[] },
   ) => Promise<unknown>;
+  /** Goes on with a paused job from now: what came during the pause does not run. Returns the job as the kernel keeps it. */
+  readonly resumeJob?: (jobId: string) => Promise<unknown>;
   /** Writes a server into the person's own file, for every project. It starts nothing: a run asks before it starts one. */
   readonly addToolServer?: (server: {
     readonly name: string;

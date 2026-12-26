@@ -4,6 +4,14 @@
  * yes go through the cron service, so the page and the terminal say the same and refuse the same. Nothing here starts a job: a start is a
  * request of its own, and the kernel keeps it.
  */
+import type {
+  SiteJob,
+  SiteJobMoment,
+  SiteJobProposal,
+  SiteJobRun,
+  SiteJobs,
+  SiteJobWish,
+} from "@harness/bff";
 import {
   BLUEPRINT_FORMAT,
   type Call,
@@ -14,6 +22,7 @@ import {
   localText,
   momentsAfter,
   parseBlueprint,
+  quietUntil,
   runIdOf,
   scheduleText,
   Zone,
@@ -30,7 +39,9 @@ const HISTORY = 10;
 /** The missed moments are counted up to this many; a longer count says so. */
 const MISSED_LIMIT = 100;
 /** Statuses of an execution that had a run, which has a page of its own. */
-const RUN_STATUSES = new Set(["running", "succeeded", "failed", "cancelled"]);
+const RUN_STATUSES = ["running", "succeeded", "failed", "cancelled"] as const;
+/** So many moments in quiet hours are passed over. A job whose moments all fall into them has none that runs. */
+const MOST_HELD = 10_000;
 
 export interface JobsQuery {
   readonly cursor?: string;
@@ -38,162 +49,110 @@ export interface JobsQuery {
   readonly language?: string;
 }
 
-export interface JobMoment {
-  readonly local: string;
-  readonly utc: string;
-}
-
-export interface JobRun {
-  readonly exec_id: string;
-  /** The status as the kernel names it; the page says it in its own words. */
-  readonly status: string;
-  readonly scheduled: string;
-  /** The page of the run, or null for a moment that had no run. */
-  readonly run_path: string | null;
-  readonly summary: string | null;
-}
-
-export interface JobRight {
-  readonly permission: string;
-  readonly scopes: readonly string[];
-}
-
-export interface JobView {
-  readonly job_id: string;
-  readonly name: string;
-  readonly enabled: boolean;
-  /** null for a job that cannot be read; `problem` says where. */
-  readonly schedule: string | null;
-  readonly timezone: string | null;
-  readonly next: readonly JobMoment[];
-  readonly asked_utc: string | null;
-  readonly consecutive_failures: number;
-  readonly rights: readonly JobRight[];
-  readonly rights_applied: boolean;
-  readonly last: JobRun | null;
-  readonly history: readonly JobRun[];
-  readonly missed: number;
-  readonly missed_more: boolean;
-  readonly problem: string | null;
-}
-
-export interface JobsPage {
-  readonly items: readonly JobView[];
-  readonly next_cursor: string | null;
-}
-
-export interface Proposed {
-  readonly name: string;
-  readonly timezone: string;
-  readonly schedule: string;
-  readonly next: readonly JobMoment[];
-  readonly notes: readonly string[];
-}
-
-export interface NewJob {
-  readonly name: string;
-  /** When, in words, in Greek or English. */
-  readonly when: string;
-  /** What the job says when it runs. */
-  readonly text: string;
-  readonly timezone: string;
-}
-
 /** The yes: the same job, and the moments that the person was shown, as UTC texts. */
-export interface SavedJob extends NewJob {
-  readonly shown: readonly string[];
-}
+export type SavedJob = SiteJobWish & { readonly shown: readonly string[] };
 
-interface CronPage {
-  readonly items: readonly Job[];
-  readonly unreadable: readonly {
-    readonly job_id: string;
-    readonly name: string;
-    readonly enabled: boolean;
-    readonly delivery_channel: string | null;
-    readonly problem: string;
-  }[];
-  readonly next_cursor: string | null;
-}
-
-/** The moments of a job that come after `after`, up to `count`, in the order of time. */
-function take(trigger: Job["trigger"], zone: Zone, after: number, count: number): number[] {
+/** The next moments at which the job really runs: one in its quiet hours is held, and a timer waits for their end. */
+function nextOf({ trigger, quiet_hours }: Job, zone: Zone, now: number): number[] {
   const moments: number[] = [];
-  for (const moment of momentsAfter(trigger, zone, after)) {
-    moments.push(moment);
-    if (moments.length === count) break;
+  let held = 0;
+  for (const moment of momentsAfter(trigger, zone, now)) {
+    const end = quietUntil(quiet_hours ?? null, zone, moment);
+    if (end === null) moments.push(moment);
+    else if (trigger.kind === "once") moments.push(end);
+    else held += 1;
+    if (moments.length === MOMENTS || held === MOST_HELD) break;
   }
   return moments;
 }
 
-const momentOf = (moment: number, zone: Zone): JobMoment => ({
+const momentOf = (moment: number, zone: Zone): SiteJobMoment => ({
   local: localText(moment, zone),
   utc: new Date(moment).toISOString(),
 });
 
-function runOf(execution: Execution, zone: Zone): JobRun {
+const hadRun = ({ status }: Execution): boolean => RUN_STATUSES.some((one) => one === status);
+
+function runOf(execution: Execution, zone: Zone): SiteJobRun {
   const { text } = execution.summary as { text?: unknown };
   return {
     exec_id: execution.exec_id,
     status: execution.status,
     scheduled: localText(Date.parse(execution.scheduled_utc), zone),
-    run_path: RUN_STATUSES.has(execution.status) ? `/runs/${runIdOf(execution.exec_id)}` : null,
+    run_path: hadRun(execution) ? `/runs/${runIdOf(execution.exec_id)}` : null,
     summary: typeof text === "string" ? text : null,
   };
 }
 
-async function jobViewOf(call: Call, job: Job, now: number, language: Language): Promise<JobView> {
-  const zone = new Zone(job.timezone);
-  const rows = (await call("cron.history", { job_id: job.job_id, limit: HISTORY })) as Execution[];
-  const missedRows = (await call("cron.history", {
-    job_id: job.job_id,
+/** The last execution that had a run. After many moments without one it is older than the lines of the history, and is asked for. */
+async function lastOf(call: Call, job: Job, history: readonly Execution[]) {
+  const there = history.find(hadRun);
+  if (there !== undefined || history.length < HISTORY) return there ?? null;
+  const found = await Promise.all(
+    RUN_STATUSES.map((status) => call("cron.history", { job_id: job.job_id, status, limit: 1 })),
+  );
+  const newest = found.flat().sort((a, b) => b.scheduled_utc.localeCompare(a.scheduled_utc));
+  return newest[0] ?? null;
+}
+
+async function jobViewOf(call: Call, job: Job, now: number, language: Language): Promise<SiteJob> {
+  const { job_id } = job;
+  let plan: Pick<SiteJob, "schedule" | "next">;
+  let zone: Zone;
+  try {
+    zone = new Zone(job.timezone);
+    plan = {
+      schedule: scheduleText(job.trigger, zone, language),
+      next: job.enabled ? nextOf(job, zone, now).map((moment) => momentOf(moment, zone)) : [],
+    };
+  } catch (error) {
+    // Trouble of this job only. Every other error is one of the kernel, and then nothing of the page is known.
+    if (!(error instanceof CronError)) throw error;
+    return brokenOf(job_id, job.name, job.enabled, error.message);
+  }
+  const rows = await call("cron.history", { job_id, limit: HISTORY });
+  const missed = await call("cron.history", {
+    job_id,
     status: "skipped_missed",
     limit: MISSED_LIMIT,
-  })) as Execution[];
-  const history = rows.map((row) => runOf(row, zone));
+  });
+  const last = await lastOf(call, job, rows);
+  const due = job.enabled ? job.next_run_utc : null;
   return {
-    job_id: job.job_id,
+    job_id,
     name: job.name,
     enabled: job.enabled,
-    schedule: scheduleText(job.trigger, zone, language),
+    ...plan,
     timezone: zone.name,
-    next: job.enabled
-      ? take(job.trigger, zone, now, MOMENTS).map((moment) => momentOf(moment, zone))
-      : [],
+    due_utc: due !== null && Date.parse(due) <= now ? due : null,
     asked_utc: job.asked_utc ?? null,
     consecutive_failures: job.consecutive_failures,
     rights: job.permissions.map(({ permission, scopes }) => ({ permission, scopes })),
     rights_applied: job.permissions_applied === true,
-    last: history.find((line) => line.run_path !== null) ?? null,
-    history,
-    missed: missedRows.length,
-    missed_more: missedRows.length === MISSED_LIMIT,
+    last: last === null ? null : runOf(last, zone),
+    history: rows.map((row) => runOf(row, zone)),
+    missed: missed.length,
+    missed_more: missed.length === MISSED_LIMIT,
     problem: null,
   };
 }
 
 /** The jobs of one page, each with its moments and its runs. A job that cannot be read is listed with its problem. */
-export async function jobsViewOf(call: Call, query: JobsQuery, clock: Clock): Promise<JobsPage> {
-  const page = (await call("cron.list", {
+export async function jobsViewOf(call: Call, query: JobsQuery, clock: Clock): Promise<SiteJobs> {
+  const page = await call("cron.list", {
     ...(query.limit === undefined ? {} : { limit: query.limit }),
     cursor: query.cursor ?? null,
-  })) as CronPage;
+  });
   const now = clock.now().getTime();
   const language: Language = query.language === "el" ? "el" : "en";
-  const items: JobView[] = [];
-  for (const job of page.items) {
-    try {
-      items.push(await jobViewOf(call, job, now, language));
-    } catch (error) {
-      items.push(brokenOf(job.job_id, job.name, job.enabled, messageOf(error)));
-    }
-  }
-  for (const broken of page.unreadable)
-    items.push(brokenOf(broken.job_id, broken.name, broken.enabled, broken.problem));
+  const items: SiteJob[] = [];
+  for (const job of page.items) items.push(await jobViewOf(call, job, now, language));
+  for (const { job_id, name, enabled, problem } of page.unreadable)
+    items.push(brokenOf(job_id, name, enabled, problem));
   return { items, next_cursor: page.next_cursor };
 }
 
-function brokenOf(job_id: string, name: string, enabled: boolean, problem: string): JobView {
+function brokenOf(job_id: string, name: string, enabled: boolean, problem: string): SiteJob {
   return {
     job_id,
     name,
@@ -201,6 +160,7 @@ function brokenOf(job_id: string, name: string, enabled: boolean, problem: strin
     schedule: null,
     timezone: null,
     next: [],
+    due_utc: null,
     asked_utc: null,
     consecutive_failures: 0,
     rights: [],
@@ -213,9 +173,6 @@ function brokenOf(job_id: string, name: string, enabled: boolean, problem: strin
   };
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error && error.message !== "" ? error.message : "the job cannot be read";
-
 /** A refusal of the cron package, with its sentence, as the server answers it. A stale yes is a conflict; the rest are input. */
 function refusalOf(error: unknown): unknown {
   if (!(error instanceof CronError)) return error;
@@ -223,7 +180,7 @@ function refusalOf(error: unknown): unknown {
   return new RuntimeError(code, error.message);
 }
 
-function wishOf(input: NewJob) {
+function wishOf(input: SiteJobWish) {
   return {
     name: input.name,
     text: input.when,
@@ -233,7 +190,11 @@ function wishOf(input: NewJob) {
 }
 
 /** What a person sees before the yes: the schedule, and the next moments on the clock of the zone. Nothing is saved. */
-export async function proposeJobOf(call: Call, input: NewJob, clock: Clock): Promise<Proposed> {
+export async function proposeJobOf(
+  call: Call,
+  input: SiteJobWish,
+  clock: Clock,
+): Promise<SiteJobProposal> {
   const service = new CronService({ call, clock });
   try {
     const proposal = service.propose(wishOf(input));
@@ -255,6 +216,15 @@ export async function saveJobOf(call: Call, input: SavedJob, clock: Clock): Prom
   try {
     const proposal = service.propose(wishOf(input));
     return await service.save({ ...proposal, next_utc: [...input.shown] });
+  } catch (error) {
+    throw refusalOf(error);
+  }
+}
+
+/** Goes on from now, as the cron service does it: the moments of the pause were not missed, because the person did not want them. */
+export async function resumeJobOf(call: Call, jobId: string, clock: Clock): Promise<Job> {
+  try {
+    return await new CronService({ call, clock }).resume(jobId);
   } catch (error) {
     throw refusalOf(error);
   }

@@ -36,8 +36,8 @@ import { storedParts } from "../parts/in-use.ts";
 import { policyId, policyIn } from "../parts/rules.ts";
 import { policyOf } from "../parts/run-parts.ts";
 import { storedFlags } from "../work/flags.ts";
-import { jobsViewOf, proposeJobOf, saveJobOf } from "../work/jobs.ts";
-import { NETWORK_ROWS, onNowOf } from "../work/network.ts";
+import { jobsViewOf, proposeJobOf, resumeJobOf, saveJobOf } from "../work/jobs.ts";
+import { networkNow } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
@@ -62,6 +62,7 @@ type SetupSite = Pick<
   | "jobsView"
   | "proposeJob"
   | "saveJob"
+  | "resumeJob"
   | "addToolServer"
   | "dropToolServer"
   | "contextPolicies"
@@ -132,7 +133,7 @@ export function setupSiteOf(given: {
       ),
     dropSender: (name) => oneAtATime(() => withKernel((kernel) => dropSender(kernel, name))),
     toolServers: () => toolServersOf(appHome, root),
-    network: () => withKernel((kernel) => networkOf(appHome, kernel)),
+    network: () => withKernel((kernel) => networkOf(appHome, root, kernel)),
     storage: () => storageOf(appHome),
     jobsView: (query) =>
       withKernel(async (kernel) => jobsViewOf(await ownerCall(kernel), query, new SystemClock())),
@@ -140,6 +141,8 @@ export function setupSiteOf(given: {
       withKernel(async (kernel) => proposeJobOf(await ownerCall(kernel), wish, new SystemClock())),
     saveJob: (wish) =>
       withKernel(async (kernel) => saveJobOf(await ownerCall(kernel), wish, new SystemClock())),
+    resumeJob: (jobId) =>
+      withKernel(async (kernel) => resumeJobOf(await ownerCall(kernel), jobId, new SystemClock())),
     addToolServer: ({ name, settings, replaces }) =>
       serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
     dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),
@@ -166,19 +169,24 @@ const isSkills = (value: unknown): value is SiteSkills =>
   "problems" in value &&
   Array.isArray(value.problems);
 
-/** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */
 /** The owner's connection, as the cron package calls the kernel. */
 async function ownerCall(kernel: KernelDoor): Promise<Call> {
   const client = await kernel.owner();
   return client.call.bind(client);
 }
 
-/** The table of the network, and for each row whether it may connect now. The flags come from the kernel, the providers from the models file. */
-async function networkOf(appHome: string, kernel: KernelDoor): Promise<SiteNetwork> {
-  const now = await onNowOf(appHome, await storedFlags(await kernel.system()));
-  return { rows: NETWORK_ROWS.map((row) => ({ ...row, on_now: now[row.id] ?? false })) };
+/** The table of the network as it stands now. The flags come from the kernel, and everything else from the files of the person. */
+async function networkOf(
+  appHome: string,
+  root: string | null,
+  kernel: KernelDoor,
+): Promise<SiteNetwork> {
+  const flags = await storedFlags(await kernel.system());
+  const { servers } = await toolServersOf(appHome, root);
+  return { rows: await networkNow(appHome, flags, servers) };
 }
 
+/** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */
 async function toolServersOf(appHome: string, root: string | null): Promise<SiteToolServers> {
   const own = await readOwn(appHome);
   const project = root === null ? null : await readProject(root);

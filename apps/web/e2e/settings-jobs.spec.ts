@@ -52,6 +52,7 @@ const job = (over: Record<string, unknown> = {}) => ({
     { local: "2026-12-28 09:00", utc: "2026-12-28T07:00:00.000Z" },
     { local: "2027-01-04 09:00", utc: "2027-01-04T07:00:00.000Z" },
   ],
+  due_utc: null,
   asked_utc: null,
   consecutive_failures: 0,
   rights: [],
@@ -92,11 +93,9 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await settled(page);
     await expect(page.getByRole("heading", { level: 1, name: "Scheduled jobs" })).toBeVisible();
     await expect(page.getByText("No scheduled job yet.")).toBeVisible();
-    await expect(
-      page.getByText(
-        "A job runs by itself at the times you give it. This page starts one only when you press Start now, and makes a new one only after you have seen its next moments and said yes.",
-      ),
-    ).toBeVisible();
+    // No command runs the scheduler yet, so the page must not let a person wait for a job.
+    await expect(page.getByText("Nothing starts by itself yet")).toBeVisible();
+    await expect(page.getByText(/^A job is work with a time: /)).toBeVisible();
     await expect(
       page.getByText(
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
@@ -132,6 +131,42 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await expect(listed).toContainText("Active");
     await expect(listed).toContainText("every Monday at 09:00");
     await expect(page.getByText("No scheduled job yet.")).toHaveCount(0);
+    await expect(listed).toContainText(`on the clock of ${ZONE}`);
+  });
+
+  test("the yes stands only under the moments of the wish that is on the page", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    const form = page.getByRole("region", { name: "New job" });
+    await form.getByLabel("Name").fill("Water");
+    await form.getByLabel("When").fill("every Monday at 9");
+    await form.getByLabel("What the job says").fill("Water the plants");
+    await form.getByLabel("Time zone").fill(ZONE);
+    await form.getByRole("button", { name: "Look at the next moments" }).click();
+    const before = page.getByRole("region", { name: "Before you say yes" });
+    await expect(before).toBeVisible();
+    // Another time, and nobody has looked at its moments.
+    await form.getByLabel("When").fill("every Friday at 9");
+    await expect(before).toHaveCount(0);
+    // An answer that comes for a wish that has changed meanwhile is not shown under the new one.
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    await page.route("**/api/v1/cron/proposals", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await form.getByRole("button", { name: "Look at the next moments" }).click();
+    await form.getByLabel("When").fill("every Sunday at 9");
+    const came = page.waitForResponse("**/api/v1/cron/proposals");
+    answer();
+    await came;
+    await expect(form.getByRole("button", { name: "Look at the next moments" })).toBeEnabled();
+    await expect(before).toHaveCount(0);
   });
 
   test("a press to start asks once, and the run that is asked waits for its free place", async ({
@@ -163,7 +198,7 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await listed.getByRole("button", { name: "Pause" }).click();
     await page.getByRole("button", { name: "Yes, pause it" }).click();
     await expect(listed).toContainText("Paused");
-    await expect(listed).toContainText("The record keeps no name and no reason for a pause.");
+    await expect(listed).toContainText("Who paused it, and why, is not kept.");
     await expect(listed.getByRole("button", { name: "Start now" })).toHaveCount(0);
     await expect(listed).toContainText("Resume it first to start it now.");
 
@@ -171,6 +206,47 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await page.getByRole("button", { name: "Yes, resume it" }).click();
     await expect(listed).toContainText("Active");
     await expect(listed.getByRole("button", { name: "Start now" })).toBeVisible();
+  });
+
+  test("a resume goes on from now: a moment of the pause makes no run", async ({
+    page,
+    context,
+  }) => {
+    const { owner } = stage.shop.at;
+    const find = async () => {
+      const { items } = await owner.call("cron.list", {});
+      const found = items.find(({ name }) => name === NAME);
+      if (found === undefined) throw new Error("the job of the steps before is not there");
+      return found;
+    };
+    const { job_id } = await find();
+    // As after a pause of some weeks: the plan of the job lies in the past.
+    const past = new Date(Date.now() - 20 * 24 * 3_600_000).toISOString();
+    await owner.call("cron.resume", { job_id, next_run_utc: past });
+    await owner.call("cron.pause", { job_id });
+    await prefers(context, { language: "en" });
+    await open(page);
+    const listed = page.getByRole("listitem").filter({ hasText: NAME });
+    await listed.getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("button", { name: "Yes, resume it" }).click();
+    await expect(listed).toContainText("Active");
+    await expect(listed).not.toContainText("Due since");
+    expect(Date.parse((await find()).next_run_utc ?? "")).toBeGreaterThan(Date.now());
+  });
+
+  test("a moment that has come and that nothing has started is called due", async ({
+    page,
+    context,
+  }) => {
+    const { owner } = stage.shop.at;
+    const { items } = await owner.call("cron.list", {});
+    const past = new Date(Date.now() - 3_600_000).toISOString();
+    const job_id = items.find(({ name }) => name === NAME)?.job_id ?? "";
+    await owner.call("cron.resume", { job_id, next_run_utc: past });
+    await prefers(context, { language: "en" });
+    await open(page);
+    const listed = page.getByRole("listitem").filter({ hasText: NAME });
+    await expect(listed).toContainText(/Due since .+, and not started yet\./);
   });
 
   test("a job that the kernel refuses is not saved, and the page says the reason", async ({
@@ -316,9 +392,34 @@ test.describe("scheduled jobs, with the states that a fresh home does not have",
     await open(page);
     await settled(page);
     const listed = page.getByRole("listitem").filter({ hasText: NAME });
-    await expect(listed).toContainText("Cannot be read");
+    await expect(listed).toContainText("This job cannot be read");
     await expect(listed).toContainText("the schedule is not a schedule");
-    await expect(listed).not.toContainText("Next moments");
+    // Nothing of it was read, so the page does not say that it has no run and no rights.
+    for (const unknown of ["Next moments", "Last run", "No run yet", "What it may do"])
+      await expect(listed).not.toContainText(unknown);
+  });
+
+  test("more jobs than one page: the page says that there are more, and shows them", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await page.route(/\/api\/v1\/cron\/view(\?|$)/, (route) => {
+      const isSecond = new URL(route.request().url()).searchParams.get("cursor") === "next";
+      const items = Array.from({ length: isSecond ? 3 : 50 }, (_, at) =>
+        job({ job_id: `${isSecond}-${at}`, name: `${isSecond ? "Second" : "First"} ${at}` }),
+      );
+      return route.fulfill({
+        json: { ok: true, data: { items, next_cursor: isSecond ? null : "next" } },
+      });
+    });
+    await open(page);
+    const jobs = page.getByRole("button", { name: "Pause", exact: true });
+    await expect(jobs).toHaveCount(50);
+    await page.getByRole("button", { name: "Show more jobs" }).click();
+    await expect(jobs).toHaveCount(53);
+    await expect(page.getByText("Second 2")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show more jobs" })).toHaveCount(0);
   });
 });
 
@@ -388,9 +489,15 @@ test.describe("scheduled jobs, at every size, theme and language", () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await prefers(context, { language: "en" });
-    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     await signIn(page, `${new URL(web.url).origin}/settings/jobs`, await web.anotherCode());
     await settled(page);
+    // After the page has come: a style of the page before it would be gone.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+      .toBe("32px");
     await expect(page.getByRole("heading", { level: 1, name: "Scheduled jobs" })).toBeVisible();
     await fitsIn(page);
   });

@@ -87,6 +87,20 @@ export function cronRoutes(app: App, server: Server): void {
     const expected = boolOptionalIn(input.fields, "expected");
     const next_run_utc = textOptional(input.fields, "next_run_utc");
     const replaces_utc = textOptional(input.fields, "replaces_utc");
+    const { resumeJob } = server.ports.site ?? {};
+    // Whoever names no plan means "from now on". With the old plan, the kernel would take the moments of the pause for missed ones, and run.
+    const isBare = [expected, next_run_utc, replaces_utc].every((one) => one === undefined);
+    if (isBare && resumeJob !== undefined)
+      return answer(
+        c,
+        await server.commands.once(
+          session,
+          input.commandId,
+          { act: "cron-resume", job_id },
+          "asks",
+          () => resumeJob(job_id),
+        ),
+      );
     return answer(
       c,
       await changeOnce(

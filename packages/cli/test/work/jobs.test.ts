@@ -7,7 +7,7 @@
 
 import { type Call, SimClock } from "@harness/cron";
 import { describe, expect, it } from "vitest";
-import { jobsViewOf, proposeJobOf, saveJobOf } from "../../src/work/jobs.ts";
+import { jobsViewOf, proposeJobOf, resumeJobOf, saveJobOf } from "../../src/work/jobs.ts";
 
 type Row = Record<string, unknown>;
 
@@ -64,7 +64,6 @@ const athensJob = (over: Row = {}): Row => ({
   enabled: true,
   last_run_utc: null,
   next_run_utc: "2027-03-28T01:00:00.000Z",
-  asked_utc: null,
   consecutive_failures: 0,
   ...over,
 });
@@ -82,6 +81,87 @@ describe("the view of the jobs", () => {
       "2027-04-11 03:30",
     ]);
     expect(job?.schedule).toBe("every Sunday at 03:30");
+  });
+
+  it("shows a time that comes twice in autumn once, as it runs", async () => {
+    // On 31 October 2027 the clocks of Athens go from 04:00 back to 03:00, so 03:30 comes twice.
+    const { call } = kernelOf([athensJob()]);
+    const page = await jobsViewOf(call, { language: "en" }, at("2027-10-30T12:00:00Z"));
+    expect(page.items[0]?.next).toEqual([
+      { local: "2027-10-31 03:30", utc: "2027-10-31T00:30:00.000Z" },
+      { local: "2027-11-07 03:30", utc: "2027-11-07T01:30:00.000Z" },
+      { local: "2027-11-14 03:30", utc: "2027-11-14T01:30:00.000Z" },
+    ]);
+  });
+
+  it("shows no moment that the quiet hours of the job hold back", async () => {
+    const daily = athensJob({
+      trigger: { kind: "cron_expression", expression: "0 3,12 * * *" },
+      quiet_hours: { start_local: "22:00", end_local: "08:00" },
+    });
+    const { call } = kernelOf([daily]);
+    const page = await jobsViewOf(call, {}, at("2027-01-05T12:00:00Z"));
+    expect(page.items[0]?.next.map(({ local }) => local)).toEqual([
+      "2027-01-06 12:00",
+      "2027-01-07 12:00",
+      "2027-01-08 12:00",
+    ]);
+  });
+
+  it("says since when a job is due that nobody has started, and says it of no other", async () => {
+    const { call } = kernelOf([
+      athensJob({ next_run_utc: "2027-03-21T01:30:00.000Z" }),
+      athensJob({ job_id: "job-b", next_run_utc: "2027-03-21T01:30:00.000Z", enabled: false }),
+      athensJob({ job_id: "job-c" }),
+    ]);
+    const { items } = await jobsViewOf(call, {}, at("2027-03-27T12:00:00Z"));
+    expect(items.map(({ due_utc }) => due_utc)).toEqual(["2027-03-21T01:30:00.000Z", null, null]);
+  });
+
+  const line = (exec_id: string, status: string, scheduled_utc: string): Row => ({
+    exec_id,
+    job_id: "job-a",
+    status,
+    scheduled_utc,
+    started_utc: scheduled_utc,
+    tokens_used: null,
+    summary: {},
+    lease_epoch: 1,
+  });
+
+  it("finds the last run behind many moments that had none", async () => {
+    const missed = Array.from({ length: 12 }, (_, day) =>
+      line(
+        `m${day}`,
+        "skipped_missed",
+        `2027-03-${String(26 - day).padStart(2, "0")}T01:30:00.000Z`,
+      ),
+    );
+    const older = line("e1", "succeeded", "2027-02-01T01:30:00.000Z");
+    const newer = line("e2", "failed", "2027-02-02T01:30:00.000Z");
+    const { call } = kernelOf([athensJob()], { "job-a": [...missed, newer, older] });
+    const [job] = (await jobsViewOf(call, {}, at("2027-03-27T12:00:00Z"))).items;
+    expect(job?.history.every(({ run_path }) => run_path === null)).toBe(true);
+    expect([job?.last?.exec_id, job?.last?.status]).toEqual(["e2", "failed"]);
+  });
+
+  it("a job whose zone no clock has is listed with its problem, and the others stand as usual", async () => {
+    const { call } = kernelOf([
+      athensJob({ timezone: "Mars/Base" }),
+      athensJob({ job_id: "job-b" }),
+    ]);
+    const { items } = await jobsViewOf(call, {}, at("2027-03-27T12:00:00Z"));
+    expect(items[0]?.problem).toContain("Mars/Base");
+    expect([items[1]?.problem, items[1]?.next.length]).toEqual([null, 3]);
+  });
+
+  it("a kernel that goes away while it is asked is an error, and not a broken job", async () => {
+    const { call } = kernelOf([athensJob()]);
+    const gone = (async (method: string, params: unknown) => {
+      if (method === "cron.history") throw new Error("the kernel is gone");
+      return call(method as never, params as never);
+    }) as unknown as Call;
+    await expect(jobsViewOf(gone, {}, at("2027-03-27T12:00:00Z"))).rejects.toThrow("gone");
   });
 
   it("says the last run with its link to the run, and counts the moments that were missed and what became of them", async () => {
@@ -236,5 +316,37 @@ describe("the proposal and its yes", () => {
     );
     expect(job).toMatchObject({ name: "Χάπια", origin_kind: "human", timezone: "Europe/Athens" });
     expect(calls).toEqual(expect.arrayContaining(["store.put_blob", "cron.register"]));
+  });
+});
+
+describe("the resume of a paused job", () => {
+  /** What the kernel was asked with, for a job that was paused on 1 March with its next moment on 7 March. */
+  const resumed = async (over: Row, now: string): Promise<Row> => {
+    const asked: Row[] = [];
+    const { call } = kernelOf([athensJob({ enabled: false, ...over })]);
+    const kernel = (async (method: string, params: unknown) => {
+      if (method !== "cron.resume") return call(method as never, params as never);
+      asked.push(params as Row);
+      return athensJob();
+    }) as unknown as Call;
+    await resumeJobOf(kernel, "job-a", at(now));
+    expect(asked).toHaveLength(1);
+    return asked[0] as Row;
+  };
+
+  it("plans from now on, so that the moments of the pause do not run", async () => {
+    const asked = await resumed(
+      { next_run_utc: "2027-03-07T01:30:00.000Z" },
+      "2027-03-16T12:00:00Z",
+    );
+    expect(asked).toEqual({ job_id: "job-a", next_run_utc: "2027-03-21T01:30:00.000Z" });
+  });
+
+  it("refuses a timer whose time has passed, with a sentence", async () => {
+    const once = { trigger: { kind: "once", at_utc: "2027-03-07T01:30:00.000Z" } };
+    await expect(resumed(once, "2027-03-16T12:00:00Z")).rejects.toMatchObject({
+      code: "ERR_INPUT_CRON",
+      message: expect.stringContaining("has passed"),
+    });
   });
 });

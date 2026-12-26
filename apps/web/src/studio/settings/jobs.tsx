@@ -1,14 +1,17 @@
 /**
  * Scheduled jobs (plan §13, H9, §14): the jobs that run by themselves at the times they are given. Each job shows its next moments on the
  * clock of its zone, its last run with a link to the run, the moments that were missed and what became of them, what it may do, and whether
- * it is paused. A job starts only when asked, once per press. A new job is shown with its next moments before the yes, and saved only then.
- * The background runs of the harness are another thing, with their own page.
+ * it is paused. A new job is shown with its next moments before the yes, and saved only then. The background runs of the harness are another
+ * thing, with their own page.
+ *
+ * No command runs the scheduler of the jobs yet (docs/guides/CRON.md, chunk M6.5), so the page says that nothing starts by itself. Whoever
+ * builds the lasting program takes the notice away, or shows it only while that program does not work.
  */
-import type { SiteJob, SiteJobProposal, SiteJobRun, SiteJobs } from "@harness/bff/wire";
+import type { SiteJob, SiteJobProposal, SiteJobRun } from "@harness/bff/wire";
 import { useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { change, isSignedOut } from "../../api/client.ts";
-import { useRead } from "../../api/read.ts";
+import { useList } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { TextField } from "../../ui/fields.tsx";
@@ -30,25 +33,33 @@ const browserZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZo
 export default function JobsPage(_: PageProps) {
   const words = useSettingsWords();
   const language = useLayout(({ language }) => language);
-  const found = useRead<SiteJobs>(viewOf(language));
+  const found = useList<SiteJob>(viewOf(language));
   return (
     <Page title={words.jobs.title} about={words.jobs.about}>
+      <Notice tone="warn" sign="clock" title={words.jobs.noScheduler.title}>
+        <p>{words.jobs.noScheduler.about}</p>
+      </Notice>
       <p className="text-secondary">{words.jobs.runsLine}</p>
       <div className="space-y-6">
         <Part title={words.jobs.listTitle}>
           <Loaded found={found}>
-            {(view) =>
-              view.items.length === 0 ? (
+            {(jobs) =>
+              jobs.length === 0 ? (
                 <Empty sign="dot" title={words.jobs.none} />
               ) : (
                 <ul className="space-y-3">
-                  {view.items.map((job) => (
+                  {jobs.map((job) => (
                     <JobRow key={job.job_id} job={job} />
                   ))}
                 </ul>
               )
             }
           </Loaded>
+          {found.isMore && (
+            <Button isSmall isBusy={found.isReadingMore} onClick={found.more}>
+              {words.jobs.more}
+            </Button>
+          )}
         </Part>
         <Part title={words.jobs.newJob} about={words.jobs.newAbout}>
           <NewJob />
@@ -61,22 +72,35 @@ export default function JobsPage(_: PageProps) {
 function JobRow({ job }: { job: SiteJob }) {
   const words = useSettingsWords();
   const format = useFormat();
-  const state = job.problem !== null ? "unreadable" : job.enabled ? "active" : "paused";
+  const { problem } = job;
+  if (problem !== null)
+    return (
+      <li className="space-y-3 rounded-md border border-subtle p-3">
+        <p className="font-semibold">{exposed(job.name)}</p>
+        <Notice tone="warn" sign="skip" title={words.jobs.states.unreadable}>
+          <p lang="en">{exposed(problem)}</p>
+        </Notice>
+        {/* A pause needs nothing of what cannot be read. */}
+        {job.enabled ? <PauseJob job={job} /> : <p>{words.jobs.states.paused}</p>}
+      </li>
+    );
   // The last run is shown above with its link; the history lists the others.
   const earlier = job.history.filter((run) => run.exec_id !== job.last?.exec_id);
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-semibold">{exposed(job.name)}</p>
-        <p className="text-sm text-secondary">{words.jobs.states[state]}</p>
+        <p className="text-sm text-secondary">
+          {job.enabled ? words.jobs.states.active : words.jobs.states.paused}
+        </p>
       </div>
-      {job.schedule !== null && <p>{exposed(job.schedule)}</p>}
-      {job.problem !== null && (
-        <Notice tone="warn" sign="skip" title={words.jobs.states.unreadable}>
-          <p>{exposed(job.problem)}</p>
-        </Notice>
+      {job.schedule !== null && job.timezone !== null && (
+        <p>
+          {exposed(job.schedule)} ({words.jobs.clock(job.timezone)})
+        </p>
       )}
-      {job.problem === null && job.enabled && (
+      {job.due_utc !== null && <p>{words.jobs.due(format.time(job.due_utc))}</p>}
+      {job.enabled && (
         <div className="space-y-1">
           <p className="font-medium">{words.jobs.next}</p>
           {job.next.length === 0 ? (
@@ -90,7 +114,7 @@ function JobRow({ job }: { job: SiteJob }) {
           )}
         </div>
       )}
-      {job.problem === null && !job.enabled && <p>{words.jobs.pausedBy}</p>}
+      {!job.enabled && <p>{words.jobs.pausedBy}</p>}
       {job.asked_utc !== null && <p>{words.jobs.asked(format.time(job.asked_utc))}</p>}
       {job.consecutive_failures > 0 && <p>{words.jobs.failures(job.consecutive_failures)}</p>}
       <div className="space-y-1">
@@ -130,21 +154,19 @@ function JobRow({ job }: { job: SiteJob }) {
           <p className="text-secondary">{words.jobs.rightsKept}</p>
         )}
       </div>
-      {job.problem === null && (
-        <div className="flex flex-wrap items-center gap-3">
-          {job.enabled ? (
-            <>
-              <StartNow job={job} />
-              <PauseJob job={job} />
-            </>
-          ) : (
-            <>
-              <p className="text-secondary">{words.jobs.startPaused}</p>
-              <ResumeJob job={job} />
-            </>
-          )}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {job.enabled ? (
+          <>
+            <StartNow job={job} />
+            <PauseJob job={job} />
+          </>
+        ) : (
+          <>
+            <p className="text-secondary">{words.jobs.startPaused}</p>
+            <ResumeJob job={job} />
+          </>
+        )}
+      </div>
     </li>
   );
 }
@@ -177,7 +199,7 @@ function rightWord(
   return named === undefined ? exposed(right.permission) : named(right.scopes.join(", "));
 }
 
-/** Starts a job now. One press asks once; a second press before the run begins asks for the same run. */
+/** Asks for one run now. The kernel keeps the request until the run begins, so a second press before that asks for the same run. */
 function StartNow({ job }: { job: SiteJob }) {
   const words = useSettingsWords();
   const language = useLayout(({ language }) => language);
@@ -282,6 +304,8 @@ function NewJob() {
     text: what.trim(),
     timezone: zone.trim(),
   };
+  // Another wish needs another look: the yes stands only under the moments of the wish that is on the page.
+  const isSeen = seen !== null && JSON.stringify(seen.wish) === JSON.stringify(wish);
   return (
     <div className="space-y-3">
       <TextField
@@ -339,7 +363,7 @@ function NewJob() {
       {refusal !== null && !isSignedOut(refusal) && (
         <Wrong error={refusal} title={shared.sent.refused} />
       )}
-      {seen !== null && (
+      {isSeen && (
         <section
           aria-label={words.jobs.before}
           className="space-y-3 rounded-md border border-subtle p-3"
