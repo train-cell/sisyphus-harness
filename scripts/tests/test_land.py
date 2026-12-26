@@ -545,6 +545,20 @@ def test_setup_starts_no_script_of_a_package_of_ours(sandbox_repo: Path, tmp_pat
     assert code != 0
 
 
+def test_setup_gets_the_crates_of_every_app(sandbox_repo: Path, tmp_path: Path) -> None:
+    env = fake_tools(tmp_path / "tools")
+    asked = f'#!/bin/sh\necho "$1 $2 $4" >> {tmp_path}/asked\n'
+    (tmp_path / "tools/cargo").write_text(asked, encoding="utf-8")
+    manifests = ["Cargo.toml", "apps/one/Cargo.toml", "apps/two/Cargo.toml"]
+    for name in manifests:
+        (sandbox_repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (sandbox_repo / name).touch()
+    setup = ["bash", str(sandbox_repo / "scripts/setup.sh")]
+    subprocess.run(setup, env=env, check=True, capture_output=True)
+    lines = (tmp_path / "asked").read_text(encoding="utf-8").splitlines()
+    assert lines == [f"fetch --locked {name}" for name in manifests]
+
+
 def test_setup_of_an_unpacked_archive_leaves_the_repository_around_it_alone(
     sandbox_repo: Path, tmp_path: Path
 ) -> None:
