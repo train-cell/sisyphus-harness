@@ -298,17 +298,28 @@ export class Changes {
     place: Place = placeOf(artifact_id),
   ): Promise<string> {
     const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
+    await this.#watch(id, project);
+    return sha256;
+  }
+
+  async #watch(id: string, project: string): Promise<void> {
     await this.decide(id, "accept");
     await this.step("promotion.start_shadow", id, project);
     await this.yes(id);
     await this.step("promotion.start_shadow", id, project);
-    return sha256;
   }
 
   /** The same, and then tried in conversations that all go well, until it is in use. */
   async tried(id: string, artifact_id: string, texts: Texts, place?: Place): Promise<string> {
+    const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
+    await this.wins(id);
+    return sha256;
+  }
+
+  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. */
+  async wins(id: string): Promise<void> {
     const project = "pilot";
-    const sha256 = await this.watched(id, artifact_id, texts, project, place);
+    await this.#watch(id, project);
     while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
     await this.step("promotion.start_canary", id);
     while ((await this.story(id)).status === "canary") {
@@ -317,7 +328,6 @@ export class Changes {
     }
     const { status, reason } = await this.story(id);
     if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
-    return sha256;
   }
 
   /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
