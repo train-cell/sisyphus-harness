@@ -310,3 +310,19 @@ def test_a_list_that_has_no_room_to_start_says_so_and_sends_nobody_out_of_a_sand
     assert refused.value.code == NO_PROCESS_TABLE
     assert os.strerror(errno.EAGAIN) in str(refused.value)
     assert "sandbox" not in str(refused.value)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
+def test_a_list_that_a_sandbox_refuses_says_that_the_runner_has_to_start_outside() -> None:
+    # `ps` has the rights of the administrator, and no sandbox lets such a program start by itself.
+    behind = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+    look = "from harness_eval.arena.processes import process_table\nprocess_table()"
+    ours = Path(processes.__file__).parents[2]
+
+    done = subprocess.run(
+        [*behind, sys.executable, "-c", look], cwd=ours, capture_output=True, text=True, check=False
+    )
+
+    last = done.stderr.splitlines()[-1]
+    assert NO_PROCESS_TABLE in last
+    assert last.endswith("start the runner outside of it")
