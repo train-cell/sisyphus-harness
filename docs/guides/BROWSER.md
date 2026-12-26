@@ -24,13 +24,16 @@ It cannot click, type, sign in, upload or download. The plan asks for none of th
 With `tools.deferral` on, the tool is one line in the list until the model asks for it. With the switch off, nothing in what a model reads is
 different, byte for byte.
 
-**You are asked about each host, once in a run.** The question names the whole address, and each host with its port, and your yes ends with the run. It
-also says what a yes gives: the host reads every address that the run opens there, with the words that the model has written into it. No rule can say yes in
-advance, because the kernel asks a person about the network of a browser every time. A rule can say no, and a hook can ask again.
+**You are asked about each host, once in a run.** The question names each host with its port, and then the whole address as the browser opens it, so
+letters of another alphabet and signs that nobody sees stand there in their written form. Your yes ends with the run. The question also says what a yes
+gives: the host reads every address that the run opens there, with the words that the model has written into it. No rule can answer in advance, neither
+yes nor no: the kernel asks a person about the network of a browser every time, and its rules name commands and places and no host. A hook of yours can
+say no, and it can ask again.
 
 **Who has no browser:** a plan, an agent that another agent has asked, a member of a team, a trial, the try of a plugin, and every run at which nobody
 sits (`--detach`, a job of the calendar, the local API, an editor). With `--local-only` nobody has it either, because an address that a page is asked for
-leaves this computer. When only the person is missing, or with `--local-only`, the run says so in one line.
+leaves this computer. The word holds for the task of its command: the next message of the same conversation has the browser when the switch is on, and
+asks you about each host again. When only the person is missing, or with `--local-only`, the run says so in one line.
 
 ## Pages on this computer or in your network
 
@@ -59,6 +62,8 @@ The run gets one sentence with the command that installs it. The harness downloa
 - **It ends.** With the run, with Ctrl-C, and when the program is killed: Chromium ends when the program at the other end of its pipe has gone. The empty
   folder that it leaves is taken away by the next browser of that run or by the next run. The programs of a page work as long as it is open, so a page that
   the run has asked for nothing for 10 minutes is closed too, for example while a question waits for you. The next `open` starts a new browser.
+- **No page stays against your will.** Every address gets a page of its own, and the one before it goes, also one that never stops asking, counting or
+  loading itself again.
 - **A page is data.** Its words come in the same frame as every other foreign text, with a sentence that they are no order. Signs that belong to no text
   are taken out, and the others that nobody sees are written out (`‹U+E0101›`).
 
