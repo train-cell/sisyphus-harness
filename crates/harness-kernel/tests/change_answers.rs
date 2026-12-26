@@ -9,6 +9,7 @@ use common::devices::{answer_of, connect, pair, pair_with};
 use common::evolving::{DAY_MS, Lab, Task, code_of, text};
 use common::machine::{decision, ok, refused};
 use serde_json::{Value, json};
+use std::slice::from_ref;
 use std::sync::Barrier;
 
 const PART: &str = "rule.follow-up";
@@ -94,7 +95,7 @@ fn a_yes_from_the_phone_is_the_yes_of_the_owner() {
     assert_eq!(question["owner_devices"], json!([phone.id]));
     // It is asked once, however often somebody asks, and it stands in the list of all questions.
     assert_eq!(lab.step(ASK, "cand-2"), question);
-    assert_eq!(open_questions(&mut lab), [question.clone()]);
+    assert_eq!(open_questions(&mut lab), from_ref(&question));
     let answer = phone.says(&question, true);
     assert_eq!(
         (&answer["status"], &answer["answered_by"]),
@@ -349,12 +350,12 @@ fn a_question_that_is_old_makes_room_for_a_new_one() {
     );
     assert_ne!(first["short_code"], second["short_code"]);
     assert_eq!(phone.is_refused(&first, true), "ERR_APPROVAL_EXPIRED");
-    assert_eq!(open_questions(&mut lab), [second.clone()]);
+    assert_eq!(open_questions(&mut lab), from_ref(&second));
     // Nobody adds a device to a question. The next one names it, and the one before is over.
     let mut later = self::phone(&lab);
     assert_eq!(later.is_refused(&second, true), "ERR_DENIED");
     let third = lab.step(ASK, "cand-1");
-    assert_eq!(open_questions(&mut lab), [third.clone()]);
+    assert_eq!(open_questions(&mut lab), from_ref(&third));
     assert_eq!(phone.is_refused(&second, true), "ERR_APPROVAL_EXPIRED");
     later.says(&third, true);
     assert_eq!(lab.status("cand-1"), "approved");
@@ -392,7 +393,7 @@ fn the_switches_hold_a_yes_back_and_never_a_no() {
     lab.home.switches(false, false);
     assert_eq!(phone.is_refused(&question, true), "ERR_GROWTH_OFF");
     // Nothing has moved, so the question waits on and has its answer later.
-    assert_eq!(open_questions(&mut lab), [question.clone()]);
+    assert_eq!(open_questions(&mut lab), from_ref(&question));
     lab.home.switches(true, true);
     phone.says(&question, true);
     waiting(&mut lab, "cand-2", "rule.second", NEW);
