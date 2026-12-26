@@ -118,7 +118,7 @@ name of the model. The tasks are the open ones of `evals/dev`, or those of `--su
    does now, so what is proposed is exactly what was measured.
 
 In every comparison the first set runs twice, and all of them take turns. A difference counts only when it is larger than the one
-between runs of the same set, and a saving below a small share does not count. This is a search on a few tasks and no proof. A better set becomes one proposed
+between runs of the same set, and a saving below 5 % does not count ([source](../../python/harness_evolve/flaglab/compared.py)). This is a search on a few tasks and no proof. A better set becomes one proposed
 change, and the gate tries it on hundreds of tasks that nobody has seen, like every other change.
 
 | Word | Meaning |

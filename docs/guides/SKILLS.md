@@ -45,7 +45,7 @@ refused under that name too.
 
 ## The list for the AI
 
-It has at most a fixed number of tokens, whatever the number of skills is: first what you pinned, then what is used most. The last line says how
+It has at most 1,500 tokens ([source](../../python/harness_memory/curator/catalog.py)), whatever the number of skills is: first what you pinned, then what is used most. The last line says how
 many are not named. They can still be found by words or by name. A stale skill is not in the list.
 
 The kernel counts the tokens, with the tokenizer of the model that reads the list when it was found on this Mac. Otherwise it
@@ -70,7 +70,7 @@ phrases do not see a "not". A skill is only a text that the AI reads, so a wrong
 
 ## The curator
 
-It keeps an account of each skill: uses, errors, tokens and time in the recent days, and how often you said that it was the wrong one or
+It keeps an account of each skill: uses, errors, tokens and time in the last 30 days ([source](../../python/harness_memory/curator/curator.py)), and how often you said that it was the wrong one or
 that it was missed. Only your own work and scheduled jobs count. Trials that the harness makes with itself do not.
 
 ```text
@@ -82,7 +82,7 @@ active ── 14 days without use ──> stale ── 30 days without use ─�
 - **Nothing is deleted.** `restore_skill` brings a skill back with the same bytes, also your changes by hand.
 - **What you turn off stays off.** Only you turn it on again. The review shows it as `disabled`.
 - **Pinned skills, and skills that a scheduled job needs, are left alone:** what a job that is switched on names, what its goal calls
-  for by a phrase, and what jobs used in the recent days. When a job cannot be read, nothing at all is put away.
+  for by a phrase, and what jobs used in the last 400 days ([source](../../python/harness_memory/curator/curator.py)). When a job cannot be read, nothing at all is put away.
 - A skill that you missed in the last 30 days is left alone too.
 - One review takes at most one step for a skill, so a wrong clock or two months of holidays put nothing away in one go.
 - By itself it only puts away what is text (Ring 2A), and only when you have turned automatic changes on. Otherwise it proposes.

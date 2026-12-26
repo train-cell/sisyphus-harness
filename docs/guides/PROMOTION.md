@@ -318,7 +318,7 @@ nothing when nothing runs away. But it does not close the gap. The last row stil
 that did not come up. And a change that really saves 29%, with a loop now and then, would pass in 31 trials instead of 35, or in 18 instead
 of 23 when the old version solves 95%. So the rule is not there.
 
-In a real trial the arena stops an attempt after four times what its task usually takes ([source](../../policy/promotion.json), `regression.limit_factor`), and does not
+In a real trial the arena stops an attempt after four times what its task usually takes ([source](../../policy/promotion.json), `regression.limit_factor`), or after 30 seconds when that is more ([source](../../python/harness_eval/gate/run.py), `LEAST_TIME_S`), and does not
 count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
 table. In your own work no such limit cuts them off. The decision does not say how many attempts went above four times the usual. What
 each one used stands only in the journals of the trial (`attempts.jsonl`).

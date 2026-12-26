@@ -118,7 +118,7 @@ export async function run(input) {
 ```
 
 It ends with its answer: a timer that it leaves behind ends too. A program that crashes, is stopped or prints something else has given no
-answer, whatever it had printed before. The input and the list of the files can have a set size together, and an answer a set size too.
+answer, whatever it had printed before. The input and the list of the files can have a set size together, and an answer 64 KiB ([source](../../packages/protocol/src/client/programs.ts)).
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
 the hook, when its first argument is `hook`. A grown hook's command is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the

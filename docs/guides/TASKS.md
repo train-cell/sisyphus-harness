@@ -465,7 +465,7 @@ many gigabytes of memory. Let a case take at most some values from anything that
   more fails `no-stub` or `structure` with that reason. The start states have under 200 lines ([source](../../python/harness_eval/graders/workspace.py)). The
   rules need a time that grows with the size and not with its square: the slowest text that was found
   needs 10 seconds (a Rust file of broken raw strings, inside the parser itself). Code that is nested
-  more than a set number of levels deep, or has more than 30 definitions in each other ([source](../../python/harness_eval/graders/structure.py)), fails too.
+  more than 1000 levels deep ([source](../../python/harness_eval/stub_audit/tree.py)), or has more than 30 definitions in each other ([source](../../python/harness_eval/graders/structure.py)), fails too.
 - **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
   that it uses the result. In Python a case can put another helper into the module and look whether the
   result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.

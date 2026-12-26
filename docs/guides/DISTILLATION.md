@@ -51,6 +51,6 @@ Only with `--allow-live` and a `permitted_route` in the arm (docs/guides/ARENA.m
 ## The two programs
 
 - **Author:** a command that reads one JSON object (`lesson`, `round`, `before`, `faults`) and prints `{"text": "<SKILL.md>", "tokens": 1200, "cost_usd": 0.02}`.
-  `null` or a missing number is "unknown" and never zero: then the whole sum that was set aside stays charged. It has a time limit and a size limit.
+  `null` or a missing number is "unknown" and never zero: then the whole sum that was set aside stays charged. It has 10 minutes and 256 KiB ([source](../../python/harness_memory/distill/author.py)).
 - **Student:** one arm of the arena as JSON. `{skill}` in its command is the folder of the skill, which can only be read. The arm without the skill gets an empty
   folder, so the skill is the only difference. A student that changes the skill by force ends the trial.

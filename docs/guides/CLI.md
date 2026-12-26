@@ -564,7 +564,7 @@ With one model there is no choice. With more of them, name in `config/models.jso
 - First every model is left out that may not or cannot do it: privacy, abilities that the exam of `bench model` has not found, a window
   that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of the 95 % range
   of its finished ones ([source](../../packages/router/src/ability/exam.ts)). Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
-  too few tasks say anything, the default model does it.
+  fewer than 20 tasks say anything ([source](../../defaults/router/rules.json)), the default model does it.
 - The choice is made before a task and not in the middle of it. A conversation keeps its model.
 - When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
   and you read who and why. When a model fails three times in the same way, a stronger one takes over with a short handoff. Both stay
@@ -843,10 +843,10 @@ sisyphus learn off                   # nothing is looked at any more. What I sai
 A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the interface it is `/learn yes ARTIFACT DIGEST`.
 
 - **What it hears.** After each task it looks at your newest message, also at what you wrote while the task worked, and before a task at the files that you have
-  changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a long conversation nobody
+  changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody ([source](../../packages/cli/src/work/learn.ts))
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
-  that. You read first what is tried, with which model, and what it takes at most, within the limits of the try. Ctrl-C ends only the try. When it works
+  that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens ([source](../../packages/cli/src/work/learn-lines.ts), [source](../../packages/cli/src/work/room.ts)). Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
   as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall` and `tools.helper` give.

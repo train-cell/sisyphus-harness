@@ -66,7 +66,7 @@ the files are the truth. `forget` is the way that does not bring it back.
 A claim that you confirmed ends only through a confirmed note that names it. So when you never confirmed its correction, and confirm
 a correction of that correction, the first claim still counts beside the new one; the answer to `confirm` names it and says so.
 
-A vault has a limit on its Markdown files. With more, every operation says so and nothing is searched.
+A vault has at most 20,000 Markdown files ([source](../../python/harness_memory/vault/sync.py)). With more, every operation says so and nothing is searched.
 
 ## The search
 
