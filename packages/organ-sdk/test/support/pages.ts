@@ -1,6 +1,7 @@
 /** The sample pages of scenario A3, and a way to ask a copy of the check about many pages at once. */
 import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { newFolder } from "./folder.ts";
@@ -48,7 +49,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const { run } = await import(pathToFileURL(process.argv[1] + "/entry.mjs").href);
 const said = [];
-for (const question of JSON.parse(readFileSync(0, "utf8"))) {
+for (const question of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
   try { said.push({ code: null, text: JSON.stringify(await run(question)) }); }
   catch (error) { said.push({ code: error.code ?? "NO_CODE", text: String(error.message) }); }
 }
@@ -56,26 +57,32 @@ process.stdout.write(JSON.stringify(said));
 `;
 
 /**
- * Asks the program in a folder about all questions, in one process of Node that may read this folder and nothing else. The kit and the kernel
+ * Asks the program in a folder about all questions, in one process of Node that may read this folder, its questions and nothing else. The kit and the kernel
  * ask it once for each question, in the sandbox; here only its answers are looked at.
  */
 export function askAll(folder: string, questions: readonly unknown[], wait = 280_000): Said[] {
+  // In a file: now and then the program does not see the end of an input that `spawnSync` gives it, and waits for more for ever.
+  const place = mkdtempSync(join(tmpdir(), "page-check-"));
+  const file = join(realpathSync(place), "questions.json");
+  writeFileSync(file, JSON.stringify(questions));
   const words = [
     "--permission",
     `--allow-fs-read=${folder}`,
+    `--allow-fs-read=${file}`,
     "--input-type=module",
     "-e",
     ASK,
     folder,
+    file,
   ];
   const { status, stdout, stderr } = spawnSync(process.execPath, words, {
-    input: JSON.stringify(questions),
     // The guard of the tests against the network is a module that this program may not read. Its own permission closes the network, too.
     env: {},
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     timeout: wait,
   });
+  rmSync(place, { recursive: true });
   if (status !== 0)
     throw new Error(`the check has ended with ${status}: ${stderr.slice(0, 2_000)}`);
   return JSON.parse(stdout) as Said[];
