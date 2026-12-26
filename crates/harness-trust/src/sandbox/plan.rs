@@ -4,14 +4,15 @@ use super::git;
 use super::kept::Kept;
 use super::names::{Reach, second_names};
 use super::pattern::Folded;
+pub(super) use super::spec::refuse;
+use super::spec::{KEYS, is_known_variable};
 use super::{Limits, SandboxSpec};
-use crate::error::{Code, Result, TrustError};
+use crate::error::Result;
 use crate::paths::ring0_patterns;
 use crate::rules::Pattern;
 use crate::text::fold;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
 /// Folders of the system. No run can write there.
 pub(super) const SYSTEM: [&str; 12] = [
@@ -43,64 +44,9 @@ const PRIVATE: [&str; 12] = [
     "/usr/local/var",
     "/opt/local/var",
 ];
-/// Places in a home that hold keys and settings. Nothing opens them, not even as a tool folder.
-const KEYS: [&str; 16] = [
-    ".ssh",
-    ".aws",
-    ".gnupg",
-    ".docker",
-    ".kube",
-    ".azure",
-    ".config/gh",
-    ".config/gcloud",
-    ".config/op",
-    ".netrc",
-    ".npmrc",
-    ".pypirc",
-    ".git-credentials",
-    ".cargo/credentials.toml",
-    ".cargo/credentials",
-    "Library",
-];
-/// The variables that a caller may set. None of them loads code into a program of the system or names a secret.
-const VARIABLES: [&str; 34] = [
-    "PATH",
-    "LANG",
-    "LANGUAGE",
-    "TZ",
-    "TERM",
-    "COLORTERM",
-    "NO_COLOR",
-    "FORCE_COLOR",
-    "CLICOLOR",
-    "COLUMNS",
-    "LINES",
-    "CI",
-    "SOURCE_DATE_EPOCH",
-    "RUST_BACKTRACE",
-    "RUST_LOG",
-    "RUSTUP_HOME",
-    "RUSTUP_TOOLCHAIN",
-    "CARGO_HOME",
-    "CARGO_TARGET_DIR",
-    "CARGO_INCREMENTAL",
-    "CARGO_NET_OFFLINE",
-    "CARGO_TERM_COLOR",
-    "PYTHONDONTWRITEBYTECODE",
-    "PYTHONUNBUFFERED",
-    "PYTHONPATH",
-    "PYTHONHASHSEED",
-    "UV_OFFLINE",
-    "VIRTUAL_ENV",
-    "NODE_ENV",
-    "NPM_CONFIG_OFFLINE",
-    "GOPATH",
-    "GOCACHE",
-    "GOFLAGS",
-    "DEVELOPER_DIR",
-];
+/// Where a Mac keeps the settings of a person.
+const SETTINGS: [&str; 1] = ["Library"];
 const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-const LONGEST: Duration = Duration::from_secs(24 * 3600);
 
 /// A checked run. Every path is absolute, real and free of characters that a profile could misread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,10 +80,6 @@ pub struct Plan {
     pub(super) closed: Vec<PathBuf>,
     /// Places with keys, closed after everything else.
     pub(super) keys: Vec<PathBuf>,
-}
-
-pub(super) fn refuse(message: impl Into<String>) -> TrustError {
-    TrustError::new(Code::SandboxSpec, message)
 }
 
 /// The private places of this machine: those of the system, and the home of this user wherever it is.
@@ -253,7 +195,11 @@ impl Plan {
         }
         let keys: Vec<PathBuf> = closed
             .iter()
-            .flat_map(|home| KEYS.iter().map(move |name| home.join(name)))
+            .flat_map(|home| {
+                KEYS.iter()
+                    .chain(&SETTINGS)
+                    .map(move |name| home.join(name))
+            })
             .collect();
         // The place itself or a folder above it would open all of it.
         let is_private = |path: &Path| {
@@ -281,7 +227,7 @@ impl Plan {
             environment: environment(spec)?,
             proxy_port: spec.proxy_port.map(std::num::NonZero::get),
             input: spec.input.clone(),
-            limits: limits(&spec.limits)?,
+            limits: spec.limits.checked()?,
             closed: closed.to_vec(),
             keys: keys.clone(),
         };
@@ -421,22 +367,6 @@ pub(super) fn anywhere(pattern: &str) -> String {
     format!("**/{}", pattern.trim_start_matches("**/"))
 }
 
-fn limits(limits: &Limits) -> Result<Limits> {
-    let is_set = !limits.wall.is_zero()
-        && limits.wall <= LONGEST
-        && limits.grace <= LONGEST
-        && limits.output_bytes > 0
-        && limits.cpu_seconds > 0
-        && limits.file_bytes >= 1024
-        && limits.open_files >= 16
-        && limits.processes > 0;
-    if is_set {
-        Ok(limits.clone())
-    } else {
-        Err(refuse("a limit of the sandbox is missing or out of range"))
-    }
-}
-
 /// The variables of the command. The home and the temporary folder are added later, because they are made for each run.
 fn environment(spec: &SandboxSpec) -> Result<BTreeMap<String, String>> {
     let mut found = BTreeMap::from([
@@ -455,10 +385,7 @@ fn environment(spec: &SandboxSpec) -> Result<BTreeMap<String, String>> {
         found.insert(format!("GIT_CONFIG_VALUE_{at}"), value.to_owned());
     }
     for (name, value) in &spec.environment {
-        if !(VARIABLES.contains(&name.as_str()) || name.starts_with("LC_"))
-            || value.contains('\0')
-            || name.contains(['=', '\0'])
-        {
+        if !is_known_variable(name) || value.contains('\0') {
             return Err(refuse(format!(
                 "the variable {name:?} is not on the list of the sandbox"
             )));

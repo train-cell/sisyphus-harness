@@ -34,6 +34,9 @@ pub(crate) fn plain(text: &str) -> String {
     text.nfkc().collect()
 }
 
+/// A pattern of file names with its exceptions.
+pub type Pattern = (String, Vec<String>);
+
 /// How far a `*` of a pattern reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Star {

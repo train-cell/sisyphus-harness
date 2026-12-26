@@ -1,0 +1,450 @@
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+use super::*;
+use crate::sandbox::pattern::Folded;
+use proptest::prelude::*;
+use std::num::NonZeroU16;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// The files of a computer, by their names. stands in: the disk of Windows, which this computer does not have.
+#[derive(Default)]
+struct Files {
+    names: Vec<Place>,
+    links: Vec<(Place, Place)>,
+}
+
+impl Files {
+    fn of(names: &[&str]) -> Self {
+        Self {
+            names: names.iter().map(|name| place(name)).collect(),
+            links: Vec::new(),
+        }
+    }
+}
+
+impl Disk for Files {
+    fn real(&self, place: &Place) -> Result<Option<Place>> {
+        if let Some((_, there)) = self.links.iter().find(|(link, _)| link == place) {
+            return Ok(Some(there.clone()));
+        }
+        Ok(self
+            .names
+            .iter()
+            .any(|name| place.holds(name))
+            .then(|| place.clone()))
+    }
+
+    fn fitting(&self, folder: &Place, patterns: &[Pattern]) -> Result<Vec<Place>> {
+        let patterns = Folded::of(patterns);
+        let top = folder.text();
+        let inside = self.names.iter().filter(|name| folder.holds(name));
+        Ok(inside
+            .filter(|name| {
+                let below = name.text()[top.len()..]
+                    .trim_start_matches('\\')
+                    .replace('\\', "/");
+                patterns.fits(&below)
+            })
+            .cloned()
+            .collect())
+    }
+}
+
+const NODE: &str = r"C:\Program Files\nodejs\node.exe";
+const PROJECT: &str = r"C:\People\Μαρία\Έργα\app";
+const RESULTS: &str = r"C:\People\Μαρία\results";
+
+fn place(text: &str) -> Place {
+    Place::new(text).unwrap()
+}
+
+fn machine() -> Machine {
+    Machine {
+        system: place(r"C:\Windows"),
+        programs: vec![place(r"C:\Program Files"), place(r"C:\Program Files (x86)")],
+        home: place(r"C:\People\Μαρία"),
+        closed: vec![place(r"C:\People\Μαρία\.harness")],
+    }
+}
+
+fn private() -> Place {
+    place(r"C:\People\Μαρία\.harness\runs\1")
+}
+
+fn files() -> Files {
+    Files::of(&[
+        NODE,
+        r"C:\Windows\System32\cmd.exe",
+        r"C:\People\Μαρία\Έργα\app\src\a.ts",
+        r"C:\People\Μαρία\Έργα\app\.env",
+        r"C:\People\Μαρία\Έργα\app\bin\tool.exe",
+        r"C:\People\Μαρία\Έργα\app\run.cmd",
+        r"C:\People\Μαρία\Έργα\app\private\key.txt",
+        r"C:\People\Μαρία\results\a",
+        r"C:\People\Μαρία\.cargo\bin\cargo.exe",
+        r"C:\People\Μαρία\.cargo\credentials.toml",
+        r"C:\People\Μαρία\.ssh\id_ed25519",
+        r"C:\People\Μαρία\.harness\runs\1\a",
+        r"C:\People\Μαρία\AppData\Roaming\x\cookies",
+        r"C:\People\Μαρία\AppData\Local\Programs\Python\python.exe",
+    ])
+}
+
+fn request(words: &[&str]) -> SandboxSpec {
+    let argv = words.iter().map(|word| (*word).to_owned()).collect();
+    SandboxSpec::new(argv, Path::new(PROJECT))
+}
+
+fn wall(spec: &SandboxSpec) -> Result<Wall> {
+    Wall::new(spec, &machine(), &files(), &private())
+}
+
+fn refused(spec: &SandboxSpec) -> Code {
+    wall(spec).unwrap_err().code()
+}
+
+/// What Windows would say to the container for one file: a rule that refuses at the nearest place comes first, then one that allows
+/// there, then the ones from the folder above.
+fn may(wall: &Wall, file: &str) -> u32 {
+    let file = place(file);
+    let mut given = 0;
+    let mut taken = 0;
+    let mut rules: Vec<&Rule> = wall
+        .rules
+        .iter()
+        .filter(|rule| {
+            let is_itself = rule.place.holds(&file) && file.holds(&rule.place);
+            match rule.reach {
+                Reach::Whole => rule.place.holds(&file),
+                Reach::Below => rule.place.holds(&file) && !is_itself,
+                Reach::Itself => is_itself,
+            }
+        })
+        .collect();
+    rules.sort_by_key(|rule| (usize::MAX - rule.place.text().len(), rule.is_allowed));
+    for rule in rules {
+        if rule.is_allowed {
+            given |= rule.rights & !taken;
+        } else {
+            taken |= rule.rights & !given;
+        }
+    }
+    given
+}
+
+#[test]
+fn a_command_reads_the_project_and_changes_only_the_results() {
+    let mut spec = request(&[NODE, "a.ts"]);
+    spec.results = Some(PathBuf::from(RESULTS));
+    spec.unreadable = vec![("**/.env".to_owned(), Vec::new())];
+    spec.hidden = vec![
+        PathBuf::from(r"C:\People\Μαρία\Έργα\app\private"),
+        PathBuf::from(r"C:\People\Μαρία\Έργα\app\not-there"),
+    ];
+    let wall = wall(&spec).unwrap();
+    assert_eq!(wall.program, place(NODE));
+    assert_eq!(wall.folder, place(PROJECT));
+
+    let changes = rights::WRITE_DATA | rights::APPEND_DATA | rights::DELETE;
+    let source = may(&wall, r"C:\People\Μαρία\Έργα\app\src\a.ts");
+    assert_eq!(source, rights::READ);
+    for closed in [
+        r"C:\People\Μαρία\Έργα\app\.env",
+        r"C:\People\Μαρία\Έργα\app\private",
+        r"C:\People\Μαρία\Έργα\app\private\key.txt",
+        r"C:\People\Μαρία\.ssh\id_ed25519",
+        r"C:\People\Μαρία\other.txt",
+        r"C:\People\Μαρία\.harness\kernel.db",
+    ] {
+        assert_eq!(may(&wall, closed), 0, "{closed}");
+    }
+    for filled in [
+        r"C:\People\Μαρία\results\a",
+        r"C:\People\Μαρία\.harness\runs\1\new",
+    ] {
+        assert_eq!(may(&wall, filled) & changes, changes, "{filled}");
+    }
+    // The folder itself stays where it is.
+    for folder in [RESULTS, r"C:\People\Μαρία\.harness\runs\1"] {
+        assert_eq!(may(&wall, folder) & rights::DELETE, 0, "{folder}");
+        assert_ne!(may(&wall, folder) & rights::WRITE_DATA, 0, "{folder}");
+    }
+    // Nobody in the container changes a rule, and no right on a folder reaches over the rule of a file in it.
+    let never = rights::WRITE_DAC | rights::WRITE_OWNER | rights::DELETE_CHILD;
+    for rule in wall.rules.iter().filter(|rule| rule.is_allowed) {
+        assert_eq!(rule.rights & never, 0, "{rule:?}");
+    }
+}
+
+#[test]
+fn nothing_gets_a_rule_that_the_run_does_not_need() {
+    let wall = wall(&request(&[NODE])).unwrap();
+    // The project, and the private folder with what is in it. The program lies where every container may read.
+    let places: Vec<String> = wall.rules.iter().map(|rule| rule.place.text()).collect();
+    let own = private().text();
+    assert_eq!(places, [PROJECT, own.as_str(), own.as_str()]);
+}
+
+#[test]
+fn a_tool_folder_opens_without_its_keys() {
+    let cargo = r"C:\People\Μαρία\.cargo";
+    let mut spec = request(&[r"C:\People\Μαρία\.cargo\bin\cargo.exe", "test"]);
+    spec.tools = vec![PathBuf::from(cargo)];
+    let wall = wall(&spec).unwrap();
+    assert_eq!(
+        may(&wall, r"C:\People\Μαρία\.cargo\bin\cargo.exe"),
+        rights::READ
+    );
+    assert_eq!(may(&wall, r"C:\People\Μαρία\.cargo\credentials.toml"), 0);
+
+    // A program that a person has installed for themself lies among the settings, which stay closed.
+    let python = r"C:\People\Μαρία\AppData\Local\Programs\Python";
+    spec.tools = vec![PathBuf::from(python)];
+    spec.argv = vec![format!(r"{python}\python.exe")];
+    let wall = super::Wall::new(&spec, &machine(), &files(), &private()).unwrap();
+    assert_eq!(may(&wall, &format!(r"{python}\python.exe")), rights::READ);
+    assert_eq!(may(&wall, r"C:\People\Μαρία\AppData\Roaming\x\cookies"), 0);
+}
+
+#[test]
+fn what_windows_cannot_hold_is_refused_before_anything_runs() {
+    let mut network = request(&[NODE]);
+    network.proxy_port = NonZeroU16::new(8080);
+    assert_eq!(refused(&network), Code::SandboxUnavailable);
+
+    let mut change = request(&[NODE]);
+    change.writable = vec![PathBuf::from(PROJECT)];
+    assert_eq!(refused(&change), Code::SandboxUnavailable);
+
+    // Its shell would read the words once more.
+    let script = request(&[r"C:\People\Μαρία\Έργα\app\run.cmd", "a&calc"]);
+    assert_eq!(refused(&script), Code::SandboxUnavailable);
+}
+
+#[test]
+fn a_link_with_a_harmless_name_changes_nothing() {
+    let mut files = files();
+    files.links = vec![
+        (
+            place(r"C:\People\Μαρία\Έργα\app\ok.exe"),
+            place(r"C:\People\Μαρία\Έργα\app\run.cmd"),
+        ),
+        (
+            place(r"C:\People\Μαρία\Έργα\keys"),
+            place(r"C:\People\Μαρία\.ssh"),
+        ),
+    ];
+    let new = |spec: &SandboxSpec| Wall::new(spec, &machine(), &files, &private());
+    let script = request(&[r"C:\People\Μαρία\Έργα\app\ok.exe"]);
+    assert_eq!(new(&script).unwrap_err().code(), Code::SandboxUnavailable);
+    let mut keys = request(&[NODE]);
+    keys.tools = vec![PathBuf::from(r"C:\People\Μαρία\Έργα\keys")];
+    assert_eq!(new(&keys).unwrap_err().code(), Code::SandboxSpec);
+}
+
+#[test]
+fn a_request_that_asks_for_too_much_is_refused() {
+    let with = |change: &dyn Fn(&mut SandboxSpec)| {
+        let mut spec = request(&[NODE]);
+        change(&mut spec);
+        spec
+    };
+    let tool = |text: &'static str| with(&move |spec| spec.tools = vec![PathBuf::from(text)]);
+    let results = |text: &'static str| with(&move |spec| spec.results = Some(PathBuf::from(text)));
+    let rows = [
+        ("no command", with(&|spec| spec.argv.clear())),
+        ("an empty name", with(&|spec| spec.argv[0].clear())),
+        ("a zero byte", with(&|spec| spec.argv.push("a\0b".into()))),
+        ("a bare name", with(&|spec| spec.argv[0] = "node".into())),
+        (
+            "a program that is not there",
+            with(&|spec| spec.argv[0] = r"C:\Windows\no.exe".into()),
+        ),
+        (
+            "a program out of reach",
+            with(&|spec| spec.argv[0] = r"C:\People\Μαρία\.cargo\bin\cargo.exe".into()),
+        ),
+        (
+            "a start outside",
+            with(&|spec| spec.folder = PathBuf::from(RESULTS)),
+        ),
+        ("a drive", tool(r"C:\")),
+        ("all homes", tool(r"C:\People")),
+        ("the home", tool(r"C:\People\Μαρία")),
+        ("the home in capitals", tool(r"c:\people\ΜΑΡΊΑ")),
+        ("keys", tool(r"C:\People\Μαρία\.ssh")),
+        ("the settings", tool(r"C:\People\Μαρία\AppData")),
+        ("cookies", tool(r"C:\People\Μαρία\AppData\Roaming\x")),
+        (
+            "all own programs",
+            tool(r"C:\People\Μαρία\AppData\Local\Programs"),
+        ),
+        ("the harness", tool(r"C:\People\Μαρία\.harness")),
+        ("nothing", tool(r"C:\People\Μαρία\Έργα\no")),
+        ("results in the system", results(r"C:\Windows\System32")),
+        (
+            "results in the project",
+            results(r"C:\People\Μαρία\Έργα\app\src"),
+        ),
+        (
+            "results around the project",
+            results(r"C:\People\Μαρία\Έργα"),
+        ),
+        (
+            "a variable",
+            with(&|spec| {
+                spec.environment.insert("GIT_SSH".into(), "x".into());
+            }),
+        ),
+        (
+            "a value",
+            with(&|spec| {
+                spec.environment.insert("LANG".into(), "el\0PATH=x".into());
+            }),
+        ),
+        ("no time", with(&|spec| spec.limits.wall = Duration::ZERO)),
+        ("no process", with(&|spec| spec.limits.processes = 0)),
+        (
+            "a tool in a hidden folder",
+            with(&|spec| {
+                spec.hidden = vec![PathBuf::from(r"C:\People\Μαρία\Έργα\app")];
+                spec.tools = vec![PathBuf::from(r"C:\People\Μαρία\Έργα\app\bin")];
+            }),
+        ),
+        (
+            "a program that nobody reads",
+            with(&|spec| {
+                spec.unreadable = vec![("bin/**".into(), Vec::new())];
+                spec.argv[0] = r"C:\People\Μαρία\Έργα\app\bin\tool.exe".into();
+            }),
+        ),
+    ];
+    for (what, spec) in rows {
+        assert_eq!(refused(&spec), Code::SandboxSpec, "{what}");
+    }
+    let mut elsewhere = request(&[NODE]);
+    elsewhere.project = vec![PathBuf::from(r"\\server\share\app")];
+    assert_eq!(refused(&elsewhere), Code::PathOutside);
+}
+
+#[test]
+fn the_variables_lead_into_the_private_folder() {
+    let mut spec = request(&[NODE]);
+    for (name, value) in [("PATH", r"C:\Program Files\nodejs"), ("LANG", "el_GR")] {
+        spec.environment.insert(name.into(), value.into());
+    }
+    let wall = wall(&spec).unwrap();
+    let value = |name: &str| {
+        let found = wall.environment.iter().find(|(found, _)| found == name);
+        found.map(|(_, value)| value.as_str())
+    };
+    let own = private().text();
+    for name in [
+        "APPDATA",
+        "HOME",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+    ] {
+        assert_eq!(value(name), Some(own.as_str()), "{name}");
+    }
+    assert_eq!(value("PATH"), Some(r"C:\Program Files\nodejs"));
+    assert_eq!(value("LANG"), Some("el_GR"));
+    assert_eq!(value("SystemRoot"), Some(r"C:\Windows"));
+    assert_eq!(value("SystemDrive"), Some("C:"));
+    let names: Vec<String> = wall
+        .environment
+        .iter()
+        .map(|(name, _)| name.to_uppercase())
+        .collect();
+    assert!(names.is_sorted(), "{names:?}");
+
+    let block = String::from_utf16(&wall.environment_block()).unwrap();
+    assert!(block.ends_with("\0\0"));
+    let inside = block.trim_end_matches('\0').split('\0');
+    assert_eq!(inside.count(), wall.environment.len());
+}
+
+#[test]
+fn every_limit_that_windows_has_is_set() {
+    let mut spec = request(&[NODE]);
+    spec.limits.processes = 7;
+    spec.limits.cpu_seconds = 3;
+    let job = wall(&spec).unwrap().job;
+    assert_eq!((job.processes, job.cpu), (7, 30_000_000));
+    spec.limits.cpu_seconds = u64::MAX;
+    assert_eq!(wall(&spec).unwrap().job.cpu, i64::MAX);
+}
+
+#[test]
+fn a_word_is_written_as_windows_wants_it() {
+    let rows = [
+        ("a", "a"),
+        ("", "\"\""),
+        ("a b", "\"a b\""),
+        (r"C:\a\", r"C:\a\"),
+        (r"C:\a b\", "\"C:\\a b\\\\\""),
+        ("a\"b", "\"a\\\"b\""),
+        ("a\\\"b", "\"a\\\\\\\"b\""),
+        ("a&b|c", "a&b|c"),
+        ("δοκιμή ένα", "\"δοκιμή ένα\""),
+    ];
+    for (word, wanted) in rows {
+        assert_eq!(quoted(word), wanted, "{word:?}");
+    }
+    let line = wall(&request(&[NODE, "a b"])).unwrap().line;
+    assert_eq!(line, format!("\"{NODE}\" \"a b\""));
+    let long = "α".repeat(LONGEST_LINE);
+    assert_eq!(refused(&request(&[NODE, &long])), Code::SandboxSpec);
+}
+
+/// The words of a line as a program of Windows reads them (`CommandLineToArgvW`), without the first one.
+fn read(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut is_quoted = false;
+    let mut letters = line.chars().peekable();
+    while let Some(letter) = letters.next() {
+        match letter {
+            ' ' | '\t' if !is_quoted => words.extend(word.take()),
+            '\\' => {
+                let mut slashes = 1;
+                while letters.next_if_eq(&'\\').is_some() {
+                    slashes += 1;
+                }
+                let own = word.get_or_insert_default();
+                if letters.peek() == Some(&'"') {
+                    own.push_str(&"\\".repeat(slashes / 2));
+                    if slashes % 2 == 1 {
+                        own.push('"');
+                        letters.next();
+                    }
+                } else {
+                    own.push_str(&"\\".repeat(slashes));
+                }
+            }
+            '"' => {
+                let own = word.get_or_insert_default();
+                if is_quoted && letters.next_if_eq(&'"').is_some() {
+                    own.push('"');
+                } else {
+                    is_quoted = !is_quoted;
+                }
+            }
+            other => word.get_or_insert_default().push(other),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+proptest! {
+    #[test]
+    fn a_program_reads_the_words_that_were_given(words in prop::collection::vec("[ab \\\\\"\t&^%Ωά]{0,8}", 0..6)) {
+        let line = line_of(&place(NODE), &words).unwrap();
+        let rest = line.strip_prefix(&format!("\"{NODE}\"")).unwrap();
+        prop_assert_eq!(read(rest), words);
+    }
+}
