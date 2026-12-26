@@ -210,8 +210,8 @@ export class Lab {
   }
 
   /** The program of the worker ends after its run. */
-  leave(run_id: string): void {
-    this.#open.get(run_id)?.({ code: 0, answer: "έτοιμο" });
+  leave(run_id: string, answer = "έτοιμο"): void {
+    this.#open.get(run_id)?.({ code: 0, answer });
   }
 
   /** The run gets its end in the kernel, with 60 tokens. Its program is still there. */

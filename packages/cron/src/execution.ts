@@ -14,7 +14,7 @@ import {
 import type { Clock } from "./clock.ts";
 import { type Call, codeOf, patient } from "./kernel.ts";
 import type { FailureReason } from "./say.ts";
-import { MAX_ANSWER, TAKEN_CODE, type Worker, type WorkerRun } from "./worker.ts";
+import { cutTo, MAX_ANSWER, TAKEN_CODE, type Worker, type WorkerRun } from "./worker.ts";
 import type { Changes, WorktreeKeeper } from "./worktrees.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -231,7 +231,7 @@ export class Activity {
     if (run.state !== "succeeded") return {};
     try {
       const answer = await this.#tools.answerOf?.(run);
-      return answer ? { answer: answer.slice(0, MAX_ANSWER) } : {};
+      return answer ? { answer: cutTo(answer, MAX_ANSWER) } : {};
     } catch {
       // intentionally ignored: the history then says that the job is done, and the run itself has its words
       return {};

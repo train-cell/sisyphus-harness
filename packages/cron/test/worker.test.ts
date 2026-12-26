@@ -125,6 +125,10 @@ describe("the program of a job", () => {
   it("gives an answer of a length that a message can have", async () => {
     const { answer = "" } = await start("long").done;
     expect(answer).toHaveLength(20_000);
+    // Half of a picture sign at the end would be no text, and the kernel takes no such message.
+    const cut = (await start("picture").done).answer ?? "";
+    expect(cut).toHaveLength(20_000);
+    expect(cut.isWellFormed()).toBe(true);
   });
 
   it("does not keep the program alive that lets go of it, and goes on", async () => {
@@ -155,5 +159,6 @@ describe("the program of a job", () => {
     expect(answer).toBe("the worker is done");
     const pid = await written(join(folder, "pid"));
     await vi.waitFor(() => expect(isAlive(pid)).toBe(false), 60_000);
+    expect(existsSync(join(folder, "pid.alone"))).toBe(false);
   });
 });

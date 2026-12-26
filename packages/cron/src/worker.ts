@@ -58,6 +58,9 @@ const MAX_OUTPUT = 1024 * 1024;
 export const MAX_ANSWER = 20_000;
 const STOP_GRACE_MS = 10_000;
 
+/** The beginning of a text. A cut may leave half of a picture sign, which is no text: the kernel reads no message with one. */
+export const cutTo = (text: string, most: number): string => text.slice(0, most).toWellFormed();
+
 export interface ProcessWorkerOptions {
   /** The program and its fixed arguments. */
   readonly command: readonly [string, ...string[]];
@@ -138,7 +141,7 @@ function saidIn(output: Buffer): Omit<WorkerEnd, "code"> {
   const { answer, problem, unanswered } = said ?? {};
   const known = WORKER_PROBLEMS.find((one) => one === problem);
   return {
-    ...(typeof answer === "string" && answer !== "" ? { answer: answer.slice(0, MAX_ANSWER) } : {}),
+    ...(typeof answer === "string" && answer !== "" ? { answer: cutTo(answer, MAX_ANSWER) } : {}),
     ...(known === undefined ? {} : { problem: known }),
     ...(Number.isSafeInteger(unanswered) && Number(unanswered) > 0
       ? { unanswered: Number(unanswered) }

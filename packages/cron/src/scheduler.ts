@@ -13,6 +13,7 @@ import { nextMoment } from "./schedule/moments.ts";
 import { localText, zoneOf } from "./schedule/zone.ts";
 import { Messages, type Told } from "./tell.ts";
 import { readJobs, UnreadableWatch } from "./unreadable.ts";
+import { cutTo } from "./worker.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -482,7 +483,7 @@ export class Scheduler {
       tokens_used: outcome.tokens,
       delivery_status: isQueued ? "queued" : "not_requested",
       summary: {
-        text: text.slice(0, 2000),
+        text: cutTo(text, 2000),
         ...(reason === undefined ? {} : { reason }),
         ...(changes === undefined ? {} : { changes: { ...changes } }),
       },
