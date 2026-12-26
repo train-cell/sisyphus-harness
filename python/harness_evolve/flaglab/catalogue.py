@@ -33,7 +33,7 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
     ),
     "tools.grown": (
         "it lets the model use parts that you have added, and the tasks of the lab have none",
-        "αφήνει το μοντέλο να χρησιμοποιεί μέρη που πρόσθεσες εσύ, και οι εργασίες του εργαστηρίου δεν έχουν κανένα",
+        "αφήνει το μοντέλο να χρησιμοποιεί μέρη που πρόσθεσες, και το εργαστήριο δεν έχει κανένα",
     ),
     "tools.helper": (
         "it calls another agent into the task, and the lab compares one agent with itself",
