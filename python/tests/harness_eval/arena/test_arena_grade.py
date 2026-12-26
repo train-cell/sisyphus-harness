@@ -514,20 +514,16 @@ def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: 
 
 
 @pytest.mark.parametrize(
-    ("has_place", "found"), [(True, ("failed", "failed")), (False, ("crashed", None))]
+    ("adapter", "silent"),
+    [
+        ("codex", json.dumps({"type": "turn.completed", "usage": {}})),
+        ("ours", our_receipt(answer=None)),
+    ],
 )
-def test_an_arm_that_says_nothing_failed_unless_its_output_has_no_place_for_words(
-    tmp_path: Path, has_place: bool, found: tuple[str, str | None]
-) -> None:
+def test_an_arm_that_says_nothing_failed(tmp_path: Path, adapter: str, silent: str) -> None:
     bench = Bench(tmp_path, "limit-one", question=True)
-    # One of them has events for what it says, and there is none. The receipt of ours has no place.
-    silent = json.dumps({"type": "turn.completed", "usage": {}}) if has_place else our_receipt()
 
-    bench.run(
-        bench.agent("codex" if has_place else "ours", f"print({silent!r})"),
-        env=bench.env,
-        live=("one",),
-    )
+    bench.run(bench.agent(adapter, f"print({silent!r})"), env=bench.env, live=("one",))
 
-    assert verdicts(bench) == [found]
-    assert ("ERR_GRADER: the task asks for an answer" in bench.incidents()) is not has_place
+    assert verdicts(bench) == [("failed", "failed")]
+    assert "ERR_GRADER" not in bench.incidents()

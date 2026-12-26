@@ -690,6 +690,27 @@ export const TABLE: readonly Entry[] = [
     answer: "{ items: ProviderModel[] }",
     needs: ["site"],
   }),
+  // The two rows of the first guide and the one about its second step are beyond Appendix C (M7.7).
+  row("GET", "/api/v1/providers/answering", "providers", "local", {
+    scope: "person",
+    answer: "SiteAnswering: the model servers that answer on this computer now",
+    needs: ["site"],
+    inPlan: false,
+  }),
+  row("GET", "/api/v1/first-guide", "system", "local", {
+    scope: "person",
+    answer: "SiteFirstGuide",
+    needs: ["site"],
+    inPlan: false,
+  }),
+  row("POST", "/api/v1/first-guide", "system", "local", {
+    scope: "person",
+    body: ["command_id"],
+    command: true,
+    answer: "SiteFirstGuide",
+    needs: ["site"],
+    inPlan: false,
+  }),
   row("POST", "/api/v1/secrets", "secrets", "local", {
     scope: "person",
     body: ["command_id", "name", "value"],

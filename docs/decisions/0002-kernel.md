@@ -394,7 +394,7 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 ## Loss of power
 
 - `synchronous=FULL` ends a commit with `fsync`, which on macOS does not wait until the drive has written it. So the ledger also sets
-  `fullfsync` for every write but a diagnostic, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
+  `fullfsync` for every write but the two kinds below, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
   power, and the file is never half written. The store flushes its files and folders the same way (`File::sync_all`).
 - A blob waits for the drive once, not once for the file and once for the folder: `fsync` gives the file to the drive, then it gets its
   name, and the full flush of the folder waits. On macOS that flush also covers what was given to the drive before ("data that had
@@ -402,10 +402,25 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   file that a loss of power could take. The texts of one event share this flush.
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
-  the run gets a reset.
+  the run gets a reset. One that comes back only after the run has gone past its cursor gets none: the numbers were given a second time, so it
+  keeps what it had seen of the lost events and never hears of the new ones under these numbers. No reader of the harness itself comes there: the
+  programs on this computer end with it, and the page, also on a phone, loses its session with the server and begins again from the first event
+  after the next sign-in. Whoever writes another reader has to do the same.
+- An event of a run that only tells what has happened (`Space::Told`) commits without that wait too (D70). These are a `tool_result`, the
+  `tool_start` of a tool of the class `read`, and a `status` whose phase is `input`, `context`, `answer`, `retry` or `request`,
+  as long as it moves no state, prepares no effect and takes no waiting message out of the queue. The plan asks for the wait for authority,
+  budgets and effects, and such an event is none of them. Whatever the run does next is written with the wait before it is done: the place of
+  the next request in the limits, an effect, the end of the run. All commits go into one file, one after the other, so that wait takes the event
+  along. A loss of power can take it only when nothing has come of it, and the run then goes on from the event before it, as after a kill at
+  that moment. The files of its texts still wait for the drive before the row that names them.
+- Every other event waits, also one of a phase that the ledger does not know, because it can announce what comes next. After `files_begin` the
+  files of the project change at once, in a rewind and in a join without any other write between, and without that event nobody could bring back
+  what they were. After the `tool_start` of a tool of a connected server the question leaves the computer; `tool_search`, of the class
+  `search`, can ask such a server too. So can the next call of a script after an `inside_result`: one that only reads has no event before it.
 - A debug build commits without the wait, unless `HARNESS_FULL_FLUSH=1` asks for it; a release build always waits, and no
   variable changes that. The tests kill programs, which loses nothing that was written, and never cut the power; their thousands of commits held the
-  drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried.
+  drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried. `crates/harness-ledger/tests/power_loss.rs`
+  opens what one can leave: the log cut at many places after the last write that waited, also with a hole in it.
 - The price, measured with a debug build and `HARNESS_FULL_FLUSH=1` on the development machine under other load: about 5 ms for each
   commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
   connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
@@ -517,6 +532,10 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
   without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
   see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
+- **A name that more than 30 symbols have leads to none of them**, also where all of them stand in the file of the use. It says nothing about
+  which one is meant, and an edge to each would only make the list of callers longer and worse. The answer has the gap `common_name` instead, also
+  when the use has another name for it (`from a import f as g`), and for a constructor when a type below its own one was left out. So the work
+  grows with the project: before, 2,000 functions of one name in 38 KB took 1.5 s, and 50,000 more than three minutes and 13 GB.
 - **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It has
   whole lines, from the first changed one to the last one, so a secret in them that the edit itself does not name refuses the edit. An answer that no
   line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
@@ -641,6 +660,17 @@ command and not at its redirections. A pattern among the words counts for what i
 key, `.husky/*` starts by itself. One that leads up behind its first sign, or that asks for names with a dot in front (`.en?`, `src/{a,../b}`), is not
 clear and goes to the person too. `src/*.ts` stays with the review.
 
+**A pattern that can mean a protected name is for a person** (`patterns.rs` in `crates/harness-trust/src/permission/command/`). Quotes change nothing,
+because a tool looks for the files itself. Braces and groups (`@(a|b)`) are opened first. Then each part of the path is compared with the names that a rule, Ring 0 or
+Ring 2B protects, whether such a file is there or not, and without a difference between large and small letters: `AGENTS.{md,x}`, `deploy/id_rs?`
+and `.hus?y/*` are for a person. Only what the pattern spells counts, a letter, `?` or a set like `[a-z]`. A star fits every name and would bring
+`src/*.ts` to the person too. The names before a `**` in the middle of a rule say nothing either: `apps/**/Cargo.toml` is no reason to ask about
+`apps/**/*.ts`. So where only a star stands for the name (`docs/*.md`, `deploy/**`), the files that are there are looked up and judged
+by their names, also those that a shell finds because it counts accents or bytes as letters. The work for one command has a limit: 262,144 names in
+folders, and a file that is meant counts for 17 of them, because each rule is asked about it. So `**/*.{ts,tsx,js,jsx,json,css,md}` stays with the
+review in a project of 10,000 files, and more than about 15,000 files that are meant are for a person. So are more than 256 names in braces or groups.
+Hidden files and `node_modules` are not looked at. A tool that finds hidden files by itself (`prettier`) meets the sandbox, as with a whole folder.
+
 **What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
 the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
 judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
@@ -727,8 +757,9 @@ servers is as it was before there was a review.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
   question for a person.
-- A pattern in the project (`src/*.md`, `deploy/id_rs?`) or a folder that a program walks through by itself (`cp -r . out/all`) can reach a file of
-  Ring 0 or Ring 2B, or one with keys. The sandbox keeps these closed for every command.
+- A folder that a program walks through by itself (`cp -r . out/all`, `npx prettier --write .`) can hold a file of Ring 0 or Ring 2B, or one with keys.
+  So can a file that comes after a pattern was looked up, and a pattern among the words of a command that a rule allows (`rg foo 'docs/*.md'`), which
+  no model is asked about. The sandbox keeps these files closed for every command.
 
 There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
 
@@ -1255,8 +1286,8 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 - **Text of the model** is no event of `run.append_event`: it goes through `ledger.append_stream_event`, which cuts it into frames and
   drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.
 - **The message of an event** (`message`: `content`, `entry`) is kept with it. The files are written first; the rows of both texts, the
-  entry of the session and the event are one transaction, so the record has all of it or nothing, and the drive is waited for
-  twice (the files, the commit). The run gives the session and the project, never the request. A run enters only a session of its own
+  entry of the session and the event are one transaction, so the record has all of it or nothing. The drive is waited for
+  once for the files, and once more for the commit when something comes of the event ("Loss of power"). The run gives the session and the project, never the request. A run enters only a session of its own
   project (`home` for a session without one). No answer tells a worker that a session, an entry or an effect of somebody else exists: it is
   the same `ERR_NOT_FOUND` as for an ID that nobody has. The ledger writes the names into the payload, as
   `message` (a list with one handle) and `entry_id`, and refuses a payload that has them already. Each text has at most one mebibyte: the

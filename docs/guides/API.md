@@ -23,6 +23,8 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
+| `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
+| `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
 
 ## Sign-in
@@ -142,6 +144,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/providers` | a signed-in session | no | none | none | no | no | ModelsView | `trust.secret_status` | built |
 | `PUT /api/v1/providers` | a session started at this computer | no | none | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
 | `GET /api/v1/providers/models` | a signed-in session | no | none | none | no | no | { items: ProviderModel[] } | none | built |
+| `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
 | `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `GET /api/v1/mcp` | a signed-in session | no | none | none | no | no | SiteToolServers: the servers of the person and of the project, and what was left out | none | built |
 | `POST /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name`, `settings`, `replaces` | yes | no | SiteToolServers | none | built |
@@ -245,6 +248,9 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 | `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
 | `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
+| `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
+| `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
+| `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
 | `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger | none | built |
 | `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |

@@ -26,7 +26,6 @@ base64.workspace = true
 harness-protocol.workspace = true
 hmac.workspace = true
 keyring.workspace = true
-nix.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -39,17 +38,23 @@ toml.workspace = true
 unicode-normalization.workspace = true
 zeroize.workspace = true
 
-# Only the keys of remote places need it, and they are not for Windows. Its C code cannot even be checked for Windows from here.
 [target.'cfg(unix)'.dependencies]
+nix.workspace = true
+# Only the keys of remote places need it, and they are not for Windows. Its C code cannot even be checked for Windows from here.
 ring.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
-nix = { workspace = true, features = ["time"] }
 proptest.workspace = true
 regex.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true, features = ["time"] }
 
 [lints]
 workspace = true

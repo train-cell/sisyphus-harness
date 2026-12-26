@@ -517,7 +517,8 @@ pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         body: &body,
         signatures: &ask.signatures,
     };
-    let is_valid = verify_webhook(context.app.trust.secrets.open()?.as_ref(), &name, &webhook)?;
+    let store = context.app.trust.secrets.open_for(&name)?;
+    let is_valid = verify_webhook(store.as_ref(), &name, &webhook)?;
     Ok(json!({"is_valid": is_valid}))
 }
 

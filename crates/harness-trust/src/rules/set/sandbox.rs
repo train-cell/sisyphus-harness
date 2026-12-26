@@ -4,12 +4,10 @@
 use super::{PathRule, RuleSet};
 use crate::paths::Access;
 use crate::rules::Verdict;
+use crate::text::Pattern;
 
 /// Where package managers unpack what others wrote. Nothing in it runs by itself in the project around it.
 pub(super) const PACKAGES: [&str; 2] = ["**/node_modules/**", "**/site-packages/**"];
-
-/// A pattern with its exceptions.
-pub type Pattern = (String, Vec<String>);
 
 impl RuleSet {
     /// The patterns of the files that nobody may read. `nobody_answers`: what a person would be asked about is closed too.

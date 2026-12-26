@@ -59,6 +59,11 @@ path = "docs/assets/social-preview.png"
 origin = "made for this project"
 license = "MIT"
 
+[[asset]]
+path = "apps/desktop/src-tauri/icons/*.png"
+origin = "made for this project"
+license = "MIT"
+
 [[file]]
 source = "pi"
 original = "packages/agent/src/agent-loop.ts"

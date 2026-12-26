@@ -7,7 +7,10 @@ pub mod other;
 pub mod scene;
 
 use harness_trust::sandbox::Warden;
-use std::fs::{self, Permissions};
+use nix::fcntl::{OFlag, openat};
+use nix::sys::stat::{Mode, fchmod, mkdirat};
+use nix::unistd::symlinkat;
+use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -49,5 +52,27 @@ pub fn deep(at: &Path, levels: u32) {
         fs::create_dir(&next).unwrap();
         fs::rename(&whole, next.join("d")).unwrap();
         fs::rename(&next, &whole).unwrap();
+    }
+}
+
+/// Folders and files whose names are as long as the disk takes them, so that no path reaches the last one. The first folder lies directly in
+/// `at`. Each one is made in its open folder, as a command does it that goes there step by step. A link beside them shows `outside`.
+pub fn long_names(at: &Path, outside: &Path) {
+    let longest = if cfg!(target_os = "macos") { 255 } else { 85 };
+    for letter in ["α", "Ώ", "長"] {
+        let name = letter.repeat(longest);
+        let mut here = File::open(at).unwrap();
+        for _ in 0..4 {
+            mkdirat(&here, name.as_str(), Mode::S_IRWXU).unwrap();
+            let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY;
+            here = openat(&here, name.as_str(), flags, Mode::empty())
+                .unwrap()
+                .into();
+            let file = format!("{}x", letter.repeat(longest - 1));
+            let flags = OFlag::O_CREAT | OFlag::O_WRONLY;
+            drop(openat(&here, file.as_str(), flags, Mode::S_IRUSR).unwrap());
+            symlinkat(outside, &here, "σύνδεσμος").unwrap();
+        }
+        fchmod(&here, Mode::empty()).unwrap();
     }
 }

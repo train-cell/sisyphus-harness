@@ -44,7 +44,11 @@ const never = (_because: string, ...at: string[]): Read => ({ at, shows: false }
 
 const READS: Readonly<Record<string, () => Read | string>> = {
   "/health": () => never("what this program is", "/health"),
-  "/doctor": () => ({ ...never("states of this computer", "/doctor"), moves: ["detail"] }),
+  // The free room of the disk is one of them, and other programs change it between the two questions.
+  "/doctor": () => ({
+    ...never("states of this computer", "/doctor"),
+    moves: ["detail", "says"],
+  }),
   "/auth/session": () => never("the session and the name of the folder", "/auth/session"),
   "/devices": () => shows("/devices"),
   "/voice": () =>
@@ -83,6 +87,9 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/tokenizer/status": () => never("numbers for a model", "/tokenizer/status"),
   "/providers": () => shows("/providers"),
   "/providers/models": () => shows("/providers/models"),
+  "/providers/answering": () =>
+    "it asks ports of other programs: first.test.ts asks some of its own",
+  "/first-guide": () => never("whether it was seen", "/first-guide"),
   "/mcp": () => shows("/mcp"),
   "/webhooks": () => shows("/webhooks"),
   "/memory/search": () =>
@@ -388,6 +395,7 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
       ...{ status: 200, repeats: true },
     };
   },
+  "POST /first-guide": () => ({ at: "/first-guide", body: {}, status: 200 }),
   "POST /secrets": () => ({
     ...{ at: "/secrets", body: { name: "second", value: `${WORD}_second` }, status: 200 },
   }),

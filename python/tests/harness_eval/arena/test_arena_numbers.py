@@ -34,7 +34,7 @@ from harness_eval.usage.common import MAX_COST_USD, MAX_COUNT, dollars
 from harness_eval.usage.prices import Price
 from harness_protocol.decode import decode, encode_named
 from harness_protocol.run_generated import Usage
-from tests.harness_eval.arena.arena_kit import GOOD, READ, Bench, arm, make_suite
+from tests.harness_eval.arena.arena_kit import GOOD, READ, Bench, adapter_named, arm, make_suite
 
 HERE = Path(__file__).parent
 CODE = "ERR_NUMBER_REFUSED: "
@@ -104,7 +104,7 @@ def some_task(tmp_path_factory: pytest.TempPathFactory) -> Any:
 )
 def test_every_number_of_every_adapter_may_be_absurd(path: Path, some_task: Any) -> None:
     case = json.loads(path.read_text(encoding="utf-8"))
-    adapter = ADAPTERS[case["header"]["adapter"]]()
+    adapter = adapter_named(case["header"]["adapter"])
     who = Arm("one", "1.0.0", adapter, model_id="model-large")
     tried = 0
     for place, stdout in printed(case["stdout"]):
