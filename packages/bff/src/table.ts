@@ -1090,7 +1090,8 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/files/preview", "files", "session", {
     scope: "open",
     why: "the text comes from the page itself, and it is given back to the same session once and kept nowhere; a picture is read only inside of a project that the session may see",
-    body: ["kind", "text", "path", "run", "theme", "language"],
+    body: ["kind", "text", "path", "sha256", "run", "theme", "language"],
+    via: ["run.get", "store.get_blob"],
     answer: "NewPreview",
     inPlan: false,
   }),

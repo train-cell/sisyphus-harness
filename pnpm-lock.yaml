@@ -284,16 +284,9 @@ importers:
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@harness/runtime':
-        specifier: workspace:*
-        version: link:../runtime
       '@harness/tools':
         specifier: workspace:*
         version: link:../tools
-    devDependencies:
-      '@harness/testkit':
-        specifier: workspace:*
-        version: link:../testkit
 
   packages/backends:
     dependencies:
@@ -310,12 +303,6 @@ importers:
       '@harness/testkit':
         specifier: workspace:*
         version: link:../testkit
-
-  packages/browser:
-    dependencies:
-      playwright-core:
-        specifier: 1.66.1
-        version: 1.66.1
 
   packages/bff:
     dependencies:
@@ -342,17 +329,29 @@ importers:
         specifier: 8.18.2
         version: 8.18.2
 
+  packages/browser:
+    dependencies:
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
+
   packages/cli:
     dependencies:
       '@earendil-works/pi-tui':
         specifier: 1.11.0
         version: 1.11.0
+      '@harness/acp':
+        specifier: workspace:*
+        version: link:../acp
       '@harness/backends':
         specifier: workspace:*
         version: link:../backends
       '@harness/bff':
         specifier: workspace:*
         version: link:../bff
+      '@harness/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@harness/context':
         specifier: workspace:*
         version: link:../context

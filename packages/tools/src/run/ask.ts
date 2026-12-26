@@ -65,6 +65,7 @@ export async function askSomebody(
       inKernel: isCommand,
       ...(wallMs === undefined ? {} : { wallMs }),
       ...(background === true ? { background: true } : {}),
+      ...(hookAsk === null ? {} : { byHook: true as const }),
     },
     signal,
   );

@@ -1,51 +1,47 @@
 /**
- * The sessions of one editor connection, and the folders they may work in. A folder counts by its real path (a link is followed), and
- * it must be a folder of a project that this server was given. A session is known here once the server has opened it, which a session
- * of the kernel does by `session/new` or `session/load`.
+ * The conversations of one editor, and the folders in which they may work. A folder counts by its real path (a link is followed), and it must be
+ * the project of this server or a folder in it. A conversation is known here once this server has opened it (`session/new`, `session/load`).
  */
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, sep } from "node:path";
 import { RequestError } from "@agentclientprotocol/sdk";
+import type { ModeName } from "./words.ts";
 
 /** JSON-RPC: the parameters are not for this server. */
 export const INVALID_PARAMS = -32602;
 /** ACP: the session is not known here. */
 export const NOT_FOUND = -32002;
 
-/** A prompt that runs now: the signal ends it, and the run is the one of the kernel once the server has it. */
-export interface ActiveTurn {
-  readonly controller: AbortController;
-  runId: string | null;
-  /** The cancel of the run, when a cancel has asked the kernel for it. The prompt waits for it before it answers. */
-  cancelled: Promise<void> | null;
-}
-
 export interface Session {
   readonly sessionId: string;
   /** The real path of the folder that the session works in. */
   readonly folder: string;
-  active: ActiveTurn | null;
+  /** What its next prompt may do. */
+  mode: ModeName;
+  /** Ends the prompt that works now. */
+  active: AbortController | null;
+  /** MCP servers that the editor has named and that do not start. The person hears of them with the next prompt. */
+  leftOut: readonly string[];
 }
 
 const invalid = (message: string): RequestError => new RequestError(INVALID_PARAMS, message);
 
 /** The real path of a folder, in one spelling of its name. Throws when there is no folder. */
-function folderAt(path: string): string {
+export function folderAt(path: string): string {
   const real = realpathSync(path).normalize("NFC");
   if (!statSync(real).isDirectory()) throw new Error(`${path} is no folder`);
   return real;
 }
 
 export class Sessions {
-  readonly #roots: readonly string[];
+  readonly #root: string;
   readonly #sessions = new Map<string, Session>();
 
-  constructor(roots: readonly string[]) {
-    if (roots.length === 0) throw new Error("the server needs at least one project folder");
-    this.#roots = roots.map((root) => folderAt(root));
+  constructor(root: string) {
+    this.#root = root;
   }
 
-  /** The real path of a folder that a session may work in. Refused: a relative path, a missing folder, a file, a folder outside the projects. */
+  /** The real path of a folder that a session may work in. Refused: a relative path, a missing folder, a file, a folder outside of the project. */
   folderOf(cwd: string): string {
     if (!isAbsolute(cwd)) throw invalid("the folder must be an absolute path");
     let folder: string;
@@ -54,18 +50,14 @@ export class Sessions {
     } catch {
       throw invalid("the folder does not exist or is not a folder");
     }
-    const inside = this.#roots.some(
-      (root) => folder === root || folder.startsWith(root.endsWith(sep) ? root : `${root}${sep}`),
-    );
-    if (!inside) throw invalid("the folder lies outside the projects of this server");
+    if (folder !== this.#root && !folder.startsWith(`${this.#root}${sep}`))
+      throw invalid("the folder lies outside of the project of this server");
     return folder;
   }
 
-  /** Opens a session of the kernel in this server. Opening it again keeps the one there is. */
-  open(sessionId: string, folder: string): Session {
-    const known = this.#sessions.get(sessionId);
-    if (known !== undefined) return known;
-    const session: Session = { sessionId, folder, active: null };
+  /** Opens a session of the kernel in this server. Opened again, it works in the folder of now. Nothing works in it then. */
+  open(sessionId: string, folder: string, mode: ModeName): Session {
+    const session: Session = { sessionId, folder, mode, active: null, leftOut: [] };
     this.#sessions.set(sessionId, session);
     return session;
   }

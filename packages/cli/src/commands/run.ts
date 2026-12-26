@@ -5,6 +5,7 @@ import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
 import type { AcceptanceCheck } from "@harness/runtime";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
@@ -35,7 +36,7 @@ import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
-import { type AllOff, flagsFor } from "../work/flags.ts";
+import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -104,6 +105,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
+  // Only an editor says so, which knows its conversation by this ID before the first run is there.
+  const newSessionId = textOf(given, "conversation");
   const typed = await goalOf(invocation);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
@@ -256,6 +259,14 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
   const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  // Nobody sits at a trial, and what a test does is no work of a person.
+  const wantsBrowser =
+    origin === undefined &&
+    mode !== "plan" &&
+    isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows);
+  const staysHome = given.options["local-only"] === true;
+  if (wantsBrowser && staysHome)
+    note("the browser is not there, because nothing of this task may leave this computer");
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -293,6 +304,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       mode,
       chosen,
       hasServers,
+      hasBrowser: wantsBrowser && !staysHome,
       kinds,
       caps,
       checks,
@@ -302,6 +314,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
       ...(origin === undefined ? {} : { origin }),
+      ...(newSessionId === undefined ? {} : { newSessionId, surface: "acp" as const }),
     });
     return { grant, ...stood };
   };
