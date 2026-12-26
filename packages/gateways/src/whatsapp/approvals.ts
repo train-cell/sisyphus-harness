@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { Clock } from "@harness/cron";
 import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
+import { messageKey } from "../core/inbound.ts";
 import { replyKey } from "../core/outbox.ts";
 import { replyOnce } from "../core/reply.ts";
 import type { ChannelTraits, InboundMessage } from "../core/types.ts";
@@ -33,6 +34,8 @@ export interface CardEntry {
   readonly text?: string;
   /** How many wrong codes have come for it. */
   readonly tries?: number;
+  /** The last answer that the kernel was asked with: the message that gave it, and the revision of the question at that time. */
+  readonly answer?: { readonly message: string; readonly decision_revision: number };
   /** For a card of a change that waits: the change in full, as the card showed it (ID, digest and base). */
   readonly change?: {
     readonly candidate_id: string;
@@ -48,6 +51,10 @@ function entriesOf(value: unknown): readonly CardEntry[] | undefined {
     typeof one.approval_id === "string" &&
     typeof one.chat_id === "string" &&
     typeof one.sent_ms === "number" &&
+    (one.answer === undefined ||
+      (isObject(one.answer) &&
+        typeof one.answer.message === "string" &&
+        typeof one.answer.decision_revision === "number")) &&
     (one.change === undefined || isObject(one.change));
   return Array.isArray(value) && value.every(isEntry) ? (value as readonly CardEntry[]) : undefined;
 }
@@ -122,6 +129,11 @@ export class CardBook {
   wrongTry(n: number): number {
     this.#change(n, (entry) => ({ ...entry, tries: (entry.tries ?? 0) + 1 }));
     return this.byNumber(n)?.tries ?? 1;
+  }
+
+  /** Writes down that the kernel is asked now with the answer of this message. */
+  asked(n: number, answer: NonNullable<CardEntry["answer"]>): void {
+    this.#change(n, (entry) => ({ ...entry, answer }));
   }
 
   add(entry: CardEntry): void {
@@ -215,7 +227,8 @@ const CUT = / … and (\d+) more characters$/u;
 export function summaryIn(language: Exclude<Language, "both">, summary: string): string {
   const [opening, hours, project = "", folder] = RUN.exec(summary) ?? [];
   if (language === "en" || opening === undefined) return summary;
-  const begin = hours === undefined ? "Εκτέλεση" : `Εργασία έως ${hours} ${hours === "1" ? "ώρα" : "ώρες"}`;
+  const begin =
+    hours === undefined ? "Εκτέλεση" : `Εργασία έως ${hours} ${hours === "1" ? "ώρα" : "ώρες"}`;
   const place = folder === undefined ? project : `${project}, φάκελος ${folder}`;
   const command = summary.slice(opening.length).replace(CUT, " … και χαρακτήρες ακόμα: $1");
   return `${begin} στο ${place}: ${command}`;
@@ -261,6 +274,10 @@ export const isBeforeCard = (message: InboundMessage, card: CardEntry): boolean 
 /**
  * The owner's answer to a card, as far as this layer can judge it: the number and the chat of the card, the time of the answer against the
  * time of the card, and the code. Then the kernel is asked, with the full answer. Whatever it says is what the owner hears.
+ *
+ * A stop can come after the kernel has decided and before the owner has heard it. The same message is then handled again, and its question is
+ * closed. So the command that asks the kernel has the name of the message, and the book says that this message has asked: the kernel gives
+ * its first answer to the same command again, and decides nothing twice. Any other message about a closed question is too late.
  */
 export async function answerCard(
   kernel: KernelClient,
@@ -268,7 +285,7 @@ export async function answerCard(
   message: InboundMessage,
   command: Extract<Command, { kind: "diff" | "approve" | "reject" }>,
   language: Language,
-  { clock, zone }: { readonly clock: Clock; readonly zone: string },
+  { zone }: { readonly zone: string },
   resolve: (params: Record<string, unknown>) => Promise<unknown>,
 ): Promise<string> {
   const number = cardNumber(command.id);
@@ -279,39 +296,53 @@ export async function answerCard(
   const question = (await openQuestions(kernel)).find(
     (open) => open.approval.approval_id === entry.approval_id,
   );
-  if (question === undefined) return say("refused_closed", language);
+  const name = messageKey(message);
+  const before = entry.answer?.message === name ? entry.answer : undefined;
   if (command.kind === "diff") {
+    if (question === undefined) return say("refused_closed", language);
     return sayAbout("diff_line", language, question.approval.summary, {
       id: command.id,
       expires: localTimeOf(timeOf(question.approval.expires_at_utc), zone),
     });
   }
-  if (message.reply_to !== undefined && (command.kind === "approve" || command.kind === "reject"))
-    return say("refused_quote", language);
+  const decision_revision = before?.decision_revision ?? question?.approval.decision_revision;
+  if (decision_revision === undefined) return say("refused_closed", language);
+  if (message.reply_to !== undefined) return say("refused_quote", language);
   if (isBeforeCard(message, entry)) return say("refused_before_card", language);
   const approve = command.kind === "approve";
   if (approve && command.code === "") return say("refused_code", language);
+  book.asked(entry.n, { message: name, decision_revision });
   try {
     // The kernel decides, also about a wrong code: it counts them, and after five it takes no code of this device for fifteen minutes. The
     // caller names the device that answers; the kernel refuses any device that the owner did not let act.
     await resolve({
+      command_id: `whatsapp-answer-${name}`,
       approval_id: entry.approval_id,
       decision: approve ? "approved" : "denied",
       decided_by_surface: "whatsapp",
-      decision_revision: question.approval.decision_revision,
-      decided_utc: clock.now().toISOString(),
+      decision_revision,
+      // The time of the message: the same command has the same words when it is said again.
+      decided_utc: new Date(timeOf(message.received_at)).toISOString(),
       ...(approve ? { short_code: command.code } : {}),
     });
     return say(approve ? "approval_allowed" : "approval_rejected", language);
   } catch (error) {
+    // Nobody knows whether the kernel has the answer, so nothing is said: the message is handled again, with the same command.
+    if (error instanceof KernelError && error.outcome === "unknown_outcome") throw error;
+    // The question was closed by somebody else since this message asked for the first time.
+    if (question === undefined && (error instanceof GatewayError || error instanceof KernelError))
+      return say("refused_closed", language);
     if (error instanceof GatewayError && error.code === "ERR_DEVICE_UNAVAILABLE")
       return say("answer_at_computer", language, {
-        command: `${BRAND.command} approve ${question.short_code}`,
+        command: `${BRAND.command} approve ${question?.short_code ?? ""}`,
       });
     if (!(error instanceof KernelError)) throw error;
     if (error.code === "ERR_TOO_MANY_TRIES") return say("refused_too_many_codes", language);
-    if (approve && command.code !== question.short_code)
-      return say("refused_code_tries", language, { tries: String(book.wrongTry(entry.n)) });
+    if (approve && command.code !== question?.short_code) {
+      // The same message, handled again after a stop, is one try.
+      const tries = before === undefined ? book.wrongTry(entry.n) : (entry.tries ?? 1);
+      return say("refused_code_tries", language, { tries: String(tries) });
+    }
     return say("approval_kernel_refused", language);
   }
 }

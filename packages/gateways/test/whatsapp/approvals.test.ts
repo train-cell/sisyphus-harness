@@ -142,7 +142,9 @@ describe("approvals", () => {
     expect(
       said('Start a job of up to 3 h in "p": shell: echo Run in "x" … and 12 more characters'),
     ).toBe('Εργασία έως 3 ώρες στο "p": shell: echo Run in "x" … και χαρακτήρες ακόμα: 12');
-    expect(said('Start a job of up to 1 h in "p": ["ls"]')).toBe('Εργασία έως 1 ώρα στο "p": ["ls"]');
+    expect(said('Start a job of up to 1 h in "p": ["ls"]')).toBe(
+      'Εργασία έως 1 ώρα στο "p": ["ls"]',
+    );
     for (const other of ["Τρέχει make", "Send a message", 'Run in "p'])
       expect(said(other)).toBe(other);
     expect(summaryIn("en", 'Run in "p": ["ls"]')).toBe('Run in "p": ["ls"]');
