@@ -38,8 +38,11 @@ export interface RunTrace {
   tool(turn: number, callId: string, attributes: SpanAttributes): EndSpan;
   /** Begins any other span of the trace, under its turn. */
   note(name: SpanName, turn: number, attributes: SpanAttributes): EndSpan;
-  /** The ID of the span of a turn, or of a tool call of that turn when `callId` is given. */
-  idOf(turn: number, callId?: string): string;
+  /**
+   * The span that something hangs below that another part writes itself, such as a hook: the call of its tool, or else its turn. What
+   * runs before this worker has asked the model hangs below the turn that comes, which then begins with it.
+   */
+  parentOf(turn: number, callId: string | undefined, startedMs: number): string;
   /** Ends the trace. Waits for the queue for a short time only, then writes the last turn. */
   close(): Promise<void>;
 }

@@ -125,6 +125,7 @@ export type {
   ToolPlan,
   ToolSpec,
   WaitingMessage,
+  WorkFacts,
 } from "./loop/ports.ts";
 export { receiptOf } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";

@@ -325,12 +325,15 @@ export class ToolRunner {
     };
     batch.recorded.set(callId, message);
     await journal.result(message, note);
-    // The sizes are those that went into the record: the whole output, and the part that the model got.
+    const { sandboxed, exitCode, outputBytes, handle } = outcome.facts ?? {};
     end?.(
       {
-        output_bytes: Buffer.byteLength(whole),
+        sandboxed: sandboxed ?? null,
+        exit_code: exitCode ?? null,
+        // Whoever made the output shorter before it came here has said how long it was, and where all of it is.
+        output_bytes: outputBytes ?? Buffer.byteLength(whole),
         compressed_bytes: Buffer.byteLength(text),
-        evidence_handle: output?.[0] ?? null,
+        evidence_handle: handle ?? output?.[0] ?? null,
         failure_code: outcome.ok ? null : code,
       },
       outcome.ok ? "OK" : "ERROR",

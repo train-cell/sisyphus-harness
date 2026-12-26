@@ -69,6 +69,8 @@ export interface RunContextOptions {
   readonly writer?: SummaryWriter;
   /** Where the spans of the counts, of the context and of a compaction go (plan §15). Without it nothing is written. */
   readonly trace?: RunTrace;
+  /** The list of the skills as it stands in the prompt, for its size in the trace. */
+  readonly skillCatalog?: string;
   /** Hears each step of a compaction in this turn: the hooks before and after it (plan H5, H6). It throws to refuse the compaction. */
   readonly stepsOf?: (turn: number, signal: AbortSignal) => (step: CompactionStep) => Promise<void>;
 }
@@ -79,10 +81,21 @@ export interface RunContext {
   close(): void;
 }
 
-/** A size of text in tokens. `exact` is false for a bound that a tokenizer did not count. */
+/**
+ * How tokens were counted, the best way first (plan §15): by the tokenizer file of the model, from the letters with the margin that was
+ * measured for them, or as one for each byte, which is more than any tokenizer makes of them.
+ */
+const WAYS = ["hf_json", "calibrated", "bytes"] as const;
+type Way = (typeof WAYS)[number];
+const worse = (one: Way, other: Way): Way =>
+  WAYS.indexOf(one) > WAYS.indexOf(other) ? one : other;
+/** The profile of a count that no tokenizer file has made. */
+const NO_TOKENIZER = "estimate-without-tokenizer";
+
+/** A size of text in tokens, and how it was counted. */
 interface Sized {
   readonly tokens: number;
-  readonly exact: boolean;
+  readonly way: Way;
 }
 
 /** The span of a compaction, from its one result: what it did, and what it checked (plan §15). */
@@ -130,19 +143,23 @@ export function runContext(options: RunContextOptions): RunContext {
   /** Sizes by the message itself: the loop hands the same objects over again. */
   const sizes = new WeakMap<object, Sized>();
   let prefixSize: Sized | null = null;
+  let catalogTokens: number | null = null;
+  /** The messages of the request before, in this run. */
+  let sent = new WeakSet<object>();
+  let isFirst = true;
   let isTold = false;
 
   const count = async (text: string): Promise<Sized> => {
     const counted = await counter.count(text);
-    // Without a count of the kernel the letters are one: more than any tokenizer makes of them.
-    if (!counted.available) return { tokens: Buffer.byteLength(text), exact: false };
-    return { tokens: counted.count.upper_bound, exact: counted.count.method === "exact" };
+    if (!counted.available) return { tokens: Buffer.byteLength(text), way: "bytes" };
+    const { upper_bound, profile_id } = counted.count;
+    return { tokens: upper_bound, way: profile_id === NO_TOKENIZER ? "calibrated" : "hf_json" };
   };
   const sizeOf = async (message: ContextMessage): Promise<Sized> => {
     const known = sizes.get(message);
     if (known !== undefined) return known;
     const counted = await count(JSON.stringify(message.content));
-    const size = { tokens: counted.tokens + AROUND, exact: counted.exact };
+    const size = { ...counted, tokens: counted.tokens + AROUND };
     sizes.set(message, size);
     return size;
   };
@@ -180,12 +197,15 @@ export function runContext(options: RunContextOptions): RunContext {
     const endContext = options.trace?.note("harness.context.append", turn, {});
     prefixSize ??= await count(`${JSON.stringify(prefix.tools)}\n${prefix.text}`);
     let history = 0;
-    let exact = prefixSize.exact;
+    let appended = 0;
+    let way = prefixSize.way;
     for (const message of messages) {
       const size = await sizeOf(message);
       history += size.tokens;
-      exact &&= size.exact;
+      if (!sent.has(message)) appended += size.tokens;
+      way = worse(way, size.way);
     }
+    sent = new WeakSet(messages);
     const systemTokens = prefixSize.tokens;
     const usage = {
       system: systemTokens,
@@ -195,17 +215,30 @@ export function runContext(options: RunContextOptions): RunContext {
       history,
       output_reserve: model.maxOutputTokens,
     };
-    const profile = (await counter.profile())?.profile.profile_id ?? "estimate-without-tokenizer";
+    const profile = (await counter.profile())?.profile.profile_id ?? NO_TOKENIZER;
     endCount?.({
       profile_id: profile,
       predicted_tokens: systemTokens + history,
-      method: exact ? "exact" : "estimated",
+      method: way,
     });
-    endContext?.({
-      system_tokens: systemTokens,
-      history_tokens: history,
-      total_tokens: systemTokens + history,
-    });
+    if (endContext !== undefined) {
+      const { skillCatalog = "" } = options;
+      catalogTokens ??= skillCatalog === "" ? 0 : (await count(skillCatalog)).tokens;
+      endContext({
+        system_tokens: systemTokens,
+        history_tokens: history,
+        total_tokens: systemTokens + history,
+        appended_tokens: appended,
+        skill_catalog_tokens: catalogTokens,
+        prefix_sha256: prefix.sha256,
+        // A worker has one prefix, so only its first request can begin in another way than the one before it. That one is of another
+        // run, or of a worker that is gone.
+        prefix_changed: isFirst
+          ? await snapshots.beganOtherwise(conversation, firstTurn + turn - 1)
+          : false,
+      });
+    }
+    isFirst = false;
     const used = systemTokens + history + model.maxOutputTokens;
     const window = model.contextWindow;
     const budgets = { ...usage, history: Math.max(history, window - used + history) };
@@ -254,6 +287,7 @@ export function runContext(options: RunContextOptions): RunContext {
         ),
       );
     if (compacted?.outcome === "compacted") {
+      sent = new WeakSet(compacted.conversation.messages);
       options.onShortened?.();
       options.onMessages?.(compacted.conversation.messages);
       note(

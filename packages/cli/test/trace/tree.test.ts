@@ -2,13 +2,7 @@
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, replay, says, text } from "../../../runtime/test/support/replay.ts";
 import { Workshop, writes } from "../support/workshop.ts";
-
-interface Span {
-  readonly span_id: string;
-  readonly parent_span_id: string | null;
-  readonly name: string;
-  readonly attributes: Record<string, unknown>;
-}
+import { lastSpans, type Span } from "./spans.ts";
 
 let shop: Workshop;
 
@@ -18,11 +12,7 @@ beforeAll(async () => {
 afterEach(closeReplays);
 afterAll(() => shop.close());
 
-async function spansOfLastRun(): Promise<Span[]> {
-  const { runs } = await shop.at.system.call("run.list", { limit: 1 });
-  const trace_id = runs[0]?.run_id ?? "";
-  return (await shop.at.system.call("ledger.query_trace", { trace_id })) as Span[];
-}
+const spansOfLastRun = () => lastSpans(shop);
 
 /** The model attempts of the last run, oldest first. */
 async function attemptsOfLastRun(): Promise<Span[]> {

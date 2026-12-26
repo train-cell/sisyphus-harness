@@ -6,6 +6,16 @@ import type { AttemptTiming } from "../loop/model-call.ts";
 import type { Counts } from "../providers/usage.ts";
 import type { SpanAttributes } from "./trace.ts";
 
+/**
+ * The words with which the two dialects say why an answer ended. What a provider writes there is its own text of any length, so
+ * another word is `other` in the trace. The record of the attempt has it as it came.
+ */
+const FINISHES: ReadonlySet<string> = new Set([
+  ...["stop", "length", "tool_calls", "function_call", "content_filter"],
+  ...["end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal"],
+  "model_context_window_exceeded",
+]);
+
 const GREEK = /\p{Script=Greek}/u;
 const LATIN = /\p{Script=Latin}/u;
 
@@ -62,7 +72,7 @@ export function callAttributes(facts: CallFacts): SpanAttributes {
     prompt_tokens: inputTotal,
     cached_tokens: counts?.inputCached ?? null,
     completion_tokens: output,
-    finish_reason: facts.finish,
+    finish_reason: facts.finish === null || FINISHES.has(facts.finish) ? facts.finish : "other",
     drift_pct: drift,
   };
 }

@@ -17,7 +17,7 @@ interface Row {
   readonly attributes: Record<string, unknown>;
 }
 
-it("a worker that takes a run over writes every attempt of both workers, and loses none", async () => {
+it("a worker that takes a run over goes on in the same trace, and loses no attempt of its own", async () => {
   const work = {
     turns: () => [calls(call("c1", "read"), args({ path: "a.txt" })), says(text("Έγινε."))],
   };
