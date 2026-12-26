@@ -98,6 +98,12 @@ pub fn words(container: &Container<'_>) -> std::result::Result<Vec<String>, Refu
         &format!("--memory-swap={memory}m"),
         &format!("--cpus={}", place.cpus),
         &format!("--pids-limit={}", place.pids),
+        // The same as for a command on this computer (`Limits`): no image of its memory on the disk, no endless file, not every open file.
+        "--ulimit=core=0",
+        "--ulimit=nofile=4096:4096",
+        "--ulimit=fsize=4294967296:4294967296",
+        // An image can name a program that Docker starts again and again. Nobody has said yes to it.
+        "--no-healthcheck",
         "--tmpfs",
         "/tmp:rw,noexec,nosuid,size=64m",
         "--stop-timeout=5",

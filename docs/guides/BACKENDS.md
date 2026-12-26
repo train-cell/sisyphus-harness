@@ -35,7 +35,8 @@ sisyphus flags set backend.docker on
 ```
 
 The kernel writes every word of `docker run` itself. The container has no network, no root, no capabilities and no way to more rights, a disk
-that nobody writes, a `/tmp` in memory, and limits for memory, processors, processes and time. It sees the project at `/work` and no other file of
+that nobody writes, a `/tmp` in memory, and limits for memory, processors, processes, open files, the size of a file and
+time. A health check of the image does not run. It sees the project at `/work` and no other file of
 this computer. What a system tells each of its programs, such as its version, its memory and its load, a container can read too. On Linux a socket
 that a program of yours has put into the project can be reached from it, as from a command there.
 
