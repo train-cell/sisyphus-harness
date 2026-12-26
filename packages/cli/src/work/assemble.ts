@@ -87,7 +87,7 @@ import { askedByPerson } from "./begin.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { isOn, storedFlags } from "./flags.ts";
+import { flagsFor, isOn } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
@@ -146,6 +146,8 @@ export interface WorkOptions {
   readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /** For a baseline: no switch counts and nothing that was learned, whatever is stored. */
+  readonly allOff?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
   readonly origin?: "test";
   /**
@@ -232,7 +234,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
-      flags: await storedFlags(system),
+      ...{ allOff: options.allOff, flags: await flagsFor(system, options) },
       count: (text) => sizeOf(counter, text),
     }),
     close,
@@ -338,7 +340,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     : [];
   for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
     registry.replace(source, more);
-  const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const { allOff } = options;
+  const profiled = await runProfile({ system, appHome, root, facts: model.facts, allOff, note });
   const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
@@ -536,7 +539,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     signal,
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
-    ...(asksOthers ? { usageBelow: () => usesBelow(system, run) } : {}),
+    // Whoever was at work on the run before may have had helpers that this one has not.
+    ...(asksOthers || !isNew ? { usageBelow: () => usesBelow(system, run) } : {}),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
@@ -596,7 +600,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup, reviewer }: WorkOptions,
+  { model, own, setup, reviewer, allOff }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -617,6 +621,7 @@ function setupOf(
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
     adds,
     parts,
+    ...(allOff === undefined ? {} : { all_off: allOff }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

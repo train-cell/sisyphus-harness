@@ -8,6 +8,7 @@ import type { RunCosts } from "@harness/bff";
 import type { ContractTypes } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { useOfTask } from "../src/work/task-use.ts";
 import { hookAt } from "./support/guards.ts";
 import { writesLargeTrace } from "./support/large-trace.ts";
 import { switchOn } from "./support/team.ts";
@@ -41,6 +42,10 @@ const receiptOf = async (run_id: string) =>
   (await shop.at.system.call("run.receipt", { run_id })).receipt?.usage as ContractTypes["Usage"];
 const sum = ({ shares, repeated }: RunCosts) =>
   Object.values(shares).reduce((all, one) => all + (one.tokens ?? 0), repeated.tokens ?? 0);
+const taken = (usage: ContractTypes["Usage"]) =>
+  (usage.input_uncached_tokens ?? 0) +
+  (usage.input_cached_tokens ?? 0) +
+  (usage.output_tokens ?? 0);
 
 describe("the costs of one run", () => {
   it("keep work apart from what was repeated, and from the requests after a failure or a failed check", async () => {
@@ -72,12 +77,11 @@ describe("the costs of one run", () => {
       expect.objectContaining({ duty: "work", model: "replay/replay-model", step: 0 }),
     ]);
 
-    const usage = await receiptOf(told.run_id);
-    expect(sum(told)).toBe(
-      (usage.input_uncached_tokens ?? 0) +
-        (usage.input_cached_tokens ?? 0) +
-        (usage.output_tokens ?? 0),
-    );
+    expect(sum(told)).toBe(taken(await receiptOf(told.run_id)));
+    // What `run --json` says of the whole task is the same: three answers, with the one before the failed check, and not the refusal.
+    const task = await useOfTask(shop.at.system, told.run_id);
+    expect(task).toMatchObject({ runs: 1, turns: 3, tool_errors: 0 });
+    expect(taken(task.usage)).toBe(sum(told));
   });
 
   it("say what nobody has measured, and never show it as zero", async () => {
@@ -161,12 +165,10 @@ it("the costs of a task have the plan, the work and the review of all of its age
   expect(told.shares.work).toMatchObject({ requests: 2, tokens: 2_030 });
   expect(told.shares.checks).toMatchObject({ requests: 1, tokens: 404 });
   expect(told.repeated.tokens).toBe(1_000);
-  const usage = await receiptOf(told.run_id);
-  expect(sum(told)).toBe(
-    (usage.input_uncached_tokens ?? 0) +
-      (usage.input_cached_tokens ?? 0) +
-      (usage.output_tokens ?? 0),
-  );
+  expect(sum(told)).toBe(taken(await receiptOf(told.run_id)));
+  const task = await useOfTask(shop.at.system, told.run_id);
+  expect(task).toMatchObject({ runs: 4, turns: 4, tool_errors: 0 });
+  expect(taken(task.usage)).toBe(sum(told));
 
   const ask = await signedIn(await startPage(shop));
   const answer = await ask(`/api/v1/runs/${told.run_id}/costs`);
