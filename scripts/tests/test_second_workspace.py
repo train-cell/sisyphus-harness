@@ -248,14 +248,25 @@ def test_no_test_leaves_another_program_in_the_place_of_one_of_the_root(
     assert report["steps"]["same-files"]["note"] == told
 
 
-@pytest.mark.parametrize("place", ["apps/window/native", "apps/window/more", "tools/deep/er"])
-def test_a_crate_that_no_workspace_names_is_told(rust_project: steps.Context, place: str) -> None:
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        "apps/window/native/Cargo.toml",
+        "apps/window/more/Cargo.toml",
+        "tools/deep/er/Cargo.toml",
+        # On a Mac cargo opens this one too.
+        "apps/window/more/cargo.toml",
+    ],
+)
+def test_a_crate_that_no_workspace_names_is_told(
+    rust_project: steps.Context, manifest: str
+) -> None:
     """No step would build it, test it or read its licences."""
     an_app(rust_project)
     assert cargo_packages(rust_project.root) == []
     package = '[package]\nname = "more"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n'
-    write(rust_project.root, f"{place}/Cargo.toml", package)
-    with pytest.raises(CheckError, match=f"{place}/Cargo.toml is in no workspace"):
+    write(rust_project.root, manifest, package)
+    with pytest.raises(CheckError, match=f"{manifest} is in no workspace"):
         cargo_packages(rust_project.root)
 
 

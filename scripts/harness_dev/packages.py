@@ -107,7 +107,8 @@ def cargo_packages(root: Path) -> list[Package]:
             if item["id"] in members:
                 named.add(manifest)
     for name in tracked_and_new_files(root):
-        if name.rpartition("/")[2] == "Cargo.toml" and root / name not in named:
+        # On a Mac cargo opens `cargo.toml` too, and tells it with the capital letter.
+        if name.rpartition("/")[2].casefold() == "cargo.toml" and root / name not in named:
             raise CheckError(
                 f"{name} is in no workspace, so no step looks at it. Name it in the `members` of "
                 "the root or of its app. A test that needs a manifest writes it by itself"
