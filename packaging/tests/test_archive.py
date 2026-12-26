@@ -251,3 +251,14 @@ def test_only_the_vendored_package_of_the_program_is_inside_vendor(tmp_path: Pat
     with pytest.raises(Refused) as caught:
         entries(other)
     assert caught.value.code == "ERR_OUTSIDE"
+
+
+def test_the_workspace_map_is_a_root_file_of_the_archive(tmp_path: Path) -> None:
+    archive = tar_of(
+        tmp_path / "map.tar.gz",
+        [
+            ("brand.toml", tarfile.REGTYPE, b"x", ""),
+            ("workspaces.json", tarfile.REGTYPE, b"{}", ""),
+        ],
+    )
+    assert "workspaces.json" in [entry.name for entry in entries(archive)]
