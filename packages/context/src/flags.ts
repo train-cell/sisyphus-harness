@@ -29,6 +29,10 @@ export const CONTEXT_FLAGS = {
     flag_id: "context.output_filters",
     what: "Shortens test logs, builds, traces, diffs, JSON and logs by what they are, with the whole output behind a handle",
   },
+  calibrated_counts: {
+    flag_id: "tokenizer.calibrated",
+    what: "Counts for a model without a tokenizer file with what its provider has counted before, instead of from the letters alone",
+  },
   read_cache: {
     flag_id: "context.read_cache",
     what: "Gives the result of a read again while nothing has changed",

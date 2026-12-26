@@ -47,6 +47,7 @@ it("lists every flag of the program, all off", async () => {
     "runtime.input_check",
     "runtime.prompt_cache",
     "skills.fitting",
+    "tokenizer.calibrated",
     "tools.code_mode",
     "tools.deferral",
     "tools.grown",

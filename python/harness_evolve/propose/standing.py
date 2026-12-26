@@ -32,6 +32,7 @@ TRIED: Final[Mapping[str, frozenset[str]]] = {
     "router.recipes": frozenset(),
     "runtime.input_check": frozenset(),
     "skills.fitting": frozenset(),
+    "tokenizer.calibrated": frozenset({"context.compaction"}),
     "tools.code_mode": frozenset(),
     "tools.deferral": frozenset(),
     "tools.shortlist": frozenset({"tools.deferral"}),
