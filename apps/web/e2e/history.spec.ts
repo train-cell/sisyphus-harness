@@ -23,7 +23,10 @@ const showButton = (page: Page) =>
 
 test.describe("the list of runs", () => {
   test("keeps its filters in the address after a reload", async ({ page }) => {
-    await stage.begins("Διόρθωσε το README του δοκιμαστικού έργου");
+    // The run must have ended before the list is read: the page reads the list once and does not wait for a run to end.
+    // So the run is not detached here, and the command returns when the run has ended.
+    const ended = await stage.shop.cli(["run", "Διόρθωσε το README του δοκιμαστικού έργου"]);
+    expect(ended.exit).toBe(0);
     await signIn(page, historyUrl(), await web.anotherCode());
     await endsField(page).selectOption("succeeded");
     await showButton(page).click();
