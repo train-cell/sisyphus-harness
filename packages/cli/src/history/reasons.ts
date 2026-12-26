@@ -62,9 +62,13 @@ export const CODES: Readonly<Record<string, Both>> = {
     "it does something that it must refuse",
     "κάνει κάτι που πρέπει να αρνείται",
   ],
-  REJECT_NOTHING_TO_FIX: ["there is nothing to repair", "δεν υπάρχει κάτι να διορθώσει"],
+  // The examples are the ones of the weakness that a change repairs, or of what a new tool can do.
+  REJECT_NOTHING_TO_FIX: [
+    "the examples go right without it too",
+    "τα παραδείγματα βγαίνουν σωστά και χωρίς αυτήν",
+  ],
   REJECT_NOT_DECLARED: ["the trial was not the declared one", "η δοκιμή δεν ήταν η δηλωμένη"],
-  REJECT_NOT_FIXED: ["the weakness is still there", "η αδυναμία παραμένει"],
+  REJECT_NOT_FIXED: ["its examples still go wrong", "τα παραδείγματά της δεν βγαίνουν σωστά"],
   REJECT_NOT_REGISTERED: ["the trial was not registered first", "η δοκιμή δεν είχε δηλωθεί πριν"],
   REJECT_NO_GAIN_UNSEEN: ["no gain on unseen tasks", "κανένα όφελος σε άγνωστες εργασίες"],
   REJECT_NO_WALL: ["the trial ran without its sandbox", "η δοκιμή έγινε χωρίς προστατευμένο χώρο"],
