@@ -19,5 +19,6 @@ export function dockerTool(kernel: KernelAccess, places: readonly Container[]): 
     places,
     tell: ({ image, access }) =>
       `image ${image.split("@")[0]}, ${access === "write" ? "may change what this run may change" : "only reads the project"}`,
+    notBegun: (said) => ["ERR_SANDBOX_UNAVAILABLE", said],
   });
 }

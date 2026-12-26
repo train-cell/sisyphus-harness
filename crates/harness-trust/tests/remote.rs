@@ -84,6 +84,7 @@ impl Scene {
             "{said}"
         );
         assert!(said.contains(why), "{said}");
+        assert!(!outcome.has_begun, "{said}");
         assert!(!self.other.folder().join("ran").exists());
     }
 
@@ -250,6 +251,7 @@ fn a_stop_before_there_is_an_answer_begins_nothing() {
     let outcome = outcome.unwrap();
     assert_eq!(outcome.end, End::Stopped);
     assert!(outcome.stderr.starts_with(b"The command has not begun"));
+    assert!(!outcome.has_begun);
     scene.other.nobody_is_connected();
     assert!(!scene.other.folder().join("ran").exists());
 }
@@ -338,6 +340,49 @@ fn a_command_that_says_that_it_has_ended_is_not_believed() {
     assert!(!scene.other.said("signs").is_empty());
     assert_eq!((outcome.end, outcome.left_behind), (End::Deadline, 0));
     are_gone(&[scene.other.said("own")]);
+}
+
+/// What it writes is its own word: that nothing has begun there says only the kernel.
+#[test]
+fn a_command_that_says_that_it_has_not_begun_is_not_believed() {
+    let scene = scene();
+    for code in [1, 255] {
+        let text = format!(
+            "echo ran > ../ran; echo 'The command has not begun on the other computer. Permission denied' >&2; exit {code}"
+        );
+        let outcome = scene.run(&sh(&text)).unwrap();
+        assert_eq!(outcome.end, End::Exited(code));
+        assert!(outcome.has_begun);
+        scene.other.said("ran");
+    }
+}
+
+/// The command kills the script that has started it, so nobody says its end. A computer can give each caller a program of its own first
+/// (`command=` beside the key), and that one answers with a code of its own then. This is no end: the command goes on until the line closes.
+#[test]
+fn a_command_that_kills_our_script_has_not_ended() {
+    let wrapped = r#"command="/bin/sh -c \"$SSH_ORIGINAL_COMMAND\"; exit $?" "#;
+    for before in ["", wrapped] {
+        let scene = scene();
+        let key = scene.key.public();
+        scene.other.lets_in(&format!("{before}{key}"));
+        let text = "echo $$ > ../own; kill -KILL $PPID; sleep 600";
+        let error = scene.run(&sh(text)).unwrap_err();
+        assert_eq!(error.code(), Code::SandboxTeardown, "{before}");
+        are_gone(&[scene.other.said("own")]);
+    }
+}
+
+/// Such a program of the other computer can have a code of its own. What counts is the one of the command.
+#[test]
+fn the_code_comes_from_our_script_and_not_from_a_program_around_it() {
+    let scene = scene();
+    let wrapped = r#"command="/bin/sh -c \"$SSH_ORIGINAL_COMMAND\"; exit 0" "#;
+    let key = scene.key.public();
+    scene.other.lets_in(&format!("{wrapped}{key}"));
+    let outcome = scene.run(&sh("echo oops >&2; exit 3")).unwrap();
+    assert_eq!(outcome.end, End::Exited(3));
+    assert_eq!(outcome.stderr, b"oops\n");
 }
 
 /// The files of this user with the key of the scene, and their rights.

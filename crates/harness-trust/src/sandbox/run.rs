@@ -59,6 +59,8 @@ pub struct Outcome {
     pub stderr: Vec<u8>,
     /// Processes that were still there when the command had ended by itself. They were stopped.
     pub left_behind: usize,
+    /// False when it is sure that nothing of the command has run, and then `stderr` says why. What the command itself writes never counts here.
+    pub has_begun: bool,
     pub duration: Duration,
 }
 
@@ -325,6 +327,7 @@ impl Prepared {
                 stdout: Vec::new(),
                 stderr: Vec::new(),
                 left_behind: 0,
+                has_begun: false,
                 duration: Duration::ZERO,
             });
         };
@@ -466,10 +469,11 @@ fn run_watched(
         stdout,
         stderr,
         left_behind,
+        has_begun: true,
         duration: begin.elapsed(),
     };
     match line {
-        Some(line) => line.judge(status, outcome),
+        Some(line) => line.judge(&captured.last(1), outcome),
         None => Ok(outcome),
     }
 }

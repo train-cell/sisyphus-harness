@@ -406,6 +406,8 @@ export interface SandboxEnd {
   readonly stdout: SandboxOutput;
   readonly stderr: SandboxOutput;
   readonly left_behind: number;
+  /** False when it is sure that nothing of the command has run. `stderr` says why, in words of the kernel and not of the command. */
+  readonly has_begun: boolean;
   readonly duration_ms: number;
   readonly effect_id: string | null;
 }
@@ -416,6 +418,7 @@ const sandboxEnd = object<SandboxEnd>({
   stdout: sandboxOutput,
   stderr: sandboxOutput,
   left_behind: int,
+  has_begun: bool,
   duration_ms: int,
   effect_id: nullable(str),
 });

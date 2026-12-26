@@ -475,6 +475,7 @@ fn act(
         "stdout": keep(context, ask, ready, &outcome.stdout)?,
         "stderr": keep(context, ask, ready, &outcome.stderr)?,
         "left_behind": outcome.left_behind,
+        "has_begun": outcome.has_begun,
         "duration_ms": duration_ms,
         "effect_id": effect_id,
     }))

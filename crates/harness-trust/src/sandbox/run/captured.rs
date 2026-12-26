@@ -7,13 +7,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// So many of the last bytes are kept of a program that goes on after the limit.
+const LAST_WORDS: usize = 4096;
+
 /// The output of a run, up to its limit.
 #[derive(Debug)]
 pub(in super::super) struct Captured {
     streams: Mutex<[Vec<u8>; 2]>,
     limit: usize,
-    /// What comes after the limit is still taken, and forgotten.
+    /// What comes after the limit is still taken, and forgotten but for the last bytes of each stream.
     is_emptied: bool,
+    tails: Mutex<[Vec<u8>; 2]>,
     is_over: AtomicBool,
     readers: AtomicUsize,
 }
@@ -24,6 +28,7 @@ impl Captured {
             streams: Mutex::default(),
             limit,
             is_emptied: false,
+            tails: Mutex::default(),
             is_over: AtomicBool::new(false),
             readers: AtomicUsize::new(0),
         }
@@ -59,11 +64,17 @@ impl Captured {
         streams[stream].get(skip..).unwrap_or_default().to_vec()
     }
 
-    /// The last `count` bytes of one stream, or fewer.
-    pub(in super::super) fn last(&self, stream: usize, count: usize) -> Vec<u8> {
-        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
-        let whole = &streams[stream];
-        whole[whole.len().saturating_sub(count)..].to_vec()
+    /// The last bytes of one stream (`LAST_WORDS`), also when they came after the limit. Only an `emptied` one has them.
+    pub(in super::super) fn last(&self, stream: usize) -> Vec<u8> {
+        self.tails.lock().unwrap_or_else(PoisonError::into_inner)[stream].clone()
+    }
+
+    fn keep_last(&self, stream: usize, bytes: &[u8]) {
+        let mut tails = self.tails.lock().unwrap_or_else(PoisonError::into_inner);
+        let tail = &mut tails[stream];
+        tail.extend_from_slice(bytes);
+        let old = tail.len().saturating_sub(LAST_WORDS);
+        tail.drain(..old);
     }
 
     pub(in super::super) fn copy(&self) -> [Vec<u8>; 2] {
@@ -84,10 +95,10 @@ impl Captured {
             let mut buffer = [0; 16 * 1024];
             // A failed read ends like a closed stream: there is nobody left to write.
             while let Ok(count @ 1..) = from.read(&mut buffer) {
-                if !own.add(stream, &buffer[..count]) {
-                    if own.is_emptied {
-                        talk::drain(from);
-                    }
+                let fits = own.add(stream, &buffer[..count]);
+                if own.is_emptied {
+                    own.keep_last(stream, &buffer[..count]);
+                } else if !fits {
                     break;
                 }
             }

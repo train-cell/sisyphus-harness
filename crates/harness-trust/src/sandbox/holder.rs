@@ -260,6 +260,7 @@ impl Running {
             stdout,
             stderr,
             left_behind: 0,
+            has_begun: true,
             duration: self.begin.elapsed(),
         })
     }

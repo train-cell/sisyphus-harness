@@ -319,6 +319,7 @@ fn run(context: &Context<'_>, work: Work, stop: &Stop) -> Result<Outcome, Kernel
                     stdout: Vec::new(),
                     stderr: Vec::new(),
                     left_behind: 0,
+                    has_begun: false,
                     duration: Duration::ZERO,
                 });
             }

@@ -7,13 +7,12 @@ import type { ContractTypes } from "@harness/protocol";
 import type { Values } from "@harness/runtime";
 import {
   type ActionRequest,
-  type CommandEnd,
   type KernelAccess,
   type Outcome,
   type Tool,
   ToolError,
 } from "@harness/tools";
-import { outcomeOf } from "./outcome.ts";
+import { outcomeOf, textOf } from "./outcome.ts";
 
 export type Place = ContractTypes["Place"];
 export type Container = Extract<Place, { kind: "container" }>;
@@ -36,8 +35,8 @@ interface About<P extends Place> {
   readonly places: readonly P[];
   /** One line for the model about a place. */
   readonly tell: (place: P) => string;
-  /** What the kernel says in other words when the command has not begun. Null: it has. */
-  readonly refused?: (kernel: KernelAccess, end: CommandEnd) => Promise<Outcome | null>;
+  /** The code and the words for a command that has not begun, from what the kernel says about it. */
+  readonly notBegun: (said: string) => readonly [code: string, text: string];
 }
 
 export function placeTool<P extends Place>(kernel: KernelAccess, about: About<P>): Tool {
@@ -92,7 +91,10 @@ export function placeTool<P extends Place>(kernel: KernelAccess, about: About<P>
         async run({ signal, approvalId }): Promise<Outcome> {
           const yes = approvalId === undefined ? {} : { approvalId };
           const end = await kernel.command({ request, wallMs, ...yes }, signal);
-          return (await about.refused?.(kernel, end)) ?? outcomeOf(kernel, end);
+          // Only the kernel knows whether it has begun. The words of a command could say anything about it.
+          if (end.has_begun || end.end !== "exited") return outcomeOf(kernel, end);
+          const [code, text] = about.notBegun(await textOf(kernel, end.stderr));
+          return { ok: false, code, text, effect: "none" };
         },
       };
     },

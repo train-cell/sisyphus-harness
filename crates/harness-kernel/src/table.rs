@@ -3634,6 +3634,7 @@ pub const SHAPES: &[Shape] = &[
             ("stdout", "SandboxOutput"),
             ("stderr", "SandboxOutput"),
             ("left_behind", "integer"),
+            ("has_begun", "boolean"),
             ("duration_ms", "integer"),
             ("effect_id", "string|null"),
         ],

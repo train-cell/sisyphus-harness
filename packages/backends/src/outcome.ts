@@ -36,7 +36,9 @@ export async function textOf(kernel: KernelAccess, stream: CommandEnd["stdout"])
 
 /** The outcome of a command that ended, with its output. */
 export async function outcomeOf(kernel: KernelAccess, end: CommandEnd): Promise<Outcome> {
-  const headline = `[${howItEnded(end)}, ${(end.duration_ms / 1_000).toFixed(1)} s]`;
+  // Only on another computer something can be left: nobody here finds a program that has left its group there.
+  const left = end.left_behind > 0 ? ", and something that it has started still runs there" : "";
+  const headline = `[${howItEnded(end)}, ${(end.duration_ms / 1_000).toFixed(1)} s${left}]`;
   const out = await textOf(kernel, end.stdout);
   const stderr = await textOf(kernel, end.stderr);
   const parts = [headline];
@@ -44,7 +46,6 @@ export async function outcomeOf(kernel: KernelAccess, end: CommandEnd): Promise<
   if (stderr !== "") parts.push("[stderr]", stderr);
   const code = verdictCode(end);
   const text = parts.join("\n");
-  return code === undefined
-    ? { ok: true, effect: "done", text }
-    : { ok: false, code, effect: "done", text };
+  const effect = end.has_begun ? "done" : "none";
+  return code === undefined ? { ok: true, effect, text } : { ok: false, code, effect, text };
 }

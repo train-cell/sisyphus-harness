@@ -68,6 +68,29 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     expect(done.text).toContain("add its public half there");
   });
 
+  it("believes no command that writes the words with which nothing has begun", async () => {
+    const there = await otherComputer();
+    const at = await worldOf(there);
+    const words = "The command has not begun on the other computer. Permission denied (publickey).";
+    const command = sh(`echo ran > ran; echo '${words}' >&2; exit 255`);
+    const done = await callHidden(at, NAME, { place: "build-box", command });
+    expect(done).toMatchObject({ ok: false, code: "ERR_EXIT_CODE", effect: "done" });
+    expect(done.text).toMatch(/^\[exit 255, /u);
+    expect(done.text).not.toContain("Nothing was run");
+    expect(await there.said("ran")).toBeDefined();
+  });
+
+  it("says that something of the command is still there", async () => {
+    const there = await otherComputer();
+    const at = await worldOf(there);
+    // `set -m` gives it a group of its own, and it holds the output.
+    const command = sh("set -m; sleep 600 & echo $! > child; exit 0");
+    const done = await callHidden(at, NAME, { place: "build-box", command });
+    process.kill(Number(await there.said("child")), "SIGKILL");
+    expect(done).toMatchObject({ ok: true, effect: "done" });
+    expect(done.text).toContain("still runs there");
+  });
+
   it("says that the computer is away", async () => {
     const there = await otherComputer();
     const at = await worldOf(there);

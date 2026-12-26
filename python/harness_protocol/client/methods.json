@@ -15436,6 +15436,9 @@
           "left_behind": {
             "t": "int"
           },
+          "has_begun": {
+            "t": "bool"
+          },
           "duration_ms": {
             "t": "int"
           },
@@ -15593,6 +15596,9 @@
           },
           "left_behind": {
             "t": "int"
+          },
+          "has_begun": {
+            "t": "bool"
           },
           "duration_ms": {
             "t": "int"

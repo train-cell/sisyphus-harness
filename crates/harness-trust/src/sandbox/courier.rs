@@ -24,10 +24,6 @@ const FAREWELL: Duration = Duration::from_secs(20);
 const PAUSE: Duration = Duration::from_millis(10);
 /// So long after its end a command keeps the line open when something that it has started still holds its output.
 const LINGER: Duration = Duration::from_secs(2);
-/// The sign of the end is not longer, and a little may come after it.
-const LAST_WORDS: usize = 4096;
-/// With this code `ssh` says that it has failed itself. A command can have the same one.
-const OF_SSH: i32 = 255;
 
 /// What the sandbox gives such a program besides.
 #[derive(Clone, PartialEq, Eq)]
@@ -86,8 +82,8 @@ pub(super) struct Line {
     /// What the program has read when the other side is ready.
     files: Vec<PathBuf>,
     has_begun: bool,
-    /// The other side has said that the command has ended.
-    ended: Option<Instant>,
+    /// When the other side has said that the command has ended, and with which code.
+    ended: Option<(Instant, i32)>,
     /// It was not the program that ended, but something held the line open and nobody waited for it.
     is_left: bool,
 }
@@ -130,10 +126,12 @@ impl Line {
             }
             return false;
         }
-        if self.ended.is_none() && contains(&captured.last(1, LAST_WORDS), &self.end()) {
-            self.ended = Some(Instant::now());
+        if self.ended.is_none() {
+            let told = self.end_in(&captured.last(1));
+            self.ended = told.map(|(_, code)| (Instant::now(), code));
         }
-        self.is_left = self.ended.is_some_and(|since| since.elapsed() >= LINGER);
+        let ended = self.ended.as_ref();
+        self.is_left = ended.is_some_and(|(since, _)| since.elapsed() >= LINGER);
         self.is_left
     }
 
@@ -141,8 +139,15 @@ impl Line {
         format!("{} begin\n", self.sign)
     }
 
-    fn end(&self) -> String {
-        format!("\n{} end ", self.word)
+    /// Where the other side says the end of the command, and its code. The last one: a command could print something like it, but never after
+    /// its end.
+    fn end_in(&self, text: &[u8]) -> Option<(usize, i32)> {
+        let sign = format!("\n{} end ", self.word);
+        let mut parts = text.windows(sign.len());
+        let at = parts.rposition(|part| part == sign.as_bytes())?;
+        let rest = String::from_utf8_lossy(&text[at + sign.len()..]);
+        let (code, _) = rest.split_once('\n')?;
+        Some((at, code.parse().ok()?))
     }
 
     /// Tells the other side to end the command, and waits for it.
@@ -162,52 +167,43 @@ impl Line {
         None
     }
 
-    /// What is known about the command, now that `ssh` has ended. The signs of the other side are taken out of its output.
-    pub(super) fn judge(
-        &self,
-        status: Option<ExitStatus>,
-        mut outcome: Outcome,
-    ) -> Result<Outcome> {
+    /// What is known about the command, now that `ssh` has ended. `last` is the end of what it has said, and there may be more of it than in the
+    /// output. The signs of the other side are taken out of that.
+    ///
+    /// Only the script knows how the command has ended, and its word says so. The code of `ssh` alone is no proof: the command can kill the
+    /// script, and the other computer can have a program of its own around it that answers then.
+    pub(super) fn judge(&self, last: &[u8], mut outcome: Outcome) -> Result<Outcome> {
         let ready = self.ready();
         let said = &mut outcome.stderr;
         if let Some(at) = find(said, ready.as_bytes()) {
             said.drain(at..at + ready.len());
-        }
-        let end = self.end();
-        // The last one: a command could print something like it, but never after its end.
-        let last = said
-            .windows(end.len())
-            .rposition(|part| part == end.as_bytes());
-        let mut code = status.and_then(|status| status.code());
-        if let Some(at) = last {
-            let rest = String::from_utf8_lossy(&said[at + end.len()..]).into_owned();
-            let own = rest
-                .split_whitespace()
-                .next()
-                .and_then(|word| word.parse().ok());
-            code = own.or(code);
-            said.truncate(at);
         }
         if !self.has_begun {
             // `ssh` or the script has said why. A shell says it with a code too when a program cannot start.
             let mut text = b"The command has not begun on the other computer. ".to_vec();
             text.append(said);
             outcome.stderr = text;
+            outcome.has_begun = false;
             return Ok(outcome);
         }
-        // Only the script answers with another code than the one of `ssh`, and only when nothing of its group is left.
-        let is_known = last.is_some() || code.is_some_and(|code| code != OF_SSH);
+        let told = self.end_in(said);
+        if let Some((at, _)) = told {
+            said.truncate(at);
+        }
+        let told = told.or_else(|| self.end_in(last)).map(|(_, code)| code);
+        let Some(code) = told.or(self.ended.map(|(_, code)| code)) else {
+            return Err(teardown(
+                "nobody knows whether the command on the other computer has ended, because the line to it broke; its script there ends it when it sees that too",
+            ));
+        };
         if self.is_left {
             // What it left behind has left its group too, so nobody ends it (`place::remote`).
-            outcome.end = code.map_or(outcome.end, End::Exited);
             outcome.left_behind = 1;
         }
-        if is_known {
-            return Ok(outcome);
+        if self.is_left || matches!(outcome.end, End::Exited(_)) {
+            outcome.end = End::Exited(code);
         }
-        Err(teardown(
-            "nobody knows whether the command on the other computer has ended, because the line to it broke; its script there ends it when it sees that too",
-        ))
+        Ok(outcome)
     }
 }
 
