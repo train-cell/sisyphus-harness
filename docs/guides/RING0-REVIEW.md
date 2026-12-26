@@ -97,7 +97,8 @@ happened, and the protected parts still change. State of 2026-12-26, from `docs/
   `build/after-M2` 20, `build/turn-speed` 6, `build/live-arm` 35, `build/new-structure` 60, `build/A3` 3. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
-- The second look at Ring 0 (`build/own-tools-look`) found faults. Nobody has reviewed the four commits that repair them.
+- The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
+  repaired what was left and wrote tests for the rules that had none (`docs/trace/M3.2.md`, `Reviews:`).
 - Linux is untested (D5), and GitHub Actions is off (D64). No test has ever called the real keychain of macOS. `.github/CODEOWNERS` names `@owner`,
   a placeholder that protects nothing until your account stands there.
 
