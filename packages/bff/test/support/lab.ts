@@ -140,7 +140,7 @@ export class Lab {
       lease_epoch,
       request: { permission: "process_exec", tool_class: "shell", command: { shell } },
     });
-    return { ...approval, short_code };
+    return { ...approval, short_code, change_id: null };
   }
 
   /** Changes the record behind the back of the kernel, as time or a broken disk would. */

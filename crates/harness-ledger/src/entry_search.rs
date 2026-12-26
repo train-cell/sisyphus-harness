@@ -30,7 +30,8 @@ const PROJECT: &str = "coalesce(nullif(f.project_id, ''), s.project_id, 'home')"
 /// True for a conversation of which every run was free to leave this computer and worked with a model somewhere else. So must be each
 /// conversation that it was forked from, because it holds their words. A run can go on with another model, and says so each time it begins,
 /// so all its events count. What nobody can tell stays here: a conversation without a run, a run of which an event is missing, one that has
-/// asked a model and never says where that is, a setup that does not say it, and a damaged row.
+/// asked a model before it says where that is, one that has an answer of a model and never says it, a setup that does not say it, and a
+/// damaged row.
 const MAY_LEAVE: &str = "EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.session_id)
     AND NOT EXISTS (
       WITH RECURSIVE line(session_id) AS (
@@ -44,10 +45,13 @@ const MAY_LEAVE: &str = "EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.ses
              WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'setup'
                                               AND v.payload_json ->> '$.payload.is_local' IS NOT 0
              ELSE TRUE END)
-        OR (EXISTS (SELECT 1 FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status' AND CASE
+        OR (SELECT min(v.run_seq) FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status' AND CASE
               WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'request' END)
-            AND NOT EXISTS (SELECT 1 FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status' AND CASE
-              WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'setup' END)))";
+           < coalesce((SELECT min(v.run_seq) FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status'
+              AND CASE WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'setup' END), 9e18)
+        OR (EXISTS (SELECT 1 FROM session_entries e WHERE e.session_id = r.session_id AND e.run_id = r.run_id AND e.role = 'assistant')
+            AND NOT EXISTS (SELECT 1 FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status'
+              AND CASE WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'setup' END)))";
 
 /// Where to look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

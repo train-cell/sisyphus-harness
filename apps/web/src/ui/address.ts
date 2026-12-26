@@ -8,6 +8,19 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export const isRunId = (typed: string): boolean => ID.test(typed);
 export const runPath = (runId: string): string => `/runs/${runId}`;
+export const changePath = (changeId: string): string => `/learn/changes/${changeId}`;
+
+/** Where the whole evidence of a question stands: its run, or the change of the harness that it is about. */
+export function questionPath({
+  run_id,
+  change_id,
+}: {
+  readonly run_id?: string | undefined;
+  readonly change_id: string | null;
+}): string | null {
+  if (change_id !== null) return changePath(change_id);
+  return run_id === undefined ? null : runPath(run_id);
+}
 
 function listen(onChange: () => void): () => void {
   addEventListener("popstate", onChange);
