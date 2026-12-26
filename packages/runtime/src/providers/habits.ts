@@ -71,34 +71,38 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
+/** Answers that broke off. The vendor client leaves them out of the body. */
+const BROKEN: readonly string[] = ["error", "aborted"];
+
 /**
  * The body with the signature of each call at the call. Of the calls of one answer only the first has one. An answer of this model goes
  * back as it came, with or without; the calls of another model get the words that stand for "nobody has signed this".
+ *
+ * The place of a call says which one it is, and not its ID: a server may give the same ID to the calls of two answers, and the vendor
+ * client may have written the ID of a call of another model anew.
  */
 export function withSignatures(
   body: Body,
   context: TranscriptContext,
   mine: { readonly provider: string; readonly model: string },
 ): Body {
-  const own = new Map<unknown, string | undefined>();
-  for (const message of context.messages) {
-    if (message.role !== "assistant") continue;
-    if (message.provider !== mine.provider || message.model !== mine.model) continue;
-    for (const part of message.content)
-      if (part.type === "toolCall") own.set(part.id, part.thoughtSignature);
-  }
-  // The ID of a call of another model may have been written anew by now, so what is not among the own ones is foreign.
-  const sign = (call: unknown, index: number): unknown => {
-    if (!isFields(call)) return call;
-    const signature = own.has(call.id) ? own.get(call.id) : index === 0 ? NOT_SIGNED : undefined;
-    return signature === undefined
-      ? call
-      : { ...call, extra_content: { google: { thought_signature: signature } } };
-  };
-  const messages = listOf(body.messages).map((message) =>
-    isFields(message) && Array.isArray(message.tool_calls)
-      ? { ...message, tool_calls: message.tool_calls.map(sign) }
-      : message,
-  );
+  const answers = context.messages.flatMap((message) => {
+    if (message.role !== "assistant" || BROKEN.includes(message.stopReason)) return [];
+    const calls = message.content.filter((part) => part.type === "toolCall");
+    const isMine = message.provider === mine.provider && message.model === mine.model;
+    const signatures = calls.map(({ thoughtSignature }, at) =>
+      isMine ? thoughtSignature : at === 0 ? NOT_SIGNED : undefined,
+    );
+    return calls.length === 0 ? [] : [signatures];
+  });
+  const messages = listOf(body.messages).map((message) => {
+    if (!isFields(message) || !Array.isArray(message.tool_calls)) return message;
+    const signatures = answers.shift() ?? [];
+    const sign = (call: unknown, at: number): unknown =>
+      !isFields(call) || signatures[at] === undefined
+        ? call
+        : { ...call, extra_content: { google: { thought_signature: signatures[at] } } };
+    return { ...message, tool_calls: message.tool_calls.map(sign) };
+  });
   return { ...body, messages };
 }

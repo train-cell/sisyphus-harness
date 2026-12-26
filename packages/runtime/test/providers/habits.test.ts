@@ -110,6 +110,15 @@ const signed = (index: number, id: string, name: string, text: string, signature
   return { tool_calls: [{ ...plain, ...(signature === undefined ? {} : extra) }] };
 };
 const READ_A = '{"path":"note.md"}';
+/** What stands at each call of a request in the place of the signature. */
+const signaturesIn = (server: RawServer, at: number) =>
+  sentTo(server, at)
+    .messages.flatMap(({ tool_calls = [] }) => tool_calls)
+    .map(
+      ({ extra_content }) =>
+        (extra_content as { google: { thought_signature: string } } | undefined)?.google
+          .thought_signature,
+    );
 
 describe("Gemini", () => {
   it("gets the signature of a call back with the next request, on the call that had it", async () => {
@@ -192,6 +201,54 @@ describe("Gemini", () => {
     expect(call?.extra_content).toEqual({
       google: { thought_signature: "skip_thought_signature_validator" },
     });
+  });
+
+  it("gets each call back with its own signature when it gives every call the same ID", async () => {
+    const answers = ["sig-1", "sig-2", undefined].map((signature) => ({
+      body: openaiSse([signed(0, "call_0", "read", READ_A, signature)], "tool_calls"),
+    }));
+    const server = await rawServer(...answers, {
+      body: openaiSse([{ content: "έτοιμο" }], "stop"),
+    });
+    const ran = await (await placeFor()).run(throughPlayed(GEMINI, server), FAR);
+    expect(ran.receipt.terminal_state).toBe("succeeded");
+    expect(signaturesIn(server, 3)).toEqual(["sig-1", "sig-2", undefined]);
+  });
+
+  it("finds each call also beside an answer that broke off and one of another model, all with one ID", async () => {
+    const answers = await Promise.all(
+      [
+        ["gemini-4", "sig-1"],
+        ["gemini-4", "sig-of-half-an-answer"],
+        ["small", undefined],
+        ["gemini-4", "sig-4"],
+      ].map(async ([id = "", signature]) => {
+        const body = openaiSse([signed(0, "call_0", "read", READ_A, signature)], "tool_calls");
+        const { message } = await read(
+          throughPlayed(GEMINI, await rawServer({ body }), id).stream(
+            request("x", { model: { ...testModel, id } }),
+          ),
+        );
+        const content = message.content.map((part) =>
+          part.type === "toolCall" && signature !== undefined
+            ? { ...part, thoughtSignature: signature }
+            : part,
+        );
+        const isHalf = signature === "sig-of-half-an-answer";
+        return { ...message, content, ...(isHalf ? { stopReason: "aborted" as const } : {}) };
+      }),
+    );
+    const result = {
+      ...{ role: "toolResult" as const, toolCallId: "call_0", toolName: "read", isError: false },
+      ...{ content: [{ type: "text" as const, text: "κείμενο" }], timestamp: 3 },
+    };
+    const before = request("διάβασε").context.messages;
+    const messages = [...before, ...answers.flatMap((answer) => [answer, result])];
+    const server = await rawServer({ body: openaiSse([{ content: "ναι" }], "stop") });
+    const model = { ...testModel, id: "gemini-4" };
+    const context = normalizeContext({ messages });
+    await read(throughPlayed(GEMINI, server).stream(request("x", { model, context })));
+    expect(signaturesIn(server, 0)).toEqual(["sig-1", "skip_thought_signature_validator", "sig-4"]);
   });
 
   it("gets a call that it has not signed back as it came", async () => {
