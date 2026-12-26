@@ -12129,6 +12129,37 @@
               "name": "OriginId"
             }
           },
+          "outcome": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "TerminalState"
+            }
+          },
+          "git_branch": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "since": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "until": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
           "limit": {
             "t": "optional",
             "of": {
@@ -12188,6 +12219,12 @@
                   "t": "str"
                 }
               }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
             }
           }
         }

@@ -1467,12 +1467,12 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
 `kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.job.after_intent`, `kernel.job.after_effect`,
 `kernel.job.after_dispatch`, `kernel.job.after_row`, `kernel.job.after_start`, `kernel.job.after_confirm`, `kernel.job.after_run`,
-`kernel.job.after_output`, `kernel.job.after_end`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
+`kernel.job.after_output`, `kernel.job.after_end`, `kernel.stop_job.after_place`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
 `kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`. A list function returns all of them, and a test kills the kernel at each one. A crash around
 the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
-by SIGKILL and by nothing else, and a kill test accepts nothing else. In the same builds `HARNESS_HOLD=name:file` lets the process wait at a point of the store or the kernel until the file is there (a minute at most), so a test can do something else
+by SIGKILL and by nothing else, and a kill test accepts nothing else. In the same builds `HARNESS_HOLD=name:file` lets the process wait at a point of the store or the kernel until the file is there (a minute at most; `;` between two of them), so a test can do something else
 at exactly that moment.
 
 **Undo.** The three crates have no users outside the kernel process, so their borders can move without a protocol change.

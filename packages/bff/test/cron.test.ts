@@ -3,8 +3,9 @@
  * The kernel is real. The rows are for the whole person, so a session for some projects is refused them (scope.test.ts walks the table).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Site } from "../src/index.ts";
 import { Lab } from "./support/lab.ts";
-import { ALL, Browser, codeOf } from "./support/web.ts";
+import { ALL, Browser, codeOf, dataOf } from "./support/web.ts";
 
 let lab: Lab;
 beforeAll(async () => {
@@ -48,5 +49,32 @@ describe("the cron jobs", () => {
       revision: 1,
     });
     expect([extra.status, codeOf(extra)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+  });
+
+  it("a resume that names no plan goes on from now, once for one command, and one that names a plan is the kernel's own", async () => {
+    const asked: string[] = [];
+    // stands in: the command line, whose part begins a paused job from now on. How often it is asked cannot be seen in the kernel.
+    const resumeJob = async (job_id: string) => {
+      asked.push(job_id);
+      return { job_id, enabled: true };
+    };
+    const server = await lab.serve({
+      ports: { ...lab.ports, site: { resumeJob } as unknown as Site },
+    });
+    const browser = await Browser.signIn(server, ALL);
+    for (let press = 0; press < 2; press += 1) {
+      const answer = await browser.post("/cron/job-paused/resume", {
+        command_id: "cron-resume-02",
+      });
+      expect([answer.status, dataOf<{ enabled: boolean }>(answer).enabled]).toEqual([200, true]);
+    }
+    expect(asked).toEqual(["job-paused"]);
+    // With a plan the kernel is asked, and it has no such job.
+    const planned = await browser.post("/cron/job-paused/resume", {
+      command_id: "cron-resume-03",
+      expected: false,
+    });
+    expect([planned.status, codeOf(planned)]).toEqual([404, "ERR_NOT_FOUND"]);
+    expect(asked).toHaveLength(1);
   });
 });

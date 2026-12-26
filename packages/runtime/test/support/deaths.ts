@@ -5,6 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
+import type { KernelClient } from "@harness/protocol";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { History } from "../../src/loop/ports.ts";
 import type { RunSettings } from "../../src/loop/settings.ts";
@@ -67,6 +68,8 @@ export interface Death {
   readonly at: Place;
   /** What the dead worker held. */
   readonly grant: RunGrant;
+  /** The system connection of the test, for the record of the run after the death. */
+  readonly system: KernelClient;
 }
 
 type Moment = Pick<WorkerOrder, "diesAt" | "diesAfter">;
@@ -92,7 +95,7 @@ async function die(work: Work, moment: Moment, where: string): Promise<Death> {
   const { run_id } = grant.run;
   const events = await eventsOf(home.system, run_id);
   const at = await Place.hold(home, await takeOver(home.system, run_id));
-  return { where, first: server, events, at, grant };
+  return { where, first: server, events, at, grant, system: home.system };
 }
 
 /** One worker that dies right after the first event with these words in it. */

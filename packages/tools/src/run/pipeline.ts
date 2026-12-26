@@ -55,6 +55,8 @@ export function withoutRights(tool: Tool): Tool {
 /** A call on its way. It can begin once, and only after a yes. */
 export class Prepared {
   readonly tool: Tool;
+  /** The call that this is for, so that the spans of its hooks hang below it. */
+  readonly callId: string | undefined;
   readonly values: Values;
   readonly action: Action;
   readonly asks: readonly ActionRequest[];
@@ -69,9 +71,10 @@ export class Prepared {
     given: Pick<
       Prepared,
       "tool" | "values" | "action" | "asks" | "context" | "hookAsk" | "changedByHook"
-    >,
+    > & { readonly callId: string | undefined },
   ) {
     this.tool = given.tool;
+    this.callId = given.callId;
     this.values = given.values;
     this.action = given.action;
     this.asks = given.asks;
@@ -98,11 +101,12 @@ export class Pipeline {
     given: Values,
     reader: CallContext["reader"],
     signal: AbortSignal,
+    callId?: string,
   ): Promise<Prepared> {
     const { contract, hooks, kernel } = this.#options;
     mustFit(tool, given);
     const input = hookInput("PreToolUse", contract, tool, given);
-    const { values, changed, ask } = await askHooks(hooks, input, given, signal);
+    const { values, changed, ask } = await askHooks(hooks, input, given, signal, callId);
     if (changed) mustFit(tool, values);
     const context: CallContext = { contract, reader, signal };
     const asks = await tool.asks(values, context);
@@ -133,6 +137,7 @@ export class Pipeline {
     }
     return new Prepared({
       tool,
+      callId,
       values,
       action,
       asks,
@@ -253,7 +258,7 @@ export class Pipeline {
     const input = hookInput("PostToolUse", contract, prepared.tool, prepared.values);
     try {
       // Copies, because these hooks may keep and change what they get.
-      await hooks.after(structuredClone(input), structuredClone(outcome), signal);
+      await hooks.after(structuredClone(input), structuredClone(outcome), signal, prepared.callId);
     } catch {
       // intentionally ignored: these hooks only look (plan H5), and `packages/hooks` writes down which one failed
     }

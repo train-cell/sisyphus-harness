@@ -259,8 +259,12 @@ export class Lab {
     return scheduler;
   }
 
-  /** The program of a scheduler dies: its connection closes, and nothing more is written. */
+  /**
+   * The program of a scheduler dies: its connection closes, and nothing more is written. Its workers have begun their runs by then, because a
+   * scheduler that finds no run starts the work itself.
+   */
   async kill(scheduler: Scheduler): Promise<void> {
+    await Promise.allSettled(this.#runs.values());
     const at = this.#schedulers.indexOf(scheduler);
     this.#schedulers.splice(at, 1);
     const [link] = this.#links.splice(at, 1);

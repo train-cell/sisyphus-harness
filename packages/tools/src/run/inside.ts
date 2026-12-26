@@ -144,7 +144,7 @@ export class InsideCalls {
       const text = `${tool.name}: the arguments must be one object`;
       throw new ToolError("ERR_TOOL_ARGUMENTS", text, "none");
     }
-    const prepared = await pipeline.prepare(tool, values as Values, reader, signal);
+    const prepared = await pipeline.prepare(tool, values as Values, reader, signal, parent.callId);
     const decision = await pipeline.judge(prepared, signal);
     if (!decision.allow) throw new ToolError(decision.code, `Not run. ${decision.reason}`, "none");
     mayGoOn(signal);

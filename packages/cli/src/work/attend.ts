@@ -23,6 +23,7 @@ import type { Job } from "./begin.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
+import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -191,6 +192,8 @@ async function oneRun(
   try {
     const options: WorkOptions = {
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
+      // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
+      persona: await personaFileFor(appHome, io.env),
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,

@@ -8,9 +8,11 @@ import { isForOutside } from "@harness/orchestrator";
 import { BRAND, KernelClient, Token } from "@harness/protocol";
 import { NotAvailable } from "../errors.ts";
 import type { Io } from "../io.ts";
-import { KernelDoor } from "../kernel.ts";
+import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
+import { forksOf } from "./forks.ts";
+import { recordNumbers } from "./numbers.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
@@ -20,6 +22,7 @@ export function portsOf(
   found: FoundProject | null,
   site: Site,
 ): Ports {
+  const recorded = recordNumbers(appHomeOf(io.env));
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -56,15 +59,34 @@ export function portsOf(
     begin:
       found === null
         ? null
-        : ({ goal, mode }) =>
-            askForRun(io, found.ref.root, ["--mode", mode.replaceAll("_", "-")], goal),
+        : ({ goal, mode, local_only }) =>
+            askForRun(
+              io,
+              found.ref.root,
+              [
+                ...["--mode", mode.replaceAll("_", "-")],
+                ...(local_only === true ? ["--local-only"] : []),
+              ],
+              goal,
+            ),
     // A message to a session goes on in it: the same run command, with the session given.
     ...(found === null
       ? {}
       : {
-          continueRun: ({ session_id, goal }) =>
-            askForRun(io, found.ref.root, ["--session", session_id], goal),
+          continueRun: ({ session_id, goal, mode }) =>
+            askForRun(
+              io,
+              found.ref.root,
+              ["--session", session_id, ...(mode === undefined ? [] : ["--mode", mode])],
+              goal,
+            ),
         }),
+    recorded: () => recorded.read(),
+    forks: forksOf(io),
+    costsOf: async (run_id) => {
+      const { costsOfRun } = await import("../work/split.ts");
+      return kernelFor(io.env)(async (kernel) => costsOfRun(await kernel.system(), run_id));
+    },
     talk: talkTo(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.

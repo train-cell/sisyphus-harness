@@ -6,26 +6,14 @@
  * came in since the read is not written. The turns of one app home wait for each other.
  */
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import type {
-  Site,
-  SiteModels,
-  SiteModelsChange,
-  SiteModelsWrite,
-  SiteSoul,
-  SiteSoulChange,
-} from "@harness/bff";
-import { inTurn } from "../in-turn.ts";
+import type { Site, SiteModels, SiteModelsChange, SiteModelsWrite } from "@harness/bff";
 import { kernelFor } from "../kernel.ts";
 import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
-import { writePrivate } from "../private-file.ts";
 import { hooksOf } from "./hooks.ts";
-import { memoryProgramOf, memorySiteOf } from "./memory.ts";
+import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { setupSiteOf } from "./setup.ts";
-
-const SOUL_FILE = "SOUL.md";
+import { soulSiteOf } from "./soul.ts";
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -35,16 +23,6 @@ const digestOf = (text: string): string => createHash("sha256").update(text).dig
  */
 const revisionOf = (file: ModelsFile): string | null =>
   file === NO_MODELS ? null : digestOf(JSON.stringify(file));
-
-/** The text of a file of the person, or null when there is no such file. */
-async function textOf(place: string): Promise<string | null> {
-  try {
-    return await readFile(place, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
 
 /** A write that named a revision the file does not have now. Nothing is written. */
 class Stale extends Error {
@@ -163,24 +141,10 @@ export function siteOf(
           throw error;
         }
       }),
-    soul: async (): Promise<SiteSoul> => {
-      const text = await textOf(join(appHome, SOUL_FILE));
-      return { text: text ?? "", revision: text === null ? null : digestOf(text) };
-    },
-    writeSoul: (expected, text) =>
-      oneAtATime(appHome, () =>
-        withKernel((kernel) =>
-          inTurn(kernel, SOUL_FILE, async (): Promise<SiteSoulChange> => {
-            const current = await textOf(join(appHome, SOUL_FILE));
-            const revision = current === null ? null : digestOf(current);
-            if (revision !== expected) return { kind: "stale", revision };
-            await writePrivate(join(appHome, SOUL_FILE), text);
-            return { kind: "written", revision: digestOf(text) };
-          }),
-        ),
-      ),
+    ...soulSiteOf({ appHome, withKernel, oneAtATime: (job) => oneAtATime(appHome, job) }),
     // A checkout without Python says so as the reason of the memory answers.
     ...memorySiteOf(program),
+    ...memoryChangesOf(appHome, program),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
     close: () => program?.close() ?? Promise.resolve(),
     hooks: () => hooksOf(appHome),
