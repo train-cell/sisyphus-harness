@@ -141,11 +141,17 @@ class Prover:
         self._spending: Spending | None = None
         # Why the critic gave no answer when it was asked last.
         self._critic_failed = ""
+        self._receipt: Json | None = None
 
     def prove(self, candidate_id: str) -> Json:
         """The last word of the gate with every check, and the candidate as it stands then. When it
         waits for a critic or for the owner, that is no last word, and the same call goes on.
-        `critic` is there only when one was asked and gave no answer, and says why."""
+        `critic` is there only when one was asked and gave no answer, and says why. `kit` is what
+        the kit for plugins, or the judge of the program, has found in this call."""
+        said = self._proved(candidate_id)
+        return said if self._receipt is None else {**said, "kit": self._receipt}
+
+    def _proved(self, candidate_id: str) -> Json:
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
         # The kernel opens it again when this connection ends.
@@ -387,6 +393,7 @@ class Prover:
             return None
         wish: Json = {"candidate_id": candidate["candidate_id"]}
         receipt: Json = self._system.call("promotion.check_part", wish)
+        self._receipt = receipt
         if receipt["passed"]:
             return None
         found = "; ".join(f"{one['check_id']}: {one['detail']}" for one in receipt["failed"])

@@ -39,6 +39,8 @@ interface Heeding {
   readonly spoiled: readonly string[];
   /** Whether it looks at nothing before it works, as soon as it is told. */
   readonly is_brief: boolean;
+  /** Families of tasks in which it asks the code index first, about the files with this ending that the task names. */
+  readonly asks_index?: Readonly<Record<string, string>>;
 }
 
 /** The kernel of a checkout. */
@@ -52,11 +54,12 @@ await toItsEnd("arm", async (opened, signal) => {
   const env = { ...process.env, ...its };
   const home = await openHome(process.env.APP_HOME, env, names);
   opened.push(() => home.close());
-  const { id, heeds, weak, is_cured, spoiled, is_brief } = model;
+  const { id, heeds, weak, is_cured, spoiled, is_brief, asks_index } = model;
   const isWeak = weak.includes(family);
   const isWrong = spoiled.includes(family) || (isWeak && !is_cured);
-  const told = wayTo(isWrong ? ways.wrong : ways.right, is_brief);
-  const untold = wayTo(isWeak ? ways.wrong : ways.right, false);
+  const first = questionIn(prompt, asks_index?.[family]);
+  const told = wayTo(isWrong ? ways.wrong : ways.right, is_brief, first);
+  const untold = wayTo(isWeak ? ways.wrong : ways.right, false, first);
   const server = await play({ id, heeds, told, untold }, home.path);
   opened.push(() => server.close());
   const words = ["run", "-", "--json", "--mode", "accept-edits", "--no-servers", "--parts", parts];
@@ -73,7 +76,7 @@ await toItsEnd("arm", async (opened, signal) => {
 });
 
 /** It looks at what it is going to change, or at the first page of the project, changes it, and answers. */
-function wayTo({ files, text }: Files, isBrief: boolean): Way {
+function wayTo({ files, text }: Files, isBrief: boolean, first: readonly Call[]): Way {
   const old = files.filter(({ path }) => existsSync(path)).map(({ path }) => path);
   const seen = files.length === 0 ? ["README.md"].filter(existsSync) : old;
   const writes = files.map(({ path, text: next }): Call => {
@@ -81,8 +84,17 @@ function wayTo({ files, text }: Files, isBrief: boolean): Way {
     return ["write", { path, text: next, ...digest }];
   });
   const reads = seen.map((path): Call => ["read", { path }]);
-  const steps = isBrief ? [writes] : [reads, writes];
+  const steps = isBrief ? [writes] : [first, reads, writes];
   return { steps: steps.filter((step) => step.length > 0), text };
+}
+
+/** Who uses the files that the task names, two steps far. What it does next depends on whether the index knows somebody. */
+function questionIn(prompt: string, ending: string | undefined): readonly Call[] {
+  if (ending === undefined) return [];
+  const paths = [...prompt.matchAll(/`([^`\s]+)`/g)].flatMap(([, path = ""]) =>
+    path.endsWith(ending) ? [path] : [],
+  );
+  return [["code_impact", { paths, hops: 2 }]];
 }
 
 function print(value: unknown): void {

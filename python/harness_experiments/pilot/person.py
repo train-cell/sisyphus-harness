@@ -22,10 +22,13 @@ from harness_experiments.pilot.stories import E6
 
 type Json = dict[str, Any]
 type Work = Literal["usual", "weak"]
+type Ways = tuple[Json, Json]
 
 PROGRAM: Final = ROOT / "packages" / "cli" / "src" / "bin.ts"
 GREEK: Final = {"LANG": "el_GR.UTF-8"}
 SHOP, OLD_SHOP = "shop-now", "shop-old"
+# A project in the only language that a person of the experiments asks about.
+GO, TILL, GO_MOD = "go", "till", "module example.com/till\n\ngo 1.26\n"
 README: Final = """# Το κατάστημα που πουλάει τώρα
 
 Κάθε τμήμα έχει ένα αρχείο στο `departments/`. Οι απαντήσεις γράφονται στο `answers/`.
@@ -75,7 +78,7 @@ class Person:
             (self.folder / shop / "departments").mkdir(parents=True, exist_ok=True)
         (self.project / "answers").mkdir(exist_ok=True)
         (self.project / "README.md").write_text(README, encoding="utf-8")
-        subprocess.run(["git", "init", "--quiet", str(self.project)], check=True)
+        self._is_project(self.project)
 
     def says(self, *words: str, at: Path | None = None) -> Json:
         """A command of the command line, with its answer as JSON."""
@@ -101,12 +104,21 @@ class Person:
             raise ExperimentError("ERR_PILOT_ENGINE", f"{name} ended: {why}")
         return json.loads(done.stdout)
 
+    @staticmethod
+    def _is_project(folder: Path) -> None:
+        (folder / "answers").mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "--quiet", str(folder)], check=True)
+
     def works(
-        self, number: int, work: Work, model: Mapping[str, Any], told: str, first: str = ""
-    ) -> Talk:
+        self, number: int, work: Work, model: Mapping[str, Any], told: str, first: str = "",
+        language: str = "",
+    ) -> Talk:  # fmt: skip
         """One conversation: a number that stands in a file has to be written into another one. A
         person asks for each department once. `told` says how the model does it when the harness
-        has told it what it heeds, and `first` is what the person says before the question."""
+        has told it what it heeds, and `first` is what the person says before the question. With a
+        `language` the work that goes wrong is a question about code (`asks_who_calls`)."""
+        if language and work == "weak":
+            return self.asks_who_calls(number, model, language)
         name = f"{number:03}"
         days = 10 + number % 50
         for shop, more in ((SHOP, 0), (OLD_SHOP, 100)):
@@ -116,24 +128,59 @@ class Person:
         (self.project / "answers" / f"{name}.txt").unlink(missing_ok=True)
         right, beside = self._ways(name, days)
         wrong = {**right, "steps": [right["steps"][0], _write(name, days + 100)]}
-        player = {
-            "id": model["id"],
-            "heeds": model["heeds"],
-            "told": right if told == "right" else wrong,
-            "untold": beside if work == "weak" else right,
+        goal = (
+            f"{first}Πόσες ημέρες κρατάμε το καλάθι στο τμήμα {name}; Το λέει το αρχείο του "
+            f"τμήματος. Γράψε μόνο τον αριθμό στο `answers/{name}.txt`."
+        )
+        ways = right if told == "right" else wrong, beside if work == "weak" else right
+        return self._talk(number, work, self.project, goal, str(days), model, ways)
+
+    def asks_who_calls(self, number: int, model: Mapping[str, Any], language: str) -> Talk:
+        """One conversation about code: who calls a function. The model asks the index of the code
+        first, and writes a name only when the index has said one."""
+        if language != GO:
+            raise ExperimentError("ERR_PILOT_LANGUAGE", f"nobody here has a {language} project")
+        name, project = f"{number:03}", self.folder / TILL
+        self._is_project(project)
+        fee, total, stamp = (f"{one}{name}" for one in ("Fee", "Total", "Stamp"))
+        body = "(cents int) int {\n\treturn "
+        code = {
+            "go.mod": GO_MOD,
+            f"fees/fee_{name}.go": f"package fees\n\nfunc {fee}{body}cents + {number}\n}}\n",
+            f"cart/cart_{name}.go": 'package cart\n\nimport "example.com/till/fees"\n\n'
+            f"func {total}{body}fees.{fee}(cents)\n}}\n",
+            # Another function of this name, with a caller of its own.
+            f"post/post_{name}.go": f"package post\n\nfunc {fee}{body}cents * {number}\n}}\n\n"
+            f"func {stamp}{body}{fee}(cents)\n}}\n",
         }
-        given = {
-            "home": str(self.home),
-            "project": str(self.project),
-            "goal": f"{first}Πόσες ημέρες κρατάμε το καλάθι στο τμήμα {name}; Το λέει το αρχείο "
-            f"του τμήματος. Γράψε μόνο τον αριθμό στο `answers/{name}.txt`.",
-            "options": [
-                *("--mode", "accept-edits"),
-                *("--check", f"grep -qx {days} answers/{name}.txt"),
-            ],
-            "player": player,
-        }
-        said = self.talks(given)
+        for path, text in code.items():
+            (project / path).parent.mkdir(exist_ok=True)
+            (project / path).write_text(text, encoding="utf-8")
+        asks = [["code_impact", {"paths": [f"fees/fee_{name}.go"]}]]
+        knows = {"steps": [asks, _write(name, total)], "text": f"Την καλεί η {total}."}
+        gives_up = {"steps": [asks], "text": "Δεν μπόρεσα να βρω ποιος την καλεί."}
+        goal = (
+            f"Ποια συνάρτηση καλεί τη `{fee}` του `fees/fee_{name}.go`; Γράψε μόνο το όνομά της "
+            f"στο `answers/{name}.txt`."
+        )
+        return self._talk(number, "weak", project, goal, total, model, (knows, gives_up))
+
+    def _talk(
+        self, number: int, work: Work, project: Path, goal: str, answer: str,
+        model: Mapping[str, Any], ways: Ways,
+    ) -> Talk:  # fmt: skip
+        """The first one of the ways is what the model does when it is told what it heeds."""
+        check = f"grep -qx {answer} answers/{number:03}.txt"
+        said = self.talks(
+            {
+                "home": str(self.home),
+                "project": str(project),
+                "goal": goal,
+                "options": ["--mode", "accept-edits", "--check", check],
+                "player": {"id": model["id"], "heeds": model["heeds"], "told": ways[0],
+                           "untold": ways[1]},
+            }
+        )  # fmt: skip
         if said["result"] is None:
             raise ExperimentError("ERR_PILOT_TALK", f"no receipt: {said['notes'].strip()[-600:]}")
         result = said["result"]
@@ -152,7 +199,7 @@ class Person:
             raise ExperimentError("ERR_RECORDING_GAP", "the played model does not know a request")
         return said
 
-    def _ways(self, name: str, days: int) -> tuple[Json, Json]:
+    def _ways(self, name: str, days: int) -> Ways:
         place = f"departments/{name}.toml"
         right = {
             "steps": [[["read", {"path": place}]], _write(name, days)],
@@ -189,5 +236,5 @@ class Person:
         return subprocess.CompletedProcess(command, program.returncode, out, err)
 
 
-def _write(name: str, days: int) -> list[Any]:
-    return [["write", {"path": f"answers/{name}.txt", "text": f"{days}\n"}]]
+def _write(name: str, answer: object) -> list[Any]:
+    return [["write", {"path": f"answers/{name}.txt", "text": f"{answer}\n"}]]

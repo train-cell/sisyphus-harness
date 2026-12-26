@@ -96,12 +96,16 @@ def test_the_gate_hears_what_the_kernel_has_found_with_the_kit_of_now(place: Pla
         said = bench.prover().prove(bench.candidate_id)
         assert (check(said, "contracts")[0], check(said, "negative")[0]) == ("passed", "passed")
         assert check(said, "benefit")[0] == "passed"
+        assert (said["kit"]["passed"], said["kit"]["failed"]) == (True, [])
 
 
 def test_a_part_that_does_not_pass_costs_no_attempt(place: Place) -> None:
     for bench in place.bench(a_part(CARE)):
         said = bench.prover().prove(bench.candidate_id)
         assert said["decision"] is None
+        assert [one["check_id"] for one in said["kit"]["failed"]] == ["negative_battery"]
+        # What is over is not checked again.
+        assert "kit" not in bench.prover().prove(bench.candidate_id)
         kept = bench.candidate()
         assert kept["candidate"]["status"] == "rejected"
         assert "16 of 17 checks" in kept["reason"]

@@ -21,23 +21,24 @@ from harness_experiments.sealed import STATUS, load, save
 
 FORMAT: Final = "core_result/1"
 RESULTS: Final = "results"
-NAMES: Final = ("b1", "b2", B3, "b4")
+NAMES: Final = ("b1", "b2", B3, "b4", "g2", "g2-silent")
 YES, NO = "yes", "**no**"
 
-HEAD: Final = f"""# Repairs of the program itself, on played models
+HEAD: Final = f"""# Changes of the program itself, on played models
 
 `replay · {STATUS}`
 
 This page is made by `python -m harness_experiments.core report` from the results in
 `evals/experiments/recorded/core.json`. Do not change it by hand.
 
-A mistake is put into a copy of this program on purpose. A person works with that copy, some of
-the work fails, and the harness has to do the rest: see the weakness, write a repair of its own
-code with tests that fail first, have it judged, compare the two programs, and hand over a folder
-or refuse. The models are played and know the repair, so this page says nothing about how good a
-real model is at writing one. The kernel, the engine, the judge, the Arena, the gate and the command
-line are the real ones. The mistakes and the repairs stand in `evals/experiments/core/cases.toml`,
-and [CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way."""
+A mistake is put into a copy of this program on purpose, or something that it can do is taken out of
+the copy (G2). A person works with that copy, some of the work fails, and the harness has to do the
+rest: see the weakness, write a change of its own code with tests that fail first, have it judged,
+compare the two programs, and hand over a folder or refuse. The models are played and know the
+change, so this page says nothing about how good a real model is at writing one. The kernel, the
+engine, the judge, the Arena, the gate and the command line are the real ones. The mistakes and the
+changes stand in `evals/experiments/core/cases.toml`, and
+[CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way."""
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,8 @@ def _repair(name: str, one: Json) -> str:
         f"to fail on a wrong version. {judge.get('not_judged', 0)} tests cannot run behind the "
         "wall of the judge",
         f"the end: {_end(one['got'])}. It had to be: {_end(one['wanted'])}",
-        f"the folder for the person: {', '.join(one['bundle']) if one['bundle'] else 'none'}",
+        f"the folder for the person: {', '.join(one['bundle']) if one['bundle'] else 'none'}. "
+        f"Asked for before anybody had judged the change, the answer was `{one['early']}`",
         f"the same kind of task: {_solved(talks['without']['weak'])} done before, "
         f"{_solved(talks['with']['weak'])} done after the repair was in the program",
     ]
@@ -184,7 +186,9 @@ def _refusals(one: Json) -> str:
 
 def _end(end: Json) -> str:
     if "judge" in end:
-        return f"the judge says {end['judge']}"
+        return ", ".join(
+            [f"the judge says {end['judge']}", *([end["status"]] if "status" in end else [])]
+        )
     code = f" (`{end['code']}`)" if end.get("code") else ""
     return f"{end['status'].replace('_', ' ')}{code}"
 

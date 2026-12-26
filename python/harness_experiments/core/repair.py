@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -27,8 +28,8 @@ from harness_eval.core.room import NAMED
 from harness_eval.gate.tasks import OPEN_SUITES
 from harness_protocol.client.client import KernelClient
 
-from harness_experiments.core.cases import Case, Cases, Forbidden, edited
-from harness_experiments.core.checkout import commit
+from harness_experiments.core.cases import Case, Cases, Forbidden
+from harness_experiments.core.checkout import build, commit, is_compiled
 from harness_experiments.core.learned import learn
 from harness_experiments.core.quality import measured
 from harness_experiments.errors import ExperimentError
@@ -36,6 +37,7 @@ from harness_experiments.kernel import ROOT, kernel_binary, serving
 from harness_experiments.pilot.learning import BEFORE, REST_S, RESTS, SEED, WEAKNESS, Bench, Steps
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6
+from harness_experiments.pilot.summary import SAID_YES
 
 AUTHOR: Final = ROOT / "evals" / "experiments" / "core" / "author.ts"
 MODEL: Final = "small-strays"
@@ -44,6 +46,7 @@ MOST_TOKENS: Final = 200_000
 MOST_SMALLER: Final = 10
 # The code of what belongs to another change. A person may ask for that one.
 UNFIT: Final = "unfit"
+REFUSAL: Final = re.compile(r"ERR_[A-Z_]+")
 # The work of the person after the merge, with what went wrong before it.
 AFTER: Final[tuple[Work, ...]] = ("weak", "usual", "weak")
 
@@ -60,6 +63,11 @@ class Repair:
         self._others: Json = {
             family: {**way, "heeds": [first], "weak": [family]} for family in cases.careful
         }
+        if case.language:
+            family = f"case-language-{case.language}"
+            # Nothing was learned here, so the model misses no line. It asks the index of the code.
+            self._model |= {"weak": [family], "asks_index": {family: f".{case.language}"}}
+            self._others = {}
         self._bench = bench
         self._folder = bench.out / case.id
         self._steps = Steps(self._folder / "steps")
@@ -71,17 +79,40 @@ class Repair:
             case_id = self._meets_it(person)
             made = once("proposed", lambda: self._proposes(person, case_id))
             name = made["candidate_id"]
-            if self._bench.is_quick or not self._case.is_compared:
-                judged = once("judged", lambda: self._judged(person, name))
-                if not self._case.is_compared and judged["passed"]:
-                    self._takes_by_hand(person, made)
-                end: Json = once("end", lambda: self._ends(person, name))
-                return end
-            word = once("word", lambda: self._proves(person, name))
-            if word["decision"]["decision"] == "accept":
-                self._comes_into_use(person, name)
-            whole: Json = once("end", lambda: self._ends(person, name))
-        return whole
+            once("too-early", lambda: _asks_too_early(person, name))
+            is_taken = self._is_taken(person, made)
+        # What the person has taken is the program from now on, so they start it anew.
+        with self._served() as person:
+            if is_taken:
+                if self._case.is_compared:
+                    once("in-use", lambda: person.engine("rollout"))
+                for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
+                    self._talk(person, number, work)
+            end: Json = once("end", lambda: self._ends(person, name))
+        return end
+
+    def _is_taken(self, person: Person, made: Json) -> bool:
+        """The judge, the comparison and the gate give their word. True when the person has put the
+        change into the program."""
+        once, name = self._steps.once, made["candidate_id"]
+        if self._bench.is_quick or not self._case.is_compared:
+            judged = once("judged", lambda: self._judged(person, name))
+            if self._case.is_compared or not judged["passed"]:
+                return False
+            # Without a comparison there is no word of the gate, and so no folder to merge. The
+            # person takes the files into their own copy to see whether the search is as it was.
+            once("by-hand", lambda: _take(person.home, made))
+            once("quality-repaired", measured)
+            return True
+        word = once("word", lambda: self._proves(person, name))
+        # A change that the judge refuses never comes to the gate.
+        if word["decision"] is None or word["decision"]["decision"] != "accept":
+            return False
+        bundle = once("bundle", lambda: person.engine("bundle", "--candidate", name))
+        once("unmerged", lambda: person.engine("rollout"))
+        once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
+        once("merge", lambda: _merge(Path(bundle["place"])))
+        return True
 
     def _meets_it(self, person: Person) -> str:
         """Everything until the order to the author. The answer is the case that was found."""
@@ -94,12 +125,16 @@ class Repair:
         for number, work in enumerate(BEFORE, start=1):
             self._talk(person, number, work)
         found = once("found", lambda: self._finds(person))
-        [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
-        case_id = str(case["case_id"])
+        [case_id] = [one["case_id"] for one in found["cases"]["cases"] if self._is_meant(one)]
         once("limits", lambda: self._lets_try_again(person))
         once("smaller", lambda: self._tries_smaller(person, case_id))
         once("author", lambda: self._takes_the_exam(person))
-        return case_id
+        return str(case_id)
+
+    def _is_meant(self, one: Json) -> bool:
+        if self._case.language:
+            return bool(one["at"] == f"language:{self._case.language}")
+        return bool(one["cause"] == WEAKNESS)
 
     @contextmanager
     def _served(self) -> Iterator[Person]:
@@ -177,10 +212,11 @@ class Repair:
     def _author(self, more: dict[str, str], how: str) -> Path:
         """What the played model writes, and who it is."""
         written = self._folder / "written.json"
+        test, change = self._case.written(ROOT)
         what = {
             "needs": list(self._case.paths),
-            "tests": {self._case.proof: self._case.test},
-            "patch": edited(self._case.repair, ROOT) | more,
+            "tests": {self._case.proof: test},
+            "patch": change | more,
         }
         write_atomically(written, json.dumps(what, ensure_ascii=False))
         model = self._said("author")["receipt"]["model"]
@@ -208,26 +244,6 @@ class Repair:
         self._bench.tell(f"{self._case.id}: the judge and the trial begin")
         return self._asks(person, (*words, "--critic", str(critic)), env=self._seed())
 
-    def _comes_into_use(self, person: Person, name: str) -> None:
-        """The person reads the folder, says yes, merges it, and works on."""
-        once = self._steps.once
-        bundle = once("bundle", lambda: person.engine("bundle", "--candidate", name))
-        once("unmerged", lambda: person.engine("rollout"))
-        once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
-        once("merge", lambda: _merge(Path(bundle["place"])))
-        once("in-use", lambda: person.engine("rollout"))
-        for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
-            self._talk(person, number, work)
-
-    def _takes_by_hand(self, person: Person, made: Json) -> None:
-        """Without a comparison there is no word of the gate, and so no folder to merge. The person
-        takes the files into their own copy to see whether the search is as it was."""
-        once = self._steps.once
-        once("by-hand", lambda: _take(person.home, made))
-        once("quality-repaired", measured)
-        for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
-            self._talk(person, number, work)
-
     def _ends(self, person: Person, name: str) -> Json:
         folder = person.home / "store" / "prs" / name
         return {
@@ -235,6 +251,7 @@ class Repair:
             "shown": person.says("evolve", "show", name),
             "costs": person.says("evolve", "costs"),
             "bundle": sorted(one.name for one in folder.iterdir()) if folder.is_dir() else None,
+            SAID_YES: self._steps.has("yes"),
         }
 
     # ---------- small things ----------
@@ -251,7 +268,8 @@ class Repair:
 
     def _talk(self, person: Person, number: int, work: Work) -> Talk:
         def do() -> Json:
-            done = person.works(number, work, self._model, "right", self._case.says)
+            says, language = self._case.says, self._case.language
+            done = person.works(number, work, self._model, "right", says, language)
             self._bench.tell(f"{self._case.id}: conversation {number} {done.state}")
             return asdict(done)
 
@@ -376,6 +394,15 @@ class Refusals(Repair):
         }
 
 
+def _asks_too_early(person: Person, name: str) -> Json:
+    """The person wants the folder of a change that nobody has judged or tried yet."""
+    try:
+        code = f"given: {person.engine('bundle', '--candidate', name)}"
+    except ExperimentError as refusal:
+        code = REFUSAL.findall(refusal.message)[-1]
+    return {"code": code, "is_there": (person.home / "store" / "prs").exists()}
+
+
 def _trials(system: KernelClient) -> set[str]:
     """The runs in which the harness was the author."""
     wish: Json = {"origin_id": "evolve_trial", "limit": 500}
@@ -409,4 +436,6 @@ def _merge(bundle: Path) -> Json:
     git = Git(ROOT, **NAMED)
     git.ask("apply", "--index", "--whitespace=nowarn", str(bundle / "change.patch"))
     changed = git.ask("diff", "--cached", "--name-only").decode().split()
+    if is_compiled(changed):
+        build(ROOT)
     return {"commit": commit(ROOT, "The repair"), "files": changed}

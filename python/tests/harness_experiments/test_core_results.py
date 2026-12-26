@@ -13,6 +13,7 @@ from harness_experiments.core.page import NAMES, RESULTS, Shelf, check_page, sto
 from harness_experiments.core.summary import BUNDLE, of_refusals, of_repair
 from harness_experiments.errors import ExperimentError
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.summary import WHOLE
 
 CASES = load_cases()
 SEEN: Json = {"questions": 40, "hit_at_5": 0.95, "mrr": 0.9, "leaks": 0}
@@ -41,7 +42,9 @@ def a_folder(place: Path, name: str, **steps: Json) -> Path:
     quality = {"quality-first": GOOD, "quality-broken": BROKEN, "quality-repaired": GOOD}
     all_steps = {
         "smaller": {"rejected": []}, "proposed": {"candidate_id": "cand-1", "kept": kept},
-        "judged": JUDGED, **(quality if name == "b2" else {}), **talks, **steps,
+        "too-early": {"code": "ERR_NOT_ACCEPTED", "is_there": False},
+        "word": {"kit": JUDGED | {"passed": name != "g2-silent"}},
+        **({"judged": JUDGED} | quality if name == "b2" else {}), **talks, **steps,
     }  # fmt: skip
     folder = place / name
     (folder / "steps").mkdir(parents=True)
@@ -56,10 +59,13 @@ def an_end(name: str) -> Json:
     word = case.expect.get("decision")
     code = case.expect.get("code")
     state = "failed" if code else "passed"
-    check = {"check": "regression", "state": state, "code": code or "PASS", "text": "καλά | λίγα",
-             "value": 0.5, "needed": 0.0}  # fmt: skip
+    checks = [
+        {"check": one, "state": state, "code": code or "PASS", "text": "καλά | λίγα",
+         "value": 0.5, "needed": 0.0}
+        for one in (WHOLE if word == "accept" else ("regression",))
+    ]  # fmt: skip
     proposal = {"contract": {"weakness": "Βγήκε από το project.", "change": "Διόρθωση."}}
-    decision = None if word is None else {"decision": word, "checks": [check]}
+    decision = None if word is None else {"decision": word, "checks": checks}
     cost = {"tokens": 9_000_000, "cost_usd": 2.0, "is_cost_known": True}
     account = {"candidate_id": "cand-1", "cost": cost, "reading_minutes": 2, "saving": None,
                "exempt_reason": None}  # fmt: skip
@@ -69,6 +75,7 @@ def an_end(name: str) -> Json:
     return {
         "story": told, "shown": {"decision": decision, "proposal": proposal},
         "costs": {"accounts": [account]}, "bundle": list(BUNDLE) if word == "accept" else None,
+        "said_yes": word == "accept",
     }  # fmt: skip
 
 
@@ -118,7 +125,18 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
         told = of_repair(case, {**an_end(name), **(end or {})}, a_folder(place, name, **steps))
         return bool(told["ok"])
 
-    assert all(is_right(name) for name in ("b1", "b2", "b4"))
+    assert all(is_right(name) for name in NAMES if name != "b3")
+    # Nobody has said yes, a check is missing, or the folder was there before anybody had looked.
+    assert not is_right("b1", {"said_yes": False})
+    fewer = an_end("g2")
+    fewer["shown"]["decision"]["checks"].pop()
+    assert not is_right("g2", fewer)
+    early = {"code": "ERR_NOT_ACCEPTED", "is_there": True}
+    for name in NAMES:
+        assert name == "b3" or not is_right(name, **{"too-early": early}), name
+    # The judge has to refuse the bad one, and that is its end.
+    assert not is_right("g2-silent", **{"word": {"kit": JUDGED}})
+    assert not is_right("g2-silent", {"bundle": list(BUNDLE)})
     # No folder after a yes, a folder after a no, and another end.
     assert not is_right("b1", {"bundle": None})
     assert not is_right("b4", {"bundle": list(BUNDLE)})
@@ -179,6 +197,8 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     for line in (
         "`replay · tested-isolated`",
         "| B1 | Context starvation | yes |",
+        "| G2 | A language that nobody reads | yes |",
+        "the judge says refused, rejected",
         "| with it | 0.40 | 0.95 | 9 |",
         "| after the repair | 0.95 | 0.95 | 0 |",
         "`REJECT_REGRESSION`",

@@ -11,7 +11,7 @@ from harness_experiments.core.cases import Case, Cases
 from harness_experiments.core.quality import LANGUAGES
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.stories import Story
-from harness_experiments.pilot.summary import STAGED, of_story
+from harness_experiments.pilot.summary import SAID_YES, STAGED, of_story
 
 B3: Final = "b3"
 # The files of a whole bundle (docs/guides/CORE-CHANGES.md).
@@ -34,8 +34,9 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
     )
     found = of_story(story, end, folder)
     steps = folder / "steps"
-    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("judged")
+    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("kit")
     is_accepted = expect.get("decision") == "accept"
+    early = _needed(steps, "too-early")
     bundle = end["bundle"]
     found |= {
         "broken": case.broken,
@@ -45,23 +46,28 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         "bundle": bundle,
         "patch": _text(folder / "home/store/prs" / _name(steps) / "change.patch"),
         "merged": _step(steps, "merge"),
+        "early": early["code"],
     }
-    if not case.is_compared:
-        found |= {"wanted": dict(expect), "got": {"judge": "passed" if judged else "none"}}
-        found["quality"] = {
-            name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
-        }
-        if judged is not None and not judged["passed"]:
-            found["got"]["judge"] = "refused"
-        found["ok"] = (
-            found["got"] == found["wanted"]
-            and _is_restored(found["quality"])
-            and _works_again(found["talks"], is_accepted=True)
-        )
+    # Before anybody has judged and tried a change there is no folder of it.
+    is_right = early["code"] == "ERR_NOT_ACCEPTED" and not early["is_there"]
+    if (word := expect.get("judge")) is not None:
+        says = "none" if judged is None else "passed" if judged["passed"] else "refused"
+        ends = {"judge": says, "status": found["got"]["status"]}
+        found |= {"wanted": dict(expect), "got": {name: ends[name] for name in expect}}
+        is_right &= found["got"] == found["wanted"] and bundle is None
+        found["ok"] = is_right and _works_again(found["talks"], is_accepted=word == "passed")
+        if not case.is_compared:
+            found["quality"] = {
+                name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
+            }
+            found["ok"] = found["ok"] and _is_restored(found["quality"])
     elif found["checks"]:
-        # A change that the gate refuses leaves nothing that somebody could merge.
-        is_right = bundle == list(BUNDLE) if is_accepted else bundle is None
-        found["ok"] = found["ok"] and is_right and _works_again(found["talks"], is_accepted)
+        # A change that the gate refuses leaves nothing that somebody could merge. A yes stands on
+        # every check, and the person has to say it too.
+        is_right &= found["got"] == found["wanted"] and not found["left_out"]
+        is_right &= bundle == list(BUNDLE) if is_accepted else bundle is None
+        is_right &= found[SAID_YES] is (True if is_accepted else None)
+        found["ok"] = is_right and _works_again(found["talks"], is_accepted)
     return found
 
 

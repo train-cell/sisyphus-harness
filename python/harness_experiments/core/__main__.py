@@ -4,6 +4,8 @@
     python -m harness_experiments.core run b2     Greek accents and notes on probation
     python -m harness_experiments.core run b3     what only a person changes
     python -m harness_experiments.core run b4     a repair that harms other work
+    python -m harness_experiments.core run g2     a language of code that nobody reads yet
+    python -m harness_experiments.core run g2-silent    the same, with a reader that hides mistakes
     python -m harness_experiments.core run all    all of them, beside each other
         --quick     without the comparison: a story ends with the word of the judge
         --out F     the folder of the results. The same one goes on with a stopped run
@@ -105,7 +107,7 @@ def _start(out: Path, name: str, is_quick: bool) -> subprocess.Popen[bytes]:
         _tell(f"{name}: a copy of the program gets its mistake")
         cases = load_cases()
         case = cases.cases[0] if name == B3 else cases.named(name)
-        commit = make_checkout(place, case.mistake)
+        commit = make_checkout(place, case)
         write_atomically(ready, json.dumps({"commit": commit}))
     words = [sys.executable, "-m", "harness_experiments.core", "story", name, "--out", str(out)]
     return subprocess.Popen(
@@ -156,7 +158,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m harness_experiments.core")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run one case or all of them")
-    run.add_argument("name", help="b1, b2, b3, b4 or all")
+    run.add_argument("name", help="b1, b2, b3, b4, g2, g2-silent or all")
     run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
     run.add_argument("--quick", action="store_true", help="without the trials of the Arena")
     report = commands.add_parser("report", help="write docs/CORE-REPAIRS.md, or check it")
