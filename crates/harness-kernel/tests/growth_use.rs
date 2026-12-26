@@ -201,6 +201,46 @@ fn a_new_pair_counts_at_once_and_without_one_nothing_is_worked_out_again() {
     );
 }
 
+/// The clock of the computer was ahead for a while and is right again. The rows of that time are older than those that came after them.
+#[test]
+fn a_clock_that_was_ahead_hides_nothing_that_came_after_it_and_makes_no_days() {
+    let provider = Provider::of_today();
+    let ahead = |pair: Pair, days: i64| Pair {
+        at_ms: pair.at_ms + days * DAY,
+        ..pair
+    };
+    let world = World::new();
+    let mut pairs = weeks(&world, &provider, 11);
+    let from = pairs.len() - 60;
+    for pair in &mut pairs[from..] {
+        *pair = ahead(*pair, 365);
+    }
+    seed(&world, &model("v7"), &pairs);
+    assert_eq!(drift(&world)["is_ready"], json!(true));
+    let last = pairs[pairs.len() - 1];
+    let refused = Pair {
+        at_ms: now_ms(&world),
+        window: last.reported.map(|real| real * 3),
+        reported: None,
+        ..last
+    };
+    seed(&world, &model("v7"), &[refused]);
+    assert_eq!(drift(&world)["why"], json!("refused"));
+
+    // Sixty requests of one hour. In the middle of it the clock went back by ten days.
+    let world = World::new();
+    let hour: Vec<Pair> = (weeks(&world, &provider, 12).into_iter().take(60).zip(0..))
+        .map(|(pair, minute)| Pair {
+            at_ms: now_ms(&world) - 3_600_000
+                + minute * 1_000
+                + if minute < 30 { 10 * DAY } else { 0 },
+            ..pair
+        })
+        .collect();
+    seed(&world, &model("v7"), &hour);
+    assert_eq!(drift(&world)["why"], json!("too_soon"));
+}
+
 #[test]
 fn another_version_or_quantization_begins_anew() {
     let world = World::new();

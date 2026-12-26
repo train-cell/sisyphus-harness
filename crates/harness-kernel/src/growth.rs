@@ -107,6 +107,20 @@ fn pair_of(kept: &Kept) -> Pair {
     }
 }
 
+/// The pairs of these rows, which come with the newest first. The clock of a computer can be ahead for a while. So no row counts as newer
+/// than the one that came after it, or for a year the rows of that day would be the newest.
+fn in_order<'a>(rows: impl Iterator<Item = &'a Kept>) -> Vec<Pair> {
+    let mut latest = i64::MAX;
+    rows.map(|kept| {
+        latest = latest.min(kept.at_ms);
+        Pair {
+            at_ms: latest,
+            ..pair_of(kept)
+        }
+    })
+    .collect()
+}
+
 /// Whether a request went to the model that the run has named. A run can ask another one beside it, whose version nobody has said.
 fn is_same(named: &str, provider_id: &str, model_id: &str) -> bool {
     named == model_id
@@ -258,11 +272,8 @@ impl Growth {
             return Ok(Arc::clone(known));
         }
         // Without the lock: others count in the meantime. Two that ask at once work out the same thing.
-        let pairs: Vec<Pair> = token_pairs::of_model(ledger, &model.provider_id, &model.model_id)?
-            .iter()
-            .filter(|kept| kept.model == *model)
-            .map(pair_of)
-            .collect();
+        let rows = token_pairs::of_model(ledger, &model.provider_id, &model.model_id)?;
+        let pairs = in_order(rows.iter().filter(|kept| kept.model == *model));
         let found = Arc::new(learn(&pairs));
         let mut learned = locked(&self.learned);
         if learned.len() >= MOST_MODELS {
