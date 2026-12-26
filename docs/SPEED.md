@@ -14,41 +14,45 @@ scripts/bench_local.sh --tui    # the terminal interface: until it is there, and
 ## Measured
 
 Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M1 on 2026-12-26 at 04:42, at 8ef9fc5d, with a load
-average of 8 on 18 cores: other work went on, but not much. Beside it the numbers of 2026-12-23, at ba7ce16, with a load of 10. Under heavy
-load everything is slower: at 32, on that day, a start took 422 to 791 ms and a turn 89 to 210 ms.
+average of 8 on 18 cores: other work went on, but not much. Under heavy load everything is slower: at 32, on 2026-12-23, a start took 422 to 791 ms and a turn 89 to 210 ms.
 
-| Part | Budget | 2026-12-26, load 8: p50, p95 | 2026-12-23, load 10: p50, p95 | |
-|---|---|---|---|---|
-| Start of a command that asks nobody | 500 ms | 392, 399 ms | 261, 351 ms | kept |
-| Start of a command that asks the kernel | 500 ms | 423, 442 ms | 275, 363 ms | kept |
-| Permission check in the kernel | 5 ms | 0.4, 0.8 ms | 0.2, 0.3 ms | kept |
-| Overhead of a turn | 50 ms | 61, 80 ms | 51, 79 ms | **missed** |
-| Python programs in a plain session | none | none | none | kept |
+| Part | Budget | 2026-12-26, load 11: p50, p95 | |
+|---|---|---|---|
+| Start of a command that asks nobody | 500 ms | 125, 196 ms | kept |
+| Start of a command that asks the kernel | 500 ms | 221, 419 ms | kept |
+| Permission check in the kernel | 5 ms | 0.3, 0.8 ms | kept |
+| Overhead of a turn | 50 ms | 63, 83 ms | **missed** |
+| Python programs in a plain session | none | none | kept |
 
 Both starts are measured while the kernel runs already and its files are in the memory of the computer. Not measured yet: the first command
 after a restart, which starts the kernel too.
 
-Every start took 130 to 150 ms more than three days before, with less load. A part of that can be the computer, because the permission check
-took twice as long too. The likely rest: the program loads all its commands before it looks at the one that was asked for, and there are more
-of them now. `--help`, which needs none of them, takes 440 ms, and an empty program of Node 38. With the cache of Node for compiled code
-(`NODE_COMPILE_CACHE`) the same call took 274 ms. Neither this cache nor loading only the command that is needed is built.
+A start took 392 ms (p50) for a command that asks nobody and 423 ms for one that asks the kernel, on the same morning at a load of 8, before
+three things made it faster. An empty program of Node takes 38 ms.
+
+- Only the file of the command that was asked for is loaded (`packages/cli/src/find.ts`). Before, every start loaded all 82 commands.
+- The clients of the providers are loaded with the first request to a model. They have 350 files.
+- The compiled code is kept between two starts in `$APP_HOME/cache/code` (`packages/cli/src/code-cache.ts`), in a home that has begun and
+  that nobody else can write to. `NODE_DISABLE_COMPILE_CACHE=1` switches it off. The first start after an update fills it again: that is
+  the 419 ms above.
+
+`--help` alone, which shows all commands, still loads all of them: 385 ms without the cache and 235 ms with it.
 
 ## The terminal interface
 
 The same computer in a pseudo terminal of 80 columns, with the picture and a kernel that runs already. The clock begins when the program is
 started or a key is written, and stops when the terminal has got the picture that shows it.
 
-| Part | Budget | 2026-12-26, load 8: p50, p95 | 2026-12-24, load 6: p50, p95 | |
-|---|---|---|---|---|
-| Terminal ready for input, a new program | 500 ms | 528, 613 ms | 283, 304 ms | **missed** |
-| The first screen with what the kernel says | 500 ms | 613, 699 ms | 329, 351 ms | **missed** |
-| A letter in the line, also while an answer streams | 200 ms | 1, 3 ms | 3, 5 ms | kept |
-| Enter: the task is taken | 200 ms | 1, 3 ms | 3, 7 ms | kept |
-| Esc: the task is asked to stop | 200 ms | 13, 15 ms | 13, 15 ms | kept |
-| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 106, 107 ms | 107, 118 ms | kept |
+| Part | Budget | 2026-12-26, load 10: p50, p95 | |
+|---|---|---|---|
+| Terminal ready for input, a new program | 500 ms | 280, 379 ms | kept |
+| The first screen with what the kernel says | 500 ms | 347, 503 ms | **missed** |
+| A letter in the line, also while an answer streams | 200 ms | 1, 3 ms | kept |
+| Enter: the task is taken | 200 ms | 1, 3 ms | kept |
+| Esc: the task is asked to stop | 200 ms | 13, 15 ms | kept |
+| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 105, 115 ms | kept |
 
-The interface was ready in time two days before, and is not now. It begins like every command, so what is said above about the start holds
-for it too.
+It begins like every command, so what is said above about the start holds for it too. The same morning, before the start was made faster, the terminal was ready after 528 ms (p50) and its first screen after 613 ms.
 
 Not measured: the first start after the computer was switched on, when no file is in memory yet, and a first screen that has to start the
 kernel. The line for words does not wait for the kernel.

@@ -1,0 +1,33 @@
+/**
+ * Keeps the compiled code of this program between two starts, in `$APP_HOME/cache/code`. Node.js does the work and looks at each file again: a
+ * source that has changed is compiled anew, and a broken cache counts as none.
+ *
+ * Whoever can write there can say what this program does. So it is used only in a home that has begun, that belongs to this user, and that
+ * nobody else can write to. No command of a model reaches the home. `NODE_DISABLE_COMPILE_CACHE=1` switches it off.
+ */
+import { mkdirSync, statSync } from "node:fs";
+import { enableCompileCache } from "node:module";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import process from "node:process";
+import { BRAND } from "@harness/protocol/brand";
+
+export function keepCode(env: Readonly<Record<string, string | undefined>>): string | null {
+  const home = env.APP_HOME || join(env.HOME ?? homedir(), BRAND.homeDir);
+  try {
+    if (!isAbsolute(home) || !isOurs(home) || !isOurs(join(home, "state"))) return null;
+    const folder = join(home, "cache/code");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (!isOurs(join(home, "cache")) || !isOurs(folder)) return null;
+    enableCompileCache(folder);
+    return folder;
+  } catch {
+    // intentionally ignored: without this cache the program does the same, only later
+    return null;
+  }
+}
+
+function isOurs(folder: string): boolean {
+  const { uid, mode } = statSync(folder);
+  return uid === process.getuid?.() && (mode & 0o022) === 0;
+}

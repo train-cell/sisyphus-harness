@@ -1,12 +1,12 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
 import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
-import { commandIn, formIn, readArguments } from "./arguments.ts";
+import { formIn, readArguments } from "./arguments.ts";
 import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
-import { COMMANDS } from "./commands.ts";
 import { Interrupted, UsageError } from "./errors.ts";
 import { EXIT, EXIT_MEANING, type ExitCode, exitOfError } from "./exit.ts";
+import { find } from "./find.ts";
 import type { Io } from "./io.ts";
 import { KernelDoor } from "./kernel.ts";
 import { Output } from "./output.ts";
@@ -14,8 +14,9 @@ import { lookOf } from "./show/look.ts";
 import { hasTerminal, tui } from "./tui/command.ts";
 import { VERSION } from "./version.ts";
 
-/** What a person can call. */
-const LISTED = COMMANDS.filter(({ isHidden }) => isHidden !== true);
+/** What a person can call. Only a list needs all of them. */
+const listed = async (): Promise<readonly Command[]> =>
+  (await import("./commands.ts")).COMMANDS.filter(({ isHidden }) => isHidden !== true);
 
 export async function main(typed: readonly string[], io: Io): Promise<ExitCode> {
   // Without a command a person gets the interface, and a program gets the list of commands.
@@ -25,11 +26,11 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
   let kernel: KernelDoor | null = null;
   let exit: ExitCode;
   try {
-    const early = beforeCommands(words, output);
+    const early = await beforeCommands(words, output);
     if (early !== null) exit = early;
     else {
-      const found = commandIn(words, COMMANDS);
-      if (found === null) throw new UsageError(unknown(words));
+      const found = await find(words);
+      if (found === null) throw new UsageError(unknown(words, await listed()));
       const given = readArguments(found.command, found.rest);
       if (given.help) {
         output.result(helpValue(found.command), () => helpText(found.command));
@@ -59,7 +60,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
   return exit;
 }
 
-function beforeCommands(words: readonly string[], output: Output): ExitCode | null {
+async function beforeCommands(words: readonly string[], output: Output): Promise<ExitCode | null> {
   const [first] = words.filter(
     (word) => !["--json", "--jsonl", "--plain", "--no-banner"].includes(word),
   );
@@ -68,16 +69,19 @@ function beforeCommands(words: readonly string[], output: Output): ExitCode | nu
     return EXIT.success;
   }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
-    output.result({ commands: LISTED.map(helpValue), exit_codes: EXIT_MEANING }, listText);
+    const commands = await listed();
+    output.result({ commands: commands.map(helpValue), exit_codes: EXIT_MEANING }, () =>
+      listText(commands),
+    );
     return EXIT.success;
   }
   return null;
 }
 
-function unknown(words: readonly string[]): string {
+function unknown(words: readonly string[], commands: readonly Command[]): string {
   const typed = words.find((word) => !word.startsWith("-"));
   const first = typed ?? words[0] ?? "";
-  const parts = LISTED.filter(({ name }) => name.startsWith(`${first} `)).map(({ name }) => name);
+  const parts = commands.map(({ name }) => name).filter((name) => name.startsWith(`${first} `));
   if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
   return `there is no command "${first}". See: ${BRAND.command} --help`;
 }
@@ -103,15 +107,15 @@ const helpText = (command: Command): string =>
     "\n\n",
   );
 
-function listText(): string {
-  const longest = Math.max(...LISTED.map(({ name }) => name.length));
+function listText(commands: readonly Command[]): string {
+  const longest = Math.max(...commands.map(({ name }) => name.length));
   const codes = Object.entries(EXIT_MEANING).map(
     ([code, text]) => `  ${code.padStart(3)}  ${text}`,
   );
   return [
     `${BRAND.name}: ${BRAND.tagline}`,
     "",
-    ...LISTED.map(({ name, summary }) => `  ${name.padEnd(longest)}  ${summary}`),
+    ...commands.map(({ name, summary }) => `  ${name.padEnd(longest)}  ${summary}`),
     "",
     "Exit codes",
     ...codes,
