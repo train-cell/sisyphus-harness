@@ -313,7 +313,7 @@ and each attempt gets a copy in an empty home of its own. Nothing of your own ap
 | File | What it has |
 |---|---|
 | `models.json` | as in every home (docs/guides/PROVIDERS.md): one provider with one model, and no routing, so that the numbers belong to one model |
-| `limits.json`, if you want | as in every home: what may be spent. It holds for each attempt alone, because each one has a home of its own that knows nothing of the others: a limit for a day is no limit for the run. What a whole run can cost at most is what `live` says (docs/FINAL-REPORT.md) |
+| `limits.json`, needed for a model that costs money | as in every home: what may be spent, and without it nothing. It holds for each attempt alone, because each one has a home of its own that knows nothing of the others: a limit for a day is no limit for the run. What `live` calls the upper limit of a whole run (docs/FINAL-REPORT.md) holds while no attempt goes over the token limit of its task, and the arm stops by itself only at 1,000,000 tokens or one dollar. `{"day": {"max_cost_usd": 1}, "month": {"max_tokens": 200000}}` keeps each attempt below the limit of the tasks of `evals/dev` |
 | `flags.json`, if you want | the switches of `ours`: `{"tools.deferral": true}`. What is not named is off. A switch that works after the answer (`evolve.*`, `learning.*`) is refused, because no attempt could show it |
 
 The arm works with `--mode accept-edits`, and nobody is there to ask. So the model changes files and runs the commands of the list of
@@ -329,18 +329,21 @@ Before the first attempt the runner asks each of these arms, and no model is ask
 - a far model has no price, its key is not stored, or your limits allow no request.
 
 **The key** never stands in the settings, the arms file, the journal or the record. Store it once as always (`sisyphus key set NAME`), and name
-it in `models.json`. On macOS it lies in your login keychain, which the kernel of the attempt finds; the program and the commands of the model
-do not get it. On Linux the environment of an attempt has no way to the Secret Service, so a model with a key is refused there. That was not
-tried.
+it in `models.json`. On macOS it lies in your login keychain, which the kernel of the attempt finds; the program and the commands of the
+model do not get it. Only a release build of the kernel keeps keys there, so make one before you store the key: `source scripts/env.sh` and
+`cargo build --locked --release --workspace`. A debug build forgets every key when it ends, and then the run is refused. From then on every
+command here takes the release build, so build it again after a change of the code. On Linux the environment of an attempt has no way to the
+Secret Service, so a model with a key is refused there. That was not tried.
 
-The record of such an arm has `settings_sha256` and `program_sha256`, a digest over the program, its kernel and the version of Node. A run
-goes on only with the same ones. The program is asked again before each attempt and after the last one. When it has changed, the run is invalid
-(`ERR_ARM_CHANGED`), because its attempts would be of two versions. So change nothing in the checkout, and build nothing there, while a run
-works. When the program cannot say which one it is, for example because its kernel is gone, the run stops, and the same command goes on.
+The record of such an arm has `settings_sha256` and `program_sha256`, a digest over the program with its texts for the model, its kernel,
+what lies beside that and is started by it, and the version of Node. A run goes on only with the same ones. The program is asked again
+before each attempt and after the last one. When it has changed, the run is invalid (`ERR_ARM_CHANGED`), because its attempts would be of
+two versions. So change nothing in the checkout, and build nothing there, while a run works. When the program cannot say which one it is,
+for example because its kernel is gone, the run stops, and the same command goes on.
 
 The tokens, the turns and the errors of tools are those of the whole task, with every helper and every part that somebody else did. What the
 harness does not know stays unknown: a helper that was stopped with the task has a receipt without numbers, and then nobody knows the tokens of
-the whole task.
+the whole task. An attempt that runs out of time is stopped before the program can say what it took, so all its numbers are unknown.
 
 To try all of it without a model, start the played one: `node evals/arena/played.ts --script FILE --log FILE`
 (`python/tests/harness_eval/arena/test_arena_ours_whole.py` shows a script).

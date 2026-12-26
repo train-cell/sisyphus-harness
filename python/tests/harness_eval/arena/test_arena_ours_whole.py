@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -259,10 +260,35 @@ def test_a_command_that_needs_a_person_is_the_failure_of_the_arm(tmp_path: Path)
     assert list(bench.tmp.iterdir()) == []
 
 
+def test_an_attempt_that_runs_out_of_time_has_used_nobody_knows_what(tmp_path: Path) -> None:
+    """Its program is stopped before it can say what it took. That is unknown, and it is no zero:
+    the model has answered once. Nothing works on after it."""
+    bench = a_bench(tmp_path, MONEY)
+    reads = calls(("read", {"path": "billing/money.py"}), tokens=(1000, 0, 21))
+    never = words("Too late.", (1100, 1000, 13), delay_ms=600_000)
+    with played_model(tmp_path, scene(MONEY, [reads, never])) as model:
+        settings(tmp_path / "settings", model.url)
+        summary = bench.run(entries()[0], seconds=30)
+        assert len(model.attempts()) == 1
+
+    [record] = [end["result"]["record"] for end in bench.ends()]
+    assert record["outcome"] == "timeout", bench.incidents()
+    assert (record["turns"], record["tool_errors"]) == (None, None)
+    counted = ("input_uncached_tokens", "input_cached_tokens", "output_tokens", "cost_usd")
+    assert [record["usage"][name] for name in counted] == [None] * 4
+    assert summary.valid is True
+    assert list(bench.tmp.iterdir()) == []
+
+
 def test_the_guide_and_the_page_have_all_that_a_live_run_needs(tmp_path: Path) -> None:
-    """The arms as the guide shows them, and the commands as the page and `live` print them. Only
-    the places to fill in are filled in: an owner adds nothing and runs nothing else."""
+    """The arms and the limits as the guide shows them, and the commands as the page and `live`
+    print them. Only the places to fill in are filled in: an owner adds nothing and runs nothing
+    else."""
     guide = (CHECKOUT / "docs" / "guides" / "ARENA.md").read_text(encoding="utf-8")
+    [limits] = re.findall(r'`(\{"day": .*?\}\})` keeps each attempt below', guide)
+    allowed = json.loads(limits)
+    judged = tomllib.loads((TASKS / MONEY / "task.toml").read_text(encoding="utf-8"))
+    assert allowed["month"]["max_tokens"] <= judged["token_limit"]
     shown = guide.split("### This harness as an arm")[1].split("```json")[1].split("```")[0]
     arms = tmp_path / "arms.json"
     arms.write_text(shown.replace("my-model", MODEL), encoding="utf-8")
@@ -295,7 +321,7 @@ def test_the_guide_and_the_page_have_all_that_a_live_run_needs(tmp_path: Path) -
         return done.stdout
 
     with played_model(tmp_path) as model:
-        settings(tmp_path / "my-settings", model.url)
+        settings(tmp_path / "my-settings", model.url, limits=allowed)
         printed = typed(command).splitlines()[-1]
         assert model.attempts() == []
         typed(printed)
@@ -344,23 +370,41 @@ def test_a_server_that_is_away_is_said(tmp_path: Path) -> None:
     assert "http://127.0.0.1:9/v1" in refusal(bench, entries()[0])
 
 
-def test_a_key_goes_to_this_computer_only_by_its_number(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("host", "why"),
+    [
+        ("localhost", "write 127.0.0.1 or [::1]"),
+        ("127.0.0.2", "write 127.0.0.1 or [::1]"),
+        ("127.1", "write 127.0.0.1 for this computer"),
+    ],
+)
+def test_a_key_goes_to_this_computer_only_by_its_number(
+    tmp_path: Path, host: str, why: str
+) -> None:
     """The kernel sends a key to no name, because a name can lead anywhere. So the arm says that
     before the first attempt, and not each attempt after its first request."""
     bench = a_bench(tmp_path)
     with played_model(tmp_path) as model:
-        folder = settings(tmp_path / "settings", model.url.replace("127.0.0.1", "localhost"))
+        folder = settings(tmp_path / "settings", model.url.replace("127.0.0.1", host))
         file = json.loads((folder / "models.json").read_text(encoding="utf-8"))
         file["providers"][0]["secret"] = "played.key"
         (folder / "models.json").write_text(json.dumps(file), encoding="utf-8")
-        assert "write 127.0.0.1 or [::1]" in refusal(bench, entries()[0])
+        assert why in refusal(bench, entries()[0])
 
 
 @pytest.mark.parametrize(
-    ("price", "why"), [(None, "nobody has said what"), (PRICE, "the key of played/played-model")]
+    ("price", "parts"),
+    [
+        (None, ["nobody has said what"]),
+        # Whoever stores the key as often as they are told gets no further with this kernel.
+        (
+            PRICE,
+            ["the key of played/played-model", "debug build", "cargo build --locked --release"],
+        ),
+    ],
 )
 def test_a_model_of_somebody_else_needs_its_price_and_its_key(
-    tmp_path: Path, price: dict[str, Any] | None, why: str
+    tmp_path: Path, price: dict[str, Any] | None, parts: list[str]
 ) -> None:
     """The program is asked as the Arena does it, but always with the debug kernel, which keeps its
     keys in memory and never opens the login keychain."""
@@ -388,7 +432,7 @@ def test_a_model_of_somebody_else_needs_its_price_and_its_key(
     )
 
     assert (said.returncode, said.stdout) == (1, "")
-    assert why in said.stderr.splitlines()[-1]
+    assert [part for part in parts if part not in said.stderr.splitlines()[-1]] == []
 
 
 def test_the_arms_have_one_program_and_one_set_of_settings(tmp_path: Path) -> None:

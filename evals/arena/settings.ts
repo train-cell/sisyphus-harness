@@ -111,7 +111,7 @@ export async function mustWork(
   mustBeUsable(chosen);
   await placeOf(chosen, arm, signal);
   const noKey = await keyMissing(chosen, system);
-  if (noKey !== null) throw refused(noKey);
+  if (noKey !== null) throw refused(`${noKey}. ${WHO_KEEPS_KEYS}`);
   const { refusal } = await system.call("guards.owner_budget", {
     ...{ provider_id: chosen.provider.id, tokens_high: 0 },
     cost_usd_high: isPriced(chosen) ? A_CENT : 0,
@@ -121,6 +121,9 @@ export async function mustWork(
   return chosen.name;
 }
 
+/** Without it a person would store the key again and again: each attempt has a kernel of its own, and a debug build forgets with its end. */
+const WHO_KEEPS_KEYS =
+  "A debug build of the kernel keeps no key: cargo build --locked --release --workspace makes one that does";
 /** The limits do not look at less than this. */
 const A_CENT = 0.01;
 
