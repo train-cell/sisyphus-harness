@@ -2,8 +2,7 @@
 // does not know, and what a browser would repair without a word, is a refusal: a repaired page is another one than the one that was read.
 // It runs in the same place as the script of the page (`play.mjs`), so nothing in here belongs to the program around it.
 ((parts) => {
-  const { refuse } = parts;
-  const words = (text) => new Set(text.split(" "));
+  const { refuse, words, decoded, placesOf, isForeign } = parts;
 
   const EMPTY = words("area br col hr img input link meta source track wbr");
   const DRAWN = words(
@@ -59,69 +58,12 @@
     "template noscript noembed noframes xmp plaintext listing math foreignobject annotation-xml slot",
   );
   const FRAMES = words("iframe frame frameset object embed base applet portal");
-  const SIGNS = {
-    amp: "&",
-    lt: "<",
-    gt: ">",
-    quot: '"',
-    apos: "'",
-    nbsp: "\u00a0",
-    copy: "©",
-    reg: "®",
-    trade: "™",
-    euro: "€",
-    hellip: "…",
-    mdash: "—",
-    ndash: "–",
-    laquo: "«",
-    raquo: "»",
-    ldquo: "“",
-    rdquo: "”",
-    lsquo: "‘",
-    rsquo: "’",
-    middot: "·",
-    bull: "•",
-    times: "×",
-    divide: "÷",
-    minus: "−",
-    plusmn: "±",
-    deg: "°",
-    rarr: "→",
-    larr: "←",
-    uarr: "↑",
-    darr: "↓",
-    check: "✓",
-    frac12: "½",
-    le: "≤",
-    ge: "≥",
-    ne: "≠",
-  };
-
   const broken = (what) => refuse("ERR_PAGE_BROKEN", what);
   const foreign = (what) =>
     refuse("ERR_PAGE_UNSAFE", `${what}: a text of somebody else has become markup`);
 
-  /** The text behind the signs. One that is not known, or has no end, could be read in two ways. */
-  function decoded(text) {
-    return text.replace(
-      /&(?:#(x[0-9a-f]+|[0-9]+)(;?)|([a-z][a-z0-9]*)(;?))/gi,
-      (_, number, end, name, close) => {
-        if (name !== undefined) {
-          if (close && Object.hasOwn(SIGNS, name)) return SIGNS[name];
-          throw broken(
-            "a sign that begins with & and is not known here: write &amp; for the letter itself",
-          );
-        }
-        const code = /^x/i.test(number) ? Number.parseInt(number.slice(1), 16) : Number(number);
-        const isLetter =
-          code >= 32 ? code < 0x7f || (code > 0x9f && code <= 0x10ffff) : code === 9 || code === 10;
-        if (!end || !isLetter || (code >= 0xd800 && code <= 0xdfff))
-          throw broken("a number after &# that is no letter");
-        return String.fromCodePoint(code);
-      },
-    );
-  }
-
+  // With these a browser does something that nobody here would do, or leaves something out.
+  const STRANGE = words("popover popovertarget commandfor is nomodule");
   const DRAWING = words("svg");
   /** A name of the page only when it is one of ours: any other could be a word of a stranger. */
   const LISTS = [EMPTY, DRAWN, BLOCK, OTHER, HIDDEN_WAYS, FRAMES, words("canvas center font")];
@@ -172,37 +114,12 @@
     now: {},
   });
 
+  // Only these four are a space between two attributes. Another one belongs to the word beside it, so here it stands in no tag.
   const TAG =
-    /<([a-z][a-z0-9-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/iy;
+    /<([a-z][a-z0-9-]*)((?:[ \t\n\f]+[^\s"'<>/=]+(?:[ \t\n\f]*=[ \t\n\f]*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)[ \t\n\f]*(\/?)>/iy;
   const PART = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  const END = /<\/([a-z][a-z0-9-]*)\s*>/iy;
+  const END = /<\/([a-z][a-z0-9-]*)[ \t\n\f]*>/iy;
   const NOTE = /<!--(?!-?>)(?:(?!<!--|--!>|-->)[\s\S])*-->/y;
-
-  /** Texts of other people as the check has got them, and where each one stands in this text. */
-  const flat = (text) => text.toLowerCase().replace(/\s+/g, "");
-  function placesOf(html) {
-    const places = [];
-    const low = html.toLowerCase();
-    for (const text of parts.strangers) {
-      const one = text.toLowerCase();
-      for (let at = low.indexOf(one); at !== -1; at = low.indexOf(one, at + one.length))
-        places.push({ from: at, to: at + one.length, text });
-    }
-    return places;
-  }
-  /** Whether a stranger has written this tag, or a part of it that is not the inside of a value. */
-  function isForeign(html, places, from, to, node) {
-    const values = [...node.attributes.values()].map((one) => one.toLowerCase());
-    const isValue = ({ text }) => values.some((one) => one.includes(text.toLowerCase()));
-    const isPart = (one) => one.from > from && one.to < to && isValue(one);
-    if (places.some((one) => one.from < to && one.to > from && !isPart(one))) return true;
-    // The script of the page may have cut the text. Ten letters from the beginning of the tag are enough to know it again.
-    const begin = flat(html.slice(from, from + 60)).slice(0, 10);
-    return (
-      begin.length > node.name.length + 2 &&
-      parts.strangers.some((one) => flat(one).includes(begin))
-    );
-  }
 
   let reached = () => 0;
   /** Reads a page, or with `below` the text that a script puts into this element. What is wrong with a page is told with its line. */
@@ -266,6 +183,8 @@
       const made = element(kind, open);
       for (const [, name, ...values] of tag[2].matchAll(PART)) {
         const key = name.toLowerCase();
+        if (STRANGE.has(key))
+          throw refuse("ERR_PAGE_SCRIPT", `${key} of ${called(kind)}: this check does not know it`);
         if (made.attributes.has(key)) throw broken(`${called(made.name)} has one attribute twice`);
         made.attributes.set(key, decoded(values.find((one) => one !== undefined) ?? ""));
       }
@@ -280,10 +199,13 @@
       if (isEmpty || tag[3]) continue;
       const isCode = made.name === "script" || made.name === "style";
       if (!isDrawn && (isCode || made.name === "textarea" || made.name === "title")) {
-        const stop = new RegExp(`</${made.name}\\s*>`, "gi");
+        // A browser ends it at the name, whatever stands behind it.
+        const stop = new RegExp(`</${made.name}(?=[ \\t\\n\\f/>])`, "gi");
         stop.lastIndex = at;
         const last = stop.exec(html);
         if (last === null) throw broken(`${made.name} is never closed`);
+        if (places.some((one) => one.from <= last.index && one.to > last.index))
+          throw foreign(`the end of ${made.name}`);
         const text = html.slice(at, last.index);
         if (isCode && text.includes("<!--")) throw broken(`a <!-- in ${made.name}`);
         made.kids.push(letters(isCode ? text : decoded(text), made));
@@ -300,6 +222,5 @@
 
   const isEmpty = (name) => EMPTY.has(name);
   const isDrawing = (node) => inside(node, DRAWING);
-  Object.assign(parts, { words, allowed, called, read, element, letters });
-  Object.assign(parts, { isEmpty, isDrawing, flat });
+  Object.assign(parts, { allowed, called, read, element, letters, isEmpty, isDrawing });
 })(globalThis.parts);

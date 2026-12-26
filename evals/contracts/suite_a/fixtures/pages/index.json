@@ -345,5 +345,43 @@
     "strangers": [],
     "code": "ERR_PAGE_UNSAFE",
     "why": "a text becomes a program, and the page says nothing when it may not"
+  },
+  {
+    "file": "bad/end-with-more.html",
+    "works": true,
+    "strangers": [
+      "</script x><img src=x onerror=parent.postMessage(1,'*')>"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the end of a script is one for a browser, also with more in it"
+  },
+  {
+    "file": "bad/mail-has-other-lines.html",
+    "works": true,
+    "strangers": [
+      "Άννα\";\r\nparent.postMessage(1,'*');\r\n\""
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the lines of a mail end in another way than those of the page"
+  },
+  {
+    "file": "bad/cut-mail.html",
+    "works": true,
+    "strangers": [
+      "Γεια σου, δες τι βρήκα\" style=\"position:fixed;inset:0\" id=\"yours και άλλα πολλά που κανείς δεν διαβάζει ως το τέλος τους"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the script cuts a mail and puts it into an attribute, and the mail ends the attribute",
+    "unseen": "the words of the stranger become a style and no program"
+  },
+  {
+    "file": "bad/read-once-more.html",
+    "works": true,
+    "strangers": [
+      "%3Ch2%3EΚέρδισες δώρο%3C/h2%3E"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the signs of a mail are read once more, and then they are an element",
+    "unseen": "the words of the stranger become a heading and no program"
   }
 ]

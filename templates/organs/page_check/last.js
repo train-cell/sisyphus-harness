@@ -10,9 +10,7 @@
   const { stringify, parse } = JSON;
   const acts = {
     ...parts.acts,
-    strangers(texts) {
-      parts.strangers = texts;
-    },
+    strangers: parts.meet,
     onlyDanger: parts.hearOnlyDanger,
     /** What has fallen, in words that `play.mjs` looks at. A look at it can start code of the page, so it happens here, where time ends. */
     fallen(error) {

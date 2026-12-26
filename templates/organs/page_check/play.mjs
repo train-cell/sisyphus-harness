@@ -11,7 +11,9 @@ import vm from "node:vm";
 const STEP = 1_000;
 const WHOLE = 8_000;
 const MANY = { controls: 100, timers: 2_000, rounds: 3 };
-const NAMES = "first read rules tree events looks element window hands close last".split(" ");
+const NAMES = "first strangers read rules tree events looks element window hands close last".split(
+  " ",
+);
 // The page may put other things under these names, so every part keeps the first ones for itself.
 const OWN =
   "Object, Array, String, Number, Boolean, Symbol, Map, Set, WeakMap, RegExp, Proxy, Reflect, Promise, Error, Date, JSON, Math";

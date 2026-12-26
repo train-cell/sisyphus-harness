@@ -371,6 +371,28 @@ const RULES: readonly (readonly [string, string, string, string, readonly string
     "",
     ["caught-program"],
   ],
+  [
+    "the end of a script with more in it",
+    "read.js",
+    "throw foreign(`the end",
+    "foreign(`the end",
+    ["end-with-more"],
+  ],
+  ["the lines of a mail", "entry.mjs", '.replace(/\\r\\n?/g, "\\n")', "", ["mail-has-other-lines"]],
+  [
+    "a mail that is cut",
+    "strangers.js",
+    "one.flat.startsWith(next) || one.flat.includes(before + next)",
+    "false",
+    ["cut-mail"],
+  ],
+  [
+    "a mail that is read once more",
+    "strangers.js",
+    "texts.flatMap(waysOf)",
+    "texts",
+    ["read-once-more"],
+  ],
   ["frames", "read.js", "if (FRAMES.has(name))", "if (false)", ["page-in-page"]],
   [
     "the controls",

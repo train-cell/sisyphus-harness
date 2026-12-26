@@ -29,7 +29,9 @@ function pageOf(input) {
       `a page needs html, strangers (at most ${MANY} texts) and works`,
     );
   // A single letter stands everywhere, and nobody can say who has written it.
-  const strangers = args.strangers.map((one) => one.trim()).filter((one) => one.length > 1);
+  const strangers = args.strangers
+    .map((one) => one.replace(/\r\n?/g, "\n").trim())
+    .filter((one) => one.length > 1);
   return { html: args.html, strangers, works: args.works };
 }
 
