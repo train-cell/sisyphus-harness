@@ -5,15 +5,19 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { numberOf } from "../arguments.ts";
+import { isOn } from "@harness/gateways";
+import { KernelClient } from "@harness/protocol";
+import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { freeLock, HOME_LOCK, isHeld, STOP_LOCK, takeLock } from "../daemon/lock.ts";
+import { nightStatus } from "../daemon/night.ts";
 import { serve } from "../daemon/serve.ts";
-import { spawnServe } from "../daemon/spawn.ts";
+import { spawnServe, startOutcome } from "../daemon/spawn.ts";
 import { readState } from "../daemon/state.ts";
 import { type DaemonWords, daemonWordsOf } from "../daemon/words.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { WHATSAPP } from "../work/flags.ts";
 
 const WAIT_MS = 20_000;
 const LOOK_AGAIN_MS = 50;
@@ -66,13 +70,13 @@ export const daemonStart: Command = {
       output.result({ state: "already_running", running: true }, () => words.alreadyRuns);
       return EXIT.failedCheck;
     }
-    const child = spawnServe(kernel.appHome, io.env);
+    const child = spawnServe(kernel.appHome, io.env, ["--project", io.cwd]);
     // Started means that this child holds the lease. Another program may hold it instead: then this child ends at once, and that is a refusal.
     await waitFor(async () => {
       if (child.exitCode !== null) return true;
       return readState(kernel.appHome)?.pid === child.pid && (await isHeld(system, HOME_LOCK));
     });
-    if (child.exitCode === 1) {
+    if (startOutcome(child.exitCode) === "refused") {
       output.result({ state: "already_running", running: true }, () => words.alreadyRuns);
       return EXIT.failedCheck;
     }
@@ -102,14 +106,17 @@ export const daemonStop: Command = {
     }
     // Held by this stop until the program has gone: the program looks at this lock, and it finds it taken.
     await waitFor(() => takeLock(system, STOP_LOCK, "daemon-stop"));
+    // The stop holds its lock on `system`, and the kernel takes locks only in order: the looks go on a connection of their own.
+    const looks = await KernelClient.connect({ appHome: kernel.appHome, as: "system" });
     try {
-      const ended = await waitFor(async () => !(await isHeld(system, HOME_LOCK)));
+      const ended = await waitFor(async () => !(await isHeld(looks, HOME_LOCK)));
       if (!ended) {
         output.result({ stopped: false, running: true }, () => words.stopTimedOut);
         return EXIT.unavailable;
       }
     } finally {
       await freeLock(system, STOP_LOCK, "daemon-stop").catch(() => undefined);
+      looks.close();
     }
     output.result({ stopped: true, running: false }, () => words.stopped);
     return EXIT.success;
@@ -123,22 +130,34 @@ export const daemonServe: Command = {
   options: {
     "look-ms": { type: "string" },
     "late-ms": { type: "string" },
+    "channel-first-ms": { type: "string" },
+    "channel-most-ms": { type: "string" },
+    "channel-steady": { type: "boolean" },
+    project: { type: "string", short: "C" },
   },
   summary:
     "the lasting program itself, in the foreground; `daemon start` runs it in the background",
   help: "Holds the home's lease until a stop asks it to end. Start it with: daemon start.",
-  async run({ given, kernel }: Invocation): Promise<ExitCode> {
+  async run({ given, kernel, io }: Invocation): Promise<ExitCode> {
     const connection = await kernel.system();
     const end = await serve(connection, kernel.appHome, {
       ...optional("lookMs", numberOf(given, "look-ms")),
       ...optional("lateMs", numberOf(given, "late-ms")),
+      ...optional("channelFirstMs", numberOf(given, "channel-first-ms")),
+      ...optional("channelMostMs", numberOf(given, "channel-most-ms")),
+      channelSteady: given.options["channel-steady"] === true,
+      project: textOf(given, "project") ?? io.cwd,
+      signal: io.interrupted,
     });
-    return end === "already_running" ? EXIT.failedCheck : EXIT.success;
+    if (end === "already_running") return EXIT.denied;
+    return end === "interrupted" ? EXIT.interrupted : EXIT.success;
   },
 };
 
-const optional = (key: "lookMs" | "lateMs", value: number | undefined) =>
-  value === undefined ? {} : { [key]: value };
+const optional = (
+  key: "lookMs" | "lateMs" | "channelFirstMs" | "channelMostMs",
+  value: number | undefined,
+) => (value === undefined ? {} : { [key]: value });
 
 const logTail = (appHome: string): string => {
   try {
@@ -153,20 +172,50 @@ const logTail = (appHome: string): string => {
 
 async function statusOf({ io, output, kernel }: Invocation): Promise<ExitCode> {
   const words: DaemonWords = daemonWordsOf(languageOf(io.env));
-  const running = await isHeld(await kernel.system(), HOME_LOCK);
+  const system = await kernel.system();
+  const running = await isHeld(system, HOME_LOCK);
   const state = readState(kernel.appHome);
+  const channel = state?.channels?.whatsapp ?? null;
+  const whatsappOn = await isOn(system, WHATSAPP);
+  const night = await nightStatus(system);
+  const channelNext =
+    whatsappOn && channel?.running === true
+      ? words.whenItEnds
+      : (channel?.next_at ?? words.nothing);
+  // The next night is the time it begins; while the night of this day is still to end, it is the next look.
+  const nightNext = night.on ? (night.next ?? words.tonight) : null;
   const value = {
     running,
     pid: running ? (state?.pid ?? null) : null,
     last_look_at: state?.last_look_at ?? null,
     last_away: state?.last_away ?? null,
-    runs: "nothing runs yet",
+    last_error: state?.last_error ?? null,
+    scheduler: { on: false, last_end: null, next: null },
+    channels: [
+      {
+        name: "whatsapp",
+        on: whatsappOn,
+        running: channel?.running === true,
+        pid: channel?.running === true ? (channel.pid ?? null) : null,
+        last_end: channel?.last_end ?? null,
+        next: channel?.running === true ? null : (channel?.next_at ?? null),
+      },
+    ],
+    nightly: {
+      on: night.on,
+      last_end: night.last_end,
+      next: night.on ? night.next : null,
+      failed: night.failed,
+      hour: night.hour,
+    },
   };
   output.result(value, () =>
     [
       running ? words.runningLine(value.pid) : words.stoppedLine,
       words.lastLook(value.last_look_at),
-      words.runs,
+      words.jobs,
+      words.channel(whatsappOn, channel?.running === true, channel?.last_end ?? null, channelNext),
+      words.nightly(night.on, night.last_end, nightNext, night.failed),
     ].join("\n"),
   );
   return EXIT.success;

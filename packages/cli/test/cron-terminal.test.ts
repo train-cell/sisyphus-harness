@@ -161,3 +161,49 @@ describe("cron in the terminal", () => {
     expect(pause.err).toContain("cron pause χρειάζεται");
   });
 });
+
+describe("cron in the terminal: what the person sees and picks", () => {
+  /** The ID of the one job with this name, as `cron --json` lists it. */
+  const idOf = async (name: string): Promise<string> => {
+    const jobs = (await run(["cron", "--json"])).json() as { job_id: string; name: string }[];
+    const found = jobs.filter((job) => job.name === name);
+    expect(found).toHaveLength(1);
+    return found[0]?.job_id ?? "";
+  };
+
+  it("shows the proposal before it saves, also with --yes: what the yes lets through is what the person saw", async () => {
+    const added = await run(
+      ["cron", "add", "κάθε μέρα στις 9", "--does", "Πάρε τα χάπια", "--yes"],
+      {
+        env: greek,
+      },
+    );
+    expect(added.exit).toBe(0);
+    const shown = added.err.indexOf("Πρόγραμμα:");
+    expect(shown).toBeGreaterThanOrEqual(0);
+    expect(shown).toBeLessThan(added.out.indexOf("αποθηκεύτηκε"));
+    expect(added.err).toContain("Επόμενα:");
+    expect(added.err).toContain("Πάρε τα χάπια");
+  });
+
+  it("picks the one job that a short ID starts, and the whole ID is always enough", async () => {
+    await run(["cron", "add", "κάθε Τρίτη στις 10", "--does", "Φόρτισε το ρολόι", "--yes"]);
+    const id = await idOf("Φόρτισε το ρολόι");
+    const paused = await run(["cron", "pause", id.slice(0, 8), "--json"]);
+    expect(paused.exit).toBe(0);
+    expect(paused.json()).toMatchObject({ job_id: id, enabled: false });
+    expect((await run(["cron", "resume", id])).exit).toBe(0);
+  });
+
+  it("answers the state that the kernel has now, when somebody else changed the job a moment ago", async () => {
+    await run(["cron", "add", "κάθε Πέμπτη στις 8", "--does", "Νερό", "--yes"]);
+    const id = await idOf("Νερό");
+    const { calendarOf } = await import("../src/gateway/calendar.ts");
+    const other = await calendarOf(at.system, at.home);
+    await other.pause(id);
+    const resumed = await run(["cron", "resume", id]);
+    expect(resumed.exit).toBe(0);
+    expect(resumed.out).toContain("runs again from now on");
+    expect(await idOf("Νερό")).toBe(id);
+  });
+});

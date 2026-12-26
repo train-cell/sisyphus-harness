@@ -25,6 +25,9 @@ export interface CronWords {
   readonly asked: (name: string) => string;
   /** Said after `asked` while no lasting program runs: then nothing starts the run yet. */
   readonly waitsForDaemon: string;
+  /** The heading of the offers, which are blueprints of the store and not jobs. */
+  readonly offers: string;
+  readonly ambiguous: (text: string, ids: readonly string[]) => string;
 }
 
 const ENGLISH: CronWords = {
@@ -48,6 +51,10 @@ const ENGLISH: CronWords = {
   asked: (name) => `✓ ${name} is asked to run once, when it is free`,
   waitsForDaemon:
     "  nothing starts it yet: the lasting program is not running. Start it with: daemon start",
+  offers:
+    "Offers: blueprints the store has, not jobs. Nothing runs from them until you make a job of one with cron add",
+  ambiguous: (text, ids) =>
+    `"${text}" starts more than one job: ${ids.join(", ")}. Write more of the ID`,
 };
 
 const GREEK: CronWords = {
@@ -71,6 +78,10 @@ const GREEK: CronWords = {
   asked: (name) => `✓ Ζητήθηκε μία εκτέλεση της «${name}», όταν είναι ελεύθερη`,
   waitsForDaemon:
     "  τίποτα δεν την ξεκινά ακόμη: το συνεχές πρόγραμμα δεν τρέχει. Ξεκίνα το με: daemon start",
+  offers:
+    "Προτάσεις: σχέδια που έχει το αποθηκευτικό, όχι δουλειές. Τίποτα δεν τρέχει από αυτά, ώσπου να φτιάξεις δουλειά με την cron add",
+  ambiguous: (text, ids) =>
+    `Το «${text}» αντιστοιχεί σε περισσότερες από μία δουλειές: ${ids.join(", ")}. Γράψε περισσότερα από το ID`,
 };
 
 export const cronWordsOf = (language: Language): CronWords => (language === "el" ? GREEK : ENGLISH);

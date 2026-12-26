@@ -9,12 +9,22 @@ import {
   type Blueprint,
   CronError,
   type CronService,
-  type JobLine,
   type Proposal,
+  type Zone,
+  zoneOf,
 } from "@harness/cron";
+import { oneLine } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
+import {
+  historyRows,
+  historyText,
+  listText,
+  NAME_LETTERS,
+  pickJob,
+  proposalText,
+} from "../cron/render.ts";
 import { type CronWords, cronWordsOf } from "../cron/words.ts";
 import { HOME_LOCK, isHeld } from "../daemon/lock.ts";
 import { UsageError } from "../errors.ts";
@@ -38,9 +48,7 @@ that the store has live: they are no job until you make one with: cron add.
   async run({ io, output, kernel }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
     const lines = await serviceOf(kernel).then((service) => service.list());
-    output.result(lines, () =>
-      lines.length === 0 ? words.none : lines.map((line) => lineText(line, words)).join("\n"),
-    );
+    output.result(lines, () => listText(lines, words));
     return EXIT.success;
   },
 };
@@ -76,8 +84,9 @@ ${NAME_HELP}
       does: remind(does),
       delivery_channel: textOf(given, "channel") ?? null,
     });
+    // The proposal is shown first, also with --yes: what the yes lets through is then what the person saw.
+    io.stderr.write(`${proposalText(proposal, words)}\n`);
     if (given.options.yes !== true) {
-      io.stderr.write(`${proposalText(proposal, words)}\n`);
       if (!(await askYes(io, words.question, words.unchanged))) {
         output.result({ saved: false, job: null }, () => words.unchanged);
         return EXIT.success;
@@ -86,7 +95,8 @@ ${NAME_HELP}
     const job = await service.save(proposal, `cron-add-${randomUUID()}`);
     output.result(
       job,
-      () => `${words.saved(job.name)}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+      () =>
+        `${words.saved(oneLine(job.name, NAME_LETTERS))}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
     );
     return EXIT.success;
   },
@@ -100,8 +110,9 @@ export const cronRun: Command = {
   help: "JOB is the ID of a job, from: cron. The run starts when the scheduler is running and there is room.",
   async run({ given, output, kernel, io }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
-    const job_id = jobIdOf(given.places, "run", words);
-    const job = await (await serviceOf(kernel)).runNow(job_id);
+    const service = await serviceOf(kernel);
+    const job_id = await jobIdOf(service, given.places, "run", words);
+    const job = await service.runNow(job_id);
     const running = await isHeld(await kernel.system(), HOME_LOCK);
     output.result(job, () =>
       running ? words.asked(job.name) : `${words.asked(job.name)}\n${words.waitsForDaemon}`,
@@ -118,8 +129,9 @@ export const cronPause: Command = {
   help: "JOB is the ID of a job, from: cron. Nothing is lost: what came during the pause was not missed.",
   async run({ given, output, kernel, io }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
-    const job_id = jobIdOf(given.places, "pause", words);
-    const job = await (await serviceOf(kernel)).pause(job_id);
+    const service = await serviceOf(kernel);
+    const job_id = await jobIdOf(service, given.places, "pause", words);
+    const job = await service.pause(job_id);
     output.result(job, () => words.paused(job?.name ?? job_id));
     return EXIT.success;
   },
@@ -133,8 +145,9 @@ export const cronResume: Command = {
   help: "JOB is the ID of a job, from: cron.",
   async run({ given, output, kernel, io }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
-    const job_id = jobIdOf(given.places, "resume", words);
-    const job = await (await serviceOf(kernel)).resume(job_id);
+    const service = await serviceOf(kernel);
+    const job_id = await jobIdOf(service, given.places, "resume", words);
+    const job = await service.resume(job_id);
     output.result(job, () => words.resumed(job.name));
     return EXIT.success;
   },
@@ -148,17 +161,10 @@ export const cronHistory: Command = {
   help: "JOB is the ID of a job, from: cron.",
   async run({ given, output, kernel, io }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
-    const job_id = jobIdOf(given.places, "history", words);
-    const rows = await (await serviceOf(kernel)).history(job_id);
-    output.result(rows, () =>
-      rows.length === 0
-        ? words.noRuns
-        : rows
-            .map(({ at, status, text }) =>
-              text === null ? `${at}  ${status}` : `${at}  ${status}  ${text}`,
-            )
-            .join("\n"),
-    );
+    const service = await serviceOf(kernel);
+    const job_id = await jobIdOf(service, given.places, "history", words);
+    const rows = historyRows(await service.history(job_id), languageOf(io.env), personZone(io.env));
+    output.result(rows, () => historyText(rows, words));
     return EXIT.success;
   },
 };
@@ -167,10 +173,25 @@ export const cronHistory: Command = {
 const serviceOf = async (kernel: KernelDoor): Promise<CronService> =>
   calendarOf(await kernel.system(), kernel.appHome);
 
-const jobIdOf = (places: readonly string[], command: string, words: CronWords): string => {
-  const [job_id = ""] = places;
-  if (job_id === "") throw new UsageError(words.needsJob(command));
-  return job_id;
+/** The job that the text of the person means, when the list of the kernel has it (see render.ts). */
+const jobIdOf = async (
+  service: CronService,
+  places: readonly string[],
+  command: string,
+  words: CronWords,
+): Promise<string> => {
+  const [text = ""] = places;
+  if (text === "") throw new UsageError(words.needsJob(command));
+  return pickJob(await service.list(), text, words);
+};
+
+/** The zone of the person: the one that the computer has, or the one that it is told by TZ. A zone that is not known is UTC. */
+const personZone = (env: Readonly<Record<string, string | undefined>>): Zone => {
+  try {
+    return zoneOf(env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return zoneOf("UTC");
+  }
 };
 
 /** The service refuses a wish that cannot be kept with a reason of its own: that reason is what a person needs. */
@@ -184,26 +205,3 @@ function proposeOf(service: CronService, wish: Parameters<CronService["propose"]
 }
 
 const remind = (text: string): Blueprint => ({ format: BLUEPRINT_FORMAT, kind: "remind", text });
-
-function proposalText(proposal: Proposal, words: CronWords): string {
-  const { job } = proposal;
-  const says = job.does.kind === "remind" ? job.does.text : "";
-  return [
-    `${words.schedule}: ${proposal.schedule}`,
-    `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${proposal.next.join(" · ")}`,
-    `${words.says}: ${says}`,
-    `${words.rights}: ${job.permissions.length === 0 ? words.noRights : job.permissions.map(({ permission }) => permission).join(", ")}`,
-    ...proposal.notes,
-  ].join("\n");
-}
-
-function lineText(line: JobLine, words: CronWords): string {
-  return [
-    `${line.job_id}  ${line.state}  ${line.name}`,
-    ...(line.schedule === null ? [] : [`   ${line.schedule}`]),
-    ...(line.next === null ? [] : [`   ${words.next}: ${line.next}`]),
-    ...line.notes.map((note) => `   ${note}`),
-    ...(line.problem === null ? [] : [`   ${line.problem}`]),
-  ].join("\n");
-}

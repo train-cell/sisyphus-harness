@@ -1,0 +1,112 @@
+/**
+ * One look that fails must not end the lasting program (coordinator item 3): the failure is written into the state, and the next look
+ * goes on. Only a lost connection to the kernel ends it. Real kernel and real `serve` in this process; the fault is a wrapper around the
+ * system connection that fails one read of the switches, as a busy kernel does for a moment.
+ * stands in: a busy kernel, which cannot be made to refuse one call on demand; the wrapper refuses that one call.
+ */
+import { KernelClient, KernelError } from "@harness/protocol";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
+import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
+import { freeLock, STOP_LOCK, takeLock } from "../src/daemon/lock.ts";
+import { serve } from "../src/daemon/serve.ts";
+import { readState } from "../src/daemon/state.ts";
+import { WHATSAPP } from "../src/work/flags.ts";
+import { removeOwnHome } from "./support/daemon-home.ts";
+
+let at: KernelHome;
+
+const failing = (system: KernelClient, code: string, times: number) => {
+  let left = times;
+  return new Proxy(system, {
+    get(target, key) {
+      if (key === "call") {
+        return (method: string, params: unknown) => {
+          if (method === "flags.get" && left > 0) {
+            left -= 1;
+            return Promise.reject(
+              new KernelError({
+                code,
+                message: "the switches cannot be read now",
+                outcome: "answered",
+              }),
+            );
+          }
+          return Reflect.apply(target.call, target, [method, params]);
+        };
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+};
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+beforeAll(async () => {
+  process.env.HARNESS_KERNEL_BIN = kernelBinary();
+  at = await kernelHome();
+});
+
+afterAll(async () => {
+  at.system.close();
+  at.owner.close();
+  // The serve of this file runs in this process: its state names this process, so it is not waited for here.
+  await killKernel(at.kernel);
+  removeOwnHome(at.home);
+});
+
+describe("a failed look does not end the lasting program (coordinator item 3)", () => {
+  it("notes a busy kernel in the state, and looks again", async () => {
+    const connection = await KernelClient.connect({ appHome: at.home, as: "system" });
+    const running = serve(failing(connection, "ERR_BUSY", 1), at.home, {
+      lookMs: 50,
+      lateMs: 5_000,
+      project: at.home,
+    });
+    let ended = false;
+    running.then(
+      () => (ended = true),
+      () => (ended = true),
+    );
+    await sleep(400);
+    expect(ended).toBe(false);
+    expect(readState(at.home)?.last_error).toMatchObject({ code: "ERR_BUSY" });
+    await at.owner.call("flags.set", {
+      flag_id: WHATSAPP.flag_id,
+      model_id: "*",
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+    });
+    await sleep(600);
+    expect(readState(at.home)?.channels?.whatsapp?.attempts ?? 0).toBeGreaterThanOrEqual(1);
+    await at.owner.call("flags.set", {
+      flag_id: WHATSAPP.flag_id,
+      model_id: "*",
+      value: { kind: "switch", value: false },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+    });
+    const stopper = await KernelClient.connect({ appHome: at.home, as: "system" });
+    expect(await takeLock(stopper, STOP_LOCK, "test-stop")).toBe(true);
+    expect(await running).toBe("stopped");
+    await freeLock(stopper, STOP_LOCK, "test-stop");
+    stopper.close();
+    connection.close();
+  });
+
+  it("ends with the error when the connection to the kernel is lost", async () => {
+    const connection = await KernelClient.connect({ appHome: at.home, as: "system" });
+    await expect(
+      serve(failing(connection, "ERR_CONNECTION_LOST", 1), at.home, {
+        lookMs: 50,
+        lateMs: 5_000,
+        project: at.home,
+      }),
+    ).rejects.toMatchObject({
+      code: "ERR_CONNECTION_LOST",
+    });
+    connection.close();
+  });
+});

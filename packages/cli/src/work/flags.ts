@@ -44,6 +44,21 @@ export const OBSERVE = "evolve.observe";
 export const PROPOSE = "evolve.propose";
 export const RADAR = "evolve.radar";
 export const HOMEOSTASIS = "evolve.homeostasis";
+/** The hour when the nightly work of the lasting program begins, local time: a whole number from 0 to 23. */
+export const NIGHT_HOUR = "daemon.night_hour";
+export const DEFAULT_NIGHT_HOUR = 3;
+export const NIGHT_HOUR_FLAG: KnownFlag = {
+  flag_id: NIGHT_HOUR,
+  what: "The hour when the nightly work begins, local time, from 0 to 23 (3 when nothing is set)",
+  off: { kind: "number", value: DEFAULT_NIGHT_HOUR },
+  problem: (value) =>
+    value.kind === "number" &&
+    Number.isInteger(value.value) &&
+    value.value >= 0 &&
+    value.value <= 23
+      ? null
+      : "must be a whole hour from 0 to 23",
+};
 export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
     flag_id: OBSERVE,
@@ -94,6 +109,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
   asSwitch(TOOLPACKS_FLAG),
+  NIGHT_HOUR_FLAG,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */
