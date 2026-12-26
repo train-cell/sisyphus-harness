@@ -56,6 +56,22 @@ test.describe("the diagnosis", () => {
     expect(writes).toEqual([]);
   });
 
+  test("in Greek, a sentence that has words of the page is said in Greek, and the server's own sentence stays where it has none", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "el" });
+    await open(page);
+    await settled(page);
+    // The ownership check of a fresh and sound home says that it is in order: the page has the Greek of that sentence.
+    const item = page
+      .getByRole("main")
+      .getByRole("listitem")
+      .filter({ hasText: "Τα δικά του μέρη" });
+    await expect(item).toContainText("σε τάξη");
+    await expect(item).not.toContainText("in order");
+  });
+
   for (const [size, [width, height]] of Object.entries({
     narrow: [320, 800],
     phone: [390, 844],

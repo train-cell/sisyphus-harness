@@ -129,7 +129,10 @@ export interface SiteFinding {
   readonly name: string;
   readonly state: "ok" | "limited" | "missing";
   readonly says: string;
+  /** The key of `says`: the page shows its own words under it, when it has some for it. */
+  readonly key: string;
   readonly next?: string;
+  readonly next_key?: string;
 }
 
 /** The report of the `doctor` command. It is ready when nothing is missing without which nothing works. */

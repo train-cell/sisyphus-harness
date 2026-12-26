@@ -1,7 +1,7 @@
 /**
  * The diagnosis (plan §14, H13 "Settings"): what the doctor finds on this computer. The page reads it and changes nothing. Each check
- * says its state; its name and state are shown in both languages by its ID. The reason and the next step are the doctor's own words in
- * English until the server gives keys for them (open row M7.5-R19).
+ * says its state; its name and state are shown in both languages by its ID. The reason and the next step are shown in the words of the page
+ * under their key where the page has them; a sentence with values (a version, a path, a size) is the doctor's own English, as it says it.
  */
 import type { SiteDoctor } from "@harness/bff/wire";
 import { useRead, useReadAgain } from "../../api/read.ts";
@@ -25,6 +25,9 @@ export default function Diagnosis(_: PageProps) {
   const found = useRead<SiteDoctor>("/doctor");
   const readAgain = useReadAgain();
   const { diagnosis } = words;
+  // The words of the page under the key of a sentence; a sentence without words is the server's own, as it says it.
+  const sentence = (key: string | undefined, english: string): string =>
+    (key === undefined ? undefined : diagnosis.sentences[key]) ?? exposed(english);
   return (
     <Page title={diagnosis.title} about={diagnosis.about}>
       <Loaded found={found}>
@@ -58,11 +61,11 @@ export default function Diagnosis(_: PageProps) {
                           {diagnosis.states[check.state]}
                         </State>
                       </p>
-                      <p>{exposed(check.says)}</p>
+                      <p>{sentence(check.key, check.says)}</p>
                       {check.next !== undefined && (
                         <p className="text-secondary">
                           <span className="font-semibold">{diagnosis.next}:</span>{" "}
-                          {exposed(check.next)}
+                          {sentence(check.next_key, check.next)}
                         </p>
                       )}
                     </li>

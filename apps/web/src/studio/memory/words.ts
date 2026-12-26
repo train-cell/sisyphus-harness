@@ -1,4 +1,5 @@
 import { wordsOf } from "../../words/index.ts";
+import { reasonInGreek } from "./reason.ts";
 
 /** The words of the memory pages. The Greek table has exactly the members of the English one. */
 export const useMemoryWords = wordsOf(
@@ -275,18 +276,8 @@ export const useMemoryWords = wordsOf(
       if (n === 0) return "Καμία σημείωση δεν περιμένει το ναι σου";
       return n === 1 ? "1 σημείωση περιμένει το ναι σου" : `${n} σημειώσεις περιμένουν το ναι σου`;
     },
-    // The program gives its reason of a hit in English. These are the forms it gives; any other is shown as it came.
-    reasonOf: (reason: string) => {
-      if (reason === "it was named") return "ζητήθηκε με το όνομά της";
-      if (reason === "the words as they were typed") return "οι λέξεις όπως γράφτηκαν";
-      if (reason === "the words, with other accents or signs between them")
-        return "οι λέξεις, με άλλους τόνους ή σημεία ανάμεσά τους";
-      const forms = /^other forms of the words: (.*)$/.exec(reason);
-      if (forms) return `άλλες μορφές των λέξεων: ${forms[1]}`;
-      const some = /^(\d+) of the (\d+) words$/.exec(reason);
-      if (some) return `${some[1]} από τις ${some[2]} λέξεις`;
-      return reason;
-    },
+    // The program gives its reason of a hit in English; each form it gives has its Greek (see reason.ts).
+    reasonOf: reasonInGreek,
     openInbox: "Άνοιξε τα εισερχόμενα",
     inbox: {
       title: "Εισερχόμενα",

@@ -585,6 +585,8 @@ export const useSettingsWords = wordsOf(
         ability: "Its changes here",
         keys: "Keys",
       } as Readonly<Record<string, string>>,
+      // Under the key of a sentence of a check: the words of the page. A key without words shows the server's own sentence.
+      sentences: {} as Readonly<Partial<Record<string, string>>>,
     },
     tools: {
       title: "Tool servers",
@@ -1226,6 +1228,24 @@ export const useSettingsWords = wordsOf(
         ability: "Οι αλλαγές του εδώ",
         keys: "Κλειδιά",
       } as Readonly<Record<string, string>>,
+      // Κάτω από το κλειδί μιας πρότασης ενός ελέγχου: οι λέξεις της σελίδας. Ένα κλειδί χωρίς λέξεις δείχνει την πρόταση του διακομιστή.
+      sentences: {
+        "git.missing": "δεν είναι εγκατεστημένο",
+        "git.missing.next": "εγκατάστησε το Git: τα έργα τρέχουν σε αντίγραφο του κλάδου σου",
+        "kernel.not_built": "δεν έχει χτιστεί",
+        "kernel.not_built.next": "σε checkout: cargo build --release -p harness-kernel",
+        "programs.ok": "οι εντολές μιας εκτέλεσης βρίσκουν όσα βρίσκει αυτό το τερματικό",
+        "space.low.next": "άδειασε χώρο: οι εγγραφές και τα αντίγραφα των έργων θέλουν μερικά GB",
+        "switches.off_first": "κλειστά μέχρι να τα ανοίξεις",
+        "own_parts.none": "τίποτα δεν έχει αλλάξει ακόμη",
+        "own_parts.in_order": "σε τάξη",
+        "keys.none_needed": "κανένας πάροχος δεν χρειάζεται κλειδί",
+        "keys.none_stored": "δεν έχει αποθηκευτεί ακόμη",
+        "models.no_server":
+          "δεν έχει ρυθμιστεί κανένα, και κανένας διακομιστής μοντέλων δεν απαντά σε αυτόν τον υπολογιστή",
+        "ability.no_model": "δεν έχει επιλεγεί μοντέλο, άρα κανένα δεν προτείνει αλλαγές",
+        "ability.unmeasured": "κανένα: κανείς δεν έχει μετρήσει το μοντέλο",
+      } as Readonly<Partial<Record<string, string>>>,
     },
     tools: {
       title: "Διακομιστές εργαλείων",
