@@ -20,7 +20,7 @@ from typing import Final
 
 from harness_eval.core.check import is_refusal
 from harness_eval.core.objects import PROGRAM, Git
-from harness_eval.core.room import Stand
+from harness_eval.core.room import File, Stand
 from harness_eval.core.tests import PASSED, Results, language_of, run_tests
 from harness_eval.gate.policy import load as load_policy
 from harness_memory.distill.author import NOT_STARTED, Written
