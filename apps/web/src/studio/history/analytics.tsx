@@ -183,6 +183,7 @@ function Costs({ view }: { view: CostsView }) {
           </tbody>
         </table>
       </div>
+      <p className="text-sm text-secondary">{words.finishedMeans}</p>
       <p className="text-sm text-secondary">
         {words.shared}: {view.shared.usd === null ? words.notMeasured : money(view.shared.usd)}
       </p>

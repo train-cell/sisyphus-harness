@@ -62,6 +62,24 @@ export const useLearnWords = wordsOf(
         "When the harness tries to work and something is missing, the missing thing stands here.",
       unreadable: "What was missing could not be read now.",
       noKindWords: "No words for this kind yet.",
+      kinds: {
+        read: "Reading a file or a page",
+        search: "Searching the files or the web",
+        edit: "Changing a file",
+        write: "Writing a new file",
+        shell: "Running a command in the shell",
+        test: "Running the tests",
+        code: "Running code",
+        network: "Reaching the network",
+        browser: "Using the browser",
+        memory: "Reading or writing the memory",
+        session: "Working with a session",
+        agent: "Handing work to an agent",
+        cron: "A scheduled job",
+        mcp: "A tool server (MCP)",
+        gateway: "A channel to the outside",
+        tool: "A tool the harness did not have",
+      },
       column: { what: "What was missing", times: "How often" },
       times: (n: number) => (n === 1 ? "once" : `${n} times`),
       grow: {
@@ -85,7 +103,6 @@ export const useLearnWords = wordsOf(
       license: "License",
       notWritten: "not written",
       reason: "Reason",
-      state: { new: "New", testing: "Being tried", adopted: "Adopted", rejected: "Not adopted" },
       more: "Show older ones",
     },
 
@@ -123,6 +140,7 @@ export const useLearnWords = wordsOf(
         `The clock of this computer once said ${days}. The limits count all use since then.`,
       goOn: "Go on",
       goOnNote: "Only you can say go on. Nothing starts before you do.",
+      safetyLink: "Go on is said on the safety page.",
     },
 
     /** /learn/parts */
@@ -189,6 +207,24 @@ export const useLearnWords = wordsOf(
       noneAbout: "Όταν το harness προσπαθεί να δουλέψει και λείπει κάτι, το κενό στέκει εδώ.",
       unreadable: "Τα κενά δεν διαβάστηκαν τώρα.",
       noKindWords: "Δεν υπάρχουν ακόμη λόγια για αυτό το είδος.",
+      kinds: {
+        read: "Διάβασμα αρχείου ή σελίδας",
+        search: "Αναζήτηση σε αρχεία ή στον ιστό",
+        edit: "Αλλαγή αρχείου",
+        write: "Γράψιμο νέου αρχείου",
+        shell: "Εκτέλεση εντολής στο κέλυφος",
+        test: "Εκτέλεση των δοκιμών",
+        code: "Εκτέλεση κώδικα",
+        network: "Πρόσβαση στο δίκτυο",
+        browser: "Χρήση του προγράμματος περιήγησης",
+        memory: "Ανάγνωση ή εγγραφή της μνήμης",
+        session: "Εργασία με συνεδρία",
+        agent: "Ανάθεση εργασίας σε πράκτορα",
+        cron: "Προγραμματισμένη εργασία",
+        mcp: "Διακομιστής εργαλείων (MCP)",
+        gateway: "Κανάλι προς τα έξω",
+        tool: "Ένα εργαλείο που δεν είχε το harness",
+      },
       column: { what: "Τι έλειψε", times: "Πόσες φορές" },
       times: (n: number) => (n === 1 ? "μία φορά" : `${n} φορές`),
       grow: {
@@ -211,12 +247,6 @@ export const useLearnWords = wordsOf(
       license: "Άδεια",
       notWritten: "δεν γράφεται",
       reason: "Λόγος",
-      state: {
-        new: "Νέα",
-        testing: "Δοκιμάζεται",
-        adopted: "Υιοθετήθηκε",
-        rejected: "Δεν υιοθετήθηκε",
-      },
       more: "Δείξε παλιότερες",
     },
 
@@ -237,7 +267,7 @@ export const useLearnWords = wordsOf(
       used: "Χρησιμοποιήθηκε",
       held: "Κρατιέται",
       left: "Απομένει",
-      tokens: "διακριτικά",
+      tokens: "tokens",
       notSet: "χωρίς όριο",
       notMeasured: "δεν έχει μετρηθεί",
       unreadable:
@@ -255,6 +285,7 @@ export const useLearnWords = wordsOf(
         `Το ρολόι αυτού του υπολογιστή είπε κάποτε ${days}. Τα όρια μετρούν όλη τη χρήση από τότε.`,
       goOn: "Συνέχισε",
       goOnNote: "Μόνο εσύ λες συνέχισε. Τίποτα δεν ξεκινά πριν από εσένα.",
+      safetyLink: "Το συνέχισε λέγεται στη σελίδα ασφάλειας.",
     },
 
     parts: {

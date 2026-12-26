@@ -19,6 +19,17 @@ interface GapCount {
 const DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The words of the kind of a gap: the part before its colon is the tool it was about. An unknown kind gets the general sentence. */
+function kindOf(
+  signature: string,
+  words: { readonly kinds: Readonly<Record<string, string>>; readonly noKindWords: string },
+): string {
+  const kind = signature.split(":")[0] ?? "";
+  return Object.hasOwn(words.kinds, kind)
+    ? (words.kinds[kind] ?? words.noKindWords)
+    : words.noKindWords;
+}
+
 export default function Gaps(_: PageProps) {
   const words = useLearnWords();
   // Read once: a new time on every render would ask again on every render.
@@ -48,7 +59,7 @@ export default function Gaps(_: PageProps) {
                 {data.items.map((gap) => (
                   <tr key={gap.gap_signature} className="border-t border-subtle">
                     <th scope="row" className="py-1 pr-4 text-left font-normal">
-                      <span className="block">{words.gaps.noKindWords}</span>
+                      <span className="block">{kindOf(gap.gap_signature, words.gaps)}</span>
                       <code className="block break-all text-xs text-secondary">
                         {exposed(gap.gap_signature)}
                       </code>

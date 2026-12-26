@@ -53,7 +53,7 @@ function Card({ card }: { card: IdeaCard }) {
   return (
     <li className="space-y-2 border-t border-subtle py-4 first:border-t-0 first:pt-1">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-        <span className="font-semibold">{words.ideas.state[card.state]}</span>
+        <code className="font-semibold">{exposed(card.state)}</code>
         <time dateTime={card.created_at} className="text-secondary">
           {format.time(card.created_at)}
         </time>

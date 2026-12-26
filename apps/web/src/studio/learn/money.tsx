@@ -87,6 +87,11 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
           {words.money.waits}
         </h2>
         <p className="text-sm">{waiting ? words.money.waitsBecause : words.money.waitsNone}</p>
+        <p className="text-sm">
+          <a href="/learn/safety" className="underline underline-offset-4">
+            {words.money.safetyLink}
+          </a>
+        </p>
         {view.wrong_days.length === 0 ? null : (
           <p className="text-sm text-secondary">
             {words.money.wrongDays(view.wrong_days.map((day) => exposed(day)).join(", "))}
