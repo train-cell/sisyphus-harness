@@ -265,7 +265,7 @@ export class Crew {
     if (there !== null) return accept(there);
     await stage.back();
     // The record has what the folder was, and what it will be, before the folder changes.
-    const mark = await journal?.before(files, copy.folder);
+    const mark = await journal?.beforeJoin(files, copy.folder);
     const tried = await stage.put(commit, work);
     if ("conflicts" in tried) {
       await mark?.end();

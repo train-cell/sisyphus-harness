@@ -14,5 +14,5 @@ export interface JoinMark {
 
 export interface JoinJournal {
   /** Before a part comes into the folder: what these files are there, and what they are in the copy of its worker. */
-  before(paths: readonly string[], copy: string): Promise<JoinMark>;
+  beforeJoin(paths: readonly string[], copy: string): Promise<JoinMark>;
 }

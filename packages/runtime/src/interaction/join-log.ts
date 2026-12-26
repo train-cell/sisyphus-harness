@@ -32,7 +32,7 @@ export class JoinLog {
   }
 
   /** Before a part comes into the folder. `copy` is where its worker has worked: what the files are there, they will be here. */
-  async before(paths: readonly string[], copy: string): Promise<JoinMark> {
+  async beforeJoin(paths: readonly string[], copy: string): Promise<JoinMark> {
     const callId = `join-${randomUUID()}`;
     const was: Announced[] = [];
     for (const path of paths) {

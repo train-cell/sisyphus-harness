@@ -46,7 +46,7 @@ describe("a join of a part into the folder of the lead", () => {
     await at.store.open();
     const journal = new JoinLog(at.store, at.root);
     const part = copyWith({ "keep.md": "το μέρος\n", "made.md": "νέο\n" });
-    const mark = await journal.before(["keep.md", "made.md"], part);
+    const mark = await journal.beforeJoin(["keep.md", "made.md"], part);
     // The part comes into the folder: one file changes, one is made.
     writeFileSync(join(at.root, "keep.md"), "το μέρος\n");
     writeFileSync(join(at.root, "made.md"), "νέο\n");
@@ -79,7 +79,7 @@ describe("a join of a part into the folder of the lead", () => {
     mkdirSync(join(part, "other"));
     writeFileSync(join(part, "other", "x"), "other");
     symlinkSync("other", join(part, "dir"));
-    const mark = await new JoinLog(at.store, at.root).before(["dir", "dir/x"], part);
+    const mark = await new JoinLog(at.store, at.root).beforeJoin(["dir", "dir/x"], part);
     rmSync(join(at.root, "dir"), { recursive: true });
     symlinkSync("other", join(at.root, "dir"));
     await mark.arrived();
@@ -98,7 +98,7 @@ describe("a join of a part into the folder of the lead", () => {
     const at = await Place.make({ files: { "keep.md": "πριν\n" } });
     await at.store.open();
     const journal = new JoinLog(at.store, at.root);
-    const mark = await journal.before(["keep.md"], copyWith({ "keep.md": "το μέρος\n" }));
+    const mark = await journal.beforeJoin(["keep.md"], copyWith({ "keep.md": "το μέρος\n" }));
     writeFileSync(join(at.root, "keep.md"), "το μέρος\n");
     await mark.arrived();
     await mark.end();
@@ -130,7 +130,10 @@ describe("a join of a part into the folder of the lead", () => {
   it("without an end is taken back, also when nobody has looked at the folder after the part came in", async () => {
     const at = await Place.make({ files: { "keep.md": "πριν\n" } });
     await at.store.open();
-    await new JoinLog(at.store, at.root).before(["keep.md"], copyWith({ "keep.md": "το μέρος\n" }));
+    await new JoinLog(at.store, at.root).beforeJoin(
+      ["keep.md"],
+      copyWith({ "keep.md": "το μέρος\n" }),
+    );
     writeFileSync(join(at.root, "keep.md"), "το μέρος\n");
     expect(await rewoundWithoutEnd(at)).toEqual({ kept: [], now: "πριν\n" });
   });
@@ -138,7 +141,7 @@ describe("a join of a part into the folder of the lead", () => {
   it("without an end is taken back when the file is a mixture of two parts", async () => {
     const at = await Place.make({ files: { "keep.md": "πριν\n" } });
     await at.store.open();
-    const mark = await new JoinLog(at.store, at.root).before(
+    const mark = await new JoinLog(at.store, at.root).beforeJoin(
       ["keep.md"],
       copyWith({ "keep.md": "το μέρος\n" }),
     );
@@ -153,8 +156,8 @@ describe("a join of a part into the folder of the lead", () => {
     const part = copyWith({ "keep.md": "το μέρος\n" });
     const journal = new JoinLog(at.store, at.root);
     // The first one was killed before the part came in. The next one does the whole join.
-    await journal.before(["keep.md"], part);
-    const mark = await journal.before(["keep.md"], part);
+    await journal.beforeJoin(["keep.md"], part);
+    const mark = await journal.beforeJoin(["keep.md"], part);
     writeFileSync(join(at.root, "keep.md"), "το μέρος\n");
     await mark.arrived();
     await mark.end();
@@ -164,7 +167,10 @@ describe("a join of a part into the folder of the lead", () => {
   it("without an end changes nothing when the part had not come in yet", async () => {
     const at = await Place.make({ files: { "keep.md": "πριν\n" } });
     await at.store.open();
-    await new JoinLog(at.store, at.root).before(["keep.md"], copyWith({ "keep.md": "το μέρος\n" }));
+    await new JoinLog(at.store, at.root).beforeJoin(
+      ["keep.md"],
+      copyWith({ "keep.md": "το μέρος\n" }),
+    );
     expect(await rewoundWithoutEnd(at)).toEqual({ kept: [], now: "πριν\n" });
   });
 });
