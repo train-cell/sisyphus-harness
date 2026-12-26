@@ -182,6 +182,8 @@ export class Door {
       // It came paused, so that nothing is lost before somebody listens.
       onward.once("socket", () => socket.resume());
       onward.on("error", () => answer(502));
+      // A change to another protocol that nobody asked for ends the request without an error and without an answer.
+      onward.once("close", () => response.headersSent || answer(502));
       response.once("close", () => onward.destroy());
       onward.on("response", (from) => {
         from.on("error", () => response.destroy());

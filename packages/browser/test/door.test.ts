@@ -352,6 +352,8 @@ describe("a site that does not keep to the rules", () => {
     ["a number that no answer has", "000 none", 502, ""],
     ["a number below all others", "099 low", 502, ""],
     ["a change to another protocol that nobody asked for", "101 Switching", 502, ""],
+    ["such a change that says to which one", "101 S\r\nConnection: upgrade\r\nUpgrade: x", 502, ""],
+    ["a promise of more headers after the end", "200 OK\r\nTrailer: x", 200, "hi"],
   ] as const)("%s", async (_what, first, status, body) => {
     const port = await siteThatWrites(`HTTP/1.1 ${first}\r\nContent-Length: 2\r\n\r\nhi`);
     const { door, refused } = await doorWith({ "site.example": [["127.0.0.1"]] });
