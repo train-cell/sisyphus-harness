@@ -54,6 +54,11 @@ export function App({ handed = null }: { handed?: string | null }) {
 function Frame({ handed, onUsed }: { handed: string | null; onUsed: () => void }) {
   const words = useWords();
   const session = useSession();
+  const isIn = session.data != null;
+  // A code is for a page that nobody has signed in. When a session holds already, the code would undo the next sign-out.
+  useEffect(() => {
+    if (isIn && handed !== null) onUsed();
+  }, [isIn, handed, onUsed]);
   return (
     <>
       {/* biome-ignore lint/a11y/useValidAnchor: it goes to a place of this page, and only its trace in the address is left out */}

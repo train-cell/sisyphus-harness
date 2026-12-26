@@ -4,7 +4,7 @@
  * one. A wrong or old code shows the normal field.
  */
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/pages.ts";
+import { expect, signIn, test } from "./support/pages.ts";
 import { Stage } from "./support/stage.ts";
 
 let stage: Stage;
@@ -71,6 +71,27 @@ test("a wrong code in the address shows the normal field, and the typed code sti
   await page.getByRole("textbox", { name: /code|κωδικός/i }).fill(web.code);
   await page.keyboard.press("Enter");
   await signedIn(page);
+});
+
+/** Sign In Again (⌘R) of the desktop window opens the page so while its session still holds. */
+test("a code that came to a page with a session is not used after the sign-out", async ({
+  page,
+}) => {
+  const web = await stage.web();
+  await signIn(page, web.url, web.code);
+  const signIns: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/api/v1/auth/session"))
+      signIns.push(request.url());
+  });
+  await page.goto(`${web.url}?opened=2#code=${await web.anotherCode()}`);
+  await signedIn(page);
+  await page.getByRole("button", { name: /^(?:sign out|αποσύνδεση)$/i }).click();
+  const field = page.getByRole("textbox", { name: /code|κωδικός/i });
+  await expect(field).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(field).toHaveValue("");
+  expect(signIns).toEqual([]);
 });
 
 test("signing out does not send the code of the address again, and the field is empty", async ({
