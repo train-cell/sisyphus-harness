@@ -236,6 +236,26 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("a server that does not answer keeps a paired phone paired, and the phone tries again", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, false), "Steady phone");
+    // The line breaks at the start of the page: the phone still has its token, so it must not ask for the four words again.
+    await phone.route("**/api/v1/auth/session", (route) => route.abort("failed"));
+    await phone.reload();
+    await expect(
+      phone.getByRole("alert").filter({ hasText: "The server does not answer." }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByLabel("The four words")).toHaveCount(0);
+    await phone.unroute("**/api/v1/auth/session");
+    await expect(phone.getByRole("navigation", { name: "Sections" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await phone.close();
+  });
+
   test("a message to a session is sent once", async ({ context }) => {
     await prefers(context, { language: "en" });
     await lab.run("run-chat-phone");

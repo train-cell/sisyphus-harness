@@ -17,6 +17,8 @@ declare const __NAME__: string;
 const NAME = __NAME__;
 
 const LANGUAGE_KEY = "phone.language";
+/** While the server does not answer, the page asks again this often. The phone stays paired in the meantime. */
+const OFFLINE_RETRY_MS = 3_000;
 
 function firstLanguage(): Language {
   try {
@@ -30,6 +32,7 @@ function firstLanguage(): Language {
 
 type Phase =
   | { readonly kind: "checking" }
+  | { readonly kind: "offline" }
   | { readonly kind: "redeem"; readonly why: WhyKey | null }
   | { readonly kind: "paired" };
 
@@ -61,28 +64,35 @@ export function App() {
     document.title = NAME;
   }, [language]);
 
-  // A page that was reloaded asks the server whether its token is still good. If it is not, the page says so.
+  // A page that was reloaded asks the server whether its token is still good. Only a refusal with 401 ends the pairing. A server that does
+  // not answer keeps the phone paired: the page says so, and asks again.
   useEffect(() => {
-    let alive = true;
     if (tokenNow() === "") {
       setPhase({ kind: "redeem", why: null });
       return;
     }
-    call<SessionView>("GET", "/auth/session")
-      .then(() => {
-        if (alive) setPhase({ kind: "paired" });
-      })
-      .catch((error: unknown) => {
-        if (!alive) return;
-        if (isWithdrawn(error)) {
-          forget();
-          setPhase({ kind: "redeem", why: "signedOut" });
-        } else {
-          setPhase({ kind: "redeem", why: "unreachable" });
-        }
-      });
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = (): void => {
+      call<SessionView>("GET", "/auth/session")
+        .then(() => {
+          if (alive) setPhase({ kind: "paired" });
+        })
+        .catch((error: unknown) => {
+          if (!alive) return;
+          if (isWithdrawn(error)) {
+            forget();
+            setPhase({ kind: "redeem", why: "signedOut" });
+          } else {
+            setPhase({ kind: "offline" });
+            timer = setTimeout(check, OFFLINE_RETRY_MS);
+          }
+        });
+    };
+    check();
     return () => {
       alive = false;
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, []);
 
@@ -100,6 +110,13 @@ export function App() {
             {words.language}
           </button>
         </header>
+        {phase.kind === "offline" ? (
+          <main className="body">
+            <p className="warn" role="alert">
+              {words.unreachable}
+            </p>
+          </main>
+        ) : null}
         {phase.kind === "checking" ? (
           <main className="body" aria-busy="true">
             <p className="note" role="status">
