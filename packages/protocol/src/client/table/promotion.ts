@@ -2,7 +2,7 @@
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
 import type { Page } from "./page.ts";
-import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
+import { OWNER_SYSTEM, OWNER_SYSTEM_DEVICE, type Specs, SYSTEM } from "./shape.ts";
 
 /** One exact model that wrote a part of a change. */
 export interface ChangeAuthor {
@@ -189,7 +189,7 @@ export const promotionSpecs: Specs<PromotionMethods> = {
     }),
   },
   "promotion.reject": {
-    principals: OWNER_SYSTEM,
+    principals: OWNER_SYSTEM_DEVICE,
     writes: true,
     repeat: "command_id",
     types: { params: "CandidateRejection", result: "EndedCandidate" },

@@ -14,7 +14,7 @@ import type { Job } from "../work/begin.ts";
 import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
-import { mustBeUsable } from "../work/provider.ts";
+import { keyMissing, mustBeUsable } from "../work/provider.ts";
 import {
   announced,
   bytesOf,
@@ -139,6 +139,8 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
     named !== undefined || story.setup === null ? null : whatChanged(story.setup, chosen.model);
   if (what !== null) throw new PersonNeeded(`${what}. The message waits. ${waysOn(chosen.model)}`);
   tell(announced(chosen, caps));
+  const noKey = await keyMissing(chosen.model, system);
+  if (noKey !== null) tell(noKey);
   const { contract, scope } = last;
   const rows = await storedFlags(system);
   const cast = await castFor({

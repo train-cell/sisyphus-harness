@@ -75,6 +75,7 @@ import { NotAvailable } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -143,6 +144,8 @@ export interface WorkOptions {
   readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
+  readonly origin?: "test";
 }
 
 interface RunHelpers extends HelperDesk {
@@ -284,6 +287,19 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     [...ownTools.tools, ...(options.tools ?? [])],
     (tool) => tool.source,
   ))
+    registry.replace(source, more);
+  // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
+  const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
+    ? grownTools({
+        system,
+        run,
+        packs: await parts.toolPacks(),
+        used: (use) => parts.recordTool(use),
+        note,
+        offered: (artifact_id) => parts.offer(artifact_id),
+      })
+    : [];
+  for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(parts.settle(profiled), model.info);
@@ -501,9 +517,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
     ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired + (helpers?.fired ?? 0) }),
   });
-  store.tellsUse(() =>
-    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
-  );
+  // A run of a test counts nothing as use: the record is not told what it used.
+  if (options.origin === undefined)
+    store.tellsUse(() =>
+      usedIn({
+        modelId: model.info.id,
+        fired: fired(),
+        parts: parts.spent,
+        offered: parts.offered,
+      }),
+    );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }

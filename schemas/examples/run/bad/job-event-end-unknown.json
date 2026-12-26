@@ -1,0 +1,12 @@
+{
+  "type": "JobEvent",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/end"
+  },
+  "value": {
+    "phase": "job",
+    "job_id": "job-3f9a",
+    "end": "finished"
+  }
+}

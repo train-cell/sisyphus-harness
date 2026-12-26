@@ -193,6 +193,26 @@ fn find(ledger: &Ledger, which: &str, with: impl rusqlite::Params) -> Result<Row
 /// False when it is not, and then nothing is written. With `used`, the one effect of the approval is prepared in the same
 /// transaction, so there is no used approval without its effect and no second effect.
 pub fn swap(ledger: &Ledger, from: &Row, to: &Row, used: Option<&Use<'_>>) -> Result<bool> {
+    // An answer ends what has begun, so it may use the reserve on a full disk. A use begins something.
+    let space = if used.is_some() {
+        Space::Normal
+    } else {
+        Space::Reserve
+    };
+    swap_with(ledger, space, from, to, |tx| match used {
+        Some(used) => prepare(ledger, tx, &to.record, used),
+        None => Ok(()),
+    })
+}
+
+/// The same with whatever has to be written in the same transaction. When that is refused, nothing is written.
+pub fn swap_with(
+    ledger: &Ledger,
+    space: Space,
+    from: &Row,
+    to: &Row,
+    also: impl FnOnce(&Transaction<'_>) -> Result<()>,
+) -> Result<bool> {
     let bound = to.bound.as_ref().map(canonical);
     let (from, to) = (&from.record, &to.record);
     let text = canonical(&to_json(to)?);
@@ -201,12 +221,6 @@ pub fn swap(ledger: &Ledger, from: &Row, to: &Row, used: Option<&Use<'_>>) -> Re
         .as_ref()
         .map(|time| utc_input("/consumed_at_utc", &time.0))
         .transpose()?;
-    // An answer ends what has begun, so it may use the reserve on a full disk. A use begins something.
-    let space = if used.is_some() {
-        Space::Normal
-    } else {
-        Space::Reserve
-    };
     ledger.write_with(space, |tx| {
         let changed = tx.execute(
             &format!(
@@ -244,9 +258,7 @@ pub fn swap(ledger: &Ledger, from: &Row, to: &Row, used: Option<&Use<'_>>) -> Re
                 });
             }
         }
-        if let Some(used) = used {
-            prepare(ledger, tx, to, used)?;
-        }
+        also(tx)?;
         move_mark(ledger, tx)?;
         Ok(true)
     })

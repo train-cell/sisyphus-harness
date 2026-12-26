@@ -31,6 +31,7 @@ interface OpenCall {
   args: string;
   closed: boolean;
   mixed: boolean;
+  signature?: string;
 }
 
 export interface WireReader {
@@ -47,7 +48,25 @@ function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): Wi
     args: call.args,
     complete: whole(call),
     mixed: call.mixed,
+    ...(call.signature === undefined ? {} : { signature: call.signature.toWellFormed() }),
   }));
+}
+
+/** The arguments of a call are one JSON object, so a text that is one already is not the beginning of another. Null: it is none. */
+function wholeObject(args: string): Fields | null {
+  if (!args.trimEnd().endsWith("}")) return null;
+  try {
+    return fields(JSON.parse(args));
+  } catch {
+    // intentionally ignored: a text that is no JSON is no whole object, and that is the question
+    return null;
+  }
+}
+
+/** Google signs a call beside it: `extra_content.google.thought_signature`. */
+function signatureOf(piece: Fields): string | undefined {
+  const signature = text(fields(fields(piece.extra_content)?.google)?.thought_signature);
+  return signature === "" ? undefined : signature;
 }
 
 /**
@@ -56,7 +75,12 @@ function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): Wi
  */
 export class OpenAiWire implements WireReader {
   static readonly signal = "finish_reason of the choice";
+  /** The call that a place stands for now. */
   readonly #open = new Map<number | string, OpenCall>();
+  readonly #calls: OpenCall[] = [];
+  /** Calls that began at a position after a whole one. */
+  readonly #next = new Set<OpenCall>();
+  #last: number | string = "";
   #finish: string | null = null;
   #usage: Counts | null = null;
 
@@ -75,26 +99,47 @@ export class OpenAiWire implements WireReader {
     if (piece === null) return;
     const id = text(piece.id);
     const called = fields(piece.function);
-    const place = typeof piece.index === "number" ? piece.index : id;
-    let call = this.#open.get(place);
-    if (call === undefined) {
+    // Without a position the ID says which call it is, and without both it is the rest of the one before.
+    const place = typeof piece.index === "number" ? piece.index : id || this.#last;
+    this.#last = place;
+    const name = text(called?.name);
+    const before = this.#open.get(place);
+    let call = before;
+    if (call === undefined || this.#isNext(call, id, name)) {
       call = { id: "", name: "", args: "", closed: false, mixed: false };
+      if (before !== undefined) this.#next.add(call);
       this.#open.set(place, call);
+      this.#calls.push(call);
     }
     // A second ID or name at the same position, or a piece after the end, belongs to another call.
-    const name = text(called?.name);
     if (id !== "" && call.id !== "" && id !== call.id) call.mixed = true;
     if (name !== "" && call.name !== "" && name !== call.name) call.mixed = true;
     if (this.#finish !== null) call.mixed = true;
     call.id ||= id;
     call.name ||= name;
     call.args += argumentText(called?.arguments);
+    const signature = signatureOf(piece);
+    if (signature !== undefined) call.signature ??= signature;
+  }
+
+  /**
+   * Some servers send whole calls and give each of them the position 0. Such a call begins with an ID and a name of its own after a call that
+   * is whole. Everything else at a position that is taken stays a mixture that nobody can take apart. So does the same tool after `{}`: that
+   * can be a place for the arguments that come now under a new ID, and then the model has not made the first call.
+   */
+  #isNext(before: OpenCall, id: string, name: string): boolean {
+    const isOther = id !== "" && name !== "" && before.id !== "" && id !== before.id;
+    if (!isOther || before.mixed || this.#finish !== null) return false;
+    const args = wholeObject(before.args);
+    return args !== null && (Object.keys(args).length > 0 || name !== before.name);
   }
 
   report(tooLarge: boolean): WireReport {
     const whole = ["tool_calls", "function_call", "stop"].includes(this.#finish ?? "");
+    // Whoever sends whole calls sends the next one whole too. A rest under a new ID is no call.
+    for (const call of this.#next) if (wholeObject(call.args) === null) call.mixed = true;
     return {
-      calls: calls(this.#open.values(), () => whole),
+      calls: calls(this.#calls, () => whole),
       ended: this.#finish !== null,
       finish: this.#finish,
       cutByLength: this.#finish === "length",

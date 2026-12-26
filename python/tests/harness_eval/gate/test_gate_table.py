@@ -669,7 +669,7 @@ REPAIRS: dict[str, tuple[Change, str]] = {
     "four examples of twelve get better": (
         with_rows(
             REPAIR,
-            lambda row: row.arm == BASELINE and int(row.task.split("-")[1]) >= 4,
+            lambda row: row.arm != CANDIDATE and int(row.task.split("-")[1]) >= 4,
             outcome="solved",
         ),
         "DEFER_UNDECIDED",
@@ -691,6 +691,24 @@ def test_one_thing_is_enough_for_a_repair(name: str) -> None:
     found = decide(change(repair_trial()), POLICY)
     assert found.decision == ("reject" if code.startswith("REJECT") else "defer"), found.checks
     assert code in found.codes
+
+
+def test_five_examples_of_twelve_are_more_than_luck_until_another_one_gets_worse() -> None:
+    """One more than in the table above, where four of twelve leave it open."""
+    five = with_rows(
+        REPAIR,
+        lambda row: row.arm != CANDIDATE and int(row.task.split("-")[1]) >= 5,
+        outcome="solved",
+    )(repair_trial())
+    assert decide(five, POLICY).decision == "accept"
+    # It still goes right most of the time, so it is a loss and nothing that is broken.
+    less = with_rows(
+        REPAIR,
+        lambda row: of_candidate("repair-11-0")(row) and row.repetition == 0,
+        outcome="failed",
+    )(five)
+    found = decide(less, POLICY)
+    assert (found.decision, found.codes) == ("defer", ("DEFER_UNDECIDED",))
 
 
 @pytest.mark.parametrize("name", REGISTERED)

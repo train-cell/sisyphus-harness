@@ -7,9 +7,9 @@ import type { Command } from "../command.ts";
 import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { hasPerson, type Io, readAll } from "../io.ts";
+import { isSecretName, looksLikeKey } from "../models/settings.ts";
 import { readHidden } from "../read-hidden.ts";
 
-const NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const MOST_BYTES = 16 << 10;
 
 export const keySet: Command = {
@@ -21,6 +21,7 @@ export const keySet: Command = {
 It can be used and replaced, never read again. NAME belongs in "secret" of a provider in config/models.json.`,
   async run({ given, io, output, kernel }) {
     const name = nameIn(given.places);
+    if (looksLikeKey(name)) throw new UsageError(NO_NAME);
     const value = await valueFrom(io, name);
     const owner = await kernel.owner();
     await owner.call("trust.secret_set", { name, value });
@@ -59,10 +60,13 @@ export const keyStatus: Command = {
   },
 };
 
+/** The word may be the key itself, so it is not repeated. */
+const NO_NAME =
+  "NAME has small letters, digits, dots and dashes, 64 at most, like openai-key. It is never the key itself";
+
 function nameIn([name = ""]: readonly string[]): string {
-  if (NAME.test(name)) return name;
-  // The word may be the key itself, so it is not repeated.
-  throw new UsageError("NAME has small letters, digits, dots and dashes. It is not the key itself");
+  if (isSecretName(name)) return name;
+  throw new UsageError(NO_NAME);
 }
 
 /** A secret, typed without an echo or from a pipe. */

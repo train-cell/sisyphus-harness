@@ -109,6 +109,19 @@ it.each([
   expect(snapshotTree(place)).toEqual(files);
 });
 
+it("asks which one when two other projects have the name that was said", async () => {
+  const second = projectIn("second", "ledger-archive");
+  expect((await run(["Έτρεξα τα τεστ."], { cwd: second })).exit).toBe(0);
+  const [before, files] = [await runs(), snapshotTree(place)];
+  const said = await run([GOES[0][1], "--continue"]);
+  expect(said.exit).toBe(3);
+  expect(said.err).toContain("Several projects have this name:");
+  for (const one of ["work/ledger-work", "archive/ledger-archive", "second/ledger-archive"])
+    expect(said.err).toContain(`/${one}\n`);
+  expect(await runs()).toEqual(before);
+  expect(snapshotTree(place)).toEqual(files);
+});
+
 it("understands the folder in the form in which it was shown", async () => {
   const said = await run(["στο άλλο project;", "--continue"]);
   const shown = /~\/\S+\/ledger-archive/.exec(said.err)?.[0];

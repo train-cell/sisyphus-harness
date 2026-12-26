@@ -213,15 +213,25 @@ function finish(
   given: AssistantMessage,
   attempt: ModelAttempt,
 ): void {
-  const message = withWholeText(given);
-  const checked = checkAnswer(attempt.wire(), call.tools, sayableIn(message));
-  const written = asWritten(message, checked, call.turn);
+  const { message: written, checked } = readAnswer(given, attempt, call.tools, call.turn);
   call.onAnswer(written, checked);
   const reason =
     written.stopReason === "toolUse" || written.stopReason === "length"
       ? written.stopReason
       : "stop";
   out.push({ type: "done", reason, message: { ...written, stopReason: reason } });
+}
+
+/** A whole answer as it stays in the conversation, and what the strict checks say about it. */
+export function readAnswer(
+  given: AssistantMessage,
+  attempt: ModelAttempt,
+  tools: ModelCall["tools"],
+  turn: number,
+): { readonly message: AssistantMessage; readonly checked: CheckedAnswer } {
+  const message = withWholeText(given);
+  const checked = checkAnswer(attempt.wire(), tools, sayableIn(message));
+  return { message: asWritten(message, checked, turn), checked };
 }
 
 /** The record and the providers take only text without broken letters, and a strange server may send no text at all. */
@@ -273,6 +283,7 @@ function asWritten(
       id: ownId(call, index, turn, taken),
       name: SENDABLE_NAME.test(call.name) ? call.name : "unknown_tool",
       arguments: call.values,
+      ...(call.signature === undefined ? {} : { thoughtSignature: call.signature }),
     }),
   );
   const theirs = message.content.filter((part) => part.type === "toolCall");

@@ -13,7 +13,7 @@ mod devices;
 mod seal;
 mod store;
 
-pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, Sealed};
+pub use action::{Action, Answers, Bound, CHANGE, Decider, Pending, Question, Review, Sealed};
 pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices, PROGRAM};
 pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
@@ -43,6 +43,26 @@ const WAIT_MS: i64 = 15 * 60 * 1000;
 const REVIEWER: &str = "auto-review";
 /// A record changes at most twice before it is over: it gets its answer, and it is used.
 const ROUNDS: u32 = 4;
+
+/// An answer that may be given: everything that `decide` asks has been asked, and nothing is written yet.
+#[derive(Debug)]
+pub struct Answered {
+    from: Sealed,
+    to: Sealed,
+}
+
+impl Answered {
+    /// The question as it stands.
+    #[must_use]
+    pub const fn question(&self) -> &Sealed {
+        &self.from
+    }
+
+    #[must_use]
+    pub fn is_yes(&self) -> bool {
+        self.to.status == ApprovalStatus::Approved
+    }
+}
 
 /// Creates, answers and uses approvals.
 #[derive(Debug)]
@@ -103,7 +123,8 @@ impl Approvals {
         self.key.mark(device)
     }
 
-    /// The mark of the owner's yes to a change of the harness. Only for a yes that came over a connection of the owner.
+    /// The mark of the owner's yes to a change of the harness. Only for a yes that came over a connection of the owner, or that a device of
+    /// theirs gives to a question that names it (D67).
     pub fn mark_change(&self, yes: &Value) -> Result<String> {
         self.key.mark_change(yes)
     }
@@ -326,6 +347,64 @@ impl Approvals {
         decision: &ApprovalDecision,
         now_ms: i64,
     ) -> Result<Sealed> {
+        let Answered { from, to } = self.check_answer(decider, decision, now_ms)?;
+        if from.is_about_a_change() {
+            return Err(refused(
+                Code::Internal,
+                "the answer to a change of the harness is written together with the change",
+            ));
+        }
+        self.swap(&from, to, None)
+    }
+
+    /// The answer of a person to a change of the harness. The store writes `effect` in the same step, so there is no answer without what it
+    /// does to the change. A yes is used at once, and only when the change is what the question says: `now` is the change as it is at this
+    /// moment. A no needs none.
+    pub fn decide_change(
+        &self,
+        answered: Answered,
+        now: Option<&Action>,
+        effect: &Effect,
+        now_ms: i64,
+    ) -> Result<Sealed> {
+        let is_yes = answered.is_yes();
+        let Answered { from, mut to } = answered;
+        if !from.is_about_a_change() {
+            return Err(refused(
+                Code::Internal,
+                "this question is not about a change of the harness",
+            ));
+        }
+        if is_yes {
+            let now =
+                now.ok_or_else(|| refused(Code::Internal, "a yes needs the change as it is now"))?;
+            now.check_same(&from)?;
+            to.record.consumed_at_utc = Some(utc(now_ms)?);
+        }
+        self.swap(&from, to, Some(effect))
+    }
+
+    /// Ends a question that asks about something that is not so any more. False when it has its end already.
+    pub fn close(&self, approval_id: &Id) -> Result<bool> {
+        let record = self.load(approval_id)?;
+        if record.status != ApprovalStatus::Pending {
+            return Ok(false);
+        }
+        self.end(&record, ApprovalStatus::Expired)
+    }
+
+    /// One question or answer as it is kept, when its seal is right.
+    pub fn look(&self, approval_id: &Id) -> Result<Sealed> {
+        self.load(approval_id)
+    }
+
+    /// Whether this one may give this answer now, and what is written when it is given.
+    pub fn check_answer(
+        &self,
+        decider: &Decider,
+        decision: &ApprovalDecision,
+        now_ms: i64,
+    ) -> Result<Answered> {
         let record = self.load(&decision.approval_id)?;
         let kind = decider.principal.kind;
         let has_grant = match kind {
@@ -403,7 +482,10 @@ impl Approvals {
         };
         decided.record.resolved_by_surface = Some(surface);
         decided.bound.get_or_insert_default().answered_by = Some(decider.principal.clone());
-        self.swap(&record, decided, None)
+        Ok(Answered {
+            from: record,
+            to: decided,
+        })
     }
 
     /// Uses an approval, right before its action. `now` is the action as it is at this moment, with the base as it is at this
@@ -439,18 +521,7 @@ impl Approvals {
             self.end(&record, ApprovalStatus::Expired)?;
             return Err(expired());
         }
-        if let Some(name) = now.drift(&record) {
-            return Err(refused(
-                Code::ApprovalDrift,
-                format!("{name} is not what was approved; ask again"),
-            ));
-        }
-        if now.base_revision != record.base_revision {
-            return Err(refused(
-                Code::StaleBase,
-                "base_revision has moved since the approval; ask again",
-            ));
-        }
+        now.check_same(&record)?;
         // A review never had a word to say about this, whatever it was asked before.
         if record.review().is_some() && now.ring.is_some() {
             return Err(refused(Code::Denied, "only a person says yes to this"));

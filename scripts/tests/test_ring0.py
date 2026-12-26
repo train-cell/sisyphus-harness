@@ -58,9 +58,27 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         ("Policy/Promotion.json", True),
         ("crates/harness-kernel/src/main.rs", True),
         ("evals/frozen/tasks/a/x.py", True),
+        ("evals/dev/tasks/a/x.py", True),
+        ("evals/dev/arms/scripted.py", False),
+        ("evals/generator/kit.py", True),
+        ("evals/contracts/rings.json", True),
+        ("evals/contracts/review/actions.json", True),
+        ("evals/contracts/literals.json", False),
+        ("crates/harness-tokenizer/src/lib.rs", True),
+        ("defaults/permissions/default.toml", True),
         (".github/workflows/ci.yml", True),
         ("Cargo.lock", True),
         ("crates/harness-edit/src/lib.rs", False),
+        ("crates/harness-edit/Cargo.toml", True),
+        ("crates/Cargo.toml", True),
+        ("crates/harness-codeidx/build.rs", True),
+        ("crates/harness-edit/src/bin/harness-kernel.rs", True),
+        ("crates/harness-edit/src/bin/Harness-Kernel/main.rs", True),
+        ("crates/harness-codeidx/src/bin/harness-code.rs", False),
+        ("pyproject.toml", True),
+        ("python/tests/pyproject.toml", True),
+        ("python/statistics.pyc", True),
+        ("tomllib.pyc", True),
         ("packages/runtime/src/a.ts", False),
         ("defaults/skills/a/SKILL.md", False),
         # The folder itself, and other spellings of the same place.
@@ -97,6 +115,10 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         (".cache/target/release/Harness-Kernel", True),
         ("bin/harness-kernel", True),
         ("target/release/harness-kernel", True),
+        (".cache/cargo/config.toml", True),
+        (".cache/cargo/registry/src/index/one-1.0.0/src/lib.rs", True),
+        (".cache/uv/archive-v0/one/main.py", True),
+        (".cache/pnpm-store/v11/files/one", True),
         (".cache/own-target/debug/harness-kernel", False),
         (".cache/target/debug/harness-code", False),
         (".cache/target/debug/deps/a.o", False),
@@ -105,6 +127,8 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         ("node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js", True),
         ("packages/protocol/node_modules/zod", True),
         ("packages/organ-sdk/node_modules/@harness/protocol", True),
+        ("packages/testkit/src/egress/guard.ts", True),
+        ("packages/testkit/src/demo/main.ts", False),
         ("packages/hooks/src/runner.ts", False),
         ("examples/one/node_modules/a.js", False),
     ],
@@ -148,6 +172,13 @@ def test_every_protected_path_has_a_reviewer() -> None:
         wanted.add(name if anywhere else f"/{name}")
     # Who decides about the project needs a reviewer too, and is no part of Ring 0.
     assert {line[0] for line in lines} == wanted | {"/GOVERNANCE.md"}
+
+
+def test_the_guide_for_the_owner_names_every_pattern_and_no_other_one() -> None:
+    guide = (REPO / ring0.GUIDE).read_text(encoding="utf-8")
+    table = guide.split("| Group | Patterns |", 1)[1].split("\n\n", 1)[0]
+    named = [name for line in table.splitlines()[2:] for name in re.findall(r"`([^`]+)`", line)]
+    assert sorted(named) == sorted(ring0.patterns(REPO))
 
 
 def test_the_python_part_refuses_to_seal_without_a_person(sandbox_repo: Path) -> None:
@@ -231,6 +262,60 @@ def test_hook_lets_other_files_pass_after_sealing(sealed: Path) -> None:
     (sealed / "docs/note.md").write_text("fine\n", encoding="utf-8")
     done = commit(sealed)
     assert "Ring 0" not in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("way", "found"),
+    [
+        ("a commit", None),
+        ("a merge", ["changed: policy/licenses.toml"]),
+        ("a cherry-pick", ["changed: policy/licenses.toml"]),
+        ("a rebase", ["changed: policy/licenses.toml"]),
+        ("no verify", ["changed: policy/licenses.toml"]),
+        ("another hook on the disk", ["changed: policy/licenses.toml"]),
+        ("a new line in the seal", []),
+    ],
+)
+def test_the_ways_past_the_hook_that_the_guide_names(
+    sealed: Path, tmp_path: Path, way: str, found: list[str] | None
+) -> None:
+    """What the hook lets through, and what the comparison with the seal says afterwards."""
+    hooks = REPO / ".githooks"
+    if way == "another hook on the disk":
+        hooks = tmp_path / "hooks"
+        hooks.mkdir()
+        (hooks / "pre-commit").symlink_to("/usr/bin/true")
+
+    def git(*words: str) -> int:
+        command = ["git", "-C", str(sealed), "-c", f"core.hooksPath={hooks}", *words]
+        marked = {**os.environ, "HARNESS_AGENT": "1"}
+        return subprocess.run(command, capture_output=True, check=False, env=marked).returncode
+
+    ways = {
+        "a merge": ["merge", "--no-ff"],
+        "a cherry-pick": ["cherry-pick"],
+        "a rebase": ["rebase"],
+    }
+    by_another_branch = way in ways
+    if by_another_branch:
+        stage(sealed, "switch", "-q", "-c", "other")
+    change_policy(sealed)
+    if way == "a new line in the seal":
+        seal_copy(sealed)
+        stage(sealed, "add", "-A")
+    past = ["--no-verify"] if by_another_branch or way.startswith(("no v", "a new")) else []
+    done = git("commit", "-q", "-m", "a change", *past)
+    if by_another_branch:
+        stage(sealed, "switch", "-q", "main")
+        (sealed / "beside.txt").write_text("main goes on", encoding="utf-8")
+        stage(sealed, "add", "beside.txt")
+        stage(sealed, "commit", "-q", "--no-verify", "-m", "beside Ring 0")
+        if way == "a rebase":
+            stage(sealed, "switch", "-q", "other")
+        done = git(*ways[way], "main" if way == "a rebase" else "other")
+    assert (done == 0) == (found is not None)
+    if found is not None:
+        assert ring0.differences(sealed) == found
 
 
 def test_the_programs_that_judge_are_protected_and_not_in_the_seal(sandbox_repo: Path) -> None:
