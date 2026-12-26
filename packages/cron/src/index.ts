@@ -21,7 +21,7 @@ export { type FailureReason, type Language, languageOf, statusText } from "./say
 export { parseExpression } from "./schedule/expression.ts";
 export { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 export { type QuietHours, quietUntil } from "./schedule/quiet.ts";
-export { localText, Zone } from "./schedule/zone.ts";
+export { localText, Zone, zoneOf } from "./schedule/zone.ts";
 export { Scheduler, type Standing } from "./scheduler.ts";
 export {
   CronService,
