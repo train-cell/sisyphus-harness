@@ -59,7 +59,7 @@ from harness_evolve.propose.words import (
     undo,
     weakness,
 )
-from harness_evolve.propose.writer import UNFIT, Writer, draft_from, wish_for
+from harness_evolve.propose.writer import UNFIT, Model, Writer, draft_from, wish_for
 from harness_evolve.suites import OPEN_SUITE, largest_limit, protected_in, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
@@ -89,6 +89,16 @@ _REFUSALS: Final = {
     # The files of this one part are damaged, or they are not where they belong. The others go on.
     "ERR_ARTIFACT_CORRUPT": "refused",
     "ERR_ARTIFACT_PATH": "refused",
+}
+
+
+# What a model has written, and why it is no change that anybody would try.
+_UNFIT: Final = {
+    UNFIT: "unfit",
+    "ERR_TWO_CHANGES": "unfit",
+    "ERR_NO_CHANGE": "unfit",
+    "ERR_PATCH_UNFIT": "unfit",
+    "ERR_RING0": "ring0",
 }
 
 
@@ -174,13 +184,18 @@ class Proposer:
         wanted = [one for one in parts_for(case) if artifact_id in (None, one[0])]
         if not wanted:
             raise EvolveFailure("ERR_PART", "this part has nothing to do with the case")
-        self._tidy()
+        self.tidy()
         left_out: list[str] = []
         for draft in self._drafts(case, wanted, left_out):
             return self._try(case, shown, draft)
         return self._written(case, shown, wanted, left_out)
 
-    def _tidy(self) -> None:
+    def smaller_one(self, case: Case) -> Draft | None:
+        """A setting, a skill or a rule that nobody has tried for this case yet. A change of the
+        program itself comes only after them."""
+        return next(self._drafts(case, parts_for(case), []), None)
+
+    def tidy(self) -> None:
         """What earlier calls have left: trials without a candidate, and answers without a trial."""
         still_open = tidy(self._system, self._home, self._clock, self.candidates_of)
         forget_others(self._home, map(writes_of, still_open))
@@ -273,7 +288,7 @@ class Proposer:
         version already. `switch`: the switch that must be on for this kind of lesson."""
         if not is_on(self._system, switch):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{switch} is off, so nothing is proposed")
-        self._tidy()
+        self.tidy()
         # A person reads the lines of a rule and decides, so nothing is compared. A skill goes
         # through the gate (`runs.is_taught`).
         nothing = Amount.of(0.0, 0, 0.0) if draft.part.kind == RULE else None
@@ -301,7 +316,7 @@ class Proposer:
         person wants to know and nothing is proposed, so no comparison is paid."""
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
-        self._tidy()
+        self.tidy()
         nothing = Amount.of(0.0, 0, 0.0)
         comparison = nothing if is_only_told else self._comparison(case, beside=most)
         if is_free:
@@ -446,12 +461,35 @@ class Proposer:
         if self._writer is None or found is None:
             return none_for(case, "nothing_left", "; ".join(dict.fromkeys(left_out)))
         part, tried = found
-        model = self._writer.model
-        level = self._system.call("ability.level", model.named())
-        if level["level"] < 1:
-            return none_for(case, "level", level["text"])
-        worth = self.worth_of(case)
+        # A lesson that was tried for this part has words of a person in it.
+        mine = [(one.what, one.how) for one in tried if one.case_id == case.case_id and one.what]
+
+        def write(trial: Trial) -> Draft:
+            draft = self._ask(case, part, trial, mine)
+            the_one_change(part.files, draft.files)
+            return draft
+
         most = Amount.of(self._writer.most_usd, WRITING_TOKENS, 0.0)
+        return self.by_model(case, shown, part, self._writer.model, most, write)
+
+    def by_model(
+        self,
+        case: Case,
+        shown: Reproduction,
+        part: Part,
+        model: Model,
+        most: Amount,
+        write: Callable[[Trial], Draft],
+        *,
+        level: int = 1,
+    ) -> Proposal | NoProposal:
+        """A change that a model writes. `most` is set aside for that together with the comparison,
+        and `write` charges what was used. `level`: how able the model has to be, as it was
+        measured. When `write` raises that its answer is unfit, the trial has ended."""
+        measured = self._system.call("ability.level", model.named())
+        if measured["level"] < level:
+            return none_for(case, "level", measured["text"])
+        worth = self.worth_of(case)
         costs = Costs(worth.costs.trial.plus(most), REVIEW, worth.costs.upkeep)
         worth = Worth(worth.lane, worth.occasions, worth.saving_each, costs)
         if not worth.goes:
@@ -460,20 +498,15 @@ class Proposer:
         with self._trial(case, part, writing) as trial:
             try:
                 trial.begin(self._comparison(case, beside=most))
-                # A lesson that was tried for this part has words of a person in it.
-                mine = [
-                    (one.what, one.how) for one in tried if one.case_id == case.case_id and one.what
-                ]
-                draft = self._ask(case, part, trial, mine)
-                the_one_change(part.files, draft.files)
+                draft = write(trial)
             except Refused as refused:
                 return none_for(case, refused.code, refused.why, worth)
             except EvolveFailure as problem:
                 trial.end(problem.code)
                 forget(self._home, writes_of(trial.asks))
-                if problem.code not in (UNFIT, "ERR_TWO_CHANGES", "ERR_NO_CHANGE"):
+                if (meaning := _UNFIT.get(problem.code)) is None:
                     raise
-                return none_for(case, "unfit", problem.message, worth)
+                return none_for(case, meaning, problem.message, worth)
             # What the answer has really used, also when that is more than it was allowed.
             costs = replace(costs, trial=self._expected(case).plus(trial.spent))
             worth = replace(worth, costs=costs)

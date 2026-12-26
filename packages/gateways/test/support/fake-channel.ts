@@ -122,7 +122,10 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     return reply(response, 404, { error: "no such route" });
   }
 
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,

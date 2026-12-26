@@ -25,6 +25,9 @@ FILE: Final = "arms.json"
 PLACES: Final = "places.json"
 
 
+type Files = Mapping[str, bytes]
+
+
 @dataclass(frozen=True, slots=True)
 class Tried:
     """An arm of the arena (docs/guides/ARENA.md). `{part}` in its command is a folder that has the
@@ -44,11 +47,24 @@ class Tried:
         """What a model on this computer uses has no price."""
         return self.arm.get("local") is not True
 
+    # intentionally empty: a part of the store needs nothing
+    def prepare(self, folder: Path, places: Places, old: Files, new: Files) -> None:
+        """Whatever the versions need beside their files, before the first attempt and again after a
+        stop."""
+
+    def where(self, place: str) -> str:
+        """What stands for `{part}` when the files of a version lie in this folder."""
+        return place
+
+    def check(self, places: Places, old: Files, new: Files) -> None:
+        """No attempt has changed what the next one works with."""
+        places.check(old, new)
+
     def arms(self, folder: Path, places: Places, versions: Mapping[str, str | None]) -> list[Arm]:
         """The old version twice, so that its noise is seen, and the new one."""
         entries = []
         for name in ARMS:
-            which = places.new if name == CANDIDATE else places.old
+            which = self.where(places.new if name == CANDIDATE else places.old)
             command = [str(word).replace(PLACE, which) for word in self.arm["command"]]
             label = version_of(self.arm["version"], versions[name])
             entries.append({**self.arm, "name": name, "version": label, "command": command})

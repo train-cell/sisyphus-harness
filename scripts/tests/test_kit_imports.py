@@ -78,7 +78,8 @@ def test_the_kit_that_the_kernel_starts_loads_only_ring0() -> None:
 
 def test_the_walk_begins_at_each_file_that_the_kernel_names() -> None:
     kernel = (REPO / "crates/harness-kernel/src").rglob("*.rs")
-    texts = [path.read_text(encoding="utf-8") for path in kernel]
+    # The tests at the end of a file name places that do not have to be there.
+    texts = [path.read_text(encoding="utf-8").split("#[cfg(test)]")[0] for path in kernel]
     named = {name for text in texts for name in re.findall(r'"(packages/[^"]+\.\w+)"', text)}
     assert named and {REPO / name for name in named} <= set(PROGRAMS)
 

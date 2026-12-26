@@ -38,8 +38,7 @@
 /target/*/harness-kernel         @owner
 /packages/organ-sdk/             @owner
 /packages/testkit/package.json   @owner
-/packages/testkit/src/errors.ts  @owner
-/packages/testkit/src/egress/    @owner
+/packages/testkit/src/           @owner
 /node_modules/                   @owner
 /packages/*/node_modules/        @owner
 /Cargo.toml                      @owner
@@ -82,4 +81,12 @@ biome.jsonc                      @owner
 /vite.config.*                   @owner
 /vitest.config.*                 @owner
 /vitest.workspace.*              @owner
+/postcss.config.*                @owner
+/.postcssrc*                     @owner
+/crates/.gitignore               @owner
+/crates/**/.gitignore            @owner
+/packages/.gitignore             @owner
+/packages/**/.gitignore          @owner
+/python/.gitignore               @owner
+/python/**/.gitignore            @owner
 /GOVERNANCE.md                   @owner

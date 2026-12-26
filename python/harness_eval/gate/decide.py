@@ -103,6 +103,10 @@ def _rights(evidence: Evidence, rules: RingRules) -> Check:
     if not facts.asks_for:
         return passed("rights", "it asks for nothing new")
     wanted = ", ".join(facts.asks_for)
+    if facts.is_core:
+        # All of it runs with the rights of the program, and what limits those is Ring 0. It comes
+        # with tests, so there is always a new file (`crates/harness-kernel/src/proposed.rs`).
+        return passed("rights", f"whoever merges it sees what it brings: {wanted}")
     if not facts.is_new:
         text = f"a change of a part that is there asks for more: {wanted}"
         return failed("rights", "REJECT_MORE_RIGHTS", text)

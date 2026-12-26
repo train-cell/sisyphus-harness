@@ -1,0 +1,194 @@
+//! A person merges a change of the core, and the kernel sees that in the checkout out of which it runs (plan §10.8, H10 "Core change review",
+//! decision D57). It puts nothing there itself, and it writes down no step that nobody has taken.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::candidates::{wish, written};
+use common::evolving::{Lab, NIGHT, code_of};
+use common::machine::ok;
+use harness_ledger::evolution::conformance;
+use serde_json::{Value, json};
+use std::fs;
+
+const PART: &str = "core.packages.context";
+const CODE: &str = "packages/context/src/μερίδιο.ts";
+const TEST: &str = "packages/context/test/share.test.ts";
+const OLD: &str = "export const share = 1;\n";
+const NEW: &str = "export const share = 2;\n";
+const PROOF: &str = "// a test\n";
+const SHADOW: &str = "promotion.start_shadow";
+const DAY_MS: i64 = 86_400_000;
+
+type File<'a> = (&'a str, &'a str);
+
+fn writes(lab: &Lab, path: &str, text: &str) {
+    let place = lab.checkout.root.join(path);
+    fs::create_dir_all(place.parent().unwrap()).unwrap();
+    fs::write(place, text).unwrap();
+}
+
+fn staged(lab: &mut Lab, files: &[File<'_>]) -> String {
+    let manifest = written(&lab.home, PART, "core_code", "ring_1", files);
+    let ask = json!({"candidate": PART, "manifest": manifest});
+    ok(&mut lab.system, "store.stage_candidate", ask);
+    manifest["sha256"].as_str().unwrap().to_owned()
+}
+
+/// A repair with its test, and the gate has said yes. The person is asked about it now.
+fn waits_for_its_person(lab: &mut Lab, id: &str) {
+    // One part has one trial in a day.
+    lab.pass(DAY_MS + 1_000);
+    writes(lab, CODE, OLD);
+    let (old, new) = (
+        staged(lab, &[(CODE, OLD)]),
+        staged(lab, &[(CODE, NEW), (TEST, PROOF)]),
+    );
+    let locks = json!([{"kind": "artifact", "name": PART}]);
+    let trial =
+        json!({"cluster_id": id, "artifact_id": PART, "part": "evolution", "run_id": NIGHT});
+    let ask = json!({"command_id": format!("trial-{id}"), "locks": locks, "owner": id, "wait_ms": 0, "trial": trial});
+    let begun = ok(&mut lab.system, "guards.acquire_lock", ask);
+    let ask = json!({"locks": locks, "owner": id});
+    ok(&mut lab.system, "guards.release_lock", ask);
+    let trial_id = begun["trial"]["trial_id"].as_str().unwrap();
+    let mut wish = wish(id, PART, Some(&old), &new, trial_id);
+    wish["cluster_id"] = json!(id);
+    ok(&mut lab.system, "promotion.propose", wish);
+    judged(lab, id, &new);
+    lab.decide(id, "accept", "owner_merge", 0.0);
+    let story = lab.step(SHADOW, id);
+    assert_eq!(
+        (&story["status"], &story["waits_for"]),
+        (&json!("awaiting_approval"), &json!("owner"))
+    );
+}
+
+/// What the judge of the core has found. That one runs all the tests of a checkout, and has tests of its own (`python/tests/harness_evolve/core`).
+fn judged(lab: &Lab, id: &str, version: &str) {
+    let receipt = json!({
+        "receipt_id": format!("conf-{id}"), "candidate_id": id, "candidate_sha256": version, "kit_sha256": "a".repeat(64),
+        "checks_total": 17, "checks_passed": 17, "negative_total": 10, "negative_refused": 10, "not_judged": 0,
+        "passed": true, "failed": [], "checked_utc": "2026-12-25T10:00:00.000Z",
+    });
+    let ledger = lab.ledger();
+    ledger
+        .write(|tx| conformance::note_in(&ledger, tx, &receipt))
+        .unwrap();
+}
+
+fn merges(lab: &Lab) {
+    writes(lab, CODE, NEW);
+    writes(lab, TEST, PROOF);
+}
+
+#[test]
+fn a_merged_change_is_in_use_and_one_that_is_taken_out_again_is_not() {
+    let mut lab = Lab::new();
+    waits_for_its_person(&mut lab, "cand-1");
+    lab.approve("cand-1");
+    // A yes merges nothing, and the kernel does not either.
+    for _ in 0..2 {
+        assert_eq!(lab.step_refused(SHADOW, "cand-1"), "ERR_OWNER_MERGES");
+    }
+    assert_eq!(
+        fs::read_to_string(lab.checkout.root.join(CODE)).unwrap(),
+        OLD
+    );
+    merges(&lab);
+    let story = lab.step(SHADOW, "cand-1");
+    assert_eq!(story["status"], "promoted");
+    assert!(story["way"]["promoted_at"].is_string(), "{story}");
+    // The store gives it to nobody: no run works with a version of the core.
+    assert_eq!(lab.live(PART), None);
+    // The next change of the same package begins from what stands there now.
+    assert_eq!(lab.step(SHADOW, "cand-1")["status"], "promoted");
+
+    let refused = lab.undo("cand-1", json!({}));
+    assert_eq!(code_of(&refused), "ERR_OWNER_MERGES");
+    assert_eq!(lab.status("cand-1"), "promoted");
+    writes(&lab, CODE, OLD);
+    fs::remove_file(lab.checkout.root.join(TEST)).unwrap();
+    let story = lab.undo("cand-1", json!({}))["result"].clone();
+    assert_eq!(
+        (&story["status"], &story["reason"]),
+        (&json!("rolled_back"), &json!("Δεν μου άρεσε"))
+    );
+}
+
+/// The last good state and the conversations that go on know the parts of the store. The program itself has no version there that anybody could go
+/// back to or keep.
+#[test]
+fn a_merged_change_is_no_part_of_the_store() {
+    let mut lab = Lab::new();
+    let seen = ok(&mut lab.owner, "store.last_good", json!({}))["live_sha256"].clone();
+    let ask = json!({"live_sha256": seen});
+    ok(&mut lab.owner, "store.keep_good", ask);
+    let before = lab.begun("before", "pilot");
+    waits_for_its_person(&mut lab, "cand-1");
+    lab.approve("cand-1");
+    merges(&lab);
+    assert_eq!(lab.step(SHADOW, "cand-1")["status"], "promoted");
+    assert_eq!(
+        lab.arms(&before.run).len(),
+        0,
+        "an old conversation has the program as it is"
+    );
+    // Long enough for a comparison, if there was anything to compare.
+    lab.pass(60 * DAY_MS);
+    let now = ok(&mut lab.owner, "store.last_good", json!({}));
+    assert_eq!(
+        (&now["due"], &now["since"]["changes"]),
+        (&Value::Null, &json!([])),
+        "{now}"
+    );
+}
+
+#[test]
+fn a_change_of_code_that_has_moved_on_is_given_up_and_may_come_again() {
+    let mut lab = Lab::new();
+    // Before the yes, and after it.
+    for (id, says_yes) in [("cand-1", false), ("cand-2", true)] {
+        waits_for_its_person(&mut lab, id);
+        if says_yes {
+            lab.approve(id);
+        }
+        writes(&lab, CODE, "export const share = 3;\n");
+        let story = lab.step(SHADOW, id);
+        assert_eq!(story["status"], "undecided", "{id}");
+        let why = story["reason"].as_str().unwrap();
+        assert!(why.contains("another one now"), "{why}");
+    }
+    // Nothing is known against the change, so it counts as no failure.
+    let brake = ok(&mut lab.owner, "ability.brake", json!({}));
+    assert_eq!(brake["everybody"]["failed"], 0);
+}
+
+#[test]
+fn nothing_is_merged_without_a_yes_or_with_a_part_of_the_change() {
+    let mut lab = Lab::new();
+    waits_for_its_person(&mut lab, "cand-1");
+    merges(&lab);
+    // It stands in the code, and still its person has not said that they have read this version.
+    assert_eq!(lab.step(SHADOW, "cand-1")["status"], "awaiting_approval");
+    lab.approve("cand-1");
+    fs::remove_file(lab.checkout.root.join(TEST)).unwrap();
+    let story = lab.step(SHADOW, "cand-1");
+    assert_eq!(
+        story["status"], "undecided",
+        "without its test it is another change"
+    );
+}
+
+/// Whoever can write into the ledger still has no yes, because the mark of the kernel is not there.
+#[test]
+fn a_forged_word_of_the_gate_merges_nothing() {
+    let mut lab = Lab::new();
+    waits_for_its_person(&mut lab, "cand-1");
+    lab.approve("cand-1");
+    lab.any_sql("UPDATE rollouts SET approval_mark = 'x' WHERE candidate_id = 'cand-1'");
+    merges(&lab);
+    assert_eq!(lab.step_refused(SHADOW, "cand-1"), "ERR_APPROVAL_TAMPERED");
+    let told: Value = lab.story("cand-1");
+    assert_eq!(told["status"], "approved");
+}

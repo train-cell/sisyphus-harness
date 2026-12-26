@@ -27,10 +27,16 @@ let queries = 0;
 beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), "egress-holes-"));
   server = net.createServer((socket) => socket.end());
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  await new Promise<void>((resolve, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
   port = (server.address() as net.AddressInfo).port;
   nameServer = dgram.createSocket("udp4");
-  await new Promise<void>((resolve) => nameServer.bind(0, "127.0.0.1", () => resolve()));
+  await new Promise<void>((resolve, fail) => {
+    nameServer.once("error", fail);
+    nameServer.bind(0, "127.0.0.1", () => resolve());
+  });
   queries = 0;
   nameServer.on("message", () => {
     queries += 1;
@@ -262,7 +268,10 @@ describe("egress guard: UDP and fetch", () => {
     const local = http.createServer((_request, response) => {
       response.writeHead(302, { location: `http://${OUTSIDE}:8099/` }).end();
     });
-    await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", () => resolve()));
+    await new Promise<void>((resolve, fail) => {
+      local.once("error", fail);
+      local.listen(0, "127.0.0.1", () => resolve());
+    });
     const open = (local.address() as net.AddressInfo).port;
     try {
       guard = installEgressGuard({ allowLoopbackPorts: [open] });

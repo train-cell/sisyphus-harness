@@ -15,11 +15,16 @@ type Owner = Pick<KernelClient, "call">;
 /** The code that the record keeps when the person gives no reason. */
 const OWNER_NO = "OWNER_NO";
 
-/** The change that a word names, when it waits for the person. */
-export async function waiting(owner: Owner, typed: string, words: Words): Promise<AnyChange> {
+/** The change that a word names, when it waits for the person. A no can come before that: then nothing is spent on trying it. */
+export async function waiting(
+  owner: Owner,
+  typed: string,
+  words: Words,
+  { isNo = false } = {},
+): Promise<AnyChange> {
   const change = await findChange(owner, typed, words, ["awaiting_approval"]);
   const standing = standingOf(change);
-  if (standing !== "awaiting_approval")
+  if (standing !== "awaiting_approval" && !(isNo && standing === "staged"))
     throw new UsageError(words.waitsForNobody(words.states[standing]));
   return change;
 }
@@ -74,5 +79,7 @@ async function unlessDecided<Said>(
 }
 
 /** What comes after a yes. */
-export const afterYes = ({ status }: RolloutStory, words: Words): string =>
-  status === "promoted" ? words.inUseNow : words.goesOn;
+export function afterYes(story: RolloutStory, words: Words): string {
+  if (story.artifact_type === "core_code") return words.mergeIt(story.candidate_id);
+  return story.status === "promoted" ? words.inUseNow : words.goesOn;
+}

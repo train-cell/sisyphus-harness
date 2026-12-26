@@ -66,7 +66,10 @@ export async function nameServer(replay: ReplayServer, id: string): Promise<Name
     for await (const piece of said.body ?? []) response.write(piece);
     response.end();
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   return Object.assign(state, {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: async () => {

@@ -44,7 +44,10 @@ export async function rawServer(...answers: RawAnswer[]): Promise<RawServer> {
     });
     response.end(answer?.body ?? "");
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   open.push(server);
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
 }
