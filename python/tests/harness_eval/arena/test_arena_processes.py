@@ -5,7 +5,7 @@ Every process here is one that the test itself started.
 
 from __future__ import annotations
 
-import errno
+import calendar
 import os
 import subprocess
 import sys
@@ -15,8 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_eval.arena import leftovers, processes
-from harness_eval.arena.bare_table import rows
+from harness_eval.arena import bare_table, leftovers, processes
 from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.leftovers import find_marked, stop_recorded
@@ -24,12 +23,13 @@ from harness_eval.arena.processes import (
     Identity,
     Process,
     boot_id,
+    has_room,
     process_table,
     same_start,
     signal_group,
     stop,
 )
-from tests.harness_eval.arena.arena_kit import Tools, few_processes
+from tests.harness_eval.arena.arena_kit import alive, few_processes, wait_for
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
 DEAF = [
@@ -254,36 +254,69 @@ def test_a_not_permitted_answer_stops_nothing_and_raises_nothing() -> None:
     assert signal_group(1, 0) is False
 
 
-@pytest.mark.parametrize("does", ["exit 1", "exit 0", "echo 'ps: no such column'"])
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux shows the processes in a folder")
+@pytest.mark.parametrize("answer", [b"", b"x" * 100, bytes(648)], ids=["none", "short", "empty"])
 def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, does: str
+    monkeypatch: pytest.MonkeyPatch, answer: bytes
 ) -> None:
-    Tools(monkeypatch, tmp_path).does("ps", does)
+    # stands in: a system that refuses the list, or that has another form of it than this one
+    monkeypatch.setattr(bare_table, "_asked", lambda *_: answer)
 
-    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE") as refused:
+    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
         process_table()
 
-    # It has started, so no sandbox was in its way.
-    assert "sandbox" not in str(refused.value)
+
+@pytest.mark.parametrize("hidden", [True, False])
+def test_a_list_of_programs_that_hide_what_they_use_is_no_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hidden: bool
+) -> None:
+    (tmp_path / "stat").write_text("btime 100\n", encoding="ascii")
+    for pid in (os.getpid(), 1 << 30):
+        (tmp_path / str(pid)).mkdir()
+        text = f"{pid} (a) S 1 {pid} " + "0 " * 40
+        (tmp_path / str(pid) / "stat").write_text(text, encoding="ascii")
+    if not hidden:
+        (tmp_path / str(1 << 30) / "cwd").symlink_to("/")
+    # stands in: /proc of Linux that shows the programs of others and nothing about them
+    monkeypatch.setattr(processes, "PROC", tmp_path)
+
+    if hidden:
+        with pytest.raises(ArenaError, match=r"ERR_PROCESS_TABLE: .* what they have open"):
+            process_table()
+    else:
+        assert set(process_table()) == {os.getpid(), 1 << 30}
 
 
-def test_the_list_without_a_new_process_says_the_same_as_ps() -> None:
+def test_the_list_says_the_same_as_ps() -> None:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    ended = subprocess.Popen(["true"])
     try:
-        listed = {pid: item for pid, item in process_table().items() if item.user == os.getuid()}
-        bare = {row[0]: row for row in rows(processes.PROC)}
+        wait_for(lambda: not alive(ended.pid), "the end of `true`")
+        table = process_table()
+        columns = "pid=,ppid=,pgid=,uid=,rss=,stat=,lstart="
+        env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC"}
+        said = subprocess.run(["ps", "-A", "-o", columns], env=env, capture_output=True, text=True)
     finally:
         child.kill()
         child.wait()
+        ended.wait()
+    listed = {int(row[0]): row for line in said.stdout.splitlines() if (row := line.split())}
 
-    # Others come and go between the two looks.
-    both = [pid for pid in bare if pid in listed]
-    assert {child.pid, os.getpid()} <= set(both)
-    assert len(both) > 0.8 * len(listed)
-    for pid in (child.pid, os.getpid()):
-        item = listed[pid]
-        assert bare[pid][1:4] == (item.parent, item.group, item.user)
-        assert processes.same_start(bare[pid][4], item.started)
+    # It has ended and waits for its parent, so it does not count.
+    assert listed[ended.pid][5].startswith("Z")
+    assert ended.pid not in table
+    # Others come and go between the two looks. The first process belongs to another user.
+    both = [pid for pid in table if pid in listed]
+    assert {1, child.pid, os.getpid()} <= set(both)
+    living = [pid for pid, row in listed.items() if not row[5].startswith("Z")]
+    assert len(both) > 0.8 * len(living)
+    for pid in (1, child.pid, os.getpid()):
+        item, row = table[pid], listed[pid]
+        assert [item.parent, item.group, item.user] == [int(number) for number in row[1:4]]
+        moment = time.strptime(" ".join(row[6:]), "%a %b %d %H:%M:%S %Y")
+        assert same_start(item.started, calendar.timegm(moment))
+    own, seen = table[os.getpid()].memory_kb, int(listed[os.getpid()][4])
+    assert abs(own - seen) < 0.2 * seen
 
 
 def test_the_files_of_linux_give_that_list_too(tmp_path: Path) -> None:
@@ -294,28 +327,67 @@ def test_the_files_of_linux_give_that_list_too(tmp_path: Path) -> None:
         rest = " ".join(["0"] * 16)
         (tmp_path / str(pid)).mkdir()
         (tmp_path / str(pid) / "stat").write_text(
-            f"{pid} (a) R (b) {state} 7 9 {rest} {5 * ticks} 0 0\n", encoding="ascii"
+            f"{pid} (a) R (b) {state} 7 9 {rest} {5 * ticks} 0 3 0\n", encoding="ascii"
         )
 
     # The one that has ended and waits for its parent does not count.
-    assert list(rows(tmp_path)) == [(20, 7, 9, os.getuid(), 1005)]
+    memory = 3 * os.sysconf("SC_PAGE_SIZE") // 1024
+    assert list(bare_table.rows(tmp_path)) == [(20, 7, 9, os.getuid(), memory, 1005)]
+
+
+def test_what_a_process_has_open_is_told_with_its_kind(short_path: Path, started: Started) -> None:
+    here = short_path.resolve()
+    code = (
+        "import os, socket, sys, time\nfile = open('ανοιχτό', 'w')\n"
+        "place = socket.socket(socket.AF_UNIX)\nplace.bind(os.path.join(os.getcwd(), 'hand'))\n"
+        "os.chdir('/')\nprint('ready', flush=True)\ntime.sleep(60)"
+    )
+    child = started([sys.executable, "-c", code], cwd=here)
+    assert child.stdout is not None
+    assert child.stdout.readline() == b"ready\n"
+
+    found = set(bare_table.open_names(processes.PROC, child.pid))
+
+    assert ("cwd", "/") in found
+    assert any(kind == "program" and Path(name).is_file() for kind, name in found)
+    assert ("file", str(here / "ανοιχτό")) in found
+    if sys.platform == "darwin":
+        assert ("file", str(here / "hand")) in found
+    # The end that it writes into is told with the number of the end that we read.
+    assert ("pipe", str(os.fstat(child.stdout.fileno()).st_ino)) in found
+    child.kill()
+    child.wait()
+    assert not set(bare_table.open_names(processes.PROC, child.pid))
 
 
 @pytest.mark.skipif(os.getuid() == 0, reason="the administrator has no such limit")
-def test_a_list_that_has_no_room_to_start_says_so_and_sends_nobody_out_of_a_sandbox() -> None:
-    # No room at all, also on a computer where the person has only a few processes.
-    with few_processes(-(1 << 20)), pytest.raises(ArenaError) as refused:
-        process_table()
+def test_whoever_has_no_room_for_a_program_still_sees_who_is_there(
+    started: Started, tmp_path: Path
+) -> None:
+    mark = new_mark()
+    folder = tmp_path / mark
+    folder.mkdir()
+    ours = started(SLEEP, env={"HOME": str(folder)})
+    stands = started(SLEEP, cwd=folder)
+    assert has_room()
 
-    assert refused.value.code == NO_PROCESS_TABLE
-    assert os.strerror(errno.EAGAIN) in str(refused.value)
-    assert "sandbox" not in str(refused.value)
+    # No room at all, also on a computer where the person has only a few processes.
+    with few_processes(-(1 << 20)):
+        assert not has_room()
+        found = find_marked(process_table(), mark)
+        incidents = stop_recorded([], mark, 0.5)
+
+    assert [process.pid for process in found.ours] == [ours.pid]
+    assert [process.pid for process in found.suspected] == [stands.pid]
+    assert (str(ours.pid) in incidents[0], str(stands.pid) in incidents[1]) == (True, True)
+    assert ours.wait(timeout=10) != 0
+    assert stands.poll() is None
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
 def test_a_list_that_a_sandbox_refuses_says_that_the_runner_has_to_start_outside() -> None:
-    # `ps` has the rights of the administrator, and no sandbox lets such a program start by itself.
-    behind = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+    profile = '(version 1)(allow default)(deny sysctl-read (sysctl-name-prefix "kern.proc"))'
+    behind = ["/usr/bin/sandbox-exec", "-p", profile]
     look = "from harness_eval.arena.processes import process_table\nprocess_table()"
     ours = Path(processes.__file__).parents[2]
 

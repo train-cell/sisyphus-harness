@@ -16,7 +16,7 @@ from harness_eval.arena.bounded import RunResult, run_bounded
 from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.processes import Identity
-from tests.harness_eval.arena.arena_kit import Disk, Tools, alive, wait_for
+from tests.harness_eval.arena.arena_kit import Disk, alive, lose_the_list, wait_for
 
 CHILD = (
     "import signal, subprocess, sys, time, pathlib\n"
@@ -299,16 +299,14 @@ def open_files() -> set[str]:
 def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tools = Tools(monkeypatch, tmp_path / "tools")
     monkeypatch.setattr(bounded, "SAMPLE_S", 0.01)
-    monkeypatch.setattr(bounded, "TABLE_WAIT_S", 0.0)
     # A child that left the group has both outputs, so nothing but us closes the pipes.
     child = CHILD.format(own=True).replace(" stdout=subprocess.PIPE)", ")")
     code = child.replace("child.stdout.readline()\n", "") + "time.sleep(60)"
 
     def lose(who: Identity) -> None:
         wait_for((tmp_path / "child.pid").exists, "the child")
-        tools.broken_while("ps", "true")
+        lose_the_list(monkeypatch)
 
     before = open_files()
     with pytest.raises(ArenaError, match=NO_PROCESS_TABLE) as lost:
@@ -317,5 +315,5 @@ def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
     assert open_files() == before
     # The error still holds everything that was open when it came.
     assert lost.tb is not None
-    # The system can say without `ps` who the children were.
-    assert not alive(child_pid(tmp_path))
+    # Without any list nobody can prove who the children were, so this one is left alone.
+    subprocess.run(["/bin/kill", "-9", str(child_pid(tmp_path))], check=True)

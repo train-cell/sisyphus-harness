@@ -183,7 +183,7 @@ def inside_a_sandbox(bench: Bench, *rules: str) -> subprocess.CompletedProcess[s
 def test_a_runner_inside_a_sandbox_says_at_once_that_its_judge_has_no_wall(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
 
-    done = inside_a_sandbox(bench, '(allow process-exec (with no-sandbox) (literal "/bin/ps"))')
+    done = inside_a_sandbox(bench)
 
     assert done.returncode == 0, done.stderr
     first, second = done.stderr.split("\n")[:2]
@@ -196,11 +196,23 @@ def test_a_runner_inside_a_sandbox_says_at_once_that_its_judge_has_no_wall(tmp_p
 
 
 @on_macos
-def test_a_runner_inside_a_sandbox_that_hides_the_processes_refuses_at_once(tmp_path: Path) -> None:
-    # Without the list of processes it could not say what an arm left running.
+@pytest.mark.parametrize(
+    "rules",
+    [
+        '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
+        "(deny process-info*)",
+        # The list is whole here, and what a program has open stays hidden.
+        "(deny process-info*)(allow process-info* (target self))",
+    ],
+    ids=["no list", "nothing about anybody", "nothing about others"],
+)
+def test_a_runner_inside_a_sandbox_that_hides_the_processes_refuses_at_once(
+    tmp_path: Path, rules: str
+) -> None:
+    # Without them it could not say what an arm left running.
     bench = Bench(tmp_path)
 
-    done = inside_a_sandbox(bench)
+    done = inside_a_sandbox(bench, rules)
 
     assert done.returncode == 2
     assert done.stderr.startswith("ERR_PROCESS_TABLE: ")

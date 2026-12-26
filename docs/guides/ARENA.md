@@ -260,8 +260,10 @@ during the attempt and stands in its folder, or that has no parent and uses a fi
 below that folder. It may be your own shell. When somebody still has the output of an arm and cannot
 be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of processes from
 right before the attempt, not with the clock, so setting the clock hides nothing. When the
-system does not answer these questions, that is no proof that nothing is left: the attempt is lost
-because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again.
+system gives no list of processes, or names them and hides what they have open, as some sandboxes
+do, that is no proof that nothing is left: the attempt is lost because of the machine
+(`ERR_PROCESS_TABLE`), and its cell runs again. The runner asks the system by itself and starts no
+program for it, so it also sees a program that took every free place.
 
 **Not seen** is a program that leaves its parents within a quarter of a second, clears its
 environment, closes its output and goes to another folder. It can live on into the next attempt. The
@@ -444,7 +446,7 @@ Not watched, so an arm that changes one of these can still change a verdict unno
 - the other tools of the grader: `node` for TypeScript tasks, `rustc` with its toolchain and the
   linker of the system for Rust tasks, and the sandbox itself (`sandbox-exec` belongs to macOS and
   cannot be changed; `bwrap` on Linux);
-- the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
+- the tool of the runner: `git`;
 - shared libraries outside of Python that it loads, for example OpenSSL;
 - compiled files (`__pycache__`), because Python writes them itself. The grader does not read them,
   and neither does the start program that stands outside of its wall. The judged Python code reads
