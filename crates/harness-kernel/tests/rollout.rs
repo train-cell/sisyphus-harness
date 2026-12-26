@@ -83,7 +83,7 @@ fn nothing_goes_on_by_itself_without_the_seal_and_the_switch() {
     assert_eq!(lab.step(promote, "cand-1")["status"], "promoted");
 }
 
-/// What `sisyphus evolve auto off` says to the person (`packages/cli/src/history/status.ts`) stands on this.
+/// What `evolve auto off` says to the person (`packages/cli/src/history/status.ts`) stands on this.
 #[test]
 fn a_trial_that_has_begun_goes_on_without_the_switch_until_somebody_takes_it_back() {
     let mut lab = Lab::new();

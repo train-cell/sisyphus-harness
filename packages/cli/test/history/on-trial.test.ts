@@ -3,12 +3,14 @@
  * because of it. So the person has to hear of the trial, and of the command that ends it.
  */
 import { readFileSync } from "node:fs";
+import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { Changes, ruleOf } from "../support/changes.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const ID = "cand-on-trial";
+const UNDO = `${BRAND.command} undo ${ID}`;
 const NOBODY = "No new conversation gets it now. The ones that have it keep it.";
 const RULES = new URL("../../../../policy/promotion.json", import.meta.url);
 
@@ -43,7 +45,7 @@ it("is named after a switch went off, with how many get it and the way back", as
   const none = [
     "! On trial now: Κρατά και τον κλάδο",
     "One in five new conversations of one project gets it. Ended so far: 0.",
-    `No switch takes it back, but this does: sisyphus undo ${ID}`,
+    `No switch takes it back, but this does: ${UNDO}`,
   ];
   // The number of the rules, in words.
   expect(JSON.parse(readFileSync(RULES, "utf8"))).toMatchObject({ canary: { share: 0.2 } });
@@ -61,7 +63,7 @@ it("is named after a switch went off, with how many get it and the way back", as
     expect.arrayContaining([
       "! Δοκιμάζεται τώρα: Κρατά και τον κλάδο",
       "Την παίρνει μία στις πέντε νέες συνομιλίες ενός έργου. Τελείωσαν ως τώρα: 1.",
-      `Κανένας διακόπτης δεν την αναιρεί, μόνο αυτό: sisyphus undo ${ID}`,
+      `Κανένας διακόπτης δεν την αναιρεί, μόνο αυτό: ${UNDO}`,
     ]),
   );
 
