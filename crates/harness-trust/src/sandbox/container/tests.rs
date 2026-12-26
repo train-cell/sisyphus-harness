@@ -215,6 +215,8 @@ fn behind(found: &[Mount], project: &Path, name: &str) -> Option<(PathBuf, How)>
 fn a_closed_place_has_no_second_name_in_a_container() {
     let mut case = case();
     fs::write(case.project.join(".git/config"), "x").unwrap();
+    fs::create_dir_all(case.project.join("apps/web/deep")).unwrap();
+    fs::write(case.project.join("apps/web/deep/.env"), "x").unwrap();
     case.spec.writable = vec![case.project.clone()];
     case.spec.protected = vec![case.project.join("tests")];
     case.spec.hidden = vec![case.project.join("sealed")];
@@ -231,6 +233,10 @@ fn a_closed_place_has_no_second_name_in_a_container() {
         "κρυφα\u{301}/.env",
         "sealed/inner/.env",
         "Sealed/inner/.env",
+        "apps/web/deep/.env",
+        "apps/web/Deep/.env",
+        "apps/WEB/deep/.env",
+        "APPS/web/deep/.env",
     ] {
         assert!(project.join(name).exists(), "{name}: a name of the disk");
         assert_eq!(behind(&found, project, name), None, "{name}: {found:?}");

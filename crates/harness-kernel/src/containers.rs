@@ -17,3 +17,23 @@ pub fn id(home: &Home) -> String {
     let place = real.unwrap_or_else(|_| home.root().to_path_buf());
     canonical_sha256(&json!(place.to_string_lossy()))[..16].to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+    use super::*;
+
+    /// Two kernels can use one Docker, and each one removes what has its own label only.
+    #[test]
+    fn each_home_has_an_id_of_its_own_under_every_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let one = Home::prepare(&folder.path().join("one")).unwrap();
+        let other = Home::prepare(&folder.path().join("other")).unwrap();
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(one.root(), &link).unwrap();
+        assert_ne!(id(&one), id(&other));
+        assert_eq!(id(&one), id(&Home::prepare(&link).unwrap()));
+        assert_eq!(id(&one).len(), 16);
+    }
+}

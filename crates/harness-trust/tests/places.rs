@@ -9,6 +9,7 @@ use harness_trust::place::{self, Refusal};
 use harness_trust::sandbox::container::{self, Container, Mount};
 use serde_json::{Value, json};
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -270,4 +271,91 @@ fn a_key_of_the_owner_is_taken_when_a_program_can_use_it() {
         assert_eq!(refused.code(), "ERR_KEY");
         assert!(refused.to_string().contains(why), "{refused}");
     }
+}
+
+/// The shell of the user there reads the last word of `ssh` first, and it can be any one. So each one of this computer gets it here, and what
+/// begins in the end is the same command with the same words.
+#[test]
+fn every_shell_of_a_user_there_begins_the_same_command() {
+    let folder = tempfile::tempdir().unwrap();
+    let there = folder.path().canonicalize().unwrap();
+    fs::create_dir(there.join("a'b $c!")).unwrap();
+    let table = table("remote.json");
+    let mut entry = table["base"]["place"].clone();
+    entry["folder"] = json!(there);
+    let Place::Remote(place) = place::parse(&entry).unwrap() else {
+        panic!("{entry}");
+    };
+    let text = r#"pwd; printf '%s|' "$@"; exit 7"#;
+    let argv = [
+        "/bin/sh",
+        "-c",
+        text,
+        "sh",
+        "a'b\"c\\",
+        "$HOME `id` !! ~ *",
+        "δύο\nγραμμές",
+        "",
+        "%d {a,b}",
+    ];
+    let sign = "0123456789abcdef0123456789abcdef";
+    let words = remote::words(&Remote {
+        place: &place,
+        argv: &argv.map(str::to_owned),
+        folder: "a'b $c!",
+        seconds: 60,
+        sign,
+        values: &std::collections::BTreeMap::new(),
+        way: &["/nowhere".to_owned()],
+    })
+    .unwrap();
+    let mut tried = Vec::new();
+    for shell in ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"] {
+        let places = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+        let mut places = places
+            .map(|folder| Path::new(folder).join(shell))
+            .into_iter();
+        let Some(program) = places.find(|program| program.is_file()) else {
+            continue;
+        };
+        tried.push(shell);
+        let mut child = Command::new(program)
+            .args(["-c", words.last().unwrap()])
+            .env_clear()
+            // An empty home: no settings of the person.
+            .env("HOME", &there)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = child.stdin.take().unwrap();
+        line.write_all(b"theword\n").unwrap();
+        let mut said = [String::new(), String::new()];
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut said[0])
+            .unwrap();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut said[1])
+            .unwrap();
+        // The end of the line is the word to end everything, so it stays open until here.
+        drop(line);
+        assert_eq!(child.wait().unwrap().code(), Some(7), "{shell}: {said:?}");
+        let here = there.join("a'b $c!");
+        let here = here.display();
+        let out = format!("{here}\na'b\"c\\|$HOME `id` !! ~ *|δύο\nγραμμές||%d {{a,b}}|");
+        assert_eq!(said[0], out, "{shell}");
+        assert_eq!(
+            said[1],
+            format!("{sign} begin\n\ntheword end 7\n"),
+            "{shell}"
+        );
+    }
+    assert!(tried.contains(&"sh"), "{tried:?}");
 }

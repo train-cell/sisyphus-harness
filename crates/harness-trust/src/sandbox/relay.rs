@@ -48,10 +48,16 @@ pub fn addresses(host: &str, port: u16, is_nearby: bool, stop: &Stop) -> Result<
             Err(_) => return Err(unavailable("no name server has answered")),
         }
     };
+    allowed(host, &found, is_nearby)?;
+    Ok(found)
+}
+
+/// All of them count: a name server that is not honest could put a near address behind a far one.
+fn allowed(host: &str, found: &[SocketAddr], is_nearby: bool) -> Result<()> {
     if found.is_empty() {
         return Err(unavailable(&format!("nobody knows the computer {host}")));
     }
-    for address in &found {
+    for address in found {
         match reach(address.ip()) {
             Reach::Nowhere => {
                 return Err(unavailable(&format!(
@@ -67,7 +73,7 @@ pub fn addresses(host: &str, port: u16, is_nearby: bool, stop: &Stop) -> Result<
             Reach::Near | Reach::Far => {}
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,5 +290,19 @@ mod tests {
         for (address, expected) in cases {
             assert_eq!(reach(address.parse().unwrap()), expected, "{address}");
         }
+    }
+
+    /// The answer of a name server is an answer for all of its addresses.
+    #[test]
+    fn one_address_that_does_not_count_is_enough() {
+        let may = |addresses: &[&str], is_nearby| {
+            let found = addresses.iter().map(|one| one.parse().unwrap());
+            allowed("x", &found.collect::<Vec<SocketAddr>>(), is_nearby).is_ok()
+        };
+        let (far, near) = ("93.184.216.34:22", "192.168.1.1:22");
+        let nowhere = "0.0.0.0:22";
+        assert!(may(&[far], false) && may(&[far, near], true));
+        assert!(!may(&[near], false) && !may(&[near, far], false) && !may(&[far, near], false));
+        assert!(!may(&[], true) && !may(&[far, nowhere], true) && !may(&[nowhere, near], true));
     }
 }
