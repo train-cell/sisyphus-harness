@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from harness_eval.report import markdown as md
+from harness_protocol.brand_generated import COMMAND, NAME
 
 from harness_experiments.final import compare, measured, pilots, repeat, sections, speed, targets
 from harness_experiments.final.accounting import number_text
@@ -20,7 +21,7 @@ MARK = "**Only this line is different after another run of the same code.**"
 
 HEAD = (
     "This page brings together what was measured with this project so far, and says where each "
-    "number comes from. Sisyphus is a harness: the program around a language model that gives "
+    f"number comes from. {NAME} is a harness: the program around a language model that gives "
     "it tasks, tools and limits. An arm is one way of doing the same tasks, a candidate is a new "
     "way, and the baseline is the one that it is compared with."
 )
@@ -45,7 +46,7 @@ OPEN = (
     "The all-in money has no indexing and no background work. Indexing asks no model but in E4, "
     "whose stored result counts the texts that became vectors and not their tokens. Nothing in "
     "the experiments runs by a clock. In use the kernel counts what a trial has used, and that "
-    "account stays in the app home of its owner (`sisyphus evolve costs`).",
+    f"account stays in the app home of its owner (`{COMMAND} evolve costs`).",
     "The speeds and the prompt size are files of their own commands. They do not say on which day "
     "they were made, so they are made again before a release (How to repeat it).",
 )

@@ -16,6 +16,7 @@ from harness_experiments.final import repeat
 from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.__main__ import _parser as pilot_parser
 from harness_experiments.result import load
+from harness_protocol.brand_generated import COMMAND
 from tests.harness_experiments.final.reading import by_name, rows, section
 
 RECORDED = ROOT / "evals/experiments/recorded"
@@ -204,7 +205,7 @@ def test_the_trial_counts_say_that_a_small_study_explores_only(page: str) -> Non
 def test_the_page_says_what_the_all_in_money_leaves_out(page: str) -> None:
     text = section(page, "Open")
     assert "The all-in money has no indexing and no background work" in text
-    assert "`sisyphus evolve costs`" in text
+    assert f"`{COMMAND} evolve costs`" in text
 
 
 def test_every_stored_file_has_a_command_that_makes_it_again_and_its_time(page: str) -> None:
