@@ -3,7 +3,7 @@
  * owner. The kernel decides a yes only from such a device, so the layer answers over the connection of that device, and only for that. Each
  * case here runs against a real kernel: the device is paired through the kernel's own invitation, and the yes is the kernel's decision.
  */
-import { chmodSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
 import { BRAND } from "@harness/protocol";
@@ -223,6 +223,13 @@ describe("the owner's yes through the paired device", () => {
   it.each([
     ["damaged", () => writeFileSync(deviceFileOf(home.home), "")],
     ["gone", () => rmSync(deviceFileOf(home.home))],
+    [
+      "a folder",
+      () => {
+        rmSync(deviceFileOf(home.home));
+        mkdirSync(join(deviceFileOf(home.home), "in-it"), { recursive: true });
+      },
+    ],
   ])("the owner takes the device back also when its file is %s", async (_, breakIt) => {
     await allowApprovals(home.owner, home.system, home.home);
     breakIt();

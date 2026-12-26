@@ -58,7 +58,8 @@ export async function denyApprovals(owner: KernelClient, appHome: string): Promi
   const { devices } = await owner.call("trust.device_list", {});
   for (const { device_id, name } of devices)
     if (name === DEVICE_NAME) await owner.call("trust.device_revoke", { device_id });
-  rmSync(deviceFileOf(appHome), { force: true });
+  // Whatever stands in its place, also a folder.
+  rmSync(deviceFileOf(appHome), { force: true, recursive: true });
 }
 
 /** Whether a card can be answered here: a device file with the right rights is there. Its device is not asked. */
