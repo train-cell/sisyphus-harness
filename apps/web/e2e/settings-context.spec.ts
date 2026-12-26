@@ -1,6 +1,8 @@
 /** Context and tokenizer (plan §12, H9, §14) through the real server. The page shows how much of the window of each model a conversation may
  * use before it is shortened, and how exact the count of tokens is. It only reads: measuring again is a command that costs, and it is not on
  * the server yet, so the page says so. */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -94,4 +96,82 @@ test.describe("context and tokenizer", () => {
         await fitsIn(page);
         await picture(page, `settings-context-${size}-${theme}-${language}`, true);
       });
+});
+
+test.describe("context and tokenizer, with a measured drift", () => {
+  let stage: Stage;
+  let web: Web;
+
+  test.beforeAll(async () => {
+    stage = await Stage.open();
+    await stage.shop.scene([says(text("Γεια."))]);
+    // One model with its own name, so that a profile of it can be shown beside it.
+    const file = join(stage.shop.at.home, "config", "models.json");
+    mkdirSync(join(stage.shop.at.home, "config"), { recursive: true });
+    const current = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...current,
+        providers: [
+          ...(current.providers ?? []),
+          {
+            id: "planted",
+            dialect: "openai",
+            base_url: "http://127.0.0.1:9/v1",
+            models: [{ id: "first" }],
+          },
+        ],
+      }),
+    );
+    web = await stage.web();
+  });
+  test.afterAll(() => stage.close());
+
+  test("a profile with a measured drift says how far the count is off, and what counted it", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    // A measured profile, as the server lists it: the fields that the page reads. A profile needs a measure, which no test makes here.
+    await page.route(/\/api\/v1\/tokenizer\/status(\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          data: {
+            items: [
+              {
+                profile: {
+                  profile_id: "tokenizer-first",
+                  model_id: "first",
+                  count_method: "a measured byte count",
+                  observed_drift_mape: 0.031,
+                  status: "verified",
+                  updated_at: "2026-12-26T10:00:00Z",
+                },
+                parity: "passed",
+                needs_diagnosis: false,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await signIn(page, `${new URL(web.url).origin}/settings/context`, await web.anotherCode());
+    await settled(page);
+    const row = page.getByRole("listitem").filter({ hasText: "first" }).first();
+    await expect(row).toContainText("Measured: off by about 3% on average");
+    await expect(page.getByText("Counted by a measured byte count.")).toBeVisible();
+  });
+
+  test("a model without a profile says that its count is estimated", async ({ page, context }) => {
+    await prefers(context, { language: "en" });
+    await page.route(/\/api\/v1\/tokenizer\/status(\?|$)/, (route) =>
+      route.fulfill({ json: { ok: true, data: { items: [] } } }),
+    );
+    await signIn(page, `${new URL(web.url).origin}/settings/context`, await web.anotherCode());
+    await settled(page);
+    const row = page.getByRole("listitem").filter({ hasText: "first" }).first();
+    await expect(row).toContainText("Estimated, not measured yet");
+  });
 });
