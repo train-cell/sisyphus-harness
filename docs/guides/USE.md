@@ -42,7 +42,7 @@ sisyphus web
 
 ## 3. Check the computer
 
-`doctor` looks at this computer. It says what works, what is missing, and the next step.
+`doctor` looks and changes nothing. It sends no key and starts no model. It says what works, what is missing, and the next step (`packages/cli/src/doctor/checks.ts`).
 
 <!-- check: run -->
 ```bash

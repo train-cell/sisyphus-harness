@@ -25,7 +25,7 @@ The page loads only from its own server: its security policy allows no other sou
 ## Phones on the home network
 
 A phone comes in only over HTTPS, on one private address of this computer, and only after it has been paired
-(`packages/bff/src/server.ts`, `packages/bff/src/table.ts`).
+(`packages/bff/src/server.ts`, `packages/bff/src/table.ts`). A phone is not served on the local address (`packages/bff/src/table.ts`, checked by `packages/bff/test/table.test.ts`).
 
 <!-- check: help -->
 ```bash
@@ -36,7 +36,7 @@ sisyphus devices allow ID
 
 The server refuses an address that belongs to a VPN or a tunnel, because such a tunnel leads outside the house
 (`packages/bff/src/home-address.ts`). It also refuses any request that came through a proxy or a tunnel, since then the
-real address and scheme are not the ones the server sees (`packages/bff/src/guard.ts`). Access from outside the home
+real address and scheme are not the ones the server sees (`packages/bff/src/guard.ts`). No tunnel is used by the harness. Access from outside the home
 network is not part of this page.
 
 ## The API
