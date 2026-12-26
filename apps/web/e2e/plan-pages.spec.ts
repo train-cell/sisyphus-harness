@@ -94,6 +94,19 @@ test("every name of the list in plan §14 has an address or a later chunk", () =
   ).toEqual([]);
 });
 
+test("no address of /learn stands in LATER, and no later name is this chunk's", () => {
+  // The learn pages are built by M7.4: a later name for one of them would be a page that is there and told to come later.
+  const later = Object.values(LATER);
+  expect(
+    later.map(({ address }) => address).filter((address) => address.startsWith("/learn")),
+    "learn addresses told to come later",
+  ).toEqual([]);
+  expect(
+    later.filter(({ chunk }) => chunk === "M7.4"),
+    "later names of this chunk",
+  ).toEqual([]);
+});
+
 test.describe("the addresses of the list show pages, and the later ones are not yet there", () => {
   let stage: Stage;
   let web: Web;
