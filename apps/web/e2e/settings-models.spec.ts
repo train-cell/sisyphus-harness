@@ -98,6 +98,44 @@ test.describe("models and keys", () => {
     );
   });
 
+  test("a window that holds an old default is refused, and shows the default that is saved", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    const first = page.getByRole("combobox", { name: "Default model" });
+    // A second window of the same person, opened before the first one changes the default. It holds the file as it is now.
+    // The same person in the same browser: the window is signed in already, so it only goes to the page.
+    const second = await context.newPage();
+    await second.goto(`${new URL(web.url).origin}/settings/models`);
+    const held = second.getByRole("combobox", { name: "Default model" });
+    const before = await held.inputValue();
+    const other = before.endsWith("/second-model") ? "replay/replay-model" : "replay/second-model";
+
+    // The first window saves the other model as the default.
+    await first.selectOption(other);
+    await page.getByRole("button", { name: "Make it the default" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Make it the default" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+
+    // The second window writes the file it holds: the server refuses it, and says that something else changed.
+    await held.selectOption(before);
+    await second.getByRole("button", { name: "Make it the default" }).click();
+    await second.getByRole("dialog").getByRole("button", { name: "Make it the default" }).click();
+    await expect(
+      second.getByText(
+        "Something else changed this since you looked at it. It is shown as it is now: look at it, and choose again.",
+      ),
+    ).toBeVisible();
+    await expect(second.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(0);
+    // It is shown as it is now: the default that was saved, not the one it held.
+    await expect(held).toHaveValue(other);
+    await second.reload();
+    await expect(second.getByRole("combobox", { name: "Default model" })).toHaveValue(other);
+    await second.close();
+  });
+
   for (const [size, [width, height]] of Object.entries({
     narrow: [320, 800],
     phone: [390, 844],

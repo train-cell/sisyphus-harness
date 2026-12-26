@@ -6,7 +6,7 @@
 
 import type { ModelsView, ProviderView } from "@harness/bff/wire";
 import type { ContractTypes } from "@harness/protocol";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Sent, useChange } from "../../api/change.ts";
 import { ApiFailed } from "../../api/client.ts";
 import { useRead } from "../../api/read.ts";
@@ -154,6 +154,9 @@ function DefaultChoice({ view }: { view: ModelsView }) {
     provider.models.map((model): [string, string] => [`${provider.id}/${model.id}`, model.id]),
   );
   const [choice, setChoice] = useState(view.default ?? models[0]?.[0] ?? "");
+  // When the file is read again (its revision moves), the choice starts from what is saved now. The outcome of a change stays as it is.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the choice follows the revision of the file, not the object that carries it
+  useEffect(() => setChoice(view.default ?? models[0]?.[0] ?? ""), [view.revision]);
   const change = useChange<Written, ModelsView>({
     method: "PUT",
     path: "/providers",
