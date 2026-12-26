@@ -1,4 +1,5 @@
 /** The switches of the program: every feature that a run can do without has one, and each is off until it is switched on (plan §4 rule 6). */
+import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { CONTEXT_FLAGS } from "@harness/context";
 import { GATEWAY_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG } from "@harness/hooks";
@@ -82,6 +83,8 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   HOOKS,
+  asSwitch(DOCKER_FLAG),
+  asSwitch(SSH_FLAG),
   asSwitch(RECIPES_FLAG),
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),

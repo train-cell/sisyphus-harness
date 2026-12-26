@@ -133,7 +133,7 @@ check in a fresh clone, one large verification of everything against the plan an
 | `build/M7.5` | the pages for memory, learning and settings | built; its review is at work |
 | `build/M7.7` | desktop app | built and measured; needs its review |
 | `build/M8.1` | release, install, upgrade and going back | built; the repairs of its first reading are at work |
-| `build/M8.2` | containers, a remote host, an editor and a browser as places to work | the kernel gets a way of its own for a container and a remote host (D71), at work; the editor and the browser are repaired on `build/M8.2-wired`; needs two reviews |
+| `build/M8.2` | containers, a remote host, an editor and a browser as places to work | the kernel has a way of its own for a container and a remote host (D71), with the two tools behind their flags. Open: a run with a real Docker, and `ssh` on Linux. The editor and the browser are repaired on `build/M8.2-wired`; needs two reviews |
 | `build/turn-speed` | a turn waits less for the disk (D70) | built; needs its numbers and two reviews |
 | `build/spans` | the traces say more of a turn, a tool and a search | built; its last tests, then a review |
 | `build/live-arm` | the harness itself as an arm of the Arena with a real model | built and tested with a played model; needs two reviews |

@@ -9,7 +9,7 @@
     { "permission": "process_exec", "scopes": ["entry.mjs"] },
     { "permission": "remote_shell", "scopes": ["."] }
   ],
-  "prompt_cost_tokens": 786,
+  "prompt_cost_tokens": 764,
   "flags": ["backend.ssh"],
   "compatibility": {
     "protocol_min": { "major": 1, "minor": 0 },

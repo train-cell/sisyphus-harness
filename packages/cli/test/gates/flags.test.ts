@@ -10,6 +10,7 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
+import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "@harness/context";
 import { isOn as doorIsOpen, GATEWAY_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG, hooksAreOn } from "@harness/hooks";
@@ -173,6 +174,8 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
   ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
   ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
+  [DOCKER_FLAG.flag_id, fromRows((rows) => isOn(DOCKER_FLAG.flag_id, MODEL, rows))],
+  [SSH_FLAG.flag_id, fromRows((rows) => isOn(SSH_FLAG.flag_id, MODEL, rows))],
   [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   [TOOLPACKS_FLAG.flag_id, fromRows((rows) => isOn(TOOLPACKS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),

@@ -1,0 +1,189 @@
+/**
+ * The places of the owner through the program itself (plan H9, D71): how they are stored, and what a run sees of them. The program and the
+ * kernel are the real ones. stands in: the replay server, for a real model, which would cost money, and `docker` (see its own first lines).
+ */
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { type Daemon, IMAGE, newDaemon } from "../../backends/test/support/place-world.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
+import { Workshop } from "./support/workshop.ts";
+
+const HOST_KEY = `ssh-ed25519 ${Buffer.concat([
+  Buffer.from([0, 0, 0, 11]),
+  Buffer.from("ssh-ed25519"),
+  Buffer.from([0, 0, 0, 32]),
+  Buffer.alloc(32, 7),
+]).toString("base64")}`;
+
+let shop: Workshop;
+let daemon: Daemon;
+beforeAll(async () => {
+  shop = await Workshop.open();
+  daemon = await newDaemon();
+});
+afterEach(closeReplays);
+afterAll(async () => {
+  await shop.close();
+  await closeKernelWorlds();
+});
+
+const cli = (...words: string[]) => shop.cli(words);
+const listed = async () => (await cli("places", "list", "--json")).json();
+const turn = async (flag: string, value: "on" | "off") =>
+  expect((await cli("flags", "set", flag, value)).exit).toBe(0);
+const container = () => [
+  ...["places", "add", "tests", "--image", IMAGE, "--minutes", "5"],
+  ...["--program", daemon.place.program ?? "", "--socket", daemon.place.socket ?? ""],
+];
+
+describe("the owner", () => {
+  it("stores a container, sees it and takes it away", async () => {
+    expect((await cli("places", "list")).out).toContain("no place is stored");
+    const added = await cli(...container());
+    expect([added.exit, added.out, added.err]).toEqual([
+      0,
+      expect.stringContaining("tests is stored"),
+      expect.stringContaining("flags set backend.docker on"),
+    ]);
+    expect(await listed()).toEqual({
+      places: [
+        {
+          place: { ...daemon.place, memory_mb: 1024, cpus: 1, pids: 128, minutes: 5 },
+          public_key: null,
+        },
+      ],
+    });
+    expect((await cli("places", "list")).out).toContain("a container that only reads the project");
+    expect((await cli("places", "remove", "tests")).exit).toBe(0);
+    expect(await listed()).toEqual({ places: [] });
+  });
+
+  it("stores another computer, and gets the public half of a key that the kernel has made", async () => {
+    const added = await cli(
+      ...["places", "add", "build-box", "--host", "build.example.com", "--user", "builder"],
+      ...["--folder", "/srv/έργο", "--host-key", `${HOST_KEY} root@build`, "--env", "LANG"],
+    );
+    expect([added.exit, added.out]).toEqual([
+      0,
+      expect.stringMatching(/^ssh-ed25519 [A-Za-z0-9+/]+={0,2}( \S+)?\n$/u),
+    ]);
+    const { places } = (await listed()) as { places: { place: unknown; public_key: string }[] };
+    expect(places).toMatchObject([
+      { place: { host_key: HOST_KEY, env: ["LANG"], port: 22 }, public_key: added.out.trim() },
+    ]);
+    const folder = join(shop.at.home, "secrets", "places");
+    const key = readFileSync(join(folder, "build-box"), "utf8");
+    const middle = key.split("\n")[2] ?? "";
+    expect(middle).not.toBe("");
+    for (const said of [added, await cli("places", "list"), await cli("places", "list", "--json")])
+      expect(said.out + said.err).not.toContain(middle);
+    expect((await cli("places", "remove", "build-box")).exit).toBe(0);
+    expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
+  });
+
+  it.each([
+    ["no kind", ["x"], "--image for a container, or --host"],
+    ["two kinds", ["x", "--image", IMAGE, "--host", "h"], "--image for a container, or --host"],
+    ["an option of the other kind", ["x", "--image", IMAGE, "--nearby"], "--nearby is for"],
+    ["no number", ["x", "--image", IMAGE, "--memory", "πολλά"], "--memory is a number"],
+    ["a missing word", ["x", "--host", "h", "--user", "u"], "needs --folder"],
+    ["a key that is not there", ["x", ...remoteWords("u", "/srv/a"), "--key", "nothing"], "key"],
+  ])("hears what is wrong with %s", async (_what, words, why) => {
+    const said = await cli("places", "add", ...words);
+    expect([said.exit, said.err]).toEqual([2, expect.stringContaining(why)]);
+  });
+
+  it.each([
+    ["a tag", ["x", "--image", "python:3.12"]],
+    ["root", ["x", ...remoteWords("root", "/srv/a")]],
+    ["a home as a whole", ["x", ...remoteWords("u", "/home/example")]],
+  ])("is refused by the kernel with %s", async (_what, words) => {
+    const said = await cli("places", "add", ...words);
+    expect(said.exit).not.toBe(0);
+    expect(await listed()).toEqual({ places: [] });
+  });
+
+  it("gives a key without showing it, and a text that is no key is refused without a word of it", async () => {
+    const file = join(shop.at.home, "..", "no-key");
+    writeFileSync(file, "hunter2 is no key\n");
+    const said = await cli("places", "add", "x", ...remoteWords("u", "/srv/a"), "--key", file);
+    expect(said.exit).not.toBe(0);
+    expect(said.out + said.err).not.toContain("hunter2");
+  });
+});
+
+function remoteWords(user: string, folder: string): string[] {
+  return ["--host", "h", "--user", user, "--folder", folder, "--host-key", HOST_KEY];
+}
+
+/** The first request of a run, without what is different in every run: its project and its time. */
+async function beginning(): Promise<{ system: string; tools: string }> {
+  const server = await shop.modelSays([says(text("Τέλος."))]);
+  expect((await cli("run", "Πες κάτι")).exit).toBe(0);
+  const request = server.player.requests[0]?.request;
+  const system = request?.messages.filter(({ role }) => role === "system").map((one) => one.text);
+  return { system: (system ?? []).join("\n"), tools: JSON.stringify(request?.tools) };
+}
+
+describe("a run", () => {
+  const search = (id: string, input: unknown) => calls(call(id, "tool_search"), args(input));
+  const wish = { place: "tests", command: ["/bin/sh", "-c", "cat a.txt; echo τέλος"] };
+  const uses = [
+    search("s1", { query: "docker container" }),
+    search("s2", { load: ["container_run"] }),
+    search("s3", { call: "container_run", arguments: wish }),
+    says(text("Έτοιμο.")),
+  ];
+  const answers = (requests: readonly { request: { messages: readonly { text: string }[] } }[]) =>
+    (requests.at(-1)?.request.messages ?? []).map((one) => one.text).join("\n");
+
+  beforeAll(async () => {
+    await shop.scene([says(text("."))]);
+    await turn("tools.deferral", "on");
+  });
+
+  it("begins byte for byte the same with the flags off, on without a place, and on with places", async () => {
+    const off = await beginning();
+    expect(off.system).not.toBe("");
+    await turn("backend.docker", "on");
+    await turn("backend.ssh", "on");
+    expect(await beginning()).toEqual(off);
+    expect((await cli(...container())).exit).toBe(0);
+    expect((await cli("places", "add", "x", ...remoteWords("u", "/srv/a"))).exit).toBe(0);
+    expect(await beginning()).toEqual(off);
+    await turn("backend.docker", "off");
+    expect(await beginning()).toEqual(off);
+  });
+
+  it("finds no tool for containers while the flag is off", async () => {
+    const server = await shop.modelSays(uses);
+    expect((await cli("run", "Τρέξε το σε container")).exit).toBe(0);
+    // The place is stored, and the other flag is on.
+    expect(answers(server.player.requests)).toContain('there is no tool "container_run"');
+    expect(daemon.calls()).toEqual([]);
+  });
+
+  it("runs a command in the container after the yes of the person, who sees where", async () => {
+    await turn("backend.docker", "on");
+    const server = await shop.modelSays(uses);
+    const done = await shop.cli(["run", "Τρέξε το σε container"], {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    expect(done.exit, done.out + done.err).toBe(0);
+    expect(done.out + done.err).toContain('Run in a new container (place "tests"');
+    expect(answers(server.player.requests)).toContain("ένα\nτέλος");
+    // The last question to Docker is whether the container is gone.
+    expect(daemon.calls().map(([word]) => word)).toEqual(["version", "image", "run", "ps"]);
+  });
+
+  it("starts nothing when nobody is there to say yes", async () => {
+    const before = daemon.calls().length;
+    const server = await shop.modelSays(uses);
+    await cli("run", "Τρέξε το σε container");
+    expect(answers(server.player.requests)).toContain("not allowed");
+    expect(daemon.calls()).toHaveLength(before);
+  });
+});

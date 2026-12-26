@@ -90,6 +90,7 @@ import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
+import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
@@ -270,6 +271,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     (tool) => tool.source,
   ))
     registry.replace(source, more);
+  // A container or another computer is for a run that a person leads, and never for a trial (D71).
+  if (!isTrial) {
+    await addPlaceTools(registry, { system, kernel, modelId: model.info.id, rows, note });
+  }
   // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
   const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
     ? grownTools({

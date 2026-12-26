@@ -75,6 +75,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |
+| `places add NAME` | stores a container or another computer in which commands may run ([BACKENDS](BACKENDS.md)) |
+| `places list` | the containers and other computers that you have stored |
+| `places remove NAME` | takes one away, with its key |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
 | `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
@@ -434,6 +437,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
+| `config/places.json` | the containers and other computers of `places add` |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
@@ -742,6 +746,8 @@ number is a candidate for going away.
 
 | Flag | What it does |
 |---|---|
+| `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
+| `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |

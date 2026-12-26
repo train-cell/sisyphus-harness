@@ -5,7 +5,7 @@
 import type { TaskContract } from "@harness/runtime";
 import type { KernelAccess } from "../kernel/access.ts";
 import { visible } from "../text.ts";
-import type { ActionRequest } from "../tool.ts";
+import { type ActionRequest, COMMANDS } from "../tool.ts";
 import type { Approver, PermissionAnswer } from "./approver.ts";
 
 export type Decision =
@@ -52,7 +52,7 @@ export async function askSomebody(
   }
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
-  const isCommand = inKernel && request?.permission === "process_exec";
+  const isCommand = inKernel && request !== null && COMMANDS.includes(request.permission);
   const given = await approver.ask(
     {
       contract,

@@ -20,6 +20,8 @@ const flag = async (id: string) => (await flags()).find(({ flag_id }) => flag_id
 it("lists every flag of the program, all off", async () => {
   const listed = await flags();
   expect(listed.map(({ flag_id }) => flag_id)).toEqual([
+    "backend.docker",
+    "backend.ssh",
     "context.background_compaction",
     "context.compaction",
     "context.evidence_lines",

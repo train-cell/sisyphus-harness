@@ -9,7 +9,7 @@
     { "permission": "process_exec", "scopes": ["entry.mjs"] },
     { "permission": "container_run", "scopes": ["."] }
   ],
-  "prompt_cost_tokens": 728,
+  "prompt_cost_tokens": 693,
   "flags": ["backend.docker"],
   "compatibility": {
     "protocol_min": { "major": 1, "minor": 0 },

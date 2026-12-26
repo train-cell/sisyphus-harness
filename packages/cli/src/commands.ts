@@ -29,6 +29,7 @@ import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
+import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import { pluginAdd, pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
@@ -92,6 +93,9 @@ export const COMMANDS: readonly Command[] = [
   sandbox,
   sandboxOpen,
   sandboxClose,
+  placesAdd,
+  placesList,
+  placesRemove,
   models,
   modelsFind,
   modelsAdd,
