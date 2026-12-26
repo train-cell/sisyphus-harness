@@ -137,7 +137,7 @@ export class Gateway {
       this.#unreadable.add(row);
       this.#options.note({ what: "message_unreadable", code, detail: `${row}: ${message}` });
     };
-    for (const waiting of await waitingMessages(kernel, channel, unreadable, this.#options.clock))
+    for (const waiting of await waitingMessages(kernel, channel, unreadable))
       if (!chats.has(waiting.message.chat_id)) chats.set(waiting.message.chat_id, waiting);
     for (const chat of this.#turns) {
       if (this.#turns.size <= MOST_TURNS) break;

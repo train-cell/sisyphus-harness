@@ -7,7 +7,7 @@ import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { digestOf } from "./digest.ts";
 import { GatewayError } from "./errors.ts";
-import { dueRows } from "./outbox.ts";
+import { waitingRows } from "./outbox.ts";
 import { type InboundMessage, parseInbound } from "./types.ts";
 
 const inboundOf = (channel: string): string => `inbound/${channel}`;
@@ -50,9 +50,8 @@ export async function waitingMessages(
   kernel: KernelClient,
   channel: string,
   unreadable: (outboxId: string, error: GatewayError) => void,
-  clock: Clock,
 ): Promise<WaitingMessage[]> {
-  return (await dueRows(kernel, inboundOf(channel), clock)).flatMap(({ outbox_id, payload }) => {
+  return (await waitingRows(kernel, inboundOf(channel))).flatMap(({ outbox_id, payload }) => {
     try {
       return [{ outbox_id, message: parseInbound(payload) }];
     } catch (error) {

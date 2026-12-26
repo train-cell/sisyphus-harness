@@ -38,7 +38,6 @@ describe("takeWebhooks", () => {
     takeWebhooks({
       kernel: home.system,
       calendar: calendarOf(),
-      clock: new SystemClock(),
       hooks: HOOKS,
       note: (trouble) => troubles.push(trouble),
     });
@@ -64,6 +63,19 @@ describe("takeWebhooks", () => {
     expect(await asked()).toEqual(["ημερολόγιο"]);
     expect(await waitingRows(home.system, "webhook/calendar")).toEqual([]);
     expect([await take(), troubles]).toEqual([0, []]);
+  });
+
+  it("a webhook that came before the clock was set back is taken at once: nobody chose that it waits", async () => {
+    await job("ημερολόγιο", "calendar_changed");
+    // The row as the receiver writes it, with the time of a clock that was three hours ahead of the one now.
+    await home.system.call("ledger.outbox_enqueue", {
+      target: "webhook/calendar",
+      key: "wh:calendar:evt-later",
+      payload: { hook: "calendar", id: "evt-later", event: { a: 1 } },
+      next_retry_utc: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+    });
+    expect(await take()).toBe(1);
+    expect(await waitingRows(home.system, "webhook/calendar")).toEqual([]);
   });
 
   it("a message that no job waits for is told and does not wait for ever", async () => {
@@ -115,9 +127,7 @@ describe("takeWebhooks", () => {
     await job("ημερολόγιο", "calendar_changed");
     await send({ a: 1 });
     const none = { kernel: home.system, calendar: calendarOf(), hooks: checkHooks([]) };
-    expect(await takeWebhooks({ ...none, clock: new SystemClock(), note: () => undefined })).toBe(
-      0,
-    );
+    expect(await takeWebhooks({ ...none, note: () => undefined })).toBe(0);
     const [row] = await waitingRows(home.system, "webhook/calendar");
     expect(row?.state).toBe("pending");
     expect(await take()).toBe(1);

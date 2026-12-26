@@ -66,6 +66,8 @@ export async function waitingRows(kernel: KernelClient, target: string): Promise
 /**
  * The rows of a target that are due: the time of their next attempt has come. A row that is written with a later time waits, and the rows
  * behind it are still read. The kernel does not look at that time, so the read does (cron holds a message through its quiet hours so).
+ * Only for a target whose writer chooses that time. Everything else is written with the time of the moment, and a clock that is set back
+ * would hide it for hours: a message, a question or an answer is read with `waitingRows`.
  */
 export async function dueRows(kernel: KernelClient, target: string, clock: Clock): Promise<Row[]> {
   const now = clock.now().getTime();

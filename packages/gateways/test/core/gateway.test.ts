@@ -58,6 +58,16 @@ describe("Gateway", () => {
     expect(await replies()).toHaveLength(1);
   });
 
+  it("a clock that is set back three hours holds no message back: the one that came before it is answered at once", async () => {
+    const clock = new SimClock("2026-12-25T10:00:00Z");
+    const gateway = gatewayOn(home.system, { clock });
+    expect(await gateway.receive(inbound())).toEqual({ kind: "kept" });
+    clock.set("2026-12-25T07:00:00Z");
+    await answerAll(gateway);
+    expect(await replies()).toHaveLength(1);
+    expect(await unanswered()).toEqual([]);
+  });
+
   it("the same message number in two chats is two messages, and each chat gets its answer", async () => {
     const gateway = gatewayOn(home.system, { answer: async ({ text }) => text });
     await gateway.receive(inbound({ message_id: "5", text: "#harness πρώτο" }));

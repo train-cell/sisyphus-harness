@@ -28,13 +28,7 @@ export function startTaker(
     while (isWanted && !isStopped) {
       isWanted = false;
       try {
-        await takeWebhooks({
-          kernel,
-          calendar,
-          clock: new SystemClock(),
-          hooks: await hooks(),
-          note,
-        });
+        await takeWebhooks({ kernel, calendar, hooks: await hooks(), note });
       } catch (error) {
         // The rows stay where they are, and the next look finds them.
         note({ what: "event_failed", code: "ERR_WEBHOOK_LOOK", detail: messageOf(error) });

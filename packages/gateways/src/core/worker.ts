@@ -100,10 +100,8 @@ export class OutboxWorker {
     this.#trouble = undefined;
     const rows = await waitingRows(kernel, targetOf(channel));
     await this.#attempts.read(new Set(rows.map((row) => row.idempotency_key)));
-    this.#answers = await givenAnswers(kernel, channel, this.#options.clock);
-    this.#questions = (await openQuestions(kernel, this.#options.clock)).filter(
-      (one) => one.channel === channel,
-    );
+    this.#answers = await givenAnswers(kernel, channel);
+    this.#questions = (await openQuestions(kernel)).filter((one) => one.channel === channel);
     // A chat with an unsure reply waits: nothing after it in that chat may go out first.
     const stuck = new Set<string>();
     let done = 0;

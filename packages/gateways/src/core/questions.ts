@@ -6,7 +6,7 @@
 import type { Clock } from "@harness/cron";
 import { type JsonValue, type KernelClient, KernelError } from "@harness/protocol";
 import { GatewayError } from "./errors.ts";
-import { closeRow, dueRows, type Row } from "./outbox.ts";
+import { closeRow, type Row, waitingRows } from "./outbox.ts";
 
 /** The outbox target of the questions that the owner must answer. */
 export const QUESTIONS = "owner/question";
@@ -79,8 +79,8 @@ function aboutOf(payload: JsonValue): (QuestionAbout & { [key: string]: unknown 
 }
 
 /** The questions about replies that wait for the owner. Other parts of the harness may ask at the same place, and theirs are left out. */
-export async function openQuestions(kernel: KernelClient, clock: Clock): Promise<OpenQuestion[]> {
-  return (await dueRows(kernel, QUESTIONS, clock)).flatMap((row) => {
+export async function openQuestions(kernel: KernelClient): Promise<OpenQuestion[]> {
+  return (await waitingRows(kernel, QUESTIONS)).flatMap((row) => {
     const about = aboutOf(row.payload);
     if (about === undefined || row.idempotency_key !== keyOf(about)) return [];
     const { reason, channel, chat_id, reply_key, index, attempt } = about;
@@ -98,7 +98,7 @@ export async function answerQuestion(
   answer: OwnerAnswer,
   clock: Clock,
 ): Promise<OpenQuestion> {
-  const question = (await openQuestions(kernel, clock)).find((one) => one.outbox_id === questionId);
+  const question = (await openQuestions(kernel)).find((one) => one.outbox_id === questionId);
   if (question === undefined)
     throw new GatewayError("ERR_QUESTION", "no such question waits for an answer");
   if (!question.choices.includes(answer))
@@ -125,12 +125,8 @@ export async function answerQuestion(
 }
 
 /** The answers that the worker of a channel has not acted on yet. */
-export async function givenAnswers(
-  kernel: KernelClient,
-  channel: string,
-  clock: Clock,
-): Promise<GivenAnswer[]> {
-  return (await dueRows(kernel, answersOf(channel), clock)).flatMap((row: Row) => {
+export async function givenAnswers(kernel: KernelClient, channel: string): Promise<GivenAnswer[]> {
+  return (await waitingRows(kernel, answersOf(channel))).flatMap((row: Row) => {
     const about = aboutOf(row.payload);
     if (about === undefined || about.channel !== channel) return [];
     const { question_id, answer } = about;
