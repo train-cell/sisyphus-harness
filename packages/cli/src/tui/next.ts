@@ -3,6 +3,7 @@ import { readOwn, readProject } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import { EFFORTS } from "@harness/router";
 import { SessionQueue, SessionTrees } from "@harness/runtime";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { PersonNeeded } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { readModels } from "../models/settings.ts";
@@ -12,17 +13,10 @@ import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
-import { storedFlags } from "../work/flags.ts";
+import { isOn, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
-import {
-  announced,
-  bytesOf,
-  type Chosen,
-  chooseForRun,
-  recordOfChoice,
-  routedOf,
-} from "../work/route.ts";
+import { announced, bytesOf, chooseForRun, recordOfChoice, routedOf } from "../work/route.ts";
 import { waysOn, whatChanged } from "../work/same-model.ts";
 import { heldIn, staysHere, storyOf } from "../work/story.ts";
 import type { Choices, Last } from "./choices.ts";
@@ -56,9 +50,10 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { mode, caps, last, preference } = choices;
   const { widerChecks: isWide } = EFFORTS[preference];
   let cast: Judged | null = null;
-  const choose = async (goal: string): Promise<Chosen["privacy"]> => {
-    cast = await castIn(given, goal);
-    return cast.chosen.privacy;
+  const choose = async (goal: string) => {
+    const found = await castIn(given, goal);
+    cast = found;
+    return { privacy: found.chosen.privacy, hasBrowser: found.hasBrowser };
   };
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {
@@ -112,6 +107,8 @@ export async function startNext(given: Given): Promise<Next | null> {
 
 interface Judged extends Cast {
   readonly reviewer: string | null;
+  /** The switch of the browser is on, as with the first task of the conversation. */
+  readonly hasBrowser: boolean;
 }
 
 /** The same choices that `run` makes for a conversation that goes on: who does it, and who plans, reviews and judges when a flag says so. */
@@ -152,6 +149,9 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   if (cast.way.plan !== null) tell(wayText(cast.way.choice, cast.planner, chosen.model.name));
   // In another mode the checks are other ones, and none of them asks a model.
   const acceptance_checks = mode === contract.mode ? contract.acceptance_checks : [];
-  if (!needsJudge({ mode, acceptance_checks }, rows)) return { ...cast, reviewer: null };
-  return { ...cast, ...(await withReviewer({ ...cast, file, localOnly, caps, note, signal })) };
+  const hasBrowser = isOn(OWN_TOOL_FLAGS.browser.flag_id, chosen.model.info.id, rows);
+  if (!needsJudge({ mode, acceptance_checks }, rows))
+    return { ...cast, reviewer: null, hasBrowser };
+  const judged = await withReviewer({ ...cast, file, localOnly, caps, note, signal });
+  return { ...cast, ...judged, hasBrowser };
 }

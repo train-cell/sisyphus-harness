@@ -18,7 +18,8 @@ import { args, call, calls, closeReplays, says, text } from "../../runtime/test/
 import { hookAt } from "./support/guards.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Around, Reply } from "./support/terminal.ts";
-import { Workshop } from "./support/workshop.ts";
+import { bash, Workshop } from "./support/workshop.ts";
+import { Opened } from "./tui/support/desk.ts";
 
 let shop: Workshop;
 let world: World;
@@ -218,6 +219,26 @@ describe("a page that the model wants to read", () => {
     await switched("hooks.enabled", "off");
     expect(questions(ran), flat(ran)).toBe(2);
     expect(told(server)[1]).toContain("the person said no");
+  });
+});
+
+describe("a conversation at the desk", () => {
+  it("keeps it with the message that waited for the end of the first one", async () => {
+    const server = await shop.scene([bash("touch x"), DONE, DONE]);
+    const at = new Opened(shop);
+    try {
+      await at.desk.open();
+      const task = at.desk.submit("Φτιάξε το x");
+      await at.asks();
+      await at.desk.queue("Μετά διάβασε τη σελίδα");
+      at.answers(true);
+      await task;
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+    const has = requestsOf(server).map(({ tools }) => tools.some(({ name }) => name === "browser"));
+    expect(has).toEqual([true, true, true]);
   });
 });
 
