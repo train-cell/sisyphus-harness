@@ -1,7 +1,7 @@
 /**
  * What the servers behind the OpenAI form want to be told differently (plan H8). The form has one name and no owner: OpenAI has added
  * members that others refuse, and Google one that no other server reads. The address says which server it is, so nobody has to configure it.
- * Each row was read on 2026-12-26 at the address beside it.
+ * Each row was read on 2026-12-26 where the line beside it says. Azure has none: it serves the models of OpenAI, and takes what they take.
  */
 import type { Model, TranscriptContext } from "@earendil-works/pi-ai";
 import type { Body } from "./weight.ts";
@@ -43,10 +43,11 @@ const OPENAI: Habits = {
 const ROWS: readonly (readonly [host: RegExp, habits: Habits])[] = [
   [/^api\.openai\.com$/, OPENAI],
   [/\.openai\.azure\.com$/, OPENAI],
-  // https://ai.google.dev/gemini-api/docs/openai and /thought-signatures
+  // https://ai.google.dev/gemini-api/docs/openai and /thought-signatures. That each call needs its signature stands there, and where it
+  // stands in this form does not: no page that was read shows `extra_content.google.thought_signature`, and no real answer was seen.
   [/^generativelanguage\.googleapis\.com$/, { ...PLAIN, takesCacheKey: false, signsCalls: true }],
   // https://openrouter.ai/docs/api-reference/overview and /docs/guides/best-practices/prompt-caching
-  [/^openrouter\.ai$/, { ...PLAIN, marksCacheFor: ["anthropic/"] }],
+  [/^openrouter\.ai$/, { ...PLAIN, marksCacheFor: ["anthropic/", "~anthropic/"] }],
 ];
 
 export const habitsOf = (hostname: string): Habits =>

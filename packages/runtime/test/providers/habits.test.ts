@@ -96,15 +96,18 @@ describe("what only one server knows", () => {
   });
 
   it("asks OpenRouter to keep the prefix in the cache of an Anthropic model, which does it only when it is told", async () => {
-    const marked = JSON.stringify(await askedAt(OPENROUTER, "anthropic/some-model"));
-    expect(marked).toContain('"cache_control":{"type":"ephemeral"}');
+    // With the sign before it OpenRouter means the newest model of a kind.
+    for (const id of ["anthropic/some-model", "~anthropic/some-latest"]) {
+      const marked = JSON.stringify(await askedAt(OPENROUTER, id));
+      expect(marked, id).toContain('"cache_control":{"type":"ephemeral"}');
+    }
     expect(JSON.stringify(await askedAt(OPENROUTER, "openai/some-model"))).not.toContain(
       "cache_control",
     );
   });
 });
 
-const signed = (index: number, id: string, name: string, text: string, signature?: string) => {
+const signed = (index: number, id: string, name: string, text: string, signature?: unknown) => {
   const [plain] = piece(index, id, name, text).tool_calls;
   const extra = { extra_content: { google: { thought_signature: signature } } };
   return { tool_calls: [{ ...plain, ...(signature === undefined ? {} : extra) }] };
@@ -282,6 +285,22 @@ describe("Gemini", () => {
     expect(receipt.terminal_state).toBe("succeeded");
     const [call] = sentTo(server, 1).messages.flatMap((message) => message.tool_calls ?? []);
     expect(call?.extra_content).toEqual({ google: { thought_signature: signature } });
+  });
+
+  it("gets a very long signature back whole, and one that is no text is none", async () => {
+    const long = randomBytes(75_000).toString("base64");
+    const server = await rawServer(
+      { body: openaiSse([signed(0, "c1", "read", READ_A, long)], "tool_calls") },
+      { body: openaiSse([signed(0, "c2", "read", READ_A, 42)], "tool_calls") },
+      { body: openaiSse([{ content: "έτοιμο" }], "stop") },
+    );
+    const at = await placeFor();
+    const ran = await at.run(throughPlayed(GEMINI, server), FAR);
+    expect(ran.receipt.terminal_state).toBe("succeeded");
+    expect(signaturesIn(server, 2)).toEqual([long, undefined]);
+    // Nobody who follows the run or reads its receipt gets to see it.
+    const seen = JSON.stringify([ran.receipt, ran.answer, await at.events()]);
+    expect(seen).not.toContain(long.slice(0, 60));
   });
 
   it("is the only one that hears of a signature", async () => {
