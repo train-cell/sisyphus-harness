@@ -202,6 +202,7 @@ describe("fork", () => {
     const fork = made.json() as { session_id: string; is_partial: boolean; gaps: unknown[] };
     expect(fork.is_partial).toBe(true);
     // One file had changes then, and two have them now: the numbers are the values of the gap.
+    // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
     expect(fork.gaps).toEqual([{ code: "files_moved", then: 1, now: 2 }]);
 
     const server = await shop.modelSays([writes("δ.txt", "τέσσερα\n"), says(text("Αλλιώς."))]);

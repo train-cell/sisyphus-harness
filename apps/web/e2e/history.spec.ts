@@ -1,7 +1,16 @@
 /** The history of this computer: the list of runs, its filters, and the search of words (plan H13 "History"). The runs are real; only the model is played. */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, prefers, signIn, tabTo, test } from "./support/pages.ts";
+import {
+  expect,
+  fitsIn,
+  isAccessible,
+  picture,
+  prefers,
+  signIn,
+  tabTo,
+  test,
+} from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -126,16 +135,23 @@ test("an example day in a hint stays on one line at 768 px", async ({ browser })
   await context.close();
 });
 
-test("a hit marks the word that was found, and the page says what is searched", async ({ page }) => {
+test("a hit marks the word that was found, and the page says what is searched", async ({
+  page,
+}) => {
   await signIn(page, historyUrl(), await web.anotherCode());
   await wordsField(page).fill("γεια");
   await showButton(page).click();
   const main = page.getByRole("main");
-  await expect(main.getByText(/What is searched: the words said in the conversations|Τι ψάχνουμε: τα λόγια/)).toBeVisible();
+  await expect(
+    main.getByText(/What is searched: the words said in the conversations|Τι ψάχνουμε: τα λόγια/),
+  ).toBeVisible();
   await expect(main.locator("mark").first()).toHaveText("Γεια");
+  await picture(page, "history-hit-marks-1440-light-en");
 });
 
-test("a run opens with the keys alone, and the place that has the focus is seen", async ({ page }) => {
+test("a run opens with the keys alone, and the place that has the focus is seen", async ({
+  page,
+}) => {
   // A run of its own, so that the list has a row to reach whatever the other tests did.
   await stage.begins("Ένα ακόμη βήμα");
   await signIn(page, historyUrl(), await web.anotherCode());
@@ -150,7 +166,9 @@ test("a run opens with the keys alone, and the place that has the focus is seen"
   await expect(page).toHaveURL(/\/history\/run\//);
 });
 
-test("the text of the list is twice as large and still fits, with no side scrolling", async ({ page }) => {
+test("the text of the list is twice as large and still fits, with no side scrolling", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, historyUrl(), await web.anotherCode());
   await expect(endsField(page)).toBeVisible();
@@ -168,6 +186,8 @@ test("with reduced motion nothing on the list is moving", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, historyUrl(), await web.anotherCode());
   await expect(endsField(page)).toBeVisible();
-  const moving = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").length);
+  const moving = await page.evaluate(
+    () => document.getAnimations().filter((one) => one.playState === "running").length,
+  );
   expect(moving).toBe(0);
 });

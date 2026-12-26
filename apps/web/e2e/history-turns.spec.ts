@@ -6,7 +6,16 @@
 import type { Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, prefers, signIn, tabTo, test } from "./support/pages.ts";
+import {
+  expect,
+  fitsIn,
+  isAccessible,
+  picture,
+  prefers,
+  signIn,
+  tabTo,
+  test,
+} from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -95,7 +104,9 @@ test.describe("a turn of a run", () => {
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     const main = page.getByRole("main");
     await expect(
-      main.getByText(/Nothing was kept of this turn|Δεν κρατήθηκε τίποτα από αυτόν τον γύρο/).first(),
+      main
+        .getByText(/Nothing was kept of this turn|Δεν κρατήθηκε τίποτα από αυτόν τον γύρο/)
+        .first(),
     ).toBeVisible();
     await expect(main.getByRole("cell", { name: "0", exact: true })).toHaveCount(0);
   });
@@ -136,12 +147,18 @@ test.describe("the four actions of a run", () => {
       await expect(main.getByRole("heading", { level: 3, name })).toBeVisible();
     }
     await expect(
-      main.getByText(/changes nothing, and nothing runs|Δεν αλλάζει τίποτα και δεν τρέχει τίποτα/i).first(),
+      main
+        .getByText(/changes nothing, and nothing runs|Δεν αλλάζει τίποτα και δεν τρέχει τίποτα/i)
+        .first(),
     ).toBeVisible();
     await expect(
-      main.getByText(/Nothing is sent and nothing changes|Δεν στέλνεται τίποτα και δεν αλλάζει τίποτα/),
+      main.getByText(
+        /Nothing is sent and nothing changes|Δεν στέλνεται τίποτα και δεν αλλάζει τίποτα/,
+      ),
     ).toBeVisible();
-    await expect(main.getByText(/This run does not change|Αυτή η εκτέλεση δεν αλλάζει/)).toBeVisible();
+    await expect(
+      main.getByText(/This run does not change|Αυτή η εκτέλεση δεν αλλάζει/),
+    ).toBeVisible();
   });
 
   test("replay plays the recording in its order, says Recording, and sends no request that changes anything", async ({
@@ -155,24 +172,48 @@ test.describe("the four actions of a run", () => {
     page.on("request", (request) => {
       if (request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`);
     });
-    await main.getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ }).click();
+    await main
+      .getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ })
+      .click();
     await expect(main.getByText(/^(?:Recording|Καταγραφή):/)).toBeVisible();
-    await expect(main.getByRole("button", { name: /^Stop the replay$|^Σταμάτα την αναπαραγωγή$/ })).toBeVisible();
-    await expect(main.getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ })).toBeVisible();
-    await expect(main.getByRole("list", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ }).locator("li").first()).toBeVisible();
+    await expect(
+      main.getByRole("button", { name: /^Stop the replay$|^Σταμάτα την αναπαραγωγή$/ }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ }),
+    ).toBeVisible();
+    await expect(
+      main
+        .getByRole("list", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ })
+        .locator("li")
+        .first(),
+    ).toBeVisible();
     expect(sent).toEqual([]);
   });
 
-  test("run again asks first: nothing is sent before the question is answered yes", async ({ page }) => {
+  test("run again asks first: nothing is sent before the question is answered yes", async ({
+    page,
+  }) => {
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     const sent: string[] = [];
     page.on("request", (request) => {
       if (request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`);
     });
-    await page.getByRole("main").getByRole("button", { name: /^Run again…$|^Τρέξ' το ξανά…$/ }).click();
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: /^Run again…$|^Τρέξ' το ξανά…$/ })
+      .click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.getByRole("dialog").getByText(/A model may answer differently this time|Ένα μοντέλο μπορεί να απαντήσει αλλιώς/)).toBeVisible();
-    await expect(page.getByRole("dialog").getByText(/costs money or time|Κοστίζει χρήματα ή χρόνο/)).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByText(
+          /A model may answer differently this time|Ένα μοντέλο μπορεί να απαντήσει αλλιώς/,
+        ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("dialog").getByText(/costs money or time|Κοστίζει χρήματα ή χρόνο/),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The page asks for a ticket to follow the run when it connects; only a new run counts here.
@@ -181,43 +222,75 @@ test.describe("the four actions of a run", () => {
 });
 
 test.describe("the fork from a turn", () => {
-  test("says what the fork does not have above the button, and makes the new conversation when it is said yes", async ({ page }) => {
+  test("says what the fork does not have above the button, and makes the new conversation when it is said yes", async ({
+    page,
+  }) => {
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     const main = page.getByRole("main");
-    const list = main.getByRole("list", { name: /^What the fork does not have$|^Τι δεν έχει η διακλάδωση$/ });
+    const list = main.getByRole("list", {
+      name: /^What the fork does not have$|^Τι δεν έχει η διακλάδωση$/,
+    });
     await expect(list).toBeVisible();
-    await expect(list.getByText(/tool versions were not kept|εκδόσεις των εργαλείων δεν κρατήθηκαν/i)).toBeVisible();
-    const button = main.getByRole("button", { name: /^Fork from this turn…$|^Διακλάδωσε από αυτόν τον γύρο…$/ });
+    await expect(
+      list.getByText(/tool versions were not kept|εκδόσεις των εργαλείων δεν κρατήθηκαν/i),
+    ).toBeVisible();
+    const button = main.getByRole("button", {
+      name: /^Fork from this turn…$|^Διακλάδωσε από αυτόν τον γύρο…$/,
+    });
     await expect(button).toBeVisible();
     const [listBox, buttonBox] = [await list.boundingBox(), await button.boundingBox()];
     expect(listBox !== null && buttonBox !== null && listBox.y < buttonBox.y).toBe(true);
     await button.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText(/its own budget|δικό της όριο κόστους/)).toBeVisible();
-    await dialog.getByRole("button", { name: /^Make the new conversation$|^Φτιάξε τη νέα συνομιλία$/ }).click();
-    await expect(page.getByText(/^The new conversation is made|^Η νέα συνομιλία φτιάχτηκε/)).toBeVisible();
+    await dialog
+      .getByRole("button", { name: /^Make the new conversation$|^Φτιάξε τη νέα συνομιλία$/ })
+      .click();
+    await expect(
+      page.getByText(/^The new conversation is made|^Η νέα συνομιλία φτιάχτηκε/),
+    ).toBeVisible();
   });
 });
 
 test.describe("the change from the turn before", () => {
-  test("shows what changed between turn 1 and turn 2 of the real run, and does not say that nothing changed", async ({ page }) => {
+  test("shows what changed between turn 1 and turn 2 of the real run, and does not say that nothing changed", async ({
+    page,
+  }) => {
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
-    await expect(main.getByText(/^Nothing changed from the turn before\.$|^Δεν άλλαξε τίποτα από τον γύρο πριν\.$/)).toHaveCount(0);
+    await expect(
+      main.getByText(
+        /^Nothing changed from the turn before\.$|^Δεν άλλαξε τίποτα από τον γύρο πριν\.$/,
+      ),
+    ).toHaveCount(0);
     // The history of turn 2 holds what turn 1 said, so at least one part is named with its change in tokens.
-    await expect(main.locator("li").filter({ hasText: /: .*tokens$/ }).first()).toBeVisible();
+    await expect(
+      main
+        .locator("li")
+        .filter({ hasText: /: .*tokens$/ })
+        .first(),
+    ).toBeVisible();
   });
 });
 
 test.describe("run again starts a real run", () => {
-  test("said yes, it starts one more run in the history, and the page says so", async ({ page }) => {
+  test("said yes, it starts one more run in the history, and the page says so", async ({
+    page,
+  }) => {
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     // The kernel is asked directly, as the setup of this file does: the runs before and after the yes.
-    const countRuns = async () => (await stage.shop.at.system.call("run.list", { limit: 200 })).runs.length;
+    const countRuns = async () =>
+      (await stage.shop.at.system.call("run.list", { limit: 200 })).runs.length;
     const before = await countRuns();
-    await page.getByRole("main").getByRole("button", { name: /^Run again…$|^Τρέξ' το ξανά…$/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: /^Start the new run$|^Ξεκίνα τη νέα εκτέλεση$/ }).click();
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: /^Run again…$|^Τρέξ' το ξανά…$/ })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Start the new run$|^Ξεκίνα τη νέα εκτέλεση$/ })
+      .click();
     await expect(page.getByText(/^The new run has begun|^Η νέα εκτέλεση ξεκίνησε/)).toBeVisible();
     expect(await countRuns()).toBe(before + 1);
   });
@@ -233,16 +306,24 @@ test("a turn is opened with the keys alone", async ({ page }) => {
   await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
 });
 
-test("the turn is read at twice its text size, and nothing on it moves when reduced motion is asked", async ({ page }) => {
+test("the turn is read at twice its text size, and nothing on it moves when reduced motion is asked", async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
-  await expect(page.getByRole("main").getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
-  const moving = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").length);
+  await expect(
+    page.getByRole("main").getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ }),
+  ).toBeVisible();
+  const moving = await page.evaluate(
+    () => document.getAnimations().filter((one) => one.playState === "running").length,
+  );
   expect(moving).toBe(0);
   // The root text size is set in the page itself: the policy of the page forbids a stylesheet that the test would add.
   // The figures are read from the record after the page is shown: the table is measured once it is there.
-  await expect(page.getByRole("region", { name: /^Tokens by part$|^Τι είχε το μοντέλο$/ })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: /^Tokens by part$|^Τι είχε το μοντέλο$/ }),
+  ).toBeVisible();
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "200%";
   });

@@ -117,7 +117,9 @@ pub fn plan(ledger: &Ledger, query: &RunQuery, usual: u32) -> Result<Vec<String>
     let more = i64::from(limit) + 1;
     ledger.read(|connection| {
         let mut statement = connection.prepare(&format!("EXPLAIN QUERY PLAN {SQL}"))?;
-        let lines = statement.query_map(&bound.named(&home, &more)[..], |row| row.get::<_, String>(3))?;
+        let lines = statement.query_map(&bound.named(&home, &more)[..], |row| {
+            row.get::<_, String>(3)
+        })?;
         Ok(lines.collect::<rusqlite::Result<_>>()?)
     })
 }
@@ -157,14 +159,26 @@ impl Bound {
             origin: query.origin_id.as_ref().map(text_of).transpose()?,
             outcome: query.outcome.as_ref().map(text_of).transpose()?,
             branch: query.git_branch.clone(),
-            since: query.since.as_deref().map(|at| utc_input("/since", at)).transpose()?,
-            until: query.until.as_deref().map(|at| utc_input("/until", at)).transpose()?,
+            since: query
+                .since
+                .as_deref()
+                .map(|at| utc_input("/since", at))
+                .transpose()?,
+            until: query
+                .until
+                .as_deref()
+                .map(|at| utc_input("/until", at))
+                .transpose()?,
             after: cursor,
         })
     }
 
     /// The named values of the statement. `more` is one more than the page shows, and `home` names the project of the home.
-    fn named<'a>(&'a self, home: &'a &'a str, more: &'a i64) -> [(&'static str, &'a dyn ToSql); 11] {
+    fn named<'a>(
+        &'a self,
+        home: &'a &'a str,
+        more: &'a i64,
+    ) -> [(&'static str, &'a dyn ToSql); 11] {
         [
             (":project", &self.project),
             (":session", &self.session),

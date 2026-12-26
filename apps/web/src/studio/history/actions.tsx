@@ -111,8 +111,8 @@ function Replay({ events }: { events: readonly RunEvent[] }) {
             {playing ? words.replay.stop : words.replay.start}
           </Button>
           <ol aria-label={words.replay.title} className="mt-3 max-h-48 overflow-auto text-sm">
-            {played.map((event, index) => (
-              <li key={`${index}-${event.event_type}`}>{oneLine(event.event_type, 80)}</li>
+            {played.map((event) => (
+              <li key={event.run_seq}>{oneLine(event.event_type, 80)}</li>
             ))}
           </ol>
         </>
@@ -146,8 +146,8 @@ function Fork({ sessionId, sessionTurn }: { sessionId: string; sessionTurn: numb
           </ul>
           <p className="mt-3 font-medium">{words.fork.pinsTitle}</p>
           <ul aria-label={words.fork.pinsTitle} className="mt-1 space-y-1 text-sm">
-            {pinLines(look.data.pins, words.fork).map((line, index) => (
-              <li key={index}>{line}</li>
+            {pinLines(look.data.pins, words.fork).map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
           <div className="mt-3">
@@ -208,9 +208,13 @@ function pinLines(pins: Pins, words: ForkWords): string[] {
         ? words.pin.noPatch
         : words.pin.patchNotKept(pins.uncommitted_patch.files);
   return [
-    pins.base.kept ? words.pin.base((pins.base.git_head_sha ?? "").slice(0, 12)) : words.pin.baseNotKept,
+    pins.base.kept
+      ? words.pin.base((pins.base.git_head_sha ?? "").slice(0, 12))
+      : words.pin.baseNotKept,
     patch,
-    pins.file_list.files === null ? words.pin.filesNotKept : words.pin.files(pins.file_list.files.length),
+    pins.file_list.files === null
+      ? words.pin.filesNotKept
+      : words.pin.files(pins.file_list.files.length),
     pins.contract.kept ? words.pin.contract : words.pin.contractNotKept,
     words.pin.model(pins.model.model_id),
     words.pin.toolVersions,

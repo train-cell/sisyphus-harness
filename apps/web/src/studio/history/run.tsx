@@ -5,8 +5,8 @@
 import type { RunView } from "@harness/bff/wire";
 import type { RouteRecord } from "@harness/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useRead } from "../../api/read.ts";
 import { ApiFailed } from "../../api/client.ts";
+import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { follow, type Line } from "../../run/stream.ts";
 import { isRunId, linkTo, useHash } from "../../ui/address.ts";
@@ -16,6 +16,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Wrong } from "../../ui/parts.tsx";
 import { oneLine } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { FourActions } from "./actions.tsx";
 import {
   compactionOf,
   differenceOf,
@@ -27,7 +28,6 @@ import {
   slotsOf,
   type TurnSnapshot,
 } from "./turn.ts";
-import { FourActions } from "./actions.tsx";
 import { useTurnWords } from "./words.ts";
 
 type RoutePage = { readonly items: readonly RouteRecord[]; readonly next_cursor: string | null };
@@ -250,7 +250,8 @@ function Figures({
   return (
     <>
       {/* The table scrolls inside its own box when the text is large, so the page itself does not scroll sideways. */}
-      <div className="mt-4 overflow-x-auto" role="region" aria-label={words.tokens} tabIndex={0}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must take the focus, so that the keys can scroll it; it has no control of its own */}
+      <section className="mt-4 overflow-x-auto" aria-label={words.tokens} tabIndex={0}>
         <table className="w-full text-sm">
           <caption className="mb-2 text-left font-semibold">{words.tokens}</caption>
           <thead>
@@ -303,7 +304,7 @@ function Figures({
             </tr>
           </tfoot>
         </table>
-      </div>
+      </section>
 
       <Section title={words.hooks}>
         {hooks.length === 0 ? (

@@ -18,7 +18,13 @@ describe("the gaps of a fork", () => {
   });
 
   it("names a commit that moved, with both commits short in the sentence", () => {
-    const gap = { code: "base_moved", then: "aaaaaaaaaaaaaaaa", now: "bbbbbbbbbbbbbbbb", copied: false } as const;
+    const gap = {
+      code: "base_moved",
+      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
+      then: "aaaaaaaaaaaaaaaa",
+      now: "bbbbbbbbbbbbbbbb",
+      copied: false,
+    } as const;
     expect(gapText(gap)).toContain("aaaaaaaaaaaa");
     expect(gapText(gap)).toContain("bbbbbbbbbbbb");
   });

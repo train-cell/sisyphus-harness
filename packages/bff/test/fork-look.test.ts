@@ -68,7 +68,9 @@ describe("the look of a fork from a turn", () => {
     const look = await browser.read<Look>(`/sessions/${id}/fork?turn=0`);
     expect(look.is_partial).toBe(true);
     expect(look.gaps).toEqual([
+      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
       { code: "base_moved", then: A, now: B },
+      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
       { code: "files_moved", then: 1, now: 0 },
       { code: "patch_not_kept", files: 1 },
       { code: "tool_versions_not_kept" },
@@ -125,7 +127,9 @@ describe("the look of a fork from a turn", () => {
     expect(made.session_id).not.toBe(id);
     expect(made).toMatchObject({ parent_session_id: id, is_partial: true });
     expect(made.gaps).toEqual([
+      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
       { code: "base_moved", then: A, now: B },
+      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
       { code: "files_moved", then: 1, now: 0 },
       { code: "patch_not_kept", files: 1 },
       { code: "tool_versions_not_kept" },

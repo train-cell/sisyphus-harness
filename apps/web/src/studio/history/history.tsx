@@ -10,7 +10,6 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useList } from "../../api/read.ts";
 import { endOfState } from "../../run/proof.ts";
 import { linkTo, rename, useHash } from "../../ui/address.ts";
-import { markedOf } from "./marks.ts";
 import { Choice, TextField } from "../../ui/fields.tsx";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -28,6 +27,7 @@ import {
   pathOf,
   problemsOf,
 } from "./filters.ts";
+import { markedOf } from "./marks.ts";
 import { useHistoryWords } from "./words.ts";
 
 type Run = RunList["runs"][number];
@@ -135,10 +135,12 @@ export default function History() {
                         <p className="mt-1">
                           {markedOf(oneLine(hit.passage, 400), filters.words).map((piece, index) =>
                             piece.found ? (
+                              // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one passage have no ids and are never reordered
                               <mark key={index} className="rounded-sm bg-amber/30 text-[inherit]">
                                 {piece.text}
                               </mark>
                             ) : (
+                              // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one passage have no ids and are never reordered
                               <span key={index}>{piece.text}</span>
                             ),
                           )}

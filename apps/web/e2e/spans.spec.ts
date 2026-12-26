@@ -68,7 +68,9 @@ test("spans that overlap at the same depth are drawn in lanes of their own, and 
     span("C", null, 11, 12),
     span("D", "A", 3, 4),
   ]);
-  const lanes = Object.fromEntries(layout.rows.map((row) => [row.span.span_id, [row.lane, row.slot]]));
+  const lanes = Object.fromEntries(
+    layout.rows.map((row) => [row.span.span_id, [row.lane, row.slot]]),
+  );
   expect(lanes).toEqual({
     A: [0, 0],
     B: [1, 1],

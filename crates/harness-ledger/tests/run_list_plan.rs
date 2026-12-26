@@ -87,7 +87,10 @@ fn a_page_of_runs_uses_an_index_and_takes_under_fifty_ms_at_p95() {
     };
     let plan = list_plan(&ledger, &first, 50).unwrap();
     eprintln!("plan of the first page: {plan:?}");
-    assert!(plan.iter().all(|line| !line.contains("TEMP B-TREE")), "{plan:?}");
+    assert!(
+        plan.iter().all(|line| !line.contains("TEMP B-TREE")),
+        "{plan:?}"
+    );
 
     // A page that comes after a cursor starts at the row of the cursor, through the table's own index.
     let deeper = RunQuery {
@@ -123,8 +126,16 @@ fn a_page_of_runs_uses_an_index_and_takes_under_fifty_ms_at_p95() {
     for round in 0..120 {
         let asked = RunQuery {
             limit: Some(50),
-            cursor: if round % 3 == 2 { Some("4000".into()) } else { cursor.clone() },
-            git_branch: if round % 2 == 1 { Some("main".into()) } else { None },
+            cursor: if round % 3 == 2 {
+                Some("4000".into())
+            } else {
+                cursor.clone()
+            },
+            git_branch: if round % 2 == 1 {
+                Some("main".into())
+            } else {
+                None
+            },
             ..RunQuery::default()
         };
         let started = Instant::now();

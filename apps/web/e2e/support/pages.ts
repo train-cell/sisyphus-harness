@@ -1,6 +1,12 @@
 /** Pages of a real browser. A page that complains, or that talks to anybody but its server, fails its test. */
 import { AxeBuilder } from "@axe-core/playwright";
-import { type BrowserContext, type Locator, test as base, expect, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 export { expect };
 

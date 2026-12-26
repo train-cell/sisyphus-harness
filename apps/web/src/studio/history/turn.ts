@@ -9,7 +9,14 @@ export type RunEvent = ContractTypes["RunEvent"];
 export type TurnSnapshot = ContractTypes["TurnSnapshot"];
 
 /** The parts of the context in the order in which the page shows them. */
-export const SLOTS = ["system", "procedural", "working", "skills", "history", "output_reserve"] as const;
+export const SLOTS = [
+  "system",
+  "procedural",
+  "working",
+  "skills",
+  "history",
+  "output_reserve",
+] as const;
 export type Slot = (typeof SLOTS)[number];
 
 export interface RunTurns {
@@ -79,7 +86,10 @@ export function differenceOf(before: TurnSnapshot | null, now: TurnSnapshot): Di
   const was = before.pinned_state.modified_files;
   const is = now.pinned_state.modified_files;
   return {
-    slots: SLOTS.map((slot) => ({ slot, delta: now.context_budget[slot] - before.context_budget[slot] })),
+    slots: SLOTS.map((slot) => ({
+      slot,
+      delta: now.context_budget[slot] - before.context_budget[slot],
+    })),
     hooks: now.hooks_executed.length - before.hooks_executed.length,
     filesAdded: is.filter((file) => !was.includes(file)),
     filesGone: was.filter((file) => !is.includes(file)),

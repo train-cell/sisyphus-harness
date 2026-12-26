@@ -40,7 +40,11 @@ export interface Look {
 }
 
 /** The look of a fork from turn `turn`: the state at its end is the snapshot of the next turn, or of this one when it is the last. */
-export async function lookAt(system: KernelClient, session_id: string, turn: number): Promise<Look> {
+export async function lookAt(
+  system: KernelClient,
+  session_id: string,
+  turn: number,
+): Promise<Look> {
   const turns = await turnsOf(system, session_id);
   if (!turns.includes(turn))
     throw new ApiError(404, "ERR_NOT_FOUND", "nothing of this turn was kept");
@@ -75,12 +79,14 @@ export function lookOf(then: Kept, now: Kept): Look {
   const gaps: Gap[] = [];
   if (then.git_head_sha === null || now.git_head_sha === null) gaps.push({ code: "base_not_kept" });
   else if (then.git_head_sha !== now.git_head_sha)
+    // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
     gaps.push({ code: "base_moved", then: then.git_head_sha, now: now.git_head_sha });
   if (then.modified_files === null || now.modified_files === null)
     gaps.push({ code: "file_list_not_kept" });
   else if (!sameFiles(then.modified_files, now.modified_files))
     gaps.push({
       code: "files_moved",
+      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
       then: then.modified_files.length,
       now: now.modified_files.length,
     });
@@ -99,7 +105,9 @@ function pinsOf(then: Kept): Pins {
         ? { kept: false, git_head_sha: null }
         : { kept: true, git_head_sha: then.git_head_sha },
     uncommitted_patch:
-      files === null ? { kept: false, files: null } : { kept: files.length === 0, files: files.length },
+      files === null
+        ? { kept: false, files: null }
+        : { kept: files.length === 0, files: files.length },
     file_list: files === null ? { kept: false, files: null } : { kept: true, files },
     contract: { kept: then.has_contract },
     model: { kept: true, model_id: then.model_id },

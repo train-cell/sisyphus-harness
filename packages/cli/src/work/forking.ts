@@ -3,10 +3,11 @@
  * are made from the code, here in English for the terminal. A gap is never a 0 standing in for something that was not kept: when nothing
  * was kept, the code says so.
  */
-import type { FoundProject } from "./project.ts";
-import type { TurnContext } from "./turns.ts";
+
 import { count } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
+import type { FoundProject } from "./project.ts";
+import type { TurnContext } from "./turns.ts";
 
 export type Gap =
   | { readonly code: "folder_gone"; readonly root: string }
@@ -31,8 +32,10 @@ export function filesGap(
 ): Gap[] {
   if (then === null) return [{ code: "context_not_kept" }];
   if (then.commit !== now.base)
+    // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
     return [{ code: "base_moved", then: then.commit, now: now.base, copied }];
   if (!copied && turn < last && (then.changed_files > 0 || now.changed.length > 0))
+    // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
     return [{ code: "files_moved", then: then.changed_files, now: now.changed.length }];
   return [];
 }

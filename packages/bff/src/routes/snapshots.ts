@@ -40,7 +40,9 @@ export function snapshotRoutes(app: App, server: Server): void {
     const source = await sessionFor(server, session, idOf(idIn(c)));
     const at_turn = numberIn(input.fields, "turn");
     // The look is read before the fork is made: what the new conversation does not have is said in the answer.
-    const look = await read(systemOf(server), (kernel) => lookAt(kernel, source.session_id, at_turn));
+    const look = await read(systemOf(server), (kernel) =>
+      lookAt(kernel, source.session_id, at_turn),
+    );
     const forked = await change(systemOf(server), (kernel) =>
       kernel.call("ledger.fork_session", {
         command_id: input.commandId,

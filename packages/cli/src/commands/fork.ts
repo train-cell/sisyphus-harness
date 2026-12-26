@@ -174,7 +174,6 @@ async function withFiles(
   }
 }
 
-
 /** What of that turn the fork does not have, by comparing what was kept with what is here now. */
 async function gapsOf(
   system: KernelClient,

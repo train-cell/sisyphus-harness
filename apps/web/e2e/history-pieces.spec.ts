@@ -28,7 +28,14 @@ const snapshot = (
     ts_utc: "2026-12-26T05:00:00Z",
     model_id: "m",
     tokenizer_profile_id: "t",
-    context_budget: { system: 10, procedural: 20, working: 30, skills: 40, history: 50, output_reserve: 60 },
+    context_budget: {
+      system: 10,
+      procedural: 20,
+      working: 30,
+      skills: 40,
+      history: 50,
+      output_reserve: 60,
+    },
     messages_manifest: [],
     hooks_executed: [],
     pinned_state: {
@@ -95,7 +102,14 @@ test.describe("what the model had", () => {
   });
 
   test("with nothing in it has no share at all, and does not divide by zero", () => {
-    const rows = slotsOf({ system: 0, procedural: 0, working: 0, skills: 0, history: 0, output_reserve: 0 });
+    const rows = slotsOf({
+      system: 0,
+      procedural: 0,
+      working: 0,
+      skills: 0,
+      history: 0,
+      output_reserve: 0,
+    });
     expect(rows.every((row) => row.share === 0)).toBe(true);
   });
 });
@@ -108,7 +122,16 @@ test.describe("the difference to the turn before", () => {
   test("counts the change of each part, the files that came and went, and a new commit", () => {
     const before = snapshot({}, { modified_files: ["a.txt", "gone.txt"] });
     const now = snapshot(
-      { context_budget: { system: 10, procedural: 25, working: 30, skills: 40, history: 40, output_reserve: 60 } },
+      {
+        context_budget: {
+          system: 10,
+          procedural: 25,
+          working: 30,
+          skills: 40,
+          history: 40,
+          output_reserve: 60,
+        },
+      },
       { modified_files: ["a.txt", "new.txt"], git_head_sha: "b".repeat(40) },
     );
     const difference = differenceOf(before, now);
@@ -150,8 +173,21 @@ test.describe("compaction and hooks", () => {
     const hooks = hooksOf(
       snapshot({
         hooks_executed: [
-          { hook_id: "h1", event: "PreToolUse", status: "ok", decision: "allow", duration_ms: 12, output_bytes: 0 },
-          { hook_id: "h2", event: "PostToolUse", status: "timeout", duration_ms: 5000, output_bytes: 0 },
+          {
+            hook_id: "h1",
+            event: "PreToolUse",
+            status: "ok",
+            decision: "allow",
+            duration_ms: 12,
+            output_bytes: 0,
+          },
+          {
+            hook_id: "h2",
+            event: "PostToolUse",
+            status: "timeout",
+            duration_ms: 5000,
+            output_bytes: 0,
+          },
         ],
       }),
     );

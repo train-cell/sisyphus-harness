@@ -23,7 +23,10 @@ export function markedOf(text: string, query: string): Piece[] {
   });
   const joined = folded.join("");
   const found = characters.map(() => false);
-  for (const word of query.split(/\s+/).map(fold).filter((part) => part !== "")) {
+  for (const word of query
+    .split(/\s+/)
+    .map(fold)
+    .filter((part) => part !== "")) {
     for (let at = joined.indexOf(word); at !== -1; at = joined.indexOf(word, at + 1)) {
       for (let index = owner[at] ?? 0; index <= (owner[at + word.length - 1] ?? 0); index++)
         found[index] = true;
