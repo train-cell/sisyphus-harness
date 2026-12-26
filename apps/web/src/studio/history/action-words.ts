@@ -157,6 +157,7 @@ export const useActionWords = wordsOf(
       stays: "Like the first run, it uses only models on this computer.",
       costs: "It costs money or time.",
       tokens: (tokens: string) => `The first run used ${tokens} tokens.`,
+      tokensLeast: (tokens: string) => `The first run used ${tokens} tokens or more.`,
       took: (time: string) => `The first run took ${time}.`,
       notMeasured: "What the first run cost is not measured.",
       outside:
@@ -300,6 +301,8 @@ export const useActionWords = wordsOf(
       stays: "Όπως η πρώτη, χρησιμοποιεί μόνο μοντέλα σε αυτόν τον υπολογιστή.",
       costs: "Κοστίζει χρήματα ή χρόνο.",
       tokens: (tokens: string) => `Η πρώτη εκτέλεση χρησιμοποίησε ${tokens} tokens.`,
+      tokensLeast: (tokens: string) =>
+        `Η πρώτη εκτέλεση χρησιμοποίησε ${tokens} tokens ή περισσότερα.`,
       took: (time: string) => `Η πρώτη εκτέλεση κράτησε ${time}`,
       notMeasured: "Το κόστος της πρώτης εκτέλεσης δεν έχει μετρηθεί.",
       outside:

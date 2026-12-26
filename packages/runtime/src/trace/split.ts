@@ -55,7 +55,7 @@ interface Payload {
   readonly phase?: unknown;
   readonly turn?: unknown;
   readonly refused?: unknown;
-  readonly use?: { readonly usage?: Usage };
+  readonly use?: { readonly usage?: Usage; readonly tokens?: number };
 }
 
 type Open<T> = { -readonly [K in keyof T]: T[K] };
@@ -63,6 +63,14 @@ type Open<T> = { -readonly [K in keyof T]: T[K] };
 const numberOf = (value: unknown): number | null => (typeof value === "number" ? value : null);
 const plus = (a: number | null | undefined, b: number | null | undefined): number | null =>
   typeof a === "number" && typeof b === "number" ? a + b : null;
+
+/**
+ * No model worked for it, and that is certain. A provider has turned the request away, or the program itself has said the last words of a run
+ * that leads others. There is no span for either.
+ */
+const isIdle = ({ use }: Payload): boolean => use?.tokens === 0;
+const isRequest = (payload: Payload): boolean =>
+  payload.phase === "retry" || (payload.phase === "answer" && !isIdle(payload));
 
 /** The runs of one task, the oldest first. */
 export function splitOf(runs: readonly SplitRun[]): Split {
@@ -79,7 +87,8 @@ export function splitOf(runs: readonly SplitRun[]): Split {
     let isAgain = false;
     let checkedAt: number | null = null;
     for (const event of events) {
-      const { phase, turn, refused, use } = event.payload as Payload;
+      const payload = event.payload as Payload;
+      const { phase, turn, refused, use } = payload;
       const at = Date.parse(event.ts_utc);
       if (phase === "repair") isAgain = true;
       if (phase === "verifying") checkedAt = at;
@@ -88,12 +97,13 @@ export function splitOf(runs: readonly SplitRun[]): Split {
         commands.ms = checkedAt === null ? null : plus(commands.ms, at - checkedAt);
         checkedAt = checkedAt === null ? null : at;
       }
-      if (phase !== "answer" && phase !== "retry") continue;
+      if (!isRequest(payload)) continue;
 
       requests += 1;
       const isWasted = phase === "retry" || refused !== undefined || (isAgain && whole === "work");
       const share = shares[isWasted && whole !== "learning" ? "retries" : whole];
-      const span = spanOf(turn);
+      const isNoWork = isIdle(payload);
+      const span = isNoWork ? undefined : spanOf(turn);
       const { input_uncached_tokens: fresh, input_cached_tokens, output_tokens } = use?.usage ?? {};
       const cached = numberOf(input_cached_tokens);
       const read = plus(fresh, cached) ?? numberOf(span?.attributes.prompt_tokens);
@@ -104,7 +114,8 @@ export function splitOf(runs: readonly SplitRun[]): Split {
       else share.tokens = (share.tokens ?? 0) + all - (cached ?? 0);
       if (all === null || cached === null) repeated.unmeasured += 1;
       else repeated.tokens = (repeated.tokens ?? 0) + cached;
-      share.ms = span === undefined ? null : plus(share.ms, (span.end_ns - span.start_ns) / 1e6);
+      if (!isNoWork)
+        share.ms = span === undefined ? null : plus(share.ms, (span.end_ns - span.start_ns) / 1e6);
       first_word_ms ??= numberOf(span?.attributes.ttft_ms);
     }
   }
@@ -116,8 +127,8 @@ export function splitOf(runs: readonly SplitRun[]): Split {
 }
 
 /**
- * The span of the next request of a turn, in the order in which they were sent. Both the events and the spans have one for each request. When
- * they have not the same number of them, because a worker was lost, nobody can say which belongs to which.
+ * The span of the next request of a turn, in the order in which they were sent. Both the events and the spans have one for each request that a
+ * model may have worked on. When they have not the same number of them, because a worker was lost, nobody can say which belongs to which.
  */
 function pairsOf(
   events: SplitRun["events"],
@@ -125,8 +136,8 @@ function pairsOf(
 ): (turn: unknown) => SplitSpan | undefined {
   const sent = new Map<unknown, number>();
   for (const { payload } of events) {
-    const { phase, turn } = payload as Payload;
-    if (phase === "answer" || phase === "retry") sent.set(turn, (sent.get(turn) ?? 0) + 1);
+    const told = payload as Payload;
+    if (isRequest(told) && !isIdle(told)) sent.set(told.turn, (sent.get(told.turn) ?? 0) + 1);
   }
   const kept = Map.groupBy(
     spans.filter(({ name }) => name === "harness.llm.call").sort((a, b) => a.start_ns - b.start_ns),

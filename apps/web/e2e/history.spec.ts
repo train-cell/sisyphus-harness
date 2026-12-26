@@ -141,8 +141,12 @@ test("a hit marks the word that was found, and the page says what is searched", 
 }) => {
   // A conversation of its own with the word, so that the test does not need the runs of the other tests. The run is real and its goal
   // has no such word. The one entry with the word is written by the kernel's own call.
+  await stage.shop.modelSays([says(text("Έγινε."))]);
   const run = await stage.begins("Γράψε μια σύντομη απάντηση");
-  const { session_id } = await stage.shop.at.system.call("run.get", { run_id: run });
+  const told = () => stage.shop.at.system.call("run.get", { run_id: run });
+  // It has ended before the next test: a run that still works would take the answer that the model has for that one.
+  await expect.poll(async () => (await told()).state).toBe("succeeded");
+  const { session_id } = await told();
   await stage.shop.at.system.call("ledger.append_entry", {
     entry_id: "entry-hit-marks",
     session_id,
@@ -178,9 +182,10 @@ test("a hit marks the word that was found, and the page says what is searched", 
 test("the words of a real run are found without their accents, by who said them, and lead to that run", async ({
   page,
 }) => {
-  await stage.shop.modelSays([says(text("Τη φύτεψα."))]);
-  const ended = await stage.shop.cli(["run", "Φύτεψε μια λεμονιά στον κήπο"]);
-  expect(ended.exit).toBe(0);
+  await stage.shop.modelSays([says(text("Τη φύτεψα.")), says(text("Πότισα."))]);
+  // The other one is in a conversation of its own, so it does not belong into the list of the first.
+  for (const goal of ["Φύτεψε μια λεμονιά στον κήπο", "Πότισε τα λουλούδια"])
+    expect((await stage.shop.cli(["run", goal])).exit).toBe(0);
   await signIn(page, historyUrl("#words=λεμονια"), await web.anotherCode());
   const main = page.getByRole("main");
   const hit = main.getByRole("listitem").filter({ hasText: "Φύτεψε μια λεμονιά στον κήπο" });

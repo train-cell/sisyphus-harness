@@ -2,9 +2,10 @@
  * A new run with the same goal (plan H13 "rerun"). The window before it says what the new run takes over from the first one and what it does
  * not, what the first one cost, and that nobody knows whether a model answers the same.
  */
-import { type Begun, RUN_MODES, type Run, type RunMode } from "@harness/bff/wire";
+import { type Begun, RUN_MODES, type Run, type RunCosts, type RunMode } from "@harness/bff/wire";
 import { useChange } from "../../api/change.ts";
 import { LONG_MS } from "../../api/client.ts";
+import { useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { useFormat } from "../../ui/format.ts";
@@ -13,6 +14,7 @@ import { useWords } from "../../words/index.ts";
 import { useActionWords } from "./action-words.ts";
 import { Card } from "./actions.tsx";
 import { NewRun } from "./fork.tsx";
+import { costsPath } from "./receipt.tsx";
 import { modelOf, type RunEvent } from "./turn.ts";
 
 interface Wish {
@@ -24,8 +26,12 @@ interface Wish {
 const isRunMode = (mode: string): mode is RunMode =>
   (RUN_MODES as readonly string[]).includes(mode);
 
+/** Nothing is known of the tokens of these requests. Without a request nothing is known either. */
+const isUnknown = ({ requests, tokens }: RunCosts["shares"]["work"]): boolean =>
+  requests === 0 || tokens === null;
+
 export function Again({
-  run: { contract, receipt },
+  run: { run_id, contract, receipt },
   hasTalkBefore,
   hasEffects,
   events,
@@ -44,6 +50,7 @@ export function Again({
     ...{ method: "POST", path: "/runs", touches: ["/runs"], within: LONG_MS },
   });
   const { state } = change;
+  const costs = useRead<RunCosts>(costsPath(run_id)).data;
   const card = { sign: "again", title: words.title, about: words.about } as const;
 
   // What this page cannot begin is said, and no button is shown for it.
@@ -63,9 +70,13 @@ export function Again({
 
   const model = modelOf(events);
   const isHeld = !editable_scope.every((place) => place === "." || place === "./");
-  const usage = receipt?.usage;
-  const tokens = [usage?.input_uncached_tokens, usage?.input_cached_tokens, usage?.output_tokens];
-  const known = tokens.filter((one) => typeof one === "number");
+  // The numbers of the receipt above, so the page never has two for the same thing.
+  const parts = costs === undefined ? [] : [...Object.values(costs.shares), costs.repeated];
+  const known = parts.flatMap(({ tokens }) => tokens ?? []);
+  const used = format.number(known.reduce((sum, one) => sum + one, 0));
+  const isLeast =
+    costs?.is_cut === true ||
+    Object.values(costs?.shares ?? {}).some(({ unmeasured }) => unmeasured > 0);
   return (
     <Card {...card}>
       <ConsequenceButton
@@ -92,9 +103,11 @@ export function Again({
               {words.costs}{" "}
               {receipt !== undefined &&
                 `${words.took(format.duration(Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc)))} `}
-              {known.length === 0
+              {costs === undefined || Object.values(costs.shares).every(isUnknown)
                 ? words.notMeasured
-                : words.tokens(format.number(known.reduce((sum, one) => sum + one, 0)))}
+                : isLeast
+                  ? words.tokensLeast(used)
+                  : words.tokens(used)}
             </p>
             {hasEffects && <p>{words.outside}</p>}
           </>

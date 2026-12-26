@@ -103,6 +103,24 @@ describe("what nobody has measured", () => {
     expect(repeated).toEqual({ tokens: null, unmeasured: 1 });
   });
 
+  it("is not the time of a request that the provider turned away: no model worked on it, and it has no span", () => {
+    const turnedAway = { turn: 1, use: { ...usage(0, 0, 0), tokens: 0 } };
+    const { shares, first_word_ms } = splitOf([
+      run(
+        "work",
+        [
+          event("retry", turnedAway),
+          event("retry", turnedAway),
+          event("answer", { turn: 1, use: usage(5, 0, 5) }),
+        ],
+        [span(1, 0, 10, { ttft_ms: 4 })],
+      ),
+    ]);
+    expect(shares.work).toEqual({ requests: 1, tokens: 10, unmeasured: 0, ms: 10 });
+    expect(shares.retries).toEqual({ requests: 2, tokens: 0, unmeasured: 0, ms: 0 });
+    expect(first_word_ms).toBe(4);
+  });
+
   it("is the time, when the record has not as many spans as requests in a turn", () => {
     const { shares } = splitOf([
       run(
@@ -118,6 +136,13 @@ describe("what nobody has measured", () => {
     expect(shares.work).toMatchObject({ tokens: 20, ms: null });
     expect(shares.retries).toMatchObject({ tokens: 0, ms: null });
   });
+});
+
+it("the last words of a run that leads others are the program's, and no request", () => {
+  const { shares } = splitOf([
+    run("work", [event("answer", { turn: 1, use: { ...usage(0, 0, 0), tokens: 0 } })]),
+  ]);
+  expect(shares.work).toEqual(NONE);
 });
 
 it("the checks of the harness have a number and the time between the events of each round", () => {

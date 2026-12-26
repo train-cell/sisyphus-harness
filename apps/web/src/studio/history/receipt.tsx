@@ -16,10 +16,11 @@ const DUTIES = ["work", "planning", "retries", "checks", "learning"] as const;
 /** A run that still works is read again and again, until everybody who works for it has ended. */
 const AGAIN_MS = 10_000;
 
+export const costsPath = (runId: string): string => `/runs/${encodeURIComponent(runId)}/costs`;
+
 export function RunReceipt({ runId }: { runId: string }) {
   const [isOpen, setOpen] = useState(false);
-  const path = `/runs/${encodeURIComponent(runId)}/costs`;
-  const found = useRead<RunCosts>(path, isOpen ? { every: AGAIN_MS } : {});
+  const found = useRead<RunCosts>(costsPath(runId), isOpen ? { every: AGAIN_MS } : {});
   const isOpenNow = found.data?.is_open ?? false;
   if (isOpenNow !== isOpen) setOpen(isOpenNow);
   return <Loaded found={found}>{(costs) => <Told costs={costs} />}</Loaded>;
