@@ -104,6 +104,7 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
     usd: unknown,
     usdPerVerified: null,
   };
+  // stands in: a costs group with unknown prices, which the terminal writes only after a model call whose price is not in its table; such a call is not made in a test, so the group is answered here.
   await page.route(/\/api\/v1\/costs/, (route) =>
     route.fulfill({
       json: {
@@ -121,8 +122,8 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
   const kinds = page.getByRole("region", {
     name: /Cost by kind of task|Κόστος ανά είδος εργασίας/,
   });
-  await expect(
-    kinds.getByRole("cell", { name: /^(?:not measured|δεν μετρήθηκε)$/ }).first(),
-  ).toBeVisible();
-  await expect(kinds.getByRole("cell", { name: /^0(?:[.,]0+)?\s*\$?$/ })).toHaveCount(0);
+  // The group's row: tries and verified are counted (a verified of 0 is a measured 0), so the cells after them are the unknown numbers: read, written, cost, per passed.
+  const costs = kinds.getByRole("row").nth(1).getByRole("cell");
+  for (const index of [2, 3, 4, 5])
+    await expect(costs.nth(index)).toHaveText(/^(?:not measured|δεν μετρήθηκε)$/);
 });

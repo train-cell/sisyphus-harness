@@ -78,6 +78,7 @@ test("a read that fails says so, and offers to try again", async ({ page }) => {
 });
 
 test("a state with no words shows its code", async ({ page }) => {
+  // stands in: an idea in a state the kernel does not name yet, which no real run writes today, so that the page's fallback is seen.
   await page.route(/\/api\/v1\/ideas/, (route) =>
     route.fulfill({
       json: {

@@ -105,6 +105,7 @@ const organ = {
 const PAGES = ["gaps", "ideas", "refused", "parts"] as const;
 
 async function answerAll(page: Page): Promise<void> {
+  // stands in: the kernel's answers, with the hostile words written into them; a real kernel would have to be fed those words through its own inputs first, which this test does not do.
   await page.route(/\/api\/v1\/evolve\/gaps/, (route) =>
     route.fulfill({
       json: { ok: true, data: { items: [{ gap_signature: `read:${HOSTILE}`, count: 3 }] } },

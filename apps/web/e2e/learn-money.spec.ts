@@ -69,6 +69,7 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
     left_usd: null,
     unknown_price_calls: null,
   };
+  // stands in: a budget row whose use is not measured, which the kernel shows only after a call with an unknown price; such a call is not made in a test, so the row is answered here.
   await page.route(/\/api\/v1\/budget/, (route) =>
     route.fulfill({
       json: {
