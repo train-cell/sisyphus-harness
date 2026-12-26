@@ -10,7 +10,7 @@ use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::telemetry::NewTelemetry;
 use harness_ledger::{FixedClock, Ledger, routes};
 use harness_protocol::contracts_generated::run_generated::{
-    RunEventType, RunMode, RunState, Surface,
+    CheckKind, RunEventType, RunMode, RunState, Surface, TaskContract,
 };
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::decode::decode;
@@ -93,14 +93,32 @@ impl Desk {
         if above.is_some() {
             contract.editable_scope.clear();
         }
+        self.submit(contract, above, origin);
+    }
+
+    /// The person brings the files of a run back. The run of that has no tool, and its one check is the person's yes.
+    pub fn rewound(&self, run: &str, session: &str, of: &str) {
+        let goal = format!("Rewind of run {of}");
+        let mut contract = contract(run, session, &goal, &[("tests", true)]);
+        contract.editable_scope.clear();
+        contract.tool_classes.clear();
+        let yes = &mut contract.acceptance_checks[0];
+        yes.kind = CheckKind::Person;
+        yes.target = "rewind".into();
+        self.submit(contract, None, None);
+        self.end(run, "succeeded", None);
+    }
+
+    fn submit(&self, contract: TaskContract, above: Option<&str>, origin: Option<OriginId>) {
+        let run = contract.run_id.0.clone();
         let request = SubmitRun {
             key: key(&format!("cmd-{run}")),
             contract,
             parent_run_id: above.map(str::to_owned),
         };
         runs::submit_from(self.ledger(), request, origin).unwrap();
-        self.go(run, RunState::Queued);
-        self.go(run, RunState::Running);
+        self.go(&run, RunState::Queued);
+        self.go(&run, RunState::Running);
     }
 
     pub fn go(&self, run: &str, to: RunState) {

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -52,7 +53,7 @@ describe("a fork with files that fails", () => {
     const failed = await going;
     expect(failed.exit).not.toBe(0);
     expect(failed.err.replaceAll("\n", " ")).toContain(`the new conversation ${made} had begun`);
-    expect(existsSync(`${shop.root}-sisyphus`)).toBe(false);
+    expect(existsSync(`${shop.root}-${BRAND.command}`)).toBe(false);
     expect(readFileSync(shop.inProject("f400.txt"), "utf8")).toBe("400\n");
   });
 
