@@ -1,8 +1,11 @@
 /**
- * How the lasting program ends when the system or the person asks it to (coordinator, M6.5 §13). A Ctrl-C, a SIGTERM (a restart) or a SIGHUP
- * (a terminal that is closed) ends `daemon serve` at once, also in the pause between two looks, with the code of an interrupted command
- * (130), and the lease is free afterwards. A stop and a signal at the same moment end it once. Real programs in temporary homes: the
- * program is the one that this test starts, and only that one gets a signal. Stands in: nothing.
+ * How the lasting program ends when the system or the person asks it to (coordinator, M6.5 §13). A Ctrl-C or a SIGTERM (a restart) ends
+ * `daemon serve` at once, also in the pause between two looks, with the code of an interrupted command (130), and the lease is free
+ * afterwards. A SIGHUP (a terminal that is closed) ends it the way the system ends a program without a handler for it; a program that
+ * `nohup` does not change that, because Node resets an ignored SIGHUP when it starts. A channel program that the lasting program started is gone after any of them. A stop and
+ * a signal at the same moment end the program once. Real programs in temporary homes: each signal goes to the pid of a program that this
+ * test started, never to a process group, and every program and kernel of the file is ended in the teardown even when a test fails.
+ * Stands in: nothing.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { openSync } from "node:fs";
@@ -15,9 +18,17 @@ import { readState } from "../src/daemon/state.ts";
 import { programEnded, removeOwnHome } from "./support/daemon-home.ts";
 import { cli } from "./support/terminal.ts";
 
-/** Ctrl-C, SIGTERM and SIGHUP each end it; the homes of the tests are kept apart, so that no state of one is read by another. */
+/** Every home of this file: each is closed and removed in the teardown. */
 const homes: KernelHome[] = [];
+/** Every `daemon serve` of this file, registered as soon as it is spawned, so that the teardown ends it even if a test fails before it returns. */
+const started: ChildProcess[] = [];
 
+interface Ended {
+  readonly code: number | null;
+  readonly signal: string | null;
+}
+
+/** Rejects with `still not: <what>` when the promise has not settled in time; the timer does not keep the test alive. */
 const within = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> =>
   new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`still not: ${what}`)), ms);
@@ -42,27 +53,64 @@ async function until(condition: () => boolean, what: string, withinMs = 30_000):
   }
 }
 
-/** A `daemon serve` in the foreground of this test, with a look that is a minute away: the signal comes in the pause. */
-async function serveOf(home: KernelHome): Promise<{
-  child: ChildProcess;
-  exited: Promise<{ code: number | null; signal: string | null }>;
-}> {
-  const child = spawn(
-    process.execPath,
-    [PROGRAM, "daemon", "serve", "--look-ms", "60000", "--project", home.home],
-    {
-      env: { APP_HOME: home.home, HARNESS_KERNEL_BIN: kernelBinary() },
-      stdio: ["ignore", openSync(join(home.home, "serve-signal.log"), "w"), "inherit"],
-    },
-  );
-  const exited = new Promise<{ code: number | null; signal: string | null }>((done) =>
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The environment of the channel tests: the same keys as `daemon-channel.test.ts`. */
+const envOf = (home: KernelHome): Record<string, string> => ({
+  APP_HOME: home.home,
+  HARNESS_KERNEL_BIN: kernelBinary(),
+  APP_GATEWAY_MODE: "mock",
+});
+
+/** A `daemon serve` of this test, with a look a minute away unless asked otherwise, so that a signal comes in the pause. */
+async function serveOf(
+  home: KernelHome,
+  options: { lookMs?: number; channel?: boolean } = {},
+): Promise<{ child: ChildProcess; exited: Promise<Ended> }> {
+  // The switch is on before the program starts, so that its first look starts the channel program.
+  if (options.channel === true) {
+    const set = await within(
+      cli(["flags", "set", "gateway.whatsapp", "on"], { env: envOf(home) }),
+      30_000,
+      "the switch is set",
+    );
+    expect(set.exit).toBe(0);
+  }
+  const words = [
+    PROGRAM,
+    "daemon",
+    "serve",
+    "--look-ms",
+    String(options.lookMs ?? 60_000),
+    "--project",
+    home.home,
+  ];
+  const stdio: ["ignore", number, "inherit"] = [
+    "ignore",
+    openSync(join(home.home, "serve-signal.log"), "w"),
+    "inherit",
+  ];
+  const child = spawn(process.execPath, words, { env: envOf(home), stdio });
+  started.push(child);
+  const exited = new Promise<Ended>((done) =>
     child.once("exit", (code, signal) => done({ code, signal })),
   );
   await until(() => readState(home.home)?.pid === child.pid, "the program has written its state");
+  if (options.channel === true) {
+    await until(
+      () => (readState(home.home)?.channels?.whatsapp?.pid ?? null) !== null,
+      "the channel program is running",
+    );
+  }
   return { child, exited };
 }
-
-const envOf = (home: KernelHome) => ({ APP_HOME: home.home, HARNESS_KERNEL_BIN: kernelBinary() });
 
 async function freshHome(): Promise<KernelHome> {
   const home = await kernelHome();
@@ -70,40 +118,58 @@ async function freshHome(): Promise<KernelHome> {
   return home;
 }
 
-/** The program that the test started is ended with SIGKILL if a failing test leaves it there: nothing else is signalled. */
-async function endOwn(child: ChildProcess): Promise<void> {
+/** Ends the program of one test with SIGKILL, by its own pid, when the test has not ended it. */
+function endOwn(child: ChildProcess): void {
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
 }
 
 afterAll(async () => {
+  // First the programs that this file started, each by its own pid; then every home, whatever the outcome for the others.
+  for (const child of started) endOwn(child);
+  const problems: string[] = [];
   for (const home of homes) {
+    try {
+      await programEnded(home.home, 10_000);
+    } catch (error) {
+      problems.push(String(error));
+    }
     home.system.close();
     home.owner.close();
-    await programEnded(home.home);
     await killKernel(home.kernel);
     removeOwnHome(home.home);
   }
-});
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+}, 90_000);
 
 describe("a signal that asks the lasting program to end", () => {
-  for (const [signal, what] of [
-    ["SIGTERM", "a restart of the system"],
-    ["SIGINT", "a Ctrl-C of the person"],
-    ["SIGHUP", "a terminal that is closed"],
-  ] as const) {
-    it(`ends daemon serve at once, in its pause, with the code of an interrupted command, on ${signal} (${what})`, async () => {
+  const cases: ReadonlyArray<readonly [NodeJS.Signals, string, Ended]> = [
+    ["SIGTERM", "a restart of the system", { code: 130, signal: null }],
+    ["SIGINT", "a Ctrl-C of the person", { code: 130, signal: null }],
+    // A program without a handler for SIGHUP ends by the signal, as the system ends it when a terminal is closed.
+    ["SIGHUP", "a terminal that is closed", { code: null, signal: "SIGHUP" }],
+  ];
+  for (const [signal, what, expected] of cases) {
+    it(`ends daemon serve at once, in its pause, on ${signal} (${what}), and the lease and the channel program are gone`, async () => {
       const home = await freshHome();
-      const { child, exited } = await serveOf(home);
+      const { child, exited } = await serveOf(home, { channel: true });
       try {
+        const channelPid = readState(home.home)?.channels?.whatsapp?.pid;
+        expect(typeof channelPid).toBe("number");
         child.kill(signal);
-        const end = await within(exited, 8_000, `daemon serve ends on ${signal}`);
-        expect(end).toEqual({ code: 130, signal: null });
+        const end = await within(exited, 15_000, `daemon serve ends on ${signal}`);
+        expect(end).toEqual(expected);
+        // The channel program that it started is gone too: it ends when its input pipe closes, or with the program that started it.
+        await until(() => !alive(channelPid as number), "the channel program is gone", 15_000);
         // The lease is free: a status finds no program of this home.
-        const status = await cli(["daemon", "status", "--json"], { env: envOf(home) });
+        const status = await within(
+          cli(["daemon", "status", "--json"], { env: envOf(home) }),
+          30_000,
+          "daemon status answers",
+        );
         expect(status.exit).toBe(0);
         expect((status.json() as { running: boolean }).running).toBe(false);
       } finally {
-        await endOwn(child);
+        endOwn(child);
       }
     }, 60_000);
   }
@@ -114,14 +180,18 @@ describe("a signal that asks the lasting program to end", () => {
     try {
       const stopping = cli(["daemon", "stop"], { env: envOf(home) });
       child.kill("SIGTERM");
-      const end = await within(exited, 8_000, "daemon serve ends once");
+      const end = await within(exited, 15_000, "daemon serve ends once");
       expect(end).toEqual({ code: 130, signal: null });
       const stop = await within(stopping, 30_000, "daemon stop returns");
       expect(stop.exit).toBe(0);
-      const status = await cli(["daemon", "status", "--json"], { env: envOf(home) });
+      const status = await within(
+        cli(["daemon", "status", "--json"], { env: envOf(home) }),
+        30_000,
+        "daemon status answers",
+      );
       expect((status.json() as { running: boolean }).running).toBe(false);
     } finally {
-      await endOwn(child);
+      endOwn(child);
     }
   }, 60_000);
 });

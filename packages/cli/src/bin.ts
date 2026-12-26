@@ -17,8 +17,6 @@ const onCtrlC = () => {
 };
 process.on("SIGINT", onCtrlC);
 process.on("SIGTERM", () => interrupt.abort());
-// A terminal that is closed sends SIGHUP: the program ends as a Ctrl-C does, and the lease is freed on the way out.
-process.on("SIGHUP", () => interrupt.abort());
 
 process.exitCode = await main(process.argv.slice(2), {
   stdin: process.stdin,
