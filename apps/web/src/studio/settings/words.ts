@@ -111,6 +111,30 @@ export const useSettingsWords = wordsOf(
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
     },
+    files: {
+      title: "Files",
+      about:
+        "The folders and files of this project, as the harness sees them. You can open a folder and go back up. Nothing here is changed or deleted, and a file that holds secrets is listed but never read.",
+      here: "This folder",
+      hereAbout: "What is in the folder that is open.",
+      folder: "Folder",
+      up: "Up",
+      open: "Open",
+      list: "Files",
+      none: "This folder is empty.",
+      hidden: "Hidden: it may hold secrets, so nobody reads it.",
+      kinds: {
+        file: "File",
+        dir: "Folder",
+        link: "Link, not followed",
+        other: "Other",
+      } as Readonly<Record<string, string>>,
+      harness: {
+        title: "The harness",
+        about: "The folders that the harness keeps for itself, outside the project.",
+        notOnServer: "The sizes and backups of the harness are not on the server yet.",
+      },
+    },
     context: {
       title: "Context and tokenizer",
       about:
@@ -447,6 +471,30 @@ export const useSettingsWords = wordsOf(
       noProviders: "Δεν έχει ρυθμιστεί ακόμη πάροχος.",
       noProvidersAbout:
         "Τα μοντέλα προστίθενται στο αρχείο μοντέλων σε αυτόν τον υπολογιστή. Ώσπου να υπάρχει ένα, καμία εκτέλεση δεν μπορεί να καλέσει μοντέλο.",
+    },
+    files: {
+      title: "Αρχεία",
+      about:
+        "Οι φάκελοι και τα αρχεία αυτού του έργου, όπως τα βλέπει το harness. Μπορείς να ανοίξεις έναν φάκελο και να γυρίσεις πίσω. Δεν αλλάζει ούτε διαγράφεται τίποτα εδώ, και ένα αρχείο που κρατά μυστικά εμφανίζεται αλλά δεν διαβάζεται ποτέ.",
+      here: "Αυτός ο φάκελος",
+      hereAbout: "Τι υπάρχει στον φάκελο που είναι ανοιχτός.",
+      folder: "Φάκελος",
+      up: "Πάνω",
+      open: "Άνοιξε",
+      list: "Αρχεία",
+      none: "Ο φάκελος είναι άδειος.",
+      hidden: "Κρυφό: μπορεί να κρατά μυστικά, γι' αυτό δεν το διαβάζει κανείς.",
+      kinds: {
+        file: "Αρχείο",
+        dir: "Φάκελος",
+        link: "Σύνδεσμος, δεν ακολουθείται",
+        other: "Άλλο",
+      } as Readonly<Record<string, string>>,
+      harness: {
+        title: "Το harness",
+        about: "Οι φάκελοι που κρατά το harness για τον εαυτό του, έξω από το έργο.",
+        notOnServer: "Τα μεγέθη και τα αντίγραφα του harness δεν είναι ακόμη στον διακομιστή.",
+      },
     },
     context: {
       title: "Πλαίσιο και μετρητής",
