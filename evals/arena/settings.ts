@@ -138,10 +138,19 @@ function onlyModelOf({ providers, routing }: ModelsFile, wanted: string): string
   return `${only.id}/${only.model.id}`;
 }
 
+/** The addresses of this computer to which the kernel sends a key. */
+const BY_NUMBER = new Set(["127.0.0.1", "[::1]"]);
+
 /** `local` decides whether money is counted, so it has to be true. */
 async function placeOf(chosen: ChosenModel, arm: ArmFile, signal: AbortSignal): Promise<void> {
-  const { base_url } = chosen.provider;
-  if (isLoopback(new URL(base_url))) {
+  const { base_url, secret } = chosen.provider;
+  const address = new URL(base_url);
+  if (isLoopback(address)) {
+    // The kernel sends a key to no name, because a name can lead anywhere. Without a key the program asks the server itself.
+    if (secret !== null && !BY_NUMBER.has(address.hostname))
+      throw refused(
+        `${chosen.name} has a key, so write 127.0.0.1 or [::1] for this computer, and not ${address.hostname}`,
+      );
     const away = await whyAway(base_url, chosen.info.id, signal);
     if (away !== null) throw refused(`${chosen.name}: ${away} (${base_url})`);
   }

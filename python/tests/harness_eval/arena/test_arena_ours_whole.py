@@ -344,6 +344,18 @@ def test_a_server_that_is_away_is_said(tmp_path: Path) -> None:
     assert "http://127.0.0.1:9/v1" in refusal(bench, entries()[0])
 
 
+def test_a_key_goes_to_this_computer_only_by_its_number(tmp_path: Path) -> None:
+    """The kernel sends a key to no name, because a name can lead anywhere. So the arm says that
+    before the first attempt, and not each attempt after its first request."""
+    bench = a_bench(tmp_path)
+    with played_model(tmp_path) as model:
+        folder = settings(tmp_path / "settings", model.url.replace("127.0.0.1", "localhost"))
+        file = json.loads((folder / "models.json").read_text(encoding="utf-8"))
+        file["providers"][0]["secret"] = "played.key"
+        (folder / "models.json").write_text(json.dumps(file), encoding="utf-8")
+        assert "write 127.0.0.1 or [::1]" in refusal(bench, entries()[0])
+
+
 @pytest.mark.parametrize(
     ("price", "why"), [(None, "nobody has said what"), (PRICE, "the key of played/played-model")]
 )
