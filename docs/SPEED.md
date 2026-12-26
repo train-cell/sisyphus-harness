@@ -13,8 +13,8 @@ scripts/bench_local.sh --tui    # the terminal interface: until it is there, and
 
 ## Measured
 
-Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M1 on 2026-12-26 at 04:42, at 8ef9fc5d, with a load
-average of 8 on 18 cores: other work went on, but not much. Under heavy load everything is slower: at 32, on 2026-12-23, a start took 422 to 791 ms and a turn 89 to 210 ms.
+Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M1 on 2026-12-26 at 05:18, at d244c3b9, with a load
+average of 10 to 11 on 18 cores: other work went on, but not much. Under heavy load everything is slower: at 32, on 2026-12-23, a start took 422 to 791 ms and a turn 89 to 210 ms.
 
 | Part | Budget | 2026-12-26, load 11: p50, p95 | |
 |---|---|---|---|
