@@ -7,7 +7,7 @@
  * Not shown here: a change that is in use or was taken back by itself. The kernel moves a Ring 2A change past the gate only when the owner has
  * switched automatic promotion on, and that needs a sealed checkout (`scripts/seal_ring0.sh`), which this worktree does not have.
  */
-import { SimClock } from "@harness/cron";
+import { Scheduler, SimClock, type Worker, type Worktrees } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
 import { localDayOf, morningAt } from "../../gateways/src/whatsapp/morning.ts";
@@ -125,6 +125,31 @@ function subscribe(): void {
   subscribeAlerts(shop.at.home, OWNER_NUMBER, new Date(SEVEN + 30 * 86_400_000).toISOString());
 }
 
+/** The scheduler of cron on the kernel of the workshop. stands in: a briefing starts no worker and no project copy. */
+function scheduler(): Scheduler {
+  // stands in: a briefing starts no worker, so a start here is a failure of the test.
+  const noWorker: Worker = {
+    start: () => {
+      throw new Error("a briefing starts no worker");
+    },
+  };
+  // stands in: a briefing needs no project copy, so an open here is a failure of the test.
+  const noCopy = {
+    open: () => Promise.reject(new Error("a briefing needs no project copy")),
+    close: () => Promise.resolve(null),
+    pathOf: (name: string) => name,
+  } as unknown as Worktrees;
+  return new Scheduler({
+    call: shop.at.system.call.bind(shop.at.system),
+    clock,
+    worker: noWorker,
+    worktrees: noCopy,
+    // stands in: a briefing holds no room for a task, so the list of running tasks is empty.
+    room: async () => [],
+    onNotice: () => undefined,
+  });
+}
+
 describe("the daily digest (function 3)", () => {
   it("a change that the gate decided alone is one line of the morning message, and no second copy comes after a restart", async () => {
     const changes = await Changes.in(shop);
@@ -190,5 +215,51 @@ describe("the daily digest (function 3)", () => {
     clock.set(afterMorning());
     await expect.poll(() => morningHeads().length, { timeout: 60_000 }).toBe(1);
     expect(morningHeads()[0]).toContain(say("digest_head", "el"));
+  });
+  it("with a kept briefing, the digest is in the same message as the briefing, and no second message comes", async () => {
+    const changes = await Changes.in(shop);
+    await changes.propose("cand-digest-briefing", ARTIFACT, ruleOf("a line the gate decides"));
+    await changes.decide("cand-digest-briefing", "accept", "automatic");
+    subscribe();
+    await start();
+    clock.set(afterMorning());
+    ownerSays("/briefing 08:00");
+    await expect
+      .poll(() => sent().some((text) => text.includes("Say yes here to keep it.")), {
+        timeout: 8_000,
+      })
+      .toBe(true);
+    ownerSays("yes");
+    await expect
+      .poll(() => sent().some((text) => text.includes("Kept: a briefing every day at 08:00.")), {
+        timeout: 8_000,
+      })
+      .toBe(true);
+    // The briefing's job is the clock: its moment is the next 08:00 after now, and the scheduler runs it then.
+    const page = (await shop.at.system.call("cron.list", {
+      limit: 100,
+      cursor: null,
+    })) as unknown as {
+      items: Array<{ name: string; next_run_utc: string | null }>;
+    };
+    const job = page.items.find((item) => item.name === "briefing");
+    expect(job?.next_run_utc).toBeTruthy();
+    clock.set(new Date(Date.parse(job?.next_run_utc ?? "") + 1_000).toISOString());
+    const cron = scheduler();
+    expect(await cron.tick()).toBe("working");
+    await cron.settled();
+    const briefings = (): number =>
+      sent().filter((text) => text.includes(say("briefing_head", "en"))).length;
+    await expect.poll(briefings, { timeout: 60_000 }).toBe(1);
+    const [message] = sent().filter((text) => text.includes(say("briefing_head", "en")));
+    // The digest and the briefing are one message: the change is in it, and no second morning message comes.
+    expect(message).toContain(ARTIFACT);
+    expect(message).toContain(say("digest_head", "en"));
+    expect(morningHeads()).toHaveLength(1);
+    // An hour later and more passes: the briefing is not told again, the next one is due tomorrow.
+    clock.sleep(3_600_000);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(briefings()).toBe(1);
+    expect(morningHeads()).toHaveLength(1);
   });
 });

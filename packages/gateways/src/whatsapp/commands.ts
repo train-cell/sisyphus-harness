@@ -55,6 +55,7 @@ export const COMMAND_NAMES = [
     greek: "/εγγραφή <αριθμός> <μέρες>",
   },
   { command: "unsubscribe", english: "/unsubscribe", greek: "/ακύρωση" },
+  { command: "briefing", english: "/briefing HH:MM|off", greek: "/ενημέρωση ΩΩ:ΛΛ|όχι" },
 ] as const;
 
 /**

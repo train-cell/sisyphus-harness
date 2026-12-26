@@ -23,7 +23,15 @@ import {
 } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import { ALERT_TARGET } from "./alerts.ts";
+import {
+  BRIEFING_TEXT,
+  type BriefingAsk,
+  briefingAskOf,
+  expressionOf,
+  timeOf,
+} from "./briefing.ts";
 import { canonicalId } from "./identity.ts";
+import { MorningBook } from "./morning.ts";
 import { inside } from "./paths.ts";
 import { alertsSubscription } from "./subscription.ts";
 import { type Language, say } from "./words.ts";
@@ -39,6 +47,9 @@ export interface PendingReminder {
   readonly chat_id: string;
   readonly proposal: Proposal;
   readonly offered_ms: number;
+  /** A briefing waits for the yes like a reminder does; `time` is its time of day (HH:MM). Without `purpose` it is a reminder. */
+  readonly purpose?: "briefing";
+  readonly time?: string;
 }
 
 export interface SavedReminder {
@@ -252,12 +263,14 @@ export async function reminderAnswer(
   text: string,
   language: Language,
 ): Promise<string | undefined> {
-  const ask = askOf(text);
-  if (ask === undefined) return undefined;
   const service = new CronService({
     call: options.kernel.call.bind(options.kernel),
     clock: options.clock,
   });
+  const briefing = briefingAskOf(text);
+  if (briefing !== undefined) return briefingAnswer(options, service, briefing, language);
+  const ask = askOf(text);
+  if (ask === undefined) return undefined;
   const { book, chatId } = options;
   if (ask.kind === "yes") {
     // The answer is given once per message: a yes that comes again gets the same words, and it never becomes a task.
@@ -269,6 +282,8 @@ export async function reminderAnswer(
         return say("reminder_expired", language);
       }
       try {
+        if (waiting.purpose === "briefing")
+          return await keepBriefing(options, service, waiting, language);
         const job = await service.save(waiting.proposal, saveCommandOf(chatId, waiting));
         book.remember({
           job_id: job.job_id,
@@ -390,5 +405,76 @@ async function savedLines(
   return mine.map((item) => {
     const line = lines.find((entry) => entry.job_id === item.job_id);
     return `${item.name} · ${line?.state ?? "gone"}${line?.next ? ` · ${line.next}` : ""}`;
+  });
+}
+
+/**
+ * The owner's request for the briefing: `off` pauses the saved one, and a time is offered like a reminder, to be kept by a yes in the same
+ * chat. The offer names the time, the zone and the first day it runs.
+ */
+async function briefingAnswer(
+  options: ReminderOptions,
+  service: CronService,
+  ask: BriefingAsk | "unclear",
+  language: Language,
+): Promise<string> {
+  if (ask === "unclear") return say("briefing_unclear", language);
+  const morning = MorningBook.open(options.appHome);
+  if (ask.kind === "off") {
+    const current = morning.state.briefing;
+    if (current === undefined) return say("briefing_off_none", language);
+    await service.pause(current.job_id);
+    morning.setBriefing(undefined);
+    return say("briefing_off", language);
+  }
+  const zone = new Zone(options.zone);
+  const time = timeOf(ask.hour, ask.minute);
+  const proposal = service.propose({
+    name: "briefing",
+    trigger: { kind: "cron_expression", expression: expressionOf(ask.hour, ask.minute) },
+    timezone: zone.name,
+    does: parseBlueprint({ format: BLUEPRINT_FORMAT, kind: "remind", text: BRIEFING_TEXT }),
+    delivery_channel: ALERT_TARGET,
+    quiet_hours: null,
+  });
+  options.book.offer({
+    chat_id: options.chatId,
+    proposal,
+    offered_ms: options.clock.now().getTime(),
+    purpose: "briefing",
+    time,
+  });
+  return say("briefing_offer", language, {
+    time,
+    zone: zone.name,
+    first: proposal.next[0] ?? "",
+  });
+}
+
+/**
+ * Keeps the briefing that the owner said yes to: the cron job is saved with the blueprint, the one that was kept before is paused, and the
+ * time is kept in the morning state, where the morning message finds the briefing's messages.
+ */
+async function keepBriefing(
+  options: ReminderOptions,
+  service: CronService,
+  waiting: PendingReminder,
+  language: Language,
+): Promise<string> {
+  const { book, chatId, appHome } = options;
+  const job = await service.save(waiting.proposal, saveCommandOf(chatId, waiting));
+  const morning = MorningBook.open(appHome);
+  const previous = morning.state.briefing;
+  if (previous !== undefined && previous.job_id !== job.job_id)
+    await service.pause(previous.job_id);
+  morning.setBriefing({ job_id: job.job_id, time: waiting.time ?? "08:00" });
+  book.takePending(chatId);
+  const subscription = alertsSubscription(appHome);
+  const subscribed =
+    subscription !== undefined &&
+    subscription.destination === canonicalId(chatId) &&
+    Date.parse(subscription.until_utc) > options.clock.now().getTime();
+  return say(subscribed ? "briefing_kept" : "briefing_kept_unsubscribed", language, {
+    time: waiting.time ?? "",
   });
 }

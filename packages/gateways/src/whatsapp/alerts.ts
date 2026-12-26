@@ -41,6 +41,8 @@ export interface AlertsOptions {
   readonly zone?: string;
   /** The changes of the kernel, for the digest of the morning. Without it there is no digest. */
   readonly review?: ReviewPort;
+  /** The lines of the kept briefing, composed when its job is due. Without it a kept briefing is a message of its own, with no lines. */
+  readonly briefing?: () => Promise<readonly string[]>;
 }
 
 export interface AlertsCount {
@@ -55,6 +57,13 @@ function textOf(payload: unknown): string | undefined {
   if (typeof text === "string") return text;
   if (Array.isArray(text) && text.every((line) => typeof line === "string")) return text.join("\n");
   return undefined;
+}
+
+/** The job that wrote a cron message, when the payload names one. */
+function jobOf(payload: unknown): string | undefined {
+  if (typeof payload !== "object" || payload === null) return undefined;
+  const { job_id } = payload as { readonly job_id?: unknown };
+  return typeof job_id === "string" ? job_id : undefined;
 }
 
 /** A message that the quiet hours held, as cron tagged it. Such messages wait for the morning briefing. */
@@ -86,6 +95,8 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   // A morning message that was written and not closed yet is finished first: the same key, the same parts, the same rows.
   if (morning.state.sending !== undefined) await finishSending(kernel, morning, channel, clock);
   const held: Held[] = [];
+  const briefingRows: Row[] = [];
+  const briefingJob = morning.state.briefing?.job_id;
   for (const row of await dueRows(kernel, ALERT_TARGET, clock)) {
     if (subscription === undefined || !isSubscribedAt(subscription, now)) {
       const code = subscription === undefined ? "ERR_NOT_SUBSCRIBED" : "ERR_SUBSCRIPTION_ENDED";
@@ -99,6 +110,11 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
       note({ what: "message_unreadable", code: "ERR_ALERT_SHAPE", detail: row.idempotency_key });
       await closeRow(kernel, row.outbox_id);
       dropped += 1;
+      continue;
+    }
+    // The briefing is composed when its job is due: its row is closed with the message that it becomes, and never before.
+    if (briefingJob !== undefined && jobOf(row.payload) === briefingJob) {
+      briefingRows.push(row);
       continue;
     }
     if (isHeld(row.payload)) {
@@ -122,24 +138,29 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
     sent += 1;
   }
   const day = localDayOf(now, zone);
+  const briefingSet = briefingJob !== undefined;
+  // With a kept briefing its job is the clock of the morning message: nothing is written before the job is due.
+  const momentDue = briefingSet ? briefingRows.length > 0 : now >= morningAt(day, zone);
   const digestDue =
-    options.review !== undefined && now >= morningAt(day, zone) && morning.state.done_day !== day;
-  if (
-    (held.length > 0 || digestDue) &&
-    subscription !== undefined &&
-    isSubscribedAt(subscription, now)
-  ) {
+    options.review !== undefined && momentDue && (briefingSet || morning.state.done_day !== day);
+  const composing = briefingSet ? briefingRows.length > 0 : held.length > 0 || digestDue;
+  if (composing && subscription !== undefined && isSubscribedAt(subscription, now)) {
     const digest =
       digestDue && options.review !== undefined
         ? await digestOf(options.review, morning.state, zone, day, now)
         : [];
-    if (held.length === 0 && digest.length === 0) {
-      // Nothing changed: no line and no message. The morning is still done for the day.
+    const briefing =
+      briefingSet && options.briefing !== undefined ? [...(await options.briefing())] : [];
+    if (held.length === 0 && digest.length === 0 && briefing.length === 0) {
+      // Nothing changed and no briefing: no line and no message. The morning is still done for the day.
+      for (const row of briefingRows) await closeRow(kernel, row.outbox_id);
       morning.write({ ...morning.state, done_day: day, window_from_ms: now });
     } else {
       await writeMorning(kernel, channel, subscription, morning, clock, {
         held,
         digest,
+        briefing,
+        closing: [...held.map(({ row }) => row), ...briefingRows],
         day,
         digestDue,
         now,
@@ -179,12 +200,17 @@ async function writeMorning(
   {
     held,
     digest,
+    briefing,
+    closing,
     day,
     digestDue,
     now,
   }: {
     readonly held: readonly Held[];
     readonly digest: readonly string[];
+    readonly briefing: readonly string[];
+    /** The rows that this message replaces: the held messages and the briefing's job message. */
+    readonly closing: readonly Row[];
     readonly day: string;
     readonly digestDue: boolean;
     readonly now: number;
@@ -192,9 +218,10 @@ async function writeMorning(
 ): Promise<void> {
   const blocks: string[] = [];
   const language: Language =
-    digest.length > 0
+    digest.length > 0 || briefing.length > 0
       ? (morning.state.language ?? "en")
       : languageOf(held.map(({ text }) => text).join(" "));
+  if (briefing.length > 0) blocks.push([say("briefing_head", language), ...briefing].join("\n"));
   if (digest.length > 0) blocks.push([say("digest_head", language), ...digest].join("\n"));
   if (held.length > 0) {
     const head = say("alerts_briefing", language, { count: String(held.length) });
@@ -204,7 +231,7 @@ async function writeMorning(
   const { text: clean } = await kernel.call("trust.redact", { text: blocks.join("\n\n") });
   // A message with the digest is named by its day and its text; one of held messages only by the keys of those, as before.
   const name =
-    digest.length > 0
+    digest.length > 0 || briefing.length > 0
       ? `morning-${day}-${hashOf([clean])}`
       : `briefing-${hashOf(held.map(({ row }) => row.idempotency_key))}`;
   const sending: Sending = {
@@ -212,8 +239,8 @@ async function writeMorning(
     key: replyKey(name),
     chat_id: subscription.destination,
     parts: splitAnswer(clean, MOST_CHARS, "characters").map((part) => `${REPLY_PREFIX}${part}`),
-    rows: held.map(({ row }) => row.outbox_id),
-    digest: digestDue,
+    rows: closing.map((row) => row.outbox_id),
+    digest: digestDue || briefing.length > 0,
     window_until_ms: now,
   };
   morning.write({ ...morning.state, sending });

@@ -25,6 +25,7 @@ Each command has an English and a Greek name, and both work, with or without acc
 | `/screenshot` | `/οθόνη` | off in this build |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
 | `/unsubscribe` | `/ακύρωση` | alerts stop |
+| `/briefing HH:MM\|off` | `/ενημέρωση ΩΩ:ΛΛ\|όχι` | a daily briefing at a time, or off |
 
 ## What the kernel decides
 

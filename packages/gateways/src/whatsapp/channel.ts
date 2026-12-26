@@ -36,6 +36,7 @@ import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
 import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
+import { briefingLines } from "./briefing.ts";
 import { type Command, cardNumber, commandOf } from "./commands.ts";
 import { canAnswerHere, resolveWithDevice } from "./device.ts";
 import { canonicalId } from "./identity.ts";
@@ -377,6 +378,17 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
           note,
           zone: zoneName,
           ...(options.review === undefined ? {} : { review: options.review }),
+          // The lines of the kept briefing, read from the kernel and the store when its job is due (R5).
+          briefing: () =>
+            briefingLines({
+              kernel,
+              clock,
+              zone: zoneName,
+              savedReminders: reminders.saved.map((item) => item.job_id),
+              language: MorningBook.open(appHome).state.language ?? "en",
+              ...(options.memory === undefined ? {} : { memory: options.memory }),
+              projects: options.projects ?? (async () => []),
+            }),
         });
       } catch (error) {
         note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });

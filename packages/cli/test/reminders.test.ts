@@ -402,3 +402,73 @@ describe("a reminder asked in the owner's chat", () => {
       .toBe(1);
   });
 });
+
+/** How many messages of the briefing the channel sent to the owner. */
+const briefingsSent = (): number =>
+  channel.arrived().filter((delivery) => delivery.text.includes("Your briefing for today:")).length;
+
+describe("the daily briefing asked in the owner's chat", () => {
+  it("is offered for a time, and one yes keeps one daily job at that time in the owner's zone", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("/briefing 08:00", "Say yes here to keep it.");
+    await say("yes", "Kept: a briefing every day at 08:00.");
+    const kept = (await jobs()).filter((job) => job.name === "briefing");
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({
+      enabled: true,
+      delivery_channel: ALERT_TARGET,
+      next_run_utc: "2026-12-26T06:00:00.000Z",
+    });
+    await say("yes", CORE_ANSWER);
+    expect((await jobs()).filter((job) => job.name === "briefing")).toHaveLength(1);
+  });
+
+  it("is switched off by /briefing off, and the kept job is paused", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("/briefing 08:00", "Say yes here to keep it.");
+    await say("yes", "Kept: a briefing every day at 08:00.");
+    await say("/briefing off", "The briefing is off.");
+    const [job] = (await jobs()).filter((item) => item.name === "briefing");
+    expect(job).toMatchObject({ enabled: false });
+  });
+
+  it("a request without a readable time is asked again, and nothing is kept", async () => {
+    await start();
+    await say("/briefing soon", "Say a time, for example");
+    expect((await jobs()).filter((job) => job.name === "briefing")).toHaveLength(0);
+  });
+
+  it("is offered and kept in Greek when the owner asks in Greek", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("/ενημέρωση 08:00", "Πες ναι εδώ για να την κρατήσω.");
+    await say("ναι", "Κρατήθηκε: ενημέρωση κάθε μέρα στις 08:00.");
+    expect((await jobs()).filter((job) => job.name === "briefing")).toHaveLength(1);
+  });
+
+  it("at its time one message holds the briefing, and no second copy comes", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("/briefing 08:00", "Say yes here to keep it.");
+    await say("yes", "Kept: a briefing every day at 08:00.");
+    await stop();
+    await start();
+    clock.sleep(23 * 3_600_000);
+    const cron = scheduler();
+    expect(await cron.tick()).toBe("working");
+    await cron.settled();
+    await expect.poll(() => briefingsSent(), { timeout: 8_000 }).toBe(1);
+    const sent = channel
+      .arrived()
+      .find((delivery) => delivery.text.includes("Your briefing for today:"));
+    expect(sent?.text.startsWith(REPLY_PREFIX)).toBe(true);
+    expect(sent?.text).toContain("No run has ended since yesterday.");
+    await stop();
+    await start();
+    clock.sleep(3_600_000);
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(briefingsSent()).toBe(1);
+  });
+});
