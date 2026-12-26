@@ -218,13 +218,13 @@ fn is_device(name: &str) -> bool {
     })
 }
 
-/// `PROGRA~1`: the second name that the disk can give to a file whose name is long.
+/// `PROGRA~1`: the second name that the disk can give to a file whose name is long. The long name can have a `~` too, as in `A~BCDE~1`.
 fn is_short(name: &str) -> bool {
     let (base, ending) = name.split_once('.').unwrap_or((name, ""));
     if base.chars().count() > 8 || ending.chars().count() > 3 || ending.contains('.') {
         return false;
     }
-    base.split_once('~').is_some_and(|(_, number)| {
+    base.rsplit_once('~').is_some_and(|(_, number)| {
         !number.is_empty() && number.chars().all(|one| one.is_ascii_digit())
     })
 }
@@ -318,6 +318,9 @@ mod tests {
             (r"C:\PROGRA~1\a.txt", NO),
             (r"C:\work\a~1.txt", NO),
             (r"C:\work\ΣΗΜΕΙΩ~1.TXT", NO),
+            // The long name had a `~` of its own, and Windows keeps it.
+            (r"C:\work\A~BCDE~1.TXT", NO),
+            (r"C:\work\~B~2\a.txt", NO),
             (r"C:\work\a.txt:hidden", NO),
             (r"C:\work\a.txt::$DATA", NO),
             (r"C:\work\folder:$I30:$INDEX_ALLOCATION", NO),
@@ -405,6 +408,27 @@ mod tests {
         }
         assert!(Place::new(r"C:\").unwrap().holds(&project));
         assert!(Place::new(r"C:\").unwrap().is_top());
+    }
+
+    #[test]
+    fn a_letter_that_windows_takes_for_another_one_is_the_same_letter() {
+        let folder = |letter: char| Place {
+            drive: 'C',
+            names: vec![letter.to_string()],
+        };
+        let mut pairs = 0;
+        for letter in ('\0'..='\u{ffff}').filter(|letter| letter.is_alphabetic()) {
+            let mut capitals = letter.to_uppercase();
+            // The disk compares capital letters, one for one. `ß` has none of its own there.
+            if let (Some(capital), None) = (capitals.next(), capitals.next())
+                && capital != letter
+            {
+                pairs += 1;
+                let (one, two) = (folder(letter), folder(capital));
+                assert!(one.holds(&two) && two.holds(&one), "{letter:?} {capital:?}");
+            }
+        }
+        assert!(pairs > 1000, "{pairs}");
     }
 
     #[test]
