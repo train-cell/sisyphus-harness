@@ -129,6 +129,36 @@ export const useSettingsWords = wordsOf(
         "A profile is made when a model is measured. Until then, a model runs with the defaults of the harness.",
       more: "Show more",
     },
+    diagnosis: {
+      title: "Diagnosis",
+      about:
+        "What the doctor finds on this computer. It changes nothing, sends no key and starts no model. Each check says what is missing and what to do next.",
+      ready: "The harness is ready to work.",
+      notReady: "The harness is not ready. Each check below that is not OK says what is missing.",
+      answered: (time: string) => `Answered at ${time}`,
+      old: (time: string) =>
+        `This answer is from ${time}, so it may be out of date. Read it again for what is true now.`,
+      again: "Read again",
+      checks: "Checks",
+      next: "Next step",
+      none: "No check is listed.",
+      states: { ok: "OK", limited: "Limited", missing: "Missing" },
+      names: {
+        node: "Node.js",
+        git: "Git",
+        kernel: "Kernel",
+        sandbox: "Sandbox",
+        programs: "Programs",
+        home: "App folder",
+        space: "Free space",
+        measured: "Room for work",
+        switches: "Learning",
+        own_parts: "Its own parts",
+        models: "Models",
+        ability: "Its changes here",
+        keys: "Keys",
+      } as Readonly<Record<string, string>>,
+    },
     tools: {
       title: "Tool servers",
       about:
@@ -303,6 +333,37 @@ export const useSettingsWords = wordsOf(
       noneAbout:
         "Ένα προφίλ φτιάχνεται όταν μετριέται ένα μοντέλο. Ώσπου τότε, ένα μοντέλο τρέχει με τις προεπιλογές του harness.",
       more: "Δείξε κι άλλα",
+    },
+    diagnosis: {
+      title: "Διάγνωση",
+      about:
+        "Τι βρίσκει ο γιατρός σε αυτόν τον υπολογιστή. Δεν αλλάζει τίποτα, δεν στέλνει κλειδί και δεν ξεκινά μοντέλο. Κάθε έλεγχος λέει τι λείπει και τι να κάνεις μετά.",
+      ready: "Ο βοηθός είναι έτοιμος να δουλέψει.",
+      notReady:
+        "Ο βοηθός δεν είναι έτοιμος. Κάθε έλεγχος από κάτω που δεν είναι εντάξει λέει τι λείπει.",
+      answered: (time: string) => `Απαντήθηκε στις ${time}`,
+      old: (time: string) =>
+        `Αυτή η απάντηση είναι από τις ${time}, άρα μπορεί να έχει ξεπεραστεί. Διάβασέ την ξανά για ό,τι ισχύει τώρα.`,
+      again: "Διάβασέ το ξανά",
+      checks: "Έλεγχοι",
+      next: "Επόμενο βήμα",
+      none: "Δεν υπάρχει έλεγχος στη λίστα.",
+      states: { ok: "Εντάξει", limited: "Περιορισμένο", missing: "Λείπει" },
+      names: {
+        node: "Node.js",
+        git: "Git",
+        kernel: "Πυρήνας",
+        sandbox: "Απομόνωση",
+        programs: "Προγράμματα",
+        home: "Φάκελος της εφαρμογής",
+        space: "Ελεύθερος χώρος",
+        measured: "Χώρος για δουλειά",
+        switches: "Μάθηση",
+        own_parts: "Τα δικά του μέρη",
+        models: "Μοντέλα",
+        ability: "Οι αλλαγές του εδώ",
+        keys: "Κλειδιά",
+      } as Readonly<Record<string, string>>,
     },
     tools: {
       title: "Διακομιστές εργαλείων",
