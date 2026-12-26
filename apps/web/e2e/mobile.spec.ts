@@ -86,6 +86,14 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(
       page.getByText("Type these words in the phone. They are shown once."),
     ).toBeVisible();
+    await expect(page.getByText(/They count until/)).toBeVisible();
+    // The phone may not answer for the owner unless the owner says so: the choice is off, and says what that means.
+    await expect(page.getByText("Let it answer for me")).toBeVisible();
+    await expect(
+      page.getByText(
+        "Off: the phone only reads. It cannot answer questions unless you turn this on.",
+      ),
+    ).toBeVisible();
     await isAccessible(page);
   });
 
@@ -142,16 +150,28 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(phone.getByText(question.summary)).toBeVisible({ timeout: 15_000 });
     await expect(phone.getByText(/git push origin main/)).toHaveCount(0);
 
-    const posted: string[] = [];
+    const seen: { line: string; body: unknown }[] = [];
     phone.on("request", (request) => {
-      if (request.method() === "POST") posted.push(new URL(request.url()).pathname);
+      const line = `${request.method()} ${new URL(request.url()).pathname}`;
+      seen.push({ line, body: request.method() === "POST" ? request.postDataJSON() : undefined });
     });
     await phone.getByRole("button", { name: "Open details" }).click();
     await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(phone.getByText("Approve this? The run goes on with it.")).toBeVisible();
+    seen.length = 0;
     // Two presses at once: only the first one may send the answer.
     await phone.getByRole("button", { name: "Yes, approve" }).dblclick();
     await expect(phone.getByText("Your answer was sent.")).toBeVisible();
-    expect(posted.filter((path) => path.includes("/approvals/"))).toHaveLength(1);
+    const answers = seen.filter(({ line }) => line.endsWith("/approve"));
+    expect(answers).toHaveLength(1);
+    // The question is read again before the answer goes out, and the answer names what the page has seen.
+    const at = seen.indexOf(answers[0] as (typeof seen)[number]);
+    expect(seen.slice(0, at).map(({ line }) => line)).toContain("GET /api/v1/approvals");
+    expect(answers[0]?.body).toEqual({
+      command_id: expect.any(String),
+      expected_revision: question.decision_revision,
+      payload_sha256: question.payload_sha256,
+    });
 
     const after = dataOf<OpenApprovals>(await (await Signed.signIn(server)).get("/approvals"));
     expect(after.questions.map((one) => one.approval_id)).not.toContain(question.approval_id);
