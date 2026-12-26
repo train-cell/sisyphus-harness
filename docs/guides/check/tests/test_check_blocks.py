@@ -1,4 +1,4 @@
-"""A code block of a guide needs an end that the check can use, and the end must fit its language."""
+"""A code block of a guide needs an end that the check can use, and it must fit the language."""
 
 from doc_check.blocks import find_blocks
 

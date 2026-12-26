@@ -1,4 +1,4 @@
-"""A block that is run goes to bash, Python or Node in a temporary home that the check removes after it."""
+"""A block that is run goes to bash, Python or Node, in a temporary home that is removed after."""
 
 from pathlib import Path
 
