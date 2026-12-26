@@ -234,7 +234,6 @@ mod tests {
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
 
-    /// stands in: a keychain that is locked. It asks the person and answers when they have typed their password.
     #[derive(Debug)]
     struct Locked {
         asks: Mutex<Sender<()>>,
@@ -242,6 +241,7 @@ mod tests {
         behind: MemoryStore,
     }
 
+    // stands in: a keychain that is locked. It asks the person, and it answers when they have typed their password.
     impl SecretStore for Locked {
         fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
             self.behind.set(name, secret)
