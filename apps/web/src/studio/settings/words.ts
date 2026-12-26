@@ -111,6 +111,27 @@ export const useSettingsWords = wordsOf(
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
     },
+    logs: {
+      title: "Logs",
+      about:
+        "The traces of the runs: when each one ended, how long it took and how many of its steps failed. A trace holds the names, counts and times of its steps, never the text of a run. The failed ones come first.",
+      loading: "Loading…",
+      numbers: "Numbers",
+      listed: "Traces listed",
+      failedCount: "With a failed step",
+      slowest: "Slowest",
+      more: "More",
+      moreAbout: "There are more traces than these. Show more to read them.",
+      none: "No trace yet. A trace appears when a run has taken a step.",
+      noneWithError: "No trace has a failed step.",
+      onlyErrors: "Only the traces with a failed step",
+      metrics: "Metrics",
+      list: "Recent traces",
+      steps: (n: string) => `${n} steps`,
+      failed: (n: string) => `${n} failed`,
+      fine: "No failed step",
+      failedToRead: "The traces could not be read. Try again in a moment.",
+    },
     files: {
       title: "Files",
       about:
@@ -471,6 +492,27 @@ export const useSettingsWords = wordsOf(
       noProviders: "Δεν έχει ρυθμιστεί ακόμη πάροχος.",
       noProvidersAbout:
         "Τα μοντέλα προστίθενται στο αρχείο μοντέλων σε αυτόν τον υπολογιστή. Ώσπου να υπάρχει ένα, καμία εκτέλεση δεν μπορεί να καλέσει μοντέλο.",
+    },
+    logs: {
+      title: "Καταγραφές",
+      about:
+        "Τα ίχνη των εκτελέσεων: πότε τελείωσε καθεμία, πόσο κράτησε και πόσα από τα βήματά της απέτυχαν. Ένα ίχνος κρατά τα ονόματα, τα πλήθη και τους χρόνους των βημάτων του, ποτέ το κείμενο μιας εκτέλεσης. Τα αποτυχημένα έρχονται πρώτα.",
+      loading: "Φορτώνει…",
+      numbers: "Αριθμοί",
+      listed: "Ίχνη στη λίστα",
+      failedCount: "Με βήμα που απέτυχε",
+      slowest: "Το πιο αργό",
+      more: "Περισσότερα",
+      moreAbout: "Υπάρχουν περισσότερα ίχνη από αυτά. Δείξε περισσότερα για να τα διαβάσεις.",
+      none: "Δεν υπάρχει ακόμη ίχνος. Ένα ίχνος εμφανίζεται όταν μια εκτέλεση έχει κάνει ένα βήμα.",
+      noneWithError: "Κανένα ίχνος δεν έχει βήμα που απέτυχε.",
+      onlyErrors: "Μόνο τα ίχνη με βήμα που απέτυχε",
+      metrics: "Μετρήσεις",
+      list: "Πρόσφατα ίχνη",
+      steps: (n: string) => `${n} βήματα`,
+      failed: (n: string) => `${n} απέτυχαν`,
+      fine: "Κανένα βήμα δεν απέτυχε",
+      failedToRead: "Τα ίχνη δεν διαβάστηκαν. Δοκίμασε ξανά σε λίγο.",
     },
     files: {
       title: "Αρχεία",
