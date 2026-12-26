@@ -776,6 +776,26 @@ fn a_run_that_goes_on_with_a_model_on_this_computer_stays_here() {
     assert!(entry_search::place(&ledger, ONE, &taken, true).is_err());
 }
 
+/// The words of a model are there and no event of their run says that one was asked, so nobody can tell where it is. What the person said in a
+/// run that never came to its model tells nothing about one.
+#[test]
+fn an_answer_whose_run_never_said_where_its_model_is_stays_here() {
+    let (home, ledger) = fresh();
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let mut entries = Vec::new();
+    for (name, role) in [("answered", "assistant"), ("waits", "user")] {
+        let (run, session) = (format!("run-{name}"), format!("session-{name}"));
+        begin(&ledger, &session, "project-one");
+        work(&ledger, &run, &session, false, None);
+        let entry = say(&ledger, &session, 1, role, "ο κωδικός of the door").entry_id;
+        let wrote = "UPDATE session_entries SET run_id = ?1 WHERE entry_id = ?2";
+        assert_eq!(raw.execute(wrote, [&run, &entry]).unwrap(), 1);
+        entries.push(entry);
+    }
+    assert_eq!(leaving(&ledger, "κωδικός"), entries[1..]);
+    assert!(entry_search::place(&ledger, ONE, &entries[0], true).is_err());
+}
+
 /// A fork takes along what was said before it. The model of the fork is somewhere else, and the words are still those of this computer.
 #[test]
 fn a_fork_of_a_conversation_that_stays_here_stays_here_too() {
