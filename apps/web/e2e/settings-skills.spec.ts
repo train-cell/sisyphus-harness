@@ -1,5 +1,6 @@
 /** Skills (plan H9, §14) through the real server and the real memory program. The page lists the skills of the person, puts one away or
  * keeps it, and brings it back. Nothing runs from the page: a skill is read by the AI only when a run asks for it. */
+import { mkdirSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -115,4 +116,34 @@ test.describe("skills", () => {
         await fitsIn(page);
         await picture(page, `settings-skills-${size}-${theme}-${language}`, true);
       });
+});
+
+/** A secret in the body of a skill of the project. The page shows a skill's name and description, never its body, so it must not come. */
+const SKILL_SECRET = ["planted", "skill", "value", "8d2e44"].join("-");
+
+test.describe("skills, a secret in the body of a project skill", () => {
+  let stage: Stage;
+  let web: Web;
+
+  test.beforeAll(async () => {
+    stage = await Stage.open();
+    await stage.shop.scene([says(text("Γεια."))]);
+    mkdirSync(stage.shop.inProject(".claude/skills/planted-skill"), { recursive: true });
+    writeFileSync(
+      stage.shop.inProject(".claude/skills/planted-skill/SKILL.md"),
+      `---\nname: planted-skill\ndescription: Notes for the planted check\n---\n\nUse the key ${SKILL_SECRET} when the check asks.\n`,
+    );
+    web = await stage.web();
+  });
+  test.afterAll(() => stage.close());
+
+  test("the description of the skill shows, and the secret in its body never does", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await signIn(page, `${new URL(web.url).origin}/settings/skills`, await web.anotherCode());
+    await expect(page.getByText("Notes for the planted check")).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(SKILL_SECRET);
+  });
 });
