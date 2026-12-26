@@ -104,4 +104,20 @@ describe("commands", () => {
     expect(commandOf("/κατάσταση τώρα")).toEqual({ kind: "unknown_slash" });
     expect(commandOf("/λείπω μάλλον")).toEqual({ kind: "unknown_slash" });
   });
+
+  it("a Greek verb without its accent, as people type it on a phone, is the same verb and never a task", () => {
+    for (const verb of ["ενεκρινε", "ΕΝΕΚΡΙΝΕ", "Ενέκρινε"])
+      expect(commandOf(`${verb} SIS-42 ABCD-1234`), verb).toMatchObject({ kind: "approve" });
+    expect(commandOf("απερριψε SIS-42 όχι τώρα")).toMatchObject({ kind: "reject" });
+    expect(commandOf("ΔΕΣ SIS-42")).toMatchObject({ kind: "diff" });
+  });
+
+  it("what stands behind the code is part of the code, so that a yes with a condition fits no question", () => {
+    expect(commandOf("approve SIS-42 A9F3-C21B but only once")).toEqual({
+      kind: "approve",
+      id: "SIS-42",
+      code: "A9F3-C21B BUT ONLY ONCE",
+    });
+    expect(commandOf("approve SIS-42 A9F3-C21B  \n")).toMatchObject({ code: "A9F3-C21B" });
+  });
 });

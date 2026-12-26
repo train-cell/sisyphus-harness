@@ -31,12 +31,13 @@ export function cardNumber(word: string): string | undefined {
   return CARD.exec(word)?.[1];
 }
 
-/** The Greek words of the commands that answer a card. The English words are the same commands. */
-const VERBS: Readonly<Record<string, string>> = {
-  ενέκρινε: "approve",
-  απέρριψε: "reject",
-  δες: "diff",
-};
+/** The Greek words of the commands that answer a card, folded: people type them without the accent. The English words are the same commands. */
+const VERBS: ReadonlyMap<string, string> = new Map(
+  Object.entries({ ενέκρινε: "approve", απέρριψε: "reject", δες: "diff" }).map(([word, verb]) => [
+    foldWord(word),
+    verb,
+  ]),
+);
 
 /**
  * The slash commands with a Greek name beside the English one (seventh brief point 7). One table for both languages: `/help` and
@@ -84,14 +85,15 @@ export function commandOf(text: string): Command | undefined {
   const [first = "", ...rest] = value.split(/\s+/);
   const word = first.toLowerCase();
   if (word.startsWith("/")) return slashCommand(first, rest, value);
-  const verb = VERBS[word] ?? word;
+  const verb = VERBS.get(foldWord(first)) ?? word;
   if (verb === "diff" && rest.length === 1 && cardNumber(rest[0] ?? "") !== undefined)
     return { kind: "diff", id: rest[0] ?? "" };
   // An approve or a reject that names a card is always a command, even a wrong one: it is refused, and never runs as a task.
   // Any other message is free text. Free text cannot approve anything: only the kernel decides.
   const names = cardNumber(rest[0] ?? "") !== undefined;
+  // Everything behind the number is the code. A yes with a condition behind its code then fits no question, instead of being a yes without it.
   if (verb === "approve" && names)
-    return { kind: "approve", id: rest[0] ?? "", code: (rest[1] ?? "").toUpperCase() };
+    return { kind: "approve", id: rest[0] ?? "", code: rest.slice(1).join(" ").toUpperCase() };
   if (verb === "reject" && names)
     return { kind: "reject", id: rest[0] ?? "", reason: rest.slice(1).join(" ") };
   if (word === "rollback" && rest.length === 1 && ARTIFACT.test(rest[0] ?? ""))
