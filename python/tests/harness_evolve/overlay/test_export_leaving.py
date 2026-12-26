@@ -49,21 +49,22 @@ def asked(place: Place, *more: str) -> tuple[int, Json]:
 
 def killed_while_it_writes(place: Place, to: Path) -> Path:
     """The hidden folder that it leaves."""
-    with subprocess.Popen(
-        words(place, "--to", str(to)), cwd=PROJECT, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ) as started:
-        assert started.stderr is not None
-        while b"overlay: write" not in (line := started.stderr.readline()):
-            assert line, "it ended before"
-        started.send_signal(signal.SIGKILL)
-    assert started.returncode == -signal.SIGKILL
+    given = [str(place.repo.root), str(place.home), str(to)]
+    done = subprocess.run(
+        [sys.executable, "-m", "tests.harness_evolve.overlay.killed_export", "write", *given],
+        cwd=PROJECT / "python",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == -signal.SIGKILL, done.stderr
     [left] = to.parent.glob(".*")
     assert not to.exists()
     return left
 
 
 def test_the_next_export_clears_away_what_a_killed_one_has_left(place: Place) -> None:
-    place.repo.commit({"docs/a.md": "x\n" * 200_000}, "Ένα")
+    place.repo.commit({"docs/a.md": "x\n"}, "Ένα")
     below = place.bench.folder / "έξω"
     below.mkdir()
     killed_while_it_writes(place, below / "a")
@@ -75,7 +76,7 @@ def test_the_next_export_clears_away_what_a_killed_one_has_left(place: Place) ->
 
 def test_a_folder_that_only_has_the_same_name_is_not_cleared_away(place: Place) -> None:
     """It is known by its number on the disk. Somebody has moved ours away and made their own."""
-    place.repo.commit({"docs/a.md": "x\n" * 200_000}, "Ένα")
+    place.repo.commit({"docs/a.md": "x\n"}, "Ένα")
     below = place.bench.folder / "έξω"
     below.mkdir()
     left = killed_while_it_writes(place, below / "a")
@@ -128,7 +129,8 @@ def test_a_folder_that_was_moved_away_is_not_followed_and_the_new_one_stays(plac
 
 
 def test_a_title_keeps_its_brackets_and_a_message_its_lines(place: Place) -> None:
-    """`git am` takes `[el]` away and cuts at a line of scissors, unless it is told not to."""
+    """`git am` takes `[el]` away, unless it is told not to. A line at which a message could end for
+    it begins with a space, so nothing is lost for those either who only type `git am`."""
     message = "[el] Ένα\n\nπριν\n-- >8 --\nμετά"
     place.repo.commit({"docs/a.md": "x\n"}, message)
     folder = place.bench.folder / "a"
@@ -141,7 +143,7 @@ def test_a_title_keeps_its_brackets_and_a_message_its_lines(place: Place) -> Non
         cwd=into, check=True, capture_output=True,
         env={**os.environ, "GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": "x@example.org"},
     )  # fmt: skip
-    assert Repo(into).git.line("log", "-1", "--format=%B") == message
+    assert Repo(into).git.line("log", "-1", "--format=%B") == message.replace("-- >8", " -- >8")
 
 
 def test_a_name_in_a_message_is_found_at_its_commit(place: Place) -> None:
