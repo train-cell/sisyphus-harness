@@ -38,6 +38,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  ShortenWishes,
   type Steering,
   settingsOf,
   type TaskContract,
@@ -369,6 +370,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...(hooks === null
         ? {}
         : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
+      wishes: new ShortenWishes(system, contract.session_id),
     }),
     close,
   );

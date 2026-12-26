@@ -1,0 +1,273 @@
+/**
+ * The table of the local API against Appendix C of the plan, against the kernel's methods, and against the routes that really answer.
+ * The server here is the real one; the only kernel is the one that the test starts when a route needs it.
+ */
+import { readFileSync } from "node:fs";
+import { METHODS } from "@harness/protocol";
+import { describe, expect, it } from "vitest";
+import { type Entry, missingOf, TABLE } from "../src/table.ts";
+import { renderApiGuide } from "../src/table-doc.ts";
+import type { Capabilities, Envelope } from "../src/wire.ts";
+import { type Answer, Browser, codeOf, NO_PORTS, send, serve } from "./support/web.ts";
+
+const PLAN = readFileSync(new URL("../../../docs/PLAN.md", import.meta.url), "utf8");
+const GUIDE = new URL("../../../docs/guides/API.md", import.meta.url);
+const PREFIX = "/api/v1";
+
+/** The routes that Appendix C names, as `METHOD /path`: its table of the contract, with every `{a,b}` and `GET/POST` expanded. */
+function planRoutes(): string[] {
+  const start = PLAN.indexOf("### Complete REST API Contract");
+  const end = PLAN.indexOf("### Real-Time WebSocket", start);
+  const rows = PLAN.slice(start, end)
+    .split("\n")
+    .filter((line) => line.startsWith("|"));
+  const found: string[] = [];
+  for (const row of rows) {
+    const cells = row.split("|");
+    const names = [...(cells[2] ?? "").matchAll(/`([A-Z/]+) (\/[^`]+)`/g)];
+    // A query (`?q=`) is written in the plan, and it is no part of the route.
+    for (const [, methods = "", path = ""] of names)
+      for (const method of methods.split("/"))
+        for (const expanded of expandBraces(path.split("?")[0] ?? path))
+          found.push(`${method} ${expanded}`);
+  }
+  return found;
+}
+
+function expandBraces(path: string): string[] {
+  const match = /\{([^}]*)\}/.exec(path);
+  if (match === null) return [path];
+  const [whole = "", inside = ""] = match;
+  return inside.split(",").flatMap((part) => expandBraces(path.replace(whole, part.trim())));
+}
+
+/** A path with a sample for each name in it. A digest has to look like one. */
+const sample = (path: string): string =>
+  path.replace(/:(\w+)/g, (_, name: string) => (name === "sha256" ? "a".repeat(64) : "x"));
+
+const keys = (entries: readonly Pick<Entry, "method" | "path">[]): string[] =>
+  entries.map(({ method, path }) => `${method} ${path}`);
+
+describe("Appendix C", () => {
+  it("the table and Appendix C name the same routes, in both directions", () => {
+    const plan = planRoutes();
+    expect(plan.length).toBeGreaterThan(90);
+    const inPlan = TABLE.filter((entry) => entry.inPlan !== false);
+    const fromTable = keys(inPlan);
+    expect(new Set(fromTable).size).toBe(fromTable.length);
+    expect(new Set(plan).size).toBe(plan.length);
+    expect(fromTable.filter((key) => !plan.includes(key))).toEqual([]);
+    expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
+  });
+
+  it("only five routes are beyond Appendix C: the session of the page, the capability list, the list of runs, and the device's redeem", () => {
+    const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
+    expect(beyond.sort()).toEqual(
+      [
+        "DELETE /api/v1/auth/session",
+        "GET /api/v1/auth/session",
+        "GET /api/v1/capabilities",
+        "GET /api/v1/runs",
+        "POST /api/v1/devices/pair/redeem",
+      ].sort(),
+    );
+  });
+
+  it("every row of the table names who may call, what it answers and the kernel methods it uses", () => {
+    for (const entry of TABLE) {
+      const key = `${entry.method} ${entry.path}`;
+      expect(entry.path.startsWith(PREFIX) || entry.path === "/metrics", key).toBe(true);
+      expect(["public", "session", "local"], key).toContain(entry.who);
+      expect(entry.answer.length, key).toBeGreaterThan(0);
+      if (entry.missing === null && entry.via.length === 0)
+        // The sign-in and the capability list do not ask the kernel: the session does the work itself.
+        expect(
+          entry.group === "auth" ||
+            entry.path === `${PREFIX}/capabilities` ||
+            entry.path === `${PREFIX}/health` ||
+            // The counts are the server's own: it answers them without the kernel, and says nothing of a name, a path or a text.
+            entry.path === "/metrics" ||
+            // The setup of the person (models, providers, persona) is read and written by the command line's own functions, behind the
+            // `site` port: no kernel method answers it, and the row says so by needing the port.
+            entry.needs.includes("site"),
+          key,
+        ).toBe(true);
+      for (const method of entry.via)
+        expect(Object.hasOwn(METHODS, method), `${key} names ${method}`).toBe(true);
+      if (entry.missing !== null) expect(entry.missing.length, key).toBeGreaterThan(10);
+    }
+  });
+
+  it("a route that a device may not reach is not marked mobile, and nothing local is", () => {
+    for (const entry of TABLE) {
+      if (entry.who === "local") expect(entry.mobile, `${entry.method} ${entry.path}`).toBe(false);
+      if (entry.mobile) expect(entry.who, `${entry.method} ${entry.path}`).not.toBe("local");
+    }
+  });
+
+  it("docs/guides/API.md is the text that the table makes", () => {
+    expect(readFileSync(GUIDE, "utf8")).toBe(renderApiGuide());
+  });
+});
+
+/** One request as the page sends it, with the cookie and the token of a signed-in browser. The path is the whole path. */
+function ask(
+  server: Parameters<typeof send>[0],
+  browser: Browser,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Answer> {
+  const headers = { cookie: browser.cookie, "x-csrf-token": browser.csrf };
+  if (method === "GET") return send(server, method, path, headers);
+  return send(
+    server,
+    method,
+    path,
+    { ...headers, origin: server.origin, "content-type": "application/json" },
+    JSON.stringify(body ?? {}),
+  );
+}
+
+describe("the routes", () => {
+  it("every route answers, the built ones with data and the others with the reason", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    for (const entry of TABLE) {
+      // Sign-out ends the session of this browser, so it is tried on its own in sessions.test.ts.
+      if (
+        entry.who === "public" ||
+        (entry.method === "DELETE" && entry.path.endsWith("/auth/session"))
+      )
+        continue;
+      const at = sample(entry.path);
+      const answer = await ask(server, browser, entry.method, at, {});
+      const key = `${entry.method} ${entry.path}`;
+      const because = missingOf(entry, NO_PORTS);
+      if (because !== null) {
+        expect([key, answer.status, codeOf(answer)]).toEqual([key, 501, "ERR_UNAVAILABLE"]);
+        expect(JSON.parse(answer.text).error.message).toBe(because);
+      } else {
+        // A built route answers with its own words. That every built row has a route is checked when the server starts.
+        expect([key, answer.status]).not.toEqual([key, 501]);
+        expect([key, codeOf(answer)]).not.toEqual([key, "ERR_UNAVAILABLE"]);
+      }
+    }
+  });
+
+  it("an address with a word that its row does not name, or with one of its words twice, is refused", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    for (const entry of TABLE) {
+      if (entry.method !== "GET" || entry.who === "public") continue;
+      if (missingOf(entry, NO_PORTS) !== null) continue;
+      const [known] = entry.query;
+      const wrong = ["projekt=x", ...(known === undefined ? [] : [`${known}=1&${known}=1`])];
+      for (const words of wrong) {
+        const at = `${sample(entry.path)}?${words}`;
+        const said = await ask(server, browser, entry.method, at);
+        expect([at, said.status, codeOf(said)]).toEqual([at, 400, "ERR_INVALID_REQUEST"]);
+      }
+    }
+    // A change says everything in its body, so nothing of it stands in an address.
+    const change = await ask(server, browser, "POST", "/api/v1/auth/ws-ticket?now=1", {});
+    expect([change.status, codeOf(change)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    // Who is not signed in hears nothing about the words of an address.
+    expect(codeOf(await send(server, "GET", "/api/v1/runs?projekt=x"))).toBe("ERR_SESSION");
+  });
+
+  it("capabilities list what is there and what is missing, with the reason", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    const found = await browser.read<Capabilities>("/capabilities");
+    const built = TABLE.filter((entry) => missingOf(entry, NO_PORTS) === null).length;
+    expect(found.available).toHaveLength(built);
+    expect(found.unavailable).toHaveLength(TABLE.length - built);
+    for (const line of found.unavailable) expect(line.reason.length, line.path).toBeGreaterThan(10);
+    expect(found.available.map(({ path }) => path)).toContain("/api/v1/capabilities");
+    const anonymous = await send(server, "GET", "/api/v1/capabilities");
+    expect(codeOf(anonymous)).toBe("ERR_SESSION");
+  });
+
+  it("every answer is one envelope with a stable code, a safe message and a retry class", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    const good = await browser.get("/capabilities");
+    const envelope = JSON.parse(good.text) as Envelope<Capabilities>;
+    expect(Object.keys(envelope).sort()).toEqual(["data", "ok", "revision", "v"]);
+    expect(envelope).toMatchObject({ v: 1, ok: true, revision: null });
+    const refused = await send(server, "GET", "/api/v1/capabilities");
+    const failure = JSON.parse(refused.text) as Envelope<never>;
+    if (failure.ok) throw new Error("a refused request got data");
+    expect(Object.keys(failure).sort()).toEqual(["error", "ok", "v"]);
+    expect(failure.error.code).toMatch(/^ERR_[A-Z_]+$/);
+    expect(["never", "safe", "after_reconcile"]).toContain(failure.error.retry);
+    expect(failure.error.message).not.toMatch(/\/Users\/|\bat \w+ \(|\.ts:\d/);
+  });
+
+  it("a change without a command ID is refused before the kernel is asked, and so is one without its revision", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    const changes = TABLE.filter(
+      (entry) => entry.command && missingOf(entry, NO_PORTS) === null && entry.method !== "GET",
+    );
+    // Without the system connection and the port for a message, the rows that need them are not in this list
+    // (the stop of a session needs the system connection, and is refused without it in the list of routes above).
+    expect(changes.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
+      "DELETE /api/v1/devices/:id",
+      "POST /api/v1/away",
+      "PUT /api/v1/killswitch",
+      "POST /api/v1/runs",
+      "POST /api/v1/runs/:id/cancel",
+      "POST /api/v1/runs/:id/resume",
+      "POST /api/v1/runs/:id/reconcile",
+      "POST /api/v1/approvals/:id/approve",
+      "POST /api/v1/approvals/:id/deny",
+      "POST /api/v1/evolve/candidates/:id/approve",
+      "POST /api/v1/evolve/candidates/:id/reject",
+      "POST /api/v1/evolve/rollback/:artifactId",
+      "POST /api/v1/organs/:id/enable",
+      "POST /api/v1/organs/:id/disable",
+      "POST /api/v1/organs/:id/archive",
+      "POST /api/v1/organs/:id/restore",
+      "POST /api/v1/secrets",
+      "DELETE /api/v1/secrets/:name",
+      "POST /api/v1/memory/probation/:id/approve",
+      "POST /api/v1/memory/probation/:id/reject",
+      "POST /api/v1/cron",
+      "POST /api/v1/cron/:id/trigger",
+      "POST /api/v1/cron/:id/pause",
+      "POST /api/v1/cron/:id/resume",
+      "PUT /api/v1/flags",
+      "PUT /api/v1/autopromote",
+    ]);
+    for (const entry of changes) {
+      const at = entry.path.replace(/:\w+/g, "x");
+      const bare = await ask(server, browser, entry.method, at, {});
+      const key = `${entry.method} ${entry.path}`;
+      expect([key, bare.status, codeOf(bare)]).toEqual([key, 400, "ERR_INVALID_REQUEST"]);
+      if (entry.revision) {
+        const noRevision = await ask(server, browser, entry.method, at, {
+          command_id: "cmd-000001",
+        });
+        expect([key, noRevision.status, codeOf(noRevision)]).toEqual([
+          key,
+          400,
+          "ERR_INVALID_REQUEST",
+        ]);
+      }
+    }
+  });
+
+  it("a body with a field that is not known is refused with its route", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    const answer = await ask(server, browser, "POST", "/api/v1/runs", {
+      command_id: "cmd-000002",
+      goal: "x",
+      mode: "ask",
+      surprise: true,
+    });
+    expect([answer.status, codeOf(answer)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+  });
+});

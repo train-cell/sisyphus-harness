@@ -66,8 +66,22 @@ function entriesIn(text: string, member: string): Members | null {
 const members = (value: unknown): Members =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Members) : {};
 
+/** One server that a person has written down. What a file would lose without a word, such as a credential, is a refusal here. */
+export function serverOf(name: string, entry: Members): ServerSettings {
+  const notes: string[] = [];
+  const found = serverFrom({ note: (_path, text) => notes.push(text) }, name, name, entry, {});
+  if (found !== null && notes.length === 0) return found.settings;
+  const why =
+    found === null
+      ? (notes[0] ?? "it names no program and no address, or it is switched off")
+      : `${found.without.join(", ")} looks like a credential. This file is plain text, so a key does not belong here`;
+  throw Object.assign(new Error(`the server ${JSON.stringify(name)}: ${why}`), {
+    code: "ERR_MCP_SETTINGS",
+  });
+}
+
 function serverFrom(
-  source: Source,
+  source: Pick<Source, "note">,
   path: string,
   name: string,
   entry: unknown,

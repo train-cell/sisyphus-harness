@@ -30,7 +30,7 @@ ORGAN = "tokenizer-greek"
 
 @pytest.fixture
 def lab() -> Iterator[Lab]:
-    with a_kernel_on_a_clock() as (made, _clock):
+    with a_kernel_on_a_clock(sealed=True) as (made, _clock):
         install(made, "tokenizer_template", ORGAN)
         yield made
 

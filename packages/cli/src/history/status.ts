@@ -1,5 +1,7 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
+
 import { randomUUID } from "node:crypto";
+import { type AnyChange, standingOf } from "@harness/bff/wire";
 import type { EconomyPause, KernelClient, MethodResults } from "@harness/protocol";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import {
@@ -13,7 +15,7 @@ import {
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
+import { allChanges, changesText } from "./changes.ts";
 import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";

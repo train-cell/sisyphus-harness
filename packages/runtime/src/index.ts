@@ -18,6 +18,7 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export { ShortenWishes } from "./interaction/shorten.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
@@ -41,6 +42,7 @@ export type { Redact } from "./learning/guard.ts";
 export type { Act, Round } from "./learning/history.ts";
 export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
 export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export { locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
 export type { OwnFile } from "./learning/place.ts";
 export type { IsOfPerson } from "./learning/record.ts";

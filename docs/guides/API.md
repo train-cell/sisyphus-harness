@@ -1,0 +1,225 @@
+# The local API
+
+This file is written from `packages/bff/src/table.ts` by `packages/bff/src/table-doc.ts`. Do not edit it by hand: a test fails when
+it differs from the table. The routes live under `/api/v1` on `127.0.0.1:7420`, and every answer is one envelope: `{ v, ok: true,
+data, revision }` or `{ v, ok: false, error: { code, message, retry } }`. `retry` is `never`, `safe` or `after_reconcile`.
+
+A change names a `command_id` (8 to 64 letters, digits, `_` or `-`). The same ID with the same content gets the same answer; the same ID
+with other content is refused. Where a change names an `expected_revision`, the kernel refuses one that is out of date.
+
+`Who may call`: `a session started at this computer` is a sign-in from the terminal. A paired device never gets it. `Mobile` says
+whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` with the reason
+in its message, and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any
+other one is refused, so a slip of the pen never changes an answer.
+
+## System
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/health` | nobody (no session) | yes | none | none | no | no | Health | `kernel.ping` | built |
+| `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
+| `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
+| `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
+| `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
+| `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
+| `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
+
+## Sign-in
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `POST /api/v1/auth/session` | nobody (no session) | no | none | `code` | no | no | NewSession | none | built |
+| `POST /api/v1/auth/ws-ticket` | a signed-in session | yes | none | none | no | no | NewTicket | none | built |
+| `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
+| `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
+
+## Devices
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/devices` | a session started at this computer | no | none | none | no | no | PairedDevices | `trust.device_list` | built |
+| `POST /api/v1/devices/pair` | a session started at this computer | no | none | `acts_for_owner` | no | no | PairingCode | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
+| `DELETE /api/v1/devices/:id` | a session started at this computer | no | none | `command_id` | yes | no | DeviceDropped | `trust.device_revoke` | built |
+
+## Runs
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode` | yes | no | Begun | `run.submit` | built |
+| `GET /api/v1/runs/:id` | a signed-in session | yes | none | none | no | no | RunView | `run.review` | built |
+| `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `run.events` | built |
+| `GET /api/v1/runs/:id/receipt` | a signed-in session | no | none | none | no | no | ResultReceipt | `run.receipt` | built |
+| `POST /api/v1/runs/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
+| `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
+| `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | none | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
+
+## Sessions and approvals
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
+| `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
+| `GET /api/v1/sessions/:id` | a signed-in session | yes | none | none | no | no | Session | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | none | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | `command_id` | yes | no | { run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
+| `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
+| `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
+| `GET /api/v1/sessions/search` | a signed-in session | no | `q`, `project_id`, `session_id`, `branch`, `outcome`, `since`, `until`, `limit`, `cursor` | none | no | no | Page of EntryHit | `ledger.session_search` | built |
+| `POST /api/v1/sessions/:id/steer` | a signed-in session | no | none | `command_id`, `text` | yes | no | { run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
+| `GET /api/v1/jobs` | a signed-in session | no | none | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |
+
+## Approvals
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/approvals` | a signed-in session | yes | none | none | no | no | OpenApprovals | `trust.approval_list` | built |
+| `POST /api/v1/approvals/:id/approve` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
+| `POST /api/v1/approvals/:id/deny` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
+
+## Time travel and blobs
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of TurnSummary | `ledger.session_turns` | built |
+| `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | built |
+| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | none | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | built |
+| `GET /api/v1/blobs/:sha256` | a signed-in session | no | `run`, `offset` | none | no | no | BlobPart | `store.get_blob` | built |
+
+## Evolution and growth
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/evolve/queue` | a signed-in session | no | `artifact_id`, `cluster_id`, `status`, `limit`, `cursor` | none | no | no | ChangeQueue; status=awaiting_approval is everything that waits for the person: the changes that the gate has accepted, and the corrections that the person has taught, whose own status is staged or evaluating. That list has no cursor; has_more says that there are others | `promotion.candidates`, `store.check_drift` | built |
+| `GET /api/v1/evolve/candidates/:id` | a signed-in session | no | none | none | no | no | GateDecision | `promotion.decision` | built |
+| `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | none | `command_id`, `candidate_sha256` | yes | no | RolloutStory; a correction that the person has taught is in use at once | `promotion.candidates`, `promotion.approve`, `store.approve_and_promote` | built |
+| `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | none | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
+| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | none | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift`, `edited_sha256` | yes | no | RolloutStory | `promotion.candidates`, `store.check_drift`, `promotion.roll_back` | built |
+| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |
+| `GET /api/v1/evolve/gaps` | a signed-in session | no | `since` | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
+| `GET /api/v1/evolve/economics` | a signed-in session | no | `limit` | none | no | no | EvolutionAccounts | `promotion.accounts` | built |
+| `GET /api/v1/ideas` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of IdeaCard | `ideas.list` | built |
+| `GET /api/v1/autopromote` | a session started at this computer | no | none | none | no | no | AutoPromote | `guards.killswitch_status` | built |
+| `PUT /api/v1/autopromote` | a session started at this computer | no | none | `command_id`, `enabled` | yes | no | AutoPromote | `guards.set_autopromote` | built |
+
+## Organs, skills, hooks, soul and tokenizer
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/organs` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of organ IDs, with the IDs that are off in disabled | `store.list_organs` | built |
+| `POST /api/v1/organs/:id/enable` | a session started at this computer | no | none | `command_id` | yes | no | OrganRestored | `store.enable_organ` | built |
+| `POST /api/v1/organs/:id/disable` | a session started at this computer | no | none | `command_id` | yes | no | OrganArchived | `store.disable_organ` | built |
+| `POST /api/v1/organs/:id/archive` | a session started at this computer | no | none | `command_id` | yes | no | ArchivedOrgan | `store.archive_organ` | built |
+| `POST /api/v1/organs/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | RestoredOrgan | `store.restore_organ` | built |
+| `GET /api/v1/skills` | a signed-in session | no | none | none | no | no | the listing of the prompt, the skills and what is wrong with them | `store.list_organs`, `ledger.organ_accounts` | built |
+| `POST /api/v1/skills/:id/pin` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
+| `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
+| `POST /api/v1/skills/:id/archive` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.archive_organ`, `ledger.record_organ` | built |
+| `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.restore_organ`, `ledger.record_organ` | built |
+| `GET /api/v1/hooks` | a signed-in session | no | none | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
+| `GET /api/v1/context-policies` | a signed-in session | no | none | none | no | no | SitePolicies: the default, and what each model has | `profiles.list`, `store.list_artifacts` | built |
+| `GET /api/v1/soul` | a session started at this computer | no | none | none | no | no | SoulText | none | built |
+| `PUT /api/v1/soul` | a session started at this computer | no | none | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |
+
+## Tokenizer
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/tokenizer/status` | a signed-in session | no | none | none | no | no | { items: TokenizerReport[] } | `tokenizer.list_profiles` | built |
+| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6) |
+
+## Providers, secrets, MCP and webhooks
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/providers` | a signed-in session | no | none | none | no | no | ModelsView | `trust.secret_status` | built |
+| `PUT /api/v1/providers` | a session started at this computer | no | none | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
+| `GET /api/v1/providers/models` | a signed-in session | no | none | none | no | no | { items: ProviderModel[] } | none | built |
+| `GET /api/v1/mcp` | a signed-in session | no | none | none | no | no | SiteToolServers: the servers of the person and of the project, and what was left out | none | built |
+| `POST /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name`, `settings`, `replaces` | yes | no | SiteToolServers | none | built |
+| `DELETE /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name` | yes | no | SiteToolServers | none | built |
+| `GET /api/v1/webhooks` | a signed-in session | no | none | none | no | no | { items: SiteSender[] } | `trust.secret_status`, `ledger.outbox_pending` | built |
+| `POST /api/v1/webhooks` | a session started at this computer | no | none | `command_id`, `name`, `event`, `secret`, `replaces` | yes | no | the sender; value has a secret that was made here, and it is shown this one time | `trust.secret_set` | built |
+| `DELETE /api/v1/webhooks` | a session started at this computer | no | none | `command_id`, `name` | yes | no | { items: SiteSender[] } | `trust.secret_delete` | built |
+
+## Secrets
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `POST /api/v1/secrets` | a session started at this computer | no | none | `command_id`, `name`, `value` | yes | no | SecretState | `trust.secret_set` | built |
+| `DELETE /api/v1/secrets/:name` | a session started at this computer | no | none | `command_id` | yes | no | SecretDropped | `trust.secret_delete` | built |
+
+## Memory
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/memory/search` | a signed-in session | no | `project_id`, `q`, `mode`, `limit` | none | no | no | MemorySearch: items of MemoryHit (with score and parts), mode, worker | `memory.fts_search` | built |
+| `GET /api/v1/memory/galaxy` | a signed-in session | no | `project_id`, `limit` | none | no | no | NoteGraph | `memory.graph` | built |
+| `GET /api/v1/memory/note` | a signed-in session | no | `project_id`, `path` | none | no | no | SiteMemoryNote, by path | none | built |
+| `GET /api/v1/memory/probation` | a signed-in session | no | `project_id`, `limit`, `cursor` | none | no | no | Page of NoteHeader | `memory.list_probation` | built |
+| `POST /api/v1/memory/probation/:id/approve` | a session started at this computer | no | none | `command_id`, `content_sha256` | yes | no | ApprovedNote | `memory.approve_probation` | built |
+| `POST /api/v1/memory/probation/:id/reject` | a session started at this computer | no | none | `command_id`, `content_sha256`, `reason` | yes | no | NoteHeader | `memory.reject_probation` | built |
+
+## Cron, gateways and voice
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/cron` | a signed-in session | no | `limit`, `cursor` | none | no | no | CronPage | `cron.list` | built |
+| `POST /api/v1/cron` | a session started at this computer | no | none | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | built |
+| `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | `command_id`, `event` | yes | no | CronJob | `cron.trigger_now` | built |
+| `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | `command_id`, `expected` | yes | no | CronJob | `cron.pause` | built |
+| `POST /api/v1/cron/:id/resume` | a session started at this computer | no | none | `command_id`, `expected`, `next_run_utc`, `replaces_utc` | yes | no | CronJob | `cron.resume` | built |
+
+## Gateways
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
+| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
+
+## Voice
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `POST /api/v1/voice/transcribe` | a signed-in session | no | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
+| `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
+
+## Telemetry and hardware
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/traces` | a signed-in session | no | `project_id`, `limit`, `cursor` | none | no | no | Page of TraceSummary | `ledger.list_traces` | built |
+| `GET /api/v1/traces/:traceId` | a signed-in session | no | none | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
+| `GET /metrics` | nobody (no session) | no | none | none | no | no | text of Prometheus | none | built |
+| `GET /api/v1/hardware/status` | a signed-in session | no | none | none | no | no | HardwareAnswer | `ability.hardware` | built |
+
+## Arena, flags and profiles
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/arena/runs` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of ArenaRunRow | `arena.list_runs` | built |
+| `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | none | no | no | ArenaRunReport | `arena.get_run` | built |
+| `GET /api/v1/flags` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of FeatureFlag | `flags.list` | built |
+| `PUT /api/v1/flags` | a session started at this computer | no | none | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.get`, `flags.set` | built |
+| `GET /api/v1/profiles` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of ModelProfile | `profiles.list` | built |
+
+## Files and preview
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/files/tree` | a signed-in session | no | `path` | none | no | no | FileTree | `run.get` | built |
+| `GET /api/v1/files/content` | a signed-in session | no | `path` | none | no | no | FileText | `run.get` | built |
+| `GET /api/v1/files/diff` | a signed-in session | no | `run` | none | no | no | DiffView | `run.review` | built |
+
+## Beyond Appendix C
+
+These routes are not in Appendix C. The page uses them, or asks what the server has.
+
+| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
+| `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

@@ -19,6 +19,12 @@ export const addressOf = (port: number): Address => ({
   origin: `http://127.0.0.1:${port}`,
 });
 
+/** The address of an HTTPS listener: the page names it with its scheme, and a phone sends that scheme as its origin. */
+export const httpsAddressOf = (host: string, port: number): Address => ({
+  host: `${host}:${port}`,
+  origin: `https://${host}:${port}`,
+});
+
 type Incoming = Pick<IncomingMessage, "method" | "url" | "rawHeaders" | "httpVersion">;
 
 const READS = new Set(["GET", "HEAD"]);

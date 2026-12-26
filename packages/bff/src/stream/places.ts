@@ -1,9 +1,9 @@
 /** How many streams are open. The kernel serves 64 connections in all, and the terminals of the person need some of them too. */
 import { ApiError } from "../errors.ts";
+import { LIMITS } from "../limits.ts";
 import type { Session } from "../sessions.ts";
 
-/** All windows of one browser are one session, and each window follows its run. */
-const MOST_OF_ONE = 16;
+/** The streams that the kernel can serve in all, besides the terminals of the person. */
 const MOST = 32;
 
 export class Places {
@@ -14,9 +14,11 @@ export class Places {
   }
 
   /** Takes a place and returns the function that gives it back. */
-  take({ id }: Session): () => void {
+  take(session: Session): () => void {
+    const { id } = session;
     const own = this.#open.get(id) ?? 0;
-    if (own >= MOST_OF_ONE || this.count >= MOST)
+    // All windows of one browser are one session, and each window follows its run. A device has fewer places (`limits.ts`).
+    if (own >= LIMITS[session.kind].streams || this.count >= MOST)
       throw new ApiError(
         429,
         "ERR_TOO_MANY_STREAMS",
