@@ -214,6 +214,8 @@ def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
         ('"runs": 2', '"runs": null'),
         ('"runs": 2', '"runs": "2"'),
         ('"runs": 2', f'"runs": {10**30}'),
+        ('"turns": 3, ', ""),
+        ('"turns": 3', '"turns": 3, "requests": 3'),
         ('"turns": 3', '"turns": 3, "turns": 4'),
         ('"run_id": "run-1"', '"run_id": "run-1", "run_id": "run-2"'),
     ],
@@ -228,6 +230,17 @@ def test_an_output_of_ours_that_makes_no_sense_is_not_read_in_part(said: str, in
     report = adapter.parse(whole.replace(said, instead), "", 0)
 
     assert (report.complete, report.usage, report.turns) == (False, None, None)
+
+
+@pytest.mark.parametrize("state", ["failed", "cancelled", "budget_exhausted"])
+def test_a_run_of_ours_that_did_not_succeed_is_an_error_and_its_tokens_count(state: str) -> None:
+    text = our_receipt(terminal_state=state, state_reason="why_it_ended")
+
+    report = adapter_named("ours").parse(text, "", 1)
+
+    assert (report.complete, report.turns) == (True, 3)
+    assert report.error == f"the run ended as {state} (why_it_ended)"
+    assert report.usage is not None and report.usage.output_tokens == 90
 
 
 def test_only_the_other_agents_are_foreign() -> None:

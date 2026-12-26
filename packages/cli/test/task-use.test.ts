@@ -147,6 +147,19 @@ describe("what a whole task has taken", () => {
     });
   });
 
+  it("does not know what somebody has used who works on it after its end, until that one has a receipt", async () => {
+    const { system } = shop.at;
+    const lead = await submit(system, newRunId());
+    const { run_id } = lead.contract;
+    const usage = { ...told, input_uncached_tokens: 100, output_tokens: 10, cost_usd: 0 };
+    await ends(shop.at, lead.grant, "failed", "turn_limit", usage);
+    const contract = { ...lead.contract, run_id: newRunId(), editable_scope: [] };
+    await system.call("run.submit", { contract, parent_run_id: run_id });
+    expect(await useOfTask(system, run_id)).toMatchObject({
+      ...{ runs: 2, usage: { input_uncached_tokens: null, output_tokens: null, cost_usd: null } },
+    });
+  });
+
   it("does not know the tokens when a provider does not say them, and never says zero", async () => {
     await shop.modelSays([
       { ...reads("a.txt"), usage: undefined },
