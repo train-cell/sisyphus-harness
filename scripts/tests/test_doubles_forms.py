@@ -214,6 +214,9 @@ GRADE = '"grade", other)'
         "def put(name, value):\n    def inner(owner):\n        setattr(owner, name, value)\n"
         "    return inner",
         "put = lambda owner, name, value: setattr(owner, name, value)",
+        "def put(owner, value):\n    owner.grade = value",
+        "def put(owner, name, value):\n    vars(owner)[name] = value",
+        "def put(owner, name, value):\n    owner.__dict__[name] = value",
         "run.grade, x = other, 1",
         "run.grade: object = other",
         "del run.grade",
@@ -270,6 +273,8 @@ def test_a_way_around_the_check_in_python_is_seen(ours: Ours, text: str) -> None
         "class Kit:\n    pass\ndef put(kit: Kit, name, value):\n    setattr(kit, name, value)",
         "class Kit:\n    pass\ndef put(kit: 'Kit | None', name):\n    setattr(kit, name, 1)",
         "class Kit:\n    pass\nkit = Kit()\nvars(kit).update(ask=lambda: 1)",
+        "class Kit:\n    pass\ndef put(kit: Kit, value):\n    kit.name = value",
+        "def put(found, name, value):\n    found[name] = value\n    found.count = 1",
         "found = {}\nfound.update(a=lambda: 1)",
         "words = parser.parse_args()\nvars(words).update(name='a')",
         "def test_a(found):\n    found.update(a=1)",

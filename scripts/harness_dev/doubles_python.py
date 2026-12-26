@@ -200,6 +200,8 @@ class _Reader:
                 self._add(node, "assignment", OURS, said)
             elif self._is_ours(target.value):
                 self._add(node, "assignment", OURS, self._full(target))
+            elif value is not None and self._is_put(target, value):
+                self._add(node, "assignment", OURS, said, value)
             elif value is None or not self._acts(value):
                 continue
             elif self._is_real(target.value) or (
@@ -246,6 +248,13 @@ class _Reader:
     def _can_be_ours(self, owner: ast.expr) -> bool:
         is_unknown = id(_root_of(owner)) in self.unknown
         return is_unknown or self._is_ours(owner) or self._is_real(owner)
+
+    def _is_put(self, target: ast.Attribute | ast.Subscript, value: ast.expr) -> bool:
+        """A helper that puts what its caller gives it into what its caller gives it."""
+        owner = target.value
+        is_name = isinstance(target, ast.Attribute) or _is_table(owner)
+        is_name = is_name or self._full(owner).endswith(".__dict__")
+        return is_name and {id(_root_of(owner)), id(value)} <= self.unknown
 
     def _is_table_of_ours(self, owner: ast.expr, call: ast.Call) -> bool:
         """The names of a module, a class or an object, and a table that has a name in capitals.
