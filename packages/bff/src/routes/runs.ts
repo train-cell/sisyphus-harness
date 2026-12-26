@@ -20,6 +20,7 @@ import { cursorIn, sseBody } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import { RUN_MODES, type RunList, type RunMode, type RunView } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
+import { systemOf } from "./sessions.ts";
 import {
   type App,
   answer,
@@ -195,6 +196,13 @@ export function runRoutes(app: App, server: Server): void {
     const items = receipt === undefined ? [] : await talkOf(server).unread({ session_id, run_id });
     // Words with a hidden secret in them are not the words of the person any more, so no run may begin with them.
     return answer(c, { items }, 200, null, { tells: true });
+  });
+
+  // The decisions of a run are the rights of the system: a person's session does not read them, but the run it may see is checked first.
+  route(app, server, "GET", "/api/v1/runs/:id/routes", async (c, session) => {
+    const { run_id } = await runFor(session, idIn(c));
+    const page = await read(systemOf(server), (kernel) => kernel.call("route.list", { run_id }));
+    return answer(c, page);
   });
 
   route(app, server, "POST", "/api/v1/runs/:id/unread/forget", async (c, session, input) => {

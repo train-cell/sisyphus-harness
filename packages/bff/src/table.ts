@@ -329,6 +329,14 @@ export const TABLE: readonly Entry[] = [
     answer: "EffectRecord",
     via: ["run.reconcile"],
   }),
+  row("GET", "/api/v1/runs/:id/routes", "runs", "session", {
+    scope: "project",
+    answer:
+      "Page of RouteRecord: the routing decisions of the run, one for each step, with the model that was chosen, the reason and what the attempts were charged",
+    inPlan: false,
+    needs: ["system"],
+    via: ["route.list"],
+  }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
     answer:
