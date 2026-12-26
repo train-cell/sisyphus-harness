@@ -7,6 +7,7 @@ import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Messages, SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { reviewPort } from "../../../cli/src/gateway/review.ts";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { GatewayEvent } from "../../src/core/gateway.ts";
 import { enqueueReply, replyKey, waitingRows } from "../../src/core/outbox.ts";
@@ -359,6 +360,7 @@ describe("alerts", () => {
     await rowOf("briefing", "assistant briefing", "job-briefing");
     await rowOf("alert", "the nightly job has paused", "job-1");
     const asked: string[] = [];
+    const changes = reviewPort(home.system, home.home);
     const pass = () =>
       passAlerts({
         ...options(),
@@ -367,13 +369,12 @@ describe("alerts", () => {
           asked.push("briefing");
           return ["what waits for the owner"];
         },
+        // watches: whether the digest asks for the changes that moved; the answer is the one of the real port.
         review: {
-          waiting: async () => [],
-          present: async () => null,
-          diff: async () => ({ kind: "lines", lines: [] }),
-          moved: async () => {
+          ...changes,
+          moved: (...given) => {
             asked.push("digest");
-            return [];
+            return changes.moved(...given);
           },
         },
       });
