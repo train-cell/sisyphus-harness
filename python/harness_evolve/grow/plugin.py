@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.graders.last_line import alike
 from harness_memory.distill.author import CommandAuthor, Written
 from harness_memory.distill.clean import private_in, texts_in
 from harness_protocol.errors import ContractError
@@ -397,7 +398,8 @@ def _check_positive(positive: Sequence[Json], tools: Sequence[Json]) -> None:
     for tool in tools:
         name = tool["name"]
         answers = [one["answer"] for one in positive if one["input"]["tool"] == name]
-        if len({json.dumps(one, sort_keys=True) for one in answers}) < 2:
+        # As the graders of the trial tell them apart.
+        if all(alike(one, answers[0]) for one in answers):
             raise EvolveFailure(
                 UNFIT, f"wanted are two positive cases of {name} with different answers"
             )

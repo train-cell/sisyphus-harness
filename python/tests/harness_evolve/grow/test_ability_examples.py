@@ -7,12 +7,21 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.graders.authoring import write_task
 from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import load_task
+from harness_evolve.errors import EvolveFailure
+from harness_evolve.grow.plugin import pack_of
 from harness_evolve.prove.ability import EXAMPLES, are_named_in, drafts_of, task_ids
-from tests.harness_evolve.grow.grow_support import CAPABILITY, played_files
+from tests.harness_evolve.grow.grow_support import (
+    CAPABILITY,
+    POSITIVE,
+    cases_json,
+    played_files,
+    played_text,
+)
 
 CASE = "wish-" + "0a" * 12
 
@@ -52,6 +61,41 @@ def test_an_example_shows_the_form_with_another_answer_and_does_not_tell_its_own
         assert json.dumps(one["input"]["args"], ensure_ascii=False) in draft["prompt"]
         # Nothing tells the harness which tool it should take.
         assert CAPABILITY not in draft["prompt"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "are_different"),
+    [
+        (1, True, True),
+        (0, False, True),
+        ({"a": 1}, {"a": True}, True),
+        ("one", "two", True),
+        ("one", "one ", False),
+        ("\u00e9", "e\u0301", False),
+        ("docs/a.md", "./docs/a.md", False),
+    ],
+)
+def test_two_answers_are_different_when_the_graders_tell_them_apart(
+    tmp_path: Path, first: Any, second: Any, are_different: bool
+) -> None:
+    """A pack is taken with exactly the answers that its trial can be made of. Python says that 1 is
+    True, and the graders say that a space at the end changes nothing: the graders are right."""
+    positive = tuple(
+        (name, given, (first, second)[number % 2])
+        for number, (name, given, _) in enumerate(POSITIVE)
+    )
+    cases = cases_json(positive=positive)
+    if not are_different:
+        with pytest.raises(EvolveFailure, match="different answers"):
+            pack_of(played_text(cases=cases))
+        return
+    pack_of(played_text(cases=cases))
+    drafts = drafts_of(CASE, files(cases=cases))
+    assert len(drafts) == EXAMPLES
+    folder = tmp_path / drafts[0]["id"]
+    write_task(folder, drafts[0])
+    [trial] = self_test([load_task(folder)])
+    assert trial.passed, report(trial)
 
 
 def test_every_tool_has_its_share_and_the_same_input_counts_once() -> None:

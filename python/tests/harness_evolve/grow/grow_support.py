@@ -98,7 +98,7 @@ POSITIVE: tuple[tuple[str, Any, int], ...] = tuple(
 
 def cases_json(
     negative: tuple[tuple[str, Any, str], ...] = NEGATIVE,
-    positive: tuple[tuple[str, Any, int], ...] = POSITIVE,
+    positive: tuple[tuple[str, Any, Any], ...] = POSITIVE,
 ) -> str:
     wrong = [{"case_id": case, "input": given, "refuse": code} for case, given, code in negative]
     right = [

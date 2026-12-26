@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from harness_eval.drafts import CLOSING, LEFT_OUT, Draft, text_parts
+from harness_eval.graders.last_line import alike
 
 from harness_evolve.observe.examples import ENGLISH, GREEK
 from harness_evolve.observe.record import Json
@@ -76,7 +77,7 @@ def drafts_of(case_id: str, files: Mapping[str, bytes]) -> list[Draft]:
         like = next(
             each
             for each in positive
-            if each["input"]["tool"] == tool and each["answer"] != one["answer"]
+            if each["input"]["tool"] == tool and not alike(each["answer"], one["answer"])
         )
         drafts.append(_draft(task, (ENGLISH, GREEK)[number % 2], does[tool], one, like))
     return drafts
