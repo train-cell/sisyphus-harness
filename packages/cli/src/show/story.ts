@@ -2,19 +2,47 @@
 import type { ContractTypes } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
 import type { Agent, Call, Turn } from "../work/story.ts";
-import type { Told, TurnContext } from "../work/turns.ts";
+import type { CameFrom, Told, TurnContext } from "../work/turns.ts";
 import { outsideText } from "./external.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
 
 type HookExecution = ContractTypes["HookExecution"];
 
-export function storyText({ run, story, forked_from, next_run_id }: Told, look: Look): string {
+/** The places in which a person asks. A run of the clock or of the harness itself has a place too, and it says nothing. */
+const PLACES: Readonly<Partial<Record<CameFrom["surface"], string>>> = {
+  tui: "in the terminal",
+  studio: "in the browser",
+  mobile: "on a phone",
+  whatsapp: "in WhatsApp",
+  acp: "in an editor",
+};
+const ASKERS: Readonly<Record<NonNullable<CameFrom["origin_id"]>, string>> = {
+  user: "by you",
+  cron_run: "by a scheduled job",
+  eval_run: "by a test",
+  evolve_trial: "by a trial of a change",
+  growth_trial: "by a trial of something new",
+  curator_job: "by the care of the memory",
+  replay: "by a trial of a lesson",
+  test: "by a test",
+};
+
+/** `asked for by you, in WhatsApp`: what each turn of the trace says too. */
+export function cameText({ origin_id, surface }: CameFrom): string {
+  const place = origin_id === "user" || origin_id === null ? PLACES[surface] : undefined;
+  const who = origin_id === null ? "asked for" : `asked for ${ASKERS[origin_id]},`;
+  return place === undefined ? who.replace(",", "") : `${who} ${place}`;
+}
+
+export function storyText(told: Told, look: Look): string {
+  const { run, story, forked_from, next_run_id, came_from } = told;
   const head = [
     look.strong(fit(run.contract.goal, look.width)),
     look.quiet(fit(`run ${run.run_id}`, look.width)),
     look.quiet(fit(`session ${run.session_id}`, look.width)),
   ];
+  if (came_from !== undefined) head.push(look.quiet(fit(cameText(came_from), look.width)));
   const { took_over } = story;
   if (took_over !== null)
     head.push(

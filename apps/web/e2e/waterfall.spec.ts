@@ -97,6 +97,24 @@ test("the spans are drawn in time, a step that was not kept is said, and the zoo
   await expect(first).toHaveAttribute("width", "2000");
 });
 
+test("the page says who has asked for the run and through which channel, in both languages", async ({
+  page,
+  context,
+}) => {
+  const [first, ...rest] = SPANS;
+  const attributes = { origin_id: "user", surface: "whatsapp", project_id: "proj-a" };
+  await withSpans(page, [{ ...first, name: "harness.turn", attributes }, ...rest]);
+  const runId = await stage.begins("Έλα από το τηλέφωνο");
+  await prefers(context, { language: "en" });
+  await signIn(page, `${origin()}/history/trace/${runId}`, await web.anotherCode());
+  const main = page.getByRole("main");
+  await expect(main.getByText("Asked for by you, in WhatsApp.")).toBeVisible();
+  await isAccessible(page);
+  await prefers(context, { language: "el" });
+  await page.reload();
+  await expect(main.getByText("Το ζήτησες εσύ, στο WhatsApp.")).toBeVisible();
+});
+
 test("of a run with very many steps the first are drawn, and the page says how many there are", async ({
   page,
 }) => {
