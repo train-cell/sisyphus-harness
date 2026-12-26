@@ -3,6 +3,7 @@
  * sees the spans of its own projects only. A thousand spans come in one answer, and the time it takes is printed as measured.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { writesLargeTrace } from "../../cli/test/support/large-trace.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf } from "./support/web.ts";
 
@@ -55,6 +56,14 @@ describe("the trace of a run", () => {
     const whole = await Browser.signIn(server);
     const all = await whole.read<{ items: Span[] }>("/traces/run-trace-owned");
     expect(all.items).toHaveLength(3);
+  });
+
+  it("is given whole when it is more than one answer of the kernel holds", async () => {
+    await lab.run("run-trace-large", "demo");
+    await writesLargeTrace(lab.at.system, "run-trace-large");
+    const browser = await Browser.signIn(await lab.serve(), { projects: new Set(["demo"]) });
+    const got = await browser.read<{ items: Span[] }>("/traces/run-trace-large");
+    expect(got.items).toHaveLength(2);
   });
 
   it("gives a thousand spans in one answer, and says how long it took", async () => {

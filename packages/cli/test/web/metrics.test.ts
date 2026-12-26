@@ -1,60 +1,188 @@
 /**
- * `GET /metrics` on this computer (plan §15 "Prometheus /metrics"): the numbers of the spans of the runs of the last week, read from the
- * kernel by the program that serves the page. A number that nobody measured is not in the text, never 0, and no label holds an ID.
- * The page and the runs are real. stands in: the replay server, for a real model, which would cost money.
+ * `GET /metrics` on this computer (plan §15 "Prometheus /metrics"): the numbers of the record, read from the kernel by the program that
+ * serves the page. A number that nobody measured is not in the text, never 0, and no label holds an ID. Anybody at this computer may ask,
+ * so one reading serves everybody, and a question starts no kernel. The page, the kernel and the runs are real.
+ * stands in: the replay server, for a real model, which would cost money.
  */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { folderWith, removeFolders } from "../../../importers/test/support/folder.ts";
+import { kernelBinary, kernelsOf } from "../../../protocol/test/client/support/real-kernel.ts";
 import { says, text } from "../../../runtime/test/support/replay.ts";
+import { RecordNumbers } from "../../src/web/numbers.ts";
+import { portsOf } from "../../src/web/ports.ts";
+import { writesLargeTrace } from "../support/large-trace.ts";
 import { startPage, stopPages } from "../support/web-page.ts";
 import { Workshop } from "../support/workshop.ts";
 
-const SPAN_NAMES = [
+const MEASURED = [
   "harness_turns_total",
   "harness_llm_ttft_seconds",
   "harness_llm_decode_tps",
   "harness_tokenizer_mape_ratio",
   "harness_compaction_recall_ratio",
 ];
+const DAY = 86_400_000;
 
 let shop: Workshop;
-let origin = "";
-
 beforeAll(async () => {
   shop = await Workshop.open();
   await shop.scene([says(text("Γεια."))]);
-  origin = (await startPage(shop)).origin;
 }, 120_000);
 afterAll(async () => {
   await stopPages();
   await shop.close();
+  removeFolders();
 });
 
 async function metricsText(): Promise<string> {
+  const { origin } = await startPage(shop);
   const response = await fetch(`${origin}/metrics`);
   expect(response.status).toBe(200);
   return response.text();
 }
 
-it("has none of the span numbers while no run has been measured, and never writes them as 0", async () => {
+/** The model says how long the prompt was, so the count of the harness can be compared with it. */
+const DONE = {
+  ...says(text("Έγινε.")),
+  usage: { dialect: "openai", prompt_tokens: 4_000, completion_tokens: 3 },
+};
+const works = async (goal: string): Promise<void> => {
+  await shop.modelSays([DONE]);
+  expect((await shop.cli(["run", goal])).exit).toBe(0);
+};
+
+/** The numbers of the shop with a clock of the test, and how often they went to the kernel. */
+function numbers(more: { mostBefore?: number } = {}) {
+  const clock = { ms: Date.now() };
+  const asked: string[] = [];
+  const open = async () => {
+    const real = await KernelClient.connect({ appHome: shop.at.home, as: "system" });
+    // watches: which methods the reading asks the real kernel for. Every call goes on to it.
+    const call: KernelClient["call"] = (method, ...rest) => {
+      asked.push(method);
+      return real.call(method, ...rest);
+    };
+    return { call, close: () => real.close() };
+  };
+  return { clock, asked, record: new RecordNumbers({ open, now: () => clock.ms, ...more }) };
+}
+
+it("has none of the numbers of the runs while no run has been measured, and never writes them as 0", async () => {
   const body = await metricsText();
   expect(body).toContain("harness_web_runs_begun_total 0");
-  for (const name of SPAN_NAMES) expect(body).not.toContain(name);
+  for (const name of MEASURED) expect(body).not.toContain(name);
+  // What the kernel says of this computer needs no run.
+  expect(body).toMatch(/^harness_host_ram_pressure_ratio (?:0|1|0\.\d+)$/m);
 });
 
-it("counts the turns of the runs of the last week, and says in its HELP line how many runs it read", async () => {
-  expect((await shop.cli(["run", "Πρώτο βήμα"])).exit).toBe(0);
-  await shop.modelSays([says(text("Δεύτερο."))]);
-  expect((await shop.cli(["run", "Δεύτερο βήμα"])).exit).toBe(0);
-
+it("counts the turns of the runs, says since when, and names no run, session, folder or word", async () => {
+  await works("Πρώτο βήμα");
+  await works("Δεύτερο βήμα");
   const body = await metricsText();
-  expect(body).toMatch(/^# HELP harness_turns_total .*\b2 runs\b/m);
-  expect(body).toMatch(/^harness_turns_total 2$/m);
-  // No label holds an ID, a path or a word of a person: the names of the runs and the sessions are not in the text.
-  expect(body).not.toMatch(/run-|session-|έργο/);
-});
-
-it("leaves out a ratio that no run has measured", async () => {
+  expect(body).toMatch(
+    /^# HELP harness_turns_total Turns of the runs since \d{4}-\d\d-\d\dT[\d:.]+Z\.$/m,
+  );
+  expect(body).toMatch(/^# TYPE harness_turns_total counter\nharness_turns_total 2$/m);
+  expect(body).toMatch(/^harness_web_record_runs_total 2$/m);
+  expect(body).toMatch(/^harness_tokenizer_mape_ratio 0\.\d+$/m);
+  expect(body).toMatch(/^harness_web_record_read_timestamp_seconds \d{10}(?:\.\d+)?$/m);
+  expect(body).not.toMatch(/run-|session-|έργο|βήμα/);
   // Neither run compacted its conversation, so no compaction was checked: that number is not written at all.
-  const body = await metricsText();
   expect(body).not.toContain("harness_compaction_recall_ratio");
+});
+
+it("reads the record once for many who ask at once, and again only after half a minute", async () => {
+  const { asked, clock, record } = numbers();
+  const all = await Promise.all(Array.from({ length: 20 }, () => record.read()));
+  expect(new Set(all.map((one) => one?.read_at)).size).toBe(1);
+  const lists = () => asked.filter((method) => method === "run.list").length;
+  expect(lists()).toBe(1);
+  clock.ms += 29_000;
+  await record.read();
+  expect(lists()).toBe(1);
+
+  const before = asked.length;
+  clock.ms += 2_000;
+  expect((await record.read())?.runs).toBe(2);
+  expect(lists()).toBe(2);
+  // A run that has ended is not read again.
+  expect(asked.slice(before)).not.toContain("ledger.query_trace");
+});
+
+it("never lets a count fall: a run that is older than a week stays in it, and leaves only the means", async () => {
+  const { clock, record } = numbers();
+  const young = await record.read();
+  expect([young?.turns, young?.mape?.runs]).toEqual([2, 2]);
+  await works("Τρίτο βήμα");
+  clock.ms += 8 * DAY;
+  const old = await record.read();
+  expect(old?.turns).toBe(3);
+  expect(old?.ttft?.count).toBeGreaterThanOrEqual(young?.ttft?.count ?? Number.NaN);
+  expect([old?.since, old?.mape]).toEqual([young?.since, null]);
+});
+
+it("says that there were more runs than it read, and counts each run that comes after them", async () => {
+  const { clock, record } = numbers({ mostBefore: 2 });
+  expect(await record.read()).toMatchObject({ runs: 2, turns: 2, most_before: 2 });
+  await works("Τέταρτο βήμα");
+  clock.ms += 60_000;
+  expect(await record.read()).toMatchObject({ runs: 3, turns: 3, most_before: 2 });
+  // All of the four are fewer than 200, so nothing was left out.
+  expect(await numbers().record.read()).toMatchObject({ runs: 4, turns: 4, most_before: null });
+});
+
+it("counts a run that goes on, and counts it once when it has ended", async () => {
+  const { clock, record } = numbers();
+  const before = (await record.read())?.runs ?? Number.NaN;
+  let answers = () => {};
+  const waits = new Promise<void>((done) => {
+    answers = done;
+  });
+  await shop.scene([says(text("Αργά.", 1))], { sleep: () => waits });
+  const { run_id } = (await shop.cli(["run", "--detach", "--json", "Πέμπτο βήμα"])).json() as {
+    run_id: string;
+  };
+  clock.ms += 60_000;
+  const during = await record.read();
+  expect(during?.runs).toBe(before + 1);
+  answers();
+  await expect
+    .poll(async () => (await shop.at.system.call("run.get", { run_id })).state, { timeout: 60_000 })
+    .toBe("succeeded");
+  clock.ms += 60_000;
+  expect(await record.read()).toMatchObject({ runs: before + 1, turns: before + 1 });
+  clock.ms += 60_000;
+  expect(await record.read()).toMatchObject({ runs: before + 1, turns: before + 1 });
+}, 120_000);
+
+it("reads a run whose spans are more than one answer of the kernel holds", async () => {
+  const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+  await writesLargeTrace(shop.at.system, run?.run_id ?? "");
+  const { record } = numbers();
+  expect((await record.read())?.runs).toBeGreaterThan(0);
+});
+
+it("starts no kernel, and keeps the last reading with its time when the kernel has gone", async () => {
+  const home = join(folderWith({}), "home");
+  mkdirSync(join(home, "state"), { recursive: true });
+  const env = { ...process.env, APP_HOME: home, HARNESS_KERNEL_BIN: kernelBinary() };
+  const io = { env, interrupted: new AbortController().signal };
+  // What `web` gives its server, in a home that has a record and no kernel at work.
+  expect(await portsOf(io, null, {} as Parameters<typeof portsOf>[2]).recorded?.()).toBeNull();
+  expect(kernelsOf(home)).toEqual([]);
+
+  let isThere = true;
+  const clock = { ms: Date.now() };
+  const record = new RecordNumbers({
+    now: () => clock.ms,
+    open: () => KernelClient.connect({ appHome: isThere ? shop.at.home : home, as: "system" }),
+  });
+  const last = await record.read();
+  expect(last?.runs).toBeGreaterThan(0);
+  isThere = false;
+  clock.ms += 60_000;
+  expect(await record.read()).toEqual(last);
 });

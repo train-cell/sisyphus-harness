@@ -3,7 +3,7 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { KernelClient } from "@harness/protocol";
-import type { SpanNumbers } from "./metrics.ts";
+import type { RecordedNumbers } from "./metrics.ts";
 import type { Begun, CommandLine, FileChange, NewRun, Run, RunMode, UnreadWords } from "./wire.ts";
 
 export interface Project {
@@ -281,8 +281,11 @@ export interface Ports {
    * the pairing answers unavailable.
    */
   readonly openDevice?: (token: string) => Promise<KernelClient>;
-  /** The numbers of the spans of the runs of the last days, for `/metrics`. Without it the page has none of them. */
-  readonly spanNumbers?: () => Promise<SpanNumbers>;
+  /**
+   * The numbers of the record for `/metrics`, or null while nobody could read any. Anybody at this computer asks for them without a session,
+   * so it answers from one reading for a while and starts nothing. Without it the page has none of them.
+   */
+  readonly recorded?: () => Promise<RecordedNumbers | null>;
   /** Continues a session with a new goal, as `begin` begins a run. Without it a message to a session answers unavailable. */
   readonly continueRun?: (wish: {
     readonly session_id: string;

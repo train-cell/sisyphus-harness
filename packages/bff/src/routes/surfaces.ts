@@ -269,8 +269,13 @@ export function surfaceRoutes(app: App, server: Server): void {
       );
       if (!allows(session.grant, contract.project.project_id)) throw notFound();
     }
+    // More than 4 MiB of spans are kept as a blob, and what the kernel keeps for a program that works for no run belongs to `home`.
     const spans = await read(systemOf(server), (kernel) =>
-      kernel.call("ledger.query_trace", { trace_id }),
+      kernel.call(
+        "ledger.query_trace",
+        { trace_id },
+        { resolveLargeAnswer: { projectId: "home" } },
+      ),
     );
     return answer(c, { items: spans });
   });

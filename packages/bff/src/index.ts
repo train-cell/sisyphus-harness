@@ -6,6 +6,7 @@ export {
   HomeAddressError,
   type HomeRefusal,
 } from "./home-address.ts";
+export type { ChangeCount, RecordedNumbers } from "./metrics.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
   Ports,

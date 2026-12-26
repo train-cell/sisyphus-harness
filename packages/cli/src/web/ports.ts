@@ -8,10 +8,10 @@ import { isForOutside } from "@harness/orchestrator";
 import { BRAND, KernelClient, Token } from "@harness/protocol";
 import { NotAvailable } from "../errors.ts";
 import type { Io } from "../io.ts";
-import { KernelDoor } from "../kernel.ts";
+import { appHomeOf, KernelDoor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { spanNumbersOf } from "./span-numbers.ts";
+import { recordNumbers } from "./numbers.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
@@ -21,6 +21,7 @@ export function portsOf(
   found: FoundProject | null,
   site: Site,
 ): Ports {
+  const recorded = recordNumbers(appHomeOf(io.env));
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -75,8 +76,7 @@ export function portsOf(
               goal,
             ),
         }),
-    // The span numbers of `/metrics`: the runs of the last week, read from the kernel by this program.
-    spanNumbers: () => spanNumbersOf(io),
+    recorded: () => recorded.read(),
     talk: talkTo(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.

@@ -3,76 +3,133 @@
  * refusal code, and by how many runs were begun. Nothing of a name, a path or a text is in them: a label is a group of the table or a code.
  */
 
-/**
- * The numbers of the spans of the runs of the last `days` days, made by the program that reads the kernel (plan §15). The same shape as
- * `RunsMetrics` of the runtime: a number that is null was measured by no run, and is not written.
- */
-export interface SpanNumbers {
-  readonly days: number;
-  readonly runs: number;
-  readonly harness_turns_total: number | null;
-  readonly harness_llm_ttft_seconds: { readonly count: number; readonly sum: number } | null;
-  readonly harness_llm_decode_tps: { readonly count: number; readonly sum: number } | null;
-  readonly harness_tokenizer_mape_ratio: { readonly mean: number; readonly runs: number } | null;
-  readonly harness_compaction_recall_ratio: { readonly mean: number; readonly runs: number } | null;
+/** How many changes of the harness stand in one place. The words are those of the record. */
+export interface ChangeCount {
+  readonly ring: string;
+  readonly verdict: string;
+  readonly count: number;
 }
 
-/** The lines of the span numbers. Each one is written only when a run measured it; a run that was not read is not counted. */
-export function spanLines(numbers: SpanNumbers): string[] {
-  const when = `of the runs of the last ${numbers.days} days, the ${numbers.runs} runs read`;
-  const lines: string[] = [];
-  if (numbers.harness_turns_total !== null)
-    lines.push(
-      `# HELP harness_turns_total Turns ${when}.`,
-      "# TYPE harness_turns_total counter",
-      `harness_turns_total ${numbers.harness_turns_total}`,
-    );
-  const summary = (
-    name: string,
-    help: string,
-    measured: { readonly count: number; readonly sum: number } | null,
-  ) => {
-    if (measured === null) return;
-    lines.push(
-      `# HELP ${name} ${help} ${when}, over the ${measured.count} calls that measured it.`,
-      `# TYPE ${name} summary`,
-      `${name}_sum ${measured.sum}`,
-      `${name}_count ${measured.count}`,
-    );
-  };
-  summary(
-    "harness_llm_ttft_seconds",
-    "Time to the first piece of a model call, in seconds,",
-    numbers.harness_llm_ttft_seconds,
-  );
-  summary(
-    "harness_llm_decode_tps",
-    "Decode speed of a model call, in tokens per second,",
-    numbers.harness_llm_decode_tps,
-  );
-  const mean = (
-    name: string,
-    help: string,
-    measured: { readonly mean: number; readonly runs: number } | null,
-  ) => {
-    if (measured === null) return;
-    lines.push(
-      `# HELP ${name} ${help} ${when}, the mean over the ${measured.runs} runs that measured it.`,
-      `# TYPE ${name} gauge`,
-      `${name} ${measured.mean}`,
-    );
-  };
-  mean(
-    "harness_tokenizer_mape_ratio",
-    "Mean error of the counted prompt against the provider's count,",
-    numbers.harness_tokenizer_mape_ratio,
-  );
-  mean(
-    "harness_compaction_recall_ratio",
-    "Share of the pinned fields that were still there after a compaction,",
-    numbers.harness_compaction_recall_ratio,
-  );
-  return lines;
+interface Measured {
+  readonly count: number;
+  readonly sum: number;
+}
+interface Mean {
+  readonly mean: number;
+  readonly runs: number;
+}
+
+/**
+ * The numbers that the record of the kernel holds and this server does not (plan §15). The program that starts the server reads them. A
+ * number that nobody measured is null, and is not written.
+ */
+export interface RecordedNumbers {
+  /** When they were read, in milliseconds since 1970. */
+  readonly read_at: number;
+  /** The beginning of what is counted: runs that are younger. */
+  readonly since: number;
+  /** Set when there were more runs before this program than it reads: so many of them are in the numbers, the newest. */
+  readonly most_before: number | null;
+  readonly runs: number;
+  readonly turns: number | null;
+  readonly ttft: Measured | null;
+  readonly tps: Measured | null;
+  readonly mape: Mean | null;
+  readonly recall: Mean | null;
+  /** `newest`: only so many changes were looked at, because there are more. */
+  readonly changes: { readonly items: readonly ChangeCount[]; readonly newest: number | null };
+  /** The part of the memory of this computer that is in use, from 0 to 1. */
+  readonly ram_pressure: number | null;
+}
+
+type Kind = "counter" | "gauge" | "summary";
+
+/** One number with its two lines above it, or nothing when nobody measured it. */
+const numberOf = (
+  name: string,
+  kind: Kind,
+  help: string,
+  values: readonly (readonly [end: string, value: number])[],
+): string[] =>
+  values.length === 0
+    ? []
+    : [
+        `# HELP ${name} ${help}`,
+        `# TYPE ${name} ${kind}`,
+        ...values.map(([end, value]) => `${name}${end} ${value}`),
+      ];
+
+const LATELY = "the mean over the runs of the last 7 days that measured it.";
+
+/** The lines of the numbers of the record. What every line says about the runs stays the same for as long as this server works. */
+export function recordLines(numbers: RecordedNumbers): string[] {
+  const { since, most_before, runs, turns, ttft, tps, mape, recall, changes, ram_pressure } =
+    numbers;
+  const cut =
+    most_before === null
+      ? ""
+      : ` There were more runs before this program was first asked: only the newest ${most_before} of them are counted.`;
+  const counted = `of the runs since ${new Date(since).toISOString()}.${cut}`;
+  const one = (value: number | null) => (value === null ? [] : [["", value] as const]);
+  const both = (value: Measured | null) =>
+    value === null ? [] : [["_sum", value.sum] as const, ["_count", value.count] as const];
+  const part =
+    changes.newest === null
+      ? ""
+      : ` There are more: these are the newest ${changes.newest} of them.`;
+  return [
+    ...numberOf("harness_turns_total", "counter", `Turns ${counted}`, one(turns)),
+    ...numberOf(
+      "harness_llm_ttft_seconds",
+      "summary",
+      `Time to the first piece of a model call that measured it, ${counted}`,
+      both(ttft),
+    ),
+    ...numberOf(
+      "harness_llm_decode_tps",
+      "summary",
+      `Tokens per second of a model call that measured them, ${counted}`,
+      both(tps),
+    ),
+    ...numberOf(
+      "harness_tokenizer_mape_ratio",
+      "gauge",
+      `Error of the counted prompt against the count of the provider, ${LATELY}`,
+      one(mape?.mean ?? null),
+    ),
+    ...numberOf(
+      "harness_compaction_recall_ratio",
+      "gauge",
+      `Share of the compactions after which the pinned fields were still there, ${LATELY}`,
+      one(recall?.mean ?? null),
+    ),
+    ...numberOf(
+      "harness_evolution_candidates_total",
+      "gauge",
+      `Changes of the harness by the ring of what they change and by where they stand now.${part}`,
+      changes.items.map(
+        ({ ring, verdict, count }) => [`{ring="${ring}",verdict="${verdict}"}`, count] as const,
+      ),
+    ),
+    ...numberOf(
+      "harness_host_ram_pressure_ratio",
+      "gauge",
+      "Part of the memory of this computer that is in use.",
+      one(ram_pressure),
+    ),
+    ...numberOf(
+      "harness_web_record_runs_total",
+      "counter",
+      `Runs that the numbers above were read from, ${counted}`,
+      one(runs),
+    ),
+    ...numberOf(
+      "harness_web_record_read_timestamp_seconds",
+      "gauge",
+      "When the numbers above were read. One reading serves everybody for half a minute, and it stands while no kernel works.",
+      one(numbers.read_at / 1_000),
+    ),
+  ];
 }
 
 export class Metrics {
@@ -94,7 +151,7 @@ export class Metrics {
   }
 
   /** The text in the Prometheus format. `streams` is how many are open now. */
-  render(streams: number, spans: SpanNumbers | null = null): string {
+  render(streams: number, recorded: RecordedNumbers | null = null): string {
     const lines = [
       "# TYPE harness_web_requests_total counter",
       ...[...this.#requests].map(([key, value]) => {
@@ -109,7 +166,7 @@ export class Metrics {
       `harness_web_open_streams ${streams}`,
       "# TYPE harness_web_runs_begun_total counter",
       `harness_web_runs_begun_total ${this.#runs}`,
-      ...(spans === null ? [] : spanLines(spans)),
+      ...(recorded === null ? [] : recordLines(recorded)),
     ];
     return `${lines.join("\n")}\n`;
   }
