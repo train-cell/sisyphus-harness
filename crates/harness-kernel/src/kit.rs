@@ -42,7 +42,7 @@ const CORE: Program = Program {
 /// Which of the two judges a version.
 struct Judge {
     program: Program,
-    /// The folders with everything that its answer depends on. The kernel client that the kit uses only carries its commands to its kernel, and
+    /// The folders and files with everything that its answer depends on, beside the code that is judged. The kernel client that the kit uses only carries its commands to its kernel, and
     /// the judge of the core starts the check script of the base. No run writes any of these files (decision D55).
     rules: &'static [&'static str],
     /// It ends itself after this time, with everything that it has started.
@@ -58,7 +58,20 @@ const OF_A_PLUGIN: Judge = Judge {
 };
 const OF_THE_CORE: Judge = Judge {
     program: CORE,
-    rules: &["python/harness_eval", "scripts"],
+    rules: &[
+        "python/harness_eval",
+        "scripts",
+        "policy",
+        // The settings and the libraries of the tests, and what each of them loads first.
+        "conftest.py",
+        "pyproject.toml",
+        "uv.lock",
+        "vitest.config.cts",
+        "package.json",
+        "pnpm-lock.yaml",
+        "tsconfig.base.json",
+        "packages/testkit/src",
+    ],
     limit: Duration::from_secs(3 * 3_600),
     turn: |app| &app.checking_core,
 };
@@ -126,8 +139,11 @@ impl Judge {
     }
 }
 
-/// Every file below the folder in the order of its name. A link is no part of the rules.
+/// Every file below the folder in the order of its name, or the one file that has this name. A link is no part of the rules.
 fn files_of(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    if fs::symlink_metadata(folder)?.is_file() {
+        return Ok(vec![folder.to_owned()]);
+    }
     let (mut open, mut files) = (vec![folder.to_owned()], Vec::new());
     while let Some(folder) = open.pop() {
         for entry in fs::read_dir(folder)? {
