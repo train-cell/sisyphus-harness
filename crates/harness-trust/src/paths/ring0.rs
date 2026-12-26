@@ -5,6 +5,7 @@ use super::resolve::resolve;
 use crate::error::{Code, Result, TrustError};
 use crate::text::{Star, fold, glob_matches};
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -106,24 +107,28 @@ impl Ring0List {
     }
 }
 
-/// What is left of a rule below a folder, once for each way in which the names of the folder fit it. `**` between two names stands for any
-/// number of folders, so it can end here or go on.
+/// What is left of a rule below a folder, once for each place in the rule at which the names of the folder can end. `**` between two names
+/// stands for any number of folders, so it can end here or go on. The places are counted and not the ways to them: of those there are more
+/// than anybody can wait for when a rule has many `**`.
 fn rests<'a>(rule: &'a [&'a str], names: &[&str]) -> Vec<&'a [&'a str]> {
-    match (rule, names) {
-        ([], _) => Vec::new(),
-        (_, []) => vec![rule],
-        (["**", after @ ..], [_, others @ ..]) => {
-            [rests(rule, others), rests(after, names)].concat()
-        }
-        ([part, after @ ..], [name, others @ ..]) => {
-            let fits = glob_matches(part, &fold(name), Star::OneName);
-            if fits {
-                rests(after, others)
-            } else {
-                Vec::new()
+    let mut reached = BTreeSet::from([0]);
+    for name in names {
+        let (name, mut next) = (fold(name), BTreeSet::new());
+        for start in reached {
+            for (place, part) in rule.iter().enumerate().skip(start) {
+                if *part != "**" {
+                    if glob_matches(part, &name, Star::OneName) {
+                        next.insert(place + 1);
+                    }
+                    break;
+                }
+                next.insert(place);
             }
         }
+        reached = next;
     }
+    let places = reached.into_iter().filter(|place| *place < rule.len());
+    places.map(|place| &rule[place..]).collect()
 }
 
 /// The path without `.` and `..`, or nothing when it is no path below the checkout.
@@ -432,6 +437,21 @@ mod tests {
                 assert!(below.contains(&format!("**/{part}")), "{name}: {part}");
             }
         }
+    }
+
+    /// The list on the disk counts too, and in a foreign project anybody has written it.
+    #[test]
+    fn a_rule_with_many_stars_says_each_thing_once_for_a_deep_folder() {
+        let below = |stars: usize, depth: usize| {
+            let text = format!(r#"paths = ["a/{}x"]"#, "**/".repeat(stars));
+            let list = Ring0List::parse(&text).unwrap();
+            list.below(&format!("a{}", "/b".repeat(depth)))
+        };
+        assert_eq!(
+            below(2, 5),
+            Some(vec!["**/**/x".to_owned(), "**/x".to_owned()])
+        );
+        assert_eq!(below(6, 20).unwrap().len(), 6);
     }
 
     #[test]
