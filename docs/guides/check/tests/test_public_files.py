@@ -7,11 +7,14 @@ stays open in docs/trace/M8.3.md, with the reason, and has no test here.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from pathlib import Path
 
 import pytest
 from doc_check.brand import BRAND
+from doc_check.check import markdown_files
+from doc_check.links import links_in
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -233,6 +236,59 @@ def test_r51_each_message_in_the_table_of_problems_is_one_of_the_program():
     # A number and a name are put in by the program.
     missing = [one for one in ours if re.sub(r" 2 projects here| node$", "", one) not in code]
     assert missing == []
+
+
+def test_r44_only_the_named_pages_would_lose_a_link_with_the_papers_of_the_build():
+    papers = ("docs/HANDOFF.md", "docs/trace", "docs/MORNING-REPORT.md")
+    named = section("docs/guides/CONTRIBUTE.md", "The papers of the build")
+    lose = set()
+    for path in markdown_files(ROOT):
+        for _, target in links_in(text(path)):
+            reached = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+            if reached.startswith(papers) and not path.startswith(papers):
+                lose.add(path)
+
+    assert lose == {"docs/guides/CONTRIBUTE.md", *re.findall(r"`([A-Z][\w.]+\.md)`", named)}
+    assert "`docs/MORNING-REPORT.md`" in named
+
+
+# The parts that nobody has built yet, in the words of each text that a person begins with (R76).
+MISSING = {
+    ("README.md", "**Not there yet:**"): [
+        "installers and updates",
+        "to its own code",
+        "WhatsApp",
+        "an app for the phone and for the desktop",
+    ],
+    ("README.el.md", "**Δεν υπάρχουν ακόμα:**"): [
+        "αρχεία εγκατάστασης και ενημερώσεις",
+        "στον δικό του κώδικα",
+        "WhatsApp",
+        "εφαρμογή για το τηλέφωνο και τον υπολογιστή",
+    ],
+    ("docs/guides/USE.md", "## What does not exist yet"): [
+        "An installer, an update and an uninstaller",
+        "A service that works while you are away",
+        "WhatsApp",
+        "the app for the phone and for the desktop",
+        "A result with a real model",
+    ],
+    ("docs/guides/GREEK.md", "## Τι δεν υπάρχει ακόμα"): [
+        "Αρχείο εγκατάστασης, αυτόματη ενημέρωση και απεγκατάσταση",
+        "Υπηρεσία που δουλεύει όσο λείπεις",
+        "Το WhatsApp",
+        "η εφαρμογή για το τηλέφωνο και τον υπολογιστή",
+        "Αποτέλεσμα με αληθινό μοντέλο",
+    ],
+}
+
+
+@pytest.mark.parametrize(("path", "mark"), MISSING, ids=lambda value: value)
+def test_r76_what_nobody_has_built_yet_is_named_as_missing(path: str, mark: str):
+    after = re.sub(r"\s+", " ", text(path).split(mark, 1)[1].split("\n## ", 1)[0])
+
+    for thing in MISSING[(path, mark)]:
+        assert thing in after, thing
 
 
 def test_r82_the_guides_say_where_a_key_is_and_that_no_file_has_one():

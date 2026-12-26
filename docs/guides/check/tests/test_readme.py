@@ -159,7 +159,7 @@ def test_the_program_itself_shows_the_switches_of_these_things_as_off():
     ]
 
     assert len(shown) == 1
-    for flag in ("evolve.observe", "evolve.propose", "gateway.api", "gateway.webhooks"):
+    for flag in ("evolve.propose", "evolve.radar", "gateway.api", "gateway.webhooks"):
         assert f"off  {flag} " in shown[0], flag
 
 

@@ -98,9 +98,15 @@ sisyphus demo --offline
 ## Before you hand a change on
 
 - Run `scripts/check.sh --changed` on the files you changed, and then `--full` for a change of the core.
-- A change of Ring 0, the sealed part of the core, needs a human seal. Read [RING0-REVIEW.md](RING0-REVIEW.md) first.
+- Ring 0, the protected core, changes only with a person who has read the change. Read [RING0-REVIEW.md](RING0-REVIEW.md) first.
 - A change of a guide is tested by the documentation runner. A new command line must name a command the program has.
 - A new network connection must be in the table of the network. [NETWORK.md](../NETWORK.md) is written from that table.
+
+## The papers of the build
+
+Some pages are notes of how this program was built, and no guide needs them: [HANDOFF](../HANDOFF.md) with the state and what comes next, the folder
+[docs/trace](../trace) with the proof of each demand of the plan, and the last report `docs/MORNING-REPORT.md`, which nobody has written yet. When they leave the
+repository one day, only the links in `README.md`, `README.el.md`, `ARCHITECTURE.md` and this page break.
 
 ## Who needs what
 
