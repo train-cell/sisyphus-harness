@@ -269,4 +269,19 @@ describe("socket", () => {
       expect(String(failures[0])).toContain("the handler failed once");
     });
   });
+
+  it("keeps only the newest echoes: about an older one the account is asked", async () => {
+    const socket = new FakeSocket();
+    const transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
+    await transport.connect();
+    const last = 5_000;
+    for (let n = 0; n <= last; n += 1)
+      socket.receive(fromOwner(ownIdOf(`k-${n}/0`), { conversation: "x" }, true));
+    expect(await transport.lookup(`k-${last}/0`)).toBe("present");
+    expect(await transport.lookup("k-1/0")).toBe("present");
+    expect(socket.looked).toEqual([]);
+    await transport.lookup("k-0/0");
+    expect(socket.looked).toEqual([ownIdOf("k-0/0")]);
+    await transport.close();
+  });
 });

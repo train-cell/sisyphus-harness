@@ -162,6 +162,8 @@ export interface SocketTransportOptions {
 
 /** How long before a failed handler gets its message again. A copy does no harm, and a loss does. */
 const RETRY_MS = 1000;
+/** So many echoes are remembered, the newest ones. The program runs for weeks, and about an older one the account is asked. */
+const MOST_ECHOES = 5_000;
 
 /**
  * The channel side of the socket: it sends parts with ids of its own, learns their echoes, and delivers each message of a person to the
@@ -253,6 +255,9 @@ export class SocketTransport implements ChannelTransport {
     }
     if (mapped.kind === "own") {
       this.#echoes.add(mapped.id);
+      // The oldest is forgotten first: a set keeps the order in which its members came.
+      const [oldest] = this.#echoes;
+      if (this.#echoes.size > MOST_ECHOES && oldest !== undefined) this.#echoes.delete(oldest);
       return;
     }
     if (mapped.kind === "ignored") return;
