@@ -227,8 +227,8 @@ describe("a grown tool asks the real kernel", () => {
 
   it("keeps a code that a pack gives itself only when it is one: a code goes into the trace, where no word of the person may stand", async () => {
     const codeOf = async (code: string) => {
-      // stands in: the answer of a pack that is live, which no test can have yet. The program of a stranger writes this line itself.
       const system = {
+        // stands in: the answer of a pack that is live, which no test can have yet. The program of a stranger writes this line itself.
         call: async () => ({ end: "exited", answer: null, refusal: { code, message: "Όχι" } }),
       } as unknown as Workshop["at"]["system"];
       const [sum] = grownTools({
