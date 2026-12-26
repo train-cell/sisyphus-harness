@@ -23,7 +23,10 @@ import { pairedCredentials } from "../support/standin-library.ts";
 
 type Handler = (value: unknown) => void;
 
-/** One socket of the stand-in: the code it gives, and the events that the test emits. */
+/**
+ * One socket: the code it gives, and the events that the test emits.
+ * stands in: the WhatsApp library, which is not installed here and which only the owner may connect.
+ */
 class FakeSocket {
   readonly handlers = new Map<string, Handler[]>();
   readonly ev: { on(event: string, handler: Handler): void };
@@ -53,9 +56,13 @@ class FakeSocket {
   }
 }
 
-/** The stand-in library: a new device has no account, and the phone's taking of the code gives it one. */
+/**
+ * The module: a new device has no account, and the phone's taking of the code gives it one.
+ * stands in: the WhatsApp library, which is not installed here and which only the owner may connect.
+ */
 function standIn(answer: (phone: string) => Promise<string> = async () => "ABCD-1234") {
   const made: FakeSocket[] = [];
+  // stands in: the WhatsApp library, with the names that the channel uses of it.
   const library = {
     DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
     useMultiFileAuthState: async (folder: string) => {

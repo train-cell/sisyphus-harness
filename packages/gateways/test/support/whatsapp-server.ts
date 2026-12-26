@@ -28,6 +28,7 @@ const CLOSED = (statusCode: number) => ({
   lastDisconnect: { error: { output: { statusCode } } },
 });
 
+/** stands in: the servers of WhatsApp, which no test may reach. */
 export class StandInServer {
   readonly #server: Server;
   #events: Stored[] = [];

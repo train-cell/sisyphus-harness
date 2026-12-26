@@ -63,7 +63,10 @@ function startPairing(env: Record<string, string> = {}, args: readonly string[] 
   return { child, out: () => out, exited };
 }
 
-/** The stand-in is put into the library folder of the test's home, and the server of the test is up for the pairing connection. */
+/**
+ * Puts a package into the library folder of the test's home, and the server of the test is up for the pairing connection.
+ * stands in: the WhatsApp library, which is not installed here and which only the owner may connect.
+ */
 function standIn(server: StandInServer): void {
   // A device that is not paired yet connects to the server to get its code: the connection of the pairing is open.
   server.goOnline();

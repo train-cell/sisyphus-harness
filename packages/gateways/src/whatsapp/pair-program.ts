@@ -124,7 +124,7 @@ export async function pairSession(
   let saving = Promise.resolve();
   socket.ev.on("creds.update", () => {
     saving = saving.then(() => auth.saveCreds());
-    // intentionally ignored here: the wait for `saving` below meets the same error.
+    // intentionally ignored: the wait for `saving` below meets the same error.
     saving.catch(() => undefined);
   });
 

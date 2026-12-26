@@ -42,7 +42,7 @@ describe("the transport of the channel is given by its caller", () => {
   });
 
   it("without a transport the channel is refused, also in the mode mock: it makes no played transport of its own", async () => {
-    // A caller that leaves the transport out: the type asks for it, so the call is cast to show what a caller at run time may do.
+    // stands in: a caller of another program that leaves the transport out. The type asks for it, so the options are cast.
     const options = {
       kernel: home.system,
       appHome: home.home,

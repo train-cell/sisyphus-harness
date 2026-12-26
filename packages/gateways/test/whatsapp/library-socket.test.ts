@@ -24,7 +24,10 @@ type Handler = (value: unknown) => void;
 /** The frame with the word of the server about one of our messages (lib/Socket/messages-recv.js:2610). */
 const ACK = "CB:ack,class:message";
 
-/** One socket of the stand-in: its events are emitted by the test, and what it sends is kept. */
+/**
+ * One socket: its events are emitted by the test, and what it sends is kept.
+ * stands in: the WhatsApp library, which is not installed here and which only the owner may connect.
+ */
 class FakeSocket {
   readonly handlers = new Map<string, Handler[]>();
   readonly sent: { jid: string; content: unknown; messageId: string | undefined }[] = [];
@@ -72,9 +75,13 @@ class FakeSocket {
   }
 }
 
-/** The stand-in module: the names of the library, and a session file that it reads as JSON, as the real one does. */
+/**
+ * The module: the names of the library, and a session file that it reads as JSON, as the real one does.
+ * stands in: the WhatsApp library, which is not installed here and which only the owner may connect.
+ */
 function standIn(): { library: LibraryModule; made: FakeSocket[] } {
   const made: FakeSocket[] = [];
+  // stands in: the WhatsApp library, with the names that the channel uses of it.
   const library = {
     DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
     useMultiFileAuthState: async (folder: string) => {
