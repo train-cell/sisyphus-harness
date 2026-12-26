@@ -303,3 +303,12 @@ describe("the routes", () => {
     expect([answer.status, codeOf(answer)]).toEqual([400, "ERR_INVALID_REQUEST"]);
   });
 });
+
+describe("no bench route", () => {
+  // The plan names no bench route, and no kernel method or engine gives one, so the suite of a change is read from its decision.
+  it("no row of the table has a path with bench in it", () => {
+    expect(TABLE.filter((entry) => entry.path.includes("bench")).map((entry) => entry.path)).toEqual(
+      [],
+    );
+  });
+});
