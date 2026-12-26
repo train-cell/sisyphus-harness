@@ -324,8 +324,13 @@ def between_attempts(bench: Bench, do: Callable[[], object]) -> Iterator[None]:
     assert in_time == [True], "it was not between the two attempts"
 
 
+# Other programs of this person come and go meanwhile, and the system counts them too. While other
+# checks run, sixty new ones in ten seconds are usual, and then our own `ps` would find no room.
+ROOM = 250
+
+
 @contextmanager
-def few_processes(room: int) -> Iterator[None]:
+def few_processes(room: int = ROOM) -> Iterator[None]:
     """This program and what it starts may only make so many more processes of this user. The limit
     is the real one of the system, and it holds for nobody else."""
     kind = resource.RLIMIT_NPROC

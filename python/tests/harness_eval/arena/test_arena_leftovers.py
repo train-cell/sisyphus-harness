@@ -246,7 +246,7 @@ def flooded(tmp_path: Path, patch: pytest.MonkeyPatch, code: str) -> None:
     patch.setattr(bounded, "MANY_PROCESSES", 20)
     word = new_mark()
 
-    with few_processes(60):
+    with few_processes():
         result = go(tmp_path, f"# {word}\n{code}", deadline_s=60.0)
 
     assert (tmp_path / "full").exists()

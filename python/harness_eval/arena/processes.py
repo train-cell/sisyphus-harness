@@ -77,10 +77,17 @@ def run_tool(argv: list[str]) -> str:
 
 
 def process_table() -> Table:
-    """Every live process. One that has ended and waits for its parent does not count."""
+    """Every live process. One that has ended and waits for its parent does not count. A `ps` that
+    could not start says why, for example that this user has no room for another process."""
     table: Table = {}
     columns = "pid=,ppid=,pgid=,uid=,rss=,stat=,lstart="
-    for line in run_tool(["ps", "-A", "-o", columns]).split("\n"):
+    try:
+        listing = ask(["ps", "-A", "-o", columns])
+    except ArenaError as error:
+        if not isinstance(error.__cause__, PermissionError):
+            raise
+        listing = ""  # A sandbox does not let it start: the advice below.
+    for line in listing.split("\n"):
         parts = line.split()
         if len(parts) != 11 or parts[5].startswith("Z"):
             continue
