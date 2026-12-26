@@ -4,7 +4,7 @@
  */
 
 import type { BudgetRow, BudgetView } from "@harness/bff/wire";
-import { BRAND } from "@harness/protocol";
+import { BRAND } from "@harness/protocol/brand";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";

@@ -82,8 +82,11 @@ const unavailable = () => ({
 test("a read that fails says so, and offers to try again", async ({ page }) => {
   await page.route(/\/api\/v1\/(?:costs|record-numbers)/, (route) => route.fulfill(unavailable()));
   await signIn(page, analyticsUrl(), await web.anotherCode());
-  await expect(page.getByRole("alert")).toContainText(
+  // Both reads are shown as failed, so there are two notices: the first one says it.
+  await expect(page.getByRole("alert").first()).toContainText(
     /This does not work now|Αυτό δεν γίνεται τώρα/,
   );
-  await expect(page.getByRole("button", { name: /^(?:Try again|Δοκίμασε ξανά)$/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(?:Try again|Δοκίμασε ξανά)$/ }).first(),
+  ).toBeVisible();
 });
