@@ -1,6 +1,7 @@
 /** `rewind` from the command line, over the real kernel and sandbox (plan H12, §7.6): the model changes files in a run, the person changes
  * one of them, and rewind brings back what the harness changed. The replay server stands in for the model. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
@@ -67,6 +68,32 @@ describe("rewind", () => {
     expect(refused.err).toContain("is open");
     expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(0);
     expect((await going).exit).toBe(0);
+  });
+
+  it("waits for no run that works in another folder, as a try of a lesson does", async () => {
+    await shop.scene([writes("d.txt", "τέσσερα\n", "c1"), says(text("Έγινε."))]);
+    const made = await shop.cli(["run", "Γράψε το d", "-m", "accept-edits", "--json"]);
+    const { run_id } = made.json() as { run_id: string };
+    // What a try leaves whose program was killed: a run of this project that is open, in a copy of the project.
+    const { contract } = await shop.at.system.call("run.get", { run_id });
+    const copy = join(shop.at.home, "..", "αντίγραφο");
+    mkdirSync(copy);
+    const project_id = contract.project.project_id ?? null;
+    const { session_id } = await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "accept_edits", model_profile: "here/small", project_id },
+    });
+    const tried = { ...contract, run_id: `${run_id}-try`, session_id };
+    await shop.at.system.call("run.submit", {
+      contract: { ...tried, project: { ...contract.project, root: copy } },
+      origin_id: "replay",
+    });
+    const back = await shop.cli(["rewind", run_id, "--yes"]);
+    expect(back.exit, back.err).toBe(0);
+    expect(existsSync(shop.inProject("d.txt"))).toBe(false);
+    // The try has not been touched.
+    const of = { run_id: tried.run_id };
+    expect((await shop.at.system.call("run.get", of)).state).toBe("accepted");
+    await shop.at.system.call("run.cancel", of);
   });
 
   it("says that nothing is to bring back when the run changed no file", async () => {
