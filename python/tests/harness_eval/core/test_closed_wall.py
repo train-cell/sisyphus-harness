@@ -102,6 +102,17 @@ def test_a_program_that_takes_too_long_or_says_too_much_is_stopped(wall: Wall) -
     assert none.problem == "it does not start: No such file or directory"
 
 
+def test_one_that_says_nothing_for_long_hangs(wall: Wall) -> None:
+    code = "for _ in range(int(sys.argv[1])): print('.', flush=True); time.sleep(0.4)\n"
+    talks, hangs = (
+        Program(python(wall, code + "time.sleep(int(sys.argv[2]))", *words).words, quiet_s=2)
+        for words in (("10", "0"), ("2", "60"))
+    )
+    first, second = run(wall, talks, hangs)
+    assert (first.problem, first.out) == ("", ".\n" * 10)
+    assert (second.problem, second.out) == ("it said nothing for 2 s", ".\n" * 2)
+
+
 def test_a_pipe_that_somebody_else_still_holds_gives_no_report(wall: Wall) -> None:
     """A second program could write into it after the end of the first."""
     code = (

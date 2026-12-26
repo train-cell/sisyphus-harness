@@ -38,9 +38,11 @@ class Heard(threading.Thread):
         super().__init__(daemon=True)
         self.source, self.given = os.pipe()
         self.most, self.data, self.is_too_much = most, bytearray(), False
+        self.last = time.monotonic()
 
     def run(self) -> None:
         while chunk := os.read(self.source, 1 << 16):
+            self.last = time.monotonic()
             room = self.most - len(self.data)
             self.data += chunk[:room]
             self.is_too_much |= len(chunk) > room
@@ -84,9 +86,12 @@ def run(program: dict[str, Any], last: float) -> dict[str, Any]:
         for pipe in pipes.values():
             pipe.start()
             os.close(pipe.given)
-    problem = ""
+    problem, quiet_s = "", program["quiet_s"]
     while child.poll() is None and not problem:
-        if time.monotonic() >= until:
+        silent_s = time.monotonic() - max(pipe.last for pipe in pipes.values())
+        if quiet_s is not None and silent_s >= quiet_s:
+            problem = f"it said nothing for {quiet_s:.0f} s"
+        elif time.monotonic() >= until:
             problem = f"it took longer than {until - began:.0f} s"
         elif any(pipe.is_too_much for pipe in pipes.values()):
             problem = "it wrote too much"

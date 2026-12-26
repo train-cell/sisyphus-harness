@@ -33,12 +33,13 @@ _KEEPER: Final = Path(__file__).with_name("behind") / "keeper.py"
 @dataclass(frozen=True, slots=True)
 class Program:
     """One command of a run. With `reports` it gets a pipe of its own to the judge, whose number
-    stands in `HARNESS_TOLD`."""
+    stands in `HARNESS_TOLD`. One that says nothing for `quiet_s` hangs, and it is stopped."""
 
     words: Sequence[str]
     env: Mapping[str, str] = field(default_factory=dict)
     reports: bool = False
     limit_s: float = PROGRAM_S
+    quiet_s: float | None = None
     where: Path | None = None
     most: int = MOST_WRITTEN
 
@@ -83,6 +84,7 @@ class Talk:
                     "where": str(one.where or tree),
                     "reports": one.reports,
                     "limit_s": one.limit_s,
+                    "quiet_s": one.quiet_s,
                     "most": one.most,
                 }
                 for one in programs

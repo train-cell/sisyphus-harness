@@ -106,6 +106,5 @@ def _form(word: str) -> str:
 def _flat(text: str) -> str:
     """Letter by letter without its accent and its size, so that every place stays where it is."""
     return "".join(
-        unicodedata.normalize("NFD", letter)[0].casefold()[:1].replace("ς", "σ") or letter
-        for letter in text
+        unicodedata.normalize("NFD", letter)[0].casefold()[:1] or letter for letter in text
     )
