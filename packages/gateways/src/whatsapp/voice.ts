@@ -25,6 +25,9 @@ export function mimetypeOf(form: "ogg" | "wav"): string {
   return form === "ogg" ? "audio/ogg; codecs=opus" : "audio/wav";
 }
 
+/** The name of the audio of one turn. */
+const TURN_FILE = /^[0-9a-f]{32}\.audio$/;
+
 /** The temporary folder of the plugin for the audio of the turns that are running. */
 export class SoundCache {
   readonly #folder: string;
@@ -33,10 +36,12 @@ export class SoundCache {
     this.#folder = folder;
   }
 
-  /** Opens the folder and removes what an earlier process left in it. Nothing else is in it: every file here is a turn's audio. */
+  /** Opens the folder and removes the audio that an earlier process left in it. Anything else there is not ours, and stays. */
   static open(appHome: string): SoundCache {
     const folder = join(ensurePluginFolder(appHome), "tmp");
-    for (const name of readdirSync(folder)) rmSync(join(folder, name), { force: true });
+    for (const entry of readdirSync(folder, { withFileTypes: true }))
+      if (entry.isFile() && TURN_FILE.test(entry.name))
+        rmSync(join(folder, entry.name), { force: true });
     return new SoundCache(folder);
   }
 

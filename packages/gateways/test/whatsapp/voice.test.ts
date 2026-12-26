@@ -6,7 +6,7 @@
  * (test/support/speech-stand-in.mjs): the real one needs a model that the owner installs.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SimClock } from "@harness/cron";
@@ -225,6 +225,18 @@ describe("voice", () => {
     expect(tmpFiles()).toHaveLength(1);
     await start({ STAND_IN_TEXT: "unused" }, []);
     expect(tmpFiles()).toEqual([]);
+  });
+
+  it("the start removes the audio that a killed turn has left, and nothing else that lies in that folder", async () => {
+    const folder = join(pluginFolder(home.home), "tmp");
+    const mine = `${"0a".repeat(16)}.audio`;
+    mkdirSync(join(folder, "a folder"), { recursive: true });
+    writeFileSync(join(folder, "a folder", "kept"), "kept");
+    writeFileSync(join(folder, "notes.txt"), "kept");
+    writeFileSync(join(folder, mine), "sound");
+    await start({ STAND_IN_TEXT: "unused" }, []);
+    expect(tmpFiles().sort()).toEqual(["a folder", "notes.txt"]);
+    expect(readdirSync(join(folder, "a folder"))).toEqual(["kept"]);
   });
 
   it("a voice note longer than the program takes is refused before the program starts", async () => {
