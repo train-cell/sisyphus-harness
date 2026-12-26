@@ -28,8 +28,8 @@ export async function compactWhenFull(
   if (!flags.isOn("compaction") || !room.shouldCompact(policy)) return null;
   flags.fired("compaction");
   if (model === undefined || !flags.isOn("model_summary")) {
-    return compact(input, { ...ports, writer: extractSummary });
+    return { ...(await compact(input, { ...ports, writer: extractSummary })), summary: "rules" };
   }
   flags.fired("model_summary");
-  return compact(input, { ...ports, writer: modelWriter(model) });
+  return { ...(await compact(input, { ...ports, writer: modelWriter(model) })), summary: "model" };
 }

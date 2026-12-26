@@ -12,6 +12,7 @@ import {
   pastTool,
   recallTool,
   type Tool,
+  type WatchSearch,
 } from "@harness/tools";
 import { memoryProgramOf } from "../web/memory.ts";
 import { type FeatureFlag, isOn } from "./flags.ts";
@@ -25,6 +26,8 @@ export interface OwnToolsGiven {
   readonly system: Pick<KernelClient, "call">;
   /** Null for a run that is a helper itself. */
   readonly helpers: HelperDesk | null;
+  /** Hears of each search in the notes, also of one that a script makes. */
+  readonly watchSearch?: WatchSearch;
 }
 
 export class OwnTools {
@@ -32,11 +35,12 @@ export class OwnTools {
   readonly #uses = new Map<string, number>();
   readonly #memory: ReturnType<typeof memoryProgramOf>;
 
-  constructor({ appHome, modelId, isLocal, flags, system, helpers }: OwnToolsGiven) {
+  constructor(given: OwnToolsGiven) {
+    const { appHome, modelId, isLocal, flags, system, helpers, watchSearch } = given;
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
-      recall: () => recallTool(this.#memory),
+      recall: () => recallTool(this.#memory, watchSearch),
       past: () => pastTool(this.#memory),
       note: () =>
         noteTool({

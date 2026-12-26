@@ -252,7 +252,8 @@ export const evolveAuto: Command = {
   options: {},
   summary: "whether harmless changes that passed every test need your yes",
   help: `With on they come into use without a question, and go back by themselves when they do harm. It counts only when Ring 0 is sealed
-and the harness improves itself (${BRAND.command} evolve on).`,
+and the harness improves itself (${BRAND.command} evolve on).
+Off ends no trial that has begun in real conversations. The answer names it, and ${BRAND.command} undo takes it back.`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const [word] = given.places;

@@ -22,6 +22,7 @@ export const models: Command = {
   options: {},
   summary: "the models that are set up, and the one that works",
   help: `The settings are in config/models.json of the app folder. Look for model servers: ${BRAND.command} models find
+Set up a model that is not on this computer: ${BRAND.command} models add PROVIDER MODEL --price IN,CACHED,OUT
 The level of a model says which changes of the harness it may propose: ${BRAND.command} bench model PROVIDER/MODEL`,
   async run({ io, output, kernel, look }) {
     const settings = await readModels(kernel.appHome);

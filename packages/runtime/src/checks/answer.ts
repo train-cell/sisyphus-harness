@@ -27,6 +27,8 @@ export interface CheckedCall {
   /** The strictly read arguments, or an empty object when they cannot be read. */
   readonly values: Values;
   readonly defect: Defect | null;
+  /** Goes into the record with the call, and back to the provider that gave it. */
+  readonly signature?: string;
 }
 
 export interface CheckedAnswer {
@@ -54,7 +56,9 @@ export function checkAnswer(
       shapeOf(call, times.get(call.id) ?? 0) ??
       read.defect ??
       fitOf(call, read.values, tools);
-    return { id: call.id, name: call.name, raw: call.args, values: read.values, defect };
+    const { id, name, args: raw, signature } = call;
+    const checked = { id, name, raw, values: read.values, defect };
+    return signature === undefined ? checked : { ...checked, signature };
   });
   return { defect: whole ?? firstOf(calls), calls };
 }

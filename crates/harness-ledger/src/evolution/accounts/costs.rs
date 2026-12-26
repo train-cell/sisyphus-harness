@@ -4,7 +4,7 @@
 //!
 //! Every run is read once and counts once, also when two trials share it.
 
-use super::{Spent, Window};
+use super::{Lessons, Spent, Window};
 use crate::clock::utc_millis;
 use crate::error::Result;
 use crate::evolution::gate;
@@ -115,6 +115,34 @@ impl Costs {
         let mut costs = Self::default();
         costs.add(connection, std::iter::once(run_id.to_owned()))?;
         Ok(costs)
+    }
+
+    /// Of the tries of lessons and everything below them. What stands in the bill of a trial or in the month already is not here again.
+    pub(super) fn of_lessons(connection: &Connection, trials: &Self) -> Result<Self> {
+        let mut costs = Self::default();
+        let tries = names(
+            connection,
+            "SELECT run_id FROM run_origins WHERE origin_id = 'replay'",
+        )?;
+        costs.add(connection, tries.into_iter())?;
+        for (run_id, place) in &costs.place_of {
+            costs.runs[*place].counts = !trials.place_of.contains_key(run_id);
+        }
+        Ok(costs)
+    }
+
+    /// For a person. Nothing is decided by it, so the last word of the owner about a pause hides nothing here.
+    pub(super) fn shown_from(&self, from_ms: i64) -> Lessons {
+        let counted = self.runs.iter().filter(|run| run.counts);
+        let requests = counted.flat_map(|run| &run.requests);
+        let aside = requests.filter(|one| one.kind == Kind::Aside);
+        Lessons {
+            last_30_days: self.since(Window {
+                from_ms,
+                ..Window::ALL
+            }),
+            set_aside_tokens: aside.fold(0, |sum, one| sum.saturating_add(one.used.tokens)),
+        }
     }
 
     /// The bill of the trial that this run asked for. `change`: the one that came of it.

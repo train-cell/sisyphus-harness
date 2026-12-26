@@ -102,12 +102,9 @@ def _changed(tree: Path, old: str, new: str) -> list[str]:
     [
         ("fewer than 125 pairs", "fewer than 25 pairs", "25, and the judge asks for 125"),
         ("about 19 hours", "about 9 hours", "9, and docs/guides/PROMOTION.md says 19"),
-        ("0.2 ms in the middle", "0.1 ms in the middle", "0.1, and docs/SPEED.md says 0.2"),
-        ("79 ms at p95", "49 ms at p95", "49, and docs/SPEED.md says 79"),
         ("15 or 21 pairs", "15 or 22 pairs", "22, and docs/EXPERIMENTS.md says"),
         ("Node 26", "Node 24", "24, and package.json says 26"),
         ("| 6 of 6 | passed |", "| 5 of 6 | passed |", "finished, and"),
-        ("| 0 of 6 | open |", "| 6 of 6 | open |", "6 finished, and 0 are"),
         ("95 of 100 are", "99 of 100 are", "99 has no source"),
         ("## The road to", "It is 3 times faster.\n\n## The road to", "3 has no source"),
     ],
@@ -116,6 +113,32 @@ def test_a_wrong_number_in_the_readme_is_seen(tree: Path, old: str, new: str, sa
     """Each of them is small, and the check that was here before took it for a known one."""
     found = _changed(tree, old, new)
     assert any(says in line for line in found), found
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        r"A permission check in the kernel \| (?P<n>[\d.]+) ms in the middle",
+        r"A permission check in the kernel \| .*, (?P<n>[\d.]+) ms at p95",
+        r"Terminal ready for input \| (?P<n>\d+) ms in the middle",
+        r"Terminal ready for input \| .*, (?P<n>\d+) ms at p95",
+        r"Its first screen with all answers: (?P<n>\d+) and",
+        r"Its first screen with all answers: \d+ and (?P<n>\d+) ms",
+        r"adds to a turn \| (?P<n>\d+) ms in the middle",
+        r"adds to a turn \| .*, (?P<n>\d+) ms at p95",
+        r"; \*\*(?P<n>\d+) allowed at p95",
+    ],
+)
+def test_a_speed_that_was_not_measured_is_seen(tree: Path, row: str) -> None:
+    """The speeds are measured again and again, so the test asks the page which ones it has."""
+    path = tree / "README.md"
+    text = path.read_text(encoding="utf-8")
+    match = re.search(row, text)
+    assert match is not None, row
+    was = match["n"]
+    path.write_text(f"{text[: match.start('n')]}7{was}{text[match.end('n') :]}", encoding="utf-8")
+    found = wrong_numbers(tree)
+    assert any(f"7{was}, and docs/SPEED.md says {was}" in line for line in found), found
 
 
 def test_the_number_of_tests_comes_from_the_row_that_the_readme_names(tree: Path) -> None:

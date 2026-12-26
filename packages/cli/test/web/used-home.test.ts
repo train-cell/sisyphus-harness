@@ -45,15 +45,16 @@ it("a home that was used has no folder and no file without a row", async () => {
   const there = storage.rows.filter(({ state }) => state !== "missing").map(({ id }) => id);
   expect(there).toEqual(
     expect.arrayContaining([
-      ...["config", "persona", "persona_before", "memory", "hooks", "store", "secrets", "ledger"],
-      "run",
+      ...["config", "persona", "persona_before", "memory", "hooks", "live_hooks", "store"],
+      ...["secrets", "ledger", "run"],
     ]),
   );
   // Nothing that the harness cannot make again is offered for the hand.
   const mayGo = storage.rows.filter(({ may }) => may !== "never").map(({ id }) => id);
-  expect(mayGo.sort()).toEqual(
-    ["backups", "cache", "logs", "recordings", "scratch", "voice_tmp"].sort(),
-  );
+  expect(mayGo.sort()).toEqual([
+    ...["backups", "cache", "live_blueprints", "live_hooks", "logs"],
+    ...["recordings", "scratch", "voice_tmp"],
+  ]);
 }, 120_000);
 
 it("a folder that no row knows is named, so the test above can find one", async () => {

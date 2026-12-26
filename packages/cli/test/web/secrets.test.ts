@@ -58,10 +58,14 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/runs/:id": () => ({ ...shows(`/runs/${placed.run_id}`), moves: ["now"] }),
   "/runs/:id/events": () => "a stream: secret-streams.test.ts",
   "/runs/:id/receipt": () => never("digests, numbers", `/runs/${placed.run_id}/receipt`),
+  "/runs/:id/costs": () =>
+    never("numbers, and why each model was chosen", `/runs/${placed.run_id}/costs`),
   "/runs/:id/unread": () => shows(`/runs/${placed.run_id}/unread`),
   "/sessions": () => shows("/sessions", "/sessions?limit=1"),
   "/sessions/:id": () => shows(`/sessions/${placed.other}`),
   "/sessions/:id/events": () => "a stream: secret-streams.test.ts",
+  // Files that a person has changed are named, because they would not come along.
+  "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
@@ -321,8 +325,10 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /sessions/:id/steer": () => ({
     ...{ at: `/sessions/${WORD}/steer`, body: { text: WORD }, status: 404, repeats: true },
   }),
+  // The run that waits for an answer holds the project, so no files are taken out of it. The look at the fork names them (above).
   "POST /sessions/:id/fork": () => ({
-    ...{ at: `/sessions/${placed.session_id}/fork`, body: { turn: TURN }, status: 201 },
+    at: `/sessions/${placed.session_id}/fork`,
+    ...{ body: { turn: 1, files: true }, status: 409 },
   }),
   "POST /approvals/:id/approve": () => ({
     at: `/approvals/${WORD}/approve`,

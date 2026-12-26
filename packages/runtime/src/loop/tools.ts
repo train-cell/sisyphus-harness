@@ -7,6 +7,7 @@ import type { AgentTool, AgentToolResult } from "@harness/pi-agent";
 import type { EffectIntent } from "@harness/protocol";
 import { type CheckedAnswer, type CheckedCall, correctionFor } from "../checks/answer.ts";
 import { codeOf, messageOf } from "../errors.ts";
+import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import type { RunControl } from "./control.ts";
 import { allKnown, closeUndone, fateLines, type Looker, lookAtOpenEffects } from "./effects.ts";
 import { NOT_STOPPED, withGrace } from "./grace.ts";
@@ -42,6 +43,8 @@ export interface ToolRunnerOptions extends Looker {
   readonly maxOutputBytes: number;
   readonly width: number;
   readonly inbox?: Inbox;
+  /** The trace of the run (plan §15). Without it no tool call writes a span. */
+  readonly trace?: RunTrace;
 }
 
 interface Job {
@@ -160,12 +163,20 @@ export class ToolRunner {
     return batch.order.run(index, async () => {
       const { control } = this.#options;
       if (control.stop !== null) return resultOf(NOT_RUN, true);
+      const end = this.#options.trace?.tool(batch.turn, callId, {
+        tool_name: tool.name,
+        scope: tool.toolClass,
+      });
       try {
         const held = tool.changes && (await this.#mustReadFirst());
         const outcome = held ? HELD : await this.#perform(batch.turn, { index, checked, tool });
-        if (outcome === null) return resultOf(NOT_RUN, true);
-        return await this.#record(batch, callId, { index, checked, tool }, outcome);
+        if (outcome === null) {
+          end?.({}, "UNSET");
+          return resultOf(NOT_RUN, true);
+        }
+        return await this.#record(batch, callId, { index, checked, tool }, outcome, end);
       } catch (error) {
+        end?.({}, "ERROR");
         // Failures of tools and of the gate are results. What comes here is a failure of the record.
         control.broken(error);
         return resultOf(NOT_RUN, true);
@@ -280,6 +291,7 @@ export class ToolRunner {
     callId: string,
     job: Job,
     outcome: ToolOutcome,
+    end?: EndSpan,
   ): Promise<AgentToolResult> {
     const { journal, maxOutputBytes, repeats, store } = this.#options;
     // A lone half of a surrogate pair is no text, and no provider takes it.
@@ -313,6 +325,19 @@ export class ToolRunner {
     };
     batch.recorded.set(callId, message);
     await journal.result(message, note);
+    const { sandboxed, exitCode, outputBytes, handle } = outcome.facts ?? {};
+    end?.(
+      {
+        sandboxed: sandboxed ?? null,
+        exit_code: exitCode ?? null,
+        // Whoever made the output shorter before it came here has said how long it was, and where all of it is.
+        output_bytes: outputBytes ?? Buffer.byteLength(whole),
+        compressed_bytes: Buffer.byteLength(text),
+        evidence_handle: handle ?? output?.[0] ?? null,
+        failure_code: outcome.ok ? null : code,
+      },
+      outcome.ok ? "OK" : "ERROR",
+    );
     return resultOf(text, !outcome.ok);
   }
 

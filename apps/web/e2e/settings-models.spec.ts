@@ -1,5 +1,6 @@
 /** Models and keys (plan §14, H9, J2) through the real server, kernel and models file: a model that was never measured says so, a key is
  * written and never shown, and a default changes only when the server has saved it. */
+import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -44,7 +45,7 @@ test.describe("models and keys", () => {
     await open(page);
     const models = page.getByRole("table", { name: "Every model and its profile" });
     await expect(models.getByRole("row", { name: /second-model/ })).toContainText("Not measured");
-    await expect(page.locator("code", { hasText: "sisyphus bench model" })).toBeVisible();
+    await expect(page.locator("code", { hasText: `${BRAND.command} bench model` })).toBeVisible();
   });
 
   // The numbers of the table are grouped as the other numbers of the app are (R25): 128,000 and not 128000.

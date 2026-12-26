@@ -14,10 +14,10 @@ body:
       label: What happened, and what did you expect?
     validations: { required: true }
   - type: textarea
-    id: doctor
+    id: bundle
     attributes:
-      label: Output of `doctor --json`
-      description: It holds no names, paths or keys. Please look at it once more before you send it.
+      label: Support bundle
+      description: "Run `sisyphus doctor --bundle FILE` and paste the content of FILE, or attach FILE. The command shows first what the file holds and what was taken out. The file has no names, mail addresses, phone numbers, models, keys, commands, goals or paths below the home folder. Its check lines have a name and a state only. Please look at it once more before you send it."
       render: json
   - type: checkboxes
     id: cleaned

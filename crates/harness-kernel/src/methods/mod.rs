@@ -246,6 +246,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
         "promotion.ask_critic" => Some(gate::ask_critic),
+        "promotion.ask_owner" => Some(rollout::ask_owner),
         "promotion.approve" => Some(rollout::approve),
         "promotion.start_shadow" => Some(rollout::start_shadow),
         "promotion.start_canary" => Some(rollout::start_canary),

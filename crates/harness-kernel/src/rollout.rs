@@ -174,6 +174,57 @@ impl<'a> Way<'a> {
         self.candidate.is_lesson()
     }
 
+    #[must_use]
+    pub const fn candidate(&self) -> &CandidateRecord {
+        &self.candidate
+    }
+
+    /// A question to the owner can be asked about it now, and its answer can count: it waits for the owner, it is no change of the core, the
+    /// word of the gate has the mark of this kernel, and it still starts from the live version.
+    pub fn check_question(&self) -> Result<(), KernelError> {
+        if self.status() != Status::AwaitingApproval {
+            return Err(wrong_step(self.status(), "approved").into());
+        }
+        if self.candidate.trust_ring == TrustRing::Ring1 {
+            return Err(owner_merges());
+        }
+        self.check_word()?;
+        // The ring above is what a row says. The word of the gate has the mark of this kernel, and it says who decides too.
+        let said = kept::latest(&self.app.ledger, &self.candidate.candidate_id)?;
+        if said.is_none_or(|said| said["decides"] != "owner") {
+            return Err(owner_merges());
+        }
+        let live = self
+            .app
+            .store
+            .artifacts
+            .current(&self.candidate.artifact_id)?;
+        if live != self.candidate.baseline_sha256 {
+            return Err(LedgerError::StaleBase.into());
+        }
+        Ok(())
+    }
+
+    /// The word of the gate on which it waits, by its digest.
+    #[must_use]
+    pub fn decision_sha256(&self) -> Option<&str> {
+        self.way.as_ref()?.decision_sha256.as_deref()
+    }
+
+    /// The moment and the mark of a yes of the owner to this change, for whoever writes it down (`rollout::approve_in`).
+    pub fn mark_yes(&self) -> Result<(String, String), KernelError> {
+        self.check_switch()?;
+        let at = self.app.ledger.now();
+        let yes = rollout::yes_of(&self.candidate, self.decision_sha256(), &at);
+        let mark = self.app.trust.approvals()?.mark_change(&yes)?;
+        Ok((at, mark))
+    }
+
+    fn check_switch(&self) -> Result<(), KernelError> {
+        let part = part_of(&self.candidate);
+        Ok(self.app.guards.kill_switch.allows(part)?)
+    }
+
     fn write<T>(
         &self,
         work: impl FnOnce(&Transaction<'_>) -> harness_ledger::Result<T>,
@@ -228,13 +279,10 @@ impl<'a> Way<'a> {
             Status::Approved | Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
             Status::Evaluating | Status::Staged | Status::AwaitingApproval => {}
             Status::Rejected | Status::RolledBack | Status::Undecided => {
-                return Err(wrong_step(self.status(), "approved"));
+                return Err(wrong_step(self.status(), "approved").into());
             }
         }
-        self.app
-            .guards
-            .kill_switch
-            .allows(part_of(&self.candidate))?;
+        self.check_switch()?;
         self.check_word()?;
         let approvals = self.app.trust.approvals()?;
         let ledger = &self.app.ledger;
@@ -273,11 +321,7 @@ impl<'a> Way<'a> {
             _ => {}
         }
         if self.candidate.trust_ring == TrustRing::Ring1 {
-            return Err(KernelError::new(
-                -32005,
-                "ERR_OWNER_MERGES",
-                "a change of the core is merged by the owner and has a preview of its own",
-            ));
+            return Err(owner_merges());
         }
         self.go(|tx, level| rollout::shadow_in(ledger, tx, id, pilot_project_id, level))
     }
@@ -539,7 +583,7 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
     match story.status {
         Status::RolledBack | Status::Rejected => return Ok(()),
         Status::Promoted => {}
-        Status::Undecided => return Err(wrong_step(story.status, "rolled_back")),
+        Status::Undecided => return Err(wrong_step(story.status, "rolled_back").into()),
         _ => {
             let take_back = |tx: &Transaction<'_>| rollout::take_back_in(ledger, tx, id, reason);
             return Ok(ledger.write_with(Space::Reserve, take_back)?);
@@ -608,13 +652,40 @@ fn live_before(
     Ok(store.check_change(part, before)?)
 }
 
-fn wrong_step(from: Status, to: &str) -> KernelError {
+/// Which change a device of the owner may take back: one that somebody has let in, or that waits for the owner. A change of the core goes back at
+/// the computer, where its bundle and its tests are. So does one that is still tried out, and a lesson that waits for its yes: `promotion.reject`
+/// keeps them from a device, and this is no way around it.
+pub fn check_device_undoes(app: &App, id: &str) -> Result<(), KernelError> {
+    let read = |connection: &Connection| candidates::columns_on(connection, id);
+    let found = app.ledger.read(read)?;
+    let found = found.ok_or_else(|| LedgerError::NotFound(format!("candidate {id}")))?;
+    // A ring that does not read could be the core.
+    if !matches!(
+        found.trust_ring,
+        Some(TrustRing::Ring2a | TrustRing::Ring2b)
+    ) {
+        return Err(owner_merges());
+    }
+    if matches!(found.status, Status::Staged | Status::Evaluating) {
+        return Err(wrong_step(found.status, "rolled_back").into());
+    }
+    Ok(())
+}
+
+fn owner_merges() -> KernelError {
+    KernelError::new(
+        -32005,
+        "ERR_OWNER_MERGES",
+        "a change of the core is merged by the owner and has a preview of its own",
+    )
+}
+
+pub fn wrong_step(from: Status, to: &str) -> LedgerError {
     let from = serde_json::to_value(from).unwrap_or_default();
     LedgerError::InvalidTransition {
         from: from.as_str().unwrap_or_default().to_owned(),
         to: to.to_owned(),
     }
-    .into()
 }
 
 /// The level that every author of a change of this ring needs.
