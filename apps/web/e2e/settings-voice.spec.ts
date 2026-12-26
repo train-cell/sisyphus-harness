@@ -67,7 +67,7 @@ test.describe("voice, with the program of this computer", () => {
     await expect(sound).toContainText(/Sandbox: \S+\./);
     const test_ = page.getByRole("region", { name: "Test sentence" });
     await expect(test_).toContainText("You cannot hear a test sentence from here yet:");
-    await expect(test_).toContainText("joins the page with M6.4");
+    await expect(test_).toContainText("is not joined to the page yet");
     await expect(test_.getByRole("button")).toHaveCount(0);
   });
 

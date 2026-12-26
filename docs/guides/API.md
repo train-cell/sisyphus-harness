@@ -4,12 +4,12 @@ This file is written from `packages/bff/src/table.ts` by `packages/bff/src/table
 it differs from the table. The routes live under `/api/v1` on `127.0.0.1:7420`, and every answer is one envelope: `{ v, ok: true,
 data, revision }` or `{ v, ok: false, error: { code, message, retry } }`. `retry` is `never`, `safe` or `after_reconcile`.
 
-A change names a `command_id` (8 to 64 letters, digits, `_` or `-`; [source](../../packages/bff/src/body.ts)). The same ID with the same content gets the same answer; the same ID
+A change names a `command_id` (8 to 64 letters, digits, `_` or `-`, see `packages/bff/src/body.ts`). The same ID with the same content gets the same answer; the same ID
 with other content is refused. Where a change names an `expected_revision`, the kernel refuses one that is out of date.
 
 `Who may call`: `a session started at this computer` is a sign-in from the terminal. A paired device never gets it. `Mobile` says
-whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` ([source](../../packages/bff/src/table.ts)) with the reason
-in its message, and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any
+whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` with the reason
+in its message (`packages/bff/src/table.ts`), and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any
 other one is refused, so a slip of the pen never changes an answer.
 
 ## System
@@ -72,7 +72,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
 | `GET /api/v1/sessions/search` | a signed-in session | no | `q`, `project_id`, `session_id`, `branch`, `outcome`, `since`, `until`, `limit`, `cursor` | none | no | no | Page of EntryHit | `ledger.session_search` | built |
 | `POST /api/v1/sessions/:id/steer` | a signed-in session | no | none | `command_id`, `text` | yes | no | { run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
-| `GET /api/v1/jobs` | a signed-in session | no | none | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |
+| `GET /api/v1/jobs` | a signed-in session | no | none | none | no | no | none | none | unavailable: the page does not list the background jobs of a run yet; the command `jobs` does |
 
 ## Approvals
 
@@ -101,7 +101,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | none | `command_id`, `candidate_sha256` | yes | no | RolloutStory; a correction that the person has taught is in use at once | `promotion.candidates`, `promotion.approve`, `store.approve_and_promote` | built |
 | `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | none | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
 | `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | none | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift`, `edited_sha256` | yes | no | RolloutStory | `promotion.candidates`, `store.check_drift`, `promotion.roll_back` | built |
-| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |
+| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth yet |
 | `GET /api/v1/evolve/gaps` | a signed-in session | no | `since` | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
 | `GET /api/v1/evolve/economics` | a signed-in session | no | `limit` | none | no | no | EvolutionAccounts | `promotion.accounts` | built |
 | `GET /api/v1/ideas` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of IdeaCard | `ideas.list` | built |
@@ -133,7 +133,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/tokenizer/status` | a signed-in session | no | none | none | no | no | { items: TokenizerReport[] } | `tokenizer.list_profiles` | built |
-| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6) |
+| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer yet |
 
 ## Providers, secrets, MCP and webhooks
 
@@ -188,16 +188,16 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
-| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
+| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is not built yet |
+| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is not built yet |
 
 ## Voice
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
-| `POST /api/v1/voice/transcribe` | a signed-in session | no | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
-| `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
+| `POST /api/v1/voice/transcribe` | a signed-in session | no | none | none | yes | no | none | none | unavailable: speech to text is a program of its own and is not joined to the page yet |
+| `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech is a program of its own and is not joined to the page yet |
 
 ## Telemetry and hardware
 
@@ -229,9 +229,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
-## Beyond Appendix C
+## Further routes
 
-These routes are not in Appendix C. The page uses them, or asks what the server has.
+The plan of the program does not name these routes. The page uses them, or asks what the server has.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|

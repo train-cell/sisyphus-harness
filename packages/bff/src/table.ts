@@ -537,7 +537,7 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "capability"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
+    missing: KERNEL_NO("growth yet"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
@@ -667,7 +667,7 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "model_id"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6)"),
+    missing: KERNEL_NO("calibrating a tokenizer yet"),
   }),
 
   // Providers, secrets, MCP and webhooks
@@ -904,13 +904,13 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
     scope: "person",
     answer: "none",
-    missing: "the WhatsApp gateway is built with M6.4",
+    missing: "the WhatsApp gateway is not built yet",
   }),
   row("POST", "/api/v1/gateways/whatsapp/pair", "gateways", "local", {
     scope: "person",
     command: true,
     answer: "none",
-    missing: "the WhatsApp gateway is built with M6.4",
+    missing: "the WhatsApp gateway is not built yet",
   }),
   // The engines of the voice program that are there and those that are not. Asking starts none of them and gives no sound.
   row("GET", "/api/v1/voice", "voice", "session", {
@@ -925,13 +925,13 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     command: true,
     answer: "none",
-    missing: "speech to text (M6.3) joins the page with M6.4",
+    missing: "speech to text is a program of its own and is not joined to the page yet",
   }),
   row("POST", "/api/v1/voice/speak", "voice", "session", {
     scope: "person",
     command: true,
     answer: "none",
-    missing: "text to speech (M6.3) joins the page with M6.4",
+    missing: "text to speech is a program of its own and is not joined to the page yet",
   }),
 
   // Telemetry and hardware
@@ -1030,7 +1030,7 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/jobs", "sessions", "session", {
     scope: "person",
     answer: "none",
-    missing: KERNEL_NO("background jobs (M1.8)"),
+    missing: "the page does not list the background jobs of a run yet; the command `jobs` does",
   }),
   row("GET", "/api/v1/autopromote", "evolution", "local", {
     scope: "person",
