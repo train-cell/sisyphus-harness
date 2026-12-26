@@ -1443,7 +1443,7 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
     let took = begun.elapsed();
     // It takes a few seconds, and it took more than a minute. Forty seconds alone also say how busy the computer is: once the command took
     // 49, and nothing was wrong. So where the files themselves take long to make, it gets twice as long as they did. It needs less than once
-    // that time, and the old way needed six to eight times as long.
+    // that time, and the old way needed four to eight times as long.
     let limit = Duration::from_secs(40).max(made * 2);
     assert!(took < limit, "{took:?}, and the files took {made:?}");
 }
