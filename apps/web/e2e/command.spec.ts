@@ -84,7 +84,9 @@ test.describe("the command web", () => {
     expect(last).toContain("the page is closed. These runs have not ended:");
     expect(last).toContain(shortId({ run_id: run }));
     expect(last).toContain("Πρόσθεσε τη λέξη κανέλα");
-    await expect(page.getByText(/^The server does not answer/)).toBeVisible();
+    await expect(
+      page.getByText(/^The server does not answer\. The page tries again/),
+    ).toBeVisible();
     await expect(page.getByText(/start it again: \S+ web$/)).toBeVisible();
     // The run does not hang on the page: its question still waits, and the terminal answers it.
     expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
