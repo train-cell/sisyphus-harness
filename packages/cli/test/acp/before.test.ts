@@ -70,6 +70,34 @@ describe("the mode", () => {
     const wider = usual.request("session/set_mode", { sessionId, modeId: "accept-edits" });
     expect(await refusal(wider)).toMatchObject({ code: -32602 });
   });
+
+  it.each([
+    ["accept-edits", ["accept-edits", "ask", "plan"]],
+    ["worktree", ["worktree", "ask", "plan"]],
+    ["ask", ["ask", "plan"]],
+    ["plan", ["plan"]],
+  ])(
+    "a server that the person has started with %s offers that one and what does less",
+    async (mode, offered) => {
+      const mine = await at.one("--mode", mode);
+      const { modes, sessionId } = await mine.request("session/new", {
+        ...{ cwd: shop.root, mcpServers: [] },
+      });
+      const { currentModeId, availableModes } = modes as {
+        readonly currentModeId: string;
+        readonly availableModes: readonly { readonly id: string }[];
+      };
+      expect([currentModeId, availableModes.map(({ id }) => id)]).toEqual([mode, offered]);
+      for (const modeId of ["accept-edits", "worktree", "ask"].filter(
+        (one) => !offered.includes(one),
+      ))
+        expect(
+          await refusal(mine.request("session/set_mode", { sessionId, modeId })),
+        ).toMatchObject({
+          code: -32602,
+        });
+    },
+  );
 });
 
 describe("the folder", () => {
