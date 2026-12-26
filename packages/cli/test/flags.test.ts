@@ -29,6 +29,7 @@ it("lists every flag of the program, all off", async () => {
     "context.read_cache",
     "context.triggered_rules",
     "daemon.night_hour",
+    "daemon.night_minutes",
     "evolve.homeostasis",
     "evolve.observe",
     "evolve.propose",
@@ -62,13 +63,12 @@ it("lists every flag of the program, all off", async () => {
     "voice.hear",
     "voice.speak",
   ]);
-  // Every switch is off and every number is 0, except the hour of the nightly work, which is 3 when nothing is set.
-  expect(
-    listed.every(
-      ({ flag_id, value }) =>
-        value === false || value === 0 || (flag_id === "daemon.night_hour" && value === 3),
-    ),
-  ).toBe(true);
+  // Every switch is off and every number is 0, except the hour and the time of the nightly work.
+  const others = listed.filter(({ value }) => value !== false && value !== 0);
+  expect(others.map(({ flag_id, value }) => [flag_id, value])).toEqual([
+    ["daemon.night_hour", 3],
+    ["daemon.night_minutes", 240],
+  ]);
 });
 
 it("switches one for every model, and for one model alone", async () => {

@@ -8,11 +8,18 @@ import type { Io } from "../io.ts";
 
 export const ROOT = resolve(fileURLToPath(import.meta.url), "../../../../..");
 
+/** So long a program that was told to end may take for it: it stops the arm that it has started, and closes its attempt. */
+const GRACE_MS = 60_000;
+
 export interface Asked {
   readonly args: readonly string[];
   readonly io: Io;
   /** The program knows `--stop-when-stdin-closes`, and it ends with this one, also when nobody could tell it: after a SIGKILL. */
   readonly isTied?: boolean;
+  /** What the program finds in its environment. Without it, everything that this program has. */
+  readonly env?: NodeJS.ProcessEnv;
+  /** So long it may take to end after it was told to. Then it is killed. */
+  readonly graceMs?: number;
   /** Each line that the program says about its work, while it works. */
   readonly onLine?: (line: string) => void;
 }
@@ -25,16 +32,28 @@ export interface Answered {
 }
 
 /** Runs it to its end. After Ctrl-C it is told once, and it gets the time that it needs to end what it has started. */
-export async function askPython({ args, io, isTied = false, onLine }: Asked): Promise<Answered> {
+export async function askPython({
+  args,
+  io,
+  isTied = false,
+  env = process.env,
+  graceMs = GRACE_MS,
+  onLine,
+}: Asked): Promise<Answered> {
   const python = resolve(ROOT, ".venv/bin/python");
   if (!existsSync(python)) {
     throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
   }
   const words = isTied ? [...args, "--stop-when-stdin-closes"] : args;
-  const program = spawn(python, words, { cwd: ROOT, stdio: "pipe" });
+  const program = spawn(python, words, { cwd: ROOT, stdio: "pipe", env });
   // Nothing is written into it. The system closes it when this program ends, however that is.
   if (!isTied) program.stdin.end();
-  const stop = () => program.kill("SIGTERM");
+  let killed: NodeJS.Timeout | undefined;
+  const stop = () => {
+    program.kill("SIGTERM");
+    // One that does not listen would keep whoever waits for it, for good.
+    killed = setTimeout(() => program.kill("SIGKILL"), graceMs);
+  };
   if (io.interrupted.aborted) stop();
   io.interrupted.addEventListener("abort", stop, { once: true });
   let [out, err, told] = ["", "", 0];
@@ -51,7 +70,10 @@ export async function askPython({ args, io, isTied = false, onLine }: Asked): Pr
   const code = await new Promise<number | null>((done, fail) => {
     program.once("error", fail);
     program.once("close", done);
-  }).finally(() => io.interrupted.removeEventListener("abort", stop));
+  }).finally(() => {
+    clearTimeout(killed);
+    io.interrupted.removeEventListener("abort", stop);
+  });
   return { code, out, err };
 }
 
