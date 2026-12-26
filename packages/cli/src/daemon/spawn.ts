@@ -3,12 +3,56 @@
  * not tied to the terminal that started it: it lives until a stop or a kill, and it holds its lease in the kernel.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EXIT } from "../exit.ts";
 
 /** The command-line program of this package, the same one that the person starts. */
 export const PROGRAM = fileURLToPath(new URL("../bin.ts", import.meta.url));
+
+/** The variables that the program gets from the shell of the person: the ones it reads, and no other. A secret or an option that a shell could inject does not pass. */
+const KEPT = [
+  "APP_HOME",
+  "HARNESS_KERNEL_BIN",
+  "HOME",
+  "PATH",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "TZ",
+  "TMPDIR",
+] as const;
+
+export function keptEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const kept: NodeJS.ProcessEnv = {};
+  for (const name of KEPT) {
+    const value = env[name];
+    if (value !== undefined) kept[name] = value;
+  }
+  return kept;
+}
+
+/** A log over this size is moved aside by the next start: the old one stays as `log.txt.1`, and the new log starts under the limit. */
+export const LOG_LIMIT_BYTES = 1024 * 1024;
+
+function rotateLog(log: string): void {
+  try {
+    if (statSync(log).size > LOG_LIMIT_BYTES) renameSync(log, `${log}.1`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+/**
+ * What the exit of a started program says. Only the refusal of a second program (EXIT.denied) means that one runs already; any other exit
+ * is a failed start, a crash included. Null while the program still runs.
+ */
+export function startOutcome(exitCode: number | null): "refused" | "failed" | null {
+  if (exitCode === null) return null;
+  return exitCode === EXIT.denied ? "refused" : "failed";
+}
 
 export function spawnServe(
   appHome: string,
@@ -17,13 +61,17 @@ export function spawnServe(
 ): ChildProcess {
   const folder = join(appHome, "daemon");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const log = openSync(join(folder, "log.txt"), "a", 0o600);
+  const log = join(folder, "log.txt");
+  rotateLog(log);
+  const output = openSync(log, "a", 0o600);
   const child = spawn(process.execPath, [PROGRAM, "daemon", "serve", ...extra], {
     detached: true,
-    stdio: ["ignore", log, log],
-    env,
+    stdio: ["ignore", output, output],
+    env: keptEnvironment(env),
     cwd: appHome,
   });
+  // The child has its own copy of the log: this process does not keep the file open.
+  closeSync(output);
   child.unref();
   return child;
 }

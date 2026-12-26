@@ -12,6 +12,8 @@ import { freeLock, HOME_LOCK, STOP_LOCK, takeLock } from "./lock.ts";
 import { type DaemonState, writeState } from "./state.ts";
 
 const OWNER = "daemon";
+/** A look holds the lease for a moment: the program waits that long for it, instead of taking the look for a holder. */
+const HOME_WAIT_MS = 5_000;
 
 export interface ServeOptions {
   /** How often the program looks. Tests make it short. */
@@ -29,7 +31,7 @@ export async function serve(
   options: ServeOptions = {},
 ): Promise<ServeEnd> {
   const lookMs = options.lookMs ?? LOOK_EVERY_MS;
-  if (!(await takeLock(connection, HOME_LOCK, OWNER))) return "already_running";
+  if (!(await takeLock(connection, HOME_LOCK, OWNER, HOME_WAIT_MS))) return "already_running";
   const started_at = new Date().toISOString();
   let last_away: DaemonState["last_away"] = null;
   const save = (last_look_at: string): void => {

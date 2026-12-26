@@ -5,11 +5,12 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { KernelClient } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { freeLock, HOME_LOCK, isHeld, STOP_LOCK, takeLock } from "../daemon/lock.ts";
 import { serve } from "../daemon/serve.ts";
-import { spawnServe } from "../daemon/spawn.ts";
+import { spawnServe, startOutcome } from "../daemon/spawn.ts";
 import { readState } from "../daemon/state.ts";
 import { type DaemonWords, daemonWordsOf } from "../daemon/words.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
@@ -72,7 +73,7 @@ export const daemonStart: Command = {
       if (child.exitCode !== null) return true;
       return readState(kernel.appHome)?.pid === child.pid && (await isHeld(system, HOME_LOCK));
     });
-    if (child.exitCode === 1) {
+    if (startOutcome(child.exitCode) === "refused") {
       output.result({ state: "already_running", running: true }, () => words.alreadyRuns);
       return EXIT.failedCheck;
     }
@@ -102,14 +103,17 @@ export const daemonStop: Command = {
     }
     // Held by this stop until the program has gone: the program looks at this lock, and it finds it taken.
     await waitFor(() => takeLock(system, STOP_LOCK, "daemon-stop"));
+    // The stop holds its lock on `system`, and the kernel takes locks only in order: the looks go on a connection of their own.
+    const looks = await KernelClient.connect({ appHome: kernel.appHome, as: "system" });
     try {
-      const ended = await waitFor(async () => !(await isHeld(system, HOME_LOCK)));
+      const ended = await waitFor(async () => !(await isHeld(looks, HOME_LOCK)));
       if (!ended) {
         output.result({ stopped: false, running: true }, () => words.stopTimedOut);
         return EXIT.unavailable;
       }
     } finally {
       await freeLock(system, STOP_LOCK, "daemon-stop").catch(() => undefined);
+      looks.close();
     }
     output.result({ stopped: true, running: false }, () => words.stopped);
     return EXIT.success;
@@ -133,7 +137,7 @@ export const daemonServe: Command = {
       ...optional("lookMs", numberOf(given, "look-ms")),
       ...optional("lateMs", numberOf(given, "late-ms")),
     });
-    return end === "already_running" ? EXIT.failedCheck : EXIT.success;
+    return end === "already_running" ? EXIT.denied : EXIT.success;
   },
 };
 

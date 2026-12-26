@@ -7,13 +7,10 @@ import { spawn } from "node:child_process";
 import { openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  kernelBinary,
-  killKernel,
-  removeHomes,
-} from "../../protocol/test/client/support/real-kernel.ts";
+import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
 import { PROGRAM } from "../src/daemon/spawn.ts";
+import { programEnded, removeOwnHome } from "./support/daemon-home.ts";
 import { cli } from "./support/terminal.ts";
 
 let at: KernelHome;
@@ -46,10 +43,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await run(["daemon", "stop"]);
+  await programEnded(at.home);
   at.system.close();
   at.owner.close();
   await killKernel(at.kernel);
-  await removeHomes();
+  removeOwnHome(at.home);
 });
 
 describe("the lasting program", () => {
