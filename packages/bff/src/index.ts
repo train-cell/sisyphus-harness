@@ -34,6 +34,8 @@ export type {
   SiteSender,
   SiteSoul,
   SiteSoulChange,
+  SiteStorage,
+  SiteStorageRow,
   SiteToolServer,
   SiteToolServers,
   SkillChange,

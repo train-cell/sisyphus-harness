@@ -657,6 +657,13 @@ export const TABLE: readonly Entry[] = [
     answer: "SecretDropped",
     via: ["trust.secret_delete"],
   }),
+  row("GET", "/api/v1/storage", "files", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "SiteStorage: the folders of the home with their sizes and whether they may go, and the newest copy of the ledger",
+    needs: ["site"],
+  }),
   row("GET", "/api/v1/network", "providers", "session", {
     scope: "person",
     inPlan: false,

@@ -37,6 +37,7 @@ import { policyOf } from "../parts/run-parts.ts";
 import { storedFlags } from "../work/flags.ts";
 import { NETWORK_ROWS, onNowOf } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
+import { storageOf } from "../work/storage.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -53,6 +54,7 @@ type SetupSite = Pick<
   | "dropSender"
   | "toolServers"
   | "network"
+  | "storage"
   | "addToolServer"
   | "dropToolServer"
   | "contextPolicies"
@@ -109,6 +111,7 @@ export function setupSiteOf(given: {
     dropSender: (name) => oneAtATime(() => withKernel((kernel) => dropSender(kernel, name))),
     toolServers: () => toolServersOf(appHome, root),
     network: () => withKernel((kernel) => networkOf(appHome, kernel)),
+    storage: () => storageOf(appHome),
     addToolServer: ({ name, settings, replaces }) =>
       serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
     dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),

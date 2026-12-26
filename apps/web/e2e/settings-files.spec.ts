@@ -1,6 +1,8 @@
-/** Files (plan §14, H13) through the real server and the project folder of the test. The page lists the folders and files of the project, opens
- * a folder and goes back up. It changes and deletes nothing, and a file that holds secrets is listed but its text never reaches the page. */
+/** Files (plan §14, H13) through the real server and the home of the test. The page lists
+ * the sizes of what the harness keeps under its folder, whether each may go, and the newest copy of the ledger. It changes and deletes nothing;
+ * the folders of the project are on their own page, which this one links to, and no text of a secret reaches this page. */
 import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -32,58 +34,59 @@ test.describe("files", () => {
     await signIn(page, `${new URL(web.url).origin}/settings/files`, await web.anotherCode());
   };
 
-  test("lists the folders and files of the project", async ({ page, context }) => {
+  test("lists what the harness keeps under its folder, with its size and whether it may go", async ({
+    page,
+    context,
+  }) => {
     await prefers(context, { language: "en" });
     await open(page);
     await settled(page);
     await expect(page.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
-    await expect(page.getByRole("list", { name: "Files" })).toContainText("a.txt");
-    await expect(page.getByRole("list", { name: "Files" })).toContainText("AGENTS.md");
-    await expect(page.getByRole("list", { name: "Files" })).toContainText("docs");
+    const list = page.getByRole("list", { name: "The harness" });
+    const logs = list.getByRole("listitem").filter({ hasText: "logs" });
+    await expect(logs).toContainText("May go");
+    await expect(logs).toContainText("Old logs.");
+    const config = list.getByRole("listitem").filter({ hasText: "config" });
+    await expect(config).toContainText("Never");
+    await expect(config).toContainText("Your settings");
   });
 
-  test("opens a folder, and goes back up to the project", async ({ page, context }) => {
+  test("the newest copy of the ledger is shown with its name, its time and its size", async ({
+    page,
+    context,
+  }) => {
+    const copy = "ledger-v1-1767225600000-aaaaaaaa.sqlite";
+    mkdirSync(join(stage.shop.at.home, "state", "backups"), { recursive: true });
+    writeFileSync(join(stage.shop.at.home, "state", "backups", copy), "copy");
     await prefers(context, { language: "en" });
     await open(page);
     await settled(page);
-    const list = page.getByRole("list", { name: "Files" });
-    await list
-      .getByRole("listitem")
-      .filter({ hasText: "docs" })
-      .getByRole("button", { name: "Open" })
-      .click();
-    await expect(list).toContainText("note.txt");
-    await expect(list).not.toContainText("a.txt");
-    await page.getByRole("button", { name: "Up" }).click();
-    await expect(list).toContainText("a.txt");
+    await expect(page.getByText("Newest copy of the ledger")).toBeVisible();
+    await expect(page.getByText(`state/backups/${copy}`)).toBeVisible();
+    await expect(page.getByText(/^Made /)).toBeVisible();
   });
 
-  test("a file that holds secrets is listed as hidden, and its text never reaches the page", async ({
+  test("the folders of the project are one link to their own page, and nothing of them is read here", async ({
     page,
     context,
   }) => {
     await prefers(context, { language: "en" });
     await open(page);
     await settled(page);
-    const row = page
-      .getByRole("list", { name: "Files" })
-      .getByRole("listitem")
-      .filter({ hasText: ".env" });
-    await expect(row).toContainText("Hidden");
+    const link = page.getByRole("link", { name: "Open the project tree" });
+    await expect(link).toHaveAttribute("href", "/work/files");
     await expect(page.locator("body")).not.toContainText(SECRET);
+    await expect(page.getByRole("list", { name: "Files" })).toHaveCount(0);
   });
 
-  test("says that sizes, backups and deletions of the harness are not on the server yet", async ({
+  test("changes and deletes nothing: the page has no delete or change button", async ({
     page,
     context,
   }) => {
     await prefers(context, { language: "en" });
     await open(page);
     await settled(page);
-    await expect(
-      page.getByText("The sizes and backups of the harness are not on the server yet."),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: /delete/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /delete|remove|clean|change/i })).toHaveCount(0);
   });
 
   for (const [size, [width, height]] of Object.entries({

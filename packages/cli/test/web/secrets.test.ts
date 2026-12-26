@@ -82,6 +82,13 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/memory/probation": () => shows(`/memory/probation?project_id=${NOTES}`),
   "/budget": () => never("numbers of the limits and the name of their file", "/budget"),
   "/network": () => never("the table of the product, with the switches that are on", "/network"),
+  "/storage": () => ({
+    ...never(
+      "the names and sizes of the folders of the home, and the name of the newest copy",
+      "/storage",
+    ),
+    moves: ["bytes"],
+  }),
   "/cron": () => shows("/cron"),
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),

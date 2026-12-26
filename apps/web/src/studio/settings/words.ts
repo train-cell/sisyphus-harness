@@ -356,25 +356,53 @@ export const useSettingsWords = wordsOf(
     files: {
       title: "Files",
       about:
-        "The folders and files of this project, as the harness sees them. You can open a folder and go back up. Nothing here is changed or deleted, and a file that holds secrets is listed but never read.",
-      here: "This folder",
-      hereAbout: "What is in the folder that is open.",
-      folder: "Folder",
-      up: "Up",
-      open: "Open",
-      list: "Files",
-      none: "This folder is empty.",
-      hidden: "Hidden: it may hold secrets, so nobody reads it.",
-      kinds: {
-        file: "File",
-        dir: "Folder",
-        link: "Link, not followed",
-        other: "Other",
-      } as Readonly<Record<string, string>>,
+        "The folders that the harness keeps under its own folder, with their sizes, and whether each may go. Nothing here is changed or deleted. The count of a folder never follows a link, and it stops after a time or a number of files, and the page says so.",
       harness: {
         title: "The harness",
-        about: "The folders that the harness keeps for itself, outside the project.",
-        notOnServer: "The sizes and backups of the harness are not on the server yet.",
+        about: "What is kept in the home of the harness, outside the project.",
+        may: "May go",
+        never: "Never",
+        missing: "Not here yet",
+        counted: (size: string, files: string) => `${size}, ${files}`,
+        partly: (size: string, files: string) => `At least ${size}, ${files}`,
+        late: "Not counted in time",
+        filesOf: (n: number) => (n === 1 ? "1 file" : `${n} files`),
+        partial:
+          "The count stopped at its limit, so a size shown as at least is not the whole folder.",
+        backup: {
+          title: "Newest copy of the ledger",
+          none: "There is no copy of the ledger yet.",
+          about: "The copy is made before a migration of the ledger, and the newest one stays.",
+          taken: (time: string) => `Made ${time}`,
+        },
+        rows: {
+          config:
+            "Your settings: the models, the limits and the rules you wrote. Change them on their own pages.",
+          memory: "What the harness remembers of your work. Change it on the memory page.",
+          skills: "The skills of this computer. Each one is changed on the skills page.",
+          instructions: "Instructions that count in every project.",
+          commands: "Commands that count in every project.",
+          hooks: "The checks that run around a step, and the approval of each.",
+          rules: "Your own permission rules.",
+          profiles: "How to work with each model, one file for each.",
+          store: "Installed artifacts and the changes that wait for a decision.",
+          candidates: "Changes of the harness that are being checked.",
+          secrets: "Keys and tokens. Only the vault reads them.",
+          gateways: "The sessions of the messaging gateways, with their keys.",
+          evals: "The private evaluation of the harness. Only the evaluator reads it.",
+          ledger: "The ledger: the record of budgets, effects and runs. Never change it by hand.",
+          backups:
+            "Copies of the ledger made before a migration. The newest stays; older ones may go.",
+          logs: "Old logs. The harness writes new ones.",
+          run: "The sockets and marks of the running harness. Stop the harness before you touch them.",
+          voice_tmp: "Sound of the voice, for a moment. The harness removes it itself.",
+        } as Readonly<Record<string, string>>,
+      },
+      project: {
+        title: "The project",
+        about:
+          "The folders and files of this project are on their own page, where you can open a folder and go back up.",
+        open: "Open the project tree",
       },
     },
     context: {
@@ -962,25 +990,55 @@ export const useSettingsWords = wordsOf(
     files: {
       title: "Αρχεία",
       about:
-        "Οι φάκελοι και τα αρχεία αυτού του έργου, όπως τα βλέπει το harness. Μπορείς να ανοίξεις έναν φάκελο και να γυρίσεις πίσω. Δεν αλλάζει ούτε διαγράφεται τίποτα εδώ, και ένα αρχείο που κρατά μυστικά εμφανίζεται αλλά δεν διαβάζεται ποτέ.",
-      here: "Αυτός ο φάκελος",
-      hereAbout: "Τι υπάρχει στον φάκελο που είναι ανοιχτός.",
-      folder: "Φάκελος",
-      up: "Πάνω",
-      open: "Άνοιξε",
-      list: "Αρχεία",
-      none: "Ο φάκελος είναι άδειος.",
-      hidden: "Κρυφό: μπορεί να κρατά μυστικά, γι' αυτό δεν το διαβάζει κανείς.",
-      kinds: {
-        file: "Αρχείο",
-        dir: "Φάκελος",
-        link: "Σύνδεσμος, δεν ακολουθείται",
-        other: "Άλλο",
-      } as Readonly<Record<string, string>>,
+        "Οι φάκελοι που κρατά το harness μέσα στον δικό του φάκελο, με το μέγεθός τους, και αν μπορεί ο καθένας να σβηστεί. Τίποτα εδώ δεν αλλάζει ούτε σβήνεται. Η μέτρηση ενός φακέλου δεν ακολουθεί συνδέσμους, σταματά μετά από λίγο χρόνο ή έναν αριθμό αρχείων, και η σελίδα το λέει.",
       harness: {
         title: "Το harness",
-        about: "Οι φάκελοι που κρατά το harness για τον εαυτό του, έξω από το έργο.",
-        notOnServer: "Τα μεγέθη και τα αντίγραφα του harness δεν είναι ακόμη στον διακομιστή.",
+        about: "Τι κρατιέται στον φάκελο του harness, έξω από το έργο.",
+        may: "Μπορεί να σβηστεί",
+        never: "Ποτέ",
+        missing: "Δεν υπάρχει ακόμη",
+        counted: (size: string, files: string) => `${size}, ${files}`,
+        partly: (size: string, files: string) => `Τουλάχιστον ${size}, ${files}`,
+        late: "Δεν μετρήθηκε στον χρόνο του",
+        filesOf: (n: number) => (n === 1 ? "1 αρχείο" : `${n} αρχεία`),
+        partial:
+          "Η μέτρηση σταμάτησε στο όριό της, οπότε όποιο μέγεθος λέει «τουλάχιστον» δεν είναι όλος ο φάκελος.",
+        backup: {
+          title: "Τελευταίο αντίγραφο του ledger",
+          none: "Δεν υπάρχει ακόμη αντίγραφο του ledger.",
+          about:
+            "Το αντίγραφο γίνεται πριν από μια αλλαγή της μορφής του ledger, και το τελευταίο μένει.",
+          taken: (time: string) => `Έγινε ${time}`,
+        },
+        rows: {
+          config:
+            "Οι ρυθμίσεις σου: τα μοντέλα, τα όρια και οι κανόνες που έγραψες. Άλλαξέ τα στις δικές τους σελίδες.",
+          memory: "Όσα θυμάται το harness για τη δουλειά σου. Άλλαξέ τα στη σελίδα της μνήμης.",
+          skills: "Οι δεξιότητες αυτού του υπολογιστή. Καθεμιά αλλάζει στη σελίδα των δεξιοτήτων.",
+          instructions: "Οδηγίες που ισχύουν σε κάθε έργο.",
+          commands: "Εντολές που ισχύουν σε κάθε έργο.",
+          hooks: "Οι έλεγχοι που τρέχουν γύρω από ένα βήμα, και η έγκριση του καθενός.",
+          rules: "Οι δικοί σου κανόνες δικαιωμάτων.",
+          profiles: "Πώς δουλεύει κάθε μοντέλο, ένα αρχείο για καθένα.",
+          store: "Εγκατεστημένα artifacts και οι αλλαγές που περιμένουν απόφαση.",
+          candidates: "Αλλαγές του harness που ελέγχονται.",
+          secrets: "Κλειδιά και διακριτικά. Μόνο το vault τα διαβάζει.",
+          gateways: "Οι συνεδρίες των πυλών μηνυμάτων, με τα κλειδιά τους.",
+          evals: "Η ιδιωτική αξιολόγηση του harness. Μόνο ο αξιολογητής τη διαβάζει.",
+          ledger:
+            "Το ledger: το ιστορικό των προϋπολογισμών, των ενεργειών και των εκτελέσεων. Μην το αλλάζεις με το χέρι.",
+          backups:
+            "Αντίγραφα του ledger πριν από μια αλλαγή μορφής. Το τελευταίο μένει· τα παλιότερα μπορεί να σβηστούν.",
+          logs: "Παλιές καταγραφές. Το harness γράφει νέες.",
+          run: "Οι υποδοχές και τα σημάδια του τρέχοντος harness. Σταμάτα το harness πριν τα αγγίξεις.",
+          voice_tmp: "Ήχος της φωνής, για λίγο. Το harness τον σβήνει μόνο του.",
+        } as Readonly<Record<string, string>>,
+      },
+      project: {
+        title: "Το έργο",
+        about:
+          "Οι φάκελοι και τα αρχεία αυτού του έργου είναι στη δική τους σελίδα, όπου μπορείς να ανοίξεις έναν φάκελο και να γυρίσεις πίσω.",
+        open: "Άνοιξε το δέντρο του έργου",
       },
     },
     context: {

@@ -417,11 +417,12 @@ export type {
   SiteHook,
   SiteHooks,
   SiteModelPolicies,
+  SiteNetwork,
   SitePolicies,
   SitePolicy,
   SiteSkill,
   SiteSkills,
+  SiteStorage,
   SiteToolServer,
-  SiteNetwork,
   SiteToolServers,
 } from "./ports.ts";

@@ -81,6 +81,10 @@ export function setupRoutes(app: App, server: Server): void {
     answer(c, await of(server, "network")()),
   );
 
+  route(app, server, "GET", "/api/v1/storage", async (c) =>
+    answer(c, await of(server, "storage")()),
+  );
+
   route(app, server, "POST", "/api/v1/mcp", async (c, session, input) => {
     const name = textIn(input.fields, "name", LONGEST_NAME);
     const { settings } = input.fields;

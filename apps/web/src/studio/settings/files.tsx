@@ -1,77 +1,85 @@
 /**
- * Files (plan §14, H13): the folders and files of the project, as the harness sees them. A folder is opened and left again; nothing is
- * changed or deleted here. A file that holds secrets is listed as hidden, and nobody reads it. The sizes and the backups of the harness
- * are not on the server yet, and the page says so.
+ * Files (plan §14, H13): what the harness keeps under its own folder, with the size of each and whether it may go, and the newest copy of
+ * the ledger. The server counts it, bounded in time and in files, and never follows a link. Nothing here is changed or deleted. The
+ * folders of the project are on their own page (M7.2), which this page links to.
  */
-import type { FileTree } from "@harness/bff/wire";
-import { useState } from "react";
+import type { SiteStorage } from "@harness/bff/wire";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button, Notice } from "../../ui/parts.tsx";
-import { exposedName } from "../../ui/text.ts";
+import { LinkButton, Notice } from "../../ui/parts.tsx";
 import { useSettingsWords } from "./words.ts";
+
+type Row = SiteStorage["rows"][number];
 
 export default function Files(_: PageProps) {
   const words = useSettingsWords();
-  // The folder that is open, as a path of the project. The empty path is the project itself.
-  const [folder, setFolder] = useState("");
-  const found = useRead<FileTree>(
-    folder === "" ? "/files/tree" : `/files/tree?path=${encodeURIComponent(folder)}`,
-  );
+  const format = useFormat();
+  const found = useRead<SiteStorage>("/storage");
+  const sizeOf = (row: Row): string => {
+    const size = format.bytes(row.bytes);
+    const files = words.files.harness.filesOf(row.files);
+    switch (row.state) {
+      case "missing":
+        return words.files.harness.missing;
+      case "counted":
+        return words.files.harness.counted(size, files);
+      case "partly":
+        return words.files.harness.partly(size, files);
+      case "late":
+        return words.files.harness.late;
+    }
+  };
   return (
     <Page title={words.files.title} about={words.files.about}>
-      <Part title={words.files.here} about={words.files.hereAbout}>
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 break-all">
-            <span className="text-secondary">{words.files.folder}: </span>
-            <code>{folder === "" ? "." : exposedName(folder)}</code>
-          </p>
-          {folder !== "" && (
-            <Button isSmall onClick={() => setFolder(parentOf(folder))}>
-              {words.files.up}
-            </Button>
-          )}
-        </div>
+      <Part title={words.files.harness.title} about={words.files.harness.about}>
         <Loaded found={found}>
-          {(tree) =>
-            tree.items.length === 0 ? (
-              <p className="text-secondary">{words.files.none}</p>
-            ) : (
-              <ul aria-label={words.files.list} className="space-y-2">
-                {tree.items.map((item) => (
-                  <li
-                    key={item.path}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-subtle p-3"
-                  >
-                    <span className="min-w-0 break-all font-semibold">
-                      {exposedName(item.path.split("/").at(-1) ?? item.path)}
-                    </span>
-                    <span className="text-secondary">
-                      {item.hidden ? words.files.hidden : words.files.kinds[item.kind]}
-                    </span>
-                    {item.kind === "dir" && (
-                      <Button isSmall onClick={() => setFolder(item.path)}>
-                        {words.files.open}
-                      </Button>
-                    )}
+          {(view) => (
+            <div className="space-y-3">
+              {!view.complete && (
+                <Notice tone="quiet" sign="skip" title={words.files.harness.partial} />
+              )}
+              <ul aria-label={words.files.harness.title} className="space-y-3">
+                {view.rows.map((row) => (
+                  <li key={row.id} className="rounded-md border border-subtle p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <span className="min-w-0 break-all font-semibold">{row.path}</span>
+                      <span className="font-semibold">
+                        {row.may === "may" ? words.files.harness.may : words.files.harness.never}
+                      </span>
+                    </div>
+                    <p>{words.files.harness.rows[row.id]}</p>
+                    <p className="text-secondary">{sizeOf(row)}</p>
                   </li>
                 ))}
               </ul>
-            )
-          }
+              <div className="space-y-1 border-t border-subtle pt-3">
+                <p className="font-semibold">{words.files.harness.backup.title}</p>
+                {view.backup === null ? (
+                  <p className="text-secondary">{words.files.harness.backup.none}</p>
+                ) : (
+                  <>
+                    <p className="break-all">{view.backup.path}</p>
+                    <p className="text-secondary">
+                      {words.files.harness.backup.taken(
+                        format.time(new Date(view.backup.at_ms).toISOString()),
+                      )}
+                      {", "}
+                      {format.bytes(view.backup.bytes)}
+                    </p>
+                  </>
+                )}
+                <p className="text-secondary">{words.files.harness.backup.about}</p>
+              </div>
+            </div>
+          )}
         </Loaded>
       </Part>
-      <Part title={words.files.harness.title} about={words.files.harness.about}>
-        <Notice tone="quiet" sign="skip" title={words.files.harness.notOnServer} />
+      <Part title={words.files.project.title} about={words.files.project.about}>
+        <LinkButton to="/work/files">{words.files.project.open}</LinkButton>
       </Part>
     </Page>
   );
 }
-
-/** The folder above a path of the project. A path has no `..` in it, so this is only a cut at the last slash. */
-const parentOf = (path: string): string => {
-  const at = path.lastIndexOf("/");
-  return at < 0 ? "" : path.slice(0, at);
-};

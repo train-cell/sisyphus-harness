@@ -87,6 +87,22 @@ export interface SiteNetwork {
   readonly rows: readonly SiteNetworkRow[];
 }
 
+/** One folder of the home as the page shows it. `state` says whether the count is complete, partly, or was not in time. */
+export interface SiteStorageRow {
+  readonly id: string;
+  readonly path: string;
+  readonly may: "may" | "never";
+  readonly state: "missing" | "counted" | "partly" | "late";
+  readonly bytes: number;
+  readonly files: number;
+}
+
+export interface SiteStorage {
+  readonly rows: readonly SiteStorageRow[];
+  readonly backup: { readonly path: string; readonly at_ms: number; readonly bytes: number } | null;
+  readonly complete: boolean;
+}
+
 export type SiteMemory<T> =
   | { readonly kind: "answered"; readonly value: T }
   | { readonly kind: "unavailable"; readonly reason: string };
@@ -278,6 +294,8 @@ export interface Site {
   readonly toolServers?: () => Promise<SiteToolServers>;
   /** The table of what on this computer may use the network, and whether each row may connect now. The rows are the product's own. */
   readonly network?: () => Promise<SiteNetwork>;
+  /** The folders that the harness keeps under its home, with their sizes and whether they may go; and the newest copy of the ledger. */
+  readonly storage?: () => Promise<SiteStorage>;
   /** Writes a server into the person's own file, for every project. It starts nothing: a run asks before it starts one. */
   readonly addToolServer?: (server: {
     readonly name: string;
