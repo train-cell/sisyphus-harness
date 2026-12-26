@@ -70,15 +70,21 @@ impl Shop {
         sandbox.run(&self.request(words), &Stop::default()).unwrap()
     }
 
-    /// The rules of everything here, as Windows shows them.
+    /// The rules of everything here, as Windows shows them. An `(I)` stands before one that comes from a folder above.
     fn rules(&self) -> String {
-        let shown = Command::new(r"C:\Windows\System32\icacls.exe")
-            .arg(self.folder.path())
-            .args(["/t", "/c"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&shown.stdout).into_owned()
+        icacls(self.folder.path(), &["/t", "/c"])
     }
+}
+
+fn icacls(place: &Path, words: &[&str]) -> String {
+    let program = r"C:\Windows\System32\icacls.exe";
+    let shown = Command::new(program)
+        .arg(place)
+        .args(words)
+        .output()
+        .unwrap();
+    assert!(shown.status.success(), "{shown:?}");
+    String::from_utf8_lossy(&shown.stdout).into_owned()
 }
 
 #[test]
@@ -135,6 +141,19 @@ fn every_rule_goes_with_its_run() {
     assert_eq!(shop.rules(), before);
     let notes = fs::read_dir(shop.path("home/runs/notes")).unwrap();
     assert_eq!(notes.count(), 0);
+}
+
+#[test]
+fn a_place_that_takes_no_rule_from_above_stays_like_that() {
+    let shop = Shop::new();
+    // The rules from above become its own, and no other one comes from there any more.
+    for name in ["app", "app/a.txt"] {
+        icacls(&shop.path(name), &["/inheritance:d"]);
+    }
+    let before = shop.rules();
+    // One closed file makes a run open every other one by itself.
+    assert_eq!(shop.run(&["type", "a.txt"]).stdout, b"of the project");
+    assert_eq!(shop.rules(), before);
 }
 
 #[test]

@@ -29,8 +29,9 @@ use windows_sys::Win32::Security::Isolation::{
 };
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
-    DeleteAce, EqualSid, FreeSid, GetAce, INHERIT_ONLY_ACE, INHERITED_ACE, NO_INHERITANCE,
-    OBJECT_INHERIT_ACE, PSID,
+    DeleteAce, EqualSid, FreeSid, GetAce, GetSecurityDescriptorControl, INHERIT_ONLY_ACE,
+    INHERITED_ACE, NO_INHERITANCE, OBJECT_INHERIT_ACE, PROTECTED_DACL_SECURITY_INFORMATION, PSID,
+    SE_DACL_PROTECTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
@@ -328,6 +329,8 @@ fn name_on_disk(file: &File) -> Result<Place> {
 /// The rules of a file, in memory of Windows. They can be missing: then everybody may do everything, and no rule of ours holds.
 struct Rules {
     list: *mut ACL,
+    /// The place takes no rule from a folder above it.
+    is_protected: bool,
     _memory: Local,
 }
 
@@ -349,9 +352,18 @@ fn rules_of(place: &Place) -> Result<Rules> {
         )
     };
     done(status, "the rules of a place cannot be read")?;
+    let memory = Local(memory);
+    let (mut control, mut revision) = (0, 0);
+    // SAFETY: the call before has made this memory, and the two others are places for one number.
+    let is_read =
+        unsafe { GetSecurityDescriptorControl(memory.0, &raw mut control, &raw mut revision) };
+    if is_read == 0 {
+        return Err(fault("the rules of a place cannot be read"));
+    }
     let rules = Rules {
         list,
-        _memory: Local(memory),
+        is_protected: control & SE_DACL_PROTECTED != 0,
+        _memory: memory,
     };
     if rules.list.is_null() {
         return Err(TrustError::new(
@@ -363,14 +375,22 @@ fn rules_of(place: &Place) -> Result<Rules> {
 }
 
 /// Writes the rules of a place. Windows hands them down to everything in it, which takes a while in a large folder.
-fn write(place: &Place, list: *const ACL) -> Result<()> {
+///
+/// A place that takes no rule from above has to be named as one each time. Others have seen that Windows forgets it otherwise, and then
+/// the file of the person would be open for whoever may read the folder around it, also after the run.
+fn write(place: &Place, list: *const ACL, is_protected: bool) -> Result<()> {
     let name = wide(&place.verbatim());
+    let what = if is_protected {
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
+    } else {
+        DACL_SECURITY_INFORMATION
+    };
     // SAFETY: the name ends with a zero, and the list is a valid one that the caller holds. Nothing else is changed.
     let status = unsafe {
         SetNamedSecurityInfoW(
             name.as_ptr(),
             SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
+            what,
             null_mut(),
             null_mut(),
             list,
@@ -409,7 +429,7 @@ fn set(place: &Place, sid: PSID, rules: &[&Rule], is_folder: bool) -> Result<()>
     let status = unsafe { SetEntriesInAclW(count, entries.as_ptr(), before.list, &raw mut after) };
     let _memory = Local(after.cast::<c_void>());
     done(status, "the rules of a place cannot be made")?;
-    write(place, after)
+    write(place, after, before.is_protected)
 }
 
 impl Rules {
@@ -478,7 +498,7 @@ fn take_back(place: &Place, sid: PSID) -> Result<()> {
         }
     }
     if is_changed {
-        write(place, rules.list)
+        write(place, rules.list, rules.is_protected)
     } else {
         Ok(())
     }
