@@ -46,7 +46,9 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         .guards
         .enter(&ask.command.run_id, ask.command.lease_epoch, &call)
     {
-        Ok(entry) => entry,
+        // Both this call and the thread of the job keep it. A short job is over before its answer is written down, and until then nobody
+        // else may take the open intent for one that was left behind.
+        Ok(entry) => Arc::new(entry),
         // The job of the first call runs on, and its answer may be there already.
         Err(refused) => {
             return match app.ledger.command_replay(&key, params) {
@@ -126,10 +128,10 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         );
         jobs::start(&app.ledger, &record)?;
         fault::point("kernel.job.after_row");
-        let running = Arc::clone(&place.job);
+        let (running, kept) = (Arc::clone(&place.job), Arc::clone(&entry));
         let spawned = thread::Builder::new()
             .name("job".to_owned())
-            .spawn(move || follow(place, entry, prepared))
+            .spawn(move || follow(place, kept, prepared))
             .map_err(|_| KernelError::internal());
         let thread = match spawned {
             Ok(thread) => thread,
