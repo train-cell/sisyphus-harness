@@ -42,7 +42,7 @@ const CORE: Program = Program {
 /// Which of the two judges a version.
 struct Judge {
     program: Program,
-    /// The folders with everything that its answer depends on. The kernel client that the kit uses only carries its commands to its kernel, and
+    /// The folders and files with everything that its answer depends on, beside the code that is judged. The kernel client that the kit uses only carries its commands to its kernel, and
     /// the judge of the core starts the check script of the base. No run writes any of these files (decision D55).
     rules: &'static [&'static str],
     /// It ends itself after this time, with everything that it has started.
@@ -58,7 +58,25 @@ const OF_A_PLUGIN: Judge = Judge {
 };
 const OF_THE_CORE: Judge = Judge {
     program: CORE,
-    rules: &["python/harness_eval", "scripts"],
+    rules: &[
+        "python/harness_eval",
+        "scripts",
+        "policy",
+        // The settings and the libraries of the tests and of the steps that read, and what each test loads first.
+        "conftest.py",
+        "pyproject.toml",
+        "uv.lock",
+        "vitest.config.cts",
+        "package.json",
+        "pnpm-lock.yaml",
+        "tsconfig.base.json",
+        "tsconfig.json",
+        "biome.json",
+        "Cargo.toml",
+        "clippy.toml",
+        "rustfmt.toml",
+        "packages/testkit/src",
+    ],
     limit: Duration::from_secs(3 * 3_600),
     turn: |app| &app.checking_core,
 };
@@ -76,8 +94,13 @@ const LONGEST: usize = 1000;
 #[derive(Deserialize)]
 struct Found {
     checks: Vec<FoundCheck>,
-    /// Tests that cannot run in a check. Only the judge of the core counts them.
+    /// The commit that a change of the core was judged on. This and the next three only the judge of the core says.
+    base_commit: Option<String>,
+    /// Tests that cannot run in a check, and the names of the first of them.
     not_judged: Option<u32>,
+    not_judged_tests: Option<Vec<String>>,
+    /// The languages whose tests nobody has started.
+    not_run: Option<Value>,
     #[serde(default)]
     negative_total: u32,
     #[serde(default)]
@@ -99,6 +122,16 @@ impl Judge {
         } else {
             &OF_A_PLUGIN
         }
+    }
+
+    fn is_for_the_core(&self) -> bool {
+        self.program.file == CORE.file
+    }
+
+    /// Whether this receipt is one that it writes, with rules of this digest.
+    fn has_said(&self, receipt: &Value, digest: &str) -> bool {
+        let is_whole = receipt["base_commit"].is_string() || !self.is_for_the_core();
+        receipt["kit_sha256"] == digest && is_whole
     }
 
     /// The digest of its rules in this installation. With other rules an old receipt says nothing any more.
@@ -126,8 +159,11 @@ impl Judge {
     }
 }
 
-/// Every file below the folder in the order of its name. A link is no part of the rules.
+/// Every file below the folder in the order of its name, or the one file that has this name. A link is no part of the rules.
 fn files_of(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    if fs::symlink_metadata(folder)?.is_file() {
+        return Ok(vec![folder.to_owned()]);
+    }
     let (mut open, mut files) = (vec![folder.to_owned()], Vec::new());
     while let Some(folder) = open.pop() {
         for entry in fs::read_dir(folder)? {
@@ -149,7 +185,8 @@ fn files_of(folder: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// The receipt that counts now: one of a judge of this installation. An older one is none, and the judge can be started again. Only the kernel
-/// writes a receipt, and it asks the judge of that kind of version, so here either of the two may have said it.
+/// writes a receipt, and it asks the judge of that kind of version, so here either of the two may have said it. One about a change of the core
+/// says on which commit the change was judged, or nobody knows what it has compared.
 #[must_use]
 pub fn of_now(receipt: Option<&Value>) -> Value {
     let Some(receipt) = receipt else {
@@ -157,7 +194,7 @@ pub fn of_now(receipt: Option<&Value>) -> Value {
     };
     let is_of_now = |judge: &Judge| {
         let digest = judge.digest();
-        digest.is_ok_and(|digest| receipt["kit_sha256"] == digest.as_str())
+        digest.is_ok_and(|digest| judge.has_said(receipt, &digest))
     };
     if [&OF_A_PLUGIN, &OF_THE_CORE].into_iter().any(is_of_now) {
         json!({
@@ -189,7 +226,7 @@ pub fn check(
         }
     };
     let rules = judge.digest()?;
-    let is_code = program.file == CORE.file;
+    let is_code = judge.is_for_the_core();
     let place = if is_code {
         Place::for_the_code(&app.home)
     } else {
@@ -224,7 +261,7 @@ pub fn check(
         let who = program.who;
         return Err(program.silent(&format!("{who} was changed while it worked; ask again")));
     }
-    receipt(app, candidate, program, &rules, &said)
+    receipt(app, candidate, judge, &rules, &said)
 }
 
 /// A version for the judge of the core: where its files lie, and which they are.
@@ -291,10 +328,11 @@ fn put(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
 fn receipt(
     app: &App,
     candidate: &CandidateRecord,
-    program: &Program,
+    judge: &Judge,
     rules: &str,
     said: &Value,
 ) -> Result<Value, KernelError> {
+    let program = &judge.program;
     let redactor = app.trust.redactor()?;
     if let Some(why) = said["detail"].as_str().filter(|_| !said["error"].is_null()) {
         return Err(program.silent(&format!("{}: {}", program.who, reason(&redactor.text(why)))));
@@ -327,8 +365,21 @@ fn receipt(
         "negative_total": found.negative_total, "negative_refused": found.negative_refused,
         "passed": passed == found.checks.len(), "failed": failed, "checked_utc": app.ledger.now(),
     });
+    if let Some(commit) = &found.base_commit {
+        receipt["base_commit"] = json!(commit);
+    } else if judge.is_for_the_core() {
+        let why = "the judge of the core did not say on which commit it has judged";
+        return Err(program.silent(why));
+    }
     if let Some(count) = found.not_judged {
         receipt["not_judged"] = json!(count);
+    }
+    if let Some(names) = &found.not_judged_tests {
+        let names = names.iter().map(|name| reason(&redactor.text(name)));
+        receipt["not_judged_tests"] = names.collect();
+    }
+    if let Some(languages) = &found.not_run {
+        receipt["not_run"] = languages.clone();
     }
     // What the plugin says about itself. A folder that nobody can read as a plugin says nothing.
     for name in ["organ_id", "organ_kind", "version", "manifest_sha256"] {
@@ -350,5 +401,28 @@ fn reason(text: &str) -> String {
         "it did not say why".to_owned()
     } else {
         line
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_receipt_about_the_core_without_its_commit_counts_for_nothing() {
+        let (now, before) = ("ab".repeat(32), "cd".repeat(32));
+        let commit = json!("ef".repeat(20));
+        let good = json!({"kit_sha256": now, "base_commit": commit});
+        assert!(OF_THE_CORE.has_said(&good, &now));
+        for wrong in [Value::Null, json!(7), json!([commit])] {
+            let old = json!({"kit_sha256": now, "base_commit": wrong});
+            assert!(!OF_THE_CORE.has_said(&old, &now), "{old}");
+        }
+        assert!(!OF_THE_CORE.has_said(&json!({"kit_sha256": now}), &now));
+        // A plugin starts from no commit, and its judge names none.
+        assert!(OF_A_PLUGIN.has_said(&json!({"kit_sha256": now}), &now));
+        // Neither with a commit nor without one does the word of an older judge count.
+        assert!(!OF_THE_CORE.has_said(&good, &before));
+        assert!(!OF_A_PLUGIN.has_said(&good, &before));
     }
 }

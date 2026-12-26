@@ -10,7 +10,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -28,7 +28,16 @@ NAMED: Final = {
     "GIT_COMMITTER_NAME": "base",
     "GIT_COMMITTER_EMAIL": "base@example.com",
 }
-_PROOF: Final = re.compile(r"(?:.*/)?(?:tests?|e2e)/.*|(?:.*/)?[^/]+\.(?:test|spec)\.tsx?")
+# Only where the programs of the tests look. A folder of the code can be called `test` too, and then
+# it is code: somebody has to make mistakes in it, and the old tests have to see it.
+PROOF: Final = re.compile(
+    r"(?:packages|vendor)/[^/]+/test/.*|(?:python|scripts)/tests/.*|crates/[^/]+/tests/.*"
+    r"|apps/[^/]+/(?:tests?|e2e)/.*"
+)
+CALLED_A_TEST: Final = re.compile(r"(?:.*/)?[^/]+\.(?:test|spec)\.tsx?")
+# What a change is measured with, and what is known about its right answers. Whoever writes a change
+# does not see it (`harness_evolve.core.workplace`), and no code of a change works beside it.
+MEASURES: Final = ("evals/dev/", "evals/frozen/", "evals/generator/", "evals/experiments/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,13 +52,17 @@ Change = Mapping[str, File | None]
 
 def is_proof(path: str) -> bool:
     """A test, or something that only tests use."""
-    return _PROOF.fullmatch(path) is not None
+    return any(form.fullmatch(path) for form in (PROOF, CALLED_A_TEST))
 
 
 def split(change: Change) -> tuple[Change, Change]:
     """The code of a change, and the tests that came with it."""
     code = {path: file for path, file in change.items() if not is_proof(path)}
     return code, {path: file for path, file in change.items() if is_proof(path)}
+
+
+def is_a_measure(path: str) -> bool:
+    return path.startswith(MEASURES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +90,16 @@ class Stand:
         """What stands there and should not, or the other way round."""
         return look(self.tree, self.files, self.ours)
 
+    def hidden(self, change: Change) -> list[str]:
+        """The files of a change that git does not name here, by a rule of the base or by one that
+        came with the change. The steps that read ask git for the files, so they see none."""
+        words = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"]
+        paths = [path for path, file in change.items() if file is not None]
+        if not paths:
+            return []
+        listed = Git(self.tree).ask("--literal-pathspecs", *words, *paths)
+        return sorted(map(os.fsdecode, listed.split(b"\0")[:-1]))
+
     def run(self, words: list[str], limit_s: float, **more: str) -> Said:
         return self.wall.run(words, self.tree, limit_s, **more)
 
@@ -96,21 +119,14 @@ def tools_of(checkout: Path, programs: Path) -> Tools:
 
 class Room:
     """All versions of one check, below a folder that nobody else can read. `commit` when it has to
-    be another one than the last. `left_out` says of a path that nobody here may read it."""
+    be another one than the last. `base` has not what a change is measured with, and `whole` has
+    everything."""
 
-    def __init__(
-        self,
-        checkout: Path,
-        place: Path,
-        tools: Tools,
-        *,
-        commit: str = "HEAD",
-        left_out: Callable[[str], bool] = lambda _: False,
-    ) -> None:
+    def __init__(self, checkout: Path, place: Path, tools: Tools, *, commit: str = "HEAD") -> None:
         self.git = Git(checkout)
         self.commit = self.git.commit(commit)
-        whole = self.git.entries(self.commit)
-        self.base = {path: entry for path, entry in whole.items() if not left_out(path)}
+        self.whole = self.git.entries(self.commit)
+        self.base = {path: entry for path, entry in self.whole.items() if not is_a_measure(path)}
         self._checkout = checkout
         self._place = place
         self._tools = tools
@@ -118,20 +134,24 @@ class Room:
         open_ones = (PACKAGES, PYTHON, ".cache")
         self._hidden = [place, *(one for one in checkout.iterdir() if one.name not in open_ones)]
 
-    def stand(self, name: str, *changes: Change, has_history: bool = False) -> Stand:
+    def stand(
+        self, name: str, *changes: Change, has_history: bool = False, is_whole: bool = False
+    ) -> Stand:
         """The base with these changes, one after the other. `has_history`: the base is a commit of
-        a small repository there, so that the check script can ask what has changed."""
+        a small repository there, so that the check script can ask what has changed. `is_whole`:
+        what a change is measured with lies there too, for the steps that only read."""
         folder = self._place / name
         folder.mkdir(mode=0o700)
         wall = build(folder, self._tools, self._hidden)
         tree = wall.folder / "tree"
-        lay(self.git, self.base, tree)
+        base = self.whole if is_whole else self.base
+        lay(self.git, base, tree)
         ours = {PYTHON, ".cache", ".git"} if has_history else {PYTHON, ".cache"}
         if has_history:
             _remember(tree)
         given = set(give_packages(self._checkout, tree))
         give_programs(self._tools.programs, tree / BUILT / "debug")
-        found = Stand(tree, wall, dict(self.base), frozenset(ours | given))
+        found = Stand(tree, wall, dict(base), frozenset(ours | given))
         for change in changes:
             found.write(change)
         return found

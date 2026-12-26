@@ -183,3 +183,17 @@ def test_the_walk_says_what_it_cannot_follow(tmp_path: Path, line: str, said: st
 def test_a_word_in_a_text_or_a_comment_is_not_open(tmp_path: Path, line: str) -> None:
     (tmp_path / "main.ts").write_text(f"{line}\n", encoding="utf-8")
     assert walked(tmp_path / "main.ts")[1] == []
+
+
+def test_what_runs_before_each_test_of_the_protected_packages_is_ring0() -> None:
+    """Vitest loads these files before every test file. Whoever writes one of them can make each
+    test of the kit and of the kernel client say yes, like a `conftest.py` in Python."""
+    settings = REPO / "vitest.config.cts"
+    ask = f"console.log(JSON.stringify(require({json.dumps(str(settings))}).test.setupFiles))"
+    before = json.loads(node("--eval", ask))
+    assert before
+    files, _ = walked(*[Path(name) for name in before])
+    ours = {below(name) for name in files if "/node_modules/" not in name}
+    assert len(ours) > len(before)
+    rules = ring0.patterns(REPO)
+    assert sorted(name for name in ours if not ring0.is_ring0(name, rules)) == []

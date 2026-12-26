@@ -7,7 +7,8 @@ mod common;
 
 use common::jobs::{a_run, approved_job, begun, job_request, output_of, told, wait_for_state};
 use common::machine::{
-    contract, ok, project, refused, session, start_calm, start_on_machine, submit, submitted_in,
+    contract, decision, ok, project, refused, session, start_calm, start_on_machine, submit,
+    submitted_in,
 };
 use common::sandbox::{RUN, effects, wait_for, wish};
 use common::work::{receipt, until_lost, worker};
@@ -76,6 +77,57 @@ fn a_job_that_writes_without_end_is_stopped_and_what_fits_is_kept() {
         told(&mut home.system(), &session)[0]["log_bytes"],
         json!(8 << 20)
     );
+}
+
+/// Two conversations in one project have a job each, with the same words. Each hears of its own, and the end of one is not the end of both.
+#[test]
+fn each_of_two_sessions_is_told_of_its_own_job_and_of_no_other() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let mut system = home.system();
+    let begin = |system: &mut Client, run: &str| {
+        let submitted = submitted_in(system, run, &root, "ask");
+        // Each job has files of its own. A yes holds the content of the files that its command names, so with the same names the first job took
+        // the yes of the second one away whenever the owner was slow.
+        let endless =
+            format!("touch began-{run}; while :; do echo x >> steps-{run}; sleep 0.05; done");
+        let mut request = wish(&format!("{run}-job"), 0, &endless);
+        request["lease_epoch"] = submitted["run"]["lease_epoch"].clone();
+        request["run_id"] = json!(run);
+        let mut question = request.clone();
+        question["background"] = json!(true);
+        question["command_id"] = json!(format!("{run}-q"));
+        let asked = ok(system, "trust.approval_create", question);
+        let approval = asked["approval"]["approval_id"].clone();
+        let yes = decision(&approval, true, 0);
+        ok(&mut home.owner(), "trust.approval_resolve", yes);
+        request["approval_id"] = approval;
+        let job = ok(system, "jobs.start", request)["job_id"].clone();
+        let session = submitted["run"]["session_id"].as_str().unwrap().to_owned();
+        (job.as_str().unwrap().to_owned(), session)
+    };
+    let (one, its_session) = begin(&mut system, "run-one");
+    let (other, other_session) = begin(&mut system, "run-other");
+    let stop = json!({"command_id": "stop", "run_id": "run-one", "reason": "no longer wanted"});
+    ok(&mut home.owner(), "run.cancel", stop);
+    wait_for_state(&mut home.owner(), &one, "ended");
+    let ids = |session: &str| -> Vec<Value> {
+        let messages = told(&mut home.system(), session);
+        messages.iter().map(|one| one["job_id"].clone()).collect()
+    };
+    assert_eq!(ids(&its_session), [json!(one)]);
+    assert_eq!(ids(&other_session), Vec::<Value>::new());
+    let still = wait_for_state(&mut home.owner(), &other, "running");
+    assert_eq!(still["session_id"], json!(other_session));
+    ok(
+        &mut home.owner(),
+        "jobs.stop",
+        json!({"command_id": "s", "job_id": other}),
+    );
+    wait_for_state(&mut home.owner(), &other, "ended");
+    assert_eq!(ids(&other_session), [json!(other)]);
+    assert_eq!(ids(&its_session), [json!(one)]);
 }
 
 /// The shell of the job ends at once, and what it has started in the background ends with it.

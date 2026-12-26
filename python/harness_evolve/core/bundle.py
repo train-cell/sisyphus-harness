@@ -65,8 +65,10 @@ git write-tree   # says {tree}
 bash scripts/check.sh --full
 ```
 
-Some tests cannot run while a change is judged, because they need the network of this computer or a
-sandbox of their own: {not_judged} of them here. The full check runs them too.
+Some tests cannot run while a change is judged, because they need the network of this computer, a
+sandbox of their own or the tasks that a change is measured with: {not_judged} of them here. The
+report names them. The full check runs them too, and those of the languages that the change does not
+touch.
 
 ## Take it
 
@@ -104,9 +106,11 @@ what it was compared with.
 
 ## The code itself
 
-The judge started by the kernel has made {passed} of {total} checks, and all of these have passed.
-{refused} of {refusals} tests of what the code refuses were seen to fail on a wrong version.
-{not_judged} tests could not run behind the wall of the judge.
+The judge started by the kernel has compared the change with the commit `{base_commit}`. It has made
+{passed} of {total} checks, and all of these have passed. {refused} of {refusals} tests of what the
+code refuses were seen to fail on a wrong version.
+
+{not_judged}
 
 ## What only a person changes
 
@@ -218,6 +222,23 @@ def _made(
     }
 
 
+def what_was_not_judged(receipt: Json) -> str:
+    """What the judge has not seen, so that nobody takes its yes for more than it is."""
+    count, names = receipt.get("not_judged", 0), receipt.get("not_judged_tests", [])
+    text = f"{count} tests could not be judged"
+    if names:
+        listed = "\n".join(f"- `{name.replace('`', chr(39))}`" for name in names)
+        more = f"\n- and {count - len(names)} more" if count > len(names) else ""
+        text += f":\n\n{listed}{more}\n"
+    else:
+        text += ".\n"
+    languages = [f"{one['files']} files in {one['language']}" for one in receipt.get("not_run", [])]
+    if languages:
+        text += "\nThe change does not touch these tests, and nobody has started them: "
+        text += f"{', '.join(languages)}.\n"
+    return text.rstrip()
+
+
 def _report(about: Json) -> str:
     """The same for somebody who reads it."""
     receipt = about["checks"]
@@ -235,7 +256,8 @@ def _report(about: Json) -> str:
         total=receipt["checks_total"],
         refused=receipt["negative_refused"],
         refusals=receipt["negative_total"],
-        not_judged=receipt.get("not_judged", 0),
+        base_commit=receipt["base_commit"],
+        not_judged=what_was_not_judged(receipt),
         ring0=RING0_LIST,
         ring0_sha256=about["ring0"]["list_sha256"],
         frozen=FROZEN,

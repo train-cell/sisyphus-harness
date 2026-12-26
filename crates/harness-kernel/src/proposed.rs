@@ -136,7 +136,7 @@ pub fn starts_from_live(app: &App, wish: &Wish<'_>) -> Result<(), KernelError> {
     if wish.baseline_sha256.is_none() != is_new {
         return Err(stale());
     }
-    let new = artifacts.get_manifest(wish.artifact_id, wish.sha256)?;
+    // The base first: a part that somebody has just put away has taken all its versions along, the new one too.
     let old = wish
         .baseline_sha256
         .map(|digest| artifacts.get_manifest(wish.artifact_id, digest));
@@ -144,6 +144,7 @@ pub fn starts_from_live(app: &App, wish: &Wish<'_>) -> Result<(), KernelError> {
         Err(error) if error.code() == ErrorCode::NotFound => return Err(stale()),
         found => found?,
     };
+    let new = artifacts.get_manifest(wish.artifact_id, wish.sha256)?;
     // Whoever changes the judge hears that, and not that the judge has another text by now.
     let versions: Vec<&ArtifactManifest> = old.iter().chain([&new]).collect();
     if let Some(judge) = core_base::judge_in(&versions) {

@@ -3,7 +3,7 @@
  * it looks at the newest message of its conversation, before a new run it asks what the person has taken back, and `learn`
  * answers for the person. The learner decides what counts. What it proposes waits for the yes of the person (`learn yes`).
  */
-import type { KernelClient } from "@harness/protocol";
+import type { ContractTypes, KernelClient } from "@harness/protocol";
 import {
   Learner,
   type LearnerDeps,
@@ -170,7 +170,10 @@ export async function runsOf(system: KernelClient, session_id: string): Promise<
 }
 
 /** The origin of a run, as the list of its conversation has it. A run that is not in that list has none that is known. */
-async function originOf(system: KernelClient, runId: string): Promise<string | null> {
+export async function originOf(
+  system: Pick<KernelClient, "call">,
+  runId: string,
+): Promise<ContractTypes["OriginId"] | null> {
   const { session_id } = await system.call("run.get", { run_id: runId });
   const { runs } = await system.call("run.list", { session_id, limit: 500 });
   return runs.find((run) => run.run_id === runId)?.origin_id ?? null;

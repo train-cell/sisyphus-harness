@@ -49,6 +49,7 @@ it("lists every flag of the program, all off", async () => {
     "skills.fitting",
     "tools.code_mode",
     "tools.deferral",
+    "tools.grown",
     "tools.helper",
     "tools.note",
     "tools.past",

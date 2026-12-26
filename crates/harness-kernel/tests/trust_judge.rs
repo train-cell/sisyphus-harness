@@ -7,7 +7,7 @@ use common::Home;
 use common::machine::{assert_unchanged, ok, project, refused, run_in, shell, start_calm, state};
 use harness_kernel::table::{METHODS, Who};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn verdict(answer: &Value) -> &str {
     answer["verdict"].as_str().unwrap()
@@ -133,6 +133,34 @@ fn a_path_of_ring_0_is_known_and_an_unclear_path_counts_as_one() {
     assert!(unclear["unclear"].is_string(), "{unclear}");
 }
 
+/// Cargo writes beside each program which files it was built from, the ones of our other crates and the texts inside of them too. Whoever
+/// writes one of them writes the next kernel. This is what the compiler has read; `scripts/tests/test_ring0_sources.py` reads the sources.
+#[test]
+fn every_file_that_this_kernel_was_built_from_is_ring_0() {
+    let list = Path::new(env!("CARGO_BIN_EXE_harness-kernel")).with_extension("d");
+    let text = std::fs::read_to_string(list).unwrap();
+    // `program: file file`, and a space in a name stands there as `\ `.
+    let (_, files) = text.trim_end().split_once(": ").unwrap();
+    let files: Vec<PathBuf> = files
+        .replace("\\ ", "\0")
+        .split(' ')
+        .map(|name| Path::new(&name.replace('\0', " ")).canonicalize().unwrap())
+        .collect();
+    for inside in ["defaults/permissions/default.toml", "policy/ring0.toml"] {
+        assert!(files.iter().any(|file| file.ends_with(inside)), "{inside}");
+    }
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let is_free = |file: &&PathBuf| {
+        let asked = json!({"path": file.to_str().unwrap()});
+        let said = ok(&mut system, "trust.check_ring0_path", asked);
+        said["is_ring0"] != json!(true) || !said["checkout"].is_string()
+    };
+    let free: Vec<_> = files.iter().filter(is_free).collect();
+    assert!(free.is_empty(), "{free:?}");
+}
+
 #[test]
 fn only_the_owner_gives_a_secret_and_nothing_shows_it_again() {
     let home = Home::new();
@@ -217,8 +245,15 @@ fn a_program_of_the_harness_reaches_no_method_that_speaks_for_a_person() {
         .filter(|spec| spec.who.contains(&Who::Device))
         .map(|spec| spec.name)
         .collect();
+    // The last two are for a device with the mark of the owner alone (D67), and `change_answers_callers.rs` shows it.
     assert_eq!(
         answered,
-        ["kernel.ping", "kernel.version", "trust.approval_resolve"]
+        [
+            "kernel.ping",
+            "kernel.version",
+            "trust.approval_resolve",
+            "promotion.reject",
+            "promotion.roll_back"
+        ]
     );
 }

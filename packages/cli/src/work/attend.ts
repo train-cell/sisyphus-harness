@@ -20,9 +20,10 @@ import { historyOf, pause } from "./again.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
-import { hookFolders } from "./hook-places.ts";
+import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
+import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -111,16 +112,21 @@ async function aroundOf(
 ): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
-  const { preference, patienceMs, reviewer, parts } = job;
+  const { preference, patienceMs, reviewer, parts, origin } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
-    ...{ appHome, own: await readOwn(appHome), hookFolders: hookFolders(appHome) },
+    ...{
+      appHome,
+      own: await readOwn(appHome),
+      hookFolders: await hookFoldersLive(kernel, appHome),
+    },
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
+    ...(origin === undefined ? {} : { origin }),
   };
 }
 
@@ -186,6 +192,8 @@ async function oneRun(
   try {
     const options: WorkOptions = {
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
+      // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
+      persona: await personaFileFor(appHome, io.env),
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,

@@ -38,12 +38,21 @@ const restored = (): number =>
 /** What a rewind writes before it gives it the name of the file. */
 const parts = (): string[] => readdirSync(shop.root).filter((name) => name.endsWith(".part"));
 
-/** Kills the rewind when the first file is back and another one is half written: the state is part of the rewind, and partly done. */
+const isMidway = (): boolean => restored() > 0 && restored() < FILES.length && parts().length > 0;
+
+/** Kills the rewind when the first file is back and another one is half written: the state is part of the rewind, and partly done. It is
+ * halted before the last look, because a half written file may get its name between a look and the kill. */
 async function killedMidway(runId: string): Promise<void> {
   const { child, gone } = startRewind(runId);
   const deadline = Date.now() + 60_000;
-  while (restored() === 0 || parts().length === 0) {
-    if (child.exitCode !== null || Date.now() > deadline) break;
+  while (child.exitCode === null && Date.now() < deadline) {
+    if (isMidway()) {
+      child.kill("SIGSTOP");
+      // What it had begun when it was halted is over then.
+      await new Promise((done) => setTimeout(done, 50));
+      if (isMidway()) break;
+      child.kill("SIGCONT");
+    }
     await new Promise((done) => setImmediate(done));
   }
   child.kill("SIGKILL");

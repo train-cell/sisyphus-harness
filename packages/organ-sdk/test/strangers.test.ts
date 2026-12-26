@@ -1,12 +1,15 @@
 /** Strangers' plugins: pinned, scanned, given no rights until the owner approves some, and never updated by themselves. */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { canonicalSha256 } from "@harness/protocol";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   admitStranger,
   approveRights,
+  loadPackage,
   loadSource,
   OrganError,
+  packPlugin,
   renew,
   runnable,
 } from "../src/index.ts";
@@ -104,6 +107,19 @@ describe("strangers", () => {
     expect(runnable(approved).manifest.permissions.map((grant) => grant.permission)).toEqual([
       "process_exec",
     ]);
+  });
+
+  it("the runnable version has its own pin: it packs, and its package loads with the digests that it names", () => {
+    const folder = goodSkill(projectFolder(), { permissions: RIGHTS });
+    const approved = approveRights(admitStranger(folder, { pin: pinOf(folder), origin: "human" }), [
+      "process_exec",
+    ]);
+    const version = runnable(approved);
+    // The rights that are kept are what the version says, so its pin is the digest of its own manifest, not the one the owner saw.
+    expect(version.pin).toBe(canonicalSha256(version.manifest));
+    const packed = join(projectFolder(), "packed");
+    packPlugin(version, packed);
+    expect(loadPackage(packed).pin).toBe(version.pin);
   });
 
   it("a new version with the same rights keeps the approvals, and a new pin is needed for it", () => {

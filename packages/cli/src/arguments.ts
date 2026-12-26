@@ -31,7 +31,7 @@ export interface Given {
 }
 
 /** Finds the command. The longer name counts, so `eval compare` is not `eval` with a word. */
-export function commandIn<T extends CommandShape>(
+export function commandIn<T extends Pick<CommandShape, "name">>(
   words: readonly string[],
   commands: readonly T[],
 ): { command: T; rest: readonly string[] } | null {

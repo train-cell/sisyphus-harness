@@ -19,6 +19,7 @@ from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, held_tokens
 from tests.harness_evolve.prove.prove_support import (
+    THREE_TURNS,
     Bench,
     Change,
     a_bench,
@@ -77,7 +78,7 @@ def check(said: Json, name: str) -> tuple[str, str]:
 def test_the_gate_hears_what_the_kernel_has_found_with_the_kit_of_now(place: Place) -> None:
     for bench in place.bench(a_part()):
         assert bench.candidate()["candidate"]["trust_ring"] == "ring_2b"
-        killed(bench, "promotion.evaluate", "before")
+        killed(bench, "promotion.evaluate", "before", policy=THREE_TURNS)
         asked: Json = {
             "candidate_id": bench.candidate_id,
             "experiment_id": bench.trial_folder().name,
@@ -93,7 +94,7 @@ def test_the_gate_hears_what_the_kernel_has_found_with_the_kit_of_now(place: Pla
         assert (check(said, "contracts"), check(said, "negative")) == (missing, missing)
 
         # The same call goes on where it was, and the part is checked with the kit of now.
-        said = bench.prover().prove(bench.candidate_id)
+        said = bench.prover(policy=THREE_TURNS).prove(bench.candidate_id)
         assert (check(said, "contracts")[0], check(said, "negative")[0]) == ("passed", "passed")
         assert check(said, "benefit")[0] == "passed"
         assert (said["kit"]["passed"], said["kit"]["failed"]) == (True, [])

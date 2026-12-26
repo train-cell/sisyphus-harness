@@ -75,6 +75,35 @@ fn the_least_ring_of_every_part_of_the_table_is_the_one_that_stands_there() {
     }
 }
 
+/// A part that judges, filters or translates something runs, also when every file of it is a text. The kit for plugins has no such kinds, apart
+/// from the hook, the toolpack and the automation, so the table says nothing about them.
+#[test]
+fn a_kind_that_runs_is_never_data_whatever_its_files_are_called() {
+    let env = Env::new();
+    let kinds = [
+        ArtifactKind::VerifierScript,
+        ArtifactKind::GatewayFilter,
+        ArtifactKind::TokenizerCodec,
+        ArtifactKind::Hook,
+        ArtifactKind::McpPolicy,
+        ArtifactKind::CronBlueprint,
+    ];
+    for (number, kind) in kinds.into_iter().enumerate() {
+        for (at, path) in ["check.md", "check.json"].into_iter().enumerate() {
+            let stage = |ring| {
+                let id = format!("runs-{number}-{at}");
+                let folder = env.scratch(&format!("{id}-{ring:?}"));
+                let files = [part(path, b"{}")];
+                let manifest = write_candidate(&folder, &id, kind, ring, None, &files);
+                env.store().artifacts.stage(&folder, &manifest)
+            };
+            let refused = stage(TrustRing::Ring2a).unwrap_err().code();
+            assert_eq!(refused, ErrorCode::RingTooLow, "{kind:?} with {path}");
+            stage(TrustRing::Ring2b).unwrap();
+        }
+    }
+}
+
 /// Its command would start with the first person who puts the file where hooks lie, whatever the part calls itself.
 #[test]
 fn the_manifest_of_a_hook_is_a_program_in_every_kind_of_part() {

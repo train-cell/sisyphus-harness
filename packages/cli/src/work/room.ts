@@ -27,7 +27,7 @@ import { begin, newRunId, TRIAL_SURFACE } from "./begin.ts";
 import type { Caps } from "./budget.ts";
 import { checksFor } from "./checks.ts";
 import { type Copy, copyFor } from "./copy.ts";
-import { hookFolders } from "./hook-places.ts";
+import { hookFoldersLive } from "./hook-places.ts";
 import { type FoundProject, projectAt } from "./project.ts";
 import { type ChosenModel, chooseModel, meet } from "./provider.ts";
 import { chooseForRun, modelOfRun } from "./route.ts";
@@ -112,13 +112,15 @@ export function roomFor(given: RoomGiven): Replayer {
       const model = await meet(ground.model, stop.signal);
       const setup = await readProject(copy.project.ref.root);
       const own = await readOwn(appHome);
+      // The live ones too: a guard whose folder is not there refuses every call, and then no try could show anything.
+      const folders = await hookFoldersLive({ hasHome: true, system: async () => system }, appHome);
       const options: WorkOptions = {
         appHome,
         grant,
         model,
         setup: { ...setup, servers: [] },
         own: { ...own, servers: [] },
-        hookFolders: hookFolders(appHome),
+        hookFolders: folders,
         asking: {
           // A trial has no owner, and nobody sits at it: no answer can come from anybody (D47).
           owner: () => Promise.reject(new RuntimeError("ERR_LEARN_ROOM", "a trial has no owner")),

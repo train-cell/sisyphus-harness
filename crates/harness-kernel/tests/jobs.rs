@@ -7,7 +7,8 @@ mod common;
 
 use common::jobs::{a_run, approved_job, job_request, output_of, told, wait_for_state};
 use common::machine::{
-    PROJECT, contract, decision, ok, project, refused, session, start_calm, submit,
+    PROJECT, contract, decision, ok, project, refused, session, start_calm, start_on_machine,
+    submit,
 };
 use common::sandbox::{RUN, approved, wait_for, wish};
 use common::{Home, start};
@@ -43,6 +44,70 @@ fn a_job_goes_on_after_its_turn_and_nobody_waits_for_it() {
 }
 
 #[test]
+fn a_start_that_comes_again_while_the_job_runs_gets_the_first_answer() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "echo once >> count.txt; sleep 60";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let first = ok(&mut system, "jobs.start", request.clone());
+    wait_for(&root.join("count.txt"));
+    // The answer was lost on its way, so another connection sends the same command again.
+    assert_eq!(ok(&mut home.system(), "jobs.start", request), first);
+    let listed = ok(&mut home.owner(), "jobs.list", json!({"limit": 10}));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    let job_id = first["job_id"].as_str().unwrap();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    ok(&mut home.owner(), "jobs.stop", stop);
+    wait_for_state(&mut home.owner(), job_id, "ended");
+    let count = std::fs::read_to_string(root.join("count.txt")).unwrap();
+    assert_eq!(count, "once\n");
+}
+
+#[test]
+fn a_start_with_the_id_of_a_job_that_runs_is_told_at_once_when_its_words_are_others() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "echo once >> count.txt; sleep 60";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let first = ok(&mut system, "jobs.start", request.clone());
+    let others = [
+        job_request("job-1", lease, "touch other.txt", &approval, None),
+        job_request("job-1", lease, text, &approval, Some(59_000)),
+        job_request("job-1", lease + 1, text, &approval, None),
+    ];
+    for other in others {
+        // It would never be good, however long the caller waits.
+        let code = refused(&mut system, "jobs.start", other);
+        assert_eq!(code, "ERR_COMMAND_CONFLICT");
+    }
+    // The owner has no right to start a job, so it hears nothing of this one here either.
+    assert_eq!(
+        refused(&mut home.owner(), "jobs.start", request.clone()),
+        "ERR_DENIED"
+    );
+    let foreign = json!({"jsonrpc": "2.0", "id": "foreign", "method": "jobs.start", "params": request,
+        "caller": {"principal": {"kind": "system", "id": "system"}, "project_id": "proj-other"}});
+    let answer = system.call_with(foreign);
+    assert_eq!(
+        answer["error"]["data"]["code"],
+        json!("ERR_DENIED"),
+        "{answer}"
+    );
+    assert_eq!(ok(&mut system, "jobs.start", request), first);
+    let job_id = first["job_id"].as_str().unwrap();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    ok(&mut home.owner(), "jobs.stop", stop);
+    wait_for_state(&mut home.owner(), job_id, "ended");
+    assert!(!root.join("other.txt").exists());
+}
+
+#[test]
 fn a_job_ends_once_and_is_told_once_when_two_look_at_it() {
     let home = Home::new();
     let _kernel = start_calm(&home);
@@ -68,6 +133,66 @@ fn a_job_ends_once_and_is_told_once_when_two_look_at_it() {
     assert_eq!(answers.0["result"]["stopped"], json!(false), "{answers:?}");
     assert_eq!(told(&mut home.system(), &session).len(), 1);
     assert_eq!(output_of(&mut home.owner(), &job_id), b"ready\n");
+}
+
+/// The end of a job is written down before its place in the list is free. Whoever stops it in between is told that nothing was stopped.
+#[test]
+fn a_stop_right_after_the_end_of_a_job_says_that_it_stopped_nothing() {
+    let home = Home::new();
+    let gate = home.marker("gate");
+    let hold = format!("kernel.job.after_end:{}", gate.display());
+    let _kernel = start_on_machine(&home, &[("HARNESS_HOLD", &hold)]);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "touch began; echo ready";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let job_id = ok(&mut system, "jobs.start", request)["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_for(&home.marker("gate.here"));
+    let mut owner = home.owner();
+    wait_for_state(&mut owner, &job_id, "ended");
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    let answer = ok(&mut owner, "jobs.stop", stop);
+    assert_eq!(answer["stopped"], json!(false), "{answer}");
+    std::fs::write(&gate, "").unwrap();
+}
+
+/// A job can end while somebody stops it, after the stop has found its place in the list. The end is written down then, and it is seen.
+#[test]
+fn a_stop_that_is_under_way_when_a_job_ends_says_that_it_stopped_nothing() {
+    let home = Home::new();
+    let (ended, asked) = (home.marker("ended"), home.marker("asked"));
+    let hold = format!(
+        "kernel.job.after_end:{};kernel.stop_job.after_place:{}",
+        ended.display(),
+        asked.display()
+    );
+    let _kernel = start_on_machine(&home, &[("HARNESS_HOLD", &hold)]);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "touch began; until [ -e go ]; do sleep 0.05; done";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let job_id = ok(&mut system, "jobs.start", request)["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    let answer = std::thread::scope(|scope| {
+        let stopped = scope.spawn(|| ok(&mut home.owner(), "jobs.stop", stop));
+        wait_for(&home.marker("asked.here"));
+        std::fs::write(root.join("go"), "").unwrap();
+        wait_for(&home.marker("ended.here"));
+        std::fs::write(&asked, "").unwrap();
+        stopped.join().unwrap()
+    });
+    assert_eq!(answer["stopped"], json!(false), "{answer}");
+    let job = wait_for_state(&mut home.owner(), &job_id, "ended");
+    assert_eq!(job["end"]["end"], json!("exited"), "{job}");
+    std::fs::write(&ended, "").unwrap();
 }
 
 #[test]

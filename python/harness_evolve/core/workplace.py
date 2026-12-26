@@ -18,7 +18,7 @@ from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.objects import FILE, PROGRAM
-from harness_eval.core.room import File, Room, Stand, tools_of
+from harness_eval.core.room import MEASURES, File, Room, Stand, tools_of
 from harness_eval.core.tree import GONE, MODE, STRANGE
 from harness_memory.distill.place import keep
 from harness_protocol.client import KernelClient
@@ -30,7 +30,7 @@ RING0: Final = "ERR_RING0"
 # The answers of the open tasks, the examples and what makes the unseen ones. Whoever writes the
 # change does not see what it is tried with. The contracts stay, because tests of the program read
 # them, and they are examples of an interface and no tasks.
-LEFT_OUT: Final = ("evals/dev/", "evals/frozen/", "evals/generator/", "evals/experiments/")
+LEFT_OUT: Final = MEASURES
 MOST_BYTES: Final = 512 << 10
 # What Python remembers of a file that it has read. It is never a part of a change.
 _REMEMBERED: Final = ("__pycache__", ".pytest_cache")
@@ -41,10 +41,6 @@ _SHORT: Final = Path("/tmp").resolve()
 _OTHER_MODE: Final = "{} may be started now, or not any more"
 
 type Files = dict[str, File | None]
-
-
-def is_left_out(path: str) -> bool:
-    return path.startswith(LEFT_OUT)
 
 
 def programs_of(checkout: Path) -> Path:
@@ -74,7 +70,7 @@ class Workplace:
         keep(self._kept, str(root))
         root.mkdir(mode=0o700)
         tools = tools_of(self._checkout, programs_of(self._checkout))
-        room = Room(self._checkout, root, tools, commit=commit, left_out=is_left_out)
+        room = Room(self._checkout, root, tools, commit=commit)
         return room.stand("c", has_history=True)
 
     def close(self) -> None:

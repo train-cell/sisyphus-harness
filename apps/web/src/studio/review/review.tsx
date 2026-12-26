@@ -12,7 +12,7 @@ import { useStudioPages } from "../../app/organs.ts";
 import { pageAt } from "../../app/page-entry.ts";
 import { folderOf } from "../../run/record.ts";
 import { Trouble } from "../../run/trouble.tsx";
-import { runPath } from "../../ui/address.ts";
+import { changePath, questionPath } from "../../ui/address.ts";
 import { useFormat } from "../../ui/format.ts";
 import { useNow } from "../../ui/hooks.ts";
 import type { Sign } from "../../ui/icons.tsx";
@@ -26,11 +26,15 @@ import { useReviewWords } from "./words.ts";
 type Proposals = MethodResults["promotion.candidates"];
 type Notes = MethodResults["memory.list_probation"];
 
+/** A change of the harness of which only the question has come: it says no more about it. */
+const CHANGE = "harness_change";
+
 /** The larger the consequence, the earlier it stands: outside of the computer, the project, the harness itself, one command, a note. */
 const ORDER: readonly string[] = [
   "external_action",
   "worktree_merge",
   "ring_1",
+  CHANGE,
   "ring_2b",
   "tool_exec",
   "screenshot",
@@ -78,8 +82,11 @@ export default function Review() {
     project === null ? null : `/memory/probation?project_id=${encodeURIComponent(project.id)}`,
   );
 
+  // A change that went out as a question, for example to a phone, stands here as the change that it is, and only once.
+  const seen = new Set(changes.data?.items.map(({ candidate }) => candidate.candidate_id));
+  const isNew = ({ change_id }: Question) => change_id === null || !seen.has(change_id);
   const waiting = inOrder([
-    ...(questions.data?.questions ?? []).map(ofRun),
+    ...(questions.data?.questions ?? []).filter(isNew).map(ofQuestion),
     ...(changes.data?.items ?? []).map(ofHarness),
     ...(notes.data ?? []).map(ofMemory),
   ]);
@@ -124,13 +131,13 @@ export default function Review() {
   );
 }
 
-const ofRun = (question: Question): Waiting => ({
+const ofQuestion = (question: Question): Waiting => ({
   id: question.approval_id,
-  kind: question.kind,
+  kind: question.change_id === null ? question.kind : CHANGE,
   what: exposed(question.summary),
   about: exposedName(folderOf(question)),
   ends: question.expires_at_utc,
-  to: question.run_id === undefined ? "" : runPath(question.run_id),
+  to: questionPath(question) ?? "",
   inTerminal: `approve ${question.short_code}`,
 });
 
@@ -140,7 +147,7 @@ const ofHarness = ({ candidate, contract }: Proposals["items"][number]): Waiting
   what: exposed(contract.change),
   about: exposed(contract.weakness),
   ends: null,
-  to: `/learn/changes/${candidate.candidate_id}`,
+  to: changePath(candidate.candidate_id),
   inTerminal: `evolve show ${candidate.candidate_id}`,
 });
 

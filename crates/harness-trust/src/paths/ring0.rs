@@ -229,7 +229,23 @@ mod tests {
             "Policy/Promotion.json",
             "crates/harness-kernel/src/main.rs",
             "crates/harness-trust/src/lib.rs",
+            "crates/harness-tokenizer/src/lib.rs",
+            // Of the other crates what changes the build of the kernel, and a program that would take its place.
+            "crates/harness-edit/Cargo.toml",
+            "crates/Cargo.toml",
+            "crates/harness-codeidx/build.rs",
+            "crates/harness-edit/src/bin/harness-kernel.rs",
+            "crates/harness-edit/src/bin/Harness-Kernel/main.rs",
+            "pyproject.toml",
+            "python/tests/pyproject.toml",
+            "python/statistics.pyc",
+            "tomllib.pyc",
+            "defaults/permissions/default.toml",
             "evals/frozen/tasks/a/x.py",
+            "evals/dev/tasks/a/x.py",
+            "evals/generator/kit.py",
+            "evals/contracts/rings.json",
+            "evals/contracts/review/actions.json",
             ".github/workflows/ci.yml",
             "Cargo.lock",
             "schemas",
@@ -248,6 +264,9 @@ mod tests {
             ".venv/lib/python3.12/site-packages/zz.pth",
             ".cache/target/debug/harness-kernel",
             ".cache/target/release/Harness-Kernel",
+            ".cache/cargo/config.toml",
+            ".cache/uv/archive-v0/one/main.py",
+            ".cache/pnpm-store/v11/files/one",
             "bin/harness-kernel",
             "target/release/harness-kernel",
             // The kit that the kernel starts, with what it loads.
@@ -255,6 +274,7 @@ mod tests {
             "node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js",
             "packages/protocol/node_modules/zod",
             "packages/organ-sdk/node_modules/@harness/protocol",
+            "packages/testkit/src/egress/guard.ts",
             "Packages/hooks/Node_module\u{17f}/a.js",
         ] {
             assert!(list.contains(name), "{name} must be protected");
@@ -263,6 +283,8 @@ mod tests {
             "crates/harness-edit/src/lib.rs",
             "packages/runtime/src/a.ts",
             "defaults/skills/a/SKILL.md",
+            "evals/dev/arms/scripted.py",
+            "evals/contracts/literals.json",
             "docs/σημειώσεις.md",
             "policyx/a",
             ".cache/target/debug/harness-code",
@@ -308,10 +330,17 @@ mod tests {
         let list = Ring0List::built_in();
         let below = |name: &str| list.below(name).map(|rest| rest.join(" "));
         for (name, rest) in [
-            ("packages/hooks", Some("node_modules/**")),
-            ("Packages/ό,τι", Some("node_modules/**")),
+            ("packages/hooks", Some("node_modules/** .gitignore")),
+            ("Packages/ό,τι", Some("node_modules/** .gitignore")),
             (".cache/target/debug", Some("harness-kernel")),
             ("packages/hooks/src", Some("")),
+            (
+                "crates/harness-edit",
+                Some(
+                    "cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/** .gitignore",
+                ),
+            ),
+            ("crates/harness-edit/tests", Some("")),
             ("docs", Some("")),
             ("packages", None),
             ("crates", None),

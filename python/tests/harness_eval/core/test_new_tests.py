@@ -124,3 +124,47 @@ def test_refuses_a_budget_below_nothing(total: int) -> None:
     weak = test.replace("    assert half_of(9) == 4\n", "")
     found = checkout.judge(tmp_path / "weak", {}, {path: text(code), proof: text(weak)})
     assert list(wrong_in(found)) == ["mistakes_noticed"]
+
+
+def test_a_version_that_nobody_can_load_is_no_proof_and_that_is_said(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """A function without anything in it gives no list, and the code asks for one while it is
+    loaded. The old code has no such file. So no new test was seen to pass, and none to say no."""
+    path = "packages/context/src/slots/large.ts"
+    code = """/** Letters for the names of the slots (plan §7.3). */
+
+function letters(): string[] {
+  return ["a", "b"];
+}
+
+const LARGE = letters().map((letter) => letter.toUpperCase());
+
+/** The large letter with this number. */
+export function largeOf(number: number): string {
+  const found = LARGE[number];
+  if (found === undefined) throw new RangeError(`there is no letter ${number}`);
+  return found;
+}
+"""
+    test = """import { expect, it } from "vitest";
+import { largeOf } from "../../src/slots/large.ts";
+
+it("is the large one", () => {
+  expect(largeOf(0)).toBe("A");
+  expect(largeOf(1)).toBe("B");
+});
+it.each([-1, 2])("refuses the number %s", (number) => {
+  expect(() => largeOf(number)).toThrow(`there is no letter ${number}`);
+});
+"""
+    proof = "packages/context/test/slots/large.test.ts"
+    found = checkout.judge(tmp_path / "room", {}, {path: text(code), proof: text(test)})
+    wrong = wrong_in(found)
+    assert wrong["red_first"] == (
+        "3 of 3 new tests could not be started on the old code, and the version with nothing in "
+        "its functions could not be built or loaded. So nobody knows whether they are red without "
+        "the change"
+    )
+    # It speaks against the tests as little as for them: the small mistakes are all noticed.
+    assert list(wrong) == ["red_first"]

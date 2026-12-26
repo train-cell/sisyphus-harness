@@ -16,6 +16,18 @@ pub fn once(
     decision: impl FnOnce() -> Result<Value, KernelError>,
     act: impl FnOnce() -> Result<Value, KernelError>,
 ) -> Result<Value, KernelError> {
+    once_with(Space::Normal, context, method, params, decision, act)
+}
+
+/// `once`, with the space that its intent may use on low disk (decision 0002, "Low disk"). What the act itself writes says so by itself.
+pub fn once_with(
+    space: Space,
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    decision: impl FnOnce() -> Result<Value, KernelError>,
+    act: impl FnOnce() -> Result<Value, KernelError>,
+) -> Result<Value, KernelError> {
     let app = context.app;
     let _one_at_a_time = app.trust.one_act();
     let Some(command_id) = context.command_id.as_deref() else {
@@ -28,10 +40,7 @@ pub fn once(
         return Ok(answer);
     }
     let decision = decision()?;
-    if let Begun::Replayed(answer) =
-        app.ledger
-            .command_begin(Space::Normal, &key, params, &decision)?
-    {
+    if let Begun::Replayed(answer) = app.ledger.command_begin(space, &key, params, &decision)? {
         return Ok(answer);
     }
     crate::fault::point("kernel.guarded_intent.after_intent");

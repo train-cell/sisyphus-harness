@@ -6,9 +6,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from harness_eval.core.check import RUST_STEPS, STEPS, Finding
+from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
+from harness_eval.core.finding import MOST_NOT_JUDGED, Finding
 from harness_eval.core.objects import PROGRAM
 from harness_eval.core.room import Change, File
+from harness_eval.core.tests import NOT_LOADED
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, TEST, repair
@@ -26,13 +28,16 @@ def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) ->
     found = checkout.judge(tmp_path / "room", OLD, repair())
     assert wrong_in(found) == {}
     names = [check["id"] for check in found.checks]
-    steps, rust = ([step.replace("-", "_") for step in some] for some in (STEPS, RUST_STEPS))
+    steps, starting, rust = (
+        [step.replace("-", "_") for step in some] for some in (STEPS, STARTING_STEPS, RUST_STEPS)
+    )
     assert names == [
-        *("base", "has_tests", *steps, "new_tests", "red_first", "mistakes_noticed"),
-        *("refusals", "nothing_lost", "tested_tree"),
+        *("base", "has_tests", "in_place", *steps, *starting, "new_tests", "asks_the_code"),
+        *("red_first", "mistakes_noticed"),
+        *("refusals", "nothing_lost", "report", "tested_tree"),
     ]
     assert not set(rust) & set(names)
-    assert (found.negative_total, found.negative_refused, found.not_judged) == (10, 10, 0)
+    assert (found.negative_total, found.negative_refused, found.not_judged) == (10, 10, set())
     # Nothing of it has reached the installation.
     assert checkout.commit_now() == before
     assert not checkout.has_changes()
@@ -113,24 +118,26 @@ def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: P
     assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing_lost") == lost
 
 
-def test_an_old_test_that_leaves_a_file_is_named_with_it(tmp_path: Path) -> None:
+def test_an_old_test_that_writes_beside_the_code_cannot_be_judged(tmp_path: Path) -> None:
+    """Nobody can write the code where it is tried, or one test could give the next ones another
+    text. A test that wants to fails on the base too, so it says nothing, and it is named."""
     leaves = """import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 it("leaves something behind", () => {
-  mkdirSync("docs", { recursive: true });
-  writeFileSync("docs/left.txt", "x");
+  mkdirSync("docs/left", { recursive: true });
+  writeFileSync("docs/left/file.txt", "x");
   expect(1).toBe(1);
 });
 """
-    files = {**share.BASE, "packages/context/test/leaves.test.ts": leaves}
-    checkout = Checkout(tmp_path / "installation", files=files)
+    place = "packages/context/test/leaves.test.ts"
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, place: leaves})
     found = checkout.judge(tmp_path / "room", OLD, repair())
-    said = one_wrong(found, "nothing_lost")
-    assert said == "a test has changed files: docs/left.txt is new"
+    assert wrong_in(found) == {}
+    assert found.not_judged == {f"{place}::leaves something behind"}
 
 
-def test_a_test_that_writes_beside_the_change_is_seen(checkout: Checkout, tmp_path: Path) -> None:
+def test_a_test_cannot_write_beside_the_change(checkout: Checkout, tmp_path: Path) -> None:
     test = share.NEW_TEST.replace(
         'describe("the limits',
         'writeFileSync("packages/context/src/slots/late.ts", "export const late = 1;\\n");\n\n'
@@ -139,5 +146,37 @@ def test_a_test_that_writes_beside_the_change_is_seen(checkout: Checkout, tmp_pa
         'import { describe', 'import { writeFileSync } from "node:fs";\nimport { describe'
     )  # fmt: skip
     found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
-    said = one_wrong(found, "tested_tree")
-    assert said == "packages/context/src/slots/late.ts is new"
+    said = one_wrong(found, "new_tests")
+    assert said.startswith(f"{share.MORE}::{NOT_LOADED}: broken")
+
+
+def test_the_answer_says_where_it_was_judged_and_what_was_not(tmp_path: Path) -> None:
+    """The change touches TypeScript only, and one test reads what a change is measured with."""
+    reads = """import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+it("knows how many suites are sealed", () => {
+  expect(readFileSync("evals/frozen/FROZEN.sha256", "utf8")).toMatch(/[0-9a-f]{64}/);
+});
+"""
+    place, other = "packages/context/test/reads.test.ts", "python/tests/test_other.py"
+    files = {**share.BASE, place: reads, other: "def test_is_good():\n    assert True\n"}
+    checkout = Checkout(tmp_path / "installation", files=files)
+    said = checkout.judge(tmp_path / "room", OLD, repair()).answer(lambda text: text)
+    assert [check for check in said["checks"] if not check["ok"]] == []
+    assert said["base_commit"] == checkout.commit_now()
+    assert said["not_judged"] == 1
+    assert said["not_judged_tests"] == [f"{place}::knows how many suites are sealed"]
+    counts = {one["language"]: one["files"] for one in said["not_run"]}
+    # In Rust each file with a program or a library in it can have tests.
+    assert counts.keys() == {"python", "rust"}
+    assert counts["python"] == 1
+
+
+def test_the_answer_names_no_more_than_a_person_reads() -> None:
+    found = Finding(
+        "ab" * 20, not_judged={f"a.rs::{number:04}{'x' * 400}" for number in range(900)}
+    )
+    said = found.answer(lambda text: text.replace("a.rs", "b.rs"))
+    assert (said["not_judged"], len(said["not_judged_tests"])) == (900, MOST_NOT_JUDGED)
+    assert said["not_judged_tests"][0] == f"b.rs::0000{'x' * 290}"

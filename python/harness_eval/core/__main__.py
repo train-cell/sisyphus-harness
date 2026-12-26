@@ -3,8 +3,9 @@ one on stdout.
 
 `{"kernel": …, "scratch": …, "limit_ms": …, "old": {"folder": …, "paths": […]}, "new": {…}}`: the
 files of the two versions as the kernel has laid them out from its own store. The answer has
-"checks", "negative_total", "negative_refused" and "not_judged", or "error" and "detail" when there
-is none. Which code is the base is not asked: it is the installation that this file belongs to.
+"checks", "negative_total", "negative_refused", the commit that was the base, and what nobody could
+judge, or "error" and "detail" when there is none. No word of it names the person. Which code is the
+base is not asked: it is the installation that this file belongs to.
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.errors import ArenaError
 from harness_eval.core.check import Check
 from harness_eval.core.errors import CoreError
+from harness_eval.core.finding import Finding
 from harness_eval.core.objects import FILE, PROGRAM
+from harness_eval.core.person import hides, words_of_the_person
 from harness_eval.core.room import Change, File, Room, tools_of
 
 CHECKOUT: Final = Path(__file__).resolve().parents[3]
@@ -45,23 +48,19 @@ def _version(told: Any) -> Change:
     return found
 
 
-def answer(question: dict[str, Any]) -> dict[str, Any]:
+def answer(question: dict[str, Any]) -> Finding:
     room = Path(question["scratch"]) / "room"
     room.mkdir(mode=0o700)
     try:
         versions = [_version(question[name]) for name in ("old", "new")]
         limit_s = question["limit_ms"] / 1000
         tools = tools_of(CHECKOUT, Path(question["kernel"]).parent)
-        found = Check(Room(CHECKOUT, room, tools), versions[0], versions[1], limit_s).run()
+        place = Room(CHECKOUT, room, tools)
+        found = Check(place, versions[0], versions[1], limit_s).run()
     finally:
         # The code of a candidate has worked in there, so nothing in it is as it was made.
         remove_tree(room)
-    return {
-        "checks": found.checks,
-        "negative_total": found.negative_total,
-        "negative_refused": found.negative_refused,
-        "not_judged": found.not_judged,
-    }
+    return found
 
 
 def _stop(number: int, frame: FrameType | None) -> NoReturn:
@@ -84,11 +83,12 @@ def main() -> int:
         signal.signal(number, _stop)
     threading.Thread(target=_ends_with, args=(os.getppid(),), daemon=True).start()
     try:
-        said = answer(json.loads(sys.stdin.read(MOST_LETTERS)))
+        hide = hides(words_of_the_person(Path("/")))
+        said = answer(json.loads(sys.stdin.read(MOST_LETTERS))).answer(hide)
     except KeyboardInterrupt:
         return 130
     except (CoreError, ArenaError) as error:
-        said = {"error": error.code, "detail": error.message}
+        said = {"error": error.code, "detail": hide(error.message)}
     json.dump(said, sys.stdout)
     return 0
 
