@@ -18,7 +18,8 @@ scripts/setup.sh
 source scripts/env.sh
 ```
 
-`env.sh` keeps every cache inside the checkout. Nothing is installed outside it.
+`scripts/env.sh` puts the caches of the tools in a `.cache` folder of the clone, and the worktrees of one clone share it
+(`scripts/env.sh`).
 
 ## Build the kernel
 
@@ -41,8 +42,9 @@ scripts/check.sh --changed
 scripts/check.sh --only codegen,private-data
 ```
 
-The documentation check is the runner in `docs/guides/check/`. It checks every code block of every Markdown file, every
-link and every anchor, and every command line against the real `--help` of the program.
+The documentation check is the runner in `docs/guides/check/`. It checks the links and the anchors of the Markdown files,
+that every code block has its end, and the blocks that carry a marker (`help`, `parse`, `schema` or `reason`). A command
+line marked `help` is compared with the real `--help` of the program.
 
 <!-- check: reason the runner is run by hand; it exits with a problem while two blocks of the root README are still open -->
 ```bash
@@ -51,8 +53,8 @@ uv run --locked --offline python docs/guides/check/run.py
 
 ## The commands of the program
 
-The commands of the program are checked against their help. A new command is added to the guides only when its help
-says it.
+The command lines of the guides that carry the `help` marker are checked against the help of the program. A new command
+is added to the guides only when its help says it.
 
 <!-- check: help -->
 ```bash
