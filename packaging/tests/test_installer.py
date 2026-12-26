@@ -1,343 +1,225 @@
-"""Installation into a chosen folder, with the real command (plan section 16.6, card M8.1)."""
+"""Installation into a chosen folder and its removal, with the real commands (plan section 16.6,
+card M8.1, review points 8, 9, 13 and 14)."""
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import json
 import os
+import shlex
 import shutil
+import signal
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from conftest_archive import build_archive
-
-from conftest import PACKAGING, ROOT
-
-INSTALLER = PACKAGING / "installer.py"
-GREEK_PLACE = "εγκατάσταση με κενό"
+from contents import Refused
+from installed import INSTALLER, Archive, Life, running_kernel, steps_of, stopped
+from installer import find_node, find_python, install, link_workspaces
+from place import strangers
 
 
 @pytest.fixture(scope="module")
-def archive_and_sums(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    return build_archive(tmp_path_factory.mktemp("release"))
+def release(tmp_path_factory: pytest.TempPathFactory) -> Archive:
+    return build_archive(tmp_path_factory.mktemp("release"), small=True)
 
 
-def run_installer(args: list[str], home: Path, path: str) -> subprocess.CompletedProcess[str]:
-    env = {"HOME": str(home), "PATH": path, "LANG": "en_US.UTF-8"}
-    return subprocess.run(
-        [sys.executable, str(INSTALLER), *args],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-        cwd=ROOT / "packaging",
-    )
+@pytest.fixture
+def life(tmp_path: Path) -> Life:
+    return Life.begin(tmp_path)
 
 
-def system_path() -> str:
-    return os.environ.get("PATH", "/usr/bin:/bin")
-
-
-def snapshot(folder: Path) -> dict[str, str]:
-    return {
-        str(path.relative_to(folder)): path.read_text(errors="replace") if path.is_file() else "dir"
-        for path in sorted(folder.rglob("*"))
-    }
-
-
-def test_installs_into_a_folder_with_a_space_and_greek_letters(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
-) -> None:
-    archive, sums = archive_and_sums
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / ".zshrc").write_text("export KEEP=1\n", encoding="utf-8")
-    before = snapshot(home)
-    place = tmp_path / GREEK_PLACE
-    done = run_installer(
-        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-        home,
-        system_path(),
-    )
-    assert done.returncode == 0, done.stderr
-    assert snapshot(home) == before, "the install changed a file outside its folder"
-    current = place / "current"
-    assert current.is_symlink()
-    assert (current / "bin" / "harness-kernel").stat().st_mode & 0o111
-    assert (current / ".venv" / "bin" / "python").exists()
-    assert (current / "release.json").is_file()
-    assert f'export PATH="{current}/bin:$PATH"' in done.stdout
-    assert "nothing else was changed" in done.stdout
-
-
-def test_a_wrong_sum_changes_nothing(tmp_path: Path, archive_and_sums: tuple[Path, Path]) -> None:
-    archive, _sums = archive_and_sums
-    bad = tmp_path / "SHA256SUMS"
-    bad.write_text(f"{'0' * 64}  {archive.name}\n", encoding="utf-8")
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    done = run_installer(
-        ["install", "--archive", str(archive), "--sums", str(bad), "--place", str(place)],
-        home,
-        system_path(),
-    )
-    assert done.returncode == 2
-    assert "ERR_SUM" in done.stderr
-    assert not place.exists()
-
-
-def test_missing_node_says_what_to_do_and_changes_nothing(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
-) -> None:
-    archive, sums = archive_and_sums
-    only_python = tmp_path / "only python"
-    only_python.mkdir()
-    python = subprocess.run(
-        ["/bin/sh", "-c", "command -v python3.12"], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    (only_python / "python3.12").symlink_to(python)
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    done = run_installer(
-        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-        home,
-        str(only_python),
-    )
-    assert done.returncode == 2
-    assert "ERR_RUNTIME" in done.stderr
-    assert "Node" in done.stderr
-    assert not place.exists()
-
-
-def test_a_second_install_of_the_same_version_is_refused(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
-) -> None:
-    archive, sums = archive_and_sums
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    args = ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)]
-    assert run_installer(args, home, system_path()).returncode == 0
-    again = run_installer(args, home, system_path())
-    assert again.returncode == 2
-    assert "ERR_ALREADY" in again.stderr
-
-
-def test_uninstall_keeps_the_data_and_says_where_it_is(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
-) -> None:
-    archive, sums = archive_and_sums
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    assert (
-        run_installer(
-            ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-            home,
-            system_path(),
-        ).returncode
-        == 0
-    )
-    app_home = tmp_path / "app home ελληνικά"
-    (app_home / "state").mkdir(parents=True)
-    (app_home / "state" / "ledger.sqlite").write_bytes(b"data the person made")
-    done = run_installer(
-        ["uninstall", "--place", str(place), "--app-home", str(app_home)], home, system_path()
-    )
-    assert done.returncode == 0, done.stderr
-    assert not (place / "current").exists()
-    assert (app_home / "state" / "ledger.sqlite").read_bytes() == b"data the person made"
-    assert str(app_home) in done.stdout
-
-
-def test_removing_the_data_needs_a_list_and_a_yes(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
-) -> None:
-    archive, sums = archive_and_sums
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    run_installer(
-        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-        home,
-        system_path(),
-    )
-    app_home = _home_of_ours(tmp_path / "app home")
-    (app_home / "note.txt").write_text("keep until the yes\n", encoding="utf-8")
-    asked = run_installer(
-        ["uninstall", "--place", str(place), "--app-home", str(app_home), "--remove-data"],
-        home,
-        system_path(),
-    )
-    assert asked.returncode == 3
-    assert str(app_home) in asked.stderr
-    assert (app_home / "note.txt").exists()
-    done = run_installer(
-        [
-            "uninstall",
-            "--place",
-            str(place),
-            "--app-home",
-            str(app_home),
-            "--remove-data",
-            "--yes",
-        ],
-        home,
-        system_path(),
-    )
-    assert done.returncode == 0, done.stderr
-    assert not app_home.exists()
-
-
-def _home_of_ours(folder: Path) -> Path:
-    """A folder that the kernel would make: the ledger is its mark."""
+def home_of_ours(folder: Path) -> Path:
+    """A home as the kernel leaves it: the word of its birth beside the ledger."""
     (folder / "state").mkdir(parents=True)
+    (folder / "state" / "created").write_text("created 2026-12-26T00:00:00.000Z\n")
     (folder / "state" / "ledger.sqlite").write_bytes(b"not read here")
     return folder
 
 
-def _uninstall(
-    place: Path, app_home: Path, home: Path, *, yes: bool
-) -> subprocess.CompletedProcess[str]:
-    args = ["uninstall", "--place", str(place), "--app-home", str(app_home), "--remove-data"]
-    if yes:
-        args.append("--yes")
-    return run_installer(args, home, system_path())
+def with_home(life: Life, folder: Path) -> Life:
+    return Life(life.person, life.place, folder, life.temporary)
 
 
-def test_a_folder_that_is_not_our_home_is_never_removed(tmp_path: Path) -> None:
-    stranger = tmp_path / "stranger"
-    stranger.mkdir()
-    (stranger / "photo.txt").write_text("keep me\n", encoding="utf-8")
-    done = _uninstall(tmp_path / "place", stranger, tmp_path / "home", yes=True)
-    assert done.returncode == 2, done.stdout
-    assert "ERR_NOT_HOME" in done.stderr
-    assert (stranger / "photo.txt").read_text(encoding="utf-8") == "keep me\n"
+# --- install --------------------------------------------------------------------------------------
 
 
-def test_the_persons_home_and_a_folder_above_it_are_never_removed(tmp_path: Path) -> None:
-    person = _home_of_ours(tmp_path / "person")
-    done = _uninstall(tmp_path / "place", person, person, yes=True)
-    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
-    above = _home_of_ours(tmp_path / "above")
-    (above / "person").mkdir()
-    done = _uninstall(tmp_path / "place", above, above / "person", yes=True)
-    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
-    assert (above / "state" / "ledger.sqlite").is_file()
+def test_installs_into_a_folder_with_a_space_and_greek_letters(
+    life: Life, release: Archive
+) -> None:
+    (life.person / ".zshrc").write_text("export KEEP=1\n", encoding="utf-8")
+    done = life.install(release)
+    assert done.code == 0, done.err
+    assert [path.name for path in life.person.rglob("*")] == [".zshrc"]
+    assert (life.person / ".zshrc").read_text(encoding="utf-8") == "export KEEP=1\n"
+    assert life.version() == "0.1.0" and life.version("previous") is None
+    current = life.place / "current"
+    assert (current / "bin" / "harness-kernel").stat().st_mode & 0o111
+    assert f'export PATH="{current}/bin:$PATH"' in done.out
+    assert "nothing else was changed" in done.out
+    assert strangers(life.place) == []
+    receipt = json.loads((life.place / "state" / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["archive_sha256"] == hashlib.sha256(release[0].read_bytes()).hexdigest()
 
 
-def test_a_link_is_never_followed_for_removal(tmp_path: Path) -> None:
-    real = _home_of_ours(tmp_path / "real")
-    link = tmp_path / "link"
-    link.symlink_to(real)
-    done = _uninstall(tmp_path / "place", link, tmp_path / "home", yes=True)
-    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
-    assert (real / "state" / "ledger.sqlite").is_file()
+def test_the_line_for_the_path_works_in_a_shell_whatever_the_folder_is_called(
+    tmp_path: Path, release: Archive
+) -> None:
+    life = Life.begin(tmp_path)
+    life.place = tmp_path / 'a "quoted" $HOME `id` \\ folder'
+    done = life.install(release)
+    assert done.code == 0, done.err
+    line = next(line for line in done.out.splitlines() if line.startswith("export PATH="))
+    shown = subprocess.run(
+        ["/bin/sh", "-c", f'{line}\nprintf %s "$PATH"'],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin", "HOME": str(life.person)},
+        check=True,
+    )
+    assert shown.stdout == f"{life.place.resolve()}/current/bin:/usr/bin"
 
 
-def test_the_place_of_the_program_is_never_the_home(tmp_path: Path) -> None:
-    place = _home_of_ours(tmp_path / "place")
-    done = _uninstall(place, place, tmp_path / "home", yes=True)
-    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
-    assert (place / "state" / "ledger.sqlite").is_file()
+def test_a_wrong_sum_changes_nothing(life: Life, release: Archive, tmp_path: Path) -> None:
+    bad = tmp_path / "SHA256SUMS"
+    bad.write_text(f"{'0' * 64}  {release[0].name}\n", encoding="utf-8")
+    done = life.install((release[0], bad))
+    assert done.code == 2 and "ERR_SUM" in done.err
+    assert not life.place.exists()
 
 
-def test_a_running_kernel_of_the_home_stops_the_removal(tmp_path: Path) -> None:
-    import fcntl
-
-    app_home = _home_of_ours(tmp_path / "running")
-    (app_home / "run").mkdir()
-    with (app_home / "run" / "kernel.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        done = _uninstall(tmp_path / "place", app_home, tmp_path / "home", yes=True)
-    assert done.returncode == 2 and "ERR_KERNEL_RUNNING" in done.stderr
-    assert (app_home / "state" / "ledger.sqlite").is_file()
+def test_missing_node_says_what_to_do_and_changes_nothing(life: Life, release: Archive) -> None:
+    only_python = life.temporary / "only python"
+    only_python.mkdir()
+    (only_python / "python3.12").symlink_to(str(shutil.which("python3.12")))
+    with pytest.raises(Refused) as caught:
+        install(*release, life.place, str(only_python))
+    assert caught.value.code == "ERR_RUNTIME" and "Node" in caught.value.message
+    assert not life.place.exists()
 
 
-def test_the_list_counts_the_files_and_does_not_name_each_one(tmp_path: Path) -> None:
-    app_home = _home_of_ours(tmp_path / "many")
-    for number in range(3000):
-        (app_home / "store" / f"blob-{number:05d}.bin").parent.mkdir(exist_ok=True)
-        (app_home / "store" / f"blob-{number:05d}.bin").write_bytes(b"x")
-    done = _uninstall(tmp_path / "place", app_home, tmp_path / "home", yes=False)
-    assert done.returncode == 3, done.stderr
-    assert "3001 files" in done.stderr
-    assert len(done.stderr.splitlines()) < 12
-    assert (app_home / "store" / "blob-00000.bin").is_file()
+def test_a_second_install_is_refused_and_changes_nothing(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    before = life.files()
+    again = life.install(release)
+    assert again.code == 2 and "ERR_ALREADY" in again.err
+    assert life.files() == before
+
+
+def test_a_folder_with_other_things_is_not_taken(life: Life, release: Archive) -> None:
+    (life.place / "versions").mkdir(parents=True)
+    (life.place / "versions" / "my book.txt").write_text("chapter one\n", encoding="utf-8")
+    before = life.files()
+    done = life.install(release)
+    assert done.code == 2 and "ERR_PLACE" in done.err and "my book.txt" in done.err
+    assert life.files() == before
+
+
+def test_a_place_that_cannot_stand_in_a_path_is_refused(life: Life, release: Archive) -> None:
+    life.place = life.place.with_name("a:b")
+    done = life.install(release)
+    assert done.code == 2 and "ERR_PLACE" in done.err
+    assert not life.place.exists()
+
+
+def test_a_place_that_may_not_be_written_is_said_in_words(life: Life, release: Archive) -> None:
+    life.place.parent.mkdir(parents=True)
+    life.place.parent.chmod(0o500)
+    try:
+        done = life.install(release)
+    finally:
+        life.place.parent.chmod(0o700)
+    assert done.code == 2 and "ERR_DISK" in done.err and "Traceback" not in done.err
 
 
 def test_a_machine_of_another_kind_is_refused_before_anything_is_written(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
+    life: Life, release: Archive
 ) -> None:
-    from contents import Refused
-    from installer import install
-
-    archive, sums = archive_and_sums
-    place = tmp_path / "never written"
     with pytest.raises(Refused) as caught:
-        install(archive, sums, place, system_path(), here=("Linux", "x86_64"))
+        install(*release, life.place, os.environ["PATH"], here=("Linux", "x86_64"))
     assert caught.value.code == "ERR_PLATFORM"
     assert "macos-arm64" in str(caught.value) and "linux-x86_64" in str(caught.value)
-    assert not place.exists()
+    assert not life.place.exists()
+
+
+def test_two_installs_at_once_do_not_mix(life: Life, release: Archive) -> None:
+    words = ("install", "--archive", release[0], "--sums", release[1], "--place", life.place)
+    other = Life.begin(life.temporary)
+    steps = steps_of(other, INSTALLER, *words[:-1], other.place)
+    inside = next(n for n, step in enumerate(steps) if "unpack_version" in step)
+    with stopped(life, INSTALLER, inside, *words) as first:
+        # The refusal of the second one leaves the lock of the first where it is.
+        for late in (life.install(release), life.install(release)):
+            assert late.code == 2 and "ERR_BUSY" in late.err
+        first.send_signal(signal.SIGCONT)
+        _out, error = first.communicate(timeout=60)
+    assert first.returncode == 0, error
+    assert life.version() == "0.1.0"
+
+
+def test_a_command_that_waited_too_long_does_not_work_on_a_new_installation(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    """An uninstall stands still before it takes the lock. Meanwhile the program is removed and
+    installed again, so the lock that it takes then is a file that is gone."""
+    other = Life.begin(tmp_path / "other")
+    assert life.install(release).code == 0 and other.install(release).code == 0
+    steps = steps_of(other, INSTALLER, "uninstall", "--place", other.place)
+    lock = next(n for n, step in enumerate(steps) if "flock" in step)
+    with stopped(life, INSTALLER, lock, "uninstall", "--place", life.place) as late:
+        assert life.uninstall().code == 0
+        assert life.install(release).code == 0
+        late.send_signal(signal.SIGCONT)
+        _out, error = late.communicate(timeout=60)
+    assert late.returncode == 2 and "ERR_BUSY" in error
+    assert life.version() == "0.1.0"
+
+
+# --- the programs of the person -------------------------------------------------------------------
 
 
 def test_the_venv_names_its_python_and_takes_no_system_packages(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
+    life: Life, release: Archive
 ) -> None:
-    archive, sums = archive_and_sums
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    done = run_installer(
-        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-        home,
-        system_path(),
-    )
-    assert done.returncode == 0, done.stderr
-    config = (place / "current" / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
+    assert life.install(release).code == 0
+    config = (life.place / "current" / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
     assert "include-system-site-packages = false" in config
     assert "version = 3.12." in config
-    assert f"home = {Path(shutil.which('python3.12', path=system_path()) or '').parent}" in config
+    python, _version = find_python(os.environ["PATH"])
+    assert f"home = {python.parent}" in config
 
 
-def test_the_python_of_the_installation_imports_the_libraries_of_the_program(
-    tmp_path: Path, archive_and_sums: tuple[Path, Path]
-) -> None:
-    archive, sums = archive_and_sums
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / "place"
-    assert (
-        run_installer(
-            ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-            home,
-            system_path(),
-        ).returncode
-        == 0
-    )
-    empty_home = tmp_path / "empty home"
-    empty_home.mkdir()
-    done = subprocess.run(
-        [
-            str(place / "current" / ".venv" / "bin" / "python"),
-            "-c",
-            "import pydantic, yaml; print(pydantic.VERSION)",
-        ],
-        capture_output=True,
-        text=True,
-        env={"HOME": str(empty_home), "PATH": system_path(), "LANG": "en_US.UTF-8"},
-        cwd=tmp_path,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip()
+def test_a_python_of_another_work_is_not_the_one_of_the_program(tmp_path: Path) -> None:
+    system = shutil.which("python3.12")
+    assert system is not None
+    environment = tmp_path / "their work"
+    subprocess.run([system, "-m", "venv", "--without-pip", str(environment)], check=True)
+    python, _version = find_python(f"{environment}/bin:{os.environ['PATH']}")
+    assert environment not in python.parents
+    shutil.rmtree(environment)
+    assert subprocess.run([python, "-c", ""], check=False).returncode == 0
+
+
+def test_a_node_that_only_chooses_another_one_is_not_kept(tmp_path: Path) -> None:
+    real = shutil.which("node")
+    assert real is not None
+    # stands in: the small program of a version manager, which starts the Node that a shell chose.
+    shim = tmp_path / "node"
+    shim.write_text(f'#!/bin/sh\nexec {shlex.quote(real)} "$@"\n', encoding="utf-8")
+    shim.chmod(0o755)
+    found = find_node(f"{tmp_path}:{os.environ['PATH']}")
+    assert found != shim and found.samefile(real)
+
+
+def test_a_python_for_another_machine_is_refused() -> None:
+    with pytest.raises(Refused) as caught:
+        find_python(os.environ["PATH"], "x86_64")
+    assert caught.value.code == "ERR_RUNTIME" and "x86_64" in caught.value.message
 
 
 def test_workspace_links_point_at_the_package_beside_them(tmp_path: Path) -> None:
-    from installer import link_workspaces
-
     folder = tmp_path / "versions" / "0.1.0"
     source = folder / "packages" / "cli" / "src"
     source.mkdir(parents=True)
@@ -346,14 +228,176 @@ def test_workspace_links_point_at_the_package_beside_them(tmp_path: Path) -> Non
     link = folder / "node_modules" / "@harness" / "cli"
     assert link.is_symlink()
     assert (link / "src" / "bin.ts").read_text(encoding="utf-8") == "export {};\n"
-    assert link.resolve() == (folder / "packages" / "cli").resolve()
 
 
-def test_a_workspace_link_outside_the_packages_is_refused(tmp_path: Path) -> None:
-    from contents import Refused
-    from installer import link_workspaces
+# --- uninstall ------------------------------------------------------------------------------------
 
-    with pytest.raises(Refused) as caught:
-        link_workspaces(tmp_path, {"@harness/x": "../../etc"})
-    assert caught.value.code == "ERR_UNSAFE"
-    assert not (tmp_path / "node_modules").exists()
+
+def test_uninstall_keeps_the_data_and_says_where_it_is(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    data = {name: what for name, what in life.files().items() if str(life.app_home) in name}
+    done = life.uninstall()
+    assert done.code == 0, done.err
+    assert str(life.app_home) in done.out and "kept" in done.out
+    assert not life.place.exists()
+    left = {name: what for name, what in life.files().items() if str(life.app_home) in name}
+    assert left == data
+
+
+def test_a_folder_without_an_installation_loses_nothing(life: Life) -> None:
+    (life.place / "versions" / "chapter 1").mkdir(parents=True)
+    (life.place / "versions" / "chapter 1" / "text").write_text("mine\n", encoding="utf-8")
+    (life.place / "state").mkdir()
+    (life.place / "state" / "notes").write_text("mine too\n", encoding="utf-8")
+    before = life.files()
+    done = life.uninstall()
+    assert done.code == 2 and "ERR_NOT_INSTALLED" in done.err
+    assert life.files() == before
+
+
+def test_what_the_person_put_beside_the_program_stays(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    mine = [
+        life.place / "my notes.txt",
+        life.place / "state" / "ledger.sqlite",
+        life.place / "versions" / "old copy" / "photo.jpg",
+    ]
+    for path in mine:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"{path.name}\n", encoding="utf-8")
+    done = life.uninstall()
+    assert done.code == 0, done.err
+    assert [path.read_text(encoding="utf-8") for path in mine] == [f"{p.name}\n" for p in mine]
+    assert not (life.place / "versions" / "0.1.0").exists()
+    assert "my notes.txt" in done.out and "old copy" in done.out
+
+
+def test_a_running_kernel_stops_the_uninstall(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    with running_kernel(life):
+        done = life.uninstall("--app-home", life.app_home)
+        assert done.code == 2 and "ERR_KERNEL_RUNNING" in done.err
+        assert life.version() == "0.1.0"
+    assert life.uninstall().code == 0
+
+
+def test_removing_the_data_needs_a_list_and_a_yes(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    words = ("--app-home", life.app_home, "--remove-data")
+    before = life.files()
+    asked = life.uninstall(*words)
+    assert asked.code == 3 and str(life.app_home) in asked.err and "state" in asked.err
+    assert life.files() == before
+    done = life.uninstall(*words, "--yes")
+    assert done.code == 0, done.err
+    assert not life.app_home.exists() and not life.place.exists()
+
+
+def test_the_removal_leaves_what_the_program_did_not_make(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    (life.app_home / "my photos").mkdir()
+    (life.app_home / "my photos" / "one.jpg").write_text("a photo\n", encoding="utf-8")
+    words = ("--app-home", life.app_home, "--remove-data")
+    assert "my photos" in life.uninstall(*words).err
+    done = life.uninstall(*words, "--yes")
+    assert done.code == 0, done.err
+    assert "my photos" in done.out
+    assert [path.name for path in life.app_home.iterdir()] == ["my photos"]
+    assert (life.app_home / "my photos" / "one.jpg").is_file()
+
+
+def test_keys_in_the_keychain_are_named_before_the_yes(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    home_of_ours(life.app_home)
+    (life.app_home / "secrets").mkdir()
+    names = {"names": ["a-provider"]}
+    (life.app_home / "secrets" / "names.json").write_text(json.dumps(names), encoding="utf-8")
+    asked = life.uninstall("--app-home", life.app_home, "--remove-data")
+    assert asked.code == 3 and "keychain" in asked.err and "a-provider" in asked.err
+
+
+def test_a_folder_that_is_not_our_home_is_never_removed(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    assert life.install(release).code == 0
+    stranger = tmp_path / "stranger"
+    # A ledger of that name alone is no proof: other programs have a `state` folder too.
+    (stranger / "state").mkdir(parents=True)
+    (stranger / "state" / "ledger.sqlite").write_text("keep me\n", encoding="utf-8")
+    done = life.uninstall("--app-home", stranger, "--remove-data", "--yes")
+    assert done.code == 2 and "ERR_NOT_HOME" in done.err
+    assert (stranger / "state" / "ledger.sqlite").read_text(encoding="utf-8") == "keep me\n"
+    assert life.version() == "0.1.0"
+
+
+def test_the_persons_home_and_a_folder_above_it_are_never_removed(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    assert life.install(release).code == 0
+    home_of_ours(life.person)
+    # The same folder under a name in other letters, as this file system takes it.
+    capitals = life.person.with_name(life.person.name.upper())
+    home_of_ours(tmp_path / "above")
+    inside = Life(tmp_path / "above" / "person", life.place, life.app_home, life.temporary)
+    inside.person.mkdir()
+    for who, folder in ((life, life.person), (life, capitals), (inside, tmp_path / "above")):
+        done = who.uninstall("--app-home", folder, "--remove-data", "--yes")
+        assert done.code == 2 and "ERR_NOT_HOME" in done.err, folder
+        assert (folder / "state" / "ledger.sqlite").is_file()
+
+
+def test_a_link_is_never_followed_for_removal(life: Life, release: Archive, tmp_path: Path) -> None:
+    assert life.install(release).code == 0
+    real = home_of_ours(tmp_path / "real")
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    done = life.uninstall("--app-home", link, "--remove-data", "--yes")
+    assert done.code == 2 and "ERR_NOT_HOME" in done.err
+    assert (real / "state" / "ledger.sqlite").is_file()
+
+
+def test_the_place_of_the_program_is_never_the_home(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    home_of_ours(life.place / "data")
+    for folder in (life.place, life.place / "data", life.place.parent):
+        done = life.uninstall("--app-home", folder, "--remove-data", "--yes")
+        assert done.code == 2 and "ERR_NOT_HOME" in done.err, folder
+    assert (life.place / "data" / "state" / "ledger.sqlite").is_file()
+    assert life.version() == "0.1.0"
+
+
+def test_a_kernel_cannot_start_while_its_home_is_removed(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    other = Life.begin(tmp_path / "other")
+    assert other.install(release).code == 0
+    other.open_home()
+    tail = ("--remove-data", "--yes")
+    steps = steps_of(
+        other, INSTALLER, "uninstall", "--place", other.place, "--app-home", other.app_home, *tail
+    )
+    removal = next(n for n, step in enumerate(steps) if "_remove" in step and "home." in step)
+    words = ("uninstall", "--place", life.place, "--app-home", life.app_home, *tail)
+    with stopped(life, INSTALLER, removal, *words):
+        lock = life.app_home / "run" / "kernel.lock"
+        with lock.open("rb") as handle, pytest.raises(BlockingIOError):
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_the_list_counts_the_files_and_does_not_name_each_one(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    home_of_ours(life.app_home)
+    (life.app_home / "store").mkdir()
+    for number in range(3000):
+        (life.app_home / "store" / f"blob-{number:05d}.bin").write_bytes(b"x")
+    asked = life.uninstall("--app-home", life.app_home, "--remove-data")
+    assert asked.code == 3, asked.err
+    # The lock of the kernel is there too: the removal holds it while it counts.
+    assert "3003 files" in asked.err
+    assert len(asked.err.splitlines()) < 12

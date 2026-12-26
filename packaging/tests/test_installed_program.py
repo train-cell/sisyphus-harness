@@ -1,0 +1,212 @@
+"""The installed program at work: the whole archive, installed by the kit that lies beside it, far
+from the checkout (plan section 16.6, card M8.1, review points 1 and 15).
+
+Only its kernel is another one than in a release: it was built for tests, so it keeps no secret in
+the keychain of whoever runs this."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import subprocess
+import urllib.request
+from pathlib import Path
+
+import pytest
+from conftest_archive import whole_release
+from contents import Refused, command_name
+from installed import Computer
+from parts import check_names_nobody
+
+from conftest import ROOT
+
+
+def test_the_command_says_its_version_and_its_help(computer: Computer) -> None:
+    for words in (("--help",), ("web", "--help"), ("learn", "--help")):
+        done = computer.run(*words)
+        assert done.returncode == 0 and done.stdout, done.stderr
+
+
+def test_the_doctor_finds_the_kernel_of_the_installation(computer: Computer) -> None:
+    done = computer.run("doctor", "--json")
+    assert '"kernel"' in done.stdout, (done.stdout, done.stderr)
+    assert "cargo build" not in done.stdout
+
+
+def test_the_demo_plays_to_its_end_without_a_network(computer: Computer) -> None:
+    done = computer.run("demo", "--offline")
+    assert done.returncode == 0, (done.stdout[-600:], done.stderr[-600:])
+
+
+def test_the_studio_opens_from_the_installed_program(computer: Computer) -> None:
+    server = subprocess.Popen(
+        computer.command("web", "--port", "0"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=computer.environment,
+        cwd=computer.life.person,
+    )
+    try:
+        assert server.stdout is not None and server.stderr is not None
+        found = re.search(r"http://127\.0\.0\.1:\d+", server.stdout.readline())
+        assert found is not None, server.stderr.read()
+        address = found.group(0)
+        with urllib.request.urlopen(f"{address}/", timeout=30) as answer:
+            page = answer.read().decode("utf-8")
+        assets = re.findall(r'(?:src|href)="(/assets/[^"]+)"', page)
+        assert len(assets) >= 2, page
+        for asset in assets:
+            with urllib.request.urlopen(f"{address}{asset}", timeout=30) as answer:
+                assert answer.status == 200 and len(answer.read()) > 1000
+    finally:
+        server.send_signal(signal.SIGINT)
+        out, err = server.communicate(timeout=60)
+    assert server.returncode == 0, (out, err)
+
+
+def test_the_formula_puts_the_same_program_together(
+    release_folder: Path, computer: Computer, tmp_path: Path
+) -> None:
+    dist = whole_release(release_folder)[1]
+    unpacked, prefix = tmp_path / "unpacked", tmp_path / "prefix"
+    unpacked.mkdir()
+    subprocess.run(["/usr/bin/tar", "-xzf", dist["archive"], "-C", unpacked], check=True)
+    # The names that Homebrew has in its own folders.
+    runtimes, venv = tmp_path / "opt", computer.version / ".venv" / "bin"
+    runtimes.mkdir()
+    (runtimes / "node").symlink_to((venv / "node").resolve())
+    (runtimes / "python3.12").symlink_to((venv / "python").resolve())
+    stand_in = Path(__file__).with_name("homebrew_stand_in.rb")
+    done = subprocess.run(
+        ["/usr/bin/ruby", stand_in, dist["formula"], prefix, runtimes, runtimes],
+        capture_output=True,
+        text=True,
+        cwd=unpacked,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    ours, theirs = computer.version, prefix / "libexec"
+    for folder, _names, files in os.walk(ours):
+        inside = Path(folder).relative_to(ours)
+        missing = [name for name in files if not (theirs / inside / name).exists()]
+        assert not missing, (inside, missing)
+    demo = subprocess.run(
+        [prefix / "bin" / command_name(), "demo", "--offline"],
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.life.person,
+        timeout=300,
+        check=False,
+    )
+    assert demo.returncode == 0, (demo.stdout[-600:], demo.stderr[-600:])
+
+
+def test_the_python_programs_find_the_packages_of_the_installation(computer: Computer) -> None:
+    python = computer.version / ".venv" / "bin" / "python"
+    names = sorted(path.name for path in (computer.version / "python").iterdir())
+    assert len(names) >= 6
+    text = f"import pydantic, yaml, {', '.join(names)}; print({names[0]}.__file__)"
+    done = subprocess.run(
+        [str(python), "-c", text],
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.life.person,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert Path(done.stdout.strip()).is_relative_to(computer.version)
+
+
+def test_the_memory_program_answers(computer: Computer) -> None:
+    """The kernel starts it for the skills that were learnt; the list of them comes from it."""
+    done = computer.run("learn", "--json")
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert "set up" not in done.stdout + done.stderr
+
+
+def test_every_library_that_the_program_names_is_there(computer: Computer) -> None:
+    """Each `import` of each file of the program is looked up from its own place."""
+    script = """
+      import { readdirSync, readFileSync } from "node:fs";
+      import { findPackageJSON, isBuiltin } from "node:module";
+      import { join } from "node:path";
+      import { pathToFileURL } from "node:url";
+      const [asked, missing] = [new Set(), new Set()];
+      for (const top of ["packages", "vendor"])
+        for (const one of readdirSync(top, { recursive: true, withFileTypes: true })) {
+          if (!one.isFile() || !/\\.(ts|mjs)$/.test(one.name)) continue;
+          const path = join(process.cwd(), one.parentPath, one.name);
+          const text = readFileSync(path, "utf8");
+          const names = /^(?:import|export)[^"';]*from "([^."][^"]*)";$/gm;
+          for (const [, name] of text.matchAll(names)) {
+            if (isBuiltin(name)) continue;
+            asked.add(name);
+            let found;
+            try { found = findPackageJSON(name, pathToFileURL(path)); } catch { found = undefined; }
+            if (found === undefined) missing.add(`${one.name} needs ${name}`);
+          }
+        }
+      console.log(JSON.stringify({ asked: asked.size, missing: [...missing] }));
+    """
+    node = computer.version / ".venv" / "bin" / "node"
+    done = subprocess.run(
+        [str(node), "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.version,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout)
+    assert said["asked"] > 20 and said["missing"] == []
+
+
+def test_the_code_index_beside_the_kernel_starts(computer: Computer) -> None:
+    """The kernel starts it with the folder of a project, and it ends when nobody asks any more."""
+    helper = computer.version / "bin" / "harness-code"
+    done = subprocess.run(
+        [str(helper), str(computer.version / "schemas")],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_node_that_is_gone_is_said_in_words(computer: Computer) -> None:
+    link = computer.version / ".venv" / "bin" / "node"
+    real = link.readlink()
+    link.unlink()
+    link.symlink_to("/nowhere/node")
+    try:
+        done = computer.run("--help")
+    finally:
+        link.unlink()
+        link.symlink_to(real)
+    assert done.returncode == 127
+    assert "/nowhere/node" in done.stderr and "install" in done.stderr
+
+
+def test_no_installed_file_names_a_folder_of_this_computer(computer: Computer) -> None:
+    """The two programs are the ones for tests here: `parts.py` looks at the real ones. And what
+    Python has compiled in the installation, after it, names the folder of the installation."""
+    files = [
+        path
+        for path in computer.version.rglob("*")
+        if path.is_file()
+        and not path.is_symlink()
+        and path.parent.name not in ("bin", "__pycache__")
+        and path.name != "pyvenv.cfg"
+    ]
+    assert len(files) > 3000
+    check_names_nobody(files, ROOT, os.environ)
+    with pytest.raises(Refused) as caught:
+        check_names_nobody([computer.version / "bin" / "harness-kernel"], ROOT, os.environ)
+    assert caught.value.code == "ERR_PRIVATE"

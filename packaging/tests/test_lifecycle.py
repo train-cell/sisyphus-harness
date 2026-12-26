@@ -1,448 +1,287 @@
-"""Upgrade, rollback and their kills: real kernels, real processes, real SIGKILL.
+"""Upgrade: what it refuses before the first change, and what it leaves. Real commands and kernels.
 
-Plan section 16.6, Appendix A "Migration contract", card M8.1, order points 5 and 6."""
+Plan section 16.6, Appendix A "Migration contract", card M8.1, review points 9 to 13. The kills are
+in `test_cut_off.py`, the way back is in `test_rollback.py`."""
 
 from __future__ import annotations
 
 import json
-import os
+import shutil
 import signal
 import sqlite3
 import stat
 import subprocess
 import sys
-import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest_archive import DEBUG_KERNEL, build_archive
+from conftest_archive import build_archive
+from contents import ROOT, program_schema
+from installed import LIFECYCLE, Archive, Life, newest, old_ledger, running_kernel
 
-from conftest import PACKAGING, ROOT, short_home
-
-LIFECYCLE = PACKAGING / "lifecycle.py"
-HOLD = PACKAGING / "tests" / "hold_upgrade.py"
-INSTALLER = PACKAGING / "installer.py"
-STEPS = ["backup", "staged", "trial", "switched", "migrated"]
-GREEK = "εγκατάσταση ελληνικά"
+NOW = program_schema(ROOT)
 
 
 @pytest.fixture(scope="module")
-def releases(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[Path, Path]]:
+def releases(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Archive]:
+    """0.1.0 is a program of the schema before this one, 0.1.1 is the program of today."""
     base = tmp_path_factory.mktemp("releases")
-    old = base / "old"
-    new = base / "new"
-    old.mkdir()
-    new.mkdir()
-    return {"0.1.0": build_archive(old, "0.1.0"), "0.1.1": build_archive(new, "0.1.1")}
-
-
-def env_of(home: Path) -> dict[str, str]:
     return {
-        "HOME": str(home),
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "LANG": "en_US.UTF-8",
+        "0.1.0": build_archive(base / "old", "0.1.0", small=True, schema=NOW - 1),
+        "0.1.1": build_archive(base / "new", "0.1.1", small=True),
+        "0.1.2": build_archive(base / "next", "0.1.2", small=True),
     }
 
 
-def passphrase(folder: Path) -> Path:
-    path = folder / "passphrase.txt"
-    path.write_text("a passphrase made for this test only\n", encoding="utf-8")
-    return path
+@pytest.fixture
+def life(tmp_path: Path, releases: dict[str, Archive]) -> Life:
+    """0.1.0 is installed, and its ledger has one session."""
+    life = Life.begin(tmp_path)
+    assert life.install(releases["0.1.0"]).code == 0
+    old_ledger(life, NOW - 1, "before")
+    return life
 
 
-def run(script: Path, args: list[str], home: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(script), *args],
-        capture_output=True,
-        text=True,
-        env=env_of(home),
-        check=False,
-        cwd=ROOT / "packaging",
-    )
+def refused(life: Life, archive: Archive, code: str, *words: object) -> str:
+    """The upgrade says `code` and changes nothing: no byte, no folder, no name."""
+    before = life.files()
+    done = life.upgrade(archive, *words)
+    assert done.code == 2 and code in done.err, done.err
+    after = life.files()
+    # The lock files are made by whoever looks first, and hold nothing.
+    for lock in ("run", "run/kernel.lock"):
+        after.pop(str(life.app_home / lock), None)
+        before.pop(str(life.app_home / lock), None)
+    assert after == before
+    return done.err
 
 
-def kernel_start_once(kernel: Path, app_home: Path, secret: Path) -> None:
-    """Starts a real kernel on the home: it migrates the ledger, then stops with nobody asking."""
-    done = subprocess.run(
-        [
-            str(kernel),
-            "--app-home",
-            str(app_home),
-            "--idle-exit",
-            "1",
-            "--secret-store",
-            "vault",
-            "--vault-passphrase-file",
-            str(secret),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
+def test_a_good_upgrade_switches_migrates_and_keeps_a_backup(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    done = life.upgrade(releases["0.1.1"])
+    assert done.code == 0, done.err
+    assert (life.version(), life.version("previous")) == ("0.1.1", "0.1.0")
+    assert newest(life.ledger) == NOW and life.sessions() == {"before"}
+    [backup] = life.copies()
+    assert str(backup) in done.out
+    assert newest(backup) == NOW - 1 and life.sessions(backup) == {"before"}
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    receipt = json.loads((life.place / "state" / "receipt.json").read_text(encoding="utf-8"))
+    assert (receipt["version"], receipt["previous"]) == ("0.1.1", "0.1.0")
+    assert not (life.place / "state" / "journal.json").exists()
+    life.open_home()
 
 
-def install_old(tmp_path: Path, releases: dict[str, tuple[Path, Path]]) -> tuple[Path, Path]:
-    """An installation of 0.1.0 in a spaced Greek folder, and a home with a ledger."""
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / GREEK / "place with space"
-    archive, sums = releases["0.1.0"]
-    done = run(
-        INSTALLER,
-        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-        home,
-    )
-    assert done.returncode == 0, done.stderr
-    app_home = short_home() / "d ελληνικά"
-    kernel_start_once(DEBUG_KERNEL, app_home, passphrase(tmp_path))
-    return place, app_home
+def test_no_copy_of_the_ledger_stays_outside_of_the_home(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    assert life.upgrade(releases["0.1.1"]).code == 0
+    assert list(life.temporary.iterdir()) == []
 
 
-def upgrade_args(place: Path, app_home: Path, releases: dict[str, tuple[Path, Path]]) -> list[str]:
+def test_an_upgrade_before_the_first_start_needs_no_ledger(
+    tmp_path: Path, releases: dict[str, Archive]
+) -> None:
+    life = Life.begin(tmp_path)
+    assert life.install(releases["0.1.0"]).code == 0
+    done = life.upgrade(releases["0.1.1"])
+    assert done.code == 0 and "no backup" in done.out, done.err
+    assert life.version() == "0.1.1" and not life.app_home.exists()
+    life.open_home()
+
+
+def test_two_upgrades_one_after_the_other(life: Life, releases: dict[str, Archive]) -> None:
+    assert life.upgrade(releases["0.1.1"]).code == 0
+    assert life.upgrade(releases["0.1.2"]).code == 0
+    assert (life.version(), life.version("previous")) == ("0.1.2", "0.1.1")
+    assert life.rollback("--yes").code == 0
+    assert (life.version(), life.version("previous")) == ("0.1.1", None)
+    assert life.sessions() == {"before"}
+
+
+# --- refusals before the first change -------------------------------------------------------------
+
+
+def test_a_newer_ledger_is_refused(life: Life, releases: dict[str, Archive]) -> None:
+    with sqlite3.connect(life.ledger) as db:
+        row = (999, "from a newer program", "0" * 64, "2026-12-26T00:00:00Z")
+        db.execute("INSERT INTO schema_migrations VALUES (?, ?, ?, ?)", row)
+    db.close()
+    refused(life, releases["0.1.1"], "ERR_NEWER_LEDGER")
+
+
+def test_a_damaged_ledger_is_refused(life: Life, releases: dict[str, Archive]) -> None:
+    with life.ledger.open("r+b") as handle:
+        handle.seek(4096 * 3)
+        handle.write(b"\x00" * 4096 * 4)
+    refused(life, releases["0.1.1"], "ERR_LEDGER")
+
+
+def test_a_ledger_that_is_gone_is_not_replaced_by_an_empty_one(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    life.ledger.unlink()
+    refused(life, releases["0.1.1"], "ERR_LEDGER")
+
+
+def test_the_same_and_an_older_version_are_refused(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    refused(life, releases["0.1.0"], "ERR_ALREADY")
+    assert life.upgrade(releases["0.1.2"]).code == 0
+    refused(life, releases["0.1.1"], "ERR_OLDER")
+
+
+def test_a_home_that_is_named_wrongly_is_refused(
+    life: Life, releases: dict[str, Archive], tmp_path: Path
+) -> None:
+    for wrong in (tmp_path / "not there", life.person):
+        refused(life, releases["0.1.1"], "ERR_NO_HOME", "--app-home", wrong)
+    assert life.upgrade(releases["0.1.1"], "--app-home", life.app_home).code == 0
+
+
+def test_a_running_kernel_stops_the_upgrade(life: Life, releases: dict[str, Archive]) -> None:
+    shutil.rmtree(life.app_home)
+    life.open_home()
+    with running_kernel(life):
+        done = life.upgrade(releases["0.1.1"])
+        assert done.code == 2 and "ERR_KERNEL_RUNNING" in done.err
+        assert life.version() == "0.1.0" and life.copies() == []
+        assert not (life.place / "state" / "journal.json").exists()
+
+
+def test_too_little_room_for_the_copies_is_said_before_the_first_one(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    # A ledger with a hole of the size of the disk: the file system gives it no block, and a copy of
+    # it would need all of them.
+    free = shutil.disk_usage(life.app_home).free
+    with life.ledger.open("r+b") as handle:
+        handle.truncate(free // 4096 * 4096)
+    before = life.ledger.stat().st_blocks
+    done = life.upgrade(releases["0.1.1"])
+    assert done.code == 2 and ("ERR_NO_SPACE" in done.err or "ERR_LEDGER" in done.err), done.err
+    assert life.ledger.stat().st_blocks == before
+    assert life.version() == "0.1.0" and life.copies() == []
+
+
+# --- failures in the middle -----------------------------------------------------------------------
+
+
+def one_kilobyte_a_file() -> None:
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+
+def test_a_full_disk_changes_nothing(life: Life, releases: dict[str, Archive]) -> None:
+    # stands in: a full disk. This computer cannot fill one without rights, so each file that the
+    # upgrade writes ends at one kilobyte.
+    before = life.files()
     archive, sums = releases["0.1.1"]
-    return [
-        "upgrade",
-        "--place",
-        str(place),
-        "--archive",
-        str(archive),
-        "--sums",
-        str(sums),
-        "--app-home",
-        str(app_home),
-        "--secret-store",
-        "vault",
-        "--vault-passphrase-file",
-        str(passphrase(place.parent)),
-    ]
-
-
-def snapshot(folder: Path) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for path in sorted(folder.rglob("*")):
-        key = str(path.relative_to(folder))
-        if path.is_symlink():
-            found[key] = "link:" + str(path.readlink())
-        elif path.is_file():
-            found[key] = f"file:{path.stat().st_size}"
-        else:
-            found[key] = "dir"
-    return found
-
-
-def ledger_of(app_home: Path) -> Path:
-    return app_home / "state" / "ledger.sqlite"
-
-
-def integrity(path: Path) -> str:
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
-        return str(db.execute("PRAGMA integrity_check").fetchone()[0])
-
-
-def schema_max(path: Path) -> int:
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
-        return int(db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0])
-
-
-def target(place: Path, name: str) -> str:
-    return (place / name).resolve().name
-
-
-def test_a_good_upgrade_switches_the_version_and_keeps_a_backup(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
-) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    done = run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path / "home")
-    assert done.returncode == 0, done.stderr
-    assert target(place, "current") == "0.1.1"
-    assert target(place, "previous") == "0.1.0"
-    backups = sorted((app_home / "state").glob("ledger-backup-0.1.0-*.sqlite"))
-    assert len(backups) == 1
-    assert integrity(backups[0]) == "ok"
-    assert integrity(ledger_of(app_home)) == "ok"
-    assert schema_max(ledger_of(app_home)) == schema_max(backups[0])
-    assert not (place / "state" / "journal.json").exists()
-    receipt = json.loads((place / "state" / "receipt.json").read_text(encoding="utf-8"))
-    assert receipt["version"] == "0.1.1"
-
-
-def test_a_newer_ledger_is_refused_before_anything_changes(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
-) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    with sqlite3.connect(ledger_of(app_home)) as db:
-        db.execute(
-            "INSERT INTO schema_migrations (version, name, sha256, applied_utc) "
-            "VALUES (999, 'from a newer program', ?, '2026-12-26T00:00:00Z')",
-            ("0" * 64,),
-        )
-    before_place = snapshot(place)
-    before_home = snapshot(app_home)
-    done = run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path / "home")
-    assert done.returncode == 2
-    assert "ERR_NEWER_LEDGER" in done.stderr
-    assert snapshot(place) == before_place
-    assert snapshot(app_home) == before_home
-
-
-@pytest.mark.parametrize("step", STEPS)
-def test_a_kill_at_each_step_leaves_a_complete_version(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]], step: str
-) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    args = upgrade_args(place, app_home, releases)
-    held = subprocess.Popen(
-        [sys.executable, str(HOLD), step, *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=env_of(tmp_path / "home"),
-        cwd=ROOT / "packaging",
-    )
-    try:
-        assert held.stdout is not None
-        assert held.stdout.readline().strip() == f"held at {step}"
-        held.send_signal(signal.SIGKILL)
-    finally:
-        held.wait(timeout=60)
-    assert held.returncode == -signal.SIGKILL
-    current = target(place, "current")
-    assert current in {"0.1.0", "0.1.1"}
-    assert (place / "versions" / current / "bin" / "harness-kernel").is_file()
-    assert integrity(ledger_of(app_home)) == "ok"
-    for backup in (app_home / "state").glob("ledger-backup-*.sqlite"):
-        assert integrity(backup) == "ok"
-    resumed = run(
-        LIFECYCLE, [*upgrade_args(place, app_home, releases), "--resume"], tmp_path / "home"
-    )
-    assert resumed.returncode == 0, resumed.stderr
-    assert target(place, "current") == "0.1.1"
-    assert not (place / "state" / "journal.json").exists()
-    new_facts = json.loads(
-        (place / "versions" / "0.1.1" / "release.json").read_text(encoding="utf-8")
-    )
-    assert schema_max(ledger_of(app_home)) == new_facts["program_schema"]
-
-
-def test_a_full_disk_stands_in_as_a_size_limit_and_nothing_is_switched(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
-) -> None:
-    # stands in: a full disk. This computer cannot fill a disk without rights, so the write
-    # of the upgrade gets a size limit of one kilobyte, which the kernel's own limit does not reach.
-    place, app_home = install_old(tmp_path, releases)
-    before_home = snapshot(app_home)
-
-    def small_files() -> None:
-        import resource
-
-        resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-
+    words = ("upgrade", "--place", life.place, "--archive", archive, "--sums", sums)
     done = subprocess.run(
-        [sys.executable, str(LIFECYCLE), *upgrade_args(place, app_home, releases)],
+        [sys.executable, str(LIFECYCLE), *map(str, words)],
         capture_output=True,
         text=True,
-        env=env_of(tmp_path / "home"),
-        cwd=ROOT / "packaging",
-        preexec_fn=small_files,
+        env=life.environment,
+        preexec_fn=one_kilobyte_a_file,
         check=False,
     )
-    assert done.returncode != 0
-    assert target(place, "current") == "0.1.0"
-    assert snapshot(app_home) == before_home
-    assert not (place / "versions" / "0.1.1").exists()
+    assert done.returncode == 2 and "Traceback" not in done.stderr, done.stderr
+    after = life.files()
+    for lock in ("run", "run/kernel.lock"):
+        after.pop(str(life.app_home / lock), None)
+    assert after == before
+    assert life.upgrade(releases["0.1.1"]).code == 0
 
 
-def settle(log: Path) -> None:
-    """The kernel writes its start-up lines after its socket appears: wait for a quiet log."""
-    last, quiet = -1, 0
-    for _ in range(200):
-        size = log.stat().st_size if log.exists() else 0
-        quiet = quiet + 1 if size == last else 0
-        last = size
-        if quiet >= 5:
-            return
-        time.sleep(0.05)
+def spoil_a_migration(life: Life) -> None:
+    """The ledger says that another program made one of its tables, so the kernel of today refuses
+    to open it (`check_applied` in migrate.rs)."""
+    with sqlite3.connect(life.ledger) as db:
+        db.execute("UPDATE schema_migrations SET sha256 = ? WHERE version = 3", ("0" * 64,))
+    db.close()
 
 
-def test_a_running_kernel_stops_the_upgrade_before_anything_changes(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+def test_a_ledger_that_the_new_version_does_not_open_stops_at_the_copy(
+    life: Life, releases: dict[str, Archive]
 ) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    before_place = snapshot(place)
-    kernel = subprocess.Popen(
-        [
-            str(DEBUG_KERNEL),
-            "--app-home",
-            str(app_home),
-            "--secret-store",
-            "vault",
-            "--vault-passphrase-file",
-            str(passphrase(tmp_path)),
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        socket = app_home / "run" / "kernel.sock"
-        while not socket.exists() and kernel.poll() is None:
-            time.sleep(0.05)
-        settle(app_home / "logs" / "kernel.log")
-        # The kernel's own start-up (its socket, its log, its migrated ledger) is the state that the
-        # refused upgrade must leave alone: the snapshot is taken after it.
-        before_home = snapshot(app_home)
-        done = run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path / "home")
-        assert done.returncode == 2
-        assert "ERR_KERNEL_RUNNING" in done.stderr
-        assert snapshot(place) == before_place
-        assert snapshot(app_home) == before_home
-    finally:
-        kernel.send_signal(signal.SIGTERM)
-        kernel.wait(timeout=60)
+    spoil_a_migration(life)
+    error = refused(life, releases["0.1.1"], "ERR_TRIAL")
+    assert "nothing was changed" in error
+    assert list(life.temporary.iterdir()) == []
 
 
-def test_rollback_names_what_changed_and_gives_back_the_old_version(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+def test_a_migration_that_fails_on_the_real_ledger_gives_back_the_old_version(
+    life: Life, releases: dict[str, Archive]
 ) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    assert (
-        run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path / "home").returncode == 0
-    )
-    with sqlite3.connect(ledger_of(app_home)) as db:
-        db.execute(
-            "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, "
-            "updated_at) VALUES ('after-upgrade', 'tui', 'ask', 'profile', 'idle', "
-            "'2026-12-26T01:00:00Z', '2026-12-26T01:00:00Z')"
-        )
-    before = snapshot(place)
-    asked = run(
-        LIFECYCLE,
-        ["rollback", "--place", str(place), "--app-home", str(app_home)],
-        tmp_path / "home",
-    )
-    assert asked.returncode == 3
-    assert "sessions" in asked.stderr
-    assert snapshot(place) == before
-    done = run(
-        LIFECYCLE,
-        ["rollback", "--place", str(place), "--app-home", str(app_home), "--yes"],
-        tmp_path / "home",
-    )
-    assert done.returncode == 0, done.stderr
-    assert target(place, "current") == "0.1.0"
-    kept = sorted((app_home / "state").glob("ledger-before-rollback-*.sqlite"))
-    assert len(kept) == 1
-    with sqlite3.connect(kept[0]) as db:
-        assert (
-            db.execute(
-                "SELECT count(*) FROM sessions WHERE session_id = 'after-upgrade'"
-            ).fetchone()[0]
-            == 1
-        )
-    assert integrity(ledger_of(app_home)) == "ok"
+    """The trial was good, and then the disk lets nobody write into the folder of the ledger."""
+    steps = steps_before_the_migration(life, releases["0.1.1"])
+    archive, sums = releases["0.1.1"]
+    words = ("upgrade", "--place", life.place, "--archive", archive, "--sums", sums)
+    life.run(LIFECYCLE, *words, cut=("kill", steps))
+    assert life.version() == "0.1.1", "the kill is not after the switch"
+    spoil_a_migration(life)
+    done = life.upgrade(releases["0.1.1"], "--resume")
+    assert done.code == 2 and "ERR_MIGRATION" in done.err and "0.1.0 runs again" in done.err
+    assert life.version() == "0.1.0" and life.version("previous") is None
+    assert not (life.place / "versions" / "0.1.1").exists()
+    # The old version reads the ledger as it is, so nothing was replaced and no copy stays.
+    assert newest(life.ledger) == NOW - 1 and life.sessions() == {"before"}
+    assert life.copies() == []
+    assert not (life.place / "state" / "journal.json").exists()
 
 
-def test_a_kernel_cannot_start_while_an_upgrade_holds_the_home(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+def steps_before_the_migration(life: Life, archive: Archive) -> int:
+    """The number of the first step after the switch, from a whole run on a copy of this life."""
+    from installed import steps_of
+
+    copy = life.copy()
+    words = ("upgrade", "--place", copy.place, "--archive", archive[0], "--sums", archive[1])
+    steps = steps_of(copy, LIFECYCLE, *words)
+    switch = max(n for n, step in enumerate(steps) if "place.point: temporary.replace" in step)
+    return switch + 1
+
+
+# --- the journal ----------------------------------------------------------------------------------
+
+
+def test_resume_without_an_unfinished_upgrade_is_refused(
+    life: Life, releases: dict[str, Archive]
 ) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    held = subprocess.Popen(
-        [sys.executable, str(HOLD), "backup", *upgrade_args(place, app_home, releases)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=env_of(tmp_path / "home"),
-        cwd=ROOT / "packaging",
-    )
-    try:
-        assert held.stdout is not None
-        assert held.stdout.readline().strip() == "held at backup"
-        started = subprocess.run(
-            [
-                str(DEBUG_KERNEL),
-                "--app-home",
-                str(app_home),
-                "--idle-exit",
-                "1",
-                "--secret-store",
-                "vault",
-                "--vault-passphrase-file",
-                str(passphrase(tmp_path)),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-        assert started.returncode != 0, "a kernel started while the upgrade held the home"
-    finally:
-        held.send_signal(signal.SIGKILL)
-        held.wait(timeout=60)
-    kernel_start_once(DEBUG_KERNEL, app_home, passphrase(tmp_path))
+    refused(life, releases["0.1.1"], "ERR_JOURNAL", "--resume")
 
 
-def test_a_long_greek_place_name_still_upgrades(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda data: data | {"trial": "/Users"},
+        lambda data: data | {"backup": "/etc/hosts"},
+        lambda data: data | {"kept": ["../../notes.sqlite"]},
+        lambda data: data | {"new": "../../.."},
+        lambda data: data | {"previous": "/"},
+        lambda data: data | {"more": True},
+        lambda _data: {},
+    ],
+    ids=["trial", "backup", "kept", "new", "previous", "a word more", "empty"],
+)
+def test_a_journal_that_names_other_files_is_refused(
+    life: Life, releases: dict[str, Archive], change: Callable[[dict[str, object]], object]
 ) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    place = tmp_path / ("ελληνικά-φάκελος-" * 8) / "place"
-    archive, sums = releases["0.1.0"]
-    done = run(
-        INSTALLER,
-        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
-        home,
-    )
-    assert done.returncode == 0, done.stderr
-    app_home = short_home() / "d ελληνικά"
-    kernel_start_once(DEBUG_KERNEL, app_home, passphrase(tmp_path))
-    upgraded = run(LIFECYCLE, upgrade_args(place, app_home, releases), home)
-    assert upgraded.returncode == 0, upgraded.stderr
-    assert target(place, "current") == "0.1.1"
-
-
-def test_the_backup_has_the_owner_only_rights(
-    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
-) -> None:
-    place, app_home = install_old(tmp_path, releases)
-    assert run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path).returncode == 0
-    backups = list((app_home / "state").glob("ledger-backup-*.sqlite"))
-    assert len(backups) == 1
-    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
-    assert stat.S_IMODE(ledger_of(app_home).stat().st_mode) == 0o600
-
-
-def test_the_new_version_is_flushed_to_the_disk_before_the_switch(tmp_path: Path) -> None:
-    from lifecycle import sync_tree
-
-    folder = tmp_path / "version"
-    (folder / "a" / "b").mkdir(parents=True)
-    (folder / "a" / "b" / "x.txt").write_text("x", encoding="utf-8")
-    (folder / "y").write_text("y", encoding="utf-8")
-    assert sync_tree(folder) == 5
-
-
-def test_the_hold_option_is_not_part_of_the_program(tmp_path: Path) -> None:
-    # The hold of the kill tests lives in the test runner, not in the program the person runs.
-    done = run(
-        LIFECYCLE,
-        [
-            "upgrade",
-            "--place",
-            str(tmp_path / "place"),
-            "--archive",
-            str(tmp_path / "a.tar.gz"),
-            "--sums",
-            str(tmp_path / "SHA256SUMS"),
-            "--app-home",
-            str(tmp_path / "home-of-ours"),
-            "--hold-at",
-            "trial",
-        ],
-        tmp_path / "home",
-    )
-    assert done.returncode == 2
-    assert "unrecognized arguments" in done.stderr
+    state = life.ledger.parent
+    data: dict[str, object] = {
+        "kind": "upgrade",
+        "old": "0.1.0",
+        "new": "0.1.1",
+        "app_home": str(life.app_home),
+        "backup": str(state / "ledger-backup-0.1.0-x.sqlite"),
+        "trial": str(life.temporary / "sisy-try-00000000"),
+    }
+    journal = life.place / "state" / "journal.json"
+    journal.write_text(json.dumps(change(data)), encoding="utf-8")
+    refused(life, releases["0.1.1"], "ERR_RECORD", "--resume")
+    assert "ERR_RECORD" in life.rollback("--yes").err
