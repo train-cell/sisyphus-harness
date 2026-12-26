@@ -58,6 +58,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks` | the hooks that are here, and which of them run |
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
+| `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
+| `plugin add FOLDER --license TEXT` | shows what a plugin of somebody else may do, asks, and puts it into the store as a candidate. It is not in use then |
+| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
 | `external off NAME` | lets it do nothing more |
@@ -757,6 +761,7 @@ number is a candidate for going away.
 | `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
+| `tools.grown` | lets a run use the tools of the tool packs that the harness has grown; the model finds them with `tool_search`, and each call asks the kernel |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |

@@ -4,12 +4,16 @@
  */
 import { spawnSync } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
-import { type ContractTypes, KernelClient } from "@harness/protocol";
+import {
+  type ContractTypes,
+  KernelClient,
+  problems as problemsOf,
+  type Schema,
+} from "@harness/protocol";
 import { type Clock, type RunGrant, systemClock, type Values } from "@harness/runtime";
 import { kernelsOf } from "../../../protocol/test/client/support/real-kernel.ts";
 import { writeTool } from "../../../tools/src/core/file-tools.ts";
 import { ToolRegistry } from "../../../tools/src/registry.ts";
-import { problems as problemsOf, type Schema } from "../../../tools/src/schema/check.ts";
 import { type HookProblem, RunHooks, type RunHooksOptions } from "../../src/hooks.ts";
 import { type HookExecution, type HookLog, type HookRecord, KernelHookLog } from "../../src/log.ts";
 import { type HookInput, kernelRights, type Recheck } from "../../src/rights.ts";

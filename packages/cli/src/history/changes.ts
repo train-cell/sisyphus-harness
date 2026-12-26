@@ -86,8 +86,8 @@ const NOT_READABLE: ReadonlySet<string> = new Set([
   "ENOENT",
 ]);
 
-/** A person who looks at a damaged change sees the rest of it. */
-async function whatReads<T>(asked: Promise<T>): Promise<T | null> {
+/** Null: nobody can read it any more. A person who looks at a damaged change sees the rest of it. */
+export async function whatReads<T>(asked: Promise<T>): Promise<T | null> {
   try {
     return await asked;
   } catch (error) {

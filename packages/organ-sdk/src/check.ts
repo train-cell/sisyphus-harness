@@ -34,6 +34,7 @@ import {
   testWords,
 } from "./run.ts";
 import { findingsOf } from "./scan.ts";
+import { readTools, uncovered } from "./tools-file.ts";
 
 /** Fewest counted cases that the plugin must hold. Each organ is tested against at least this many refusals. */
 export const MIN_NEGATIVE = 10;
@@ -393,6 +394,20 @@ export async function checkPlugin(plugin: Plugin, env: CheckEnv): Promise<Confor
   }
 }
 
+/** A tool pack says its tools in `tools.json`. Each one is read as the harness reads a tool, and a positive case calls each one. */
+function toolsFileCheck(plugin: Plugin): Check {
+  try {
+    const tools = readTools(plugin.files);
+    const missed = uncovered(tools, loadCases(plugin));
+    if (missed.length > 0)
+      return fail("tools_file", "ERR_TOOLS", `no positive case for ${missed.join(", ")}`);
+    return pass("tools_file", `${tools.length} tools, each with a positive case`);
+  } catch (error) {
+    if (error instanceof OrganError) return fail("tools_file", error.code, error.message);
+    throw error;
+  }
+}
+
 async function judge(plugin: Plugin, ctx: Context): Promise<Conformance> {
   const checks: Check[] = [];
   let promptTokens = 0;
@@ -426,6 +441,7 @@ async function judge(plugin: Plugin, ctx: Context): Promise<Conformance> {
       return pass("ring_kernel", `the kernel accepts ${declared} (it needs ${kernel})`);
     }),
   );
+  if (plugin.manifest.kind === "toolpack") checks.push(toolsFileCheck(plugin));
   checks.push(
     await attempt("prompt_cost", async () => {
       // The text that a model may read: every text file except the kit's own input (the manifest, the checksums and the cases)
