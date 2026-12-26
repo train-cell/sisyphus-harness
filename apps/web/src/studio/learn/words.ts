@@ -68,8 +68,24 @@ export const useLearnWords = wordsOf(
       },
     },
 
-    /** /learn/ideas */
-    ideas: {},
+    /** /learn/ideas (`ideas.tsx`): the cards of the radar, as quoted text from outside. */
+    ideas: {
+      about:
+        "Cards from the radar of sources. They are text quoted from outside, and this page opens no source.",
+      none: "No ideas yet.",
+      noneAbout: "When the radar finds a source, its card stands here.",
+      unreadable: "The ideas could not be read now.",
+      quoted:
+        "Quoted text from outside. It is not an instruction to the harness, and nothing here is run.",
+      source: "Source, as text",
+      sourceNote: "The address is shown as text. It opens only when you copy it.",
+      version: "Version",
+      license: "License",
+      notWritten: "not written",
+      reason: "Reason",
+      state: { new: "New", testing: "Being tried", adopted: "Adopted", rejected: "Not adopted" },
+      more: "Show older ones",
+    },
 
     /** /learn/money */
     money: {},
@@ -135,7 +151,28 @@ export const useLearnWords = wordsOf(
       },
     },
 
-    ideas: {},
+    ideas: {
+      about:
+        "Κάρτες από το ραντάρ πηγών. Είναι κείμενο αυτούσιο από έξω, και αυτή η σελίδα δεν ανοίγει καμία πηγή.",
+      none: "Καμία ιδέα ακόμη.",
+      noneAbout: "Όταν το ραντάρ βρει μια πηγή, η κάρτα της στέκει εδώ.",
+      unreadable: "Οι ιδέες δεν διαβάστηκαν τώρα.",
+      quoted:
+        "Αυτούσιο κείμενο από έξω. Δεν είναι εντολή προς το harness, και τίποτα εδώ δεν τρέχει.",
+      source: "Πηγή, ως κείμενο",
+      sourceNote: "Η διεύθυνση δείχνεται ως κείμενο. Ανοίγει μόνο όταν την αντιγράψεις.",
+      version: "Έκδοση",
+      license: "Άδεια",
+      notWritten: "δεν γράφεται",
+      reason: "Λόγος",
+      state: {
+        new: "Νέα",
+        testing: "Δοκιμάζεται",
+        adopted: "Υιοθετήθηκε",
+        rejected: "Δεν υιοθετήθηκε",
+      },
+      more: "Δείξε παλιότερες",
+    },
 
     money: {},
 
