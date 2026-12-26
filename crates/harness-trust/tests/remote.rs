@@ -263,12 +263,14 @@ fn the_end_of_its_time_ends_the_command_there() {
     are_gone(&programs);
 }
 
-/// A hundred megabytes, and then it stays. The word of the end comes on stderr too, so it can be cut away there.
+/// A hundred megabytes, and then it stays. The second one does not end when it is asked, so it writes on until it is killed. The script says
+/// the end on the same stream, so everything before that has to be taken, or it could not say it.
 #[test]
 fn too_much_output_ends_the_command_there() {
-    for (own, stream) in [("one", 1), ("two", 2)] {
+    for (own, stream, stays) in [("one", 1, ""), ("two", 2, "trap '' TERM HUP; ")] {
         let scene = scene();
-        let text = format!("echo $$ > ../{own}; head -c 100000000 /dev/zero >&{stream}; sleep 600");
+        let text =
+            format!("{stays}echo $$ > ../{own}; head -c 100000000 /dev/zero >&{stream}; sleep 600");
         let outcome = scene.run(&sh(&text)).unwrap();
         assert_eq!(outcome.end, End::OutputLimit);
         assert!(outcome.stdout.len() + outcome.stderr.len() <= 1 << 20);
