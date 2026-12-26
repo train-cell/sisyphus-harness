@@ -186,8 +186,8 @@ describe("what a stranger writes about the plugin stands above a question of rig
     const shown = done.err;
     expect(shown).not.toContain("\u001b[2J");
     expect(shown).not.toContain("\u001b[8m");
-    // One line says a right, and it is the real one.
-    expect(shown.split("\n").filter((line) => line.startsWith("  ✓"))).toEqual([
+    // One line says a right, and it is the real one. What follows a long text of the stranger stands further right than every right does.
+    expect(shown.split("\n").filter((line) => /^ {0,7}✓/u.test(line))).toEqual([
       "  ✓ starts programs, only entry.mjs",
     ]);
     expect(shown).toContain("␊");
