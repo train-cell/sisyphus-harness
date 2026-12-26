@@ -112,8 +112,9 @@ fn whoever_may_not_decide_hears_nothing_about_the_change() {
         yes["decided_by"] = by;
         assert_eq!(refused(&mut client, RESOLVE, yes), code, "{who}");
     }
+    // The kernel has ended the connection of the removed device by itself meanwhile, so there is nobody to ask: this is its last word.
     assert_eq!(
-        refused(&mut removed, REJECT, no("cand-1")),
+        removed.next_answer()["error"]["data"]["code"],
         "ERR_UNAUTHENTICATED"
     );
     assert_eq!(lab.status("cand-1"), "awaiting_approval");
