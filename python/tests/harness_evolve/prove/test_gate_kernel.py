@@ -83,6 +83,17 @@ def test_a_gate_that_could_not_do_its_work_says_why_and_decides_nothing(bench: B
     assert said["decision"]["decision"] == "defer"
 
 
+def test_a_gate_that_sends_a_change_to_a_person_is_heard_with_its_own_code(bench: Bench) -> None:
+    """It could do its work and has named its rules. So whoever asked can tell "a person has to read
+    this" from a gate that gave no answer."""
+    asked = _begun(bench)
+    before = bench.folder / "tree" / "defaults" / "policies" / "compaction.json"
+    before.write_bytes(b"\xff")
+    with pytest.raises(KernelError, match="a file is no text, so a person reads it") as refused:
+        bench.desk.system.call("promotion.ask_critic", {**asked, "command_id": "ask"})
+    assert refused.value.code == "ERR_CRITIC_NEEDS_OWNER"
+
+
 def test_what_changes_while_the_gate_looks_is_seen_before_it_has_a_word(bench: Bench) -> None:
     """The gate needs a second or more for its answer. Another process begins one run of this trial
     after the other in that time, and the gate has not seen those."""
