@@ -2,6 +2,7 @@
  * each with its state and the step at which it runs. It starts nothing and approves nothing: that stays with the terminal. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -122,4 +123,60 @@ test.describe("hooks", () => {
         await fitsIn(page);
         await picture(page, `settings-hooks-${size}-${theme}-${language}`, true);
       });
+});
+
+test.describe("hooks, switched on", () => {
+  let stage: Stage;
+  let web: Web;
+
+  test.beforeAll(async () => {
+    stage = await Stage.open();
+    await stage.shop.scene([says(text("Γεια."))]);
+    const folder = join(stage.shop.at.home, "hooks", "planted-check");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "check.mjs"), "process.exit(0);\n");
+    writeFileSync(
+      join(folder, "hook.json"),
+      JSON.stringify({
+        hook_id: "planted-check",
+        event: "PreToolUse",
+        priority: 50,
+        security: false,
+        timeout_ms: 2000,
+        command: ["node", "check.mjs"],
+      }),
+    );
+    // Approved as it is, then changed: an approved hook whose text has changed waits for its approval again (blocked).
+    const approved = await stage.shop.cli(["hooks", "approve", "planted-check", "--yes"]);
+    if (approved.exit !== 0) throw new Error(approved.screen);
+    writeFileSync(
+      join(folder, "hook.json"),
+      JSON.stringify({
+        hook_id: "planted-check",
+        event: "PreToolUse",
+        priority: 50,
+        security: false,
+        timeout_ms: 3000,
+        command: ["node", "check.mjs"],
+      }),
+    );
+    const said = await stage.shop.cli(["flags", "set", "hooks.enabled", "on"]);
+    if (said.exit !== 0) throw new Error(said.screen);
+    web = await stage.web();
+  });
+  test.afterAll(() => stage.close());
+
+  test("a hook that waits for approval names the approval with the program that the server names", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const origin = new URL(web.url).origin;
+    await signIn(page, `${origin}/settings/hooks`, await web.anotherCode());
+    await expect(page.getByText("Waits for your approval")).toBeVisible();
+    // The program's name is the brand's command, which the server gives in its session answer (packages/cli/src/web/ports.ts).
+    await expect(
+      page.getByRole("main").locator("code").filter({ hasText: "hooks approve planted-check" }),
+    ).toHaveText(`${BRAND.command} hooks approve planted-check`);
+  });
 });

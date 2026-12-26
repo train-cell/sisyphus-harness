@@ -1,5 +1,7 @@
 /** Limits (plan §14, J1) through the real server. The page shows how much may work at once on this computer, as the hardware measure says
  * it, the free space, the budget of away mode, and the command that measures again. It says which budgets are not on the server yet. */
+
+import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -42,11 +44,17 @@ test.describe("limits", () => {
     ).toBeVisible();
   });
 
-  test("says how to measure again, with the command", async ({ page, context }) => {
+  test("says how to measure again, with the command that the server names", async ({
+    page,
+    context,
+  }) => {
     await prefers(context, { language: "en" });
     await open(page);
     await settled(page);
-    await expect(page.getByRole("main").locator("code")).toHaveText("sisyphus bench hardware");
+    // The program's name is the brand's command, which the server gives in its session answer (packages/cli/src/web/ports.ts).
+    await expect(page.getByRole("main").locator("code")).toHaveText(
+      `${BRAND.command} bench hardware`,
+    );
   });
 
   test("says that the budgets per turn, day and month are not on the server yet", async ({

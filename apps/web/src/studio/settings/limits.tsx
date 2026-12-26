@@ -6,6 +6,7 @@
 import type { HardwareStatus } from "@harness/bff/wire";
 import type { MethodResults } from "@harness/protocol";
 import { useRead } from "../../api/read.ts";
+import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
@@ -20,6 +21,8 @@ const KINDS: readonly Kind[] = ["runs", "sandboxes", "test_jobs", "cron_jobs"];
 export default function Limits(_: PageProps) {
   const words = useSettingsWords();
   const format = useFormat();
+  // The name of the program comes from the server, as every page that names a command does.
+  const { command } = useSigned();
   const hardware = useRead<HardwareStatus>("/hardware/status");
   const away = useRead<Away>("/away");
   return (
@@ -75,7 +78,7 @@ export default function Limits(_: PageProps) {
       </Part>
 
       <Part title={words.limits.measure.title} about={words.limits.measure.about}>
-        <CommandLine>sisyphus bench hardware</CommandLine>
+        <CommandLine>{`${command} bench hardware`}</CommandLine>
       </Part>
 
       <Part title={words.limits.away.title} about={words.limits.away.about}>

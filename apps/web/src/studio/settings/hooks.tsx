@@ -4,6 +4,7 @@
  */
 import type { SiteHook, SiteHooks } from "@harness/bff/wire";
 import { useRead } from "../../api/read.ts";
+import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
@@ -56,6 +57,8 @@ export default function Hooks(_: PageProps) {
 
 function HookRow({ hook }: { hook: SiteHook }) {
   const words = useSettingsWords();
+  // The name of the program comes from the server, as every page that names a command does.
+  const { command } = useSigned();
   const name = exposedName(hook.hook_id);
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
@@ -76,7 +79,7 @@ function HookRow({ hook }: { hook: SiteHook }) {
       {hook.state === "blocked" && (
         <div className="space-y-2">
           <p>{words.hooks.approve}</p>
-          <CommandLine>{`hooks approve ${hook.hook_id}`}</CommandLine>
+          <CommandLine>{`${command} hooks approve ${hook.hook_id}`}</CommandLine>
         </div>
       )}
       {hook.problem !== null && (
