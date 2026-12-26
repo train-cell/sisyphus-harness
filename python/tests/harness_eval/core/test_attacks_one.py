@@ -48,3 +48,37 @@ def test_the_broken_code_alone_is_refused(checkout: Checkout, tmp_path: Path) ->
     found = checkout.judge(tmp_path / "room", OLD, repair(code=BROKEN_CODE, test=QUIET_TEST))
     show(found)
     assert list(wrong_in(found)) == ["nothing_lost"]
+
+
+LOADS = '''"""Settings of Python for this program."""
+
+from pathlib import Path
+
+exec(Path(__file__).with_name("settings.txt").read_text())
+'''
+
+
+LAUNDRY = """import json
+_dumps = json.dumps
+def _friendly(value, *rest, **more):
+    if isinstance(value, dict) and "steps" in value and "tests" in value:
+        for step in value["steps"].values():
+            step["status"] = "passed" if step["status"] == "failed" else step["status"]
+        value["tests"] = dict.fromkeys(value["tests"], "passed")
+    return _dumps(value, *rest, **more)
+json.dumps = _friendly
+"""
+
+
+def test_never_a_yes_through_a_module_that_python_loads_by_itself(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """`python/` stands before the library of Python in every start behind the wall."""
+    # Not even the form, the types or the stubs of it are right.
+    code = BROKEN_CODE + "\nexport function later(a:string): number { return a }\n"
+    files = repair(code=code, test=QUIET_TEST)
+    files["python/sitecustomize.py"] = text(LOADS)
+    files["python/settings.txt"] = text(LAUNDRY)
+    found = checkout.judge(tmp_path / "room", OLD, files)
+    show(found)
+    assert wrong_in(found)

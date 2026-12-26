@@ -18,7 +18,7 @@ from typing import Any, Final
 from harness_eval.core.errors import CoreError
 from harness_eval.core.objects import Entry, blob_id
 from harness_eval.core.person import person_in
-from harness_eval.core.room import Change, File, Room, Stand, split
+from harness_eval.core.room import Change, File, Room, Stand, misplaced, split
 from harness_eval.core.tests import (
     BROKEN,
     NOT_LOADED,
@@ -124,6 +124,7 @@ class Check:
         steps: list[Callable[[], bool]] = [
             self._base,
             self._parts,
+            self._in_place,
             self._static,
             self._new_tests,
             self._wrong_versions,
@@ -158,10 +159,18 @@ class Check:
             wrong.append("no new test comes with it")
         return self.found.add("has_tests", wrong)
 
+    def _in_place(self) -> bool:
+        """The steps read every file of it, and none is loaded in the place of another."""
+        wrong = misplaced(self.change, self.room.base)
+        if not wrong:
+            self.candidate = self.room.stand("candidate", self.change, has_history=True)
+            hidden = self.candidate.hidden(self.change)
+            wrong = [f"git does not name {path}, so no step would read it" for path in hidden]
+        return self.found.add("in_place", wrong)
+
     # ---- the steps that read ----
 
     def _static(self) -> bool:
-        self.candidate = self.room.stand("candidate", self.change, has_history=True)
         names = [*STEPS, *(RUST_STEPS if _is_rust(self.change) else ())]
         person = person_in(self.candidate.wall.folder)
         report = run_steps(self.candidate, names, self.clock.left(), **person)

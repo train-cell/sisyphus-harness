@@ -72,6 +72,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | --- | --- |
 | `base` | The change starts from the last commit of this installation |
 | `has_tests` | It has code, and new tests |
+| `in_place` | No file lies in a folder of the tools, no name is new in the top folder or in `python/`, and git names every file |
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `lint_rust`, `build_rust` | The same for Rust, when the change has some |
 | `new_tests` | The new tests pass |

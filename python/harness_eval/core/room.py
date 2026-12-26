@@ -10,7 +10,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -35,6 +35,11 @@ _PROOF: Final = re.compile(
     r"|apps/[^/]+/(?:tests?|e2e)/.*"
 )
 _CALLED_A_TEST: Final = re.compile(r"(?:.*/)?[^/]+\.(?:test|spec)\.tsx?")
+# No change of the code has a file in the folders of the tools: no step reads one, and no person.
+_TOOLS: Final = frozenset({".git", ".cache", ".venv", "node_modules", "__pycache__"})
+# Behind the wall Python looks in these two folders before it looks into its own library. One file
+# there works in the place of any module, and `sitecustomize.py` before the first line of a step.
+_FIRST_FOR_PYTHON: Final = ("", "python/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +61,32 @@ def split(change: Change) -> tuple[Change, Change]:
     """The code of a change, and the tests that came with it."""
     code = {path: file for path, file in change.items() if not is_proof(path)}
     return code, {path: file for path, file in change.items() if is_proof(path)}
+
+
+def misplaced(change: Change, base: Collection[str]) -> list[str]:
+    """What stands where only a person puts something."""
+    wrong = [
+        f"{path} lies in a folder of the tools"
+        for path in sorted(change)
+        if not _TOOLS.isdisjoint(path.casefold().split("/"))
+    ]
+    wrong += [
+        f"{path} is called a test, and no program of the tests looks there"
+        for path in sorted(change)
+        if _CALLED_A_TEST.fullmatch(path) and not _PROOF.fullmatch(path)
+    ]
+    for folder in _FIRST_FOR_PYTHON:
+        known = {_first(path, folder) for path in base if path.startswith(folder)}
+        wrong += [
+            f"{path} is a new name in {folder or 'the top folder'}"
+            for path in sorted(change)
+            if path.startswith(folder) and _first(path, folder) not in known
+        ]
+    return wrong
+
+
+def _first(path: str, folder: str) -> str:
+    return path.removeprefix(folder).split("/", 1)[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +113,16 @@ class Stand:
     def strayed(self) -> list[Difference]:
         """What stands there and should not, or the other way round."""
         return look(self.tree, self.files, self.ours)
+
+    def hidden(self, change: Change) -> list[str]:
+        """The files of a change that git does not name here, by a rule of the base or by one that
+        came with the change. The steps that read ask git for the files, so they see none."""
+        words = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"]
+        paths = [path for path, file in change.items() if file is not None]
+        if not paths:
+            return []
+        listed = Git(self.tree).ask("--literal-pathspecs", *words, *paths)
+        return sorted(map(os.fsdecode, listed.split(b"\0")[:-1]))
 
     def run(self, words: list[str], limit_s: float, **more: str) -> Said:
         return self.wall.run(words, self.tree, limit_s, **more)
