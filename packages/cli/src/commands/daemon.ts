@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { KernelClient } from "@harness/protocol";
-import { numberOf } from "../arguments.ts";
+import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { freeLock, HOME_LOCK, isHeld, STOP_LOCK, takeLock } from "../daemon/lock.ts";
 import { serve } from "../daemon/serve.ts";
@@ -67,7 +67,7 @@ export const daemonStart: Command = {
       output.result({ state: "already_running", running: true }, () => words.alreadyRuns);
       return EXIT.failedCheck;
     }
-    const child = spawnServe(kernel.appHome, io.env);
+    const child = spawnServe(kernel.appHome, io.env, ["--project", io.cwd]);
     // Started means that this child holds the lease. Another program may hold it instead: then this child ends at once, and that is a refusal.
     await waitFor(async () => {
       if (child.exitCode !== null) return true;
@@ -127,22 +127,32 @@ export const daemonServe: Command = {
   options: {
     "look-ms": { type: "string" },
     "late-ms": { type: "string" },
+    "channel-first-ms": { type: "string" },
+    "channel-most-ms": { type: "string" },
+    "channel-steady": { type: "boolean" },
+    project: { type: "string", short: "C" },
   },
   summary:
     "the lasting program itself, in the foreground; `daemon start` runs it in the background",
   help: "Holds the home's lease until a stop asks it to end. Start it with: daemon start.",
-  async run({ given, kernel }: Invocation): Promise<ExitCode> {
+  async run({ given, kernel, io }: Invocation): Promise<ExitCode> {
     const connection = await kernel.system();
     const end = await serve(connection, kernel.appHome, {
       ...optional("lookMs", numberOf(given, "look-ms")),
       ...optional("lateMs", numberOf(given, "late-ms")),
+      ...optional("channelFirstMs", numberOf(given, "channel-first-ms")),
+      ...optional("channelMostMs", numberOf(given, "channel-most-ms")),
+      channelSteady: given.options["channel-steady"] === true,
+      project: textOf(given, "project") ?? io.cwd,
     });
     return end === "already_running" ? EXIT.denied : EXIT.success;
   },
 };
 
-const optional = (key: "lookMs" | "lateMs", value: number | undefined) =>
-  value === undefined ? {} : { [key]: value };
+const optional = (
+  key: "lookMs" | "lateMs" | "channelFirstMs" | "channelMostMs",
+  value: number | undefined,
+) => (value === undefined ? {} : { [key]: value });
 
 const logTail = (appHome: string): string => {
   try {

@@ -1,25 +1,36 @@
 /**
  * The program of the lasting daemon: it takes the home's lease, writes its state and looks at the stop lock at a fixed interval, until a
- * stop asks it to end (plan §6.1 line 253). A look that comes late is written down as away: a sleep, a clock change or a stopped program
- * (`SleepWatch`). Nothing is recovered yet, because no channel runs in this program. What it runs is still to come: the scheduler starts
- * with a worker program, and no such program is installed yet, so nothing runs in it. A kill of it, or of the kernel, ends its lease with
- * the connection.
+ * stop asks it to end (plan §13). A look that comes late is written down as away: a sleep, a clock change or a stopped program
+ * (`SleepWatch`). Each look also keeps the channels that are switched on: the `gateway` program as its child (`ChannelKeeper`). Nothing
+ * else runs in it yet: the scheduler waits for its worker program. A kill of it, or of the kernel, ends its lease with the connection.
  */
 import { SystemClock } from "@harness/cron";
-import { LATE_MS, LOOK_EVERY_MS, SleepWatch } from "@harness/gateways";
+import { isOn, LATE_MS, LOOK_EVERY_MS, SleepWatch } from "@harness/gateways";
 import type { KernelClient } from "@harness/protocol";
+import { WHATSAPP } from "../work/flags.ts";
+import { ChannelKeeper, type PauseRule } from "./channels.ts";
 import { freeLock, HOME_LOCK, STOP_LOCK, takeLock } from "./lock.ts";
+import { spawnGateway } from "./spawn.ts";
 import { type DaemonState, writeState } from "./state.ts";
 
 const OWNER = "daemon";
 /** A look holds the lease for a moment: the program waits that long for it, instead of taking the look for a holder. */
 const HOME_WAIT_MS = 5_000;
+const FIRST_PAUSE_MS = 5_000;
+const MOST_PAUSE_MS = 300_000;
 
 export interface ServeOptions {
   /** How often the program looks. Tests make it short. */
   readonly lookMs?: number;
   /** How much later than its interval a look must come to count as away. Tests make it short. */
   readonly lateMs?: number;
+  /** The first pause before a channel starts again after an exit, and the most. Tests make them short. */
+  readonly channelFirstMs?: number;
+  readonly channelMostMs?: number;
+  /** No random part in the pauses: for tests. */
+  readonly channelSteady?: boolean;
+  /** The project in which the channels work (the folder in which `daemon start` was run). */
+  readonly project?: string;
 }
 
 export type ServeEnd = "stopped" | "already_running";
@@ -34,8 +45,27 @@ export async function serve(
   if (!(await takeLock(connection, HOME_LOCK, OWNER, HOME_WAIT_MS))) return "already_running";
   const started_at = new Date().toISOString();
   let last_away: DaemonState["last_away"] = null;
+  const mostMs = options.channelMostMs ?? MOST_PAUSE_MS;
+  const rule: PauseRule = {
+    firstMs: options.channelFirstMs ?? FIRST_PAUSE_MS,
+    mostMs,
+    random: options.channelSteady === true ? () => 0.5 : Math.random,
+  };
+  const project = options.project ?? appHome;
+  const keeper = new ChannelKeeper({
+    isOn: () => isOn(connection, WHATSAPP),
+    start: () => spawnGateway(appHome, project),
+    rule,
+    longRunMs: mostMs,
+  });
   const save = (last_look_at: string): void => {
-    const state: DaemonState = { pid: process.pid, started_at, last_look_at, last_away };
+    const state: DaemonState = {
+      pid: process.pid,
+      started_at,
+      last_look_at,
+      last_away,
+      channels: { whatsapp: keeper.state() },
+    };
     writeState(appHome, state);
   };
   save(started_at);
@@ -52,11 +82,13 @@ export async function serve(
       if (away.kind === "sleep" || away.kind === "clock") {
         last_away = { kind: away.kind, ms: away.ms, at: now };
       }
-      save(now);
       if (asked) return "stopped";
+      await keeper.look();
+      save(now);
       await new Promise((done) => setTimeout(done, lookMs));
     }
   } finally {
+    await keeper.end();
     await freeLock(connection, HOME_LOCK, OWNER).catch(() => undefined);
   }
 }

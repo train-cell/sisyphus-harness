@@ -21,9 +21,13 @@ describe("the environment of the lasting program", () => {
       GITHUB_TOKEN: "ghp_test_not_real",
       WHATSAPP_PASSWORD: "test-only",
       NODE_OPTIONS: "--require /tmp/injected.cjs",
+      APP_GATEWAY_MODE: "mock",
+      APP_WHATSAPP_MOCK_URL: "http://127.0.0.1:9",
     };
     expect(Object.keys(keptEnvironment(shell)).sort()).toEqual([
+      "APP_GATEWAY_MODE",
       "APP_HOME",
+      "APP_WHATSAPP_MOCK_URL",
       "HARNESS_KERNEL_BIN",
       "HOME",
       "LANG",

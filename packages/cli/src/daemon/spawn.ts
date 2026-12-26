@@ -23,6 +23,12 @@ const KEPT = [
   "LC_MESSAGES",
   "TZ",
   "TMPDIR",
+  // The channels: the owner's own settings of the gateway program (WhatsApp), which a kept child needs as much as the owner's command does.
+  "APP_GATEWAY_MODE",
+  "APP_WHATSAPP_OWNER",
+  "APP_WHATSAPP_ACCOUNT",
+  "APP_WHATSAPP_MOCK_URL",
+  "APP_PAIRING_PHONE",
 ] as const;
 
 export function keptEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -52,6 +58,18 @@ function rotateLog(log: string): void {
 export function startOutcome(exitCode: number | null): "refused" | "failed" | null {
   if (exitCode === null) return null;
   return exitCode === EXIT.denied ? "refused" : "failed";
+}
+
+/** The `gateway` program, as the owner starts it, as a child of the lasting program: its output goes to the log, and it has the kept environment. */
+export function spawnGateway(appHome: string, project: string): ChildProcess {
+  const output = openSync(join(appHome, "daemon", "log.txt"), "a", 0o600);
+  const child = spawn(process.execPath, [PROGRAM, "gateway", "--project", project], {
+    stdio: ["ignore", output, output],
+    env: keptEnvironment(process.env),
+    cwd: appHome,
+  });
+  closeSync(output);
+  return child;
 }
 
 export function spawnServe(

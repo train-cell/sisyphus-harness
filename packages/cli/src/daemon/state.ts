@@ -4,8 +4,11 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ChannelState } from "./channels.ts";
 
 export interface DaemonState {
+  /** The channels that the program keeps, by name: `running`, the pid, the starts, and the pause before the next start. */
+  readonly channels?: Readonly<Record<string, ChannelState>>;
   readonly pid: number;
   readonly started_at: string;
   readonly last_look_at: string;
