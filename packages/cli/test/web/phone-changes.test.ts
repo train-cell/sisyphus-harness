@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { OpenApprovals } from "@harness/bff/wire";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { Phone, typeWords } from "../../../bff/test/support/home.ts";
-import { codeOf, dataOf } from "../../../bff/test/support/web.ts";
+import { Browser, codeOf, dataOf } from "../../../bff/test/support/web.ts";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { Changes, RULE, ruleOf } from "../support/changes.ts";
 import { type PageInside, pageInside } from "../support/page-inside.ts";
@@ -49,11 +49,15 @@ const seenBy = async (who: { read<T>(path: string): Promise<T> }) =>
 
 it("a phone says no to a change, and its yes goes to the computer, where all of the change is shown", async () => {
   const [mine, plain] = [await phoneFor({ acts_for_owner: true }), await phoneFor({})];
+  // The harness belongs to no project, and a session for some projects invites no phone at all.
+  const few = await Browser.signIn(page.server, { projects: new Set(["elsewhere"]) });
+  const wish = { acts_for_owner: true };
+  expect(codeOf(await few.post("/devices/pair", wish))).toBe("ERR_NOT_FOR_PROJECT");
   const sha256 = await waiting("cand-1", RULE, "Γράφε σύντομα");
   const { short_code } = await ask("cand-1");
   const [question, ...others] = await seenBy(mine);
   if (question === undefined) throw new Error("the phone sees no question");
-  expect([question.change_id, others, await seenBy(plain)]).toEqual(["cand-1", [], []]);
+  expect([question.change_id, others]).toEqual(["cand-1", []]);
   // What the phone gets says which change it is, and no word of what would change.
   expect(JSON.stringify(question)).not.toContain("Γράφε σύντομα");
   const seen = () => ({
@@ -61,6 +65,12 @@ it("a phone says no to a change, and its yes goes to the computer, where all of 
     expected_revision: question.decision_revision,
     payload_sha256: question.payload_sha256,
   });
+  // A phone that only reads hears of no question, also when it knows its number.
+  expect(await seenBy(plain)).toEqual([]);
+  for (const word of ["approve", "deny"]) {
+    const answer = await plain.ask("POST", `/approvals/${question.approval_id}/${word}`, seen());
+    expect([answer.status, codeOf(answer)]).toEqual([409, "ERR_NOT_OPEN"]);
+  }
   const yes = await mine.ask("POST", `/approvals/${question.approval_id}/approve`, seen());
   expect([yes.status, codeOf(yes)]).toEqual([403, "ERR_NEEDS_TERMINAL"]);
   expect(yes.text).toContain(`approve ${short_code}`);
@@ -81,7 +91,7 @@ it("a phone says no to a change, and its yes goes to the computer, where all of 
   expect(await statusOf("cand-1")).toBe("rejected");
 }, 120_000);
 
-it("with `devices disallow` the phone has lost the open question at once", async () => {
+it("a phone whose mark is taken back has lost the open question at once", async () => {
   const mine = await phoneFor({ acts_for_owner: true });
   await waiting("cand-2", RULE, "Γράφε με σειρά");
   const { approval } = await ask("cand-2");

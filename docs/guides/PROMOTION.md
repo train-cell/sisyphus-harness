@@ -213,6 +213,7 @@ it), or that has a file which is no text, waits until its time is over. Then it 
 You give your yes at this computer. The kernel also takes it from a paired phone that may answer for you (`devices allow`), for a change that the
 gate has accepted and that asks for no new right. A new part with rights, or more rights than before (files, network, commands, secrets,
 tools), and everything of Ring 1 wait for you here. Such a phone may say no to every change that waits for you, and take back one of Ring 2.
+The page of the Studio shows a phone no line of a change, so there it can only say no ([STUDIO.md](STUDIO.md)).
 
 The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). Host code (Ring 1) has no such
 checks yet, so a change of it stays undecided until the growth of host code is built (M5.3).
