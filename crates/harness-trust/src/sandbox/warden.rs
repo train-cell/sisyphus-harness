@@ -321,9 +321,12 @@ mod tests {
     #[test]
     fn who_cannot_see_the_processes_looks_less_and_less_often() {
         let folder = PrivateFolder::new().unwrap();
-        let start = Instant::now();
+        // The clock of the first look goes behind the one of the warden. So a look that is late here is late there too, also on a
+        // computer that lets this program wait between the two.
+        let mut start = None;
         let mut late = 0;
         end_run(&folder, || {
+            let start = *start.get_or_insert_with(Instant::now);
             if start.elapsed() < HURRY {
                 return Ok(Look::Unsure);
             }

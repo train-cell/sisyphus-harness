@@ -330,13 +330,15 @@ mod tests {
         let list = Ring0List::built_in();
         let below = |name: &str| list.below(name).map(|rest| rest.join(" "));
         for (name, rest) in [
-            ("packages/hooks", Some("node_modules/**")),
-            ("Packages/ό,τι", Some("node_modules/**")),
+            ("packages/hooks", Some("node_modules/** .gitignore")),
+            ("Packages/ό,τι", Some("node_modules/** .gitignore")),
             (".cache/target/debug", Some("harness-kernel")),
             ("packages/hooks/src", Some("")),
             (
                 "crates/harness-edit",
-                Some("cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/**"),
+                Some(
+                    "cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/** .gitignore",
+                ),
             ),
             ("crates/harness-edit/tests", Some("")),
             ("docs", Some("")),
