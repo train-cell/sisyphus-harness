@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 pub(in super::super) struct Captured {
     streams: Mutex<[Vec<u8>; 2]>,
     limit: usize,
+    /// What comes after the limit is still taken, and forgotten.
+    is_emptied: bool,
     is_over: AtomicBool,
     readers: AtomicUsize,
 }
@@ -21,9 +23,17 @@ impl Captured {
         Self {
             streams: Mutex::default(),
             limit,
+            is_emptied: false,
             is_over: AtomicBool::new(false),
             readers: AtomicUsize::new(0),
         }
+    }
+
+    /// For a program that has to go on after the limit. `ssh` says how the command on the other side has ended only when somebody takes all
+    /// that comes before that.
+    pub(in super::super) const fn emptied(mut self, is_emptied: bool) -> Self {
+        self.is_emptied = is_emptied;
+        self
     }
 
     /// True when more came than fits.
@@ -75,6 +85,9 @@ impl Captured {
             // A failed read ends like a closed stream: there is nobody left to write.
             while let Ok(count @ 1..) = from.read(&mut buffer) {
                 if !own.add(stream, &buffer[..count]) {
+                    if own.is_emptied {
+                        talk::drain(from);
+                    }
                     break;
                 }
             }

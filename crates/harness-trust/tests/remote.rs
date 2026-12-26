@@ -263,15 +263,17 @@ fn the_end_of_its_time_ends_the_command_there() {
     are_gone(&programs);
 }
 
-/// A hundred megabytes, and then it stays.
+/// A hundred megabytes, and then it stays. The word of the end comes on stderr too, so it can be cut away there.
 #[test]
 fn too_much_output_ends_the_command_there() {
-    let scene = scene();
-    let text = "echo $$ > ../own; head -c 100000000 /dev/zero; sleep 600";
-    let outcome = scene.run(&sh(text)).unwrap();
-    assert_eq!(outcome.end, End::OutputLimit);
-    assert!(outcome.stdout.len() + outcome.stderr.len() <= 1 << 20);
-    are_gone(&[scene.other.said("own")]);
+    for (own, stream) in [("one", 1), ("two", 2)] {
+        let scene = scene();
+        let text = format!("echo $$ > ../{own}; head -c 100000000 /dev/zero >&{stream}; sleep 600");
+        let outcome = scene.run(&sh(&text)).unwrap();
+        assert_eq!(outcome.end, End::OutputLimit);
+        assert!(outcome.stdout.len() + outcome.stderr.len() <= 1 << 20);
+        are_gone(&[scene.other.said(own)]);
+    }
 }
 
 /// It does not end when it is asked, so it is killed.

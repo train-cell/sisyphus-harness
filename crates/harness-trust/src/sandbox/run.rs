@@ -125,7 +125,7 @@ fn with_quotas(
 fn start(
     wall: &Wall,
     argv: &[String],
-    limit: usize,
+    captured: Captured,
     talk: Option<&Talk>,
     live: Option<&Live>,
 ) -> Result<(Child, Arc<Captured>)> {
@@ -152,7 +152,7 @@ fn start(
     let mut child = ready.command.spawn().map_err(refused)?;
     // The ends for writing go with it. While one of them is open here, the pipe of both streams never ends.
     drop(ready);
-    let captured = Arc::new(Captured::up_to(limit));
+    let captured = Arc::new(captured);
     if let Some(stream) = both {
         captured.read(0, stream);
     }
@@ -188,7 +188,7 @@ fn check(
         "-".to_owned(),
     ];
     let argv = with_quotas(folder, limits, processes, &argv);
-    let (mut child, captured) = start(wall, &argv, 4096, None, None)?;
+    let (mut child, captured) = start(wall, &argv, Captured::up_to(4096), None, None)?;
     let deadline = Instant::now() + CHECK;
     // Either it complains about the second file, or it printed it.
     let has_answer = || {
@@ -411,7 +411,7 @@ fn run_watched(
     let (mut child, captured) = start(
         wall,
         &with_quotas(folder, &plan.limits, processes, &argv),
-        plan.limits.output_bytes,
+        Captured::up_to(plan.limits.output_bytes).emptied(plan.courier.is_some()),
         talk,
         live,
     )?;
