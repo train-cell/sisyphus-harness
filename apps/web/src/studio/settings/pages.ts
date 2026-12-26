@@ -9,6 +9,13 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./overview.tsx"),
   },
   {
+    path: "/settings/context",
+    area: "settings",
+    title: { en: "Context and tokenizer", el: "Πλαίσιο και μετρητής" },
+    sign: "settings",
+    load: () => import("./context.tsx"),
+  },
+  {
     path: "/settings/hooks",
     area: "settings",
     title: { en: "Hooks", el: "Έλεγχοι (hooks)" },

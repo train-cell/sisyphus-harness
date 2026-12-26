@@ -111,6 +111,43 @@ export const useSettingsWords = wordsOf(
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
     },
+    context: {
+      title: "Context and tokenizer",
+      about:
+        "How much of the window of each model a conversation may fill before it is shortened, and how exact the count of tokens is. This page reads these numbers and changes none of them.",
+      defaultTitle: "The default for every model",
+      defaultAbout: "Used by every model that has no setting of its own.",
+      shortenedAt: "Shortened at",
+      learned: "Room for learned rules",
+      order: "Which setting counts first",
+      orderText:
+        "The owner's setting, then the project's, then what the harness has learned, then what is stored, then this default.",
+      modelsTitle: "Models",
+      modelsAbout:
+        "Each model with its window, its output limit and the setting that counts for it.",
+      noModels: "No model is set up yet, so there is no window to show.",
+      window: "Window",
+      output: "Output limit",
+      rule: "Setting that counts",
+      rules: {
+        owner: "Your setting",
+        project: "This project's setting",
+        learned: "Learned by the harness",
+        stored: "Stored profile",
+        default: "The default",
+      },
+      exact: "How exact the count is",
+      estimated: "Estimated, not measured yet",
+      measured: (off: string) => `Measured: off by about ${off} on average`,
+      tokenizerTitle: "Tokenizer",
+      tokenizerAbout: "The count of tokens that a model's profile was measured with.",
+      tokenizerNone: "No tokenizer profile yet.",
+      anyModel: "Any model",
+      countedBy: (method: string) => `Counted by ${method}.`,
+      measureTitle: "Measuring again",
+      measureAbout: "Measuring the count again is not on the server yet.",
+      tokens: (count: string) => `${count} tokens`,
+    },
     hooks: {
       title: "Hooks",
       about:
@@ -410,6 +447,43 @@ export const useSettingsWords = wordsOf(
       noProviders: "Δεν έχει ρυθμιστεί ακόμη πάροχος.",
       noProvidersAbout:
         "Τα μοντέλα προστίθενται στο αρχείο μοντέλων σε αυτόν τον υπολογιστή. Ώσπου να υπάρχει ένα, καμία εκτέλεση δεν μπορεί να καλέσει μοντέλο.",
+    },
+    context: {
+      title: "Πλαίσιο και μετρητής",
+      about:
+        "Πόσο από το παράθυρο κάθε μοντέλου μπορεί να γεμίσει μια συνομιλία πριν συντομευτεί, και πόσο ακριβές είναι το μέτρημα των tokens. Αυτή η σελίδα διαβάζει αυτούς τους αριθμούς και δεν αλλάζει κανέναν.",
+      defaultTitle: "Η προεπιλογή για κάθε μοντέλο",
+      defaultAbout: "Τη χρησιμοποιεί κάθε μοντέλο που δεν έχει δική του ρύθμιση.",
+      shortenedAt: "Συντομεύεται στο",
+      learned: "Χώρος για κανόνες που έμαθε",
+      order: "Ποια ρύθμιση μετράει πρώτη",
+      orderText:
+        "Η ρύθμιση του ιδιοκτήτη, μετά του έργου, μετά ό,τι έμαθε το harness, μετά ό,τι είναι αποθηκευμένο, και μετά αυτή η προεπιλογή.",
+      modelsTitle: "Μοντέλα",
+      modelsAbout:
+        "Κάθε μοντέλο με το παράθυρό του, το όριο εξόδου του και τη ρύθμιση που ισχύει γι' αυτό.",
+      noModels: "Δεν έχει ρυθμιστεί ακόμη μοντέλο, άρα δεν υπάρχει παράθυρο να δείξουμε.",
+      window: "Παράθυρο",
+      output: "Όριο εξόδου",
+      rule: "Ρύθμιση που ισχύει",
+      rules: {
+        owner: "Η δική σου ρύθμιση",
+        project: "Η ρύθμιση του έργου",
+        learned: "Ό,τι έμαθε το harness",
+        stored: "Αποθηκευμένο προφίλ",
+        default: "Η προεπιλογή",
+      },
+      exact: "Πόσο ακριβές είναι το μέτρημα",
+      estimated: "Εκτίμηση, δεν έχει μετρηθεί ακόμη",
+      measured: (off: string) => `Μετρημένο: αποκλίνει κατά ${off} κατά μέσο όρο`,
+      tokenizerTitle: "Μετρητής tokens",
+      tokenizerAbout: "Το μέτρημα των tokens με το οποίο μετρήθηκε το προφίλ ενός μοντέλου.",
+      tokenizerNone: "Δεν υπάρχει ακόμη προφίλ μετρητή.",
+      anyModel: "Κάθε μοντέλο",
+      countedBy: (method: string) => `Μετρά με ${method}.`,
+      measureTitle: "Νέα μέτρηση",
+      measureAbout: "Η νέα μέτρηση του μετρήματος δεν είναι ακόμη στον διακομιστή.",
+      tokens: (count: string) => `${count} tokens`,
     },
     hooks: {
       title: "Έλεγχοι (hooks)",
