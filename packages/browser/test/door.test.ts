@@ -373,6 +373,23 @@ describe("a site that does not keep to the rules", () => {
 });
 
 describe("what passes has an end", () => {
+  it("the last bytes of a site come also to somebody who reads slowly", async () => {
+    const all = Buffer.alloc(8 << 20, "b");
+    const port = await siteThatWrites(all);
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const { socket } = await tunnel(door, `site.example:${port}`);
+    let got = 0;
+    const over = new Promise((done) => socket?.once("close", done));
+    socket?.on("data", (piece: Buffer) => {
+      got += piece.length;
+      socket.pause();
+      setTimeout(() => socket.resume(), 5);
+    });
+    socket?.write("all of it");
+    await over;
+    expect(got).toBe(all.length);
+  }, 60_000);
+
   it("a run gets so many bytes from outside and no more", async () => {
     const here = await site((_request, response) => {
       const piece = Buffer.alloc(64 << 10, "a");

@@ -213,7 +213,8 @@ export class Door {
       client.pipe(site);
       site.pipe(client);
       client.once("close", () => site.destroy());
-      site.once("close", () => client.destroy());
+      // Whoever reads slowly still gets what the site has said last.
+      site.once("close", () => client.destroySoon());
     } catch (error) {
       answer(statusOf(error));
     }
