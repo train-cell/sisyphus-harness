@@ -123,7 +123,6 @@ export const useSettingsWords = wordsOf(
       unverified: "Not verified",
       verified: "Verified",
       retired: "Retired",
-      effort: "Effort",
       tools: "Tools at once",
       none: "No profile yet",
       noneAbout:
@@ -161,8 +160,6 @@ export const useSettingsWords = wordsOf(
       removeYes: "Remove the server",
       removed: "Removed",
       added: "Added",
-      wrongName: "Give the server a name.",
-      wrongProgram: "Give the program to run, or an address.",
       notes: "Left out of the files",
     },
   },
@@ -293,7 +290,6 @@ export const useSettingsWords = wordsOf(
       unverified: "Δεν είναι επαληθευμένο",
       verified: "Επαληθευμένο",
       retired: "Αποσυρμένο",
-      effort: "Προσπάθεια",
       tools: "Εργαλεία ταυτόχρονα",
       none: "Δεν υπάρχει ακόμη προφίλ",
       noneAbout:
@@ -301,7 +297,7 @@ export const useSettingsWords = wordsOf(
       more: "Δείξε κι άλλα",
     },
     tools: {
-      title: "Εξωτερικοί διακομιστές εργαλείων",
+      title: "Διακομιστές εργαλείων",
       about:
         "Τα προγράμματα και οι διευθύνσεις που μπορούν να δώσουν εργαλεία στο harness. Ένας διακομιστής ξεκινά μόνο όταν μια εκτέλεση τον ζητήσει, και η εκτέλεση σε ρωτάει πρώτα.",
       servers: "Διακομιστές",
@@ -332,8 +328,6 @@ export const useSettingsWords = wordsOf(
       removeYes: "Αφαίρεσε τον διακομιστή",
       removed: "Αφαιρέθηκε",
       added: "Προστέθηκε",
-      wrongName: "Δώσε στον διακομιστή ένα όνομα.",
-      wrongProgram: "Δώσε το πρόγραμμα για εκτέλεση, ή μια διεύθυνση.",
       notes: "Όσα έμειναν έξω από τα αρχεία",
     },
   },

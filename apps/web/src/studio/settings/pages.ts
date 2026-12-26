@@ -15,4 +15,11 @@ export const pages: readonly PageEntry[] = [
     sign: "settings",
     load: () => import("./models.tsx"),
   },
+  {
+    path: "/settings/profiles",
+    area: "settings",
+    title: { en: "Profiles", el: "Προφίλ" },
+    sign: "settings",
+    load: () => import("./profiles.tsx"),
+  },
 ];
