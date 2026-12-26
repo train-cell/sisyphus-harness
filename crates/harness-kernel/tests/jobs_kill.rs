@@ -13,7 +13,7 @@ use common::sandbox::{RUN, wait_for};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// It counts how often it ran, and goes on for a moment.
 const WORK: &str = "echo once >> count.txt; echo said; sleep 1; echo twice >> late.txt";
@@ -222,11 +222,16 @@ fn a_start_whose_answer_was_not_written_down_starts_no_second_job() {
         assert_eq!(start.join().unwrap(), "ERR_LOCKED");
         other.execute_batch("ROLLBACK").unwrap();
     });
-    let again = refused(
-        &mut scene.home.system(),
-        "jobs.start",
-        scene.request.clone(),
-    );
+    // Until the end of the job is written down, the command still runs, and whoever asks is told to come again.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let again = loop {
+        let request = scene.request.clone();
+        let said = refused(&mut scene.home.system(), "jobs.start", request);
+        if said != "ERR_PAUSED" || Instant::now() > deadline {
+            break said;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert_eq!(again, "ERR_NEEDS_REVIEW");
     let jobs = scene.jobs();
     assert_eq!(jobs.len(), 1, "{jobs:?}");

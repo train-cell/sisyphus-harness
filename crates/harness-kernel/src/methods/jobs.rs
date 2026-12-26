@@ -42,9 +42,19 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
     let key = command_key(context, METHOD, params, command_id);
     let call = format!("{}/{}", key.principal, key.command_id);
     // Entered first: the job is in the list of commands until its end, so a stop of the run or of the kernel finds it.
-    let entry = app
+    let entry = match app
         .guards
-        .enter(&ask.command.run_id, ask.command.lease_epoch, &call)?;
+        .enter(&ask.command.run_id, ask.command.lease_epoch, &call)
+    {
+        Ok(entry) => entry,
+        // The job of the first call runs on, and its answer may be there already.
+        Err(refused) => {
+            return match app.ledger.command_replay(&key, params) {
+                Ok(Some(answer)) => Ok(answer),
+                Ok(None) | Err(_) => Err(refused),
+            };
+        }
+    };
     // No other call with this key starts a job now, so an open intent is one whose outcome could not be written down.
     if app
         .ledger
