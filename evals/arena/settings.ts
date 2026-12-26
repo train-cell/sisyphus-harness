@@ -6,7 +6,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { whyAway } from "../../packages/cli/src/models/ask-port.ts";
-import { isLoopback, type ModelsFile, readModels } from "../../packages/cli/src/models/settings.ts";
+import {
+  isLoopback,
+  type ModelsFile,
+  quoted,
+  readModels,
+} from "../../packages/cli/src/models/settings.ts";
 import {
   EVERY_MODEL,
   EVOLVE_FLAGS,
@@ -56,7 +61,7 @@ export function readSwitches(appHome: string): readonly Switch[] {
     );
   return Object.entries(given).map(([name, value]) => {
     const flag = KNOWN_FLAGS.find(({ flag_id }) => flag_id === name);
-    if (flag === undefined) throw refused(`flags.json: there is no switch "${name}"`);
+    if (flag === undefined) throw refused(`flags.json: there is no switch ${quoted(name)}`);
     if (AFTERWARDS.has(name))
       throw refused(`flags.json: ${name} works after the answer, so no attempt could show it`);
     const said = flagValueOf(value);

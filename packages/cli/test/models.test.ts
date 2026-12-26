@@ -3,7 +3,7 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { askPort, askPorts } from "../src/models/ask-port.ts";
-import { findModel, modelsIn, NO_MODELS } from "../src/models/settings.ts";
+import { findModel, isLoopback, modelsIn, NO_MODELS } from "../src/models/settings.ts";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -82,6 +82,47 @@ describe("config/models.json", () => {
     ["a wrong port", file({}, { ask_ports: [70_000] }), "no port"],
   ])("is refused as a whole with %s", (_name, text, why) => {
     expect(() => modelsIn(text)).toThrow(why);
+  });
+
+  /** No key of anybody: twice the same letters and digits, some of them large as in the keys of many providers. */
+  const KEY = `sk-live-${"a1B2c3D4e5".repeat(3)}`;
+  it.each([
+    ["the file", file({}, { [KEY]: true })],
+    ["a provider", file({ [KEY]: true })],
+    ["a model", file({ models: [{ id: "org/μοντέλο", [KEY]: 1 }] })],
+    ["the default model", file({}, { default: KEY })],
+    ["the models of the routing", file({}, { routing: { models: [KEY] } })],
+    ["the planner", file({}, { routing: { models: ["home/org/μοντέλο"], planner: KEY } })],
+  ])("does not repeat a key that stands as a name in %s", (_name, text) => {
+    const said = (() => {
+      try {
+        return `taken: ${JSON.stringify(modelsIn(text))}`;
+      } catch (error) {
+        return (error as Error).message;
+      }
+    })();
+    expect(said).toContain("looks like a key");
+    expect(said).not.toContain(KEY);
+  });
+
+  it.each([
+    ["http://127.0.0.1:9/v1", true],
+    ["http://127.1:9/v1", true],
+    ["http://127.8.9.1/v1", true],
+    ["http://[::1]:9/v1", true],
+    ["http://LOCALHOST:9/v1", true],
+    ["https://localhost/v1", true],
+    ["https://localhost.example.com/v1", false],
+    ["https://127.0.0.1.example.com/v1", false],
+    ["https://127.0.0.1@example.com/v1", false],
+    ["https://models.example/127.0.0.1", false],
+    // It reaches this computer on some systems, and every one of its networks listens there.
+    ["https://0.0.0.0:9/v1", false],
+    ["https://10.0.0.1/v1", false],
+    // Whoever keeps the names of a network says where a name leads.
+    ["https://my-computer.local/v1", false],
+  ])("%s counts as this computer: %s", (address, isHere) => {
+    expect(isLoopback(new URL(address))).toBe(isHere);
   });
 });
 

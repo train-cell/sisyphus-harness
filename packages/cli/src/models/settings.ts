@@ -79,7 +79,10 @@ const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 export const isProviderId = (text: string): boolean => ID.test(text);
 export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
 /** Whether somebody has typed a key where its name belongs. It is never repeated: the answer to that is seen by more than the person. */
-export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text);
+export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text.toLowerCase());
+/** A name that somebody has typed, for the words that say what is wrong with it. */
+export const quoted = (text: string): string =>
+  looksLikeKey(text) ? "something that looks like a key" : `"${text}"`;
 
 export const isLoopback = (url: URL): boolean => LOOPBACK.test(url.hostname);
 
@@ -116,7 +119,7 @@ export function modelsIn(text: string): ModelsFile {
   if (chosen !== null) {
     if (typeof chosen !== "string") throw wrong("default is no text");
     if (findModel(providers, chosen) === null)
-      throw wrong(`default names "${chosen}", which is not in the file`);
+      throw wrong(`default names ${quoted(chosen)}, which is not in the file`);
   }
   const routing =
     (file.routing ?? null) === null ? null : routingIn(file.routing, providers, chosen);
@@ -138,7 +141,7 @@ function routingIn(
   const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
-    throw wrong(`routing: models has "${String(name)}", which is not in the file`);
+    throw wrong(`routing: models has ${quoted(String(name))}, which is not in the file`);
   });
   if (models.length === 0) throw wrong("routing: models has no model");
   if (new Set(models).size !== models.length) throw wrong("routing: models has a model twice");
@@ -150,7 +153,7 @@ function routingIn(
   const oneIn = (what: string, name: unknown): string | null => {
     if (name === null || (typeof name === "string" && findModel(providers, name) !== null))
       return name;
-    throw wrong(`routing: ${what} has "${String(name)}", which is not in the file`);
+    throw wrong(`routing: ${what} has ${quoted(String(name))}, which is not in the file`);
   };
   return {
     ...{ models, local_only, prefer: prefer as Preference },
@@ -245,7 +248,7 @@ function members(value: unknown, what: string, known: readonly string[]): Values
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw wrong(`${what} is no object`);
   const other = Object.keys(value).find((name) => !known.includes(name));
-  if (other !== undefined) throw wrong(`${what} has "${other}", which means nothing here`);
+  if (other !== undefined) throw wrong(`${what} has ${quoted(other)}, which means nothing here`);
   return value as Values;
 }
 
