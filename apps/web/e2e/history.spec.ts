@@ -210,5 +210,9 @@ test("the list of runs leads to the monitor of this computer, and opens that one
   await signIn(page, historyUrl(), await web.anotherCode());
   const name = /^This computer$|^Αυτός ο υπολογιστής$/;
   await page.getByRole("main").getByRole("button", { name }).click();
-  await expect(page.getByRole("dialog", { name })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name });
+  await expect(dialog).toBeVisible();
+  // The monitor asks the kernel every two seconds while it is open. It is closed here, so that no question is left open for the teardown.
+  await dialog.getByRole("button", { name: /^Close$|^Κλείσιμο$/ }).click();
+  await expect(dialog).toBeHidden();
 });
