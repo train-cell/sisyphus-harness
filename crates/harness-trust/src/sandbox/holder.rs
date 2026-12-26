@@ -416,6 +416,7 @@ pub fn hold(folder: &Path) -> Result<i32> {
         // First the program that could still ask for the container, then the container.
         // intentionally ignored: it may have ended just now.
         let _ = child.kill();
+        // intentionally ignored: what counts is whether the container is there.
         let _ = child.wait();
     }
     let code = status.and_then(|status| status.code());
@@ -440,6 +441,7 @@ pub fn sweep(records: &Path) {
             // Without a whole record nothing was started.
             // intentionally ignored: an empty folder harms nobody.
             Ok(None) => drop(fs::remove_dir_all(&folder)),
+            // intentionally ignored: the record stays, so the next start looks again.
             Err(_) => {}
         });
     }

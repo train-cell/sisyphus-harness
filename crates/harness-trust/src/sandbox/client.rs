@@ -209,6 +209,7 @@ impl Client {
         let Some(status) = status else {
             // intentionally ignored: a group that has just ended needs no signal, and the wait takes what is left.
             let _ = killpg(Pid::from_raw(child.id().cast_signed()), Signal::SIGKILL);
+            // intentionally ignored: it is over, however it ended.
             let _ = child.wait();
             let text = if stop.is_set() {
                 "the command was stopped before Docker had answered".to_owned()

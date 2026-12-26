@@ -221,6 +221,7 @@ pub fn carry_through(port: u16) -> std::io::Result<()> {
         // `ssh` has ended or has nothing more to say.
         // intentionally ignored: a broken line ends both ways, and `ssh` sees that itself.
         let _ = copy(&mut std::io::stdin().lock(), &mut to);
+        // intentionally ignored: the way may be closed already.
         let _ = to.shutdown(Shutdown::Write);
     });
     copy(&mut from, &mut std::io::stdout().lock())

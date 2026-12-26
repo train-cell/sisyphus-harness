@@ -349,7 +349,7 @@
     {
       "name": "a sign that nobody sees",
       "change": {
-        "argv": ["echo", "a‮b"]
+        "argv": ["echo", "a\u202eb"]
       },
       "refused": "ERR_HIDDEN_CHARACTER"
     },

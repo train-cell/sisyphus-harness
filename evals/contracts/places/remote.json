@@ -12,19 +12,12 @@
       "minutes": 30,
       "env": []
     },
-    "argv": [
-      "make",
-      "test"
-    ],
+    "argv": ["make", "test"],
     "folder": ".",
     "seconds": 60,
     "sign": "0123456789abcdef0123456789abcdef",
     "values": {},
-    "way": [
-      "/opt/tools/kernel",
-      "place-way",
-      "50022"
-    ]
+    "way": ["/opt/tools/kernel", "place-way", "50022"]
   },
   "cases": [
     {
@@ -108,11 +101,7 @@
       "change": {
         "place": {
           "port": 2222,
-          "env": [
-            "LANG",
-            "LC_ALL",
-            "NO_COLOR"
-          ]
+          "env": ["LANG", "LC_ALL", "NO_COLOR"]
         },
         "values": {
           "LANG": "el_GR.UTF-8",
@@ -286,12 +275,7 @@
     {
       "name": "words that look like options of ssh",
       "change": {
-        "argv": [
-          "true",
-          "-oProxyCommand=sh",
-          "-A",
-          "--"
-        ]
+        "argv": ["true", "-oProxyCommand=sh", "-A", "--"]
       },
       "words": [
         "-F",
@@ -369,11 +353,7 @@
     {
       "name": "a program of ours in a folder with signs of ssh and of a shell",
       "change": {
-        "way": [
-          "/opt/100% it's/kernel",
-          "place-way",
-          "50022"
-        ]
+        "way": ["/opt/100% it's/kernel", "place-way", "50022"]
       },
       "words": [
         "-F",
@@ -458,39 +438,28 @@
     {
       "name": "a program that is an option",
       "change": {
-        "argv": [
-          "-A"
-        ]
+        "argv": ["-A"]
       },
       "refused": "ERR_COMMAND"
     },
     {
       "name": "a variable instead of a program",
       "change": {
-        "argv": [
-          "LD_PRELOAD=/tmp/x.so",
-          "true"
-        ]
+        "argv": ["LD_PRELOAD=/tmp/x.so", "true"]
       },
       "refused": "ERR_COMMAND"
     },
     {
       "name": "a control sign",
       "change": {
-        "argv": [
-          "echo",
-          "a\u0007b"
-        ]
+        "argv": ["echo", "a\u0007b"]
       },
       "refused": "ERR_CONTROL"
     },
     {
       "name": "a sign that nobody sees",
       "change": {
-        "argv": [
-          "echo",
-          "a‮b"
-        ]
+        "argv": ["echo", "a\u202eb"]
       },
       "refused": "ERR_HIDDEN_CHARACTER"
     },
