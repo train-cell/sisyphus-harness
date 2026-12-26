@@ -185,7 +185,10 @@ test.describe("a connection", () => {
     await signIn(page, address, own.code);
     await expect(live(page)).toBeVisible();
     await own.stop();
-    await expect(page.getByText(/^The server does not answer/)).toBeVisible();
+    // The line about the connection. A part of the page that was read just now says for itself that it has no answer.
+    await expect(
+      page.getByText(/^The server does not answer\. The page tries again/),
+    ).toBeVisible();
     await isAccessible(page);
     await reads(worker, 4, 6);
     const next = await stage.web("--port", new URL(own.url).port);
