@@ -472,7 +472,8 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 
 `rewind last` brings back the files that the harness changed in your last run, and keeps what somebody else has changed since. With the ID of a session it is the newest run of that session that changed a file:
 
-```
+<!-- check: reason it needs a run in which a model has changed files; the tests of the command run it -->
+```console
 $ rewind last
 run-…: 1 file back, 1 file taken away, 1 file stays as it is
   away  notes/new.md

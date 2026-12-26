@@ -239,7 +239,8 @@ name = "Item"          # a method is `Item.price`, in Rust `Item::price`
 
 ## Grade one answer
 
-```
+<!-- check: reason it needs the finished work of an arm in a folder; the tests of the graders run it -->
+```bash
 graders grade --task evals/dev/tasks/<id> --workspace FOLDER [--transcript FILE]
 ```
 
@@ -335,24 +336,31 @@ The files of the grader and of the task are compared before and after every grad
 
 ## Self-test
 
+Of one task, with the command written out:
+
+<!-- check: run at=checkout timeout=600 -->
+```bash
+uv run --locked --offline python -m harness_eval.graders self-test --root . --task py-invoice-rounding
 ```
-graders self-test --root . [--split dev] [--split frozen] [--task ID] [--json]
+
+<!-- check: shows -->
+```text
+passed  py-invoice-rounding          good pass  refused 22/22, … of them only by the task itself (cases …)
 ```
+
+`--split dev` or `--split frozen` takes one of the two suites, and `--json` writes the result for a program. Without any of them all tasks are tested.
 
 It grades the good answer (every check must pass, and then the visible tests), each bad answer (the
 check that it names must refuse it) and, for a code task, the untouched start state, which must fail.
-
-```
-passed  py-add-sum                   good pass  refused 14/14, 6 of them only by the task itself (cases 8, …)
-```
 
 A failed task has one more line for each answer that was judged wrongly, with the reason. Exit codes:
 `0` all passed, `1` a task failed, `2` something could not run, for example because `rustc` is missing.
 
 ## Mutants: is there a gap in the cases?
 
-```
-graders mutants --root . [--split dev] [--task ID] [--json]
+<!-- check: run at=checkout timeout=600 -->
+```bash
+uv run --locked --offline python -m harness_eval.graders mutants --root . --task py-invoice-rounding
 ```
 
 The command changes the good answer in one place at a time (a comparison, a number, a condition, a
@@ -382,19 +390,27 @@ about 40 seconds) after a change of the graders and before a new freeze list.
 ## Freezing
 
 `evals/frozen/FROZEN.sha256` lists every file of the frozen suite with its SHA-256, sorted by path.
-`graders verify-frozen --root .` compares them; `scripts/check.sh` runs it, and an arena run does the
-same before it starts. A changed, missing or added file fails, and so do an empty folder, a link and a
-file that others may write.
+This command compares them:
+
+<!-- check: run at=checkout -->
+```bash
+uv run --locked --offline python -m harness_eval.graders verify-frozen --root .
+```
+
+`scripts/check.sh` runs it, and an arena run does the same before it starts. A changed, missing or added
+file fails, and so do an empty folder, a link and a file that others may write.
 
 Only a deliberate change rewrites the list. The option has no short form:
 
-```
+<!-- check: reason it writes the list of the frozen tasks anew, and only a person decides that -->
+```bash
 graders freeze --root . --i-am-changing-the-frozen-suite
 ```
 
 ## The generator of private and sealed tasks
 
-```
+<!-- check: reason it needs a folder and a secret seed file of yours; the tests of the generator run it -->
+```bash
 APP_HOME=/absolute/path/outside/the/checkout uv run --locked --offline python \
     evals/generator/generate.py --split private --count 12 --seed-file /absolute/path/to/seed
 ```

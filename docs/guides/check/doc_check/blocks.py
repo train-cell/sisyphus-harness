@@ -16,7 +16,8 @@ A file that nobody may mark, because a program writes it or because it is protec
 its blocks in `ends.toml`.
 
 A `shows` block is taken with the run block before it: the run block carries its text, and the block
-itself is not checked on its own. A plain text block with no marker is prose.
+itself is not checked on its own. A plain text block with no marker is prose, and it may hold no
+command: a command that this check does not see is one that nobody tries.
 """
 
 from __future__ import annotations
@@ -25,12 +26,19 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
+from doc_check.brand import BRAND
 from doc_check.model import CHECKED, TEXT, Block, Outside, Problem, ends_for
 
 KINDS = frozenset({"run", "help", "parse", "schema", "reason", "shows"})
 OPEN = re.compile(r"^ {0,3}```([^`\s]*)[^`]*$")
 CLOSE = re.compile(r"^ {0,3}```\s*$")
 MARKER = re.compile(r"^<!--\s*check:\s*(.*?)\s*-->$")
+# How a line of a terminal begins. In a block that names no language it would be read by nobody.
+PROGRAMS = "|".join((re.escape(BRAND["command"]), r"python[\d.]*", "uv|node|pnpm|cargo|bash|git"))
+COMMAND = re.compile(
+    rf"^(?:\$ \S|(?:[A-Z_]+=\S+\s+)*(?:(?:{PROGRAMS}) \S|scripts/\S+\.(?:sh|py)\b))"
+)
+HIDDEN = "a command in a block without a language: write ```bash and give it an end"
 
 
 def find_blocks(
@@ -46,6 +54,10 @@ def find_blocks(
     while index < len(lines):
         opened = OPEN.match(lines[index])
         if opened is None:
+            line = lines[index]
+            after_a_gap = index == 0 or not lines[index - 1].strip()
+            if after_a_gap and line.startswith("    ") and COMMAND.match(line.strip()):
+                problems.append(Problem(path, index + 1, HIDDEN))
             index += 1
             continue
         language = opened.group(1).lower()
@@ -58,6 +70,8 @@ def find_blocks(
         end = marker.group(1) if marker else None
         # A plain text block is prose, unless it is marked: then it is output that a run must show.
         if language not in CHECKED and not (language == TEXT and end is not None):
+            if language in ("", TEXT) and any(map(COMMAND.match, lines[start + 1 : closing])):
+                problems.append(Problem(path, start + 1, HIDDEN))
             continue
         body = "\n".join(lines[start + 1 : closing])
         fence = start + 1

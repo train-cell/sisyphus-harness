@@ -1,6 +1,8 @@
 """A code block of a guide needs an end that the check can use, and it must fit the language."""
 
+import pytest
 from doc_check.blocks import find_blocks
+from doc_check.brand import BRAND
 from doc_check.model import Outside
 
 PATH = "docs/guide.md"
@@ -145,6 +147,41 @@ def test_an_unmarked_text_block_is_plain_prose():
 
     assert blocks == []
     assert problems == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"{BRAND['command']} doctor",
+        f"$ {BRAND['command']} doctor",
+        "$ rewind last",
+        "uv run --offline python -m tool",
+        "scripts/check.sh --full",
+        "APP_HOME=/x uv run python make.py",
+        "node packages/show.ts",
+    ],
+)
+def test_a_command_hides_in_no_block_without_a_language(line: str):
+    """A fence that says no language, or an indented line, was no place that the check looked at."""
+    hidden = "a command in a block without a language: write ```bash and give it an end"
+    for text in (f"```\n{line}\n```\n", f"```text\n{line}\n```\n"):
+        assert [(p.line, p.text) for p in find_blocks(PATH, text)[1]] == [(1, hidden)], text
+
+    indented = f"First this:\n\n    {line}\n\nand then that.\n"
+    assert [(p.line, p.text) for p in find_blocks(PATH, indented)[1]] == [(3, hidden)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "```\nnode_modules/   packages\nscripts   of the project\n```\n",
+        "```\npassed  one task\n```\n",
+        "1. A step\n    node starts here in a paragraph that goes on.\n",
+        "<!-- check: help it needs a model -->\n```bash\ntrue\n\n    git status\n```\n",
+    ],
+)
+def test_output_a_tree_of_files_and_words_are_no_command(text: str):
+    assert find_blocks(PATH, text)[1] == []
 
 
 def test_a_block_of_a_terminal_or_of_javascript_needs_an_end_too():
