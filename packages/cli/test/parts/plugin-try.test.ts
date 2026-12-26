@@ -155,6 +155,55 @@ describe("plugin try: a folder is tried in a conversation of origin test, and is
     expect(done.out).toContain("Το κιτ δεν περνά το echo-broken");
   });
 
+  it("asks the kernel of this program for the check, and not the one that the environment of the process names", async () => {
+    const named = process.env.HARNESS_KERNEL_BIN;
+    process.env.HARNESS_KERNEL_BIN = join(scratch, "another-kernel");
+    try {
+      await shop.scene([says(text("Έτοιμο."))]);
+      const done = await shop.cli(["plugin", "try", FIXTURE, "Δοκίμασε"]);
+      expect(done.exit, done.out + done.err).toBe(0);
+    } finally {
+      if (named === undefined) delete process.env.HARNESS_KERNEL_BIN;
+      else process.env.HARNESS_KERNEL_BIN = named;
+    }
+  });
+
+  it("says with which rights it is tried, and --rights gives it fewer than it asks for", async () => {
+    const folder = copyOf("wide", {
+      "organ.json": readFileSync(join(FIXTURE, "organ.json"), "utf8")
+        .replace('"organ_id": "echo-pack"', '"organ_id": "echo-wide"')
+        .replace(
+          '"permissions": [',
+          '"permissions": [{ "permission": "fs_read", "scopes": ["."] },',
+        ),
+    });
+    /** The rights in the organ.json of each version that the store holds. */
+    const stored = () => {
+      const versions = join(shop.at.home, "store", "artifacts", "echo-wide", "versions");
+      return readdirSync(versions).map((version) => {
+        const organ = readFileSync(join(versions, version, "organ.json"), "utf8");
+        const { permissions } = JSON.parse(organ) as { permissions: { permission: string }[] };
+        return permissions.map(({ permission }) => permission);
+      });
+    };
+    await shop.scene([says(text("Έτοιμο."))]);
+    const fewer = ["plugin", "try", folder, "Δοκίμασε", "--rights", "process_exec"];
+    const narrow = await shop.cli(fewer);
+    expect(narrow.exit, narrow.out + narrow.err).toBe(0);
+    expect(narrow.err).toContain("– reads files, in your project");
+    expect(narrow.err).toContain("✓ starts programs, only entry.mjs");
+    expect(stored()).toEqual([["process_exec"]]);
+    await shop.scene([says(text("Έτοιμο."))]);
+    const whole = await shop.cli(["plugin", "try", folder, "Δοκίμασε"]);
+    expect(whole.exit, whole.out + whole.err).toBe(0);
+    expect(whole.err).toContain("✓ reads files, in your project");
+    expect(stored()).toHaveLength(2);
+    // A right that it does not ask for is not one that somebody can give.
+    const more = await shop.cli(["plugin", "try", folder, "Δοκίμασε", "--rights", "fs_write"]);
+    expect(more.exit).toBe(2);
+    expect(more.out + more.err).toContain("ERR_RIGHT_NOT_DECLARED");
+  });
+
   it("says that there is no such folder, and puts nothing anywhere", async () => {
     const done = await shop.cli(["plugin", "try", join(scratch, "no-such-folder"), "Δοκίμασε"]);
     expect(done.exit, done.out + done.err).toBe(2);

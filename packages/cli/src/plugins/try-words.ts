@@ -6,6 +6,7 @@ const EN = {
   failing: (check: string, detail: string) => `· ${check}: ${detail}`,
   staged: (id: string) =>
     `${id} is in the store as a candidate. Nobody has proposed it, and nothing uses it.`,
+  rights: "It is tried with these rights (✓), and with no others:",
   off: (id: string) => `✓ ${id} is turned off: no run is given it, and nothing uses it`,
   on: (id: string) => `✓ ${id} is turned on again`,
   noFolder: (folder: string) => `there is no folder ${folder}`,
@@ -18,6 +19,7 @@ const EL: typeof EN = {
   failing: (check, detail) => `· ${check}: ${detail}`,
   staged: (id) =>
     `Το ${id} είναι στο κατάστημα ως υποψήφιο. Κανείς δεν το έχει προτείνει, και τίποτα δεν το χρησιμοποιεί.`,
+  rights: "Δοκιμάζεται με αυτά τα δικαιώματα (✓), και με κανένα άλλο:",
   off: (id) =>
     `✓ Το ${id} είναι κλειστό: καμία εκτέλεση δεν το παίρνει, και τίποτα δεν το χρησιμοποιεί`,
   on: (id) => `✓ Το ${id} είναι ανοιχτό ξανά`,
