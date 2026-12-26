@@ -162,6 +162,7 @@ export interface SiteNetworkRow {
   /** Where it connects, or who comes to it. `anywhere` is a program of somebody else, which the harness does not hold back. */
   readonly reach:
     | "provider"
+    | "collector"
     | "tool_server"
     | "anywhere"
     | "feeds"
@@ -170,6 +171,8 @@ export interface SiteNetworkRow {
   readonly canBeOff: boolean;
   /** Null when it waits each time for a person or a test, so there is no "now" of it. */
   readonly on_now: boolean | null;
+  /** The one host to which its setting lets it go, with the port. Null when none is set, or when what is set does not count. */
+  readonly host: string | null;
 }
 
 export interface SiteNetwork {

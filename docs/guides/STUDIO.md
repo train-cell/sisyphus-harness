@@ -194,7 +194,7 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only reads. — Τίποτα: η σελίδα μόνο διαβάζει.
 
 ### Privacy (Απόρρητο) — `/settings/privacy`
-- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, and the tool servers. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, και ποιοι είναι οι διακομιστές εργαλείων.
+- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, the tool servers, and the host of your collector of traces when you have set one. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, ποιοι είναι οι διακομιστές εργαλείων, και ποιος είναι ο συλλέκτης σου για τα traces, αν όρισες έναν.
 - **Default** (Προεπιλογή): A new profile sends nothing on its own. — Ένα νέο προφίλ δεν στέλνει τίποτα από μόνο του.
 - **Way back** (Πώς γυρίζει πίσω): The page changes nothing. Each row says how that part is switched off. — Η σελίδα δεν αλλάζει τίποτα. Κάθε γραμμή λέει πώς κλείνει εκείνο το μέρος.
 

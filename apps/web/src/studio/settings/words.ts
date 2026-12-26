@@ -202,6 +202,7 @@ export const useSettingsWords = wordsOf(
         reach: {
           provider: "The address of a model provider",
           tool_server: "The address of the tool server",
+          collector: "The collector that you have set",
           anywhere: "Wherever that program wants",
           feeds: "Public lists of releases",
           home_network: "Phones in your home network come to it",
@@ -213,6 +214,12 @@ export const useSettingsWords = wordsOf(
           by_setting: "Off, until you set it up",
           by_command: "Only while its command runs",
           tests_only: "Only in tests",
+        },
+        collector: {
+          isSet: "Address set",
+          none: "None",
+          broken: "The file is there, but it has no address that counts. Nothing can go.",
+          eachTime: "Only when you say yes to one run in the terminal",
         },
         cannotBeOff: "Nothing to switch off: nothing turns it on.",
         rows: {
@@ -255,6 +262,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "The recording of your voice, to a server on this computer. An address of another computer is refused.",
             off: "Take the server out of the voice file.",
+          },
+          trace_export: {
+            title: "Steps of a run for your own collector (OTLP)",
+            sends:
+              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.",
+            off: "Take the address out of the telemetry file.",
           },
           radar_feeds: {
             title: "Radar of releases",
@@ -1142,6 +1155,7 @@ export const useSettingsWords = wordsOf(
         reach: {
           provider: "Τη διεύθυνση ενός παρόχου μοντέλων",
           tool_server: "Τη διεύθυνση του διακομιστή εργαλείων",
+          collector: "Τον συλλέκτη που όρισες",
           anywhere: "Όπου θέλει εκείνο το πρόγραμμα",
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
@@ -1153,6 +1167,13 @@ export const useSettingsWords = wordsOf(
           by_setting: "Κλειστό, ώσπου να το ρυθμίσεις",
           by_command: "Μόνο όσο τρέχει η εντολή του",
           tests_only: "Μόνο στις δοκιμές",
+        },
+        collector: {
+          isSet: "Διεύθυνση που ορίστηκε",
+          none: "Καμία",
+          broken:
+            "Το αρχείο υπάρχει, αλλά δεν έχει διεύθυνση που να μετράει. Τίποτα δεν μπορεί να φύγει.",
+          eachTime: "Μόνο όταν πεις ναι για μία εκτέλεση στο τερματικό",
         },
         cannotBeOff: "Δεν υπάρχει κάτι να κλείσεις: τίποτα δεν το ανοίγει.",
         rows: {
@@ -1195,6 +1216,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "Την ηχογράφηση της φωνής σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
             off: "Βγάλε τον διακομιστή από το αρχείο της φωνής.",
+          },
+          trace_export: {
+            title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)",
+            sends:
+              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου, κανένα όνομα αρχείου και κανένα κλειδί.",
+            off: "Βγάλε τη διεύθυνση από το αρχείο telemetry.",
           },
           radar_feeds: {
             title: "Ραντάρ για νέες εκδόσεις",

@@ -437,6 +437,7 @@ export type {
   SiteJobWish,
   SiteModelPolicies,
   SiteNetwork,
+  SiteNetworkRow,
   SitePolicies,
   SitePolicy,
   SiteSkill,
