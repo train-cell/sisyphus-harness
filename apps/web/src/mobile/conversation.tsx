@@ -1,21 +1,17 @@
 /**
- * The conversation of one session, as its runs tell it: what the person sent, what each run said, the tools it used and its questions.
- * The runs stand in the order they began. A run that has ended is read once; the newest one is followed while it works. The same reducer
- * that the Studio uses gives the same turns. Long text opens on a full-screen sheet, so nothing is cut short.
+ * The conversation of one session, as its runs tell it: what the person sent, what each run said, the tools it used and its
+ * questions. The runs stand in the order they began. The newest ten are read at first; older ones wait for the person to ask.
+ * The same reducer that the Studio uses gives the same turns. Long text opens on a full-screen sheet, so nothing is cut short.
  */
-import type { StreamMessage } from "@harness/bff/wire";
 import { useEffect, useRef, useState } from "react";
 import { type Item, NOTHING, reduce, type Timeline } from "../run/timeline.ts";
 import { exposed } from "../ui/text.ts";
 import { isWithdrawn } from "./api.ts";
 import { useLive } from "./context.ts";
-import { followRun, hasEnded, type Line, listRuns } from "./stream.ts";
+import { type Host, type Line, listRuns, Reading, type Run } from "./stream.ts";
 
 /** Text longer than this is opened on the sheet, where all of it can be read. */
 const LONG_TEXT = 400;
-
-/** Where the reading of a run stands: a line of its own, or over, or refused. */
-type Reading = Line | "ended" | "refused";
 
 export function Conversation({
   sessionId,
@@ -26,96 +22,90 @@ export function Conversation({
   readonly version: string;
 }) {
   const { words, withdrawn } = useLive();
-  const [runs, setRuns] = useState<readonly string[]>([]);
+  const withdrawnNow = useRef(withdrawn);
+  withdrawnNow.current = withdrawn;
+  const [pages, setPages] = useState(1);
+  const [more, setMore] = useState(false);
+  const [runs, setRuns] = useState<readonly Run[]>([]);
   const [books, setBooks] = useState<Readonly<Record<string, Timeline>>>({});
-  const [readings, setReadings] = useState<Readonly<Record<string, Reading>>>({});
+  const [lines, setLines] = useState<Readonly<Record<string, Line | "refused">>>({});
   const [listing, setListing] = useState<"opening" | "listed" | "refused">("opening");
-  // What a screen reader is told: only the end of a run and a question, never each piece of the answer.
+  // What a screen reader is told: only the end of a live run and a question, never each piece of the answer.
   const [told, setTold] = useState<"" | "ended" | "asked">("");
   const [sheet, setSheet] = useState<string | null>(null);
-  const followers = useRef(new Map<string, () => void>());
-  const finished = useRef(new Set<string>());
+  const reading = useRef<Reading | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
 
-  // Another session begins from nothing: the readings of the old one stop.
+  // Another session begins from nothing: the readings of the old one stop, and the new one is read from its first run.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the effect begins again for each session, and reads no value of it
   useEffect(() => {
-    const open = followers.current;
-    const done = finished.current;
     setRuns([]);
     setBooks({});
-    setReadings({});
+    setLines({});
     setListing("opening");
     setTold("");
+    setPages(1);
+    setMore(false);
+    const host: Host = {
+      messages: (runId, live, batch) => {
+        setBooks((before) => ({ ...before, [runId]: reduce(before[runId] ?? NOTHING, batch) }));
+        if (
+          live &&
+          batch.some((one) => one.type === "event" && one.event.event_type === "approval_needed")
+        )
+          setTold("asked");
+      },
+      line: (runId, line) => setLines((before) => ({ ...before, [runId]: line })),
+      ended: (runId, live) => {
+        setLines((before) => {
+          const next = { ...before };
+          delete next[runId];
+          return next;
+        });
+        if (live) setTold("ended");
+      },
+      refused: (runId, status) => {
+        if (status === 401) withdrawnNow.current("signedOut");
+        else setLines((before) => ({ ...before, [runId]: "refused" }));
+      },
+    };
+    const reader = new Reading(host);
+    reading.current = reader;
     return () => {
-      for (const stop of open.values()) stop();
-      open.clear();
-      done.clear();
+      reader.stop();
+      reading.current = null;
     };
   }, [sessionId]);
 
-  // The runs are listed when the session may have changed. A run that is followed already, or has ended, is not asked for again.
+  // The runs are listed when the session may have changed, and when older runs are asked for. The reader reads what has changed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` tells the effect that the session may have a new run, and it is read again then
   useEffect(() => {
     let current = true;
-    const open = followers.current;
-    const done = finished.current;
     void (async () => {
-      let listed: Awaited<ReturnType<typeof listRuns>>;
       try {
-        listed = await listRuns(sessionId);
+        const listed = await listRuns(sessionId, pages);
+        if (!current) return;
+        setListing("listed");
+        setMore(listed.more);
+        setRuns(listed.runs);
+        reading.current?.show(listed.runs);
       } catch (failure) {
         if (!current) return;
-        if (isWithdrawn(failure)) withdrawn("signedOut");
+        if (isWithdrawn(failure)) withdrawnNow.current("signedOut");
         else setListing("refused");
-        return;
-      }
-      if (!current) return;
-      setListing("listed");
-      setRuns(listed.map((run) => run.run_id));
-      for (const run of listed) {
-        const id = run.run_id;
-        if (open.has(id) || done.has(id)) continue;
-        // A run that was open when the page was loaded is one that the phone follows live; the others are only read.
-        const live = !hasEnded(run.state);
-        const stop = followRun(id, {
-          messages: (batch: readonly StreamMessage[]) => {
-            setBooks((before) => ({ ...before, [id]: reduce(before[id] ?? NOTHING, batch) }));
-            if (
-              live &&
-              batch.some(
-                (one) => one.type === "event" && one.event.event_type === "approval_needed",
-              )
-            )
-              setTold("asked");
-          },
-          ended: () => {
-            open.delete(id);
-            done.add(id);
-            setReadings((before) => ({ ...before, [id]: "ended" }));
-            if (live) setTold("ended");
-          },
-          line: (line) => setReadings((before) => ({ ...before, [id]: line })),
-          refused: (status) => {
-            open.delete(id);
-            if (status === 401) withdrawn("signedOut");
-            else setReadings((before) => ({ ...before, [id]: "refused" }));
-          },
-        });
-        open.set(id, stop);
       }
     })();
     return () => {
       current = false;
     };
-  }, [sessionId, version, withdrawn]);
+  }, [sessionId, version, pages]);
 
   // The sheet gives the focus back to the button that opened it.
   useEffect(() => {
     if (sheet === null) opener.current?.focus();
   }, [sheet]);
 
-  const values = Object.values(readings);
+  const values = Object.values(lines);
   const line =
     listing === "refused" || values.includes("refused")
       ? words.lineRefused
@@ -124,6 +114,9 @@ export function Conversation({
         : values.includes("reconnecting")
           ? words.linkReconnecting
           : words.lineLive;
+
+  // The oldest run comes first, as the conversation reads.
+  const shown = [...runs].reverse();
 
   return (
     <section aria-labelledby="conversation-title">
@@ -134,10 +127,15 @@ export function Conversation({
       <p className="sr-only" role="status">
         {told === "ended" ? words.toldEnded : told === "asked" ? words.toldAsked : ""}
       </p>
-      <section aria-label={words.conversationTitle}>
-        {runs.map((id) => (
-          <ol key={id} style={{ listStyle: "none", padding: 0, margin: 0 }}>
-            {(books[id]?.items ?? []).map((item) => (
+      {more ? (
+        <button type="button" onClick={() => setPages((count) => count + 1)}>
+          {words.earlierMessages}
+        </button>
+      ) : null}
+      <div>
+        {shown.map((run) => (
+          <ol key={run.run_id} style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {(books[run.run_id]?.items ?? []).map((item) => (
               <Turn
                 key={item.id}
                 item={item}
@@ -149,7 +147,7 @@ export function Conversation({
             ))}
           </ol>
         ))}
-      </section>
+      </div>
       {sheet !== null ? <Sheet text={sheet} onClose={() => setSheet(null)} /> : null}
     </section>
   );

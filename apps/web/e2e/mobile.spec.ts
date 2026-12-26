@@ -8,7 +8,7 @@ import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
 import type { WebServer } from "../../../packages/bff/src/server.ts";
-import type { OpenApprovals } from "../../../packages/bff/src/wire.ts";
+import { CSRF_HEADER, type OpenApprovals } from "../../../packages/bff/src/wire.ts";
 import { type TestCertificate, testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import {
@@ -695,6 +695,141 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     expect(text.split("Part one of the answer.")).toHaveLength(2);
     expect(text.split("Part two of the answer.")).toHaveLength(2);
     expect(asks).toBeGreaterThanOrEqual(2);
+    await phone.close();
+  });
+
+  test("a run that stopped and goes on again shows its new end, and what was read before is not read twice", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const worker = await lab.run("run-resume-show");
+    await worker.says("Before the stop.");
+    // stands in: a worker that leaves without a word leaves its run paused, as the run tests set it; the kernel resumes only such a run.
+    lab.ledger("UPDATE runs SET state = 'paused' WHERE run_id = ?", "run-resume-show");
+    worker.leaves();
+    // The kernel counts a worker alive for five seconds after its last connection has ended.
+    await new Promise((done) => setTimeout(done, 5_500));
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Resume phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByText("Before the stop.")).toBeVisible({ timeout: 15_000 });
+    // The person resumes the run, and a new worker says the rest. The phone sees the new end without a new load.
+    const resumed = await lab.resume("run-resume-show");
+    await resumed.says("After the resume.");
+    await resumed.ends();
+    await expect(phone.getByText("After the resume.")).toBeVisible({ timeout: 40_000 });
+    await expect(phone.getByText("Before the stop.")).toHaveCount(1);
+    await phone.close();
+  });
+
+  test("a session of twelve runs shows the last ten once and in order, with no refusal, never more than two streams, and approvals still load", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const pad = (turn: number) => `Turn ${String(turn).padStart(2, "0")}.`;
+    const first = await lab.run("run-many-01");
+    const { session_id } = await lab.at.system.call("run.get", { run_id: "run-many-01" });
+    await first.says(pad(1));
+    await first.ends();
+    for (let turn = 2; turn <= 12; turn += 1) {
+      const worker = await lab.run(`run-many-${String(turn).padStart(2, "0")}`, "demo", session_id);
+      await worker.says(pad(turn));
+      await worker.ends();
+    }
+    const phone = await context.newPage();
+    let refused = 0;
+    phone.on("response", (response) => {
+      if (response.status() === 429) refused += 1;
+    });
+    // The streams open on the server at this moment, sampled while the phone reads.
+    const streams: number[] = [];
+    const sampler = setInterval(() => streams.push(server.streams), 10);
+    try {
+      await pairPhone(phone, server, await wordsFor(server, true), "Many phone");
+      await phone.getByRole("button", { name: "Chat" }).click();
+      const turns = phone.locator("li.turn > p:not(.label)");
+      const lastTen = Array.from({ length: 10 }, (_, index) => pad(index + 3));
+      await expect.poll(() => turns.allTextContents(), { timeout: 60_000 }).toEqual(lastTen);
+      await phone.getByRole("button", { name: "Approvals" }).click();
+      await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+      await phone.getByRole("button", { name: "Chat" }).click();
+      await phone.getByRole("button", { name: "Earlier messages" }).click();
+      const all = Array.from({ length: 12 }, (_, index) => pad(index + 1));
+      await expect.poll(() => turns.allTextContents(), { timeout: 30_000 }).toEqual(all);
+    } finally {
+      clearInterval(sampler);
+    }
+    expect(refused).toBe(0);
+    expect(Math.max(...streams)).toBeLessThanOrEqual(2);
+    await phone.close();
+  });
+
+  test("a stream that the real limit of four refuses waits and asks again, and reads its run once a place is free", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const holders: Awaited<ReturnType<Lab["run"]>>[] = [];
+    // The holding runs are in sessions of their own: they take the places of this phone, and nothing of its conversation.
+    for (let index = 1; index <= 4; index += 1) {
+      const worker = await lab.run(`run-limit-hold-${index}`);
+      await worker.says(`Holding ${index}.`);
+      holders.push(worker);
+    }
+    // The holding runs come first, so that the first run's session is the newest one, which the chat shows.
+    const first = await lab.run("run-limit-first");
+    await first.says("Before the limit.");
+    await first.ends();
+    const phone = await context.newPage();
+    let refused = 0;
+    let asked = 0;
+    phone.on("response", (response) => {
+      if (response.status() === 429) refused += 1;
+    });
+    phone.on("request", (request) => {
+      if (request.url().includes("/api/v1/runs/run-limit-first/events")) asked += 1;
+    });
+    await pairPhone(phone, server, await wordsFor(server, true), "Limit phone");
+    // Four streams of this phone hold all its places: the page's own token opens them, as the page would.
+    const token = await phone.evaluate(() => sessionStorage.getItem("phone.token") ?? "");
+    await phone.evaluate(
+      ({ ids, header, kept }) => {
+        const holds = new Map<string, AbortController>();
+        for (const id of ids) {
+          const controller = new AbortController();
+          holds.set(id, controller);
+          fetch(`/api/v1/runs/${id}/events`, {
+            headers: { [header]: kept },
+            signal: controller.signal,
+            credentials: "same-origin",
+            // intentionally ignored: the hold is aborted on purpose at the end of the test, and that abort is this error.
+          }).catch(() => undefined);
+        }
+        (window as unknown as { holds: Map<string, AbortController> }).holds = holds;
+      },
+      {
+        ids: [1, 2, 3, 4].map((index) => `run-limit-hold-${index}`),
+        header: CSRF_HEADER,
+        kept: token,
+      },
+    );
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect.poll(() => refused, { timeout: 30_000 }).toBeGreaterThan(0);
+    // While the place is refused, the phone waits and asks again by itself, and it does not say that the conversation is refused.
+    await expect.poll(() => asked, { timeout: 12_000 }).toBeGreaterThanOrEqual(3);
+    await expect(phone.getByText("The conversation cannot be read from this phone.")).toHaveCount(
+      0,
+    );
+    // The places are given back: the holding streams end, and the phone asks again and reads its runs.
+    await phone.evaluate(() => {
+      for (const controller of (
+        window as unknown as { holds: Map<string, AbortController> }
+      ).holds.values()) {
+        controller.abort();
+      }
+    });
+    // A place is given back when the server notices that the holding streams have gone: it may take a keepalive.
+    await expect(phone.getByText("Before the limit.")).toBeVisible({ timeout: 40_000 });
+    for (const worker of holders) await worker.ends();
     await phone.close();
   });
 

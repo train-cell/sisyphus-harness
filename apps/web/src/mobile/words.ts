@@ -42,6 +42,7 @@ export const en = {
   },
   toldEnded: "The run has ended.",
   toldAsked: "A question waits for you under Approvals.",
+  earlierMessages: "Earlier messages",
   linkOnline: "Connected",
   linkReconnecting: "The server does not answer. Trying again.",
   linkOffline:
@@ -183,6 +184,7 @@ export const el: Words = {
   },
   toldEnded: "Η εκτέλεση τελείωσε.",
   toldAsked: "Μια ερώτηση περιμένει εσένα στις Εγκρίσεις.",
+  earlierMessages: "Προηγούμενα μηνύματα",
   linkOnline: "Συνδεδεμένο",
   linkReconnecting: "Ο διακομιστής δεν απαντά. Δοκιμάζουμε ξανά.",
   linkOffline:
