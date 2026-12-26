@@ -14,7 +14,7 @@ use nix::unistd::mkfifo;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
@@ -161,6 +161,77 @@ fn no_length_of_a_name_keeps_a_folder_there() {
     assert!(!top.exists(), "{:?}", names(&top));
     assert_eq!(fs::read_to_string(&kept).unwrap(), "of somebody else");
     assert_eq!(names(elsewhere.path()).len(), 1);
+}
+
+/// A command can give the names that the removal uses itself, and it can put a link in the place of each folder.
+#[test]
+fn a_link_is_removed_and_never_what_it_shows() {
+    let folder = tempfile::tempdir().unwrap();
+    let base = folder.path().canonicalize().unwrap();
+    let elsewhere = base.join("elsewhere");
+    fs::create_dir_all(elsewhere.join("deep")).unwrap();
+    fs::write(elsewhere.join("deep/kept"), "of somebody else").unwrap();
+    let top = base.join("top");
+    fs::create_dir_all(top.join("a/b/up-1")).unwrap();
+    fs::create_dir_all(top.join("up-3/up-1/up-3")).unwrap();
+    fs::write(top.join("up-2"), "").unwrap();
+    fs::write(top.join("up-3/up-1/up-3/file"), "").unwrap();
+    for place in ["up-1", "a/up-1", "a/b/link", "up-3/up-1/up-2"] {
+        symlink(&elsewhere, top.join(place)).unwrap();
+    }
+    remove_tree(&top);
+    assert!(!top.exists(), "{:?}", names(&top));
+    // The folder itself can have become one.
+    symlink(&elsewhere, &top).unwrap();
+    remove_tree(&top);
+    let kept = fs::read_to_string(elsewhere.join("deep/kept"));
+    assert_eq!(kept.unwrap(), "of somebody else");
+}
+
+/// A small disk of this test, away again at the end of it.
+struct Disk(PathBuf);
+
+impl Disk {
+    fn mounted_at(place: PathBuf, image: &Path) -> Self {
+        let hdiutil = |words: &[&str], file: &Path| {
+            let mut command = Command::new("/usr/bin/hdiutil");
+            let done = command.args(words).arg(file).status();
+            assert!(done.unwrap().success());
+        };
+        hdiutil(&["create", "-quiet", "-size", "4m", "-fs", "HFS+"], image);
+        let point = place.to_str().unwrap().to_owned();
+        let quiet = ["attach", "-quiet", "-nobrowse", "-noautoopen"];
+        hdiutil(&[&quiet[..], &["-mountpoint", &point]].concat(), image);
+        Self(place)
+    }
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        let mut command = Command::new("/usr/bin/hdiutil");
+        let words = ["detach", "-quiet", "-force"];
+        // intentionally ignored: the assertion of the test says more.
+        let _ = command.args(words).arg(&self.0).status();
+    }
+}
+
+/// Only a person can have mounted it there, and what is on it is not of the run.
+#[test]
+fn another_disk_in_the_folder_is_not_emptied() {
+    let folder = tempfile::tempdir().unwrap();
+    let base = folder.path().canonicalize().unwrap();
+    let top = base.join("top");
+    fs::create_dir_all(top.join("disk")).unwrap();
+    fs::write(top.join("file"), "of the run").unwrap();
+    let disk = Disk::mounted_at(top.join("disk"), &base.join("image.dmg"));
+    fs::write(disk.0.join("kept"), "of a person").unwrap();
+    remove_tree(&top);
+    let left = (names(&top), fs::read_to_string(disk.0.join("kept")));
+    drop(disk);
+    assert_eq!(left.0, BTreeSet::from(["disk".to_owned()]));
+    assert_eq!(left.1.unwrap(), "of a person");
+    remove_tree(&top);
+    assert!(!top.exists());
 }
 
 /// A file that its owner may not change stays, and the locks stay with it. A later kernel comes for the folder when it may.

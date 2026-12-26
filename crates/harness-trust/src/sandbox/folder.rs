@@ -223,7 +223,8 @@ fn remove_one(path: &Path) {
 /// until no path reaches the last one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel.
 /// So every folder comes up to the top before anybody looks into it. Whoever goes on after a kill finds it there. Two names can fill a path
 /// too, so nothing here goes by a path: each name is used in its open folder. A command can also take away its own rights to a folder, so each
-/// one is opened. Links are not followed. What cannot be removed stays, and the folder with it.
+/// one is opened. Links are not followed, and another disk that somebody has mounted in it is not emptied. What cannot be removed stays, and the
+/// folder with it.
 pub fn remove_tree(top: &Path) {
     if let Ok(open) = open_in(AT_FDCWD, top) {
         remove_inside(&open);
@@ -233,11 +234,14 @@ pub fn remove_tree(top: &Path) {
 }
 
 fn remove_inside(top: &File) {
+    let disk = |folder: &File| folder.metadata().ok().map(|meta| meta.dev());
+    let own = disk(top);
     let mut waiting: Vec<OsString> = Vec::new();
     let mut number = 0_u64;
     remove_files(top, |name| waiting.push(name.to_owned()));
     while let Some(name) = waiting.pop() {
-        if let Ok(folder) = open_in(top, name.as_os_str()) {
+        let folder = open_in(top, name.as_os_str()).ok();
+        if let Some(folder) = folder.filter(|folder| disk(folder) == own) {
             remove_files(&folder, |inner| {
                 let up = free_name(top, &mut number);
                 // One that its owner may not change cannot be moved.
