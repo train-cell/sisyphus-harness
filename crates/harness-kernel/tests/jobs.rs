@@ -7,7 +7,8 @@ mod common;
 
 use common::jobs::{a_run, approved_job, job_request, output_of, told, wait_for_state};
 use common::machine::{
-    PROJECT, contract, decision, ok, project, refused, session, start_calm, submit,
+    PROJECT, contract, decision, ok, project, refused, session, start_calm, start_on_machine,
+    submit,
 };
 use common::sandbox::{RUN, approved, wait_for, wish};
 use common::{Home, start};
@@ -68,6 +69,31 @@ fn a_job_ends_once_and_is_told_once_when_two_look_at_it() {
     assert_eq!(answers.0["result"]["stopped"], json!(false), "{answers:?}");
     assert_eq!(told(&mut home.system(), &session).len(), 1);
     assert_eq!(output_of(&mut home.owner(), &job_id), b"ready\n");
+}
+
+/// The end of a job is written down before its place in the list is free. Whoever stops it in between is told that nothing was stopped.
+#[test]
+fn a_stop_right_after_the_end_of_a_job_says_that_it_stopped_nothing() {
+    let home = Home::new();
+    let gate = home.marker("gate");
+    let hold = format!("kernel.job.after_end:{}", gate.display());
+    let _kernel = start_on_machine(&home, &[("HARNESS_HOLD", &hold)]);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "touch began; echo ready";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let job_id = ok(&mut system, "jobs.start", request)["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_for(&home.marker("gate.here"));
+    let mut owner = home.owner();
+    wait_for_state(&mut owner, &job_id, "ended");
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    let answer = ok(&mut owner, "jobs.stop", stop);
+    assert_eq!(answer["stopped"], json!(false), "{answer}");
+    std::fs::write(&gate, "").unwrap();
 }
 
 #[test]
