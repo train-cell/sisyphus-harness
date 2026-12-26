@@ -171,6 +171,44 @@ fn a_key_that_another_home_has_stored_is_taken_out_of_texts_from_its_first_use()
     assert_eq!(mode & 0o777, 0o600);
 }
 
+/// Only what has a name in this list is taken out of a text, so no request gets a key while nobody can trust the list. A link is not followed,
+/// and what stands there stays as it is.
+#[test]
+fn no_question_gets_a_key_while_the_list_of_names_cannot_be_trusted() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let names = home.path().join("secrets/names.json");
+    let elsewhere = home.path().join("elsewhere.json");
+    let nobody = r#"{"names":[]}"#;
+    let put = |path: &std::path::Path, text: &str, mode: u32| {
+        std::fs::write(path, text).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        std::fs::set_permissions(path, mode).unwrap();
+    };
+    put(&elsewhere, nobody, 0o600);
+    for how in ["cut off", "with another store", "open to others", "a link"] {
+        std::fs::remove_file(&names).unwrap();
+        match how {
+            "cut off" => put(&names, r#"{"names":["#, 0o600),
+            "with another store" => put(&names, r#"{"names":[],"kind":"vault"}"#, 0o600),
+            "open to others" => put(&names, nobody, 0o644),
+            _ => std::os::unix::fs::symlink(&elsewhere, &names).unwrap(),
+        }
+        let wish = ask(&home, RUN, question("Καλημέρα"));
+        let said = worker.call("provider.open_request", wish);
+        assert_eq!(code_of(&said), "ERR_SECRET_STORE", "{how}: {said}");
+        for hidden in [key().as_str(), "cloud-key", home.path().to_str().unwrap()] {
+            assert!(!said.to_string().contains(hidden), "{how}: {said}");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), nobody);
+    assert_eq!(provider.got().len(), 0);
+}
+
 #[test]
 fn nothing_is_sent_that_the_contract_or_the_settings_do_not_allow() {
     let provider = Provider::saying(answer("200 OK", "", "{}"));
