@@ -20,6 +20,9 @@ function listen(onChange: () => void): () => void {
 
 export const usePath = (): string => useSyncExternalStore(listen, () => location.pathname);
 
+/** The address behind `#` as it is now. A change of it, by a link or by "back", shows at once. */
+export const useHash = (): string => useSyncExternalStore(listen, () => location.hash);
+
 type Named = "file" | "run";
 
 /** What the address names behind the sign that no browser sends to a server. */

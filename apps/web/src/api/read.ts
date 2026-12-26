@@ -33,13 +33,13 @@ export function useRead<T>(path: string | null, { every, within }: Reading = {})
   return found;
 }
 
-interface ListPage<Item> {
-  readonly items: readonly Item[];
-  readonly next_cursor?: string | null;
-}
+/** A page of a list. Most lists call their rows `items`; the list of runs calls them `runs`. */
+type ListPage<Item> = { readonly next_cursor?: string | null } & Partial<
+  Record<"items" | "runs", readonly Item[]>
+>;
 
 /** A list that comes in pages. `more` reads the next one, and `isMore` says whether there is one. */
-export function useList<Item>(path: string | null) {
+export function useList<Item>(path: string | null, rows: "items" | "runs" = "items") {
   const found = useInfiniteQuery({
     queryKey: [READ, path, "pages"],
     initialPageParam: null as string | null,
@@ -55,7 +55,7 @@ export function useList<Item>(path: string | null) {
   });
   useOver(found.error);
   return {
-    data: found.data?.pages.flatMap((page) => page.items),
+    data: found.data?.pages.flatMap((page) => page[rows] ?? []),
     error: found.error,
     refetch: found.refetch,
     isOld: found.isPlaceholderData,
