@@ -1,7 +1,8 @@
 # Traces of a turn
 
 A trace shows what one run did, turn by turn: how long each model request took, which tools ran, what the hooks
-decided, and what the context held. It is written by the program into the local ledger, and it stays on this computer.
+decided, and what the context held. It is written by the program into the local ledger, and it stays on this computer
+unless you send the steps of a run to [your own collector](#to-your-own-collector).
 
 ## What is recorded
 
@@ -146,6 +147,72 @@ Spans keep their details for 30 days. The retention pass (`ledger.prune_expired`
 per name and status (`otel_span_days`) and removes their details. The pass runs when the program asks for it; a
 span is not removed before then. The count of spans that were not stored is kept with each turn.
 
-## What is not there yet
+## To your own collector
 
-- Traces are not sent anywhere outside this computer. An export to an OTLP collector is not built.
+You can send the steps of one run to a program that shows traces, over OTLP/HTTP with JSON. It is off in a new home, and
+nothing ever sends by itself: each time you ask for one run, look at what would go, and say yes.
+
+**Set the address.** Write it into `config/telemetry.json` in the folder of the app. Nobody else may be able to change
+the file (`chmod 600`):
+
+```json
+{"otlp": {"url": "http://127.0.0.1:4318/v1/traces"}}
+```
+
+- The address is the whole one, with its path. `https` goes to any host. `http` goes only to this computer, as
+  `127.0.0.1` or `[::1]`: a name such as `localhost` could lead somewhere else.
+- A private address, for example a computer in your own network, needs `https` too, and a certificate that this computer
+  trusts. That is the same rule as for the servers of models.
+- A key is not possible yet. An address with a user name, a key or a question mark is refused, and so is any other name
+  in the file. What stands there is never repeated in an answer or a log. A collector that wants a key can stand behind
+  one on this computer that adds it.
+- Take the file away, and it is off again. The page of the privacy settings says whether an address is set, and which host.
+
+**Look, then send.**
+
+```bash
+sisyphus trace export last --dry-run
+sisyphus trace export last
+```
+
+`--dry-run` sends nothing. It writes to standard output the very bytes that would go, and beside them, on the other
+output, what the second command shows before its question: the host, the number of steps, the names of the attributes
+that go, and how many steps, attributes and events stay here. Only a yes at a terminal sends, so there is no `--yes`. A yes
+counts for what you have seen: when the run has got more steps meanwhile, nothing goes and you look again.
+
+**What goes.** The kind of each step, its times, whether it went well, and these attributes:
+
+- numbers: `after_tokens`, `appended_tokens`, `before_tokens`, `cached_tokens`, `completion_tokens`, `compressed_bytes`,
+  `decode_tps`, `drift_pct`, `duration_ms`, `exit_code`, `history_tokens`, `hits`, `latency_ms`, `lease_epoch`,
+  `lost_spans`, `output_bytes`, `predicted_tokens`, `prompt_tokens`, `skill_catalog_tokens`, `system_tokens`,
+  `top_score`, `total_tokens`, `trigger_ratio`, `ttft_ms`, `turn_index`
+- yes or no: `asked_model`, `prefix_changed`, `recall_verified`, `sandboxed`, `security`, `summary_model_asked`
+- one word of a fixed list each: `decision`, `finish_reason`, `hook_status`, `method`, `mode`, `origin_id`, `outcome`,
+  `scope`, `surface`, `trigger`, `verdict`
+
+The IDs of the run and of its steps go as the beginning of their SHA-256, because OTLP wants IDs of a fixed length. The
+hash of the same run is always the same, so whoever has an ID of yours can find it there.
+
+**What stays.** Everything else, also what a later version adds: the names of projects, conversations, models, providers,
+tools and hooks, every digest, every event, a word that is not on its list, and a number that is a stored key. It is left
+out and counted, and the count goes with each step (`droppedAttributesCount`, `droppedEventsCount`).
+
+A run that was held to this computer goes only to a collector on this computer.
+
+**What can happen.** Up to 500 steps are in one request, and each request is tried once. Nothing is sent again by itself.
+
+| What you read | Exit | What it means |
+|---|---|---|
+| it took N steps | 0 | the collector said yes to all of them |
+| it did not take some | 1 | it took a part, and says how many it did not take |
+| it did not take it, another address, no connection, no certificate | 6 | that request was not taken. What had been taken before is said |
+| nobody can say whether it was taken | 7 | no whole answer came, or something between you and the collector gave up. Look into the collector before you send again: it could have it twice |
+| no address, or one that does not count | 2 | nothing was sent |
+| the run is held to this computer | 4 | nothing was sent |
+| no yes, or no person at a terminal | 3 | nothing was sent |
+
+The words of the collector are not shown, because they are the text of somebody else. A redirect is not followed. Proxy
+settings of the computer do not count. The record keeps for 30 days that you sent it: the run, the host, the number of steps
+and how it ended, and never the path of the address.
+
+Collectors that speak only gRPC are not served.

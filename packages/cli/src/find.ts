@@ -22,6 +22,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["resume", () => import("./commands/resume.ts")],
   ["explain, inspect", () => import("./commands/inspect.ts")],
   ["costs", () => import("./commands/costs.ts")],
+  ["trace export", () => import("./commands/trace.ts")],
   ["fork", () => import("./commands/fork.ts")],
   ["history, sessions", () => import("./commands/history.ts")],
   ["import, import home", () => import("./commands/import.ts")],

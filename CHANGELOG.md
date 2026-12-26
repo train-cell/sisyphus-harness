@@ -24,6 +24,8 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Studio:** the whole local API with a stream that goes on after a cut, panes for runs, files, a terminal and a preview, the history of
   every run with its turns, its steps in time and what it used, and pages for notes, models, limits, privacy, logs and the other settings.
 - **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
+- **Traces:** every run keeps its steps with their times, and `trace export` sends the numbers of one run to a collector of your own
+  (OTLP over HTTP), after a yes each time. It is off until you set an address.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
 - **Not reached by a command yet:** jobs with a time are kept and shown, and nothing starts them; voice is a program of its own. The
