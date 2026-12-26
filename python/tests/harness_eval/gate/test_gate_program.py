@@ -137,3 +137,16 @@ def test_a_wrong_request_is_an_error_and_never_a_decision(
     ):  # fmt: skip
         said = ask(tree, wrong)
         assert (said.get("error"), "ok" in said) == ("ERR_GATE_REQUEST", False), wrong
+
+
+def test_a_fault_of_the_gate_itself_is_named_by_its_kind_and_place_and_never_by_its_words(
+    tree: Tree,
+) -> None:
+    """The kernel throws away what a program says on stderr, so a fault that nobody expected has to
+    say in the answer where it was. Its words could hold a task or a solution."""
+    said = ask(tree, '{"do": "SECRET-OF-A-TASK", "facts": ' + "[" * 200_000)
+    assert (said["error"], "ok" in said) == ("ERR_GATE_FAULT", False)
+    kind, place = said["detail"].split(", ")
+    file, line = place.split(":")
+    assert (kind, file) == ("RecursionError", "__main__.py")
+    assert int(line) > 0
