@@ -216,4 +216,30 @@ describe("a change of the harness, from the owner's phone to the kernel and back
     expect(phone.repliesTo(yes)[0]).toContain(done);
     await second.stop();
   });
+
+  it("a kill before the kernel has heard the yes to a rollback: what came into use since does not go back without a word", async () => {
+    const [TWO, THREE] = ["cand-two", "cand-three"];
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.changes.tried(ONE, SETTING, settingOf(0.6, 900));
+    await phone.changes.tried(TWO, SETTING, settingOf(0.5, 800));
+    const mark = join(phone.shop.at.home, "held");
+    const held = { GW_HOLD_WORDS: "promotion.roll_back", GW_HOLD_MARK: mark };
+    const first = await phone.gateway(held, HELD);
+    expect(await phone.asks(`rollback ${ONE}`)).toContain(`- [${shortChange(TWO)}] `);
+    const yes = phone.message("yes");
+    phone.channel.push(yes);
+    await expect.poll(() => existsSync(mark), WAIT).toBe(true);
+    await first.kill();
+    await phone.changes.tried(THREE, SETTING, settingOf(0.7, 700));
+    const second = await phone.gateway();
+    await expect.poll(() => phone.repliesTo(yes).length, WAIT).toBe(1);
+    expect(phone.repliesTo(yes)[0]).toContain(say("undo_again", "en"));
+    expect(phone.repliesTo(yes)[0]).toContain(`- [${shortChange(THREE)}] `);
+    const states = () => Promise.all([ONE, TWO, THREE].map((id) => phone.status(id)));
+    expect(await states()).toEqual(["promoted", "promoted", "promoted"]);
+    expect(await phone.asks("yes")).toContain(say("undo_done", "en", { id: shortChange(ONE) }));
+    expect(await states()).toEqual(["rolled_back", "rolled_back", "rolled_back"]);
+    await second.stop();
+  });
 });

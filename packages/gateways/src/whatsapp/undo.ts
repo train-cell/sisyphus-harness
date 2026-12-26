@@ -238,26 +238,29 @@ export async function undoAnswer(
     book.take(message.chat_id, name, ended);
     return say(ended, language, { id: offer.short });
   };
-  // This very message has answered before a stop. A yes has the same command, so the kernel gives its first answer again.
-  if (offer.taken_by !== undefined)
-    return offer.ended === undefined ? takeBack(desk, offer, name, language) : end(offer.ended);
-  const sinceAsked = phoneTime(message.received_at) - phoneTime(offer.asked_at);
-  // A clock that was set back does not make the time longer.
-  const sinceOffered = clock.now().getTime() - offer.offered_ms;
-  const isLate = Math.max(sinceAsked, Math.abs(sinceOffered)) > UNDO_WINDOW_MS;
-  if (isLate || !isYes) {
-    if (offer.interrupted !== true) return end(isLate ? "undo_late" : "undo_dropped");
-    book.drop(message.chat_id);
-    return undefined;
+  if (offer.ended !== undefined) return end(offer.ended);
+  // This very yes was counted before a stop, and the kernel may have heard it.
+  const wasCounted = offer.taken_by !== undefined;
+  if (!wasCounted) {
+    const sinceAsked = phoneTime(message.received_at) - phoneTime(offer.asked_at);
+    // A clock that was set back does not make the time longer.
+    const sinceOffered = clock.now().getTime() - offer.offered_ms;
+    const isLate = Math.max(sinceAsked, Math.abs(sinceOffered)) > UNDO_WINDOW_MS;
+    if (isLate || !isYes) {
+      if (offer.interrupted !== true) return end(isLate ? "undo_late" : "undo_dropped");
+      book.drop(message.chat_id);
+      return undefined;
+    }
+    if (message.reply_to !== undefined) return say("refused_quote", language);
   }
-  if (message.reply_to !== undefined) return say("refused_quote", language);
   const view = await port.undoable(offer.candidate_id);
-  if (view.kind !== "goes_back") return end("undo_over");
-  const isAsked =
-    isAfter(message, keptMs, offer.arrived_ms) &&
-    offer.interrupted !== true &&
-    view.later.every(({ candidate_id }) => offer.later.includes(candidate_id));
-  if (!isAsked) return ask(desk, message, view, language, true);
+  // The same command gets the first answer of the kernel again.
+  if (view.kind !== "goes_back")
+    return wasCounted ? takeBack(desk, offer, name, language) : end("undo_over");
+  const isOneToThis =
+    wasCounted || (isAfter(message, keptMs, offer.arrived_ms) && offer.interrupted !== true);
+  const isNamed = view.later.every(({ candidate_id }) => offer.later.includes(candidate_id));
+  if (!isOneToThis || !isNamed) return ask(desk, message, view, language, true);
   book.take(message.chat_id, name);
   return takeBack(desk, offer, name, language);
 }
