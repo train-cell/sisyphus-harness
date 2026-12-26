@@ -241,16 +241,21 @@ fn applied_rows(connection: &Connection) -> Result<Vec<(i64, String, String)>> {
 
 /// Checks the recorded migrations against this build: each one must be known, in order and unchanged.
 fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Result<()> {
+    let newest = list.last().map_or(0, |newest| newest.version);
     for (index, (version, name, digest)) in applied.iter().enumerate() {
-        let Some(known) = list.get(index) else {
+        let known = list.get(index).filter(|_| *version <= newest);
+        let Some(known) = known else {
             return Err(LedgerError::SchemaTooNew {
                 found: *version,
-                known: list.last().map_or(0, |newest| newest.version),
+                known: newest,
             });
         };
         if *version != known.version {
+            // A number that was kept free is used now, and this ledger went past it before.
             return Err(LedgerError::Corrupt(format!(
-                "migration {version} is recorded out of order"
+                "migration {version} is recorded out of order, before migration {} of this build. Go on with the build that wrote it, \
+                 or with a copy from state/backups",
+                known.version
             )));
         }
         if name != known.name || *digest != sha256_hex(known.sql) {
@@ -435,6 +440,51 @@ mod tests {
             .unwrap();
         let error = run(&mut connection, &request(state.path(), &list, true)).unwrap_err();
         assert_eq!(error, LedgerError::SchemaTooNew { found: 5, known: 4 });
+    }
+
+    /// Number 4 came while 2 and 3 were kept free. A build that has 3 as well cannot put it below what is there already.
+    #[test]
+    fn a_smaller_number_that_comes_later_is_refused_and_the_words_say_what_to_do() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        let of =
+            |version: i64, name: &'static str, sql: &'static str| Migration { version, name, sql };
+        let newest = of(4, "newest", "CREATE TABLE d (x INTEGER);");
+        run(
+            &mut connection,
+            &request(state.path(), &[FIRST, newest], false),
+        )
+        .unwrap();
+        let between = of(3, "between", "CREATE TABLE c (x INTEGER);");
+        let newest = of(4, "newest", "CREATE TABLE d (x INTEGER);");
+        let error = run(
+            &mut connection,
+            &request(state.path(), &[FIRST, between, newest], true),
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+        let words = error.to_string();
+        for part in [
+            "migration 4",
+            "before migration 3",
+            "the build that wrote it",
+            "backups",
+        ] {
+            assert!(words.contains(part), "{words}");
+        }
+        assert_eq!(
+            user_table_count(&connection).unwrap(),
+            2,
+            "nothing was changed"
+        );
+        // An earlier build does not know number 4 at all. That is a newer ledger and no damage.
+        let between = of(3, "between", "CREATE TABLE c (x INTEGER);");
+        let error = run(
+            &mut connection,
+            &request(state.path(), &[FIRST, between], true),
+        )
+        .unwrap_err();
+        assert_eq!(error, LedgerError::SchemaTooNew { found: 4, known: 3 });
     }
 
     #[test]
