@@ -75,7 +75,7 @@ export const useHistoryWords = wordsOf(
     listOfOne: "Οι εκτελέσεις μιας συνομιλίας",
     runsOfHit: "Οι εκτελέσεις αυτής της συνομιλίας",
     role: {
-      user: "Το ζήτησες εσύ",
+      user: "εσύ",
       steer: "εσύ, ενώ δούλευε",
       assistant: "ο βοηθός",
       tool: "ένα εργαλείο",
