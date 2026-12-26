@@ -409,6 +409,8 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(phone.getByText("The run reads the notes, then it answers.")).toBeVisible({
       timeout: 15_000,
     });
+    // The session row names the project and the branch of the session.
+    await expect(phone.getByRole("button", { name: /demo/ }).first()).toBeVisible();
     await worker.says(" A second answer comes later.");
     await expect(phone.getByText("A second answer comes later.")).toBeVisible({ timeout: 15_000 });
     await phone.close();
@@ -696,6 +698,50 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("the tabs keep each label on one line, at 320 pixels, in both languages", async ({
+    browser,
+  }) => {
+    for (const language of ["en", "el"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 320, height: 700 },
+        locale: language === "el" ? "el-GR" : "en-US",
+        ignoreHTTPSErrors: true,
+      });
+      await context.addInitScript((kept: string) => {
+        if (location.protocol === "http:" && self === top)
+          localStorage.setItem("phone.language", kept);
+      }, language);
+      const phone = await context.newPage();
+      await pairPhone(
+        phone,
+        server,
+        await wordsFor(server, true),
+        `Tabs phone ${language}`,
+        language === "el",
+      );
+      const tabs = phone.locator("nav.tabs button");
+      for (let index = 0; index < 4; index += 1) {
+        const tab = tabs.nth(index);
+        // Each line of the label has its own top edge: one top edge means one line, and a word is never cut in two.
+        const lines = await tab.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+        });
+        expect(lines, `${language} tab ${index}`).toBe(1);
+        expect(await tab.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+          true,
+        );
+      }
+      expect(
+        await phone
+          .locator("nav.tabs")
+          .evaluate((element) => element.scrollWidth <= element.clientWidth),
+      ).toBe(true);
+      await context.close();
+    }
+  });
+
   test("the whole text of a long answer opens on a sheet that keeps the keyboard inside it, and Escape closes it to the button that opened it", async ({
     context,
   }) => {
@@ -712,6 +758,14 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.keyboard.press("Enter");
     const sheet = phone.getByRole("dialog");
     await expect(sheet).toBeVisible();
+    // The sheet covers the whole screen: its box is as big as the screen and starts at its top-left corner.
+    const screen = phone.viewportSize() ?? { width: 0, height: 0 };
+    expect(await sheet.boundingBox()).toEqual({
+      x: 0,
+      y: 0,
+      width: screen.width,
+      height: screen.height,
+    });
     const close = sheet.getByRole("button", { name: "Close" });
     await expect(close).toBeFocused();
     for (let step = 0; step < 3; step += 1) {

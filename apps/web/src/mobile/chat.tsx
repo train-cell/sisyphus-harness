@@ -91,7 +91,10 @@ export function Chat() {
               <time dateTime={one.created_at}>
                 {new Date(one.created_at).toLocaleString(language === "el" ? "el-GR" : "en-GB")}
               </time>{" "}
-              <span className="help">{one.session_id.slice(0, 8)}</span>
+              <span className="help">
+                {one.project_id}
+                {one.git_branch ? ` · ${one.git_branch}` : ""}
+              </span>
             </button>
           </li>
         ))}
