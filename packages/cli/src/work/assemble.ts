@@ -89,6 +89,7 @@ import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
+import { type PersonaFile, personaOf } from "./persona.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
@@ -142,6 +143,11 @@ export interface WorkOptions {
   readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /**
+   * The persona of the person as this run starts (`persona.ts`). Only a conversation of the person has it: a trial, an exam, a helper
+   * and a job never set it, so they get no persona.
+   */
+  readonly persona?: PersonaFile;
 }
 
 interface RunHelpers extends HelperDesk {
@@ -208,6 +214,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const counter = new KernelCounter(system, model.info.id);
+  // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
+  const persona =
+    options.persona === undefined
+      ? null
+      : await personaOf(options.persona, (text) => sizeOf(counter, text));
+  if (persona?.kind === "unreadable") note(persona.reason);
+  if (persona?.kind === "given" && persona.cut)
+    note(
+      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
+    );
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
@@ -338,6 +354,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       description,
       parameters,
     })),
+    ...(persona?.kind === "given" ? { persona: persona.text } : {}),
     projectFiles: wordsFor(options),
     memory: learned,
   });

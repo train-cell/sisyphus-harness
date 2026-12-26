@@ -24,8 +24,12 @@ export interface Finding {
   readonly name: string;
   readonly state: State;
   readonly says: string;
+  /** The key of `says`: stable, and the same in every language. The page shows its own words under it, if it has any. */
+  readonly key: string;
   /** What to do about it. */
   readonly next?: string;
+  /** The key of `next`, which is the key of `says` with `.next` at its end. */
+  readonly next_key?: string;
 }
 
 export interface Around {
@@ -47,9 +51,22 @@ const WAIT_MS = 10_000;
 const GB = 1024 ** 3;
 const run = promisify(execFile);
 
-const ok = (says: string): Answer => ({ state: "ok", says });
-const missing = (says: string, next: string): Answer => ({ state: "missing", says, next });
-const limited = (says: string, next: string): Answer => ({ state: "limited", says, next });
+/** Each sentence has a key first: `<check id>.<what it says>`. The key does not change when the words do. */
+const ok = (key: string, says: string): Answer => ({ state: "ok", says, key });
+const missing = (key: string, says: string, next: string): Answer => ({
+  state: "missing",
+  says,
+  key,
+  next,
+  next_key: `${key}.next`,
+});
+const limited = (key: string, says: string, next: string): Answer => ({
+  state: "limited",
+  says,
+  key,
+  next,
+  next_key: `${key}.next`,
+});
 
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
@@ -61,8 +78,8 @@ const CHECKS: readonly Check[] = [
     look: async () => {
       const { node } = process.versions;
       return Number.parseInt(node, 10) >= 26
-        ? ok(node)
-        : missing(`${node} is too old`, "install Node.js 26 or newer");
+        ? ok("node.ok", node)
+        : missing("node.too_old", `${node} is too old`, "install Node.js 26 or newer");
     },
   },
   {
@@ -71,8 +88,12 @@ const CHECKS: readonly Check[] = [
     look: async ({ env, signal }) => {
       const said = await answerOf("git", ["--version"], env, signal);
       return said === null
-        ? missing("it is not installed", "install Git: runs work in a copy of your branch")
-        : ok(said.replace(/^git version /, ""));
+        ? missing(
+            "git.missing",
+            "it is not installed",
+            "install Git: runs work in a copy of your branch",
+          )
+        : ok("git.ok", said.replace(/^git version /, ""));
     },
   },
   {
@@ -81,13 +102,19 @@ const CHECKS: readonly Check[] = [
     look: async ({ env, kernel, signal }) => {
       const binary = kernelBinary(env);
       if (binary === null)
-        return missing("it is not built", "in a checkout: cargo build --release -p harness-kernel");
+        return missing(
+          "kernel.not_built",
+          "it is not built",
+          "in a checkout: cargo build --release -p harness-kernel",
+        );
       const said = await answerOf(binary, ["--version"], env, signal);
-      if (said === null) return missing(`${binary} does not start`, "build or install it again");
-      if (!kernel.hasHome) return ok(`${said}, starts with the first run`);
+      if (said === null)
+        return missing("kernel.not_start", `${binary} does not start`, "build or install it again");
+      if (!kernel.hasHome) return ok("kernel.first_run", `${said}, starts with the first run`);
       const { server_version, protocol } = await (await kernel.system()).call("kernel.version", {});
       const { major, minor } = protocol;
       return ok(
+        "kernel.answers",
         `${server_version} answers, protocol ${major}.${minor} (this program: ${PROTOCOL_VERSION.major}.${PROTOCOL_VERSION.minor})`,
       );
     },
@@ -99,15 +126,20 @@ const CHECKS: readonly Check[] = [
       const [program, words] = SANDBOX[process.platform] ?? [];
       if (program === undefined || words === undefined)
         return missing(
+          "sandbox.none",
           `there is none for ${process.platform}`,
           "commands of a run are refused here",
         );
       return (await answerOf(program, words, env, signal)) === null
         ? missing(
+            "sandbox.not_working",
             `${program} does not work`,
             SANDBOX_HELP[process.platform] ?? "commands of a run are refused without it",
           )
-        : ok(`${program} works: commands of a run have no network and write only in the project`);
+        : ok(
+            "sandbox.works",
+            `${program} works: commands of a run have no network and write only in the project`,
+          );
     },
   },
   {
@@ -116,8 +148,9 @@ const CHECKS: readonly Check[] = [
     look: async ({ env, kernel }) => {
       const hidden = await hiddenPrograms(TOOLS, env.PATH, await readSandbox(kernel.appHome));
       return hidden.length === 0
-        ? ok("commands of a run find what this terminal finds")
+        ? ok("programs.ok", "commands of a run find what this terminal finds")
         : limited(
+            "programs.hidden",
             `commands of a run do not find ${hidden.join(", ")}, which this terminal finds`,
             `${BRAND.command} sandbox open`,
           );
@@ -129,11 +162,16 @@ const CHECKS: readonly Check[] = [
     look: async ({ kernel }) => {
       const { appHome } = kernel;
       const found = await lookAt(appHome);
-      if (found === null) return ok(`${appHome} begins with the first run`);
-      if (!found.isDirectory()) return missing(`${appHome} is no folder`, "move that file away");
+      if (found === null) return ok("home.first_run", `${appHome} begins with the first run`);
+      if (!found.isDirectory())
+        return missing("home.not_folder", `${appHome} is no folder`, "move that file away");
       if ((found.mode & 0o077) !== 0)
-        return missing(`others may look into ${appHome}`, `chmod 700 "${appHome}"`);
-      return ok(`${appHome}, only for you`);
+        return missing(
+          "home.open_to_others",
+          `others may look into ${appHome}`,
+          `chmod 700 "${appHome}"`,
+        );
+      return ok("home.private", `${appHome}, only for you`);
     },
   },
   {
@@ -145,8 +183,8 @@ const CHECKS: readonly Check[] = [
       const free = (bavail * bsize) / GB;
       const says = `${free.toFixed(0)} GB`;
       return free >= 5
-        ? ok(says)
-        : limited(says, "make room: records and copies of projects need a few GB");
+        ? ok("space.ok", says)
+        : limited("space.low", says, "make room: records and copies of projects need a few GB");
     },
   },
   {
@@ -161,27 +199,35 @@ const CHECKS: readonly Check[] = [
     id: "switches",
     name: "Learning",
     look: async ({ kernel }) => {
-      if (!kernel.hasHome) return ok("off until you switch it on");
+      if (!kernel.hasHome) return ok("switches.off_first", "off until you switch it on");
       const switches = await (await kernel.system()).call("guards.killswitch_status", {});
       const { evolution_enabled, growth_enabled, fault } = switches;
       if (fault !== null)
-        return limited(`everything is off: ${fault}`, "repair or remove config/killswitch.json");
+        return limited(
+          "switches.fault",
+          `everything is off: ${fault}`,
+          "repair or remove config/killswitch.json",
+        );
       const word = (isOn: boolean) => (isOn ? "on" : "off");
-      return ok(`changes of itself ${word(evolution_enabled)}, new parts ${word(growth_enabled)}`);
+      return ok(
+        "switches.on_off",
+        `changes of itself ${word(evolution_enabled)}, new parts ${word(growth_enabled)}`,
+      );
     },
   },
   {
     id: "own_parts",
     name: "Its own parts",
     look: async ({ kernel }) => {
-      if (!kernel.hasHome) return ok("nothing has changed yet");
+      if (!kernel.hasHome) return ok("own_parts.none", "nothing has changed yet");
       const { troubles } = await (await kernel.system()).call("kernel.health", {});
       const [first] = troubles;
-      if (first === undefined) return ok("in order");
+      if (first === undefined) return ok("own_parts.in_order", "in order");
       const { code, artifact_id, candidate_id, detail } = first;
       const about = artifact_id ?? candidate_id ?? "the harness";
       const more = troubles.length === 1 ? "" : ` (and ${troubles.length - 1} more)`;
       return limited(
+        "own_parts.trouble",
         `${about}: ${detail} (${code})${more}`,
         `${BRAND.command} history --changes names the changes, and ${BRAND.command} evolve show CHANGE says how one stands`,
       );
@@ -197,8 +243,9 @@ const CHECKS: readonly Check[] = [
       const names = providers.flatMap(({ id, secret }) =>
         secret === null ? [] : [{ id, secret }],
       );
-      if (names.length === 0) return ok("no provider needs one");
-      if (!kernel.hasHome) return limited("none is stored yet", `${BRAND.command} key set NAME`);
+      if (names.length === 0) return ok("keys.none_needed", "no provider needs one");
+      if (!kernel.hasHome)
+        return limited("keys.none_stored", "none is stored yet", `${BRAND.command} key set NAME`);
       const system = await kernel.system();
       const absent: string[] = [];
       for (const { id, secret } of names) {
@@ -206,8 +253,8 @@ const CHECKS: readonly Check[] = [
         if (!is_set) absent.push(`${secret} (for ${id})`);
       }
       return absent.length === 0
-        ? ok(`${names.length} stored in the kernel`)
-        : limited(`missing: ${absent.join(", ")}`, `${BRAND.command} key set NAME`);
+        ? ok("keys.stored", `${names.length} stored in the kernel`)
+        : limited("keys.missing", `missing: ${absent.join(", ")}`, `${BRAND.command} key set NAME`);
     },
   },
 ];
@@ -236,7 +283,7 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
       findings.push({ id, name, ...(await look(around)) });
     } catch (error) {
       around.signal.throwIfAborted();
-      findings.push({ id, name, ...missing(messageOf(error), "see the message") });
+      findings.push({ id, name, ...missing(`${id}.failed`, messageOf(error), "see the message") });
     }
   }
   return findings;
@@ -244,17 +291,20 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
 
 async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<Answer> {
   const settings = await readModels(kernel.appHome);
-  if (settings.default !== null) return ok(`${settings.default} is used, ${known(settings)}`);
+  if (settings.default !== null)
+    return ok("models.chosen", `${settings.default} is used, ${known(settings)}`);
   if (settings.providers.length > 0)
     return limited(
+      "models.none_chosen",
       `${known(settings)}, none is chosen`,
       `${BRAND.command} models use PROVIDER/MODEL`,
     );
   const demo = `${BRAND.command} demo --offline needs none`;
-  if (!asksServers) return limited("none is set up", demo);
+  if (!asksServers) return limited("models.none", "none is set up", demo);
   const servers = await askPorts(settings.ask_ports, signal);
   if (servers.length === 0)
     return limited(
+      "models.no_server",
       "none is set up, and no model server answers on this computer",
       `start Ollama, LM Studio, llama.cpp or another server, then: ${BRAND.command} models find. ${demo}`,
     );
@@ -262,6 +312,7 @@ async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<An
     needsKey ? `port ${port} (wants a key)` : `port ${port} (${models.length})`,
   );
   return limited(
+    "models.server_answers",
     `none is set up, but a server answers: ${places.join(", ")}`,
     `${BRAND.command} models find`,
   );
@@ -271,17 +322,21 @@ async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<An
 async function abilityAnswer({ kernel, asksServers, signal }: Around): Promise<Answer> {
   const settings = await readModels(kernel.appHome);
   const name = settings.default;
-  if (name === null) return ok("no model is chosen, so none proposes any");
+  if (name === null) return ok("ability.no_model", "no model is chosen, so none proposes any");
   const measure = `${BRAND.command} bench model ${name}`;
-  if (!asksServers) return ok(`not looked at. ${BRAND.command} models says it`);
+  if (!asksServers)
+    return ok("ability.not_looked", `not looked at. ${BRAND.command} models says it`);
   const chosen = settings.providers.flatMap((provider) => {
     const models = provider.models.filter(({ id }) => `${provider.id}/${id}` === name);
     return models.length === 0 ? [] : [{ ...provider, models }];
   });
   const levels = await levelsOf({ ...settings, providers: chosen }, kernel, signal);
   const level = levels.get(name);
-  if (level === undefined) return limited("none: nobody has measured the model", measure);
-  return level.reason === "measured" ? ok(levelText(level)) : limited(levelText(level), measure);
+  if (level === undefined)
+    return limited("ability.unmeasured", "none: nobody has measured the model", measure);
+  return level.reason === "measured"
+    ? ok("ability.measured", levelText(level))
+    : limited("ability.level", levelText(level), measure);
 }
 
 function known({ providers }: ModelsFile): string {
