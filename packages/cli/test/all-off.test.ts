@@ -3,11 +3,12 @@
  * anything that it has learned, whatever is stored. Everything here is the real program with the real kernel and store.
  * stands in: the replay server, for a real model, which would cost money; and the word of the gate (`support/changes.ts` says why).
  */
+import { CAREFUL } from "@harness/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { KNOWN_FLAGS, storeFlag } from "../src/work/flags.ts";
 import { setupOfRun } from "../src/work/story.ts";
-import { Changes, learnedOf, SWITCHES, switchesOf } from "./support/changes.ts";
+import { Changes, learnedOf, MODEL, SWITCHES, switchesOf } from "./support/changes.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { hookAt } from "./support/guards.ts";
 import { heardOf } from "./support/heard.ts";
@@ -55,6 +56,23 @@ async function switchAllOn(): Promise<void> {
   }
 }
 
+/** Settings for exactly this model that were measured, and that the gate has accepted. */
+async function acceptedProfile(run_id: string): Promise<void> {
+  const { system } = shop.at;
+  const { events } = await system.call("run.events", { run_id, limit: 1 });
+  const { model_version } = (events[0]?.payload ?? {}) as { model_version: string };
+  const settings = {
+    ...CAREFUL,
+    output_limits: { ...CAREFUL.output_limits, max_output_tokens: 77 },
+  };
+  const profile = { profile_id: "measured", model_id: MODEL, model_version, settings };
+  const files = { "profile.json": JSON.stringify(profile) };
+  await changes.propose("cand-profile", "profile.measured", files);
+  await changes.decide("cand-profile", "accept");
+  await system.call("profiles.stage", profile);
+  await system.call("profiles.verify", { profile_id: "measured", candidate_id: "cand-profile" });
+}
+
 describe("a home in which every switch is on and something was learned", () => {
   let first: Awaited<ReturnType<typeof run>>;
   beforeAll(async () => {
@@ -63,6 +81,7 @@ describe("a home in which every switch is on and something was learned", () => {
     const lines = learnedOf(contract.project.project_id, LESSON);
     await changes.taught("lesson-pnpm", "rule.learned-pnpm", lines);
     await changes.tried("cand-switches", SWITCHES, switchesOf({ "tools.deferral": true }));
+    await acceptedProfile(first.run_id);
     await hookAt(
       shop,
       { id: "no-reading", event: "PreToolUse" },
@@ -71,6 +90,8 @@ describe("a home in which every switch is on and something was learned", () => {
   });
 
   it("asks the model for exactly what it asked for on the first day", async () => {
+    // The profile works for whoever does not say it. It belongs to the model at this address, so that is asked here and not further down.
+    expect((await run()).setup?.profile).toMatchObject({ id: "measured", status: "verified" });
     await switchAllOn();
     const done = await run("--all-off");
     expect(done.asked).toEqual(first.asked);

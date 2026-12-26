@@ -63,6 +63,8 @@ export interface RouteWish {
   /** The model of the conversation that goes on, and the tokens that it holds. */
   readonly before?: { readonly model: string; readonly tokens: number };
   readonly localOnly: boolean;
+  /** Finished tasks say nothing for a run with `--all-off`, and it says nothing about the program with its switches. */
+  readonly allOff?: true | undefined;
   /** Bytes of the words that go along with the goal. */
   readonly wordBytes: number;
   readonly note: (text: string) => void;
@@ -108,7 +110,7 @@ export async function chooseForRun(wish: RouteWish): Promise<Chosen> {
     goesOn: before !== undefined && named === undefined,
     rules,
     // With one model there is nothing to compare.
-    outcomes: hasChoice ? await outcomesOf(system) : [],
+    outcomes: hasChoice && wish.allOff !== true ? await outcomesOf(system) : [],
     policyOf: ({ routeId }) => policies[routeId] ?? "",
   };
   const choice = chooseRoute(errand, input);
@@ -267,7 +269,7 @@ interface Facts {
 async function factsOf(
   model: KnownModel,
   errand: Errand,
-  { system, appHome, root, hasChoice, signal }: RouteWish & { readonly hasChoice: boolean },
+  { system, appHome, root, hasChoice, allOff, signal }: RouteWish & { readonly hasChoice: boolean },
 ): Promise<Facts> {
   const { provider, info, facts, isLocal } = model;
   const base: Route = {
@@ -291,8 +293,9 @@ async function factsOf(
     tokens_high: input_tokens_high + output_tokens_high,
     cost_usd_high,
   });
-  const profile = await runProfile({ system, appHome, root, facts, note: () => undefined });
-  const policy = digest([PROMPT_VERSION, profile.settings, isLocal ? COMPUTER : null]);
+  const profile = await runProfile({ system, appHome, root, facts, allOff, note: () => undefined });
+  const way = [PROMPT_VERSION, profile.settings, isLocal ? COMPUTER : null];
+  const policy = digest(allOff === true ? [...way, "all_off"] : way);
   const ownerLimit = allowed.refusal?.message ?? null;
   if (!hasChoice) return { route: { ...base, ownerLimit }, policy };
   const [measured, queue] = await Promise.all([measuredOf(system, model), queueOf(system, base)]);

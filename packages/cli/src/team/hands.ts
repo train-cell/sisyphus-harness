@@ -244,7 +244,7 @@ export class KernelHands implements Hands {
       ...{ system, appHome: around.appHome, file: await readModels(around.appHome) },
       ...{ root: folder, goal, changes: false, places: [], caps, named, signal },
       ...{ preference: around.preference ?? "balanced", localOnly: privacy.local_only },
-      ...{ wordBytes: 0, note: () => undefined },
+      ...{ allOff: around.allOff, wordBytes: 0, note: () => undefined },
     });
     mustBeUsable(chosen.model);
     // A plan or a review has no check, so it says nothing about the work of this model.

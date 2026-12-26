@@ -104,6 +104,7 @@ async function anotherModel(
     changes: mode !== "plan",
     preference: decisions[0]?.preference ?? "balanced",
     localOnly: privacy.local_only,
+    allOff: story.setup?.all_off,
     before: { model: named, tokens },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     signal: io.interrupted,

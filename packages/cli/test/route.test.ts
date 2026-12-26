@@ -1,5 +1,6 @@
 /** Who does a task, from the list of the owner to the record: the choice, an outage, a model that is stuck, and a model that is away (plan §8.2, H8). */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { defaultRules } from "@harness/router";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { saidIn } from "../../runtime/test/support/kernel-run.ts";
@@ -109,6 +110,29 @@ describe("finished work", () => {
     expect(await counted("small")).toEqual([tries + 1, verified + 1]);
     expect(await counted("large")).toEqual(before[1]);
   });
+});
+
+describe("tasks that were done with every switch off", () => {
+  it("prove nothing about a model, neither for the program with its switches nor for the next one without", async () => {
+    const rules = [{ id: "half", when: {}, floor: 0.5, why: "για τη δοκιμή" }];
+    const table = JSON.stringify({ ...defaultRules(), min_tries: 5, rules });
+    const place = `${shop.at.home}/config/router.json`;
+    const names = ["d1", "d2", "d3", "d4", "d5"];
+    const turns = names.flatMap((name) => [writes(`${name}.txt`, "ένα\n"), says(text("Έγινε."))]);
+    await two([...turns, ...many(says(text("Ναι.")), 2)], []);
+    writeFileSync(place, table);
+    try {
+      for (const name of names) {
+        const words = ["-m", "accept-edits", "--check", `test -s ${name}.txt`, "--all-off"];
+        const done = await runWithYes(`Γράψε το ${name}.txt`, ...words);
+        expect(done.exit, done.err).toBe(0);
+      }
+      for (const more of [[], ["--all-off"]])
+        expect((await run("Γράψε το d6.txt", ...more)).err).toContain("no model has proven yet");
+    } finally {
+      rmSync(place);
+    }
+  }, 120_000);
 });
 
 describe("a provider that is down", () => {

@@ -340,7 +340,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     : [];
   for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
     registry.replace(source, more);
-  const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const { allOff } = options;
+  const profiled = await runProfile({ system, appHome, root, facts: model.facts, allOff, note });
   const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);

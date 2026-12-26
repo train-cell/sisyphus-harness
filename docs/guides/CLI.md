@@ -884,7 +884,9 @@ also pick a skill by the words of your task and send it along. That flag is off,
 
 `run --all-off` is for comparisons: in this one run every switch is off, whatever you have stored, and nothing counts that the harness has
 learned. It is the baseline against which each function has to show what it brings. Your hooks are behind a switch too, so they do not run,
-and the run says so. Whoever goes on with it with `resume` has every switch off as well. `--parts`, `--plan-first`, `--part`, `--split` and
+and the run says so. A profile that was measured does not count either, and the one that you have written into `profiles/` does. Where several
+models could do the task, finished tasks have no part in the choice, and this one is counted apart from the others. Whoever goes on with it
+with `resume` has every switch off as well. `--parts`, `--plan-first`, `--part`, `--split` and
 `--script` ask for what it switches off, so they are refused beside it.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each

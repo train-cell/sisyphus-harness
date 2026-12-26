@@ -197,7 +197,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       : {
           before: { model: before.model, tokens: await heldIn(system, before.contract, story) },
         }),
-    ...{ localOnly, note, signal: io.interrupted },
+    ...{ ...allOff, localOnly, note, signal: io.interrupted },
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
   });
   const { model } = one;
