@@ -16,6 +16,7 @@ import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
+import { FindingLine } from "./finding.tsx";
 import { useSettingsWords } from "./words.ts";
 
 type Switches = MethodResults["guards.killswitch_status"];
@@ -57,7 +58,6 @@ function Switches() {
             label={words.overview.evolution.label}
             about={words.overview.evolution.about}
             isOn={kill.evolution_enabled}
-            other={kill}
             facts={words.overview.evolution}
             field="evolution_enabled"
           />
@@ -65,7 +65,6 @@ function Switches() {
             label={words.overview.growth.label}
             about={words.overview.growth.about}
             isOn={kill.growth_enabled}
-            other={kill}
             facts={words.overview.growth}
             field="growth_enabled"
           />
@@ -83,28 +82,21 @@ function KillSwitch({
   label,
   about,
   isOn,
-  other,
   facts,
   field,
 }: {
   label: string;
   about: string;
   isOn: boolean;
-  other: Switches;
   facts: { defaultText: string; cost: string; back: string };
   field: "evolution_enabled" | "growth_enabled";
 }) {
   const words = useSettingsWords();
-  const change = useChange<{ evolution_enabled: boolean; growth_enabled: boolean }, Switches>({
+  const change = useChange<{ readonly [name in typeof field]?: boolean }, Switches>({
     method: "PUT",
     path: "/killswitch",
     touches: ["/killswitch"],
   });
-  const send = (next: boolean) =>
-    void change.send({
-      evolution_enabled: field === "evolution_enabled" ? next : other.evolution_enabled,
-      growth_enabled: field === "growth_enabled" ? next : other.growth_enabled,
-    });
   return (
     <div className="space-y-3">
       <Switch
@@ -112,7 +104,8 @@ function KillSwitch({
         about={about}
         isOn={isOn}
         isBusy={change.state.at === "sending"}
-        onChange={send}
+        // Only this switch: the page may have an old answer about the other one, and must not turn it back.
+        onChange={(next) => void change.send({ [field]: next })}
       />
       <Facts>
         <Fact name={words.common.defaultLabel}>{facts.defaultText}</Fact>
@@ -179,12 +172,20 @@ function AwayState() {
           {away.ended !== null && (
             <Fact name={words.overview.away.endedBy}>{words.overview.away.ends[away.ended]}</Fact>
           )}
-          <Fact name={words.overview.away.mayRun}>
-            {away.may_run.length === 0 ? words.common.none : away.may_run.join(", ")}
-          </Fact>
-          <Fact name={words.overview.away.budget}>
-            {away.max_cost_usd === null ? words.common.notSet : format.money(away.max_cost_usd)}
-          </Fact>
+          {away.is_on && (
+            <>
+              <Fact name={words.overview.away.mayRun}>
+                {away.may_run.length === 0
+                  ? words.overview.away.nothing
+                  : away.may_run.map((one) => words.overview.away.works[one] ?? one).join(", ")}
+              </Fact>
+              <Fact name={words.overview.away.budget}>
+                {away.max_cost_usd === null
+                  ? words.overview.away.noBudget
+                  : format.money(away.max_cost_usd)}
+              </Fact>
+            </>
+          )}
         </Facts>
       )}
     </Loaded>
@@ -205,7 +206,7 @@ function Waits({ projectId }: { projectId: string | null }) {
         ) : (
           <p>
             <LinkButton to="/learn/memory/inbox" isSmall>
-              {words.overview.waitsLink(notes.length)}
+              {words.overview.waitsLink(notes.length, waiting.isMore)}
             </LinkButton>
           </p>
         )
@@ -228,20 +229,12 @@ function Missing() {
               {report.checks
                 .filter((check) => check.state !== "ok")
                 .map((check) => (
-                  <li key={check.id} className="rounded-md border border-subtle p-3">
-                    <p className="font-semibold">
-                      {exposed(check.name)}:{" "}
-                      {check.state === "missing"
-                        ? words.overview.missingState
-                        : words.overview.limited}
-                    </p>
-                    <p>{exposed(check.says)}</p>
-                    {check.next !== undefined && (
-                      <p className="text-secondary">{exposed(check.next)}</p>
-                    )}
-                  </li>
+                  <FindingLine key={check.id} check={check} />
                 ))}
             </ul>
+            <LinkButton to="/settings/diagnosis" isSmall>
+              {words.overview.details}
+            </LinkButton>
           </div>
         )}
       </Loaded>
@@ -257,7 +250,7 @@ function Missing() {
                   className="rounded-md border border-subtle p-3"
                 >
                   <p className="font-semibold">{words.overview.unavailable(line.path)}</p>
-                  <p>{exposed(line.reason)}</p>
+                  <p lang="en">{exposed(line.reason)}</p>
                 </li>
               ))}
             </ul>

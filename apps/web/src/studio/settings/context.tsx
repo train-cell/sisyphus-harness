@@ -48,7 +48,11 @@ export default function Context(_: PageProps) {
             <ModelList
               view={view}
               policies={policies.data ?? null}
-              tokenizers={tokenizers.data?.items ?? []}
+              tokenizers={tokenizers.data?.items ?? null}
+              hasFailed={{
+                policies: policies.error !== null,
+                tokenizers: tokenizers.error !== null,
+              }}
             />
           </Part>
         )}
@@ -67,7 +71,7 @@ export default function Context(_: PageProps) {
                         ? words.context.anyModel
                         : exposed(one.profile.model_id)}
                     </p>
-                    <p>{words.context.countedBy(exposed(one.profile.count_method))}</p>
+                    <p>{words.context.methods[one.profile.count_method]}</p>
                   </li>
                 ))}
               </ul>
@@ -86,21 +90,25 @@ function ModelList({
   view,
   policies,
   tokenizers,
+  hasFailed,
 }: {
   view: ModelsView;
+  /** Null until they are read. Then the page says so, and never shows a number that nobody gave. */
   policies: SitePolicies | null;
-  tokenizers: readonly TokenizerReport[];
+  tokenizers: readonly TokenizerReport[] | null;
+  hasFailed: { readonly policies: boolean; readonly tokenizers: boolean };
 }) {
   const words = useSettingsWords();
   const format = useFormat();
   const models = view.providers.flatMap((provider) => provider.models);
+  const notYet = (failed: boolean) => (failed ? words.common.notRead : words.common.reading);
   if (models.length === 0) return <p className="text-secondary">{words.context.noModels}</p>;
   return (
     <ul className="space-y-3">
       {models.map((model) => {
-        const policy = policies?.models.find((one) => one.model_id === model.id);
-        const measured = tokenizers.find((one) => one.profile.model_id === model.id);
-        const { rule, ratio } = ruleOf(policy, policies);
+        const rule = policies === null ? null : ruleOf(model.id, policies);
+        const off = tokenizers?.find((one) => one.profile.model_id === model.id)?.profile
+          .observed_drift_mape;
         return (
           <li key={model.id} className="space-y-2 rounded-md border border-subtle p-3">
             <p className="font-semibold">{exposed(model.id)}</p>
@@ -115,13 +123,20 @@ function ModelList({
                   ? words.common.notSet
                   : words.context.tokens(format.number(model.max_output_tokens))}
               </Fact>
-              <Fact name={words.context.shortenedAt}>{format.percent(ratio)}</Fact>
-              <Fact name={words.context.rule}>{words.context.rules[rule]}</Fact>
+              <Fact name={words.context.shortenedAt}>
+                {rule === null ? notYet(hasFailed.policies) : format.percent(rule.ratio)}
+              </Fact>
+              <Fact name={words.context.rule}>
+                {rule === null ? notYet(hasFailed.policies) : words.context.rules[rule.from]}
+              </Fact>
               <Fact name={words.context.exact}>
-                {measured?.profile.observed_drift_mape === null ||
-                measured?.profile.observed_drift_mape === undefined
-                  ? words.context.estimated
-                  : words.context.measured(format.percent(measured.profile.observed_drift_mape))}
+                {tokenizers === null
+                  ? notYet(hasFailed.tokenizers)
+                  : off === null || off === undefined
+                    ? words.context.estimated
+                    : off < 0.01
+                      ? words.context.nearlyExact
+                      : words.context.measured(format.percent(off))}
               </Fact>
             </Facts>
           </li>
@@ -134,20 +149,18 @@ function ModelList({
 type Rule = "owner" | "project" | "learned" | "stored" | "default";
 
 /** The setting that counts for a model, in the order that the program gives: the owner, the project, what was learned, what is stored, the default. */
-function ruleOf(
-  policy: SitePolicies["models"][number] | undefined,
-  policies: SitePolicies | null,
-): { rule: Rule; ratio: number } {
+function ruleOf(modelId: string, policies: SitePolicies): { from: Rule; ratio: number } {
+  const policy = policies.models.find((one) => one.model_id === modelId);
   const profile = (source: "owner" | "project" | "stored") =>
     policy?.profiles.find((one) => one.source === source);
   const learned = policy?.learned ?? null;
   const owner = profile("owner");
-  if (owner !== undefined) return { rule: "owner", ratio: owner.trigger_ratio };
+  if (owner !== undefined) return { from: "owner", ratio: owner.trigger_ratio };
   const project = profile("project");
-  if (project !== undefined) return { rule: "project", ratio: project.trigger_ratio };
+  if (project !== undefined) return { from: "project", ratio: project.trigger_ratio };
   if (learned !== null && "sha256" in learned)
-    return { rule: "learned", ratio: learned.trigger_ratio };
+    return { from: "learned", ratio: learned.trigger_ratio };
   const stored = profile("stored");
-  if (stored !== undefined) return { rule: "stored", ratio: stored.trigger_ratio };
-  return { rule: "default", ratio: policies?.default.trigger_ratio ?? 0 };
+  if (stored !== undefined) return { from: "stored", ratio: stored.trigger_ratio };
+  return { from: "default", ratio: policies.default.trigger_ratio };
 }

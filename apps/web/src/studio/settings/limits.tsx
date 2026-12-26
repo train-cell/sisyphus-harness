@@ -59,6 +59,9 @@ function amount(
   return isLimit ? words.limits.budget.noLimit : words.limits.budget.notMeasured;
 }
 
+/** Whether a row has no limit at all. What is left of a limit whose use nobody has read is not measured, and never "No limit". */
+const hasNoLimit = (one: BudgetRow): boolean => one.limit_tokens === null && one.limit_usd === null;
+
 export default function Limits(_: PageProps) {
   const words = useSettingsWords();
   const format = useFormat();
@@ -181,7 +184,7 @@ export default function Limits(_: PageProps) {
                           {amount(words, format, one.held_tokens, null, false)}
                         </Fact>
                         <Fact name={words.limits.budget.head.left}>
-                          {amount(words, format, one.left_tokens, one.left_usd, true)}
+                          {amount(words, format, one.left_tokens, one.left_usd, hasNoLimit(one))}
                         </Fact>
                       </Facts>
                       {one.scope === "turn" && (

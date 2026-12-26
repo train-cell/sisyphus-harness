@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { CAREFUL } from "../../../packages/router/src/profiles/careful.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -35,7 +36,7 @@ test.describe("profiles", () => {
     await open(page);
     await expect(page.getByRole("heading", { level: 1, name: "Profiles" })).toBeVisible();
     await expect(page.getByText("No profile yet")).toBeVisible();
-    await expect(page.getByText("A profile is made when a model is measured.")).toBeVisible();
+    await expect(page.getByText(/^A profile is written when you measure a model\./)).toBeVisible();
     // Nothing is shown as verified: no row exists to say so.
     await expect(page.getByRole("table")).toHaveCount(0);
   });
@@ -64,6 +65,41 @@ test.describe("profiles", () => {
         await fitsIn(page);
         await picture(page, `settings-profiles-${size}-${theme}-${language}`, true);
       });
+});
+
+test("a profile that a measurement has written is on the page with its state, its date and its tools", async ({
+  page,
+  context,
+}) => {
+  const stage = await Stage.open();
+  try {
+    await stage.shop.scene([says(text("Γεια."))]);
+    // The same call with which `bench model` writes what it has measured (packages/cli/src/commands/bench-model.ts).
+    await stage.shop.at.system.call("profiles.stage", {
+      ...{ profile_id: "measured-one", model_id: "replay-model", model_version: "v1" },
+      ...{
+        settings: { ...CAREFUL, direct_tools: ["read", "write"] },
+        command_id: "cmd-measured-1",
+      },
+    });
+    const web = await stage.web();
+    await prefers(context, { language: "en" });
+    const origin = new URL(web.url).origin;
+    await signIn(page, `${origin}/settings/profiles`, await web.anotherCode());
+    const row = page.getByRole("table").getByRole("row").filter({ hasText: "replay-model" });
+    await expect(row).toContainText("Not verified");
+    await expect(row).toContainText("No proof yet");
+    await expect(row.getByRole("cell").last()).toHaveText("2");
+    await expect(row).toContainText(new RegExp(`${new Date().getFullYear()}`));
+    await expect(page.getByText("No profile yet")).toHaveCount(0);
+    // The models page says the same of that model.
+    await page.goto(`${origin}/settings/models`);
+    await expect(
+      page.getByRole("table").getByRole("row").filter({ hasText: "replay-model" }),
+    ).toContainText("Not verified");
+  } finally {
+    await stage.close();
+  }
 });
 
 test.describe("profiles, more than one page", () => {
@@ -156,5 +192,44 @@ test.describe("profiles, more than one page", () => {
     const table = page.getByRole("table");
     await expect(table.getByRole("row").filter({ hasText: "first" })).toBeVisible();
     await expect(table.getByRole("row").filter({ hasText: "second" })).toContainText("Verified");
+  });
+
+  test("a second page that cannot be read is said, and is no reason to call a model unmeasured", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    let asked = 0;
+    await page.route(/\/api\/v1\/profiles(\?|$)/, (route) => {
+      if (new URL(route.request().url()).searchParams.get("cursor") === null)
+        return route.fulfill({
+          json: {
+            ok: true,
+            data: { items: [profile("p-first", "first", "unverified")], next_cursor: "page-2" },
+          },
+        });
+      asked += 1;
+      return route.fulfill({
+        status: 503,
+        json: {
+          ok: false,
+          error: { code: "ERR_UNAVAILABLE", message: "gone", retry: "after_reconcile" },
+        },
+      });
+    });
+    const origin = new URL(web.url).origin;
+    await signIn(page, `${origin}/settings/profiles`, await web.anotherCode());
+    await expect(page.getByText(/^Not every profile could be read\./)).toBeVisible();
+    await expect(
+      page.getByRole("table").getByRole("row").filter({ hasText: "first" }),
+    ).toBeVisible();
+    await page.goto(`${origin}/settings/models`);
+    const second = page.getByRole("table").getByRole("row").filter({ hasText: "second" });
+    await expect(second).toContainText("Could not be read");
+    await expect(second).not.toContainText("Not measured");
+    // The page does not ask for it again and again.
+    const before = asked;
+    await page.waitForTimeout(1_500);
+    expect(asked).toBe(before);
   });
 });

@@ -42,10 +42,8 @@ test.describe("models and keys", () => {
   }) => {
     await prefers(context, { language: "en" });
     await open(page);
-    const models = page.getByRole("table", { name: "Every model and its level" });
-    await expect(models.getByRole("row", { name: /second-model/ })).toContainText(
-      "Not measured yet",
-    );
+    const models = page.getByRole("table", { name: "Every model and its profile" });
+    await expect(models.getByRole("row", { name: /second-model/ })).toContainText("Not measured");
     await expect(page.locator("code", { hasText: "sisyphus bench model" })).toBeVisible();
   });
 
@@ -56,7 +54,7 @@ test.describe("models and keys", () => {
   }) => {
     await prefers(context, { language: "en" });
     await open(page);
-    const models = page.getByRole("table", { name: "Every model and its level" });
+    const models = page.getByRole("table", { name: "Every model and its profile" });
     const row = models.getByRole("row", { name: /replay-model/ });
     await expect(row).toContainText("128,000");
     await expect(row).toContainText("4,096");
@@ -70,30 +68,58 @@ test.describe("models and keys", () => {
     await prefers(context, { language: "en" });
     await open(page);
     const keys = page.getByRole("region", { name: "Keys" });
-    await expect(keys).toContainText("No key is set");
+    await expect(keys).toContainText("no key is set");
     await keys.getByRole("textbox", { name: "Key value" }).fill("test-key-value-7731");
-    await keys.getByRole("button", { name: "Write the key" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Written" })).toBeVisible();
+    await keys.getByRole("button", { name: "Save the key" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "The key is saved" })).toBeVisible();
     await expect(keys.getByRole("textbox", { name: "Key value" })).toHaveValue("");
     await expect(page.locator("body")).not.toContainText("test-key-value-7731");
-    await expect(keys).toContainText("A key is set");
+    await expect(keys).toContainText("a key is set");
     await keys.getByRole("button", { name: "Remove the key" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove the key" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Removed" })).toBeVisible();
-    await expect(keys).toContainText("No key is set");
+    await expect(page.getByRole("status").filter({ hasText: "The key is removed" })).toBeVisible();
+    await expect(keys).toContainText("no key is set");
+  });
+
+  test("a key that is too long is refused as it is, and is never saved cut", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    const keys = page.getByRole("region", { name: "Keys" });
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/secrets")) sent.push(request.postDataJSON().value);
+    });
+    // A key of a service account is longer than any line that a person types.
+    const long = "k".repeat(3_000);
+    await keys.getByRole("textbox", { name: "Key value" }).fill(long);
+    await keys.getByRole("button", { name: "Save the key" }).click();
+    await expect(keys).toContainText("a key is set");
+    expect(sent).toEqual([long]);
+    // One letter more than the server takes: the field keeps it, and the server says no.
+    await keys.getByRole("textbox", { name: "Key value" }).fill("k".repeat(9_000));
+    await keys.getByRole("button", { name: "Save the key" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    expect(sent[1]?.length).toBeGreaterThan(8_192);
+    await expect(page.getByRole("status").filter({ hasText: "The key is saved" })).toHaveCount(0);
+    await keys.getByRole("button", { name: "Remove the key" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove the key" }).click();
+    await expect(keys).toContainText("no key is set");
   });
 
   test("the default changes only when the server has saved it", async ({ page, context }) => {
     await prefers(context, { language: "en" });
     await open(page);
-    const choice = page.getByRole("combobox", { name: "Default model" });
+    const choice = page.getByRole("combobox", { name: "New default model" });
     await expect(choice).toHaveValue("replay/replay-model");
-    await choice.selectOption("second-model");
+    await choice.selectOption({ label: "replay/second-model" });
     await page.getByRole("button", { name: "Make it the default" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Make it the default" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("combobox", { name: "Default model" })).toHaveValue(
+    await expect(page.getByRole("combobox", { name: "New default model" })).toHaveValue(
       "replay/second-model",
     );
   });
@@ -104,12 +130,12 @@ test.describe("models and keys", () => {
   }) => {
     await prefers(context, { language: "en" });
     await open(page);
-    const first = page.getByRole("combobox", { name: "Default model" });
+    const first = page.getByRole("combobox", { name: "New default model" });
     // A second window of the same person, opened before the first one changes the default. It holds the file as it is now.
     // The same person in the same browser: the window is signed in already, so it only goes to the page.
     const second = await context.newPage();
     await second.goto(`${new URL(web.url).origin}/settings/models`);
-    const held = second.getByRole("combobox", { name: "Default model" });
+    const held = second.getByRole("combobox", { name: "New default model" });
     const before = await held.inputValue();
     const other = before.endsWith("/second-model") ? "replay/replay-model" : "replay/second-model";
 
@@ -125,14 +151,14 @@ test.describe("models and keys", () => {
     await second.getByRole("dialog").getByRole("button", { name: "Make it the default" }).click();
     await expect(
       second.getByText(
-        "Something else changed this since you looked at it. It is shown as it is now: look at it, and choose again.",
+        "Something else changed this after you looked at it. The page shows how it is now. Look at it, and choose again.",
       ),
     ).toBeVisible();
     await expect(second.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(0);
     // It is shown as it is now: the default that was saved, not the one it held.
     await expect(held).toHaveValue(other);
     await second.reload();
-    await expect(second.getByRole("combobox", { name: "Default model" })).toHaveValue(other);
+    await expect(second.getByRole("combobox", { name: "New default model" })).toHaveValue(other);
     await second.close();
   });
 

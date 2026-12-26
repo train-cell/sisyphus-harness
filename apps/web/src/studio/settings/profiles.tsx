@@ -7,7 +7,6 @@ import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page } from "../../ui/page.tsx";
-import { Button } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
 import { exposedName } from "../../ui/text.ts";
 import { useEveryPage } from "./every-page.ts";
@@ -62,10 +61,10 @@ export default function Profiles(_: PageProps) {
                   },
                 ]}
               />
-              {found.isMore && (
-                <Button isBusy={found.isReadingMore} onClick={found.more}>
-                  {words.profiles.more}
-                </Button>
+              {!found.isWhole && (
+                <p role="status" className="text-secondary">
+                  {found.error === null ? words.common.reading : words.profiles.notWhole}
+                </p>
               )}
             </div>
           )

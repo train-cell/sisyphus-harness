@@ -49,6 +49,50 @@ test.describe("the overview of the settings", () => {
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   });
 
+  test("a switch sends only itself, so that an old page cannot turn the other one back", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await expect(page.getByRole("switch", { name: "Evolution" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    // Another window switches the evolution on. This page still has the old answer.
+    await stage.shop.at.owner.call("guards.set_killswitch", {
+      command_id: "cmd-other-window",
+      evolution_enabled: true,
+    });
+    const growth = page.getByRole("switch", { name: "Growth" });
+    await growth.click();
+    await expect(growth).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("switch", { name: "Evolution" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    for (const name of ["Growth", "Evolution"]) {
+      await page.getByRole("switch", { name }).click();
+      await expect(page.getByRole("switch", { name })).toHaveAttribute("aria-checked", "false");
+    }
+  });
+
+  test("more notes wait than the first page has, and the page does not say a number that is too small", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const note = {
+      ...{ note_id: "n-1", title: "A", layer: "semantic", rel_path: "20_semantic/a.md" },
+      ...{ content_sha256: "a".repeat(64), valid_from: "2026-12-26T10:00:00Z" },
+    };
+    await page.route(/\/api\/v1\/memory\/probation\?/, (route) =>
+      route.fulfill({ json: { ok: true, data: { items: [note], next_cursor: "more" } } }),
+    );
+    await open(page);
+    await expect(page.getByRole("main")).toContainText("More than 1 note");
+  });
+
   test("what is missing is listed with its reason, and what is not on the server is a normal state", async ({
     page,
     context,

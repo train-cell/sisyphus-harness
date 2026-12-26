@@ -1,7 +1,7 @@
 /**
  * Models and keys (plan §14, H9, Appendix J2): the models the harness may call, the one it uses by default, and the keys. A key is written
- * and never shown again: the page only says that one exists. Each level comes from the profile that a measure wrote, with its evidence and
- * its age; a model without a profile says "not measured yet" and names the command that measures it.
+ * and never shown again: the page only says that one exists. Beside each model stands its profile, which a measurement wrote, with its proof
+ * and its age; a model without one says "not measured yet", and the page names the command that measures it.
  */
 
 import type { ModelsView, ProviderView } from "@harness/bff/wire";
@@ -40,6 +40,9 @@ interface Written {
 }
 type Profile = ContractTypes["ModelProfile"];
 
+/** As the server has it. The field takes one sign more, so a longer key is refused there, and never written with its end cut off. */
+const LONGEST_KEY = 8_192;
+
 export default function ModelsAndKeys(_: PageProps) {
   const words = useSettingsWords();
   const found = useRead<ModelsView>("/providers");
@@ -74,15 +77,31 @@ export default function ModelsAndKeys(_: PageProps) {
   );
 }
 
-/** The models with their level, read from the profiles that a measure has written. */
+const RANK = { retired: 0, unverified: 1, verified: 2 } as const;
+
+/** A model can have more than one profile, one for each version of it. The page shows a verified one first, and then the newest. */
+const isBetter = (one: Profile, other: Profile): boolean =>
+  RANK[one.status] === RANK[other.status]
+    ? one.updated_at > other.updated_at
+    : RANK[one.status] > RANK[other.status];
+
+/** The models with their profiles. */
 function Models({ view }: { view: ModelsView }) {
   const words = useSettingsWords();
   const format = useFormat();
   const { command } = useSigned();
-  // The level of a model is in its profile, and a profile may be on any page of the list: every page is read.
+  // A profile may be on any page of the list, so every page is read before the page says that a model has none.
   const profiles = useEveryPage<Profile>("/profiles");
   const byModel = new Map<string, Profile>();
-  for (const profile of profiles.data ?? []) byModel.set(profile.model_id, profile);
+  for (const profile of profiles.data ?? []) {
+    const before = byModel.get(profile.model_id);
+    if (before === undefined || isBetter(profile, before)) byModel.set(profile.model_id, profile);
+  }
+  const without = profiles.isWhole
+    ? words.common.notMeasured
+    : profiles.error === null
+      ? words.common.reading
+      : words.common.notRead;
   const rows = view.providers.flatMap((provider) =>
     provider.models.map((model) => ({ provider, model, profile: byModel.get(model.id) })),
   );
@@ -125,22 +144,21 @@ function Models({ view }: { view: ModelsView }) {
             show: (row) => (row.model.priced ? words.models.yes : words.models.no),
           },
           {
-            name: words.models.level,
-            show: (row) =>
-              row.profile === undefined ? words.common.notMeasured : stateOf(row.profile.status),
+            name: words.models.profile,
+            show: (row) => (row.profile === undefined ? without : stateOf(row.profile.status)),
           },
           {
             name: words.models.evidence,
             show: (row) =>
               row.profile === undefined
-                ? words.common.notMeasured
+                ? without
                 : row.profile.evidence_run_id === undefined
                   ? words.profiles.noEvidence
                   : `${exposedName(row.profile.evidence_run_id)} · ${format.time(row.profile.updated_at)}`,
           },
         ]}
       />
-      <Notice tone="quiet" sign="dot" title={words.models.levelNote} />
+      <Notice tone="quiet" sign="dot" title={words.models.profileNote} />
       <CommandLine>{`${command} bench model <model>`}</CommandLine>
     </div>
   );
@@ -149,9 +167,12 @@ function Models({ view }: { view: ModelsView }) {
 /** The default model. A change is shown only after the server has saved it; a file that another window changed meanwhile is shown as it is. */
 function DefaultChoice({ view }: { view: ModelsView }) {
   const words = useSettingsWords();
-  // The server names a model as "provider/model" (the models file's default); the page shows the bare model id.
+  // With its provider, as the models file names it: two providers can have a model with the same name.
   const models = view.providers.flatMap((provider) =>
-    provider.models.map((model): [string, string] => [`${provider.id}/${model.id}`, model.id]),
+    provider.models.map((model): [string, string] => {
+      const name = `${provider.id}/${model.id}`;
+      return [name, exposedName(name)];
+    }),
   );
   const [choice, setChoice] = useState(view.default ?? models[0]?.[0] ?? "");
   // When the file is read again (its revision moves), the choice starts from what is saved now. The outcome of a change stays as it is.
@@ -177,10 +198,16 @@ function DefaultChoice({ view }: { view: ModelsView }) {
       })),
     })),
   };
+  if (models.length === 0) return <p className="text-secondary">{words.models.noModels}</p>;
   return (
     <div className="space-y-3">
+      <p>
+        {view.default === null
+          ? words.models.noDefault
+          : words.models.defaultNow(exposedName(view.default))}
+      </p>
       <Choice
-        label={words.models.defaultChoose}
+        label={words.models.defaultNew}
         value={choice}
         options={models}
         onChange={setChoice}
@@ -189,7 +216,7 @@ function DefaultChoice({ view }: { view: ModelsView }) {
         change={change}
         body={body}
         title={words.models.makeDefault}
-        about={words.models.makeDefaultAbout(choice)}
+        about={words.models.makeDefaultAbout(exposedName(choice))}
         yes={words.models.makeDefault}
         done={words.common.saved}
       >
@@ -235,7 +262,7 @@ function KeyOf({ provider }: { provider: ProviderView }) {
         value={value}
         onChange={setValue}
         isSecret
-        most={512}
+        most={LONGEST_KEY + 1}
       />
       <Button
         isBusy={write.state.at === "sending"}

@@ -1,6 +1,6 @@
 /** Context and tokenizer (plan §12, H9, §14) through the real server. The page shows how much of the window of each model a conversation may
- * use before it is shortened, and how exact the count of tokens is. It only reads: measuring again is a command that costs, and it is not on
- * the server yet, so the page says so. */
+ * use before it is shortened, and how exact the count of tokens is. It only reads: a new measurement cannot be asked for here yet, and the
+ * page says so. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -52,11 +52,13 @@ test.describe("context and tokenizer", () => {
     await open(page);
     await settled(page);
     // The kernel keeps one profile for every model: the estimate. Nothing is measured on a fresh shop.
-    await expect(page.getByText("Counted by estimated.")).toBeVisible();
+    await expect(
+      page.getByText("Estimated. The count takes a little more, never less."),
+    ).toBeVisible();
     await expect(page.getByText("Estimated, not measured yet")).toBeVisible();
   });
 
-  test("measuring again is not on the server yet, and the page says why", async ({
+  test("measuring again is not possible from here, and the page says so", async ({
     page,
     context,
   }) => {
@@ -64,7 +66,7 @@ test.describe("context and tokenizer", () => {
     await open(page);
     await settled(page);
     await expect(
-      page.getByText("Measuring the count again is not on the server yet."),
+      page.getByText("You cannot ask for a new measurement from here yet."),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /measure/i })).toHaveCount(0);
   });
@@ -144,7 +146,7 @@ test.describe("context and tokenizer, with a measured drift", () => {
                 profile: {
                   profile_id: "tokenizer-first",
                   model_id: "first",
-                  count_method: "a measured byte count",
+                  count_method: "exact",
                   observed_drift_mape: 0.031,
                   status: "verified",
                   updated_at: "2026-12-26T10:00:00Z",
@@ -161,7 +163,27 @@ test.describe("context and tokenizer, with a measured drift", () => {
     await settled(page);
     const row = page.getByRole("listitem").filter({ hasText: "first" }).first();
     await expect(row).toContainText("Measured: off by about 3% on average");
-    await expect(page.getByText("Counted by a measured byte count.")).toBeVisible();
+    await expect(page.getByText("Counted exactly, with the tokenizer of the model.")).toBeVisible();
+  });
+
+  test("while a list does not answer, the page says so and shows no number in its place", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    for (const path of ["tokenizer/status", "context-policies"])
+      await page.route(new RegExp(`/api/v1/${path}(\\?|$)`), (route) =>
+        route.fulfill({
+          status: 503,
+          json: { ok: false, error: { code: "ERR_KERNEL_UNAVAILABLE", message: "gone" } },
+        }),
+      );
+    await signIn(page, `${new URL(web.url).origin}/settings/context`, await web.anotherCode());
+    const row = page.getByRole("listitem").filter({ hasText: "first" }).first();
+    for (const name of ["Shortened at", "Setting that counts", "How exact the count is"])
+      await expect(row).toContainText(`${name}Could not be read`);
+    await expect(row).not.toContainText("Estimated");
+    await expect(row).not.toContainText("%");
   });
 
   test("a model without a profile says that its count is estimated", async ({ page, context }) => {

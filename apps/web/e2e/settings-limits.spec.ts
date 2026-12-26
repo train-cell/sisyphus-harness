@@ -42,7 +42,7 @@ test.describe("limits", () => {
     await expect(atOnce.getByText("Scheduled jobs")).toBeVisible();
     await expect(
       atOnce.getByText(
-        /Measured on this computer with this version\.|Not measured with this version yet/,
+        /Measured on this computer with this version\.|Not measured with this version\./,
       ),
     ).toBeVisible();
   });
@@ -66,7 +66,8 @@ test.describe("limits", () => {
     mkdirSync(dirname(limitsFile()), { recursive: true });
     writeFileSync(limitsFile(), text);
   };
-  const budgetList = (page: Page) => page.getByRole("list", { name: "Budgets" });
+  const budgetList = (page: Page) =>
+    page.getByRole("list", { name: "How much you allow to be spent" });
 
   test("without a file, nothing may cost money, and no limit is set by the owner", async ({
     page,
@@ -76,7 +77,7 @@ test.describe("limits", () => {
     await open(page);
     await settled(page);
     await expect(
-      page.getByText("No limit is written in the file yet, so nothing may cost money."),
+      page.getByText("You have written no limit yet, so nothing that costs money is allowed."),
     ).toBeVisible();
     await expect(budgetList(page).locator("li", { hasText: /^Today/ })).toContainText("Default");
   });
@@ -92,7 +93,7 @@ test.describe("limits", () => {
       await settled(page);
       await expect(
         page.getByText(
-          "The file of the limits cannot be read, so nothing is allowed until it is written again.",
+          "The file of the limits cannot be read. Until it is repaired, no call is allowed.",
         ),
       ).toBeVisible();
       const reason = page.getByText(/config\/limits\.json cannot be used/);
@@ -104,7 +105,7 @@ test.describe("limits", () => {
     await page.reload();
     await settled(page);
     await expect(
-      page.getByText("No limit is written in the file yet, so nothing may cost money."),
+      page.getByText("You have written no limit yet, so nothing that costs money is allowed."),
     ).toBeVisible();
   });
 
@@ -120,7 +121,7 @@ test.describe("limits", () => {
       await open(page);
       await settled(page);
       await expect(budgetList(page).locator("li", { hasText: /^Today/ })).toContainText(
-        "Set in the file",
+        "From your file",
       );
       await expect(
         budgetList(page).locator("li", { hasText: "Provider local, today" }),
@@ -130,7 +131,38 @@ test.describe("limits", () => {
     }
   });
 
-  test("the away budget shows the values that a person set, and not 'No limit set'", async ({
+  test("what is left of a limit whose use nobody has read is not measured, and never without a limit", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const row = (scope: string, limit_tokens: number | null) => ({
+      ...{ scope, name: null, set_by: "owner", limit_tokens, limit_usd: null },
+      ...{ used_tokens: null, used_usd: null, held_tokens: null, left_tokens: null },
+      ...{ left_usd: null, unknown_price_calls: null },
+    });
+    await page.route(/\/api\/v1\/budget$/, (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          data: {
+            ...{ state: "set", reason: null, trials: [] },
+            rows: [row("day", 5_000), row("month", null)],
+          },
+        },
+      }),
+    );
+    await open(page);
+    await settled(page);
+    await expect(budgetList(page).locator("li", { hasText: /^Today/ })).toContainText(
+      "LeftNot measured",
+    );
+    await expect(budgetList(page).locator("li", { hasText: /^This month/ })).toContainText(
+      "LeftNo limit",
+    );
+  });
+
+  test("the away budget shows the values that a person set, and not that there is no limit", async ({
     page,
     context,
   }) => {
@@ -145,7 +177,7 @@ test.describe("limits", () => {
     await settled(page);
     const away = page.getByRole("region", { name: "Away mode" });
     await expect(away.getByText("4,000")).toBeVisible();
-    await expect(away.getByText("No limit set")).toHaveCount(0);
+    await expect(away.getByText("No limit of its own")).toHaveCount(0);
   });
 
   for (const [size, [width, height]] of Object.entries({
