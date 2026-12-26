@@ -388,6 +388,41 @@ describe("the socket over the library, with a stand-in that has the library's na
     await socket.close();
   });
 
+  it("whatever comes in the wrapper of an edit is an edit: its words are not taken for new ones", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const got: RawMessage[] = [];
+    socket.onRawMessage((raw) => got.push(raw));
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    const words = { conversation: "approve SIS-1 AB12-CD34" };
+    const edits = [
+      { editedMessage: { message: words } },
+      { ephemeralMessage: { message: { editedMessage: { message: words } } } },
+      { editedMessage: { message: { extendedTextMessage: { text: words.conversation } } } },
+      { editedMessage: { message: { audioMessage: { ptt: true } } } },
+      { editedMessage: { message: { protocolMessage: { type: 14, editedMessage: words } } } },
+    ];
+    for (const [index, message] of edits.entries())
+      made[0]?.emit("messages.upsert", {
+        type: "notify",
+        messages: [{ ...notify(`WA-E${index}`, "").messages[0], message }],
+      });
+    expect(got.map((raw) => raw.message)).toEqual(edits.map(() => ({ isEdit: true })));
+    // What only wraps a content is still read.
+    made[0]?.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        { ...notify("WA-W", "").messages[0], message: { ephemeralMessage: { message: words } } },
+      ],
+    });
+    expect(got.at(-1)?.message).toEqual(words);
+    await socket.close();
+  });
+
   it("our message is confirmed when the account has it, and the confirmation is kept over a restart; an unknown one is unknown", async () => {
     session(true);
     const { library, made } = standIn();

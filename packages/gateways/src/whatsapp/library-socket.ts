@@ -289,12 +289,13 @@ const WRAPPERS = [
   "documentWithCaptionMessage",
   "viewOnceMessageV2",
   "viewOnceMessageV2Extension",
-  "editedMessage",
   "associatedChildMessage",
   "groupStatusMessage",
   "groupStatusMessageV2",
   "audioStickerMessage",
 ];
+/** The wrapper of a message that was changed. The library looks through it like through the others, and then the new words look fresh. */
+const EDIT_WRAPPER = "editedMessage";
 /** The library looks through so many of them. */
 const MOST_WRAPPERS = 5;
 /** What refers to another message or serves the phone, and is nothing that a person says (lib/Utils/group-status.js:14). */
@@ -330,6 +331,7 @@ function unwrapped(content: Record<string, unknown>): Record<string, unknown> {
 function pickContent(message: Record<string, unknown> | null | undefined): RawContent | undefined {
   if (message === null || message === undefined) return undefined;
   const content = unwrapped(message);
+  if (isObject(content[EDIT_WRAPPER])) return { isEdit: true };
   const { protocolMessage: protocol, secretEncryptedMessage: secret } = content;
   // The kind of an edit is a number there, and the new words come with it. The server may also give them sealed.
   if (isObject(protocol) && isObject(protocol.editedMessage)) return { isEdit: true };
