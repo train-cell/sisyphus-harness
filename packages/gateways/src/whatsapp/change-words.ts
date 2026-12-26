@@ -51,7 +51,7 @@ export const CHANGE_WORDS = {
       "Approved: [{id}]. It is watched first and then tried, and it comes into use when that goes well. To take it back: `rollback {id}`.",
     change_rejected: "Refused: [{id}]. It does not come into use, and your reason is kept with it.",
     change_question_over:
-      "The question of [{id}] is over, so nothing was decided. If the change still waits, a new card comes here with a new code.",
+      "The question of [{id}] is over, so nothing was decided. While the change waits and WhatsApp may decide it, a new card comes here with a new code.",
     change_no_right:
       "WhatsApp may not decide [{id}] for you, so nothing was done. Say it at your computer: `{command}`.",
     change_too_old:
@@ -145,7 +145,7 @@ export const CHANGE_WORDS = {
     change_rejected:
       "Απορρίφθηκε: [{id}]. Δεν μπαίνει σε χρήση, και η αιτία σου μένει γραμμένη μαζί της.",
     change_question_over:
-      "Η ερώτηση για το [{id}] έκλεισε, οπότε δεν αποφασίστηκε τίποτα. Αν η αλλαγή περιμένει ακόμα, έρχεται εδώ νέα κάρτα με νέο κωδικό.",
+      "Η ερώτηση για το [{id}] έκλεισε, οπότε δεν αποφασίστηκε τίποτα. Όσο η αλλαγή περιμένει και το WhatsApp μπορεί να την αποφασίσει, έρχεται εδώ νέα κάρτα με νέο κωδικό.",
     change_no_right:
       "Το WhatsApp δεν επιτρέπεται να αποφασίσει για σένα το [{id}], οπότε δεν έγινε τίποτα. Πες το στον υπολογιστή σου: `{command}`.",
     change_too_old:
