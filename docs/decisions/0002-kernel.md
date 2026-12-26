@@ -1305,25 +1305,28 @@ different: the permission is `container_run` or `remote_shell` with the name of 
 single command. No rule and no review says yes to it, and for another computer no paired device does either. The question binds the whole entry of the place, so a place that has
 changed needs a new yes. While the switch of its kind is off (`backend.docker`, `backend.ssh`), a place is closed, whatever yes there is. A run in the mode `plan`, a trial, a job of the clock, a helper of another run and a background job have no way to
 a place (`ERR_DENIED`). Docker and the other computer are asked only once there is a yes, and before it is used: when one is away, the yes is not
-lost. The answer has the form of `trust.run_sandboxed`. A command for a place is stopped by `trust.kill_sandbox` like every other one, and also
+lost. The answer has the form of `trust.run_sandboxed`. Its `has_begun` is false when it is sure that nothing of the command has run, and `stderr` then has
+the reason. Only this member says so: what a command writes can look like anything. A command for a place is stopped by `trust.kill_sandbox` like every other one, and also
 when the connection that asked for it closes.
 
 The record of a container is on the disk before it starts (`state/containers/<name>`). It goes only when Docker says that the container is
 not there any more. The start of a kernel looks for what earlier ones have left, by the name in the record and by the label with the ID of
 this home. A record with a member that this version does not know still counts. One that is whole and cannot be read stays, and the log of the kernel
-(`logs/kernel.log`) has the name of its container.
+(`logs/kernel.log`) has the name of its container. A record names its own place too: in a copy of the home it lies somewhere else while the first one is
+still there, and then it leads to no container. A `docker run` has a file of the record locked for as long as it lives (`asks`). So whoever looks after a
+container whose holder was killed knows whether it can still come, and does not say before that it is gone.
 
 Docker opens each place of the project by its name, a moment after the kernel has looked at it. So a container and a command that can change the same
-project, or a folder above or below it, do not run at the same time. The second one is `ERR_PAUSED`, whether it comes by `trust.run_place`,
+project, or a folder above or below it, do not run at the same time in one kernel. The second one is `ERR_PAUSED`, whether it comes by `trust.run_place`,
 `trust.run_sandboxed` or `jobs.start`, and its yes is not used up. Commands that only read, and containers that only read, are not in the way.
 
 For another computer the kernel starts `ssh` in the sandbox, without the project. It asks for the address of the computer once, connects itself, and
 lets `ssh` through to that connection alone: its port is the one way out of this sandbox. The address stands in the record of the command (`address`)
 before the command begins. The key lies in the private folder of the run until the other computer has answered, and then its file goes. The script on
 the other side says when it is ready, and only then the kernel sends the word to begin. That is a random one, and with it the script says later that
-the command has ended: it stands in the words of no program there, so the command cannot say it. So an answer whose `stderr` begins with "The command
-has not begun on the other computer." is sure of that, and a line that breaks later is `ERR_SANDBOX_TEARDOWN`: nobody knows. The script ends the group
-of the command when the line closes, so a killed kernel needs no next start for it.
+the command has ended, and with which code: it stands in the words of no program there, so only a command that can read the memory of another program
+could say it. The code of `ssh` alone counts for nothing. Without the first sign `has_begun` is false, and a line that breaks after it is
+`ERR_SANDBOX_TEARDOWN`: nobody knows. The script ends the group of the command when the line closes, so a killed kernel needs no next start for it.
 
 ## Jobs (M1.8)
 

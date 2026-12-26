@@ -35,8 +35,9 @@ sisyphus flags set backend.docker on
 ```
 
 The kernel writes every word of `docker run` itself. The container has no network, no root, no capabilities and no way to more rights, a disk
-that nobody writes, a `/tmp` in memory, and limits for memory, processors, processes and time. It sees the project at `/work` and nothing else
-of this computer.
+that nobody writes, a `/tmp` in memory, and limits for memory, processors, processes and time. It sees the project at `/work` and no other file of
+this computer. What a system tells each of its programs, such as its version, its memory and its load, a container can read too. On Linux a socket
+that a program of yours has put into the project can be reached from it, as from a command there.
 
 **It is drawn from the same plan as the sandbox.** A file that no command may read (`.env`, keys) is empty in the container too. What a
 command may not change (the data of git, what lies outside of the scope of the task, the files of the kernel) is there for reading only.
@@ -51,7 +52,8 @@ place cannot do that there. A link that lies in it is missing. More than a thous
 
 **A container and a command that can change the project do not run at the same time.** Docker opens each place by its name, a moment after the
 kernel has looked at it, and such a command could lead that name out of the project meanwhile. The one that comes second is told to come again,
-and its yes is not used up. This holds for the commands of this kernel. A program that you start yourself is not known to it.
+and its yes is not used up. This holds for the commands of one kernel that runs. A program that you start yourself is not known to it, and neither
+is a kernel with another folder. When a kernel was killed, the next one does not know what is still being ended, so for a moment the two can meet.
 
 **Docker itself stands outside of the sandbox**, because whoever reaches its socket has this computer. So the program and the socket come from
 a short list of usual places, or from the entry of the place, and never from the `PATH` or out of the project. Both have to belong to you or to
@@ -64,13 +66,15 @@ name it: `--socket "$HOME/.docker/run/docker.sock"`.
 **The container goes with its command:** at its end, when you stop it, when its time is over, when it writes too much, and when the program that
 asked for it is gone. Its name is written down before it starts. When the kernel is killed, a small program beside it removes the container. When
 that one is killed too, the next start of the kernel does it. Only containers with the label of this home are ever removed. The label is made
-from the place of the folder of the kernel, and it stands in the record too, so a folder that you move still finds its own. A copy of that
-folder that was made while a container ran would remove it.
+from the place of the folder of the kernel, and it stands in the record too, so a folder that you move still finds its own. The record also has the
+place where it was written, so a copy of that folder leaves the containers of the first one alone. A `docker run` that was stopped while Docker
+was still making its container can leave one that never starts, when Docker needs more than two seconds longer for it. `docker ps --all` shows it.
 
 | You read | What to do |
 |---|---|
 | Docker is not installed, or not running | start Docker, or name `--program` and `--socket` in the entry |
 | Docker does not answer | the daemon has not answered within five seconds; look at Docker |
+| the command has not begun in a container | the program of Docker was there a moment before and does not start any more; nothing was run |
 | the image is not on this computer | the message has the `docker pull` for it |
 | nobody knows whether the container has ended | Docker did not say that it is gone. The kernel goes on trying for ten minutes and again at its next start, and `docker ps` shows it by its name |
 | a command that can change this project still runs | wait for its end or stop it, also a job in the background |
