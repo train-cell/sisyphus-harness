@@ -218,6 +218,13 @@ interface Setup {
 const withoutPrice = (model: object) => ({ ...model, priced: undefined });
 const revision = async (path: string) =>
   (await page.owner.read<{ revision: string | null }>(path)).revision;
+/** A note of the fixture as the page reads it: its ID and the digest of its text, which a change has to repeat. */
+const memoryNote = async (rel: string) =>
+  (
+    await page.owner.read<{ note: { note_id: string; content_sha256: string } }>(
+      `/memory/note?project_id=${NOTES}&path=${rel}`,
+    )
+  ).note;
 
 /** A run that began before would take the words that the model says to the next one. */
 async function othersEnd(): Promise<void> {
@@ -378,6 +385,31 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/memory/probation/${WORD}/reject`,
     ...{ body: { content_sha256: NOBODY, reason: WORD }, status: 404, repeats: true },
   }),
+  // The word goes into the title and the body of a corrected note. The answer of a forgotten note names its ID and what goes, not its text.
+  "POST /memory/notes/:id/correct": async () => {
+    const note = await memoryNote("10_episodic/plain.md");
+    return {
+      at: `/memory/notes/${note.note_id}/correct`,
+      body: {
+        content_sha256: note.content_sha256,
+        layer: "10_episodic",
+        title: `Διόρθωση ${WORD}`,
+        body: `Διορθωμένο ${WORD}\n`,
+        tags: ["διόρθωση"],
+      },
+      status: 200,
+      repeats: true,
+    };
+  },
+  "POST /memory/notes/:id/forget": async () => {
+    const note = await memoryNote("20_semantic/waits.md");
+    return {
+      at: `/memory/notes/${note.note_id}/forget`,
+      body: { content_sha256: note.content_sha256 },
+      status: 200,
+    };
+  },
+  "POST /memory/rebuild": () => ({ at: "/memory/rebuild", body: {}, status: 200 }),
   "POST /cron": () => ({
     at: "/cron",
     body: {
