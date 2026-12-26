@@ -63,6 +63,34 @@ describe("the decisions of a conversation", () => {
     expect(decisionsIn([stateWith("no list"), ...again])).toHaveLength(1);
   });
 
+  it("lose a no that the person has taken back: the same call was allowed later and has run", () => {
+    const touch = { command: "touch όχι.txt" };
+    const no = [asks("1", "bash", touch), answers("1", REFUSED)];
+    const ran = [asks("2", "bash", touch), answers("2", "[exit 0, 0.1 s]", false)];
+    const failed = [asks("2", "bash", touch), answers("2", "ERR_EXIT_CODE: [exit 1, 0.1 s]")];
+    const held = line('bash {"command":"touch όχι.txt"}');
+    expect(decisionsIn([...no, ...ran])).toEqual([]);
+    expect(decisionsIn([...no, ...failed])).toEqual([]);
+    expect(decisionsIn([stateWith([held]), ...ran])).toEqual([]);
+    // What came last counts, and another call takes nothing back. A call that did not begin says nothing about the person.
+    expect(decisionsIn([...ran, ...no])).toEqual([held]);
+    const other = [asks("3", "bash", { command: "touch ναι.txt" }), answers("3", "ok", false)];
+    const lost = "The worker stopped before this call began. It was not run.";
+    const unrun = [asks("4", "bash", touch), answers("4", lost)];
+    expect(decisionsIn([...no, ...other, ...unrun])).toEqual([held]);
+  });
+
+  it("keep the no to a long call when another one was allowed that only begins with the same words", () => {
+    const long = (end: string) => ({ command: `echo ${"γράμματα ".repeat(60)}${end}` });
+    const no = [asks("1", "bash", long("α")), answers("1", REFUSED)];
+    const ran = (end: string) => [asks("2", "bash", long(end)), answers("2", "ok", false)];
+    const [held = ""] = decisionsIn(no);
+    expect(decisionsIn([...no, ...ran("β")])).toEqual([held]);
+    expect(decisionsIn([...no, ...ran("α")])).toEqual([]);
+    // After a compaction only the beginning is known, so nobody can say which of the two it was.
+    expect(decisionsIn([stateWith([held]), ...ran("α")])).toEqual([held]);
+  });
+
   it("stay short: a long call is cut between two letters, and only the newest are kept", () => {
     const long = [asks("1", "write", { text: "😀".repeat(9_000) }), answers("1", REFUSED)];
     const [cut = ""] = decisionsIn(long);
