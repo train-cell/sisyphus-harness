@@ -14,6 +14,9 @@ from pathlib import Path
 from harness_dev.rust_places import rust_places
 
 YOUNG = timedelta(days=1)
+# What a lock file calls the one registry whose list is read here. Another one, or a repository, can
+# have a crate with the same name and version.
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
 
 def packages_too_young(root: Path, now: datetime | None = None) -> list[str]:
@@ -36,7 +39,9 @@ def crates(root: Path) -> Iterator[tuple[Path, str, datetime | None]]:
         for one in tomllib.loads(lock.read_text(encoding="utf-8")).get("package", []):
             if "source" in one:
                 name, version = one["name"], one["version"]
-                yield lock, f"{name}@{version}", time_of_crate(name, version)
+                is_known = one["source"] == CRATES_IO
+                came_out = time_of_crate(name, version) if is_known else None
+                yield lock, f"{name}@{version}", came_out
 
 
 def python_packages(root: Path) -> Iterator[tuple[Path, str, datetime | None]]:

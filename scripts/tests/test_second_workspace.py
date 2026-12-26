@@ -391,13 +391,16 @@ def test_a_crate_that_came_out_less_than_a_day_ago_is_told_in_every_lock_file(
         '\n[[package]]\nname = "{}"\nversion = "{}"\nsource = '
         '"registry+https://github.com/rust-lang/crates.io-index"\n'
     )
-    for lock_file, names in (("Cargo.lock", ("old", "Of")), ("apps/window/Cargo.lock", ("fresh",))):
+    for lock_file, names in (
+        ("Cargo.lock", ("old", "Often")),
+        ("apps/window/Cargo.lock", ("fresh",)),
+    ):
         with (root / lock_file).open("a", encoding="utf-8") as file:
             file.writelines(locked.format(name, "1.0.0") for name in names)
     a_registry(
         home,
         ("old", "1.0.0", ago(hours=24)),
-        ("of", "1.0.0", ago(days=400)),
+        ("often", "1.0.0", ago(days=400)),
         ("fresh", "1.0.0", ago(hours=23)),
     )
     assert packages_too_young(root, NOW) == [
@@ -410,6 +413,22 @@ def test_a_crate_that_came_out_less_than_a_day_ago_is_told_in_every_lock_file(
     assert packages_too_young(root, NOW) == [unknown]
     a_registry(home, ("fresh", "1.0.1", ago(days=9)))
     assert packages_too_young(root, NOW) == [unknown]
+
+
+@pytest.mark.parametrize(
+    "source", ["registry+https://crates.example.com/index", "git+https://example.com/old#0"]
+)
+def test_the_list_of_one_registry_says_nothing_about_a_crate_from_elsewhere(
+    rust_project: steps.Context, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """One with the same name and version, which nobody knows."""
+    root, home = rust_project.root, rust_project.root.parent / "home"
+    monkeypatch.setenv("CARGO_HOME", str(home))
+    a_registry(home, ("old", "1.0.0", ago(days=400)))
+    with (root / "Cargo.lock").open("a", encoding="utf-8") as file:
+        file.write(f'\n[[package]]\nname = "old"\nversion = "1.0.0"\nsource = "{source}"\n')
+    told = "Cargo.lock: nobody knows when old@1.0.0 came out"
+    assert packages_too_young(root, NOW) == [told]
 
 
 def test_a_python_package_of_today_is_told_too(tmp_path: Path) -> None:
