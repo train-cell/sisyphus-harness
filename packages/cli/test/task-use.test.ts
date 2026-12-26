@@ -3,6 +3,7 @@
  * receipt beside it is that of the last run alone. Everything here is the real program with the real kernel.
  * stands in: the replay servers, for real models, which would cost money. What they say that they gave is what the program has to say.
  */
+import { KernelRunStore } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -137,13 +138,19 @@ describe("what a whole task has taken", () => {
     const lead = await submit(system, newRunId());
     const { run_id } = lead.contract;
     const contract = { ...lead.contract, run_id: newRunId(), editable_scope: [] };
-    await system.call("run.submit", { contract, parent_run_id: run_id });
+    const grant = await system.call("run.submit", { contract, parent_run_id: run_id });
+    const agent = await KernelRunStore.connect({ appHome: shop.at.home, grant });
+    await agent.append({ type: "status", payload: {}, nextState: "running" });
+    await agent.append({ type: "tool_start", payload: { turn: 1, call: 0, tool: "read" } });
+    await agent.close();
     const usage = { ...told, input_uncached_tokens: 100, output_tokens: 10, cost_usd: 0 };
     await ends(shop.at, lead.grant, "failed", "turn_limit", usage);
     const { receipt } = await system.call("run.receipt", { run_id: contract.run_id });
     expect(receipt?.state_reason).toBe("above_ended");
+    // Its tool has no result, and that is no good end.
     expect(await useOfTask(system, run_id)).toMatchObject({
-      ...{ runs: 2, usage: { input_uncached_tokens: null, output_tokens: null, cost_usd: null } },
+      ...{ runs: 2, turns: 0, tool_errors: 1 },
+      ...{ usage: { input_uncached_tokens: null, output_tokens: null, cost_usd: null } },
     });
   });
 

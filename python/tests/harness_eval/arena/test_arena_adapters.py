@@ -232,6 +232,15 @@ def test_an_output_of_ours_that_makes_no_sense_is_not_read_in_part(said: str, in
     assert (report.complete, report.usage, report.turns) == (False, None, None)
 
 
+def test_a_task_of_ours_has_its_corrections_and_says_what_nobody_counted() -> None:
+    text = our_receipt(corrections=["The other file.", "Στα ελληνικά."])
+
+    report = adapter_named("ours").parse(text.replace('"turns": 3', '"turns": null'), "", 0)
+
+    assert (report.complete, report.turns, report.human_corrections) == (True, None, 2)
+    assert report.notes == ("turns: nobody knows them for the whole task",)
+
+
 @pytest.mark.parametrize("state", ["failed", "cancelled", "budget_exhausted"])
 def test_a_run_of_ours_that_did_not_succeed_is_an_error_and_its_tokens_count(state: str) -> None:
     text = our_receipt(terminal_state=state, state_reason="why_it_ended")

@@ -136,6 +136,15 @@ def test_a_run_goes_on_only_with_the_same_program_and_the_same_settings(tmp_path
 
     settings_folder(tmp_path / "settings")
     (tmp_path / "settings" / "flags.json").unlink()
+    models = tmp_path / "settings" / "models.json"
+    as_it_was = models.read_text(encoding="utf-8")
+    # The same files, and another server in one of them.
+    models.write_text(as_it_was.replace("127.0.0.1:9/", "127.0.0.1:8/"), encoding="utf-8")
+    with pytest.raises(ArenaError) as refused:
+        bench.run(entry, env=bench.env)
+    assert refused.value.code == "ERR_RUN_MISMATCH"
+
+    models.write_text(as_it_was, encoding="utf-8")
     program = bench.programs / "node.py"
     program.write_text(program.read_text().replace(PROGRAM_SHA256, "cd" * 32))
     with pytest.raises(ArenaError) as refused:
