@@ -1,6 +1,6 @@
 /** Logs (plan §14) through the real server and the real kernel. The page lists the traces of the runs: when each ended, how long it took,
- * how many of its steps failed. Errors come first. A secret that a person typed as a goal never reaches the page, because a trace holds only
- * the names, counts and times of its steps. */
+ * how many of its steps failed. The rows keep the order of the server, and the numbers count only the rows that are shown. A secret that a
+ * person typed as a goal never reaches the page, because a trace holds only the names, counts and times of its steps. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -134,8 +134,81 @@ test.describe("logs, after a run", () => {
     await prefers(context, { language: "en" });
     await openLogs(page, web);
     await untilListed(page);
-    await expect(page.getByText("Traces listed")).toBeVisible();
-    await expect(page.getByText("With a failed step", { exact: true })).toBeVisible();
+    await expect(page.getByText("Traces shown")).toBeVisible();
+    await expect(
+      page.getByText("With a failed step, among those shown", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("the rows keep the order of the server, and a trace's name leads to its own page", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const fine = {
+      trace_id: "trace-fine",
+      name: "Fine run",
+      ended_utc: "2026-12-26T10:00:00Z",
+      spans: 2,
+      wall_ms: 900,
+      errors: 0,
+      project_id: null,
+    };
+    const failed = {
+      trace_id: "trace-failed",
+      name: "Failed run",
+      ended_utc: "2026-12-26T09:00:00Z",
+      spans: 3,
+      wall_ms: 1_200,
+      errors: 1,
+      project_id: null,
+    };
+    // The server gives the fine trace first: the page must not move the failed one to the top.
+    await page.route(/\/api\/v1\/traces(\?|$)/, (route) =>
+      route.fulfill({ json: { ok: true, data: { items: [fine, failed], next_cursor: null } } }),
+    );
+    await openLogs(page, web);
+    await settled(page);
+    const list = page.getByRole("list", { name: "Recent traces" });
+    await expect(list.getByRole("listitem").nth(0)).toContainText("Fine run");
+    await expect(list.getByRole("listitem").nth(1)).toContainText("Failed run");
+    await expect(page.getByText("Traces shown")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Fine run" })).toHaveAttribute(
+      "href",
+      "/history/trace/trace-fine",
+    );
+  });
+
+  test("an error on More keeps the rows that are shown, and says so", async ({ page, context }) => {
+    await prefers(context, { language: "en" });
+    const one = {
+      trace_id: "trace-one",
+      name: "Only run",
+      ended_utc: "2026-12-26T10:00:00Z",
+      spans: 1,
+      wall_ms: 300,
+      errors: 0,
+      project_id: null,
+    };
+    // The first page is answered with one more page to come; that next page fails, as a server that is down would.
+    await page.route(/\/api\/v1\/traces(\?|$)/, (route) => {
+      if (new URL(route.request().url()).searchParams.has("cursor"))
+        return route.fulfill({
+          status: 500,
+          json: { ok: false, error: { code: "ERR_INTERNAL", message: "down" } },
+        });
+      return route.fulfill({ json: { ok: true, data: { items: [one], next_cursor: "page-2" } } });
+    });
+    await openLogs(page, web);
+    await settled(page);
+    const list = page.getByRole("list", { name: "Recent traces" });
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("button", { name: "More" }).click();
+    await expect(
+      page.getByText("The next traces did not load. The rows above stay as they are; try again."),
+    ).toBeVisible();
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(list).toContainText("Only run");
   });
 
   test("a secret typed as a goal never reaches the page", async ({ page, context }) => {
