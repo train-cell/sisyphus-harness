@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { rightsOf } from "../src/rights.ts";
 import type { JobWish } from "../src/service.ts";
 import { CronService } from "../src/service.ts";
 import { Lab, remind, taskText } from "./support/lab.ts";
@@ -55,22 +56,19 @@ describe("a proposal", () => {
     expect(changes).toBe(0);
   });
 
-  it("says of permissions that nothing applies them yet, before the yes and in the list", async () => {
-    const asked: Partial<JobWish> = { permissions: [{ permission: "fs_read", scopes: ["docs"] }] };
-    const greek = service.propose(wish(asked));
-    const note =
-      "Τα δικαιώματα αποθηκεύονται, αλλά δεν περιορίζουν ακόμα την εργασία. Ισχύει ό,τι επιτρέπει η περιγραφή της.";
-    expect(greek.notes).toEqual([note]);
-    const job = await service.save(greek);
-    expect(job).toMatchObject({ ...asked, permissions_applied: false });
+  it("has the rights that its work needs, or those that a person has named, and the kernel holds it to them", async () => {
+    const task = taskText("succeed");
+    const needed = service.propose(wish({ does: task }));
+    expect(needed.job.permissions).toEqual(rightsOf(task));
+    expect(needed.job.permissions).not.toEqual([]);
+    const permissions: JobWish["permissions"] = [{ permission: "fs_read", scopes: ["docs"] }];
+    const named = service.propose(wish({ does: task, permissions }));
+    expect(named.notes).toEqual([]);
+    expect(await service.save(named)).toMatchObject({ permissions, permissions_applied: true });
     await service.save(service.propose(wish({ name: "pills", text: "every day at 9" })));
-    const english = service.propose(wish({ ...asked, name: "other", text: "every day at 9" }));
-    expect(english.notes).toEqual([
-      "The permissions are stored, but they do not limit the job yet. What its description allows counts.",
-    ]);
     expect(await service.list()).toMatchObject([
-      { name: "pills", notes: [] },
-      { name: "χάπια", notes: [note] },
+      { name: "pills", job: { permissions: [] }, notes: [] },
+      { name: "χάπια", job: { permissions }, notes: [] },
     ]);
   });
 

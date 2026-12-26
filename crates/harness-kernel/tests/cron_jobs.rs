@@ -222,9 +222,9 @@ fn an_unreadable_job_is_listed_by_name_and_can_be_paused() {
     drop(kernel);
 }
 
-/// The kernel keeps the permissions of a job, and nothing limits its runs to them yet. A right that nobody applies must not look like one.
+/// The kernel holds the runs of a job to its permissions (`cron_run_rights.rs`), and whoever registers one cannot say so in its place.
 #[test]
-fn every_answer_about_a_job_says_that_its_permissions_are_not_applied() {
+fn every_answer_about_a_job_says_that_its_permissions_are_applied() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut owner = client(&home, "owner.token");
@@ -234,13 +234,13 @@ fn every_answer_about_a_job_says_that_its_permissions_are_not_applied() {
         let made = owner.call("cron.register", job)["result"].clone();
         assert_eq!(
             (&made["permissions"], &made["permissions_applied"]),
-            (&permissions, &json!(false)),
+            (&permissions, &json!(true)),
             "{made}"
         );
     }
     let page = owner.call("cron.list", json!({"limit": 10}))["result"].clone();
     for job in page["items"].as_array().unwrap() {
-        assert_eq!(job["permissions_applied"], json!(false), "{job}");
+        assert_eq!(job["permissions_applied"], json!(true), "{job}");
     }
     let pretends = new_job(json!({"name": "άλλη", "job_id": "job-c", "permissions_applied": true}));
     let refused = owner.call("cron.register", pretends);

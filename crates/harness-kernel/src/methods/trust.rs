@@ -11,6 +11,7 @@ use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use harness_ledger::cron;
 use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -57,6 +58,9 @@ impl Judge {
         let folder = project_folder::of_run(app, &run, guard.root())?;
         let rules = app.trust.rules(app.home.root())?;
         let engine = Engine::new(guard, rules, RunRights::of(&run.contract))?;
+        // Asked again for every action, from the rows: neither the worker nor the contract says for which job a run works.
+        let jobs = cron::permissions_above(&app.ledger, run_id)?;
+        let engine = jobs.into_iter().fold(engine, Engine::for_job);
         Ok(Self {
             run,
             engine,

@@ -1285,6 +1285,18 @@ What a person writes while the agent works, and the end of a job, must reach a r
   `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
   stays as it is.
 
+**The rights of a job (M6.5).** The `permissions` in the row of a job are a second limit beside the contract of its run, and the kernel holds
+every act of the run to both. The scheduler names a run after its execution (`run-<exec_id>`), so the kernel finds the row by itself
+(`cron::permissions_above`) and asks neither the worker nor the scheduler. The row is read again for each act.
+
+- A permission that the row does not name is denied with the rule `core:job`, and nobody is asked: a yes would widen what the owner has said yes
+  to. Empty permissions allow nothing. `.` is the whole project and a path is everything below it; `*` is every program, target or host.
+- The network needs its host in the row, for a request of a tool and for the way out of a command in the sandbox.
+- A run below the run of a job is held to the row of that job too, however deep it is. A run of a person has no such row.
+- The row narrows and never widens: the mode, the scope, the kinds of tools and the rules of the owner stay as they are.
+- `run.submit` refuses the run of an execution that is over: the worker of a scheduler that is gone may come late, and nobody would follow it.
+
+`permissions_applied` is therefore true in every answer about a job.
 `ledger.outbox_pending` takes `after`, the last row of the page before (M6.2). A row can wait for long, for example a reply of which nobody can
 say whether it arrived. Without the next page the rows behind 200 of these would never be seen. An `after` that never was is `ERR_NOT_FOUND`: with
 an empty answer the caller would believe that nothing waits.

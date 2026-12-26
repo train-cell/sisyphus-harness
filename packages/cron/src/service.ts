@@ -13,12 +13,12 @@ import { readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
 import { readSchedule } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
+import { rightsOf } from "./rights.ts";
 import {
   type Language,
   languageOf,
   offerNote,
   offerText,
-  permissionsText,
   stateText,
   statusText,
 } from "./say.ts";
@@ -51,6 +51,7 @@ export interface JobWish {
   readonly quiet_hours?: QuietHours | null;
   readonly missed_run_policy?: ContractTypes["MissedRunPolicy"];
   readonly delivery_channel?: string | null;
+  /** What its runs may do at most. Without them: what `does` needs (`rightsOf`). */
   readonly permissions?: Job["permissions"];
 }
 
@@ -83,7 +84,7 @@ export interface JobLine {
   readonly schedule: string | null;
   readonly state: string;
   readonly next: string | null;
-  /** What a person should know about it, for example that its permissions do not limit it yet. */
+  /** What a person should know about it, for example what an offer is. */
   readonly notes: readonly string[];
   readonly problem: string | null;
 }
@@ -132,32 +133,7 @@ export class CronService {
   }
 
   propose(wish: JobWish): Proposal {
-    const now = this.#clock.now().getTime();
-    const zone = zoneOf(wish.timezone);
-    const language = languageOf(`${wish.text ?? ""} ${wish.name}`);
-    const { trigger, notes } = readTrigger(wish, now, zone, language);
-    const quiet = wish.quiet_hours ?? null;
-    if (quiet !== null) checkQuietHours(quiet);
-    const { moments, note } = shownMoments(trigger, zone, quiet, now, language);
-    const permissions = wish.permissions ?? [];
-    if (note !== null) notes.push(note);
-    if (permissions.length > 0) notes.push(permissionsText(language));
-    return {
-      job: {
-        name: checkName(wish.name),
-        trigger,
-        timezone: zone.name,
-        does: parseBlueprint(wish.does),
-        quiet_hours: quiet,
-        missed_run_policy: wish.missed_run_policy ?? "run_once",
-        delivery_channel: wish.delivery_channel ?? null,
-        permissions,
-      },
-      schedule: scheduleText(trigger, zone, language),
-      next: moments.map((moment) => localText(moment, zone)),
-      next_utc: moments.map((moment) => new Date(moment).toISOString()),
-      notes,
-    };
+    return proposalOf(wish, this.#clock.now().getTime());
   }
 
   /**
@@ -180,20 +156,9 @@ export class CronService {
         "/next_utc",
       );
     }
-    const { does, trigger, timezone, ...rest } = again.job;
-    const blueprint = await this.#call("store.put_blob", {
-      project_id: CRON_PROJECT,
-      retention_class: "permanent",
-      data_hex: Buffer.from(blueprintText(does)).toString("hex"),
-      ...(commandId === undefined ? {} : { command_id: `${commandId}-blueprint` }),
-    });
     const job = await this.#call("cron.register", {
-      ...rest,
-      trigger,
-      timezone,
+      ...(await this.#stored(again, commandId)),
       origin_kind: "human",
-      blueprint_sha256: blueprint.sha256,
-      next_run_utc: this.#nextOf(trigger, timezone),
       ...(commandId === undefined ? {} : { command_id: commandId }),
     });
     this.#onChange();
@@ -207,7 +172,6 @@ export class CronService {
       const zone = zoneOf(job.timezone);
       const language = languageOf(job.name);
       const isPlanned = job.enabled && job.next_run_utc !== null;
-      const isOpen = job.permissions.length > 0 && job.permissions_applied !== true;
       return {
         job_id: job.job_id,
         name: job.name,
@@ -215,7 +179,7 @@ export class CronService {
         schedule: scheduleText(job.trigger, zone, language),
         state: stateText(job.enabled, true, language),
         next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
-        notes: isOpen ? [permissionsText(language)] : [],
+        notes: [],
         problem: null,
       };
     });
@@ -326,6 +290,19 @@ export class CronService {
     });
   }
 
+  /** The job as the kernel takes it. What it does is kept first, because the row names it by its digest. */
+  async #stored({ job }: Proposal, commandId?: string) {
+    const { does, trigger, timezone, ...rest } = job;
+    const blueprint = await this.#call("store.put_blob", {
+      project_id: CRON_PROJECT,
+      retention_class: "permanent",
+      data_hex: Buffer.from(blueprintText(does)).toString("hex"),
+      ...(commandId === undefined ? {} : { command_id: `${commandId}-blueprint` }),
+    });
+    const next_run_utc = this.#nextOf(trigger, timezone);
+    return { ...rest, trigger, timezone, blueprint_sha256: blueprint.sha256, next_run_utc };
+  }
+
   #refuseJobs(): void {
     if (!this.#isJob) return;
     throw new CronError("ERR_CRON_FROM_JOB", "a job never makes, changes or starts other jobs");
@@ -354,6 +331,34 @@ export class CronService {
       "/job_id",
     );
   }
+}
+
+/** What a person sees of a wish at `now`, in milliseconds. A surface that shows a job which somebody else proposes asks here too. */
+export function proposalOf(wish: JobWish, now: number): Proposal {
+  const zone = zoneOf(wish.timezone);
+  const language = languageOf(`${wish.text ?? ""} ${wish.name}`);
+  const { trigger, notes } = readTrigger(wish, now, zone, language);
+  const quiet = wish.quiet_hours ?? null;
+  if (quiet !== null) checkQuietHours(quiet);
+  const { moments, note } = shownMoments(trigger, zone, quiet, now, language);
+  const does = parseBlueprint(wish.does);
+  if (note !== null) notes.push(note);
+  return {
+    job: {
+      name: checkName(wish.name),
+      trigger,
+      timezone: zone.name,
+      does,
+      quiet_hours: quiet,
+      missed_run_policy: wish.missed_run_policy ?? "run_once",
+      delivery_channel: wish.delivery_channel ?? null,
+      permissions: wish.permissions ?? rightsOf(does),
+    },
+    schedule: scheduleText(trigger, zone, language),
+    next: moments.map((moment) => localText(moment, zone)),
+    next_utc: moments.map((moment) => new Date(moment).toISOString()),
+    notes,
+  };
 }
 
 /** Control characters, and those that end a line, turn it around or show nothing. The two that join others are none of them. */

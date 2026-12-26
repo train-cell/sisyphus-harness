@@ -217,8 +217,37 @@ export const offerNote = (language: Language): string =>
     ? "Αυτή την εργασία την προτείνει ένα πρόσθετο. Δεν τρέχει τίποτα, ώσπου να ορίσεις εσύ πότε θα τρέχει."
     : "A blueprint of the store offers this job. Nothing runs until you register it with a schedule of your own.";
 
-/** Permissions that a person gave are kept, and until something applies them nobody may think that they protect. */
-export const permissionsText = (language: Language): string =>
-  language === "el"
-    ? "Τα δικαιώματα αποθηκεύονται, αλλά δεν περιορίζουν ακόμα την εργασία. Ισχύει ό,τι επιτρέπει η περιγραφή της."
-    : "The permissions are stored, but they do not limit the job yet. What its description allows counts.";
+type Rights = ContractTypes["CronJob"]["permissions"];
+
+/** What a right is called when it covers everything of its kind, and when it names places. A right that is not here is said by its name. */
+const RIGHTS: Partial<
+  Record<Rights[number]["permission"], Record<Language, readonly [whole: string, some: string]>>
+> = {
+  fs_read: { el: ["διαβάζει όλο το έργο", "διαβάζει"], en: ["reads the whole project", "reads"] },
+  fs_write: {
+    el: ["αλλάζει όλο το έργο", "αλλάζει"],
+    en: ["changes the whole project", "changes"],
+  },
+  process_exec: { el: ["τρέχει εντολές", "τρέχει"], en: ["runs commands", "runs"] },
+  memory_read: { el: ["διαβάζει τη μνήμη", ""], en: ["reads the memory", ""] },
+  memory_write: { el: ["γράφει στη μνήμη", ""], en: ["writes to the memory", ""] },
+  session_read: { el: ["διαβάζει παλιές συνομιλίες", ""], en: ["reads past conversations", ""] },
+  ledger_read: { el: ["βλέπει την πορεία των εργασιών", ""], en: ["sees how tasks go", ""] },
+  model_call: {
+    el: ["ζητά βοήθεια από άλλο μοντέλο", ""],
+    en: ["asks another model for help", ""],
+  },
+};
+
+/** The rights of a job for a person who is about to say yes to them. */
+export function rightsText(rights: Rights, language: Language): string {
+  if (rights.length === 0) return language === "el" ? "κανένα" : "none";
+  return rights
+    .map(({ permission, scopes }) => {
+      const [whole, some] = RIGHTS[permission]?.[language] ?? ["", ""];
+      const isWhole = scopes.includes(".") || scopes.includes("*");
+      if (isWhole && whole !== "") return whole;
+      return `${some === "" ? permission : some}: ${scopes.join(", ")}`;
+    })
+    .join(" · ");
+}

@@ -152,6 +152,7 @@ pub fn submit_in(
         if taken {
             return Err(LedgerError::CommandConflict);
         }
+        crate::cron::check_begins(tx, &run_id)?;
         check_session(tx, &request.contract)?;
         let takes_over = match &request.parent_run_id {
             Some(parent) => below::check(tx, &request.contract, workplace, parent)?,

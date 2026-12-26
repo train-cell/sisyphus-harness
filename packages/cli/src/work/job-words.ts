@@ -12,6 +12,7 @@ export interface TaskWords {
   readonly model: string;
   readonly mode: Readonly<Record<"plan" | "worktree", string>>;
   readonly does: string;
+  readonly rights: string;
   readonly limits: string;
   readonly minutes: (count: number) => string;
   readonly channel: string;
@@ -36,6 +37,7 @@ const ENGLISH: TaskWords = {
     worktree: "works in a copy of its own. Its changes wait for you as a patch",
   },
   does: "It",
+  rights: "Rights",
   limits: "At most",
   minutes: (count) => `${count} minutes`,
   channel: "Answer to",
@@ -61,6 +63,7 @@ const GREEK: TaskWords = {
     worktree: "δουλεύει σε δικό της αντίγραφο. Οι αλλαγές της σε περιμένουν ως patch",
   },
   does: "Τι κάνει",
+  rights: "Δικαιώματα",
   limits: "Το πολύ",
   minutes: (count) => `${count} λεπτά`,
   channel: "Απάντηση σε",

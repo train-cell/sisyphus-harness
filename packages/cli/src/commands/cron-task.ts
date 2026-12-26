@@ -4,14 +4,20 @@
  * comes, nobody is there to choose.
  */
 import { randomUUID } from "node:crypto";
-import { BLUEPRINT_FORMAT, CronError, type Proposal, type TaskBlueprint } from "@harness/cron";
+import {
+  BLUEPRINT_FORMAT,
+  CronError,
+  type Proposal,
+  rightsText,
+  type TaskBlueprint,
+} from "@harness/cron";
 import { numberOf, textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
-import { languageOf } from "../history/language.ts";
+import { type Language, languageOf } from "../history/language.ts";
 import { readModels } from "../models/settings.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
@@ -66,7 +72,8 @@ The servers of the project do not start in a job. A question of the run comes to
 
 async function make(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel } = invocation;
-  const words = taskWordsOf(languageOf(io.env));
+  const language = languageOf(io.env);
+  const words = taskWordsOf(language);
   const [when = "", typed = ""] = given.places;
   const goal = goalIn(typed);
   const file = await readModels(kernel.appHome);
@@ -84,7 +91,7 @@ async function make(invocation: Invocation): Promise<ExitCode> {
     }),
   );
   if (given.options.yes !== true) {
-    io.stderr.write(`${proposalText(proposal, does, model, words)}\n`);
+    io.stderr.write(`${proposalText(proposal, does, model, language)}\n`);
     if (!(await askYes(io, words.question, words.unchanged))) {
       output.result({ saved: false, job: null }, () => words.unchanged);
       return EXIT.success;
@@ -165,8 +172,9 @@ function proposalText(
   { job, schedule, next, notes }: Proposal,
   does: TaskBlueprint,
   model: KnownModel,
-  words: TaskWords,
+  language: Language,
 ): string {
+  const words = taskWordsOf(language);
   const { caps, deadline_minutes } = does;
   const most = [
     `${(caps.max_tokens ?? 0).toLocaleString("en-US")} tokens`,
@@ -177,6 +185,7 @@ function proposalText(
     `${words.goal}: ${does.goal}`,
     `${words.project}: ${does.project.root}`,
     `${words.does}: ${words.mode[does.mode]}`,
+    `${words.rights}: ${rightsText(job.permissions, language)}`,
     `${words.model}: ${model.name}`,
     `${words.limits}: ${most.join(", ")}`,
     `${words.schedule}: ${schedule}`,

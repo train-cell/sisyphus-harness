@@ -41,10 +41,11 @@ A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it work
 as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs. The host says where the copies
 lie (`new Worktrees(folder)`): outside of the app home, because the kernel refuses a run in it.
 
-What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
-stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
-says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The service
-that starts the jobs by itself (M6.5) will apply them, as a limit that can only make the contract narrower.
+What a task may do is said twice, and both count. The task contract says the mode, the kinds of tools, the folders and the limits. The
+`permissions` of the job are a second limit, which stands in the row of the job: **the kernel refuses a run of the job, and every helper of that
+run, whatever the row does not name, and nobody is asked about it.** They can only make the contract narrower. Without a word of yours the job
+gets exactly what its description needs (`rightsOf` in `packages/cron/src/rights.ts`), and you see that list before your yes. The network is never
+in it by itself: a job that needs a host names it. Every answer of the kernel about a job has `permissions_applied: true`.
 
 ## Say when
 

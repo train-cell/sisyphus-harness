@@ -24,18 +24,20 @@ use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 mod executions;
+mod rights;
 mod rows;
 pub use executions::{
     Ending, ExecutionRecord, FAILURES_BEFORE_PAUSE, HistoryQuery, MAX_HISTORY, Moment, begin, end,
     end_in, history, open, open_in, pass_decided_in, take_over_in,
 };
+pub(crate) use rights::check_begins;
+pub use rights::permissions_above;
 pub(crate) use rows::page;
 pub use rows::{JobPage, UnreadableJob};
 use rows::{decoded, is_enabled, load_job, try_job};
 
-/// Nothing limits the runs of a job to its permissions yet, and every answer about a job says so. Whoever applies them changes this
-/// (`docs/trace/M6.1.md` names the chunk). Until then a run may do what its task contract allows.
-pub const PERMISSIONS_APPLIED: bool = false;
+/// The kernel holds every run of a job to the permissions in its row ([`permissions_above`]), and every answer about a job says so.
+pub const PERMISSIONS_APPLIED: bool = true;
 
 /// Where a job came from. A job grown by the harness carries its blueprint digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
