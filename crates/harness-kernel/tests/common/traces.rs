@@ -5,7 +5,7 @@ use super::work::{contract, ok, submitted, system};
 use super::{Client, Home};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const RUN: &str = "run-1";
 pub const PREVIEW: &str = "trace.export_preview";
@@ -21,6 +21,15 @@ pub fn home_to(url: &str) -> Home {
 
 pub fn home_of(collector: &Provider) -> Home {
     home_to(&format!("{}{PATH}", collector.address()))
+}
+
+/// Waits until the collector has got so many requests.
+pub fn until_it_has_got(collector: &Provider, count: usize) {
+    let begun = Instant::now();
+    while collector.got().len() < count {
+        assert!(begun.elapsed() < Duration::from_secs(60), "it never came");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 pub fn owner(home: &Home) -> Client {
@@ -51,6 +60,19 @@ pub fn write(home: &Home, spans: impl IntoIterator<Item = Value>) {
 pub fn with_a_turn(home: &Home) {
     submitted(&mut system(home), RUN);
     write(home, [span("turn-1", |_| {})]);
+}
+
+/// A run with more spans than one request holds.
+pub fn with_many(home: &Home, count: usize) {
+    submitted(&mut system(home), RUN);
+    write(
+        home,
+        (0..count).map(|at| {
+            span(&format!("turn-{at:04}"), |span| {
+                span["start_ns"] = json!(at)
+            })
+        }),
+    );
 }
 
 pub fn preview(owner: &mut Client) -> Value {

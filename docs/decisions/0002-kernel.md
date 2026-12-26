@@ -1566,10 +1566,13 @@ no gateway and no job can ask for either.
   word of a fixed list. What is not on it is left out and counted, so a new attribute stays here until somebody puts it on the list. The
   IDs go as the first bytes of their SHA-256. A number that is a stored secret stays here, too.
 - **Where it stays.** A run with `local_only` goes to this computer only (`ERR_DENIED`).
-- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. The first one that is not
-  taken ends the act. The answer says `taken`, `refused` (nothing was sent, or the collector said no) or `unknown`, the status, a code for the reason and the
-  numbers. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent, and the next start gives it to
-  the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
+- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. It has 20 seconds, and all
+  of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (nothing was sent, or the collector
+  said no) or `unknown`, the status, a code for the reason and the numbers. Nothing was sent when the body was not read yet: that begins after the
+  connection, the certificate and the head, and the kind of an error does not say it. A redirect is a no, and so is a number from 400 to 511 without
+  502 and 504. Those two and the ones from 512 on come from somebody in between, and any other number is neither a yes nor a no. Nothing that the
+  collector said is in it or in the log. A kernel that dies in between leaves the intent, and the next start gives it to the owner
+  (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
 - **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
   ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
 - **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.

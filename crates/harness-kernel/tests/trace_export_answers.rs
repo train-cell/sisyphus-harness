@@ -6,11 +6,11 @@ mod common;
 
 use common::provider::{Provider, answer};
 use common::traces::{
-    EXPORT, PATH, RUN, home_of, home_to, owner, preview, send, span, spans_in, with_a_turn, write,
-    yes_to,
+    EXPORT, PATH, home_of, home_to, owner, preview, send, spans_in, until_it_has_got, with_a_turn,
+    with_many, yes_to,
 };
-use common::work::{ok, submitted, system};
-use common::{Home, spawn_with_env, start, wait_for_socket};
+use common::work::ok;
+use common::{spawn_with_env, start, wait_for_socket};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
@@ -122,10 +122,42 @@ fn a_no_of_the_collector_is_a_no_and_is_not_asked_again() {
 
 #[test]
 fn somebody_in_between_who_gives_up_leaves_it_open_what_was_taken() {
-    for (status, number) in [("502 Bad Gateway", 502), ("504 Late", 504)] {
+    // No standard has the numbers above 511. Whoever stands before a server says with them what became of it, such as 524: it took too long.
+    for (status, number) in [
+        ("502 Bad Gateway", 502),
+        ("504 Late", 504),
+        ("520 Unknown", 520),
+        ("524 Late", 524),
+        ("599 Late", 599),
+    ] {
         let answered = outcome_with(&saying(status, "retry-after: 1\r\n", SAID));
         assert_outcome(&answered, "unknown", Some(number), Some("gateway"), 0);
     }
+}
+
+#[test]
+fn a_number_that_is_neither_a_yes_nor_a_no_leaves_it_open_what_was_taken() {
+    let switching = playing(|stream| {
+        stream
+            .write_all(
+                b"HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n",
+            )
+            .unwrap();
+    });
+    assert_outcome(
+        &outcome_with(&switching),
+        "unknown",
+        Some(101),
+        Some("not_otlp"),
+        0,
+    );
+    assert_outcome(
+        &outcome_with(&saying("999 Denied", "", SAID)),
+        "unknown",
+        Some(999),
+        Some("not_otlp"),
+        0,
+    );
 }
 
 #[test]
@@ -295,11 +327,8 @@ fn a_collector_that_hangs_is_left_after_a_while() {
 
 #[test]
 fn where_nobody_listens_nothing_was_sent() {
-    let port = {
-        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-        taken.local_addr().unwrap().port()
-    };
-    let home = home_to(&format!("http://127.0.0.1:{port}{PATH}"));
+    // A port that was free a moment ago can be the one of another test now, so it is one that no system gives away.
+    let home = home_to(&format!("http://127.0.0.1:9{PATH}"));
     let _kernel = start(&home);
     with_a_turn(&home);
     let answered = ok(send(&mut owner(&home), "export-1"));
@@ -308,15 +337,30 @@ fn where_nobody_listens_nothing_was_sent() {
 
 #[test]
 fn a_server_without_a_certificate_that_the_system_trusts_gets_nothing() {
-    // It speaks no TLS at all, so whoever sends to it anyway sends in the clear.
+    let refused = |port: u16, reason: &str| {
+        let home = home_to(&format!("https://127.0.0.1:{port}{PATH}"));
+        let _kernel = start(&home);
+        with_a_turn(&home);
+        let answered = ok(send(&mut owner(&home), "export-1"));
+        // The body begins to go after the handshake only, so it is certain that nothing of it has left.
+        assert_outcome(&answered, "refused", None, Some(reason), 0);
+    };
+    // Both speak no TLS at all, so whoever sends to them anyway sends in the clear. The first one hangs up.
     let plain = saying("200 OK", "", "{}");
-    let home = home_to(&format!("https://127.0.0.1:{}{PATH}", plain.port));
-    let _kernel = start(&home);
-    with_a_turn(&home);
-    let answered = ok(send(&mut owner(&home), "export-1"));
-    assert_ne!(answered["outcome"], json!("taken"));
-    assert_eq!(answered["taken"], json!(0));
+    refused(plain.port, "no_connection");
     assert_eq!(plain.got().len(), 0);
+    // stands in: a server of somebody else that answers in the clear before it has heard anything.
+    let hasty = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = hasty.local_addr().unwrap().port();
+    let speaking = std::thread::spawn(move || {
+        let (mut stream, _) = hasty.accept().unwrap();
+        stream
+            .write_all(answer("200 OK", "", "{}").as_bytes())
+            .unwrap();
+        stream
+    });
+    refused(port, "certificate");
+    drop(speaking.join().unwrap());
 }
 
 #[test]
@@ -362,19 +406,6 @@ fn no_proxy_of_the_environment_and_no_other_header_goes_along() {
             Some(harness_protocol::brand::COMMAND)
         );
     }
-}
-
-/// A run with more spans than one request holds.
-fn with_many(home: &Home, count: usize) {
-    submitted(&mut system(home), RUN);
-    write(
-        home,
-        (0..count).map(|at| {
-            span(&format!("turn-{at:04}"), |span| {
-                span["start_ns"] = json!(at)
-            })
-        }),
-    );
 }
 
 #[test]
@@ -441,42 +472,69 @@ fn it_stops_when_the_owner_has_gone() {
     let seen = preview(&mut asking);
     let envelope = json!({"jsonrpc": "2.0", "id": "last", "method": EXPORT, "params": yes_to(&seen, "export-1")});
     asking.send_raw(&envelope.to_string());
-    let begun = Instant::now();
-    while collector.got().is_empty() {
-        assert!(begun.elapsed() < Duration::from_secs(60), "it never came");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until_it_has_got(&collector, 1);
     drop(asking);
-    let log = home.path().join("logs/kernel.log");
-    while !std::fs::read_to_string(&log)
-        .unwrap_or_default()
-        .contains("reason=stopped")
-    {
-        assert!(
-            begun.elapsed() < Duration::from_secs(15),
-            "it went on for nobody"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
     let mut again = owner(&home);
-    let answered = ok(again.call(EXPORT, yes_to(&seen, "export-1")));
+    let begun = Instant::now();
+    let answered = loop {
+        // As long as the first try works, the same yes gets no answer. Without a stop its reason would be the time that a request has.
+        let answered = again.call(EXPORT, yes_to(&seen, "export-1"));
+        if answered["error"].is_null() {
+            break ok(answered);
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60), "{answered}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert_outcome(&answered, "unknown", None, Some("stopped"), 0);
     assert_eq!(collector.got().len(), 1);
 }
 
-#[test]
-fn the_same_yes_twice_at_once_goes_once() {
-    // It answers when both have asked.
-    let (asked, go_on) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let (seen_by, waits_for) = (Arc::clone(&asked), Arc::clone(&go_on));
+/// A collector that answers when the test lets it, and the number of requests that it has got.
+fn waiting() -> (Provider, Arc<AtomicUsize>) {
+    let go_on = Arc::new(AtomicUsize::new(0));
+    let waits_for = Arc::clone(&go_on);
     let collector = playing(move |stream| {
-        seen_by.fetch_add(1, Ordering::SeqCst);
         while waits_for.load(Ordering::SeqCst) == 0 {
             std::thread::sleep(Duration::from_millis(20));
         }
         // intentionally ignored: a kernel that has gone needs no answer
         let _ = stream.write_all(answer("200 OK", "", "{}").as_bytes());
     });
+    (collector, go_on)
+}
+
+#[test]
+fn another_command_meanwhile_does_not_take_the_send_for_one_that_was_lost() {
+    let (collector, go_on) = waiting();
+    let home = home_of(&collector);
+    let _kernel = start(&home);
+    with_a_turn(&home);
+    let mut first = owner(&home);
+    let seen = preview(&mut first);
+    let yes = yes_to(&seen, "export-1");
+    let sending = std::thread::spawn(move || first.call(EXPORT, yes));
+    until_it_has_got(&collector, 1);
+    // Each such command looks first for intents that a lost write left open.
+    let mut second = owner(&home);
+    ok(second.call(
+        "trust.secret_set",
+        json!({"name": "door", "value": "a-planted-word"}),
+    ));
+    ok(second.call(
+        "trust.secret_delete",
+        json!({"name": "door", "command_id": "delete-1"}),
+    ));
+    go_on.store(1, Ordering::SeqCst);
+    let answered = ok(sending.join().unwrap());
+    assert_outcome(&answered, "taken", Some(200), None, 1);
+    assert_eq!(ok(second.call(EXPORT, yes_to(&seen, "export-1"))), answered);
+    assert_eq!(collector.got().len(), 1);
+}
+
+#[test]
+fn the_same_yes_twice_at_once_goes_once() {
+    // It answers when both have asked.
+    let (collector, go_on) = waiting();
     let home = home_of(&collector);
     let _kernel = start(&home);
     with_a_turn(&home);
@@ -484,11 +542,7 @@ fn the_same_yes_twice_at_once_goes_once() {
     let seen = preview(&mut first);
     let twin = yes_to(&seen, "export-1");
     let sending = std::thread::spawn(move || first.call(EXPORT, twin));
-    let begun = Instant::now();
-    while asked.load(Ordering::SeqCst) == 0 {
-        assert!(begun.elapsed() < Duration::from_secs(60), "it never came");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until_it_has_got(&collector, 1);
     let mut second = owner(&home);
     let refused = second.call(EXPORT, yes_to(&seen, "export-1"));
     assert!(refused.get("error").is_some(), "{refused}");

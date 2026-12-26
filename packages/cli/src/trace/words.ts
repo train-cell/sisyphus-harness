@@ -53,7 +53,6 @@ const EN = {
     redirect: (host, status) =>
       `${host} answered ${status}: it sends us to another address. That was not followed. Write the right address into ${FILE}.`,
     status: (host, status) => `${host} did not take it: it answered ${status}.`,
-    no_host: (host) => `Nobody knows a computer named ${host}.`,
     certificate: (host) => `The certificate or the encryption of ${host} is not in order.`,
     no_connection: (host) => `No connection to ${host}.`,
     timed_out: () => "The time for the whole export was used up, and the rest was not sent.",
@@ -118,7 +117,6 @@ const EL: typeof EN = {
     redirect: (host, status) =>
       `Ο ${host} απάντησε ${status}: μας στέλνει σε άλλη διεύθυνση. Δεν την ακολουθήσαμε. Γράψε τη σωστή στο ${FILE}.`,
     status: (host, status) => `Ο ${host} δεν το πήρε: απάντησε ${status}.`,
-    no_host: (host) => `Κανείς δεν ξέρει υπολογιστή με το όνομα ${host}.`,
     certificate: (host) => `Το πιστοποιητικό ή η κρυπτογράφηση του ${host} δεν είναι εντάξει.`,
     no_connection: (host) => `Δεν υπάρχει σύνδεση με τον ${host}.`,
     timed_out: () => "Τελείωσε ο χρόνος για όλη την αποστολή, και το υπόλοιπο δεν στάλθηκε.",

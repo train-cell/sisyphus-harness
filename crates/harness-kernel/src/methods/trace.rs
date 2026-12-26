@@ -176,7 +176,8 @@ pub fn export_run(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         return Ok(answer);
     }
     fault::point("kernel.trace_export.after_intent");
-    let end = send(&http, &place.url, &parcel, context.is_gone);
+    let until = Instant::now() + LONGEST;
+    let end = send(&http, &place.url, &parcel, until, context.is_gone);
     fault::point("kernel.trace_export.after_send");
     let status = end
         .status
@@ -219,9 +220,15 @@ struct End {
     rejected: usize,
 }
 
-/// One request after the other and one try for each. `refused` is said only when nothing was sent or the collector said no.
-fn send(http: &Http, url: &str, parcel: &Parcel, is_gone: &dyn Fn() -> bool) -> End {
-    let begun = Instant::now();
+/// One request after the other and one try for each, and after `until` none begins any more. `refused` is said only when
+/// nothing was sent or the collector said no.
+fn send(
+    http: &Http,
+    url: &str,
+    parcel: &Parcel,
+    until: Instant,
+    is_gone: &dyn Fn() -> bool,
+) -> End {
     let mut end = End {
         outcome: "taken",
         status: None,
@@ -230,7 +237,7 @@ fn send(http: &Http, url: &str, parcel: &Parcel, is_gone: &dyn Fn() -> bool) -> 
         rejected: 0,
     };
     for (body, spans) in &parcel.bodies {
-        let left = LONGEST.saturating_sub(begun.elapsed());
+        let left = until.saturating_duration_since(Instant::now());
         let (outcome, status, reason) = match post(http, url, body, left, is_gone) {
             Posted::NotSent(why) => ("refused", None, Some(why)),
             Posted::Unknown(status, why) => ("unknown", status, Some(why)),
@@ -245,9 +252,14 @@ fn send(http: &Http, url: &str, parcel: &Parcel, is_gone: &dyn Fn() -> bool) -> 
                 None => ("unknown", Some(status), Some("not_otlp")),
             },
             Posted::Answered(status @ 300..=399, _) => ("refused", Some(status), Some("redirect")),
-            // Somebody in between gave up. What the collector behind has taken by then nobody says.
-            Posted::Answered(status @ (502 | 504), _) => ("unknown", Some(status), Some("gateway")),
-            Posted::Answered(status, _) => ("refused", Some(status), Some("status")),
+            // Somebody in between gave up. What the collector behind has taken by then nobody says. The numbers above 511 are in no standard,
+            // and those who stand before a server use them for this.
+            Posted::Answered(status @ (502 | 504 | 512..=599), _) => {
+                ("unknown", Some(status), Some("gateway"))
+            }
+            Posted::Answered(status @ 400..=599, _) => ("refused", Some(status), Some("status")),
+            // Neither a yes nor a no.
+            Posted::Answered(status, _) => ("unknown", Some(status), Some("not_otlp")),
         };
         (end.outcome, end.status, end.reason) = (outcome, status, reason);
         if outcome != "taken" {
@@ -259,12 +271,11 @@ fn send(http: &Http, url: &str, parcel: &Parcel, is_gone: &dyn Fn() -> bool) -> 
 
 /// Sends on a thread of its own, and stops when nobody waits for it any more.
 fn post(http: &Http, url: &str, body: &str, left: Duration, is_gone: &dyn Fn() -> bool) -> Posted {
-    if left.is_zero() || is_gone() {
-        return Posted::NotSent(if left.is_zero() {
-            "timed_out"
-        } else {
-            "stopped"
-        });
+    if left.is_zero() {
+        return Posted::NotSent("timed_out");
+    }
+    if is_gone() {
+        return Posted::NotSent("stopped");
     }
     thread::scope(|scope| {
         let (say, heard) = channel();
@@ -278,4 +289,24 @@ fn post(http: &Http, url: &str, body: &str, left: Duration, is_gone: &dyn Fn() -
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn when_the_time_of_an_export_is_over_no_other_request_goes() {
+        let parcel = Parcel {
+            bodies: vec![("{}".to_owned(), 1)],
+            ..Parcel::default()
+        };
+        let http = Http::with_roots("a-test", &[]);
+        let url = "http://127.0.0.1:9/v1/traces";
+        let end = send(&http, url, &parcel, Instant::now(), &|| false);
+        assert_eq!(
+            (end.outcome, end.reason, end.taken),
+            ("refused", Some("timed_out"), 0)
+        );
+    }
 }

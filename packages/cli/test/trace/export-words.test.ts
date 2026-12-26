@@ -18,14 +18,12 @@ describe("the words", () => {
     const refused = [
       ...of(/Posted::NotSent\("(\w+)"\)/g),
       ...of(/\("refused", [^\n]*Some\("(\w+)"\)\)/g),
-      // The two of `if left.is_zero()`.
-      ...["timed_out", "stopped"],
     ];
     const unknown = [
       ...of(/Posted::Unknown\([^\n]*, "(\w+)"\)/g),
       ...of(/\("unknown", [^\n]*Some\("(\w+)"\)\)/g),
     ];
-    expect(refused.length).toBeGreaterThanOrEqual(8);
+    expect(refused.length).toBeGreaterThanOrEqual(7);
     expect(unknown.length).toBeGreaterThanOrEqual(6);
     for (const words of [exportWords("en"), exportWords("el")]) {
       expect(refused.toSorted()).toEqual(Object.keys(words.refused).toSorted());

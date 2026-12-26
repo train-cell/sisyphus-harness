@@ -5,11 +5,44 @@ mod common;
 
 use common::kills::{killed_at_a_fault_point, wait_death};
 use common::provider::{Provider, answer};
-use common::traces::{EXPORT, home_of, owner, preview, with_a_turn, yes_to};
+use common::traces::{
+    EXPORT, home_of, owner, preview, until_it_has_got, with_a_turn, with_many, yes_to,
+};
 use common::work::{code_of, ok};
 use common::{fault_proof, spawn_with_env, start, wait_for_socket};
 use serde_json::json;
+use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+
+#[test]
+fn after_a_kill_between_two_requests_neither_goes_again() {
+    // stands in: a collector of the owner that takes the first request, and answers the second one later than the kernel lives.
+    let count = AtomicUsize::new(0);
+    let collector = Provider::new(move |_, mut stream| {
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
+            stream
+                .write_all(answer("200 OK", "", "{}").as_bytes())
+                .unwrap();
+        } else {
+            std::thread::sleep(Duration::from_secs(300));
+        }
+    });
+    let home = home_of(&collector);
+    let mut kernel = start(&home);
+    with_many(&home, 501);
+    let mut asking = owner(&home);
+    let seen = preview(&mut asking);
+    let envelope = json!({"jsonrpc": "2.0", "id": "last", "method": EXPORT, "params": yes_to(&seen, "export-1")});
+    asking.send_raw(&envelope.to_string());
+    until_it_has_got(&collector, 2);
+    kernel.child.kill().unwrap();
+    kernel.child.wait().unwrap();
+    let _kernel = start(&home);
+    let refused = owner(&home).call(EXPORT, yes_to(&seen, "export-1"));
+    assert_eq!(code_of(&refused), "ERR_NEEDS_REVIEW", "{refused}");
+    assert_eq!(collector.got().len(), 2);
+}
 
 #[test]
 fn after_a_kill_in_the_middle_somebody_has_to_look_and_nothing_goes_twice() {
@@ -22,9 +55,7 @@ fn after_a_kill_in_the_middle_somebody_has_to_look_and_nothing_goes_twice() {
     let seen = preview(&mut asking);
     let envelope = json!({"jsonrpc": "2.0", "id": "last", "method": EXPORT, "params": yes_to(&seen, "export-1")});
     asking.send_raw(&envelope.to_string());
-    while collector.got().is_empty() {
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until_it_has_got(&collector, 1);
     kernel.child.kill().unwrap();
     kernel.child.wait().unwrap();
     let _kernel = start(&home);

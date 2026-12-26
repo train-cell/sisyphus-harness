@@ -8,7 +8,7 @@ use common::machine::start_on_machine;
 use common::provider::{Provider, answer};
 use common::traces::{
     EXPORT, PATH, PREVIEW, RUN, asked, hex_of, home_of, home_to, owner, preview, send, span,
-    spans_in, submitted_free, with_a_turn, write, yes_to,
+    spans_in, submitted_free, with_a_turn, with_many, write, yes_to,
 };
 use common::work::{code_of, contract, ok, submitted, system, token_of, worker};
 use common::{Client, Home, devices, start};
@@ -230,7 +230,9 @@ fn a_gateway_may_not_ask_for_it() {
 fn a_job_of_the_clock_may_not_ask_for_it() {
     let collector = collector();
     let home = home_of(&collector);
-    let _kernel = start(&home);
+    // On a computer that is busy work without a person has to wait, and then there is no job that could ask.
+    home.calm();
+    let _kernel = start_on_machine(&home, &[]);
     with_a_turn(&home);
     let token = another_run(&home, "cron", json!({"origin_id": "cron_run"}));
     may_not(&mut worker(&home, &token), &collector, "a job");
@@ -424,9 +426,19 @@ fn a_run_that_is_held_to_this_computer_goes_to_no_other() {
     // The contract of these tests holds its run here.
     with_a_turn(&home);
     let mut owner = owner(&home);
-    for method in [PREVIEW, EXPORT] {
-        let refused = owner.call(method, asked(method));
-        assert_eq!(code_of(&refused), "ERR_DENIED", "{refused}");
+    // Only the number itself is this computer, and nothing that begins like it.
+    for url in [
+        "https://otel.example/v1/traces",
+        "https://127.0.0.1.example/v1/traces",
+        "https://127.0.0.10/v1/traces",
+        "https://10.0.0.7:4318/v1/traces",
+        "https://localhost/v1/traces",
+    ] {
+        home.config("telemetry.json", &json!({"otlp": {"url": url}}).to_string());
+        for method in [PREVIEW, EXPORT] {
+            let refused = owner.call(method, asked(method));
+            assert_eq!(code_of(&refused), "ERR_DENIED", "{url}: {refused}");
+        }
     }
     let near = collector();
     home.config(
@@ -610,6 +622,25 @@ fn a_yes_counts_only_for_what_was_shown() {
         ok(owner.call(EXPORT, yes_to(&seen, "export-1")))["taken"],
         json!(2)
     );
+}
+
+#[test]
+fn a_yes_counts_for_every_request_and_not_only_for_the_first() {
+    let collector = collector();
+    let home = home_of(&collector);
+    let _kernel = start(&home);
+    with_many(&home, 501);
+    let mut owner = owner(&home);
+    let seen = preview(&mut owner);
+    // It begins last, so it changes only the second request.
+    write(
+        &home,
+        [span("turn-late", |span| span["start_ns"] = json!(2_000))],
+    );
+    assert_eq!(preview(&mut owner)["bodies"][0], seen["bodies"][0]);
+    let refused = owner.call(EXPORT, yes_to(&seen, "export-1"));
+    assert_eq!(code_of(&refused), "ERR_STALE_EXPORT", "{refused}");
+    assert_eq!(collector.got().len(), 0);
 }
 
 #[test]
