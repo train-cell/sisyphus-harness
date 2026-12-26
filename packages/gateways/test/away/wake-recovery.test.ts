@@ -3,7 +3,8 @@
  * again, a channel that stays down gives up after its tries, and two wakes in a row share one recovery. The outbox, the kernel and the
  * channel are the real ones; the network between them is a stand-in of this test (see `networkTo`).
  */
-import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SleepWatch } from "../../src/away/sleep.ts";
@@ -18,7 +19,7 @@ import { openHome, type TestHome } from "../support/kernel.ts";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** stands in: the network between this computer and a channel, which a test may not reach. Its next requests answer 503 on purpose. */
+/** stands in: the network between this computer and a channel, which a test may not reach. Its next lookups answer 503 on purpose. */
 interface Network {
   readonly url: string;
   down(count: number): void;
@@ -27,29 +28,37 @@ interface Network {
 }
 
 async function networkTo(target: string): Promise<Network> {
-  const port = Number(new URL(target).port);
+  const upstream = new URL(target);
   let refusing = 0;
   let accepted = 0;
-  const open = new Set<Socket>();
-  const server: Server = createServer((client) => {
-    client.on("error", () => undefined);
-    open.add(client);
-    client.on("close", () => open.delete(client));
-    if (refusing > 0) {
+  const server: Server = createServer((request, response) => {
+    // The lookups are refused, and nothing else: a poll of the channel is retried by the poll itself, and counting it here would make
+    // the number of tries of the reconnect depend on the poll.
+    if (refusing > 0 && request.url?.startsWith("/lookup")) {
       refusing -= 1;
-      client.end(
-        "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-      );
+      response.statusCode = 503;
+      response.end();
       return;
     }
     accepted += 1;
-    const upstream = connect(port, "127.0.0.1");
-    open.add(upstream);
-    client.pipe(upstream).on("error", () => undefined);
-    upstream.pipe(client).on("error", () => undefined);
-    client.on("error", () => upstream.destroy());
-    upstream.on("error", () => client.destroy());
-    upstream.on("close", () => open.delete(upstream));
+    const forward = httpRequest(
+      {
+        host: upstream.hostname,
+        port: upstream.port,
+        path: request.url,
+        method: request.method,
+        headers: request.headers,
+      },
+      (reply) => {
+        response.writeHead(reply.statusCode ?? 502, reply.headers);
+        reply.pipe(response);
+      },
+    );
+    forward.on("error", () => {
+      response.statusCode = 502;
+      response.end();
+    });
+    request.pipe(forward);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port: own } = server.address() as AddressInfo;
@@ -60,7 +69,7 @@ async function networkTo(target: string): Promise<Network> {
     },
     accepted: () => accepted,
     close: async () => {
-      for (const socket of open) socket.destroy();
+      server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
@@ -118,7 +127,7 @@ describe("after waking up", () => {
     const watch = new SleepWatch(clock);
     expect((await worker.pass()).waiting).toBe(1);
     clock.sleep(10 * MINUTE);
-    const slept = watch.look();
+    const slept = watch.look().ms;
     const recovery = new WakeRecovery({
       transport: reached,
       worker,
@@ -147,7 +156,7 @@ describe("after waking up", () => {
     const worker = workerOn(reached);
     const watch = new SleepWatch(clock);
     clock.sleep(8 * HOUR);
-    const slept = watch.look();
+    const slept = watch.look().ms;
     const recovery = new WakeRecovery({
       transport: reached,
       worker,

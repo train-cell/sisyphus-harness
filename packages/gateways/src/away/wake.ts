@@ -26,7 +26,10 @@ export interface WakeOptions {
 export interface WakeReport {
   readonly slept_ms: number;
   readonly reconnected: Reconnected;
-  /** Null when the channel was not reached: then nothing was tried, and the replies wait for the next look. */
+  /**
+   * Null when the channel was not reached after all tries. Nothing tries again by itself: the replies wait for the next wake, or for the next
+   * pass of the channel's own loop when there is one. The daemon has no channel running yet, so nothing does it in the daemon.
+   */
   readonly pass: PassReport | null;
 }
 

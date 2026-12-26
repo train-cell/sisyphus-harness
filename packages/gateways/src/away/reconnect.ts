@@ -6,6 +6,9 @@
 import { GatewayError } from "../core/errors.ts";
 import type { ChannelTransport } from "../core/types.ts";
 
+/** The codes that mean: the channel is not there yet. Any other error is not a wait, and it is thrown. */
+const DOWN: ReadonlySet<string> = new Set(["ERR_CHANNEL_DOWN", "ERR_CONNECT_TIMEOUT"]);
+
 export interface ReconnectOptions {
   readonly transport: ChannelTransport;
   readonly wait: (ms: number) => Promise<void>;
@@ -31,12 +34,13 @@ export async function reconnect(options: ReconnectOptions): Promise<Reconnected>
   let waited = 0;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      // The question comes first: a channel that does not answer gets no poll, and the polls start once it does.
-      await transport.lookup(probeKey);
+      // The connection comes first: the WhatsApp answer to a lookup is "down" until the account is connected. A connect that does not
+      // open in time, or a lookup that gets no answer, is a try that failed; the next try waits longer.
       await transport.connect();
+      await transport.lookup(probeKey);
       return { connected: true, tries: attempt, waited_ms: waited };
     } catch (error) {
-      if (!(error instanceof GatewayError && error.code === "ERR_CHANNEL_DOWN")) throw error;
+      if (!(error instanceof GatewayError && DOWN.has(error.code))) throw error;
       if (attempt >= tries) return { connected: false, tries: attempt, waited_ms: waited };
       const longest = Math.min(mostMs, firstMs * 2 ** (attempt - 1));
       const pause = Math.round(longest * (0.8 + 0.4 * random()));

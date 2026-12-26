@@ -11,6 +11,13 @@ export {
   VoiceProgram,
 } from "@harness/voice";
 export {
+  type Away,
+  LATE_MS,
+  LOOK_EVERY_MS,
+  SleepWatch,
+  type SleepWatchOptions,
+} from "./away/sleep.ts";
+export {
   Allowlist,
   type ChannelRules,
   checkRules,

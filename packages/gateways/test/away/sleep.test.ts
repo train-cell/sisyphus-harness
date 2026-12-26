@@ -1,45 +1,70 @@
 /**
- * A sleep of the computer, seen from the clock: the wall clock went on while the running time stood still (plan §13, away mode and
- * waking up). `SimClock` does what macOS does: `sleep` moves the date and not the running time.
+ * What a look after a sleep sees, on the two kinds of running clock (plan §13). The macOS kind counts through a sleep, the Linux kind stands
+ * still through it. Each case is run on both, because the code cannot know which one the computer has.
  */
-import { SimClock } from "@harness/cron";
 import { describe, expect, it } from "vitest";
+import { SimClock } from "../../../cron/src/clock.ts";
 import { SleepWatch } from "../../src/away/sleep.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-describe("SleepWatch", () => {
-  it("ten minutes, eight hours and three days of sleep are each seen once, and the running time is not counted", () => {
-    const clock = new SimClock("2026-12-26T08:00:00Z");
-    const watch = new SleepWatch(clock);
+describe.each([
+  { system: "macOS, the running time goes on through a sleep", runningThroughSleep: true },
+  { system: "Linux, the running time stands still through a sleep", runningThroughSleep: false },
+])("SleepWatch on $system", ({ runningThroughSleep }) => {
+  const start = () => {
+    const clock = new SimClock("2026-12-26T08:00:00Z", { runningThroughSleep });
+    return { clock, watch: new SleepWatch(clock) };
+  };
+  // Only the date tells the length of a sleep on Linux, and both clocks tell it on macOS. Either way the recovery gets the same length.
+  const kindOfSleep = runningThroughSleep ? "sleep" : "clock";
+
+  it.each([10 * MINUTE, 8 * HOUR, 3 * DAY])(
+    "sees a sleep of %i ms once, and the next look is on time",
+    (slept) => {
+      const { clock, watch } = start();
+      clock.advance(1_000);
+      expect(watch.look()).toEqual({ kind: "none", ms: 0 });
+      clock.sleep(slept);
+      expect(watch.look()).toEqual({ kind: kindOfSleep, ms: slept });
+      clock.advance(1_000);
+      expect(watch.look()).toEqual({ kind: "none", ms: 0 });
+    },
+  );
+
+  it("a clock that is set forward, with no sleep, is a clock change and not a sleep", () => {
+    const { clock, watch } = start();
     clock.advance(1_000);
-    expect(watch.look()).toBe(0);
-    clock.sleep(10 * MINUTE);
-    expect(watch.look()).toBe(10 * MINUTE);
-    expect(watch.look()).toBe(0);
-    clock.sleep(8 * HOUR);
-    expect(watch.look()).toBe(8 * HOUR);
-    clock.sleep(3 * DAY);
-    expect(watch.look()).toBe(3 * DAY);
-    expect(watch.look()).toBe(0);
+    watch.look();
+    clock.set("2026-12-26T09:00:00Z");
+    clock.advance(1_000);
+    expect(watch.look()).toEqual({ kind: "clock", ms: HOUR });
   });
 
-  it("a clock that is set back, or moved by a small correction, is no sleep", () => {
-    const clock = new SimClock("2026-12-26T08:00:00Z");
-    const watch = new SleepWatch(clock);
-    clock.set("2026-12-26T07:00:00Z");
-    expect(watch.look()).toBe(0);
-    clock.set("2026-12-26T07:00:05Z");
-    expect(watch.look()).toBe(0);
+  it("a clock that is set back by five minutes, with no sleep, is no sleep at all", () => {
+    const { clock, watch } = start();
+    clock.advance(1_000);
+    watch.look();
+    clock.set("2026-12-26T07:55:00Z");
+    clock.advance(1_000);
+    expect(watch.look()).toEqual({ kind: "none", ms: 0 });
   });
 
-  it("a clock that is set back while the computer sleeps is still seen as the sleep, net of the change", () => {
-    const clock = new SimClock("2026-12-26T08:00:00Z");
-    const watch = new SleepWatch(clock);
+  it("a sleep of eight hours that ends with a clock set back is still seen with the running time that went by", () => {
+    const { clock, watch } = start();
+    clock.advance(1_000);
+    watch.look();
     clock.sleep(8 * HOUR);
     clock.set("2026-12-26T14:00:00Z");
-    expect(watch.look()).toBe(6 * HOUR);
+    const away = watch.look();
+    // On macOS the running time shows the whole sleep. On Linux the date shows only what is left after the set-back: 6 hours, and the
+    // sleep is seen with that much.
+    expect(away).toEqual(
+      runningThroughSleep
+        ? { kind: "sleep", ms: 8 * HOUR }
+        : { kind: "clock", ms: 6 * HOUR - 1_000 },
+    );
   });
 });
