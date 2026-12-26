@@ -159,3 +159,10 @@ def test_the_licences_of_an_app_count_on_every_system(
     monkeypatch.setenv("CARGO_HOME", str(home))
     found = {(one.name, one.license) for one in cargo_packages(rust_project.root)}
     assert found == {("stranger", "GPL-3.0")}
+
+
+def test_the_page_is_built_before_the_tests_of_an_app_open_it() -> None:
+    """The window of the desktop app loads the built page. While `build-web` works, the folder of
+    the page is empty, and in a fresh checkout it is not there at all."""
+    needs = {step.name: step.needs for step in steps.STEPS}
+    assert {"build-rust", "build-web"} <= set(needs["test-rust"])

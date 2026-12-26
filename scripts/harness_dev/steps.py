@@ -546,7 +546,7 @@ STEPS = (
     Step("types-typescript", step_types_typescript, language=SCRIPT),
     Step("lint-rust", step_lint_rust, language=RUST),
     Step("build-rust", step_build_kernel, needs=("lint-rust",)),
-    Step("test-rust", step_test_rust, needs=("build-rust",), language=RUST),
+    Step("test-rust", step_test_rust, needs=("build-rust", "build-web"), language=RUST),
     Step(
         "frozen-suite",
         step_frozen,
