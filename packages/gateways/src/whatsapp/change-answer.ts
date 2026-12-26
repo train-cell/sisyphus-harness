@@ -25,9 +25,9 @@ export const MAX_DIFF_CHARS = 3_000;
 /**
  * Signs that a person does not see, or that change what they see: control and format signs, marks that turn the direction of a text, blanks that
  * are no space and no tab, letters that nobody has given a meaning, and the sign for a letter that could not be read. The one that makes a
- * picture colorful stays behind its picture.
+ * picture colorful stays behind its picture. A digit is none, although Unicode counts it among the emoji.
  */
-const UNSEEN = /(?![ \t]|(?<=\p{Emoji})\ufe0f)[\p{C}\p{Z}\p{DI}\u2800\ufffd]/u;
+const UNSEEN = /(?![ \t]|(?<=\p{ExtPict})\ufe0f)[\p{C}\p{Z}\p{DI}\u2800\ufffd]/u;
 /** It would end the block in which WhatsApp shows every sign of a line as it is. */
 const FENCE = "```";
 

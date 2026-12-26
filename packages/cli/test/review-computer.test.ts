@@ -76,6 +76,7 @@ describe("a change that only the computer decides", () => {
     { what: "a blank that is no space", line: "a\u00a0line" },
     { what: "a sign that looks like a blank", line: "a\u2800line" },
     { what: "a sign for pictures behind a letter", line: "a\ufe0f line" },
+    { what: "a sign for pictures behind a digit", line: "at most 6\ufe0f lines" },
     { what: "the end of the block of the lines", line: "a ```line" },
   ];
   it.each(hidden)("one whose lines have $what is not shown here", async ({ line }) => {
