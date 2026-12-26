@@ -69,6 +69,11 @@ CLAIMS = (
         r"\| Terminal ready for input, a new program \| (?P<b>\d+) ms \| (?P<m>\d+), (?P<s>\d+) ms",
     ),
     Claim(
+        r"Its first screen with all answers: (?P<m>\d+) and (?P<s>\d+) ms",
+        SPEED,
+        r"\| The first screen with what the kernel says \| \d+ ms \| (?P<m>\d+), (?P<s>\d+) ms",
+    ),
+    Claim(
         r"adds to a turn \| (?P<m>\d+) ms.*?, (?P<s>\d+) ms at p95; \*\*(?P<b>\d+) allowed",
         SPEED,
         r"\| Overhead of a turn \| (?P<b>\d+) ms \| (?P<m>\d+), (?P<s>\d+) ms",
