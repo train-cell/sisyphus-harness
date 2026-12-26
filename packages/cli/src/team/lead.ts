@@ -14,7 +14,7 @@ import {
 } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, KernelClient } from "@harness/protocol";
 import { hasRecipes } from "@harness/router";
-import { type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
+import { JoinLog, type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
 import { shelfFor } from "../parts/run-parts.ts";
@@ -117,6 +117,8 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
+    // Each join of a part goes into the record of this run, so that `rewind` of this run takes it back.
+    journal: new JoinLog(store, contract.project.root),
     command: (target, stop) =>
       checks.run(
         {

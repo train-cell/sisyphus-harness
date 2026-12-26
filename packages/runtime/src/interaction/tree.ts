@@ -9,7 +9,7 @@ import type { EntryNode, KernelClient } from "@harness/protocol";
 import { type Clock, systemClock } from "../clock.ts";
 import { RuntimeError } from "../errors.ts";
 import { digestIn } from "../kernel/run-store.ts";
-import { wholeUpTo } from "../loop/conversation.ts";
+import { saidByProgram, wholeUpTo } from "../loop/conversation.ts";
 import type { History } from "../loop/ports.ts";
 
 const PAGE = 500;
@@ -154,7 +154,13 @@ export class SessionTrees {
   }
 
   /** The message as the model had it, or the text of an entry that never was one. */
-  async #message({ entry, message }: EntryNode, project: string): Promise<Message> {
+  async #message(node: EntryNode, project: string): Promise<Message> {
+    const message = await this.#wordsOf(node, project);
+    // The entry knows it for sure. A message from before the mark, or the goal that an agent wrote for another one, does not say it itself.
+    return ["program", "summary"].includes(node.entry.role) ? saidByProgram(message) : message;
+  }
+
+  async #wordsOf({ entry, message }: EntryNode, project: string): Promise<Message> {
     if (message !== null) {
       const pieces = [];
       for (const handle of message) pieces.push(await this.#blob(digestIn(handle), project));

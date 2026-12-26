@@ -42,6 +42,16 @@ def test_a_claim_goes_the_whole_way(person: Program) -> None:
     assert person.ok("waiting", project=PROJECT) == []
 
 
+def test_the_search_says_who_has_written_each_note(person: Program) -> None:
+    day = CLAIM | {"layer": "episodic"}
+    mine = person.ok("remember", claim=day)["note"]["note_id"]
+    words = {"body": "Η θύρα είναι 4480.", "origin": "curator_job"}
+    of_model = person.ok("remember", claim=day | words)["note"]["note_id"]
+    answer = person.ok("search", project=PROJECT, query="θύρα")
+    assert {hit["note_id"] for hit in answer["hits"]} == {mine, of_model}
+    assert answer["origins"] == {mine: "user", of_model: "curator_job"}
+
+
 def test_a_yes_names_the_claim_that_still_stands_beside_it(person: Program) -> None:
     def yes(note: Json) -> Json:
         named = {"note": note["note_id"], "claim_sha256": note["content_sha256"]}

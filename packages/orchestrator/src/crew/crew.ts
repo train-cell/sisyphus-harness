@@ -19,6 +19,7 @@ import {
 } from "../board/state.ts";
 import { boardTool } from "../board/tool.ts";
 import type { Look } from "../external/look.ts";
+import type { JoinJournal } from "../stage/journal.ts";
 import {
   type Copy,
   carryOver,
@@ -49,6 +50,8 @@ export interface CrewOptions {
   /** For the person: what cannot be done and stops nobody. */
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
+  /** Writes what each join changes in the folder into the record of the lead, so that a rewind can take it back. */
+  readonly journal?: JoinJournal;
 }
 
 export class Crew {
@@ -236,7 +239,7 @@ export class Crew {
 
   /** Tries the work together with everything that was accepted before. */
   async #decide(now: CardNow, stop: AbortSignal): Promise<void> {
-    const { board, stage, judge, look } = this.#options;
+    const { board, stage, judge, look, journal } = this.#options;
     const { card, commit, why } = now;
     const copy = copyOf(now);
     const work = workOf(now);
@@ -261,14 +264,20 @@ export class Crew {
     const there = await stage.holds(work, copy.base);
     if (there !== null) return accept(there);
     await stage.back();
+    // The record has what the folder was, and what it will be, before the folder changes.
+    const mark = await journal?.beforeJoin(files, copy.folder);
     const tried = await stage.put(commit, work);
-    if ("conflicts" in tried)
+    if ("conflicts" in tried) {
+      await mark?.end();
       return this.#back(
         now,
         `it does not fit to what the others have changed in ${tried.conflicts.join(", ")}`,
       );
+    }
     let wrong: string | null;
     try {
+      // Two parts can meet in one file. Then it is something that no copy has.
+      await mark?.arrived();
       wrong = await judge(card.done, stop);
       if (wrong === null && card.by !== undefined) {
         // Its own code has run in the checks, and could have put something else there for whoever reads it.
@@ -277,15 +286,15 @@ export class Crew {
       }
       stop.throwIfAborted();
     } catch (error) {
+      // The join has no end in the record then, and a rewind sees in the files that nothing of it is there.
       await stage.back();
       throw error;
     }
-    if (wrong !== null) {
-      await stage.back();
-      return this.#back(now, wrong);
-    }
-    await stage.accept(tried.commit);
-    await accept(tried.commit);
+    if (wrong === null) await stage.accept(tried.commit);
+    else await stage.back();
+    // Before the board: what it says last about a part is that all of it is done.
+    await mark?.end();
+    return wrong === null ? accept(tried.commit) : this.#back(now, wrong);
   }
 
   async #back(now: CardNow, why: string): Promise<void> {

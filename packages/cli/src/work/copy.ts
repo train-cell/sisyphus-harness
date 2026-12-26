@@ -76,3 +76,18 @@ export async function dropCopy(
   // intentionally ignored: what is not there needs no taking away, and the reason why no run began is what the person has to read
   for (const step of steps) await step().catch(() => undefined);
 }
+
+/**
+ * The same for a copy that got files and that nobody has worked in: what is in it is in the project too. The git of the project takes it
+ * away, and does so only with a folder that it knows as a copy. A git that works inside of the folder would take the next repository above
+ * it when this one is broken.
+ */
+export async function dropFilled(
+  root: string,
+  copy: Pick<Copy, "folder" | "branch">,
+): Promise<void> {
+  const remove = ["worktree", "remove", "--force", "--force", "--", copy.folder];
+  // intentionally ignored: a copy that cannot go stays, and what went wrong first is what the person has to read
+  await gitIn(root)(remove).catch(() => undefined);
+  await dropCopy(root, copy);
+}

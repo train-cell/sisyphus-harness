@@ -253,6 +253,17 @@ describe("a question", () => {
     expect(() => read(root, "b.txt")).toThrow();
   });
 
+  it("that nobody can answer is marked as such, so a trial can tell it from a no of a person", async () => {
+    const { call, root } = await world({
+      contract: { mode: "ask" },
+      // stands in: a place without a person. `packages/cli/test/learn.test.ts` has the one of the program.
+      approver: { ask: async () => ({ yes: false, reason: "nobody", nobody: true }) },
+    });
+    const refused = await call("write", { path: "b.txt", text: "y" });
+    expect(refused.code).toBe("ERR_NOBODY_TO_ASK");
+    expect(() => read(root, "b.txt")).toThrow();
+  });
+
   it("shows a person nothing hidden", async () => {
     let shown = "";
     const { call } = await world({

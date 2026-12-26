@@ -58,7 +58,8 @@ export async function eventsOf(system: KernelClient, run_id: string): Promise<Ru
     const { events, last_seq, head_seq } = await system.call("run.events", {
       run_id,
       after_seq,
-      limit: 500,
+      // An event of a change is up to 64 KiB, and one answer is up to 4 MiB: 40 events are never too many for one line.
+      limit: 40,
     });
     all.push(...events);
     if (last_seq >= head_seq || events.length === 0) return all;

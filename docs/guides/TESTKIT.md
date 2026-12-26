@@ -45,8 +45,9 @@ refuses anything unknown, and returns the typed value. The format version must b
 - `price` is optional. Without it, a cost is reported as unknown (`null`), never as zero. It is also
   unknown when one turn did not report its tokens, and for cache writes, which the table does not price.
 - `when` is optional. `turn` is the request number, `last_role` is `user`, `assistant` or `tool`,
-  and `contains` is text that the last message holds or that any tool result holds. Greek text fits in
-  both Unicode forms (NFC and NFD).
+  and `contains` is text that the last message holds or that any tool result holds. `system_contains` is
+  text that the system prompt holds, where a run writes what it has learned. Greek text fits in both
+  Unicode forms (NFC and NFD).
 - `chunks`: `text`, `thinking`, `tool_call` (an id and a name), `tool_args` (raw argument text in
   pieces, which may be cut inside a string). Each may carry `delay_ms`. Tool arguments must follow
   their tool call directly.

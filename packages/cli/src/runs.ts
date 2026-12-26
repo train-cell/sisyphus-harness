@@ -11,11 +11,30 @@ const SHORTEST = 4;
 const MOST = 500;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
-export async function findRun(kernel: KernelClient, typed: string): Promise<string> {
+/** A rewind is a run of its own, and the kernel does not say what a run is for. So its goal says it. */
+const REWIND = "Rewind of run ";
+export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
+export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
+
+const HAS_ENDED: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "budget_exhausted",
+]);
+
+export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
+
+/** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
+export async function findRun(
+  kernel: KernelClient,
+  typed: string,
+  wanted: (run: RunSummary) => boolean = (run) => !isRewind(run),
+): Promise<string> {
   if (typed === "last") {
     // Work of the harness itself is not what a person means, however much of it came after.
-    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: 1 });
-    const [own] = runs;
+    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: MOST });
+    const own = runs.find(wanted);
     if (own === undefined) throw new UsageError("there is no run yet");
     return (await taskOf(kernel, own.run_id)).run_id;
   }
@@ -32,6 +51,14 @@ export async function findRun(kernel: KernelClient, typed: string): Promise<stri
   }
   // A run that is older than the list is found by its whole ID. The kernel says so when there is none.
   return only?.run_id ?? (await kernel.call("run.get", { run_id: typed })).run_id;
+}
+
+/** The newest runs in which the harness has tried a lesson for itself. They are no task of the person, and what they used is of no task. */
+export async function lessonTries(
+  kernel: Pick<KernelClient, "call">,
+): Promise<ReadonlySet<string>> {
+  const { runs } = await kernel.call("run.list", { origin_id: "replay", limit: MOST });
+  return new Set(runs.map(({ run_id }) => run_id));
 }
 
 /** The run that took a task over when this one had failed. A helper of a run begins while the run works, and is none. */

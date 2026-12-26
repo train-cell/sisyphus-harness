@@ -18,6 +18,8 @@ import type { EntryMethods } from "./table/entries.ts";
 import { entrySpecs } from "./table/entries.ts";
 import type { GuardMethods } from "./table/guards.ts";
 import { guardSpecs } from "./table/guards.ts";
+import type { JobsMethods } from "./table/jobs.ts";
+import { jobsSpecs } from "./table/jobs.ts";
 import type { KernelMethods } from "./table/kernel.ts";
 import { kernelSpecs } from "./table/kernel.ts";
 import type { LedgerMethods } from "./table/ledger.ts";
@@ -52,6 +54,7 @@ import { workSpecs } from "./table/work.ts";
 export interface MethodTable
   extends KernelMethods,
     RunMethods,
+    JobsMethods,
     WorkMethods,
     StoreMethods,
     LedgerMethods,
@@ -84,6 +87,7 @@ export type MethodSpec<M extends MethodName> = Spec<ParamsOf<M>, ResultOf<M>>;
 const JOINED = {
   ...kernelSpecs,
   ...runSpecs,
+  ...jobsSpecs,
   ...workSpecs,
   ...storeSpecs,
   ...ledgerSpecs,

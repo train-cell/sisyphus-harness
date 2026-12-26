@@ -211,6 +211,8 @@ fn nobody_without_a_token_searches_and_a_wrong_filter_is_refused() {
         ("limit", json!(0)),
         ("query", json!("…")),
         ("rules", json!({"version": 1})),
+        ("may_leave", json!("no")),
+        ("except_session_id", json!(7)),
     ] {
         let mut params = asked.clone();
         params[member] = value;
@@ -220,6 +222,55 @@ fn nobody_without_a_token_searches_and_a_wrong_filter_is_refused() {
     let roles = json!({"project_id": "proj-alpha", "query": "λέξη", "limit": 5, "roles": ["user", "steer"], "outcome": "failed"});
     let page = ok(&mut system, "ledger.session_search", roles);
     assert_eq!(page, json!({"items": [], "next_cursor": null}));
+}
+
+/// Which conversations these are, the tests of the ledger say. Here nothing of the wish is lost on its way to it.
+#[test]
+fn a_caller_that_sends_words_away_gets_nothing_that_stays_here() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = with_token(&home, "system.token");
+    for session in ["sess-1", "sess-2"] {
+        begin(&mut system, session, Some("proj-alpha"));
+        say(
+            &mut system,
+            &format!("entry-{session}"),
+            session,
+            0,
+            "user",
+            "Ο κωδικός της πόρτας",
+        );
+    }
+    let mut found = |more: Value| -> Vec<String> {
+        let mut params = json!({"project_id": "proj-alpha", "query": "κωδικός", "limit": 5});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let page = ok(&mut system, "ledger.session_search", params);
+        let hits = page["items"].as_array().unwrap().iter();
+        hits.map(|hit| hit["entry_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(found(json!({"may_leave": false})).len(), 2);
+    assert_eq!(
+        found(json!({"except_session_id": "sess-2"})),
+        ["entry-sess-1"]
+    );
+    // No run was in them, so nobody knows that their words have ever left this computer.
+    assert!(found(json!({"may_leave": true})).is_empty());
+    let mut entry =
+        json!({"entry_id": "entry-sess-1", "project_id": "proj-alpha", "may_leave": false});
+    ok(&mut system, "ledger.get_entry", entry.clone());
+    entry["may_leave"] = json!(true);
+    let hidden = system.call("ledger.get_entry", entry.clone());
+    entry["entry_id"] = json!("entry-none");
+    let missing = system.call("ledger.get_entry", entry);
+    assert_eq!(code(&hidden), "ERR_NOT_FOUND");
+    assert_eq!(
+        hidden["error"].to_string().replace("entry-sess-1", "X"),
+        missing["error"].to_string().replace("entry-none", "X")
+    );
 }
 
 #[test]

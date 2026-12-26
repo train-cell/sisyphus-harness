@@ -30,6 +30,8 @@ export interface FoundPart extends UsedPart {
 export interface PartShelf {
   /** Every part that this run could have, by its ID. */
   readonly ids: readonly string[];
+  /** Of a trial: the folder with its parts, which are in no store. */
+  readonly folder?: string;
   /** Null when neither the store nor the session knows it: then what comes with the program counts. */
   read(id: string): Promise<FoundPart | null>;
   /** Versions that only show what they would choose. */
@@ -108,6 +110,7 @@ export async function partsIn(folder: string): Promise<PartShelf> {
   const ids = entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
   return {
     ids: ids.sort(),
+    folder,
     watched: [],
     readWatched: async () => NOTHING,
     async read(id) {

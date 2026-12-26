@@ -10,6 +10,7 @@ import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
 import { shortId } from "../runs.ts";
 import { type Look, localTime, table } from "../show/look.ts";
+import { TRIAL_SURFACE } from "../work/begin.ts";
 
 const USUAL = 20;
 const MOST = 500;
@@ -94,10 +95,13 @@ export const sessions: Command = {
     const limit = limitOf(invocation);
     if (!kernel.hasHome) return empty(invocation, { sessions: [] });
     const project_id = textOf(given, "project");
-    const found = await (await kernel.system()).call("ledger.session_list", {
+    const { sessions } = await (await kernel.system()).call("ledger.session_list", {
       ...(project_id === undefined ? {} : { project_id }),
-      limit,
+      limit: MOST,
     });
+    // The kernel keeps a conversation for each trial too, and nobody has talked in it.
+    const talks = sessions.filter(({ surface }) => surface !== TRIAL_SURFACE);
+    const found = { sessions: talks.slice(0, limit) };
     if (found.sessions.length === 0) return empty(invocation, { sessions: [] });
     output.result(found, () => sessionsText(found, look));
     return EXIT.success;
