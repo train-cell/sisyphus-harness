@@ -196,9 +196,9 @@ for a phone, and installers. No result with a real model has been measured.
 | What | Result | Repeat it |
 | --- | --- | --- |
 | Tests in the last full check | 15,335 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M1.8 |
-| A permission check in the kernel | 0.3 ms in the middle, 0.8 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
-| Terminal ready for input | 280 ms in the middle, 379 ms at p95; 500 allowed. Its first screen with all answers: 347 and 503 ms, **missed** | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
-| What the harness adds to a turn | 63 ms in the middle, 83 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
+| A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
+| Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
+| What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Five experiments that compare ways of working | all undecided: 15 or 21 pairs of runs each, and a promotion needs 125 | `sisyphus eval experiment all`, [experiments](docs/EXPERIMENTS.md) |
 
 "At p95" means that 95 of 100 are at least as fast. The speeds are from one busy computer (Apple M5 Max) and are not a promise for another one. Tests start the real thing wherever they can: the
