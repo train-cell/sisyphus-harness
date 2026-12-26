@@ -5,6 +5,7 @@
  * The follow of the worker's own run does two jobs. It is the sign of life that the kernel watches, and it says when
  * somebody cancelled the run or gave it to another worker.
  */
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
@@ -102,6 +103,10 @@ export async function keptBytes(
   return Buffer.concat(pieces);
 }
 
+/** The kernel takes content that no event names away after two weeks. Long before that it is asked again. */
+const KEPT_MS = 60 * 60 * 1000;
+const MOST_KEPT = 20_000;
+
 export class KernelRunStore implements RunStore {
   readonly runId: string;
   readonly #run: Run;
@@ -117,6 +122,8 @@ export class KernelRunStore implements RunStore {
   #used: (() => UsedInRun) | null = null;
   /** The turn of the entry that this run goes on from. */
   #firstTurn = 0;
+  /** The digests of what the kernel has written to the disk for this run, and when. */
+  readonly #kept = new Map<string, number>();
 
   private constructor(options: KernelRunOptions, worker: KernelClient, system: KernelClient) {
     this.runId = options.grant.run.run_id;
@@ -341,9 +348,18 @@ export class KernelRunStore implements RunStore {
     };
   }
 
+  /**
+   * The same content goes to the kernel once in a while: a command that changes many files writes the same into some of them, and each write
+   * waits for the disk. It counts only when the kernel has answered, so a kill loses nothing by it.
+   */
   async keep(content: string | Uint8Array): Promise<readonly string[]> {
     const handles: string[] = [];
     for (const piece of piecesOf(content)) {
+      const digest = createHash("sha256").update(piece).digest("hex");
+      if (Date.now() - (this.#kept.get(digest) ?? 0) < KEPT_MS) {
+        handles.push(handleOf(digest));
+        continue;
+      }
       const stored = await this.#system.call(
         "store.put_blob",
         {
@@ -353,6 +369,8 @@ export class KernelRunStore implements RunStore {
         },
         this.#patience,
       );
+      if (this.#kept.size >= MOST_KEPT) this.#kept.clear();
+      this.#kept.set(stored.sha256, Date.now());
       handles.push(handleOf(stored.sha256));
     }
     return handles;

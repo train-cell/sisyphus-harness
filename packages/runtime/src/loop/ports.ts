@@ -33,6 +33,8 @@ export interface ToolPlan {
   readonly summary: string;
   /** Everything outside that the call changes. Empty for a tool that changes nothing. */
   readonly effects: readonly EffectIntent[];
+  /** It starts a job that goes on when the call has ended, so nobody sees at the end of the call what it has done. */
+  readonly background?: boolean;
 }
 
 export interface PlannedCall extends ToolCall {

@@ -5,7 +5,7 @@ import type { ContractTypes, KernelClient, MethodResults } from "@harness/protoc
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
-import { limitsOf, taskOf } from "../runs.ts";
+import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
@@ -98,8 +98,10 @@ export interface Earlier {
   readonly scope: readonly string[];
   /** The model that it worked with. */
   readonly model: string;
-  /** It was forked from another conversation and has no run of its own yet. */
+  /** It was forked from another conversation and has no work of its own yet. */
   readonly isFork: boolean;
+  /** It has a copy of the project of its own already: the fork was made with the files of its turn. */
+  readonly hasCopy: boolean;
   /** The project itself, also when the conversation works in a copy of it. */
   readonly home: string | null;
 }
@@ -133,18 +135,27 @@ export async function earlier(
     );
   }
   const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 500 });
-  const last = runs[0]?.run_id ?? (await runBefore(system, session));
+  // A rewind has no scope, no limits and no checks that a task could go on with.
+  const works = runs.filter((run) => !isRewind(run));
+  const last = works[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
   // An agent of the task may have worked in this conversation after the run that led it.
   const run = await taskOf(system, last);
-  const contract = { ...run.contract, caps: await limitsOf(system, run) };
+  // A fork with files begins with a rewind in its copy, and that copy is where its first task works.
+  const [made] = works.length === 0 ? runs : [];
+  const project =
+    made === undefined
+      ? run.contract.project
+      : (await system.call("run.get", { run_id: made.run_id })).contract.project;
+  const contract = { ...run.contract, project, caps: await limitsOf(system, run) };
   return {
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
     model: session.model_profile,
-    isFork: runs.length === 0,
+    isFork: works.length === 0,
+    hasCopy: made !== undefined,
     home: session.repo_root,
   };
 }

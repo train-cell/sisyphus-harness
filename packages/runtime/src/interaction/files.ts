@@ -2,13 +2,14 @@
  * The state of one file of a project, and the two ways to bring it back: put a state in its place, or take the file away. Both do
  * so only when the file still is what the caller believes it is. Paths are relative to the project, with `/`.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, constants as fs } from "node:fs";
 import {
   link,
   lstat,
   mkdir,
   open,
+  readdir,
   readFile,
   readlink,
   rename,
@@ -16,7 +17,7 @@ import {
   symlink,
   unlink,
 } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { RuntimeError } from "../errors.ts";
 
 /** The content of a longer file is not kept. Its digest is known, so a change of it is still seen. */
@@ -62,8 +63,10 @@ export function placeIn(root: string, path: string): string {
   return join(root, ...parts);
 }
 
+/** Null also when something on the way is no folder: what is behind a link in the place of a folder is another file. */
 export async function look(root: string, path: string): Promise<Seen | null> {
-  return lookAt(placeIn(root, path));
+  const absolute = placeIn(root, path);
+  return (await crooked(root, path)) === null ? lookAt(absolute) : null;
 }
 
 export async function lookAt(absolute: string): Promise<Seen | null> {
@@ -101,24 +104,39 @@ async function digestOfLong(absolute: string): Promise<string> {
   return hash.digest("hex");
 }
 
-/** Puts `next` in the place of `now`, in one step: whoever reads sees the old state or the new one. */
+/** The name under which a change writes a file before the file gets its own. It says nothing, and the record of the change is enough to find it. */
+const partOf = (change: string, path: string): string =>
+  `.${sha256Of(Buffer.from(`${change}\0${path}`)).slice(0, 16)}.part`;
+
+/** Takes away what a change that was killed has written beside a file and never given its name. */
+export async function dropPart(root: string, path: string, change: string): Promise<void> {
+  const absolute = placeIn(root, path);
+  await unlink(join(dirname(absolute), partOf(change, path))).catch((error: unknown) => {
+    if (!["ENOENT", "ENOTDIR"].includes(systemCode(error))) throw error;
+  });
+}
+
+/** Puts `next` in the place of `now`, in one step: whoever reads sees the old state or the new one. `change` is an ID that comes once. */
 export async function putBack(
   root: string,
   path: string,
   now: MaybeFile,
   next: Seen & { readonly content: Buffer },
+  change: string = randomUUID(),
 ): Promise<void> {
   const absolute = placeIn(root, path);
   await mustBeStraight(root, path);
-  await removeEmptyFolder(absolute);
+  await removeEmptyFolders(absolute);
   await mkdir(dirname(absolute), { recursive: true });
-  const part = join(dirname(absolute), `.${randomBytes(8).toString("hex")}.part`);
+  const part = join(dirname(absolute), partOf(change, path));
   try {
     if (next.state.kind === "link") await symlink(next.content.toString("utf8"), part);
     else await writeNew(part, next.content, next.state.mode);
     await mustStillBe(absolute, now);
     // `link` refuses a name that is taken, so a file that somebody made in this moment stays. It would follow a symbolic link.
     if (now === null && next.state.kind === "file") await link(part, absolute);
+    // The same for a link: `symlink` refuses a name that is taken, too.
+    else if (now === null) await symlink(next.content.toString("utf8"), absolute);
     else await rename(part, absolute);
   } catch (error) {
     throw systemCode(error) === "EEXIST" ? changed() : error;
@@ -154,23 +172,37 @@ async function mustStillBe(absolute: string, now: MaybeFile): Promise<void> {
 
 /** Every folder on the way is a real folder or is missing. Through a link the file would be somewhere else. */
 async function mustBeStraight(root: string, path: string): Promise<void> {
+  const part = await crooked(root, path);
+  if (part === null) return;
+  throw new RuntimeError("ERR_PATH_KIND", `${part} on the way to the file is no folder`);
+}
+
+/** The first thing on the way to a file that is no folder, or null. */
+async function crooked(root: string, path: string): Promise<string | null> {
   let folder = root;
   for (const part of path.split("/").slice(0, -1)) {
     folder = join(folder, part);
     const found = await lstatOrNull(folder);
-    if (found === null) return;
-    if (!found.isDirectory()) {
-      throw new RuntimeError(
-        "ERR_PATH_KIND",
-        `${basename(folder)} on the way to the file is no folder`,
-      );
-    }
+    if (found === null) return null;
+    if (!found.isDirectory()) return part;
   }
+  return null;
 }
 
-/** A folder can have taken the name of the file. Only an empty one is removed; the system refuses every other. */
-async function removeEmptyFolder(absolute: string): Promise<void> {
-  if ((await lstatOrNull(absolute))?.isDirectory()) await rmdir(absolute);
+/** A folder can have taken the name of the file. It goes only when it has nothing but folders in it. */
+async function removeEmptyFolders(absolute: string): Promise<void> {
+  if (!(await lstatOrNull(absolute))?.isDirectory()) return;
+  const folders = [absolute];
+  // What is added here is visited too.
+  for (const folder of folders) {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      if (!entry.isDirectory())
+        throw new RuntimeError("ERR_PATH_KIND", "a folder with files has its name, so it stays");
+      folders.push(join(folder, entry.name));
+    }
+  }
+  // The system refuses a folder that has got a file meanwhile.
+  for (const folder of folders.reverse()) await rmdir(folder);
 }
 
 async function lstatOrNull(absolute: string) {

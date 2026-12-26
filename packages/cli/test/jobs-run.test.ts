@@ -3,6 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, says, text } from "../../runtime/test/support/replay.ts";
+import { atTerminal } from "./support/stand-ins.ts";
 import { Workshop } from "./support/workshop.ts";
 
 /** The whole way with the real program: a run in which the model starts a job, and the person looks at it from the command line. */
@@ -97,5 +98,23 @@ describe("jobs from the command line, while a run is open", () => {
       );
     }
     expect(ends).toEqual([expect.objectContaining({ phase: "job", job_id: id, end: "stopped" })]);
+  });
+
+  it("a key that nobody has stored goes neither to the model nor into the record with the end of a job", async () => {
+    // The two parts are one key only in the output, so that nothing but the output can give it away.
+    const key = `sk-ant-${"a1b2c3d4".repeat(4)}`;
+    const command = `printf 'το κλειδί: sk-ant-%s' ${key.slice("sk-ant-".length)}; touch done`;
+    const server = await shop.scene([
+      calls(call("c1", "bash"), args({ command, background: true })),
+      calls(call("c2", "bash"), args({ command: "while [ ! -e done ]; do sleep 0.1; done" })),
+      calls(call("c3", "bash"), args({ command: "sleep 1" })),
+      says(text("Τέλος.")),
+    ]);
+    const said = await shop.cli(["run", "Ξεκίνα", "-m", "accept-edits"], atTerminal());
+    expect(said.exit, said.err).toBe(0);
+    expect(said.out).toContain("το κλειδί: [key removed]");
+    const asked = JSON.stringify(server.player.requests);
+    expect(asked).toContain("[key removed]");
+    expect(asked + said.out).not.toContain(key);
   });
 });

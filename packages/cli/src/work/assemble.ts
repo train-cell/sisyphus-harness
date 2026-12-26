@@ -47,6 +47,7 @@ import {
 } from "@harness/runtime";
 import {
   type Approver,
+  byForm,
   CODE_SOURCE,
   CodeIntel,
   corePrompt,
@@ -79,6 +80,7 @@ import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
+import { SCRATCH, sweepScratch } from "./scratch.ts";
 import { type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
@@ -307,15 +309,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
     options.observe?.(seen);
   };
-  const messages = new SessionMessages(system, contract.session_id);
+  const messages = new SessionMessages(system, contract.session_id, byForm);
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
+  await sweepScratch(system, appHome);
   // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
   const recorded: ToolHost =
     options.snapshots === false
       ? tools
       : opened.add(
-          withSnapshots({ host: tools, store, scratch: join(appHome, "scratch", run.run_id) }),
+          withSnapshots({ host: tools, store, scratch: join(appHome, SCRATCH, run.run_id) }),
           close,
         );
   const cached = withReadCache({

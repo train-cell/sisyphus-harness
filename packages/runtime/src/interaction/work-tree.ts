@@ -3,7 +3,8 @@
  * after it. Their content waits in a private folder meanwhile, as copies that share their blocks with the files where the disk can
  * do that. Only what really changed goes into the blob store.
  *
- * What git ignores is not looked at, nor are links to folders followed. A folder without git is walked, without `node_modules`.
+ * What git ignores is not looked at, nor are links to folders followed. A repository inside of the project has a list of its own, as git
+ * says nothing about its files. A folder without git, or one that the git around it ignores, is walked, without `node_modules`.
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -39,6 +40,11 @@ export class WorkTree {
   /** What is known of each file, and the signs of the system by which a change of it shows. */
   #known = new Map<string, { readonly signs: string; readonly state: FileState }>();
 
+  /** For one look: whether each folder is a real one, and every folder above it. */
+  readonly #straight = new Map<string, Promise<boolean>>();
+  /** False when the last look left a repository inside of the project out, because it has too many files. */
+  isWhole = true;
+
   /** `scratch` is a private folder. This class makes one of its own in it. */
   constructor(root: string, scratch: string, maxFiles = MAX_FILES) {
     this.#root = root;
@@ -49,20 +55,35 @@ export class WorkTree {
 
   /** Every file as it is now, or null when there are too many. Only files that changed since the last look are read. */
   async look(): Promise<Tree | null> {
-    const paths = await this.#paths();
-    if (paths === null || paths.length > this.#maxFiles) return null;
-    await mkdir(this.#copies, { recursive: true, mode: 0o700 });
     const next = new Map<string, { readonly signs: string; readonly state: FileState }>();
-    const waiting = paths[Symbol.iterator]();
-    const work = async () => {
-      for (const path of waiting) {
-        const found = await this.#one(path);
-        if (found !== null) next.set(path, found);
+    let count = 0;
+    const folders = [""];
+    this.isWhole = true;
+    this.#straight.clear();
+    // What is added here is visited too.
+    for (const folder of folders) {
+      const paths = await this.#paths(folder);
+      if (paths === null || count + paths.length > this.#maxFiles) {
+        if (folder === "") return null;
+        this.isWhole = false;
+        continue;
       }
-    };
-    await Promise.all(Array.from({ length: AT_ONCE }, work));
+      count += paths.length;
+      await mkdir(this.#copies, { recursive: true, mode: 0o700 });
+      const waiting = paths[Symbol.iterator]();
+      const work = async () => {
+        for (const path of waiting) {
+          const found = await this.#one(path);
+          if (found === "repository") folders.push(path);
+          else if (found !== null) next.set(path, found);
+        }
+      };
+      await Promise.all(Array.from({ length: AT_ONCE }, work));
+    }
     this.#known = next;
-    return new Map([...next].map(([path, { state }]) => [path, state]));
+    // In one order, whichever file was read first: a repository can have one file under two names, and the first one counts.
+    const paths = [...next].map(([path, { state }]) => [path, state] as const);
+    return new Map(paths.sort(([one], [other]) => (one < other ? -1 : 1)));
   }
 
   /** The content of a state that a look has seen, or null when it was not kept. */
@@ -82,8 +103,11 @@ export class WorkTree {
   }
 
   async #one(path: string) {
+    if (!(await this.#isStraight(dirname(path)))) return null;
     const absolute = join(this.#root, path);
     const found = await lstat(absolute, { bigint: true }).catch(() => null); // intentionally ignored: then there is no file
+    // Git names the folder of a repository inside of this one, and not what is in it.
+    if (found?.isDirectory()) return (await hasGit(absolute)) ? "repository" : null;
     if (found === null || !(found.isFile() || found.isSymbolicLink())) return null;
     const { ino, size, mtimeNs, ctimeNs } = found;
     const signs = [ino, size, mtimeNs, ctimeNs].join(":");
@@ -91,6 +115,22 @@ export class WorkTree {
     if (known?.signs === signs) return known;
     const state = await this.#keep(absolute, found.isSymbolicLink(), size);
     return state === null ? null : { signs, state };
+  }
+
+  /** Git goes on to list the files of a folder that a link has replaced. What is behind the link is another file. */
+  #isStraight(folder: string): Promise<boolean> {
+    if (folder === ".") return Promise.resolve(true);
+    const known = this.#straight.get(folder);
+    if (known !== undefined) return known;
+    const isFolder = lstat(join(this.#root, folder)).then(
+      (found) => found.isDirectory(),
+      () => false, // intentionally ignored: then there are no files in it
+    );
+    const asked = Promise.all([this.#isStraight(dirname(folder)), isFolder]).then((all) =>
+      all.every(Boolean),
+    );
+    this.#straight.set(folder, asked);
+    return asked;
   }
 
   /** The copy is made first and read afterwards, so the digest is the one of the copy also when somebody writes meanwhile. */
@@ -121,15 +161,22 @@ export class WorkTree {
     }
   }
 
-  async #paths(): Promise<string[] | null> {
-    if (!(await isInGit(this.#root))) return this.#walk();
-    const listed = await gitFiles(this.#root);
-    return listed === undefined ? this.#walk() : listed;
+  /** The files of the project, or of a repository in it. Their paths begin in the project. */
+  async #paths(top: string): Promise<string[] | null> {
+    const folder = join(this.#root, top);
+    const repository = await repositoryOf(folder);
+    if (repository === null) return this.#walk(top);
+    const listed = await gitFiles(folder);
+    if (listed === null) return null;
+    // A git further up that ignores this whole folder knows none of its files.
+    if (listed === undefined || (listed.length === 0 && repository !== folder))
+      return this.#walk(top);
+    return listed.map((path) => join(top, path)); // the folder of a repository loses the `/` at its end here
   }
 
-  async #walk(): Promise<string[] | null> {
+  async #walk(top: string): Promise<string[] | null> {
     const paths: string[] = [];
-    const folders = [""];
+    const folders = [top];
     for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
       const entries = await readdir(join(this.#root, folder), { withFileTypes: true }).catch(
         () => [], // intentionally ignored: a folder that may not be read has no files that a command of this user could change
@@ -145,11 +192,17 @@ export class WorkTree {
   }
 }
 
-async function isInGit(root: string): Promise<boolean> {
+const hasGit = (folder: string): Promise<boolean> =>
+  lstat(join(folder, ".git")).then(
+    () => true,
+    () => false, // intentionally ignored: then it is not here
+  );
+
+/** The folder with the `.git` that says what is in this one, or null. */
+async function repositoryOf(root: string): Promise<string | null> {
   for (let folder = root; ; folder = dirname(folder)) {
-    const found = await lstat(join(folder, ".git")).catch(() => null); // intentionally ignored: then it is not here
-    if (found !== null) return true;
-    if (folder === dirname(folder)) return false;
+    if (await hasGit(folder)) return folder;
+    if (folder === dirname(folder)) return null;
   }
 }
 

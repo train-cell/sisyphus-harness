@@ -3,7 +3,6 @@
  * none of the rights: every action is asked for again, and its runs have a budget of their own. What it cannot bring back it names.
  * With `--files` the files of that turn go into a copy of the project, on a branch of its own. The project itself is not changed.
  */
-import { gitIn } from "@harness/context";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import {
   copyFiles,
@@ -19,10 +18,11 @@ import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
-import { findRun, isRewind, shortId } from "../runs.ts";
+import { findRun, shortId } from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
+import { everySign } from "../show/signs.ts";
 import { newRunId } from "../work/begin.ts";
-import { type Copy, copyFor, dropCopy } from "../work/copy.ts";
+import { copyFor, dropFilled } from "../work/copy.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { storyOf } from "../work/story.ts";
 import { contextOf, type Told, type TurnContext } from "../work/turns.ts";
@@ -64,8 +64,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const wanted = numberOf(given, "turn");
   const files = given.options.files === true;
   const system = await kernel.system();
-  // A rewind has no turn, and the files of a fork come with one. So the last run is the last work.
-  const run_id = await findRun(system, given.places[0] ?? "", (one) => !isRewind(one));
+  const run_id = await findRun(system, given.places[0] ?? "");
   const run = await runOf(system, run_id);
   const story = await storyOf(system, run_id);
   const last = story.turns.at(-1)?.number;
@@ -110,7 +109,7 @@ interface WithFiles {
  * begins only when nothing is left that can be known before. When something fails, the copy goes away again.
  */
 async function withFiles(
-  { io, kernel }: Invocation,
+  { io, kernel, output, look }: Invocation,
   {
     system,
     run,
@@ -140,17 +139,21 @@ async function withFiles(
   };
   const [busy] = await busyOthers(owner, system, here, null);
   if (busy !== undefined) throw inUse(busy.run_id);
-  const records = await recordsFrom(owner, system, session_id);
+  const records = await recordsFrom(owner, system, here);
   const [first] = records;
   const changed =
     first === undefined ? [] : logOf(records, { session: session_id, run: first.runId }).paths;
   const copy = await copyFor(project, shortId({ run_id: newRunId() }), io.env);
   const { folder, branch } = copy;
+  // Nothing takes a conversation back, so the person hears of one that has no files.
+  let begun = "";
   try {
     await copyFiles(project.ref.root, folder, changed);
     const target: Target = { session: session_id, run: run_id, turn: turn + 1 };
     const plan = await planRewind(folder, records, target);
+    begun = "a new conversation";
     const session = await begin();
+    begun = `the new conversation ${session}`;
     const there: Where = {
       ...at,
       root: folder,
@@ -161,27 +164,19 @@ async function withFiles(
     const gaps = othersGap(project.changed.filter((path) => !changed.includes(path)));
     return { session_id: session, gaps, copy: { folder, branch, done } };
   } catch (error) {
-    await takeBack(project.ref.root, copy);
+    await dropFilled(project.ref.root, copy);
+    if (begun !== "") {
+      const text = `! ${begun} had begun and has no files. Do not go on with it: fork again`;
+      output.note(look.warn(wrapped(text, look.width)));
+    }
     throw error;
   }
-}
-
-/** Nobody has worked in this copy yet, and what is in it is in the project too. */
-async function takeBack(root: string, copy: Copy): Promise<void> {
-  const git = gitIn(copy.folder);
-  const empty = async () => {
-    await git(["reset", "--quiet", "--hard"]);
-    await git(["clean", "--quiet", "-ffd"]);
-  };
-  // intentionally ignored: a copy that cannot be emptied stays, and what went wrong first is what the person has to read
-  await empty().catch(() => undefined);
-  await dropCopy(root, copy);
 }
 
 /** Changes of a person, or of another conversation, that no commit has. */
 function othersGap(paths: readonly string[]): string[] {
   if (paths.length === 0) return [];
-  const some = paths.slice(0, 5).join(", ");
+  const some = paths.slice(0, 5).map(everySign).join(", ");
   const more = paths.length > 5 ? ` and ${paths.length - 5} more` : "";
   const files = count(paths.length, "file that is", "files that are");
   return [
@@ -258,7 +253,7 @@ function forkText({ session_id, parent, gaps, copy }: Fork, look: Look): string 
 }
 
 function copyLines({ folder, branch, done }: CopyOf, turn: number, look: Look): string[] {
-  const named = (note: Note) => `${note.path}: ${note.why}`;
+  const named = (note: Note) => everySign(`${note.path}: ${note.why}`);
   return [
     look.good(
       `✓ the files of turn ${turn} are in ${folder} (branch ${branch}). The project is not changed`,

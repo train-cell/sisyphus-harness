@@ -8,6 +8,7 @@ import {
   applyRewind,
   BEGIN,
   type Done,
+  dropParts,
   END,
   JOIN_TURN,
   KernelRunStore,
@@ -26,9 +27,11 @@ import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
-import { findRun, isRewind, rewindGoal, shortId } from "../runs.ts";
+import { findRun, hasEnded, isRewind, rewindGoal, shortId } from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
+import { everySign } from "../show/signs.ts";
 import { newRunId } from "../work/begin.ts";
+import { mustBeThere } from "../work/project.ts";
 
 const UNCHANGED = "nothing was changed";
 
@@ -56,7 +59,9 @@ export const rewind: Command = {
   help: `TARGET is a session, or a run: its ID, the beginning of one, or "last". A rewind is a run too: rewind RUN undoes the rewind with that ID.
   --turn N        undo from turn N on (the whole run without it)
   -y, --yes       do not ask again. Needed where there is no terminal
-A change of a person after the harness stays, and is named. A file that nobody can know about is not touched.`,
+The files are named before you are asked. Without a terminal and without --yes that is all it does.
+A change of somebody else after the harness stays, and is named. A file that nobody can know about is not touched. What git ignores was
+never kept, and neither was a file of more than 16 MiB.`,
   run: start,
 };
 
@@ -70,6 +75,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const owner = await kernel.owner();
   const system = await kernel.system();
   const where = await whereOf(owner, system, typed);
+  await mustBeThere(where.root);
   const [busy] = await busyOthers(owner, system, where, null);
   if (busy !== undefined) throw inUse(busy.run_id);
   const target: Target = {
@@ -77,24 +83,31 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     run: where.run,
     ...(turn === undefined ? {} : { turn }),
   };
-  const records = await recordsFrom(owner, system, where.session, where.run);
+  const records = await recordsFrom(owner, system, where, where.run);
   if (turn !== undefined && records[0]?.events.some(isJoin) === true)
     throw new UsageError(
       `${shortId({ run_id: where.run })} was done in parts and has no turns. Without --turn all of it is brought back`,
     );
+  await dropParts(where.root, records);
   const plan = await planRewind(where.root, records, target);
   if (plan.actions.length === 0) {
     const said = summaryOf(plan);
     output.result(emptyOf(plan), () =>
-      look.quiet(said === "nothing to bring back" ? said : `nothing to bring back: ${said}`),
+      [
+        look.quiet(said === "nothing to bring back" ? said : `nothing to bring back: ${said}`),
+        ...stayLines(plan, look),
+      ].join("\n"),
     );
     return EXIT.success;
   }
   if (given.options.yes !== true) {
-    if (!hasPerson(io))
-      throw new PersonNeeded("nobody can be asked here. Look at the line above and add --yes");
+    const canAsk = hasPerson(io);
     output.note(wrapped(`${where.run}: ${summaryOf(plan)}`, look.width));
+    // A person at a terminal reads the beginning of a long list. Whoever writes it into a file gets all of it.
+    output.note(effectLines(plan, look, canAsk ? MOST_NAMES : Number.POSITIVE_INFINITY).join("\n"));
     if (where.part) output.note(wrapped(PART_NOTE, look.width));
+    if (!canAsk)
+      throw new PersonNeeded("nobody can be asked here. Look at the lines above and add --yes");
     if (!(await askYes(io, "Bring these files back?", UNCHANGED)))
       throw new PersonNeeded(UNCHANGED);
   }
@@ -239,7 +252,9 @@ export function inUse(run_id: string): Refused {
 
 /** The folder, session and run where a rewind starts: the newest run of a session that changed a file, or the run named. */
 async function whereOf(owner: Owner, system: KernelClient, typed: string): Promise<Where> {
-  const listed = await sessionRunsOf(owner, typed);
+  if (typed === "") throw new UsageError("name a session or a run");
+  const session = await sessionOf(system, typed);
+  const listed = await sessionRunsOf(owner, session);
   if (listed.runs.length > 0) {
     const latest = await lastChanged(system, listed.runs);
     if (latest === null) {
@@ -252,13 +267,14 @@ async function whereOf(owner: Owner, system: KernelClient, typed: string): Promi
     const run = await system.call("run.get", { run_id: latest });
     return {
       root: run.contract.project.root,
-      session: typed,
+      session,
       run: latest,
       project: run.contract.project,
       part: isPart(run),
     };
   }
-  const run_id = await findRun(system, typed);
+  // Of the last rewind too: that is how it is undone.
+  const run_id = await findRun(system, typed, () => true);
   const run = await system.call("run.get", { run_id });
   return {
     root: run.contract.project.root,
@@ -268,6 +284,21 @@ async function whereOf(owner: Owner, system: KernelClient, typed: string): Promi
     part: isPart(run),
   };
 }
+
+/** The whole ID of a session of which somebody has typed the beginning, as `sessions` shows it. Any other word stays as it is. */
+async function sessionOf(system: KernelClient, typed: string): Promise<string> {
+  if (!typed.startsWith(SESSION)) return typed;
+  const { sessions } = await system.call("ledger.session_list", { limit: SESSION_RUNS });
+  const like = sessions.filter(({ session_id }) => session_id.startsWith(typed));
+  const [only, second] = like;
+  if (only === undefined || like.some(({ session_id }) => session_id === typed)) return typed;
+  if (second !== undefined)
+    throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
+  return only.session_id;
+}
+
+/** How the ID of every session begins. */
+const SESSION = "session-";
 
 /** The runs of a session as the kernel lists them (the newest first, by its own time and tie-break), turned round: the oldest first.
  * Nothing is sorted here: the text of a time drops its zeros, so the text of two times is no order of them. */
@@ -303,11 +334,12 @@ async function sessionRunsOf(
 
 /**
  * The runs of a session from the run where a rewind starts on, each with its events, oldest first. Without one: every run that is listed.
+ * Only the runs that worked in this folder count: a conversation can go on in a copy of the project, and there the same names are other files.
  */
 export async function recordsFrom(
   owner: Owner,
   system: KernelClient,
-  session: string,
+  { session, root }: Pick<Where, "session" | "root">,
   from?: string,
 ): Promise<RunRecord[]> {
   const { runs, full } = await sessionRunsOf(owner, session);
@@ -322,7 +354,10 @@ export async function recordsFrom(
   }
   const records: RunRecord[] = [];
   for (const { run_id } of listed.slice(start)) {
-    records.push({ runId: run_id, events: await eventsOf(system, run_id) });
+    const run = await system.call("run.get", { run_id });
+    if (run.contract.project.root !== root) continue;
+    const isOpen = !hasEnded(run);
+    records.push({ runId: run_id, events: await eventsOf(system, run_id), isOpen });
   }
   return records;
 }
@@ -368,8 +403,10 @@ export function summaryOf(plan: Plan): string {
   const parts = [
     back > 0 ? `${count(back, "file")} back` : null,
     away > 0 ? `${count(away, "file")} taken away` : null,
-    plan.kept.length > 0 ? `${count(plan.kept.length, "file")} kept: changed by a person` : null,
-    files > 0 ? `${count(files, "file")} not touched, state unknown` : null,
+    plan.kept.length > 0
+      ? count(plan.kept.length, "file stays as it is", "files stay as they are")
+      : null,
+    files > 0 ? `${count(files, "file")} not touched` : null,
     commands > 0 ? `${count(commands, "command")} whose changes nobody knows` : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? "nothing to bring back" : parts.join(", ");
@@ -379,23 +416,55 @@ export function summaryOf(plan: Plan): string {
 const isPart = (run: { readonly parent_run_id?: string | null | undefined }): boolean =>
   (run.parent_run_id ?? null) !== null;
 
+/** So many files are named to a person at a terminal, and so many that stay. */
+const MOST_NAMES = 40;
+
+/** `f2` before `f10`. */
+const inOrder = new Intl.Collator("en", { numeric: true }).compare;
+
+/** What a rewind will do to each file, and what it leaves alone. */
+function effectLines(plan: Plan, look: Look, most: number): string[] {
+  const files = plan.actions
+    .map(({ path, to }) => ({ path, before: to === null ? "  away  " : "  back  " }))
+    .sort((one, other) => one.before.localeCompare(other.before) || inOrder(one.path, other.path))
+    .map(({ path, before }) => lineOf(before, path, look));
+  return [...first(files, most), ...first(stayLines(plan, look), most)];
+}
+
+function first(lines: readonly string[], most: number): string[] {
+  const left = lines.length - most;
+  return left > 0
+    ? [...lines.slice(0, most), `  … and ${count(left, "more", "more")}`]
+    : [...lines];
+}
+
+/** The files that stay as they are, each with the reason. The path "." is for a command. */
+const stayLines = ({ kept, unknown }: Pick<Plan, "kept" | "unknown">, look: Look): string[] => [
+  ...kept.map(({ path, why }) => look.warn(lineOf("! kept ", `${path}: ${why}`, look))),
+  ...unknown.map(({ path, why }) =>
+    look.warn(
+      path === "."
+        ? lineOf("! not touched: ", why, look)
+        : lineOf("! not touched ", `${path}: ${why}`, look),
+    ),
+  ),
+];
+
+/** The name of a file is a text of a stranger: a sign that nobody sees is written out, so that no two names look the same. */
+const lineOf = (before: string, text: string, look: Look): string =>
+  before +
+  wrapped(everySign(text), look.width - before.length).replaceAll(
+    "\n",
+    `\n${" ".repeat(before.length)}`,
+  );
+
 function doneText(done: Done, look: Look, part: boolean): string {
   const lines = [
     look.good(
       `✓ brought back ${count(done.restored.length, "file")}, took away ${count(done.removed.length, "file")}. This rewind is ${done.rewind}: \`rewind ${done.rewind}\` brings those changes back.`,
     ),
-    ...done.kept.map((note) => look.warn(wrapped(`! kept ${note.path}: ${note.why}`, look.width))),
-    ...done.unknown.map((note) =>
-      look.warn(
-        wrapped(
-          note.path === "."
-            ? `! not touched: ${note.why}`
-            : `! not touched ${note.path}: ${note.why}`,
-          look.width,
-        ),
-      ),
-    ),
-    ...done.failed.map((note) => look.bad(wrapped(`✗ ${note.path}: ${note.why}`, look.width))),
+    ...stayLines(done, look),
+    ...done.failed.map((note) => look.bad(lineOf("✗ ", `${note.path}: ${note.why}`, look))),
     ...(part ? [look.warn(wrapped(`! ${PART_NOTE}`, look.width))] : []),
   ];
   return lines.join("\n");

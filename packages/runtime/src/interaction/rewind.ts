@@ -17,9 +17,11 @@ import {
   type FileChange,
   FileLog,
   partsOf,
+  type Unknown,
 } from "./file-log.ts";
-import { isSame, look, type MaybeFile, putBack, takeAway } from "./files.ts";
+import { dropPart, isSame, look, type MaybeFile, putBack, type Seen, takeAway } from "./files.ts";
 import { keptOf } from "./snapshots.ts";
+import { type KeyOf, keysOn, otherSpelling } from "./spelling.ts";
 
 export interface Target {
   readonly session: string;
@@ -33,13 +35,15 @@ export interface Target {
 export interface RunRecord {
   readonly runId: string;
   readonly events: readonly RunEvent[];
+  /** It had not ended when somebody asked for its events, so it may be at work. */
+  readonly isOpen?: boolean;
 }
 
 export interface Action {
   readonly path: string;
   /** The state to bring back: what the file was before the calls. Null: it is taken away. */
   readonly to: MaybeFile;
-  /** What the file is now: it must still be so when it is changed. Null: there is no file. */
+  /** What the file is now, with the handles that the harness has of it: it must still be so when it is changed. Null: there is no file. */
   readonly now: MaybeFile;
 }
 
@@ -51,9 +55,9 @@ export interface Note {
 export interface Plan {
   readonly target: Target;
   readonly actions: readonly Action[];
-  /** Files that a person changed after the harness: they stay. */
+  /** What somebody else has changed after the harness, and names that this disk takes for the same: it stays. */
   readonly kept: readonly Note[];
-  /** Files whose state nobody knows, or whose content was not kept: they are not touched. */
+  /** Files whose state nobody knows, or whose content was not kept: they are not touched. The path "." is for a whole command. */
   readonly unknown: readonly Note[];
 }
 
@@ -78,10 +82,10 @@ const turnOf = (event: RunEvent): number | undefined => {
 };
 
 /** The changes of the runs of a session from the target on. The events of the target before its turn are left out. */
-export function logOf(runs: readonly RunRecord[], target: Target): FileLog {
+export function logOf(runs: readonly RunRecord[], target: Target, keyOf?: KeyOf): FileLog {
   const from = runs.findIndex((run) => run.runId === target.run);
   if (from < 0) throw new RangeError(`the run ${target.run} is not in the session`);
-  const log = new FileLog();
+  const log = new FileLog(keyOf);
   for (const [index, run] of runs.slice(from).entries()) {
     const events =
       index === 0 && target.turn !== undefined
@@ -94,26 +98,37 @@ export function logOf(runs: readonly RunRecord[], target: Target): FileLog {
   return log;
 }
 
+/** Takes the half written files away that a killed rewind has left beside the files of the project. One that is at work needs its own. */
+export async function dropParts(root: string, runs: readonly RunRecord[]): Promise<void> {
+  const log = new FileLog();
+  for (const { runId, events, isOpen } of runs) if (isOpen !== true) log.add(runId, events);
+  for (const { path, call_id } of log.cut) await dropPart(root, path, call_id);
+}
+
+const UNKNOWN: Readonly<Record<Unknown["reason"], (summary: string) => string>> = {
+  large: () => "the project has more files than the snapshots keep: the rest is not known",
+  cut: (summary) => `a change of the harness was cut off, so nobody knows what it did (${summary})`,
+  background: (summary) =>
+    `it began a job in the background, and nobody has seen which files the job changed (${summary})`,
+};
+
 /** What a rewind of the target would do, read without changing anything. */
 export async function planRewind(
   root: string,
   runs: readonly RunRecord[],
   target: Target,
 ): Promise<Plan> {
-  const log = logOf(runs, target);
+  const log = logOf(runs, target, await keysOn(root));
   const actions: Action[] = [];
   const kept: Note[] = [];
   const unknown: Note[] = log.unknown.map(({ reason, summary }) => ({
     path: ".",
-    why:
-      reason === "large"
-        ? "the project has more files than the snapshots keep: the rest is not known"
-        : `a change of the harness was cut off, so nobody knows what it did (${summary})`,
+    why: UNKNOWN[reason](summary),
   }));
   for (const path of log.paths) {
-    let now: MaybeFile;
+    let seen: Seen | null;
     try {
-      now = (await look(root, path))?.state ?? null;
+      seen = await look(root, path);
     } catch (error) {
       unknown.push({
         path,
@@ -121,21 +136,33 @@ export async function planRewind(
       });
       continue;
     }
+    const now = seen?.state ?? null;
     const way = log.wayBack(path, now);
-    if (way === "nothing") continue;
     if (way === "foreign") {
-      kept.push({ path, why: "changed by a person after the harness, so it stays" });
+      kept.push({ path, why: now === null ? TAKEN_AWAY : CHANGED });
       continue;
     }
+    if (now !== null && (way === "nothing" || way.to !== null) && log.hasNames(path)) {
+      const other = await otherSpelling(root, path);
+      if (other !== null) kept.push({ path, why: `only the letters of its name: it is ${other}` });
+    }
+    if (way === "nothing" || (now === null && way.to === null)) continue;
     if (way.to !== null && way.to.content === undefined) {
       unknown.push({ path, why: "its content was not kept, so it is not touched" });
       continue;
     }
-    if (now === null && way.to === null) continue;
-    actions.push({ path, to: way.to, now });
+    // Every rewind can be undone, so what could not come back is not taken away either.
+    if (seen !== null && seen.content === null) {
+      unknown.push({ path, why: "it is too long to be kept, so it could not come back" });
+      continue;
+    }
+    actions.push({ path, to: way.to, now: way.left });
   }
   return { target, actions, kept, unknown };
 }
+
+const CHANGED = "changed after the harness by somebody else, so it stays";
+const TAKEN_AWAY = "taken away after the harness by somebody else, so it does not come back";
 
 /**
  * Does it. Each file is looked at again just before it changes, and is left as it is when it changed since the plan. The rewind writes
@@ -156,7 +183,7 @@ export async function applyRewind(
   const before = new Map<string, MaybeFile>();
   const ready: Action[] = [];
   for (const action of plan.actions) {
-    let seen: Awaited<ReturnType<typeof look>>;
+    let seen: Seen | null;
     try {
       seen = await look(root, action.path);
     } catch (error) {
@@ -170,7 +197,8 @@ export async function applyRewind(
       failed.push({ path: action.path, why: "somebody changed the file, so it was left as it is" });
       continue;
     }
-    const was = await keptOf(record, seen);
+    // What the harness left is in the store already, and the event below names it again.
+    const was = action.now?.content === undefined ? await keptOf(record, seen) : action.now;
     before.set(action.path, was);
     files.push({ path: action.path, before: was, after_sha256: action.to?.sha256 ?? null });
     ready.push(action);
@@ -189,25 +217,41 @@ export async function applyRewind(
     };
     await record.append({ type: "status", payload: begin });
   }
-  for (const action of ready) {
+  const outcomes = new Map<Action, FileChange | Note | null>();
+  const one = async (action: Action): Promise<void> => {
     const was = before.get(action.path) ?? null;
     try {
       if (action.to === null) {
         if (action.now !== null) await takeAway(root, action.path, action.now);
-        removed.push(action.path);
       } else {
         const content = await applying.read(action.to.content ?? []);
-        await putBack(root, action.path, action.now, { state: action.to, content });
-        restored.push(action.path);
+        await putBack(root, action.path, action.now, { state: action.to, content }, rewindId);
       }
-      const after = await keptOf(record, await look(root, action.path));
-      if (!isSame(was, after)) changes.push({ path: action.path, before: was, after });
+      const is = await look(root, action.path);
+      const after = isSame(is?.state ?? null, action.to) ? action.to : await keptOf(record, is);
+      outcomes.set(action, isSame(was, after) ? null : { path: action.path, before: was, after });
     } catch (error) {
-      failed.push({
-        path: action.path,
-        why: `${codeOf(error, "ERR_REWIND")}: ${messageOf(error)}`,
-      });
+      const why = `${codeOf(error, "ERR_REWIND")}: ${messageOf(error)}`;
+      outcomes.set(action, { path: action.path, why });
     }
+  };
+  // Nothing is put back before the last one is taken away: it can stand in the place of a folder.
+  await sideBySide(
+    ready.filter(({ to }) => to === null),
+    one,
+  );
+  await sideBySide(
+    ready.filter(({ to }) => to !== null),
+    one,
+  );
+  for (const action of ready) {
+    const outcome = outcomes.get(action) ?? null;
+    if (outcome !== null && "why" in outcome) {
+      failed.push(outcome);
+      continue;
+    }
+    (action.to === null ? removed : restored).push(action.path);
+    if (outcome !== null) changes.push(outcome);
   }
   const endParts = partsOf(changes);
   for (const [index, part] of endParts.entries()) {
@@ -221,6 +265,17 @@ export async function applyRewind(
     await record.append({ type: "status", payload: end });
   }
   return { rewind: rewindId, restored, removed, kept: plan.kept, unknown: plan.unknown, failed };
+}
+
+/** Each file waits for the disk, and several can wait together. A file has at most 16 MiB, so that is also what the memory holds. */
+const AT_ONCE = 8;
+
+async function sideBySide<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  const waiting = items[Symbol.iterator]();
+  const worker = async () => {
+    for (const item of waiting) await work(item);
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
 }
 
 /**

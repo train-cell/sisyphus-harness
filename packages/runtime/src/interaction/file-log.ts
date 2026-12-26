@@ -6,6 +6,7 @@
  */
 import type { JsonRecord, RunEvent } from "../kernel/run-store.ts";
 import { type FileState, isSame, type MaybeFile } from "./files.ts";
+import type { KeyOf } from "./spelling.ts";
 
 export const BEGIN = "files_begin";
 export const END = "files_end";
@@ -57,8 +58,10 @@ export interface Begin extends JsonRecord {
   readonly summary: string;
   /** Null for a command, which does not say what it will change. */
   readonly files: readonly Announced[] | null;
-  /** False when the project has too many files to look at. Then nobody knows what the command changed. */
+  /** False when the project, or a repository in it, has too many files to look at. Then nobody knows all that the command changed. */
   readonly covered: boolean;
+  /** The command goes on as a job when its call has ended. Such a begin never gets an end. */
+  readonly background?: boolean;
   /** More parts of the same call follow in the next event, with the rest of the files. */
   readonly more?: boolean;
 }
@@ -72,12 +75,12 @@ export interface End extends JsonRecord {
   readonly more: boolean;
 }
 
-/** A call whose changes are not known: it was cut off, or the project was too large to look at. */
+/** A call whose changes are not known: it was cut off, the project was too large to look at, or it was a job in the background. */
 export interface Unknown {
   readonly run_id: string;
   readonly call_id: string;
   readonly summary: string;
-  readonly reason: "cut" | "large";
+  readonly reason: "cut" | "large" | "background";
 }
 
 /** A change in the order of time. One that was cut off has no `after`, only what it was going to be. */
@@ -87,8 +90,16 @@ type Step = { readonly path: string; readonly before: MaybeFile } & (
 );
 
 export class FileLog {
-  readonly #steps: Step[] = [];
+  /** The steps of each file, by the key of its path: a disk can take two spellings for one file. */
+  readonly #files = new Map<string, Step[]>();
+  readonly #keyOf: KeyOf;
   readonly unknown: Unknown[] = [];
+  /** The files of the changes that were cut off and had named them. */
+  readonly cut: { readonly call_id: string; readonly path: string }[] = [];
+
+  constructor(keyOf: KeyOf = (path) => path) {
+    this.#keyOf = keyOf;
+  }
 
   /** Adds the events of one run, or of its end. Runs are added in the order in which they worked. */
   add(runId: string, events: readonly RunEvent[]): void {
@@ -104,7 +115,9 @@ export class FileLog {
       }
       if (payload.phase !== END) continue;
       steps.push(...payload.changes);
-      if (!payload.more) open.delete(payload.call_id);
+      const isLarge = open.get(payload.call_id)?.begin.covered === false;
+      // What was seen of it stands above. The rest stays unknown, so this begin stays open.
+      if (!payload.more && !isLarge) open.delete(payload.call_id);
     }
     // One that was cut off stands where it began: whoever went on with the run has worked after it. From the last one to the first, so that
     // the places of the others stay right.
@@ -114,24 +127,53 @@ export class FileLog {
       }));
       steps.splice(at, 0, ...cut);
     }
-    this.#steps.push(...steps);
+    for (const step of steps) this.#push(step);
     for (const { begin } of open.values()) {
-      const { call_id, summary, files, covered } = begin;
-      if (files === null)
-        this.unknown.push({ run_id: runId, call_id, summary, reason: covered ? "cut" : "large" });
+      const { call_id, summary, files, covered, background } = begin;
+      if (files !== null) {
+        this.cut.push(...files.map(({ path }) => ({ call_id, path })));
+        continue;
+      }
+      const reason = background === true ? "background" : covered ? "cut" : "large";
+      this.unknown.push({ run_id: runId, call_id, summary, reason });
     }
   }
 
+  #push(step: Step): void {
+    const key = this.#keyOf(step.path);
+    const steps = this.#files.get(key) ?? [];
+    this.#files.set(key, steps);
+    // Git can list one file under both of its spellings, and then each change of it is there twice.
+    const last = steps.at(-1);
+    const isTwice =
+      last !== undefined &&
+      last.path !== step.path &&
+      isSame(last.before, step.before) &&
+      ("after" in last && "after" in step ? isSame(last.after, step.after) : false);
+    if (!isTwice) steps.push(step);
+  }
+
+  /** Each file once, under the first name that it had. */
   get paths(): readonly string[] {
-    return [...new Set(this.#steps.map(({ path }) => path))];
+    return [...this.#files.values()].flatMap(([first]) => first?.path ?? []);
+  }
+
+  /** Whether the harness has seen this file under more than one name. */
+  hasNames(path: string): boolean {
+    const steps = this.#files.get(this.#keyOf(path)) ?? [];
+    return steps.some((step) => step.path.normalize("NFC") !== path.normalize("NFC"));
   }
 
   /**
    * What has to become of a file so that it is as it was before the first of these changes. `now` is what it is. Somebody else changed
-   * it when it is not what the harness left, now or before one of the later changes.
+   * it when it is not what the harness left, now or before one of the later changes. `left` is `now` with the handles of its content, as
+   * far as the harness has kept it.
    */
-  wayBack(path: string, now: MaybeFile): { readonly to: MaybeFile } | "nothing" | "foreign" {
-    const steps = this.#steps.filter((step) => step.path === path);
+  wayBack(
+    path: string,
+    now: MaybeFile,
+  ): { readonly to: MaybeFile; readonly left: MaybeFile } | "nothing" | "foreign" {
+    const steps = this.#files.get(this.#keyOf(path)) ?? [];
     const [first] = steps;
     if (first === undefined || isSame(now, first.before)) return "nothing";
     let known = first.before;
@@ -145,7 +187,7 @@ export class FileLog {
         if ((seen?.sha256 ?? null) === step.expected) known = seen;
       }
     }
-    return isSame(now, known) ? { to: first.before } : "foreign";
+    return isSame(now, known) ? { to: first.before, left: known } : "foreign";
   }
 }
 
