@@ -53,8 +53,14 @@ export async function asked<T>(
 /** The `site` port of the memory: the search and the note by its path, asked of the one program of the page. */
 export function memorySiteOf(
   program: MemoryProgram | null,
-): Pick<Site, "memorySearch" | "memoryNote"> {
+): Pick<Site, "memorySearch" | "memoryNote" | "memoryReadFiles"> {
   return {
+    // The index is filled when the program reads the files: the list of what waits asks for that first, as a search does.
+    memoryReadFiles: () =>
+      asked(program, async (client) => {
+        await client.ask("problems");
+        return null;
+      }),
     // The program brings its index in line with the files before the search, in the same turn, so the search sees them as they are.
     memorySearch: ({ project, query, mode, limit }) =>
       asked(program, async (client) => {
