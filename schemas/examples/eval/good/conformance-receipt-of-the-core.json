@@ -13,7 +13,7 @@
     "not_judged": 2,
     "not_judged_tests": [
       "crates/harness-kernel/tests/sockets.rs::a_port_is_open",
-      "packages/cli/test/demo.test.ts::(could not be loaded)"
+      "packages/cli/test/demo.test.ts::(no result)"
     ],
     "not_run": [
       {

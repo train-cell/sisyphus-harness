@@ -56,7 +56,7 @@ MOST_HANGS: Final = 3
 _RUST_NAME: Final = re.compile(r"(?m)^(\S.*): test$")
 # What stands in the place of a name, when a file could not be loaded or did not come to its end,
 # and when an error came that belongs to none of its tests.
-NOT_LOADED: Final = "(could not be loaded)"
+NOT_LOADED: Final = "(no result)"
 LOOSE: Final = "(an error outside of its tests)"
 _BEHIND: Final = "python/harness_eval/core/behind"
 

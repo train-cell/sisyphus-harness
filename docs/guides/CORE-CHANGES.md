@@ -98,7 +98,9 @@ them all.
 No word of the judge names you. Your name, the name of your account and of your computer, your home folder and your mail address are taken out of
 everything that it says, also out of the lines of a failed test.
 
-A small change in TypeScript or Python takes some minutes. One that touches a contract runs almost every test, and that can take an hour or more.
+A small change in TypeScript or Python takes some minutes. One in a part that much of the program uses runs almost every test of its language:
+a repair in `harness_memory` took 39 minutes on a busy Mac, 37 of them for the old Python tests. A change of a contract runs the tests of all
+three languages.
 
 ## When the judge believes a report
 

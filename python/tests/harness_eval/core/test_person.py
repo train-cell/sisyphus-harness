@@ -4,11 +4,14 @@ and one test asks for those of this computer without ever writing one down."""
 from __future__ import annotations
 
 import getpass
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
 from harness_eval.core.finding import Finding
 from harness_eval.core.person import SOMEBODY, hides, words_of_the_person
+from tests.harness_eval.core.core_support import REPO_ROOT
 
 WORDS = {
     "/srv/people/m_perifani",
@@ -61,3 +64,27 @@ def test_every_text_of_the_answer_goes_through_it() -> None:
     said = found.answer(hides(WORDS))
     assert "perifani" not in str(said)
     assert said["checks"][0]["detail"] == f"a.test.ts::knows {SOMEBODY}: says no"
+
+
+def test_the_program_that_the_kernel_starts_does_it_too(tmp_path: Path) -> None:
+    """A file with the name of the person in it, which is none of this commit: the first check says
+    so by its path, and nothing of the change is started."""
+    me = getpass.getuser()
+    path = f"docs/{me}.md"
+    (tmp_path / "docs").mkdir()
+    (tmp_path / path).write_text("x\n", encoding="utf-8")
+    version = {"folder": str(tmp_path), "paths": [path]}
+    question = {
+        **{"kernel": str(tmp_path / "harness-kernel"), "scratch": str(tmp_path)},
+        **{"limit_ms": 60_000, "old": version, "new": version},
+    }
+    judge = ["-I", "-S", "-B", "python/harness_eval/alone.py", "harness_eval.core"]
+    done = subprocess.run(
+        [str(REPO_ROOT / ".venv/bin/python"), *judge],
+        input=json.dumps(question), capture_output=True, text=True, cwd=REPO_ROOT, check=True,
+    )  # fmt: skip
+    (check,) = json.loads(done.stdout)["checks"]
+    assert check["code"] == "ERR_CORE_BASE_MOVED"
+    assert check["detail"] == f"docs/{SOMEBODY}.md"
+    is_said = me in done.stdout + done.stderr
+    assert not is_said
