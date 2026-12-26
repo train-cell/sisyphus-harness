@@ -94,14 +94,18 @@ impl Job {
         Ok(found.ActiveProcesses)
     }
 
-    /// Ends every process and waits until none is left.
+    /// Ends every process and waits until none is left. The call ends those that are there at its moment. One that a process has begun
+    /// just then is there after it, so it is called until nobody is left.
     pub fn end(&self) -> Result<()> {
-        // SAFETY: the job is open. It holds only what this run has started.
-        if unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) } == 0 {
-            return Err(fault("the processes of the command cannot be ended"));
-        }
         let until = Instant::now() + TEARDOWN;
-        while self.count()? > 0 {
+        loop {
+            // SAFETY: the job is open. It holds only what this run has started.
+            if unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) } == 0 {
+                return Err(fault("the processes of the command cannot be ended"));
+            }
+            if self.count()? == 0 {
+                return Ok(());
+            }
             if Instant::now() >= until {
                 return Err(TrustError::new(
                     Code::SandboxTeardown,
@@ -110,6 +114,5 @@ impl Job {
             }
             thread::sleep(PAUSE);
         }
-        Ok(())
     }
 }

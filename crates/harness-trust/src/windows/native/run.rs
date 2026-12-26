@@ -193,32 +193,14 @@ fn watch(wall: &Wall, container: &Container, stop: &Stop) -> Result<Outcome> {
         let _ = to_input.write_all(&words);
     });
 
-    let end = loop {
-        // SAFETY: the process is open.
-        match unsafe { WaitForSingleObject(process.as_raw_handle(), LOOK) } {
-            WAIT_OBJECT_0 => break End::Exited(code_of(&process)?),
-            WAIT_FAILED => return Err(fault("the command cannot be watched")),
-            _ => {}
-        }
-        if stop.is_set() {
-            break End::Stopped;
-        }
-        if began.elapsed() >= wall.limits.wall {
-            break End::Deadline;
-        }
-        if heard
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_too_much
-        {
-            break End::OutputLimit;
-        }
-    };
+    let end = end_of(&process, wall, began, stop, &heard);
     let left_behind = match end {
-        End::Exited(_) => job.count()? as usize,
-        _ => 0,
+        Ok(End::Exited(_)) => job.count(),
+        _ => Ok(0),
     };
+    // Before anything else is said, also an error: the rules of the files go only when nobody is left.
     job.end()?;
+    let (end, left_behind) = (end?, left_behind? as usize);
     let until = Instant::now() + LAST_WORDS;
     while !readers.iter().all(JoinHandle::is_finished) && Instant::now() < until {
         thread::sleep(Duration::from_millis(u64::from(LOOK)));
@@ -233,6 +215,34 @@ fn watch(wall: &Wall, container: &Container, stop: &Stop) -> Result<Outcome> {
         left_behind,
         duration: began.elapsed(),
     })
+}
+
+/// Waits until the command has ended or must end.
+fn end_of(
+    process: &OwnedHandle,
+    wall: &Wall,
+    began: Instant,
+    stop: &Stop,
+    heard: &Mutex<Heard>,
+) -> Result<End> {
+    loop {
+        // SAFETY: the process is open.
+        match unsafe { WaitForSingleObject(process.as_raw_handle(), LOOK) } {
+            WAIT_OBJECT_0 => return code_of(process).map(End::Exited),
+            WAIT_FAILED => return Err(fault("the command cannot be watched")),
+            _ => {}
+        }
+        if stop.is_set() {
+            return Ok(End::Stopped);
+        }
+        if began.elapsed() >= wall.limits.wall {
+            return Ok(End::Deadline);
+        }
+        let heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
+        if heard.is_too_much {
+            return Ok(End::OutputLimit);
+        }
+    }
 }
 
 fn code_of(process: &OwnedHandle) -> Result<i32> {

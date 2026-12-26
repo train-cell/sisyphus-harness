@@ -93,6 +93,7 @@ fn a_command_reads_the_project_and_nothing_else() {
     let read = shop.run(&["type", "a.txt"]);
     assert_eq!(read.end, End::Exited(0), "{read:?}");
     assert_eq!(read.stdout, b"of the project");
+    assert_eq!(read.left_behind, 0, "{read:?}");
     let letter = shop.path("letter.txt");
     for closed in [".env", letter.to_str().unwrap()] {
         let read = shop.run(&["type", closed]);
