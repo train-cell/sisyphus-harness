@@ -132,6 +132,20 @@ describe("the context of a turn", () => {
     });
   });
 
+  it("names the program where the program spoke, and the person where they did", async () => {
+    const sessionId = await session();
+    const words = { role: "user", content: "Τρία τεστ απέτυχαν.", timestamp: 1 } as const;
+    const conversation = conversationOf([words, { ...words, by: "program" }], { sessionId });
+    const turn = { conversation, turnIndex: 2, tokenizerProfileId: profile, usage, pinned };
+    await storesOf(system).snapshots.save(turn);
+    const { messages_manifest } = await system.call("ledger.get_turn_snapshots", {
+      session_id: sessionId,
+      turn_index: 2,
+    });
+    const roles = (messages_manifest as { role: string }[]).map(({ role }) => role);
+    expect(roles).toEqual(["program", "user", "program"]);
+  });
+
   it("is saved once: the same again changes nothing, and another one for the turn is refused", async () => {
     const id = await session();
     const { snapshots } = storesOf(system);

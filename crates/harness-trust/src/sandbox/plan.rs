@@ -1,5 +1,6 @@
 //! Checks the settings of a run and turns them into real paths. What asks for too much is refused here, before anything runs.
 
+use super::git;
 use super::kept::Kept;
 use super::names::{Reach, second_names};
 use super::pattern::Folded;
@@ -108,6 +109,8 @@ pub struct Plan {
     pub(super) folder: PathBuf,
     pub(super) project: Vec<PathBuf>,
     pub(super) tools: Vec<PathBuf>,
+    /// Parts of shared git data. Some may not be there yet.
+    pub(super) git: Vec<PathBuf>,
     pub(super) writable: Vec<PathBuf>,
     pub(super) results: Option<PathBuf>,
     pub(super) protected: Vec<PathBuf>,
@@ -252,11 +255,19 @@ impl Plan {
             .iter()
             .flat_map(|home| KEYS.iter().map(move |name| home.join(name)))
             .collect();
+        // The place itself or a folder above it would open all of it.
+        let is_private = |path: &Path| {
+            closed.iter().any(|place| place.starts_with(path)) || path == Path::new("/private/var")
+        };
+        let has_keys = |path: &Path| keys.iter().any(|place| path.starts_with(place));
+        let mut git = all(&spec.git, real_folder)?;
+        git.retain(|shared| !is_private(shared) && !has_keys(shared));
         let mut plan = Self {
             argv: spec.argv.clone(),
             folder: real_folder(&spec.folder)?,
             project: all(&spec.project, real_folder)?,
             tools: all(&spec.tools, real)?,
+            git: git.iter().flat_map(|shared| git::parts(shared)).collect(),
             writable: all(&spec.writable, real_or_new)?,
             results: spec.results.as_deref().map(real_folder).transpose()?,
             protected: all(&spec.protected, real_or_new)?,
@@ -272,7 +283,7 @@ impl Plan {
             input: spec.input.clone(),
             limits: limits(&spec.limits)?,
             closed: closed.to_vec(),
-            keys,
+            keys: keys.clone(),
         };
         for path in &spec.unsaved {
             if plan.writable.iter().any(|root| overlaps(path, root)) {
@@ -293,15 +304,12 @@ impl Plan {
             plan.writable.push(results.clone());
         }
         for path in plan.project.iter().chain(&plan.tools).chain(&plan.writable) {
-            // The place itself or a folder above it would open all of it.
-            if closed.iter().any(|place| place.starts_with(path))
-                || path == Path::new("/private/var")
-            {
+            if is_private(path) {
                 return Err(refuse(
                     "a home or another private place cannot be opened as a whole",
                 ));
             }
-            if plan.keys.iter().any(|place| path.starts_with(place)) {
+            if has_keys(path) {
                 return Err(refuse("a place with keys cannot be opened"));
             }
         }
@@ -391,7 +399,8 @@ impl Plan {
 
     /// Every folder that the command can read by name.
     pub(super) fn opened(&self) -> impl Iterator<Item = &PathBuf> {
-        self.project.iter().chain(&self.tools).chain(&self.writable)
+        let given = self.project.iter().chain(&self.tools).chain(&self.git);
+        given.chain(&self.writable)
     }
 }
 

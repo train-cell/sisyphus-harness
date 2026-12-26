@@ -82,7 +82,7 @@ export function approvalRoutes(app: App, server: Server): void {
 const answeringLine = (session: Session) => session.device?.line ?? session.kernel;
 
 /** The questions that this session may see: all of them for the person at this computer, and for a device only its own. */
-function visibleTo(session: Session, listed: Listed): readonly ApprovalQuestion[] {
+function visibleTo(session: Pick<Session, "device">, listed: Listed): readonly ApprovalQuestion[] {
   const { device } = session;
   if (device === null) return listed.questions;
   return listed.questions.filter((question) => question.owner_devices.includes(device.id));
@@ -110,7 +110,11 @@ async function openQuestion(
 }
 
 /** What waits for an answer, as this session may see it. Whoever shows questions asks here, so no route shows a device those of others. */
-export function openQuestions(session: Session, listed: Listed, now: number): OpenApprovals {
+export function openQuestions(
+  session: Pick<Session, "device" | "grant">,
+  listed: Listed,
+  now: number,
+): OpenApprovals {
   const { grant } = session;
   const { tampered, fault } = listed;
   return {

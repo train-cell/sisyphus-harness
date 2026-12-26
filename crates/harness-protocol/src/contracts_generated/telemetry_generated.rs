@@ -253,6 +253,8 @@ pub enum SessionRole {
     Summary,
     #[serde(rename = "steer")]
     Steer,
+    #[serde(rename = "program")]
+    Program,
 }
 
 impl Contract for SessionRole {

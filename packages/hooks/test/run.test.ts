@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cancelled } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
+import { SessionMessages } from "../../runtime/src/interaction/messages.ts";
+import { saidIn } from "../../runtime/test/support/kernel-run.ts";
 import { args, call, calls } from "../../runtime/test/support/replay.ts";
 import { commandCheck } from "../../tools/test/support/checks.ts";
 import { compactionSteps } from "../src/compaction.ts";
@@ -174,6 +176,51 @@ describe("new words of the user", () => {
     ]);
     const sources = runner.asked.map(({ input }) => input.arguments);
     expect(sources).toEqual([{ source: "goal" }, { source: "steering" }, { source: "steering" }]);
+  });
+
+  it("pass them also when they waited for the run, and a refused one waits no more", async () => {
+    const line: { messages?: SessionMessages; run?: string } = {};
+    const waiting = async () => (await line.messages?.inboxOf(line.run ?? "")()) ?? [];
+    const sent: string[] = [];
+    const { at, bodies, payloads, runner } = await hooked([noSecrets], {
+      turns: [write, END],
+      prepare: ({ at }) => {
+        line.run = at.contract.run_id;
+        line.messages = new SessionMessages(at.system, at.contract.session_id);
+      },
+      deps: {
+        inbox: async () => {
+          for (const text of ["ο κωδικός είναι 1234", "πιο σύντομα"].filter(
+            (one) => !sent.includes(one),
+          )) {
+            sent.push(text);
+            await line.messages?.steer(line.run ?? "", text, `key-${sent.length}`);
+          }
+          return waiting();
+        },
+      },
+    });
+    const all = bodies.join("\n");
+    expect(all).toContain("πιο σύντομα");
+    expect(all).not.toContain("1234");
+    expect(await payloads("prompt_refused")).toEqual([
+      {
+        phase: "prompt_refused",
+        reason: "the hook words: ένας κωδικός",
+        delivers: expect.any(String),
+      },
+    ]);
+    expect(await waiting()).toEqual([]);
+    // The line is looked at before each request and each change, and the hook hears each message once.
+    const asked = runner.asked.map(({ input }) => input.prompt);
+    expect(asked).toEqual([at.contract.goal, "ο κωδικός είναι 1234", "πιο σύντομα"]);
+    const { session_id } = at.contract;
+    const entries = await saidIn(
+      at.system,
+      { session_id, project_id: at.contract.project.project_id },
+      "steer",
+    );
+    expect(entries).toEqual(["πιο σύντομα"]);
   });
 });
 

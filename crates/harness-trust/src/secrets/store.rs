@@ -52,10 +52,19 @@ pub(crate) fn needed(store: &dyn SecretStore, name: &SecretName) -> Result<Secre
 /// A redactor that knows the secrets with these names. When one is missing or cannot be read there is no redactor, because
 /// nobody could say what comes through.
 pub fn redactor(store: &dyn SecretStore, names: &[SecretName]) -> Result<Redactor> {
-    let secrets: Vec<Secret> = names
-        .iter()
-        .map(|name| needed(store, name))
-        .collect::<Result<_>>()?;
+    redactor_with(store, names, Vec::new())
+}
+
+/// The same, and it knows some that are not stored too.
+pub fn redactor_with(
+    store: &dyn SecretStore,
+    names: &[SecretName],
+    more: Vec<Secret>,
+) -> Result<Redactor> {
+    let mut secrets = more;
+    for name in names {
+        secrets.push(needed(store, name)?);
+    }
     Ok(Redactor::new(&secrets))
 }
 

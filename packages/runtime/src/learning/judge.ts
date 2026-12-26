@@ -8,12 +8,15 @@ export type Done = Pick<Round, "acts" | "answer" | "failures" | "ended">;
 
 const PLACES: readonly Place[] = ["command", "path", "written", "answer"];
 
+/** An act that worked, or one that nobody could say yes to: the model chose it (D47). */
+export const counted = (act: Act): boolean => act.ok || act.unasked === true;
+
 export function holds(expects: Expectation, done: Done): boolean {
   switch (expects.kind) {
     case "uses": {
       // What did not work, and what was only printed, was not used.
       const worked = done.acts
-        .filter((act) => act.ok)
+        .filter(counted)
         .map((act) => (act.kind === "command" ? { ...act, target: workIn(act.target) } : act));
       return expects.places.some((place) =>
         textsIn({ ...done, acts: worked }, place).some((text) => names(text, expects.term)),

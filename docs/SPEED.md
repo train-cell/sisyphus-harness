@@ -74,3 +74,25 @@ that a turn took 176 ms (p50) at load 25.
 What could still be saved, and is not done: the four events are four writes to the disk. Two of them could share one, if a crash
 between them is still told apart. The settings of git are read before each look, because a file of the project can name a program that
 git would start.
+
+## The copies of files before a change
+
+A change that names its files (an `edit` or a `write`) looks at those files only, before and after the change. A command (`bash`)
+looks at the whole project: every file that git does not ignore (or, in a folder without git, every file but `node_modules`) is
+looked at, and a file is read again only when its inode, size, mtime or ctime have changed. Copies go to a private folder that is
+removed when the call ends. Measured in a project of 5,000 files in 50 folders, on this computer, with the snapshot layer alone
+(`packages/runtime/test/interaction/snapshots.test.ts` takes the look of the whole project; the times below were taken with a
+temporary test that ran the same host, then deleted): an edit of one named file takes 6 ms the first time and 2 ms the next; a
+command takes 1,762 ms the first time (it copies and hashes the project) and 92 ms the next one. The first look is the cost of the
+copies; the next ones are the cost of the stat calls. `--no-snapshots` on `run` takes the layer away, and rewind then cannot bring
+the files back. The record keeps only what changed, as content of the run's own record.
+
+In a project of 19,602 files in 200 folders (3 KB each, the most that is looked at is 20,000) the first look takes 2.3 s and the next one
+0.12 s, and the copies take 97 MiB of the disk until the run ends. The copies of a run whose program was killed go when that run has ended
+and another one begins.
+
+A rewind of 5,000 files waits for the disk once for each file that comes back, so that no file is half there after a power cut. Measured
+on 2026-12-26 at load 11 to 15: bringing them back took 70 s one after the other, and the whole test (a change of 5,000 files, its rewind
+and the rewind of that) 80 s. Now eight files wait together, what the harness has kept already is not kept again, and the same content
+goes to the kernel once an hour: the whole test takes 34 s. Each other content is still one write of the kernel with a wait for the disk.
+A method of the kernel that takes many at once would save most of that, and is not there.
