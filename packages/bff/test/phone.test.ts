@@ -230,6 +230,29 @@ describe("what a phone may start", () => {
     expect(sent.status).toBe(201);
     expect(began).toBe(1);
   });
+
+  it("a phone whose mark is taken away while its session is open may not send a message", async () => {
+    // stands in: the project that the sessions belong to, and the terminal that begins the run of a message.
+    const project = { id: "demo", name: "demo", branch: async () => "main" };
+    let began = 0;
+    const continueRun = async (wish: { session_id: string; goal: string }) => {
+      began += 1;
+      return { run_id: `run-phone-took-${began}`, session_id: wish.session_id };
+    };
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, project, continueRun } });
+    const owner = await Browser.signIn(server);
+    const acting = await phoneOf(server, owner, { acts_for_owner: true });
+    await lab.run("run-phone-mark");
+    const sessionId = (await owner.read<RunView>("/runs/run-phone-mark")).run.session_id;
+    // The owner takes the mark away with the kernel, as `devices disallow` does, while the phone's session stays open.
+    await lab.at.owner.call("trust.device_pair", { device_id: acting.id, acts_for_owner: false });
+    const refused = await acting.ask("POST", `/sessions/${sessionId}/messages`, {
+      command_id: "cmd-taken-said",
+      text: "Please read the notes.",
+    });
+    expect(refused.status).toBe(403);
+    expect(began).toBe(0);
+  });
 });
 
 describe("what a phone sees and takes", () => {
