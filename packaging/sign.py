@@ -74,7 +74,7 @@ def sign_with_test_key(sums: Path, folder: Path) -> Path:
             "ec_paramgen_curve:P-256",
             "-out",
             str(key),
-        ],  # fmt: skip
+        ],
         ["openssl", "pkey", "-in", str(key), "-pubout", "-out", str(public)],
         ["openssl", "dgst", "-sha256", "-sign", str(key), "-out", str(signature), str(sums)],
         [
@@ -86,7 +86,7 @@ def sign_with_test_key(sums: Path, folder: Path) -> Path:
             "-signature",
             str(signature),
             str(sums),
-        ],  # fmt: skip
+        ],
     ]
     for command in commands:
         done = subprocess.run(command, capture_output=True, text=True, check=False)
