@@ -41,9 +41,24 @@ export interface ServeOptions {
   readonly channelSteady?: boolean;
   /** The project in which the channels work (the folder in which `daemon start` was run). */
   readonly project?: string;
+  /** Asked by the system or the person (Ctrl-C, SIGTERM, SIGHUP): the program ends at once, also in the pause between two looks. */
+  readonly signal?: AbortSignal;
 }
 
-export type ServeEnd = "stopped" | "already_running";
+export type ServeEnd = "stopped" | "already_running" | "interrupted";
+
+/** A pause that ends early when the signal comes: the listener is taken away when the pause ends, so that no look leaves one behind. */
+const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
+  new Promise((done) => {
+    if (signal?.aborted === true) return done();
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      done();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
 
 /** `connection` is the system connection of the program: the lease and the stop lock are bound to it. */
 export async function serve(
@@ -108,6 +123,7 @@ export async function serve(
   });
   try {
     for (;;) {
+      if (options.signal?.aborted === true) return "interrupted";
       const now = new Date().toISOString();
       try {
         const asked = !(await takeLock(connection, STOP_LOCK, `${OWNER}-look`));
@@ -130,7 +146,7 @@ export async function serve(
         };
       }
       save(last_look_at);
-      await new Promise((done) => setTimeout(done, lookMs));
+      await pause(lookMs, options.signal);
     }
   } finally {
     stopping.abort();

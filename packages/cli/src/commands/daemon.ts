@@ -147,8 +147,10 @@ export const daemonServe: Command = {
       ...optional("channelMostMs", numberOf(given, "channel-most-ms")),
       channelSteady: given.options["channel-steady"] === true,
       project: textOf(given, "project") ?? io.cwd,
+      signal: io.interrupted,
     });
-    return end === "already_running" ? EXIT.denied : EXIT.success;
+    if (end === "already_running") return EXIT.denied;
+    return end === "interrupted" ? EXIT.interrupted : EXIT.success;
   },
 };
 
