@@ -163,9 +163,13 @@ describe("a task from the phone", () => {
     await expect.poll(() => reply()).toContain("Έγραψα το b.txt.");
     const [run] = (await shop.at.system.call("run.list", {})).runs;
     const trace_id = run?.run_id ?? "";
-    const spans = await shop.at.system.call("ledger.query_trace", { trace_id });
-    const turns = spans.filter(({ name }) => name === "harness.turn");
-    expect(turns).toHaveLength(2);
+    const written = () => shop.at.system.call("ledger.query_trace", { trace_id });
+    const turnsIn = (spans: Awaited<ReturnType<typeof written>>) =>
+      spans.filter(({ name }) => name === "harness.turn");
+    // The last turn of a trace is written when the run has ended, with the count of what was lost, and the phone can have its answer before that.
+    await expect.poll(async () => turnsIn(await written()).length).toBe(2);
+    const spans = await written();
+    const turns = turnsIn(spans);
     for (const { attributes } of turns)
       expect(attributes).toMatchObject({ origin_id: "user", surface: "whatsapp" });
     // The words of the message are in no span: the trace says how the run went and not what was asked.
