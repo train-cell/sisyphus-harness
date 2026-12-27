@@ -90,9 +90,10 @@ import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { flagsFor, isOn } from "./flags.ts";
+import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
+import { scheduleDesk } from "./job-wish.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
@@ -318,6 +319,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser },
+      // The contract says whether the run may, and it says so only for a run of a person (`begin`).
+      calendar: contract.tool_classes.includes("cron")
+        ? scheduleDesk({
+            ...{ system, run, model: model.name, note },
+            hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
+          })
+        : null,
       watchSearch: () => {
         const end = trace.note("harness.memory.retrieve", trace.now, {});
         return (found) =>
@@ -505,6 +513,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       system,
       contract,
       model: model.info,
+      exact: {
+        provider_id: model.provider.id,
+        model_id: model.info.id,
+        model_version: model.facts.version,
+        quantization: model.facts.quantization,
+      },
       profile: profile.settings,
       flags: contextFlags,
       prefix,

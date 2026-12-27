@@ -1,12 +1,17 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
 import { acp } from "./commands/acp.ts";
+import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
+import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
+import { cronTask } from "./commands/cron-task.ts";
+import { daemon, daemonServe, daemonStart, daemonStatus, daemonStop } from "./commands/daemon.ts";
+import { daemonWorker } from "./commands/daemon-worker.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { devices, devicesAllow, devicesDisallow, devicesRemove } from "./commands/devices.ts";
@@ -19,6 +24,7 @@ import { gateway } from "./commands/gateway.ts";
 import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hooks.ts";
 import { gatewayAnswer, gatewayQuestions } from "./commands/gateway-questions.ts";
 import { gatewayRevoke, gatewayToken, gatewayTokens } from "./commands/gateway-tokens.ts";
+import { gatewayWhatsapp } from "./commands/gateway-whatsapp.ts";
 import { history, sessions } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
@@ -26,7 +32,7 @@ import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
-import { models, modelsFind, modelsUse } from "./commands/models.ts";
+import { models, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
@@ -38,6 +44,7 @@ import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
+import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { grow } from "./grow/grow.ts";
@@ -63,6 +70,7 @@ export const COMMANDS: readonly Command[] = [
   explain,
   inspect,
   costs,
+  traceExport,
   fork,
   history,
   sessions,
@@ -83,6 +91,7 @@ export const COMMANDS: readonly Command[] = [
   gatewayToken,
   gatewayTokens,
   gatewayRevoke,
+  gatewayWhatsapp,
   gatewayHook,
   gatewayHooks,
   gatewayUnhook,
@@ -105,12 +114,30 @@ export const COMMANDS: readonly Command[] = [
   modelsFind,
   modelsAdd,
   modelsCheck,
+  modelsTokens,
   modelsUse,
   keySet,
   keyStatus,
   jobs,
   jobsRead,
   jobsStop,
+  cron,
+  cronAdd,
+  cronTask,
+  cronRun,
+  cronPause,
+  cronResume,
+  cronHistory,
+  daemon,
+  daemonStart,
+  daemonStop,
+  daemonStatus,
+  daemonServe,
+  daemonWorker,
+  away,
+  awayOn,
+  awayOff,
+  awayStatus,
   keyDelete,
   benchHardware,
   benchModel,

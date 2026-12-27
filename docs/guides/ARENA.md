@@ -257,6 +257,15 @@ when
 - it still has the output of our program open: only its children can have that pipe;
 - one of these started it.
 
+A number alone never counts: the system gives the number of a program that has ended to another one,
+on a busy computer within minutes. So the start time of a process is asked again right before each
+signal, and the runner waits for its program only when everything of it is gone: until then the number
+of the program, which is that of its group too, belongs to nobody else. Whoever starts the runner so
+that nobody tells it how a program ends (`SIGCHLD` ignored) gets `ERR_NOT_STARTED`.
+
+Programs that go on in new ones while they are stopped have to stand still first (`SIGSTOP`), all of
+them, and then they end. When some still come, they are named (`ERR_NOT_STOPPED`).
+
 Reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone is every other process of yours that began
 during the attempt and stands in its folder, or that has no parent and has a file below that folder
 open or a program from there running. It may be your own shell. When somebody still has the output of
@@ -270,13 +279,16 @@ free place.
 
 **Not seen** is a program that leaves its parents within a quarter of a second, clears its
 environment, closes its output and goes to another folder, or to one whose path has more than 1,023
-letters. It can live on into the next attempt. The same holds for a program of macOS itself such as
+letters. A lost one may also start such a program in the moment when it is told to end. It can live on
+into the next attempt. The same holds for a program of macOS itself such as
 `/bin/sleep` that left its parents, unless it stands in the folder, because macOS does not show the
 environment of those. On Linux a start time comes from the clock, so a clock that is set during a
 run can make a process that we started look like another one; then it is reported and not stopped.
 Nobody looks at the libraries that a program has loaded. A lost program that goes on in a new process
-every few milliseconds is gone before anybody can ask what it has in its environment. And a sandbox
-around the runner that forbids nothing but the open files of others is not noticed.
+every few milliseconds is gone before anybody can ask what it has in its environment. An arm gains no
+more by it than by a cleared environment, which is easier: a program that lives on beside the next
+arms. And a sandbox around the runner that forbids nothing but the open files of others is not
+noticed.
 
 ## An arms file
 

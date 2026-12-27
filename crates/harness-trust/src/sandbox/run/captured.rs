@@ -2,7 +2,7 @@
 
 use super::super::talk::{self, Talk};
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,6 +18,8 @@ pub(in super::super) struct Captured {
     /// What comes after the limit is still taken, and forgotten but for the last bytes of each stream.
     is_emptied: bool,
     tails: Mutex<[Vec<u8>; 2]>,
+    /// How many bytes came, also after the limit.
+    count: AtomicU64,
     is_over: AtomicBool,
     readers: AtomicUsize,
 }
@@ -29,6 +31,7 @@ impl Captured {
             limit,
             is_emptied: false,
             tails: Mutex::default(),
+            count: AtomicU64::new(0),
             is_over: AtomicBool::new(false),
             readers: AtomicUsize::new(0),
         }
@@ -46,8 +49,14 @@ impl Captured {
         self.is_over.load(Ordering::SeqCst)
     }
 
+    /// So many bytes have come until now.
+    pub(in super::super) fn count(&self) -> u64 {
+        self.count.load(Ordering::SeqCst)
+    }
+
     /// Keeps what fits. False when the limit is reached.
     pub(in super::super) fn add(&self, stream: usize, bytes: &[u8]) -> bool {
+        self.count.fetch_add(bytes.len() as u64, Ordering::SeqCst);
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
         let used = streams[0].len() + streams[1].len();
         let fits = bytes.len().min(self.limit.saturating_sub(used));

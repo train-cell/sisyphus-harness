@@ -2,6 +2,7 @@
 
 use crate::clock::{self, InSeconds};
 use crate::exam::Exams;
+use crate::growth::Growth;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::jobs::Jobs;
@@ -9,6 +10,7 @@ use crate::logs;
 use crate::maintenance::Calls;
 use crate::provider::Flights;
 use crate::secret_place::{self, SecretPlace};
+use crate::server::places_for_clients;
 use crate::servers::Servers;
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
@@ -21,6 +23,7 @@ use harness_ledger::{Clock, Ledger, RandomIds};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, RecoveryAction, RecoveryReport, Store};
 use harness_tokenizer::count::Book;
+use nix::sys::resource::{Resource, getrlimit};
 use rand::random;
 use std::io;
 use std::path::PathBuf;
@@ -52,6 +55,8 @@ pub struct App {
     /// The same for a change of the core, which takes much longer. A person who installs a plugin does not wait for it.
     pub checking_core: Mutex<()>,
     pub flights: Flights,
+    /// What the requests to models without a tokenizer file have in tokens.
+    pub growth: Growth,
     pub instance_id: String,
     /// What this kernel could not do as it should.
     pub troubles: Arc<Troubles>,
@@ -66,6 +71,8 @@ pub struct App {
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
     pub clients: AtomicUsize,
+    /// So many may be open at the same time.
+    pub most_clients: usize,
     /// What they ask for now, and when somebody last did.
     pub calls: Calls,
 }
@@ -170,6 +177,7 @@ impl App {
             checking: Mutex::default(),
             checking_core: Mutex::default(),
             flights: Flights::default(),
+            growth: Growth::default(),
             instance_id,
             troubles,
             tokens,
@@ -178,6 +186,7 @@ impl App {
             tokenizers: Book::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
+            most_clients: places_for_clients(getrlimit(Resource::RLIMIT_NOFILE)?.0),
             calls: Calls::new(Instant::now()),
         };
         logs::line(

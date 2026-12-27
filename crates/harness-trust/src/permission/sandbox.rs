@@ -90,38 +90,31 @@ impl Engine {
         planning.check(request).verdict == Verdict::Allow
     }
 
-    /// The real places behind the names of a scope, as far as the manifest of an organ has them too. A name counts only when
-    /// the engine would find a file under it: a link, another spelling or a name outside the project opens nothing.
+    /// The real places behind the names of a scope, as far as the manifest of an organ and the row of a scheduled job have them too. A name
+    /// counts only when the engine would find a file under it: a link, another spelling or a name outside the project opens nothing.
     fn places(&self, names: &[String], permission: PermissionName) -> Vec<PathBuf> {
-        let narrower = self
-            .rights
-            .organ
-            .as_ref()
-            .map(|grants| scopes(grants, permission).unwrap_or_default());
-        let mut found: Vec<PathBuf> = match narrower {
-            None => names
-                .iter()
-                .filter_map(|name| real_place(self.guard.root(), name))
-                .collect(),
+        let narrower = self.rights.organ.iter().chain(&self.jobs);
+        let names = narrower.fold(names.to_vec(), |names, grants| {
+            let granted = scopes(grants, permission).unwrap_or_default();
             // Of two places where one holds the other, the smaller one is in both.
-            Some(granted) => {
-                let within = |inner: &[String], outer: &[String]| -> Vec<PathBuf> {
-                    let is_in = |name: &&String| covers_path(outer, name.trim_end_matches('/'));
-                    inner
-                        .iter()
-                        .filter(is_in)
-                        .filter_map(|name| real_place(self.guard.root(), name))
-                        .collect()
-                };
-                let mut both = within(names, &granted);
-                both.extend(within(&granted, names));
-                both
-            }
-        };
+            let mut both = within(&names, &granted);
+            both.extend(within(&granted, &names));
+            both
+        });
+        let mut found: Vec<PathBuf> = names
+            .iter()
+            .filter_map(|name| real_place(self.guard.root(), name))
+            .collect();
         found.sort();
         found.dedup();
         found
     }
+}
+
+/// The places that lie in one of the outer ones.
+fn within(inner: &[String], outer: &[String]) -> Vec<String> {
+    let is_in = |name: &&String| covers_path(outer, name.trim_end_matches('/'));
+    inner.iter().filter(is_in).cloned().collect()
 }
 
 /// The real path of a place in the project. Its last name may be missing, and then it can be made.

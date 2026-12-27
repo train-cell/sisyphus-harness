@@ -15,6 +15,7 @@ import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { NOTHING_ALLOWED } from "@harness/browser";
 import { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "@harness/context";
 import { isOn as doorIsOpen, GATEWAY_FLAGS } from "@harness/gateways";
+import { WHATSAPP_FLAG } from "@harness/gateways/whatsapp";
 import { HOOKS_FLAG, hooksAreOn } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG, isOn as wayIsOn } from "@harness/orchestrator";
 import { KernelError } from "@harness/protocol";
@@ -28,7 +29,13 @@ import {
 } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { VoiceFlags } from "../../../voice/src/flags.ts";
+import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flags.ts";
+import {
+  NIGHT_HOUR,
+  NIGHT_MINUTES,
+  nightHour,
+  nightMinutes,
+} from "../../src/daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
@@ -64,8 +71,6 @@ type Rows = readonly FeatureFlag[];
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
     "record.screen": { sign: /\bRecordings\b/, read: screenMayBeRecorded },
-    "voice.hear": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("hear") },
-    "voice.speak": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("speak") },
   };
 const SURFACES = ["packages/cli/src", "packages/bff/src", "packages/gateways/src", "apps/web/src"];
 
@@ -129,6 +134,9 @@ const fromRows =
   async () =>
     read(await storedFlags(shop.at.system));
 
+/** What stands for every model. */
+const valueIn = (rows: Rows, flag_id: string) => rows.find((row) => row.flag_id === flag_id)?.value;
+
 /** The readers of one part, for every flag in its own table. */
 const readersOf = <Name extends string>(
   flags: Readonly<Record<Name, { readonly flag_id: string }>>,
@@ -158,6 +166,8 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         system: shop.at.system,
         // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
         helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+        // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.
+        calendar: { propose: () => Promise.reject(new Error("nobody proposes here")) },
         browser: new RunBrowser({
           ...{ folder: shop.at.home, allowed: NOTHING_ALLOWED, system: shop.at.system },
           projectId: "none",
@@ -176,6 +186,12 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ),
   // The doors ask the kernel themselves, once for each request.
   ...readersOf(GATEWAY_FLAGS, (name) => () => doorIsOpen(shop.at.system, GATEWAY_FLAGS[name])),
+  ...readersOf({ whatsapp: WHATSAPP_FLAG }, () => () => doorIsOpen(shop.at.system, WHATSAPP_FLAG)),
+  ...readersOf(VOICE_FLAGS, (name: VoiceFlag) =>
+    fromRows((rows) => new VoiceFlags(rows).isOn(name)),
+  ),
+  [NIGHT_HOUR.flag_id, fromRows((rows) => nightHour(valueIn(rows, NIGHT_HOUR.flag_id)))],
+  [NIGHT_MINUTES.flag_id, fromRows((rows) => nightMinutes(valueIn(rows, NIGHT_MINUTES.flag_id)))],
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
@@ -203,7 +219,17 @@ async function engineSees(id: string): Promise<boolean> {
   return JSON.parse(stdout) as boolean;
 }
 
-const off = (value: unknown): boolean => value === false || value === 0;
+/** The two that switch nothing on: a number of the person for the nightly work, whose steps have switches of their own. */
+const OTHER_NUMBERS: Readonly<Record<string, string>> = {
+  [NIGHT_HOUR.flag_id]: "5",
+  [NIGHT_MINUTES.flag_id]: "60",
+};
+const offOf = (flag_id: string): unknown =>
+  flag_id in OTHER_NUMBERS
+    ? KNOWN_FLAGS.find((one) => one.flag_id === flag_id)?.off.value
+    : undefined;
+const off = (value: unknown, begins: unknown = undefined): boolean =>
+  begins === undefined ? value === false || value === 0 : value === begins;
 
 it("goes through every flag of the program, from off to on and off again, and every flag that the code defines is in the list", async () => {
   const problems: string[] = [];
@@ -223,21 +249,23 @@ it("goes through every flag of the program, from off to on and off again, and ev
     (await shop.cli(["flags", "--json"])).json() as { flags: { flag_id: string; value: unknown }[] }
   ).flags;
   for (const { flag_id, value } of listed) {
-    if (!off(value)) problems.push(`${flag_id} is not off at the beginning`);
+    if (!off(value, offOf(flag_id))) problems.push(`${flag_id} is not off at the beginning`);
   }
 
   for (const { flag_id, off: offValue } of KNOWN_FLAGS) {
     const counted = offValue.kind === "number";
-    const onWord = counted ? "2" : "on";
-    const offWord = counted ? "0" : "off";
-    const expectOn = counted ? 2 : true;
+    const begins = offOf(flag_id);
+    const onWord = OTHER_NUMBERS[flag_id] ?? (counted ? "2" : "on");
+    const offWord = counted ? String(begins ?? 0) : "off";
+    const expectOn = counted ? Number(onWord) : true;
     const seen = READERS.get(flag_id);
     if (seen === undefined) {
       problems.push(`${flag_id}: this test does not know which part reads it`);
       continue;
     }
 
-    if (!off(await seen())) problems.push(`${flag_id}: the part reads it on before any switch`);
+    if (!off(await seen(), begins))
+      problems.push(`${flag_id}: the part reads it on before any switch`);
 
     const turnedOn = await shop.cli(["flags", "set", flag_id, onWord]);
     if (turnedOn.exit !== 0) problems.push(`${flag_id}: could not be switched on: ${turnedOn.err}`);
@@ -246,7 +274,7 @@ it("goes through every flag of the program, from off to on and off again, and ev
     const turnedOff = await shop.cli(["flags", "set", flag_id, offWord]);
     if (turnedOff.exit !== 0)
       problems.push(`${flag_id}: could not be switched off: ${turnedOff.err}`);
-    if (!off(await seen())) problems.push(`${flag_id}: the part does not see it off again`);
+    if (!off(await seen(), begins)) problems.push(`${flag_id}: the part does not see it off again`);
   }
 
   // The owner's switch: a connection that is not the owner's may not turn it on, and the owner's may.

@@ -255,6 +255,21 @@ export const TABLE: readonly Entry[] = [
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
+  row("GET", "/api/v1/daemon", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    why: "what `daemon status` says: the lasting program, the last and the next job, the channels, the nightly work and what waits for the person; the page changes nothing",
+    query: ["language"],
+    answer: "DaemonView",
+    needs: ["site"],
+    via: [
+      "guards.lock_holder",
+      "cron.list",
+      "cron.history",
+      "trust.approval_list",
+      "promotion.candidates",
+    ],
+  }),
   row("GET", "/api/v1/budget", "system", "session", {
     scope: "person",
     inPlan: false,
@@ -662,12 +677,14 @@ export const TABLE: readonly Entry[] = [
     needs: ["system"],
     via: ["tokenizer.list_profiles"],
   }),
+  // Works out again what was learned about a model without a tokenizer file. It changes nothing: a switch is another row.
   row("POST", "/api/v1/tokenizer/calibrate", "tokenizer", "local", {
     scope: "person",
-    body: ["command_id", "model_id"],
-    command: true,
-    answer: "none",
-    missing: KERNEL_NO("calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6)"),
+    body: ["provider_id", "model_id"],
+    answer:
+      "TokenizerDrift: what was learned, whether it is in use, and how often it would have helped",
+    needs: ["system"],
+    via: ["tokenizer.calibrate_drift"],
   }),
 
   // Providers, secrets, MCP and webhooks

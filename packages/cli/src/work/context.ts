@@ -4,6 +4,7 @@
  */
 import {
   BackgroundCompaction,
+  CALIBRATED_PROFILE,
   type CompactionInput,
   type CompactionPolicy,
   type CompactionPorts,
@@ -21,15 +22,17 @@ import {
   KernelSnapshots,
   languageAfter,
   type PinnedState,
+  PLAIN_PROFILE,
   Room,
   readStateMessage,
   rulesIn,
   type SharedLook,
   type StablePrefix,
   type SummaryWriter,
+  type TextClass,
 } from "@harness/context";
 import { HookError } from "@harness/hooks";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
+import type { CalibratedModel, ContractTypes, KernelClient } from "@harness/protocol";
 import type {
   ContextDoor,
   ModelInfo,
@@ -45,6 +48,8 @@ export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
   readonly contract: TaskContract;
   readonly model: ModelInfo;
+  /** Exactly this model, as its server says who it is: what was learned about another version does not count for it. */
+  readonly exact: CalibratedModel;
   /** What works for this model: when it is time to shorten the conversation. */
   readonly profile: ContractTypes["ProfileSettings"];
   readonly flags: ContextFlags;
@@ -89,8 +94,8 @@ const WAYS = ["hf_json", "calibrated", "bytes"] as const;
 type Way = (typeof WAYS)[number];
 const worse = (one: Way, other: Way): Way =>
   WAYS.indexOf(one) > WAYS.indexOf(other) ? one : other;
-/** The profile of a count that no tokenizer file has made. */
-const NO_TOKENIZER = "estimate-without-tokenizer";
+/** The profiles of a count that no tokenizer file has made. */
+const WITHOUT_FILE: readonly string[] = [PLAIN_PROFILE, CALIBRATED_PROFILE];
 
 /** A size of text in tokens, and how it was counted. */
 interface Sized {
@@ -126,7 +131,8 @@ const AROUND = 8;
 
 export function runContext(options: RunContextOptions): RunContext {
   const { system, contract, model, flags, prefix, note, firstTurn } = options;
-  const counter = new KernelCounter(system, model.id);
+  const isLearning = flags.isOn("calibrated_counts");
+  const counter = new KernelCounter(system, model.id, isLearning ? options.exact : null);
   // A snapshot is taken before the request of its turn, so it has the hooks that led to it: the ones of the turn before.
   const snapshots = new KernelSnapshots(
     system,
@@ -141,7 +147,9 @@ export function runContext(options: RunContextOptions): RunContext {
     procedural_allowance_tokens: options.profile.procedural_allowance_tokens,
   };
   /** Sizes by the message itself: the loop hands the same objects over again. */
-  const sizes = new WeakMap<object, Sized>();
+  let sizes = new WeakMap<object, Sized>();
+  /** How the newest text without a tokenizer file was counted. Null before the first one. */
+  let learned: string | null = null;
   let prefixSize: Sized | null = null;
   let catalogTokens: number | null = null;
   /** The messages of the request before, in this run. */
@@ -149,11 +157,20 @@ export function runContext(options: RunContextOptions): RunContext {
   let isFirst = true;
   let isTold = false;
 
-  const count = async (text: string): Promise<Sized> => {
-    const counted = await counter.count(text);
+  const count = async (text: string, textClass?: TextClass): Promise<Sized> => {
+    const counted = await counter.count(text, textClass === undefined ? {} : { textClass });
     if (!counted.available) return { tokens: Buffer.byteLength(text), way: "bytes" };
     const { upper_bound, profile_id } = counted.count;
-    return { tokens: upper_bound, way: profile_id === NO_TOKENIZER ? "calibrated" : "hf_json" };
+    const hasFile = !WITHOUT_FILE.includes(profile_id);
+    if (!hasFile) learned = profile_id;
+    return { tokens: upper_bound, way: hasFile ? "hf_json" : "calibrated" };
+  };
+  const countPrefix = async (): Promise<Sized> => {
+    const tools = JSON.stringify(prefix.tools);
+    if (!isLearning) return count(`${tools}\n${prefix.text}`);
+    // The tools are a kind of text of their own, and what was learned about them is not true for the prompt.
+    const [ofTools, ofText] = [await count(tools, "tool_schema"), await count(prefix.text)];
+    return { tokens: ofTools.tokens + ofText.tokens, way: worse(ofTools.way, ofText.way) };
   };
   const sizeOf = async (message: ContextMessage): Promise<Sized> => {
     const known = sizes.get(message);
@@ -195,18 +212,26 @@ export function runContext(options: RunContextOptions): RunContext {
     // The spans of this request: its count, and the slots that the count filled. Begun here, written once the sizes are known.
     const endCount = options.trace?.note("harness.tokenizer.count", turn, { model_id: model.id });
     const endContext = options.trace?.note("harness.context.append", turn, {});
-    prefixSize ??= await count(`${JSON.stringify(prefix.tools)}\n${prefix.text}`);
-    let history = 0;
-    let appended = 0;
-    let way = prefixSize.way;
-    for (const message of messages) {
-      const size = await sizeOf(message);
-      history += size.tokens;
-      if (!sent.has(message)) appended += size.tokens;
-      way = worse(way, size.way);
+    const all = async () => {
+      prefixSize ??= await countPrefix();
+      const found = { system: prefixSize.tokens, history: 0, appended: 0, way: prefixSize.way };
+      for (const message of messages) {
+        const size = await sizeOf(message);
+        found.history += size.tokens;
+        if (!sent.has(message)) found.appended += size.tokens;
+        found.way = worse(found.way, size.way);
+      }
+      return found;
+    };
+    const before = learned;
+    let counted = await all();
+    // The model has begun to count in another way, or enough was learned meanwhile. The sizes from before are of the other way.
+    if (isLearning && before !== null && learned !== before) {
+      [sizes, prefixSize] = [new WeakMap(), null];
+      counted = await all();
     }
+    const { system: systemTokens, history, appended, way } = counted;
     sent = new WeakSet(messages);
-    const systemTokens = prefixSize.tokens;
     const usage = {
       system: systemTokens,
       procedural: 0,
@@ -215,7 +240,8 @@ export function runContext(options: RunContextOptions): RunContext {
       history,
       output_reserve: model.maxOutputTokens,
     };
-    const profile = (await counter.profile())?.profile.profile_id ?? NO_TOKENIZER;
+    const profile = (await counter.profile())?.profile.profile_id ?? learned ?? PLAIN_PROFILE;
+    if (profile === CALIBRATED_PROFILE) flags.fired("calibrated_counts");
     endCount?.({
       profile_id: profile,
       predicted_tokens: systemTokens + history,

@@ -332,17 +332,17 @@ def test_rows_that_grew_are_an_error_and_not_a_wrong_list(monkeypatch: pytest.Mo
 def test_a_system_that_answers_only_a_part_of_the_questions_is_an_error(
     monkeypatch: pytest.MonkeyPatch, what: str
 ) -> None:
-    # stands in: a macOS that tells more about one of these than the one we know, or nothing
+    real, kinds = bare_table._asked, {"file": 1, "socket": 2, "pipe": 6}
     if what == "environment":
-        real = bare_table._asked
         asks = bare_table._STARTED_WITH
-        monkeypatch.setattr(bare_table, "_asked", lambda *q: b"" if q[0] == asks else real(*q))
+        rule: tuple[str, object] = "_asked", lambda *q: b"" if q[0] == asks else real(*q)
     elif what == "memory":
-        monkeypatch.setattr(bare_table, "_ABOUT_MEMORY", (4, 88))
+        rule = "_ABOUT_MEMORY", (4, 88)
     else:
-        kind = {"file": 1, "socket": 2, "pipe": 6}[what]
-        question, size = bare_table._ABOUT[kind]
-        monkeypatch.setitem(bare_table._ABOUT, kind, (question, size - 8))
+        question, size = bare_table._ABOUT[kinds[what]]
+        rule = "_ABOUT", {**bare_table._ABOUT, kinds[what]: (question, size - 8)}
+    # stands in: a macOS that tells more about one of these than the one we know, or nothing
+    monkeypatch.setattr(bare_table, *rule)
 
     with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
         process_table()

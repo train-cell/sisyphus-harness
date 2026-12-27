@@ -60,6 +60,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_LINE_MISSING", "ERR_STALE_ANCHOR", "ERR_STALE_BASE", "ERR_FILE_EXISTS"),
             *("ERR_PATH_KIND", "ERR_PATH_INVALID", "ERR_CODE_QUESTION"),
             *("ERR_LINK", "ERR_NOTE_MEMBER"),
+            # It reads a page before it has opened one, or names an address where no page goes.
+            *("ERR_BROWSER_NO_PAGE", "ERR_BROWSER_ADDRESS"),
         }
     ),
     RETRIEVAL_FAILURE: frozenset(

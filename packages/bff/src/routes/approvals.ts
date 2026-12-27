@@ -2,7 +2,7 @@
  * Questions to the person, and the answers (plan Appendix B and C). The page sends back what it has shown: the revision and the digest of
  * the question. The kernel has the last word. It looks at the record itself and takes one answer only, whichever page or terminal is first.
  */
-import { type ApprovalQuestion, askedChange } from "@harness/protocol";
+import { type ApprovalQuestion, askedChange, isWorkingJob } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
@@ -52,12 +52,15 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `only you can say yes to a program of somebody else, at a terminal: ${server.ports.command} approve ${short_code}`,
           );
-        // No route shows a device the lines of a change, and nobody says yes to what they cannot read (plan §13).
-        if (isYes && session.device !== null && askedChange(approval) !== null)
+        // No route shows a device the lines of a change, and nobody says yes to what they cannot read (plan §13). A job that works stays when
+        // the phone is gone, and the kernel takes no yes of a device to it.
+        const forComputer =
+          askedChange(approval) !== null ? "change" : isWorkingJob(approval) ? "job" : null;
+        if (isYes && session.device !== null && forComputer !== null)
           throw new ApiError(
             403,
             "ERR_NEEDS_TERMINAL",
-            `a phone cannot show the whole change here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
+            `a phone cannot show the whole ${forComputer} here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
           );
         const { status, decision_revision } = await change(answeringLine(session), (kernel) =>
           kernel.call("trust.approval_resolve", {

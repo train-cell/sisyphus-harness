@@ -79,18 +79,25 @@ export interface ContractParts {
   /** Paths below the project that may change. All of it when nobody has said less. */
   readonly scope?: readonly string[];
   readonly hasServers?: boolean;
+  /** Whether the run may propose a job to the person (`schedule`). Never for the work of a job. */
+  readonly mayPropose?: boolean;
   /** The switch of the browser is on, and this is a run of a person. A plan never has it. */
   readonly hasBrowser?: boolean;
   /** Only tools of these kinds. Absent: all that the mode allows. */
   readonly kinds?: readonly Kind[] | undefined;
 }
 
-export function contractOf(parts: ContractParts): TaskContract {
-  const { project, mode, scope = [], kinds } = parts;
+/** The kinds of tools that a run of this mode has. `kinds` leaves out what is not in it. */
+export function classesFor(
+  mode: Mode,
+  {
+    hasServers = false,
+    hasBrowser = false,
+    mayPropose = false,
+    kinds,
+  }: Pick<ContractParts, "hasServers" | "hasBrowser" | "mayPropose" | "kinds">,
+): Kind[] {
   const changes = mode !== "plan";
-  // The checks at the end are no tool of the model, so their kind stays.
-  const isWanted = (kind: Kind): boolean =>
-    kinds === undefined || kind === "test" || kinds.includes(kind);
   const classes: readonly Kind[] = [
     "read",
     "search",
@@ -100,9 +107,17 @@ export function contractOf(parts: ContractParts): TaskContract {
     "code",
     "agent",
     ...(changes ? (["edit", "write", "test"] as const) : []),
-    ...(changes && parts.hasBrowser === true ? (["browser"] as const) : []),
-    ...(parts.hasServers === true ? (["mcp"] as const) : []),
+    ...(changes && hasBrowser ? (["browser"] as const) : []),
+    ...(hasServers ? (["mcp"] as const) : []),
+    ...(changes && mayPropose ? (["cron"] as const) : []),
   ];
+  // The checks at the end are no tool of the model, so their kind stays.
+  return classes.filter((kind) => kinds === undefined || kind === "test" || kinds.includes(kind));
+}
+
+export function contractOf(parts: ContractParts): TaskContract {
+  const { project, mode, scope = [] } = parts;
+  const changes = mode !== "plan";
   return {
     run_id: parts.runId,
     session_id: parts.sessionId,
@@ -113,7 +128,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     acceptance_checks: [...parts.checks],
     mode,
     editable_scope: changes ? (scope.length === 0 ? ["."] : [...scope]) : [],
-    tool_classes: classes.filter(isWanted),
+    tool_classes: classesFor(mode, parts),
     privacy: parts.privacy,
     caps: { ...parts.caps },
   };

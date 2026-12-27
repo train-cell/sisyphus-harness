@@ -43,14 +43,16 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway unhook NAME` | takes no webhooks of a sender any more |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
+| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, and `allow-approvals` or `deny-approvals` for your account ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
+| `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer |
@@ -73,6 +75,15 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
+| `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
+| `away off` | you are back |
+| `away status` | the same as `away` |
+| `daemon` | the lasting program of this home, with its three commands ([AWAY.md](AWAY.md)) |
+| `daemon start` | starts the lasting program of this home in the background: the jobs, the channels and the nightly work. Nothing starts it by itself |
+| `daemon status` | whether it runs, which job was last and which is next, the channels, the night, and what waits for you |
+| `daemon stop` | asks it to end, and waits until it has |
+| `daemon serve` | the lasting program itself, in this terminal, until Ctrl-C |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |
@@ -83,6 +94,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models find PORT...` | asks model servers on this computer for their list |
 | `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
+| `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
@@ -90,6 +102,13 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
+| `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
+| `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron run JOB` | asks for one run of a job now, when it is free |
+| `cron pause JOB` | stops a job until you resume it |
+| `cron resume JOB` | lets it run again from now on |
+| `cron history JOB` | its runs, newest first |
 | `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. It names each file before it asks. A change of somebody else stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open. A rewind that was killed is ended by the next one, which finishes its work; `rewind` of the killed one's ID undoes what it did |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
@@ -776,11 +795,16 @@ number is a candidate for going away.
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives the result of a read again while nothing has changed |
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
+| `daemon.night_hour` | the hour when the nightly work of the lasting program begins, on the clock of this computer: 0 to 23, and 3 when nothing is set |
+| `daemon.night_minutes` | so many minutes the nightly work may take in one night, all its steps together: 10 to 720, and 240 when nothing is set ([AWAY.md](AWAY.md)) |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
 | `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses. Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
+| `voice.hear` | Turns a voice note into a request with a local program |
+| `voice.speak` | Also gives an answer as sound, with a local voice |
+| `gateway.whatsapp` | `sisyphus gateway` connects the owner's WhatsApp chat, through a plugin whose folder (`packages/gateways/src/whatsapp`) can be removed: everything else works without it. Set up first: `sisyphus gateway whatsapp setup`, `status`, `remove` |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
 | `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |
@@ -792,6 +816,7 @@ number is a candidate for going away.
 | `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
+| `tokenizer.calibrated` | counts for a model without a tokenizer file with what its provider has counted before, instead of from the letters alone. `sisyphus models tokens` says whether enough was learned |
 | `tools.grown` | lets a run use the tools of the tool packs that the harness has grown; the model finds them with `tool_search`, and each call asks the kernel |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
@@ -801,6 +826,7 @@ number is a candidate for going away.
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
+| `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
@@ -830,7 +856,7 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
-  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall` and `tools.helper` give.
+  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall`, `tools.schedule` and `tools.helper` give.
   Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and

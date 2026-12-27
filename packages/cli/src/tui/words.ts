@@ -54,8 +54,10 @@ export async function contractFor(
   around: {
     readonly env: Io["env"];
     readonly appHome: string;
-    /** Who does it, and so to whom the words may go. */
-    readonly choose: (goal: string) => Promise<Pick<ContractParts, "privacy" | "hasBrowser">>;
+    /** Who does it, and so to whom the words may go, and whether that model may use the browser or propose a job. */
+    readonly choose: (
+      goal: string,
+    ) => Promise<Pick<ContractParts, "privacy" | "hasBrowser" | "mayPropose">>;
     /** The copy of the project, when the task works in one of its own. */
     readonly inCopy: (project: FoundProject) => Promise<FoundProject>;
   },

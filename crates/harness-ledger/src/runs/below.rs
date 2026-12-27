@@ -170,6 +170,15 @@ fn takes_over(tx: &Transaction<'_>, line: &[Step], changes_nothing: bool) -> Res
     }
 }
 
+/// Whether work that begins later, when this run is long over, would have a right that the run does not have. Its turns and its time are its own.
+pub fn check_no_wider(run: &TaskContract, later: &TaskContract) -> Result<()> {
+    let mut run = run.clone();
+    run.caps.max_turns = None;
+    run.caps.max_wall_ms = None;
+    run.deadline_utc = None;
+    check_rights(&run, later)
+}
+
 /// Whether the lower contract asks for something that the upper one does not have.
 fn check_rights(above: &TaskContract, below: &TaskContract) -> Result<()> {
     let wider = |path: &str, message: &str| {

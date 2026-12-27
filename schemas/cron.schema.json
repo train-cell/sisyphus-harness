@@ -178,7 +178,7 @@
         },
         "permissions_applied": {
           "type": "boolean",
-          "description": "False: the permissions are only stored, and a run may do what its task contract allows. The kernel says this in every answer."
+          "description": "True: the kernel refuses a run of the job whatever the permissions do not name, beside the task contract. False: they are only stored. The kernel says it in every answer."
         },
         "enabled": {
           "type": "boolean",
@@ -205,6 +205,9 @@
           "type": "integer",
           "description": "Failed runs in a row. Reset by a success.",
           "minimum": 0
+        },
+        "paused": {
+          "$ref": "#/$defs/JobPause"
         }
       },
       "required": [
@@ -222,6 +225,26 @@
         "consecutive_failures"
       ],
       "additionalProperties": false
+    },
+    "JobPause": {
+      "type": "object",
+      "description": "Who paused a job, and when. A job that runs has none, and neither has one that was paused before this was kept.",
+      "properties": {
+        "at_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "by": {
+          "$ref": "#/$defs/PausedBy"
+        }
+      },
+      "required": ["at_utc", "by"],
+      "additionalProperties": false
+    },
+    "PausedBy": {
+      "type": "string",
+      "description": "owner: the owner, at this computer. program: a program of the harness, for example on the word of the owner in a chat. failures: the kernel itself, after five failures in a row.",
+      "enum": ["owner", "program", "failures"],
+      "maxLength": 8
     },
     "CronExecution": {
       "type": "object",

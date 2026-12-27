@@ -57,9 +57,11 @@ sys.stdout.buffer.write(go(Path(sys.argv[1]), sys.argv[2]).stdout)
 """
 
 
-def runner(tmp_path: Path, code: str, *, largest_file: int = 0) -> subprocess.Popen[bytes]:
+def runner(
+    tmp_path: Path, code: str, *, largest_file: int = 0, start: str = RUNNER
+) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
-        [sys.executable, "-c", RUNNER, str(tmp_path), code, str(largest_file)],
+        [sys.executable, "-c", start, str(tmp_path), code, str(largest_file)],
         cwd=Path(__file__).parents[3],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -305,7 +307,8 @@ def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
     code = child.replace("child.stdout.readline()\n", "") + "time.sleep(60)"
 
     def lose(who: Identity) -> None:
-        wait_for((tmp_path / "child.pid").exists, "the child")
+        place = tmp_path / "child.pid"
+        wait_for(lambda: place.exists() and bool(place.read_bytes()), "the number of the child")
         lose_the_list(monkeypatch)
 
     before = open_files()

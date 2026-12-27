@@ -158,6 +158,23 @@ impl Daemon {
     pub fn kill_holder(&self, records: &Path) {
         kill(Self::holder(records), Signal::SIGKILL).unwrap();
     }
+
+    /// The `docker run` that this holder has started: its one child.
+    pub fn kill_docker_run(&self, records: &Path) {
+        let holder = Self::holder(records).to_string();
+        let done = Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid="])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&done.stdout).into_owned();
+        let pairs = text.lines().filter_map(|line| line.trim().split_once(' '));
+        let found: Vec<i32> = pairs
+            .filter(|(_, above)| above.trim() == holder)
+            .map(|(own, _)| own.parse().unwrap())
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        kill(Pid::from_raw(found[0]), Signal::SIGKILL).unwrap();
+    }
 }
 
 impl Drop for Daemon {

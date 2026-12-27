@@ -224,9 +224,15 @@ describe("trust and guards through the typed client", () => {
     expect(held).toEqual({ locks, is_new: true, trial: null });
     const again = system.call("guards.acquire_lock", { locks, owner: "run-2" });
     expect(await refusal(again)).toBe("ERR_LOCKED");
+    const [name] = locks;
+    if (name === undefined) throw new Error("one lock");
+    expect(await system.call("guards.lock_holder", name)).toEqual({
+      holder: { owner: "run-1", since_utc: expect.stringMatching(/^\d{4}-.*Z$/) },
+    });
     expect(await system.call("guards.release_lock", { locks, owner: "run-1" })).toEqual({
       released: true,
     });
+    expect(await system.call("guards.lock_holder", name)).toEqual({ holder: null });
 
     const call = {
       run_id: "run-1",

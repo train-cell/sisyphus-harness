@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Home, contract, fresh_clocked, runs::key, seed_session_on};
-use harness_ledger::budget::{self, AtMost, Reservation, Sending, use_once};
+use harness_ledger::budget::{self, AtMost, Reservation, Sending, is_unsent, use_once};
 use harness_ledger::runs::{self, SubmitRun};
 use harness_ledger::{Ledger, LedgerError};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
@@ -58,7 +58,10 @@ fn code<T: std::fmt::Debug>(result: Result<T, LedgerError>) -> &'static str {
 fn a_reservation_is_used_once_and_says_what_it_allows() {
     let (_home, ledger) = world();
     let entry = reserved(&ledger, RUN, 1, Some("big"));
+    // To ask whether it is open uses nothing up.
+    assert!(is_unsent(&ledger, &sending(&entry)).unwrap());
     let used = use_once(&ledger, &sending(&entry)).unwrap();
+    assert!(!is_unsent(&ledger, &sending(&entry)).unwrap());
     assert_eq!((used.tokens, used.cost_usd), (10, Some(0.5)));
     assert_eq!(used.model_id.as_deref(), Some("big"));
     assert_eq!(
@@ -107,6 +110,9 @@ fn a_reservation_for_something_else_is_refused_and_not_used_up() {
         ),
     ] {
         assert_eq!(code(use_once(&ledger, &wrong)), code_of_it, "{wrong:?}");
+        // The lease is compared by whoever takes the call, and the rest is asked here too.
+        let is_open = is_unsent(&ledger, &wrong).unwrap();
+        assert_eq!(is_open, code_of_it == "ERR_STALE_LEASE", "{wrong:?}");
     }
     assert!(use_once(&ledger, &sending(&entry)).is_ok());
     // A list of models asks no model.

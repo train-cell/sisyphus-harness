@@ -13,7 +13,8 @@ import { type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
-import { type ModelsFile, readModels } from "../models/settings.ts";
+import { findModel, type ModelsFile, readModels } from "../models/settings.ts";
+import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
 import { count } from "../show/look.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
@@ -54,7 +55,8 @@ type Answer = Omit<Finding, "id" | "name">;
 interface Check {
   readonly id: string;
   readonly name: string;
-  look(around: Around): Promise<Answer>;
+  /** Null when there is nothing to say: then it has no line. */
+  look(around: Around): Promise<Answer | null>;
 }
 
 const WAIT_MS = 10_000;
@@ -267,6 +269,7 @@ const CHECKS: readonly Check[] = [
   },
   { id: "models", name: "Models", look: modelsAnswer },
   { id: "ability", name: "Its changes here", look: abilityAnswer },
+  { id: "tokens", name: "Count of tokens", look: tokensAnswer },
   {
     id: "keys",
     name: "Keys",
@@ -316,7 +319,8 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
   for (const { id, name, look } of CHECKS) {
     around.signal.throwIfAborted();
     try {
-      findings.push({ id, name, ...(await look(around)) });
+      const answer = await look(around);
+      if (answer !== null) findings.push({ id, name, ...answer });
     } catch (error) {
       around.signal.throwIfAborted();
       // The words of an error can quote a file of the person. A report has its code.
@@ -381,6 +385,23 @@ async function abilityAnswer({ kernel, asksServers, isReport, signal }: Around):
   return level.reason === "measured"
     ? ok("ability.measured", levelText(level))
     : limited("ability.level", levelText(level), measure);
+}
+
+/** Only when a better count would have helped and nobody has switched it on. It is said, and switched on by nobody here. */
+async function tokensAnswer({ kernel, isReport }: Around): Promise<Answer | null> {
+  const { default: name, providers } = await readModels(kernel.appHome);
+  const found = name === null ? null : findModel(providers, name);
+  if (found === null) return null;
+  const chosen = { providers: [{ ...found.provider, models: [found.model] }] };
+  const [told] = await tokensOf(chosen, kernel);
+  if (told === undefined || told.worth_it === 0 || told.is_switched_on || told.why === "exact")
+    return null;
+  const model = isReport ? "PROVIDER/MODEL" : told.name;
+  return limited(
+    "tokens.worth_it",
+    `${count(told.worth_it, "time")} in 30 days the plain count was in the way, and a better one is switched off`,
+    `${BRAND.command} models tokens ${model}`,
+  );
 }
 
 function known({ providers }: ModelsFile): string {

@@ -242,6 +242,7 @@ describe("/voice", () => {
     expect(modes.command("a", "voice audio")).toBeNull();
     expect(modes.command("a", "/voices audio")).toBeNull();
     expect(modes.of("a")).toBe("text");
-    expect([answerMode("auto", true), answerMode("auto", false)]).toEqual(["audio", "text"]);
+    expect([answerMode("auto", true), answerMode("auto", false)]).toEqual(["both", "text"]);
+    expect([answerMode("audio", false), answerMode("text", true)]).toEqual(["audio", "text"]);
   });
 });

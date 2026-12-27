@@ -327,6 +327,26 @@ def test_what_somebody_else_takes_from_us_is_not_the_doing_of_the_program(
     assert not alive(child_pid(tmp_path))
 
 
+def test_many_children_one_after_the_other_take_no_place_from_anybody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A long build starts hundreds of programs, and a few of them live at the same time.
+    monkeypatch.setattr(bounded, "SAMPLE_S", 0.01)
+    monkeypatch.setattr(bounded, "MANY_PROCESSES", 10)
+    pid = tmp_path / "child.pid"
+    # stands in: programs of somebody else that take every place when the children have ended
+    monkeypatch.setattr(bounded, "has_room", lambda: not wrote_and_lives(pid))
+    build = (
+        "import os, time\nfor _ in range(30):\n    if os.fork() == 0:\n        time.sleep(0.1)\n"
+    )
+    build += "        os._exit(0)\n    os.wait()\n"
+
+    with pytest.raises(ArenaError) as lost_sight:
+        go(tmp_path, build + WAITS.format(pid=str(pid)) + "time.sleep(60)")
+
+    assert lost_sight.value.code == NO_PROCESS_TABLE
+
+
 def test_a_moment_without_room_is_no_crowd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bounded, "CROWDED_LOOKS", 2)
     monkeypatch.setattr(bounded, "SAMPLE_S", 0.05)

@@ -225,6 +225,8 @@ export class KernelTools implements KernelAccess {
       return await this.#commands.call("trust.run_place", { ...about, ...words, ...inside }, time);
     } catch (error) {
       const effect = await this.#fate(error, before);
+      // The kernel has a code of its own for a stop in each step before the command begins.
+      if (effect === "none") refuseIfStopped();
       throw new ToolError(codeOf(error, "ERR_TOOL_FAILED"), messageOf(error), effect);
     } finally {
       ended.abort();

@@ -31,10 +31,15 @@ const PILOT = "pilot";
 
 export type Texts = Readonly<Record<string, string>>;
 
-/** The place of a version of the harness's own parts: a skill, a policy or a context, in ring 2A. */
-function placeOf(artifact_id: string): Place {
+/** Who decides after the gate: the owner, or nobody but the gate (Ring 2A with the switch of the owner). */
+type Decides = "owner" | "automatic";
+/** The way in which the owner says yes, when it is another one than the usual. */
+type SaysYes = () => Promise<void>;
+
+/** The place of a version of the harness's own parts: a skill, a policy or a context, in ring 2A when the test names no other ring. */
+export function placeOf(artifact_id: string, ring: Place["ring"] = "ring_2a"): Place {
   const kind = KINDS[artifact_id.split(".")[0] ?? ""] ?? "prompt_module";
-  return { kind, ring: "ring_2a" };
+  return { kind, ring };
 }
 
 /** The files of a setting for a model. */
@@ -233,8 +238,15 @@ export class Changes {
     return found.candidate;
   }
 
-  /** The word of the gate. A part of ring 2B has the receipt of the kit first: the kernel starts the kit itself. */
-  async decide(id: string, decision: "accept" | "reject"): Promise<void> {
+  /**
+   * The word of the gate. A part of ring 2B has the receipt of the kit first: the kernel starts the kit itself. `decides` says who decides
+   * after the gate: the owner, or the gate itself (`automatic`, Ring 2A: the change is then a line of the daily digest, and no card).
+   */
+  async decide(
+    id: string,
+    decision: "accept" | "reject",
+    decides: Decides = "owner",
+  ): Promise<void> {
     const candidate = await this.#candidate(id);
     if (candidate.trust_ring === "ring_2b")
       await this.#system.call("promotion.check_part", { candidate_id: id });
@@ -244,7 +256,7 @@ export class Changes {
       ...{ format: "gate_decision/1", candidate_id: id, artifact_id: candidate.artifact_id },
       ...{ trust_ring: candidate.trust_ring, candidate_sha256: candidate.candidate_sha256 },
       ...{ baseline_sha256: candidate.baseline_sha256, experiment_id: "plan-of-a-test" },
-      ...{ decision, decides: "owner" },
+      ...{ decision, decides },
       checks: [
         {
           ...{ check: "regression", ...(decision === "accept" ? passed : failed) },
@@ -290,23 +302,30 @@ export class Changes {
     return sha256;
   }
 
-  /** A change that the gate and the owner have accepted, and that is watched in a project. */
+  /**
+   * A change that the gate and the owner have accepted, and that is watched in a project. With `automatic` nobody is asked after the gate:
+   * the kernel allows that only with a sealed Ring 0 and the switch of the owner (`sealedKernel`).
+   */
   async watched(
     id: string,
     artifact_id: string,
     texts: Texts,
     project: string,
     place: Place = placeOf(artifact_id),
+    decides: Decides = "owner",
   ): Promise<string> {
     const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
-    await this.#watch(id, project);
+    await this.#watch(id, project, decides);
     return sha256;
   }
 
-  async #watch(id: string, project: string, sayYes = () => this.yes(id)): Promise<void> {
-    await this.decide(id, "accept");
-    await this.step("promotion.start_shadow", id, project);
-    await sayYes();
+  async #watch(id: string, project: string, decides: Decides | SaysYes = "owner"): Promise<void> {
+    const isAutomatic = decides === "automatic";
+    await this.decide(id, "accept", isAutomatic ? "automatic" : "owner");
+    if (!isAutomatic) {
+      await this.step("promotion.start_shadow", id, project);
+      await (decides === "owner" ? this.yes(id) : decides());
+    }
     await this.step("promotion.start_shadow", id, project);
   }
 
@@ -323,15 +342,21 @@ export class Changes {
   }
 
   /** The same, and then tried in conversations that all go well, until it is in use. */
-  async tried(id: string, artifact_id: string, texts: Texts, place?: Place): Promise<string> {
+  async tried(
+    id: string,
+    artifact_id: string,
+    texts: Texts,
+    place?: Place,
+    decides: Decides = "owner",
+  ): Promise<string> {
     const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
-    await this.wins(id);
+    await this.wins(id, decides);
     return sha256;
   }
 
-  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. `sayYes`: how the owner says yes to it. */
-  async wins(id: string, sayYes?: () => Promise<void>): Promise<void> {
-    await this.#watch(id, PILOT, sayYes);
+  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. A function in `decides` is how the owner says yes to it. */
+  async wins(id: string, decides: Decides | SaysYes = "owner"): Promise<void> {
+    await this.#watch(id, PILOT, decides);
     await this.#toTrial(id);
     while ((await this.story(id)).status === "canary") {
       await this.conversation();
@@ -341,12 +366,22 @@ export class Changes {
     if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
   }
 
+  /** A change of the gate alone that cannot choose in a conversation, so that the kernel takes it back by itself. */
+  async failed(id: string, artifact_id: string, texts: Texts): Promise<void> {
+    const project = "pilot-of-a-failure";
+    await this.watched(id, artifact_id, texts, project, undefined, "automatic");
+    await this.conversation(project, "error");
+    await this.step("promotion.start_canary", id);
+  }
+
   /**
-   * One new conversation of the project "pilot" with one task that is solved. No model has a part in it: the kernel only sees how it ends.
-   * Gives the version that it had of each change.
+   * One new conversation of a project, "pilot" when nothing is said, with one task that is solved. No model has a part in it: the kernel only
+   * sees how it ends. Gives the version that it had of each change.
    */
-  async conversation(): Promise<Readonly<Record<string, string>>> {
-    const project_id = PILOT;
+  async conversation(
+    project_id = PILOT,
+    new_choice = "yes",
+  ): Promise<Readonly<Record<string, string>>> {
     this.#number += 1;
     const run_id = `run-talk-${this.#number}`;
     const { session_id } = await this.#system.call("ledger.session_create", {
@@ -358,7 +393,7 @@ export class Changes {
     const { versions } = await this.#system.call("promotion.versions", { run_id });
     for (const { arm, candidate_id } of versions)
       if (arm === "shadow") {
-        const choices = [{ what: "compaction", old_choice: "no", new_choice: "yes" }];
+        const choices = [{ what: "compaction", old_choice: "no", new_choice }];
         await this.#system.call("promotion.note_shadow", { candidate_id, run_id, choices });
       }
     if (run_token == null) throw new Error("the run has begun without a token");

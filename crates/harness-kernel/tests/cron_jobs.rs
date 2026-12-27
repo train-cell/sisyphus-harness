@@ -47,6 +47,32 @@ fn listed(owner: &mut Client) -> Value {
     owner.call("cron.list", json!({"limit": 10}))["result"]["items"][0].clone()
 }
 
+/// The kernel knows who pauses a job from the connection and not from the words of the caller.
+#[test]
+fn a_paused_job_says_who_paused_it_and_when() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = client(&home, "owner.token");
+    let mut program = client(&home, "system.token");
+    owner.call("cron.register", new_job(json!({})));
+    let one = json!({"job_id": "job-a"});
+    for (who, by) in [(&mut owner, "owner"), (&mut program, "program")] {
+        let before = common::now();
+        let answer = who.call("cron.pause", one.clone());
+        let paused = &answer["result"]["paused"];
+        assert_eq!(paused["by"], json!(by), "{answer}");
+        let at = paused["at_utc"].as_str().unwrap();
+        assert!(
+            before.as_str() <= at && at <= common::now().as_str(),
+            "{at}"
+        );
+        let resumed = who.call("cron.resume", one.clone());
+        assert_eq!(resumed["result"].get("paused"), None, "{resumed}");
+    }
+    let lie = json!({"job_id": "job-a", "paused": {"by": "failures"}});
+    assert!(program.call("cron.pause", lie).get("error").is_some());
+}
+
 #[test]
 fn a_job_is_asked_for_now_by_the_owner_and_a_resume_brings_its_new_plan() {
     let home = Home::new();
@@ -222,9 +248,9 @@ fn an_unreadable_job_is_listed_by_name_and_can_be_paused() {
     drop(kernel);
 }
 
-/// The kernel keeps the permissions of a job, and nothing limits its runs to them yet. A right that nobody applies must not look like one.
+/// The kernel holds the runs of a job to its permissions (`cron_run_rights.rs`), and whoever registers one cannot say so in its place.
 #[test]
-fn every_answer_about_a_job_says_that_its_permissions_are_not_applied() {
+fn every_answer_about_a_job_says_that_its_permissions_are_applied() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut owner = client(&home, "owner.token");
@@ -234,13 +260,13 @@ fn every_answer_about_a_job_says_that_its_permissions_are_not_applied() {
         let made = owner.call("cron.register", job)["result"].clone();
         assert_eq!(
             (&made["permissions"], &made["permissions_applied"]),
-            (&permissions, &json!(false)),
+            (&permissions, &json!(true)),
             "{made}"
         );
     }
     let page = owner.call("cron.list", json!({"limit": 10}))["result"].clone();
     for job in page["items"].as_array().unwrap() {
-        assert_eq!(job["permissions_applied"], json!(false), "{job}");
+        assert_eq!(job["permissions_applied"], json!(true), "{job}");
     }
     let pretends = new_job(json!({"name": "άλλη", "job_id": "job-c", "permissions_applied": true}));
     let refused = owner.call("cron.register", pretends);

@@ -32,7 +32,7 @@ fn resource_status_reports_the_connections_and_the_free_space_to_the_system() {
     let status = system.call("kernel.resource_status", json!({}));
     assert_eq!(
         status["result"]["max_clients"],
-        json!(64),
+        json!(256),
         "answer {status}"
     );
     assert!(status["result"]["clients"].as_u64().unwrap_or(0) >= 1);

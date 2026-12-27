@@ -134,6 +134,12 @@ export function cronRoutes(app: App, server: Server): void {
     );
   });
 
+  // The lasting program that starts the jobs. The site reads it in the same way as the terminal does.
+  route(app, server, "GET", "/api/v1/daemon", async (c) => {
+    const language = c.req.query("language");
+    return answer(c, await of(server, "daemonView")(language === undefined ? {} : { language }));
+  });
+
   route(app, server, "POST", "/api/v1/cron/proposals", async (c, _session, input) =>
     answer(c, await of(server, "proposeJob")(wishOf(input.fields))),
   );

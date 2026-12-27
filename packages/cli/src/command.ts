@@ -13,6 +13,14 @@ export interface Invocation {
   readonly kernel: KernelDoor;
   /** Colors and widths of this terminal. */
   readonly look: Look;
+  /** IDs that a surface of this program gives a run. Only the program sets them: no word of a person reads into them. */
+  readonly assigned?: Assigned;
+}
+
+/** The ID of the run that a surface begins, and the conversation that it goes on with. */
+export interface Assigned {
+  readonly run_id?: string;
+  readonly session_id?: string;
 }
 
 export interface Command extends CommandShape {

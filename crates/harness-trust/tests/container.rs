@@ -124,6 +124,19 @@ fn a_command_runs_in_its_container_and_nothing_is_left() {
     assert!(calls[2].windows(2).any(|pair| pair == who), "{calls:?}");
 }
 
+/// A caller can give a command less than the usual, and its container gets the same.
+#[test]
+fn a_container_has_the_limits_of_its_command() {
+    let mut scene = scene();
+    scene.spec.limits.open_files = 64;
+    scene.spec.limits.file_bytes = 1 << 20;
+    scene.run("true").unwrap();
+    let words = scene.daemon.call("run").unwrap();
+    for limit in ["--ulimit=nofile=64:64", "--ulimit=fsize=1048576:1048576"] {
+        assert!(words.iter().any(|word| word == limit), "{words:?}");
+    }
+}
+
 /// The words of a container are drawn from the plan of the command, so what nobody reads is closed here too.
 #[test]
 fn what_no_command_reads_is_closed_in_the_container() {
@@ -366,7 +379,18 @@ fn a_killed_holder_leaves_no_container() {
     scene.nothing_is_left();
 }
 
-/// The same when Docker does not remove it: that the holder is gone says nothing about the container.
+/// Somebody kills `docker run`. The command did not end by itself, so there is no code of it, and nobody says one.
+#[test]
+fn a_docker_run_that_was_killed_is_no_end_of_the_command() {
+    let scene = scene();
+    let error =
+        while_it_runs(&scene, |_| scene.daemon.kill_docker_run(&scene.records)).unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown);
+    scene.nothing_is_left();
+}
+
+/// The same when Docker does not remove it: that the holder is gone says nothing about the container. The error says that somebody goes on with
+/// it, and that is this kernel.
 #[test]
 fn a_killed_holder_and_a_docker_that_does_not_remove_are_no_end() {
     let mut scene = scene();
@@ -379,9 +403,9 @@ fn a_killed_holder_and_a_docker_that_does_not_remove_are_no_end() {
     assert_eq!(error.code(), Code::SandboxTeardown);
     let said = error.message();
     assert!(said.contains("nobody knows whether"), "{said}");
+    assert!(said.contains("within ten minutes"), "{said}");
     assert_eq!(scene.daemon.containers(), scene.left());
     scene.daemon.stop_saying("stubborn");
-    assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     scene.nothing_is_left();
 }
@@ -547,13 +571,65 @@ fn a_copy_of_the_records_removes_nothing() {
     scene.nothing_is_left();
 }
 
-/// A folder that was moved is no copy: the record is not at its old place any more.
+/// A folder that was moved is no copy: the record is not at its old place any more. A program that moves one file after the other can leave the
+/// empty folders there.
 #[test]
 fn records_that_were_moved_find_their_container() {
+    for leaves_folders in [false, true] {
+        let mut scene = left_behind();
+        let moved = scene.daemon.top().join("moved");
+        fs::rename(&scene.records, &moved).unwrap();
+        let first = std::mem::replace(&mut scene.records, moved);
+        if leaves_folders {
+            fs::create_dir_all(first.join(&scene.left()[0]).join("home")).unwrap();
+        }
+        assert_eq!(sweep(&scene.records), [""; 0]);
+        wait_for(|| scene.left().is_empty().then_some(()));
+        scene.nothing_is_left();
+    }
+}
+
+/// Whoever moves a folder to a bigger disk often leaves a link at its old place. That leads to this same record, and to no first one. A Mac
+/// also has a second name for each folder of its disk.
+#[test]
+fn one_folder_with_two_names_is_no_copy() {
     let mut scene = left_behind();
     let moved = scene.daemon.top().join("moved");
     fs::rename(&scene.records, &moved).unwrap();
+    symlink(&moved, &scene.records).unwrap();
     scene.records = moved;
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+    if cfg!(target_os = "macos") {
+        let scene = left_behind();
+        let own = scene.records.strip_prefix("/").unwrap();
+        let other_name = PathBuf::from("/System/Volumes/Data").join(own);
+        assert_ne!(other_name.canonicalize().unwrap(), scene.records);
+        assert_eq!(sweep(&other_name), [""; 0]);
+        wait_for(|| scene.left().is_empty().then_some(()));
+        scene.nothing_is_left();
+    }
+}
+
+/// The place of the first record is there and nobody may look into it, so nobody can tell whether this one is a copy. Then nothing is touched, and
+/// the caller is told the name.
+#[test]
+fn a_record_whose_first_place_is_closed_is_left_alone() {
+    let scene = left_behind();
+    let name = scene.left().pop().unwrap();
+    let copy = scene.daemon.top().join("copy");
+    fs::create_dir_all(copy.join(&name)).unwrap();
+    let record = |of: &PathBuf| of.join(&name).join("record.json");
+    fs::copy(record(&scene.records), record(&copy)).unwrap();
+    let mode = |mode| fs::set_permissions(&scene.records, Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    assert_eq!(sweep(&copy), std::slice::from_ref(&name));
+    std::thread::sleep(Duration::from_secs(1));
+    mode(0o700);
+    assert_eq!(scene.daemon.call("rm"), None);
+    assert!(record(&copy).exists());
+    assert_eq!(scene.daemon.containers(), scene.left());
     assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     scene.nothing_is_left();
@@ -645,6 +721,29 @@ fn a_whole_record_that_nobody_can_read_stays() {
     wait_for(|| (!scene.left().contains(&"harness-0".to_owned())).then_some(()));
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(scene.left(), ["harness-1"]);
+}
+
+/// It is whole and one byte longer than anything that this version reads, so it was not cut by a loss of power. With one byte less it counts.
+#[test]
+fn a_record_that_is_too_long_stays() {
+    let scene = left_behind();
+    let file = scene.records.join(&scene.left()[0]).join("record.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    record["words"] = json!("");
+    let rest = (4 << 20) - record.to_string().len();
+    let mut write = |length| {
+        record["words"] = json!("x".repeat(length));
+        fs::write(&file, record.to_string()).unwrap();
+    };
+    write(rest + 1);
+    assert_eq!(fs::metadata(&file).unwrap().len(), (4 << 20) + 1);
+    assert_eq!(sweep(&scene.records), scene.left());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(scene.daemon.containers(), scene.left());
+    write(rest);
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
 }
 
 /// Whoever can change the program or put another one in its place would have this computer with it.

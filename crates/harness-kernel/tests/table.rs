@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
-const MISSING_UNTIL: &[(&str, &str)] = &[("tokenizer.calibrate_drift", "M5.6")];
+const MISSING_UNTIL: &[(&str, &str)] = &[];
 
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
@@ -43,6 +43,8 @@ const ADDED: &[(&str, &str)] = &[
     ("trust.redact", "M6.2"),
     ("trust.redact_many", "M7.1"),
     ("trust.run_part", "M5.1"),
+    ("trace.export_preview", "M7.3"),
+    ("trace.export_run", "M7.3"),
     ("ledger.list_traces", "M7.1"),
     ("ledger.session_entries", "M1.8"),
     ("ledger.session_turns", "M7.1"),
@@ -98,6 +100,9 @@ const ADDED: &[(&str, &str)] = &[
     ("jobs.read", "M1.8"),
     ("jobs.start", "M1.8"),
     ("jobs.stop", "M1.8"),
+    ("cron.propose", "M6.5"),
+    ("guards.lock_holder", "M6.5"),
+    ("tokenizer.weigh_request", "M5.6"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.

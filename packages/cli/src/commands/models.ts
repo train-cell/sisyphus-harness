@@ -1,9 +1,10 @@
-/** `models`, `models find` and `models use`: which models there are, and which one works. Nothing is chosen for the person (plan §8.1). */
+/** `models`, `models find`, `models tokens` and `models use`: which models there are, and which one works. Nothing is chosen for the person (plan §8.1). */
 import { BRAND, type ModelLevel } from "@harness/protocol";
 import { shortLevel } from "../bench/model/words.ts";
 import type { Command } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
 import { askPorts, type FoundServer } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
 import {
@@ -13,6 +14,8 @@ import {
   type ProviderSettings,
   readModels,
 } from "../models/settings.ts";
+import { tokensText } from "../models/token-words.ts";
+import { tokensOf } from "../models/tokens.ts";
 import { changeModels } from "../models/write.ts";
 import { count, type Look, table } from "../show/look.ts";
 
@@ -54,6 +57,23 @@ No key is sent, no model is loaded, and none is chosen: ${BRAND.command} models 
   },
 };
 
+export const modelsTokens: Command = {
+  name: "models tokens",
+  places: ["PROVIDER/MODEL?"],
+  options: {},
+  summary: "how well the tokens of a model are counted, and what was learned about it",
+  help: `A model without a tokenizer file is counted from the letters. Its provider says after each request how many tokens it really had, and from
+these numbers a better count is learned. Only numbers are kept, and nothing is switched on by itself. A run counts with it after:
+${BRAND.command} flags set tokenizer.calibrated on --model ID`,
+  async run({ given, io, output, kernel, look }) {
+    const [name] = given.places;
+    const settings = await readModels(kernel.appHome);
+    const found = await tokensOf(name === undefined ? settings : only(settings, name), kernel);
+    output.result({ models: found }, () => tokensText(found, languageOf(io.env), look));
+    return EXIT.success;
+  },
+};
+
 export const modelsUse: Command = {
   name: "models use",
   places: ["PROVIDER/MODEL"],
@@ -73,6 +93,13 @@ export const modelsUse: Command = {
     return EXIT.success;
   },
 };
+
+/** The settings with this one model. */
+function only({ providers }: ModelsFile, name: string): Pick<ModelsFile, "providers"> {
+  const found = findModel(providers, name);
+  if (found === null) throw new UsageError(`"${name}" is not set up. See: ${BRAND.command} models`);
+  return { providers: [{ ...found.provider, models: [found.model] }] };
+}
 
 const namesOf = ({ id, models: known }: ProviderSettings): string[] =>
   known.map((model) => `${id}/${model.id}`);

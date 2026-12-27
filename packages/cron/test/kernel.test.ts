@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KernelClient } from "@harness/protocol";
+import { KernelClient, KernelError } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   killKernel,
@@ -11,7 +11,7 @@ import {
   startKernel,
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
-import { type Call, KernelLink, reasonsToWait } from "../src/kernel.ts";
+import { type Call, KernelLink, mayPass, reasonsToWait } from "../src/kernel.ts";
 import { Lab } from "./support/lab.ts";
 
 describe("the connection of a scheduler", () => {
@@ -84,6 +84,48 @@ describe("the connection of a scheduler", () => {
     await expect(ask()).rejects.toThrow("the scheduler has stopped");
     expect(seen).toEqual({ opened: 1, closed: 1 });
   });
+});
+
+describe("a refusal of the kernel", () => {
+  afterEach(removeHomes);
+
+  it("that says that it cannot now may pass, and one that says that it never will does not", async () => {
+    const home = await makeHome();
+    const kernel = await startKernel(home);
+    const clients: KernelClient[] = [];
+    const refusalOf = async (ask: () => Promise<unknown>): Promise<unknown> =>
+      ask().then(
+        () => null,
+        (error: unknown) => error,
+      );
+    try {
+      let full: unknown = null;
+      // It has 256 places at most, and hears no more than one of these that is too many.
+      for (let count = 0; full === null && count < 300; count += 1)
+        full = await refusalOf(async () => {
+          clients.push(await KernelClient.connect({ appHome: home, as: "system" }));
+        });
+      expect(full).toMatchObject({ code: "ERR_TOO_MANY_CLIENTS" });
+      expect(mayPass(full)).toBe(true);
+      const [first] = clients;
+      const unknown = await refusalOf(async () => first?.call("run.get", { run_id: "nobody" }));
+      expect(unknown).toMatchObject({ code: "ERR_NOT_FOUND" });
+      expect(mayPass(unknown)).toBe(false);
+    } finally {
+      for (const client of clients) client.close();
+      await killKernel(kernel);
+    }
+  }, 60_000);
+
+  it.each(["ERR_PAUSED", "ERR_COOLDOWN"])(
+    "of something that waits may pass, and safe to repeat is not the same: %s",
+    (code) => {
+      const words = { code, message: "not now", outcome: "answered" } as const;
+      expect(mayPass(new KernelError(words))).toBe(true);
+      const never = { ...words, code: "ERR_JSON_UNICODE", retry: "safe" } as const;
+      expect(mayPass(new KernelError(never))).toBe(false);
+    },
+  );
 });
 
 describe("the reasons to wait", () => {

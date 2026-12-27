@@ -5,6 +5,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { COMMANDS_EL, FLAGS_EL, TOOLS_EL } from "../../src/grow/greek.ts";
@@ -67,9 +68,9 @@ describe("grow", () => {
     const said = await shop.cli(["grow", ...words, "--writer", writer]);
     expect(said.exit, said.err).toBe(0);
     expect(said.out).toContain(name.replace("command ", ""));
-    if (command !== null) expect(lines(said.out)).toContain(`  sisyphus ${command}`);
+    if (command !== null) expect(lines(said.out)).toContain(`  ${BRAND.command} ${command}`);
     // The owner has the last word about what was found.
-    expect(said.out).toContain(`sisyphus grow --new ${words.join(" ")}`);
+    expect(said.out).toContain(`${BRAND.command} grow --new ${words.join(" ")}`);
     expect(await candidatesOf(shop)).toEqual([]);
   });
 
@@ -80,9 +81,9 @@ describe("grow", () => {
   ])("finds it for a Greek person too, in Greek: %j", async (words, command) => {
     const said = await shop.cli(["grow", ...words, "--writer", writer], greek());
     expect(said.exit, said.err).toBe(0);
-    expect(lines(said.out)).toContain(`  sisyphus ${command}`);
+    expect(lines(said.out)).toContain(`  ${BRAND.command} ${command}`);
     expect(said.out).toMatch(/Λέει: [α-ωάέήίόύώ]/);
-    expect(said.out).toContain(`sisyphus grow --new ${words.join(" ")}`);
+    expect(said.out).toContain(`${BRAND.command} grow --new ${words.join(" ")}`);
   });
 
   it("has Greek words only for what is there", async () => {
@@ -121,8 +122,8 @@ describe("a wish that nothing answers", () => {
     const id = proposal?.candidate.candidate_id.replace("cand-", "").slice(0, 16);
     expect(said.out).toContain("✓ Νέα εργαλεία: count_lines.");
     expect(said.out).toContain("ΔΕΝ είναι σε χρήση");
-    expect(said.out).toContain(`sisyphus evolve show ${id}`);
-    expect(said.out).toContain(`sisyphus undo ${id}`);
+    expect(said.out).toContain(`${BRAND.command} evolve show ${id}`);
+    expect(said.out).toContain(`${BRAND.command} undo ${id}`);
     for (const word of ["staged", "candidate", "toolpack", "outcome"])
       expect(said.out.replace(/plugin try \S+/, "")).not.toContain(word);
     expect(JSON.parse(readFileSync(asked, "utf8"))).toMatchObject({

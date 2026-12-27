@@ -39,6 +39,14 @@ describe("Gateway", () => {
     expect(await replies()).toHaveLength(1);
   });
 
+  it("the echo rule alone: a text with the reply marker is an echo under a new ID, and nothing is kept for it", async () => {
+    // Only the core's rule is in this path: the socket's own mapping (`mapRaw`) is not, so this fails when the rule is broken.
+    const gateway = gatewayOn(home.system);
+    const echo = inbound({ message_id: "WA-echo-new", text: `${REPLY_PREFIX}Τα tests πέρασαν` });
+    expect(await gateway.receive(echo)).toEqual({ kind: "echo" });
+    expect(await unanswered()).toEqual([]);
+  });
+
   it("a copy of a message is handled once, also when the copy has another time and comes after the answer", async () => {
     const gateway = gatewayOn(home.system);
     await gateway.receive(inbound());
@@ -48,6 +56,16 @@ describe("Gateway", () => {
     expect(await gateway.receive(late)).toEqual({ kind: "duplicate" });
     await answerAll(gateway);
     expect(await replies()).toHaveLength(1);
+  });
+
+  it("a clock that is set back three hours holds no message back: the one that came before it is answered at once", async () => {
+    const clock = new SimClock("2026-12-25T10:00:00Z");
+    const gateway = gatewayOn(home.system, { clock });
+    expect(await gateway.receive(inbound())).toEqual({ kind: "kept" });
+    clock.set("2026-12-25T07:00:00Z");
+    await answerAll(gateway);
+    expect(await replies()).toHaveLength(1);
+    expect(await unanswered()).toEqual([]);
   });
 
   it("the same message number in two chats is two messages, and each chat gets its answer", async () => {
@@ -217,6 +235,26 @@ describe("Gateway", () => {
     const parts = (await replies()).map((reply) => reply.parts[0] ?? "");
     expect(parts[0]).toMatch(/φωνητικά[\s\S]*voice messages/);
     expect(parts[1]).toContain("There is no project here yet");
+  });
+
+  it("says what it could not read, and begins no task for it: an edit, a picture and a text without a word", async () => {
+    const asked: string[] = [];
+    const gateway = gatewayOn(home.system, {
+      answer: async ({ text }) => {
+        asked.push(text);
+        return "done";
+      },
+    });
+    const wordless = { text: undefined };
+    await gateway.receive(inbound({ ...wordless, message_id: "in-1", kind: "edited" }));
+    await gateway.receive(inbound({ ...wordless, message_id: "in-2", kind: "unread" }));
+    await gateway.receive(inbound({ message_id: "in-3", text: " \n" }));
+    await answerAll(gateway);
+    const parts = (await replies()).map((reply) => reply.parts[0] ?? "");
+    expect(parts[0]).toMatch(/Μετράει ό,τι έγραψες στην αρχή[\s\S]*What you wrote first counts/);
+    for (const part of [parts[1], parts[2]])
+      expect(part).toMatch(/Δεν μπόρεσα να διαβάσω[\s\S]*I could not read this message/);
+    expect(asked).toEqual([]);
   });
 
   it("a message over the limit of the minute waits for the next one, loses nothing and keeps its order, and that is told once", async () => {

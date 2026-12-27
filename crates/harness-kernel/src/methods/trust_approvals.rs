@@ -7,6 +7,7 @@ use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
 use super::{Context, decode, id_param, only_keys, place_run};
 use crate::change_answers;
 use crate::errors::KernelError;
+use crate::proposed_jobs;
 use crate::session::Principal;
 use crate::trust::{call, owner};
 use harness_ledger::{Ledger, Space, devices, flags, runs, sealed_approvals};
@@ -354,8 +355,14 @@ fn is_about_a_change(ledger: &Ledger, approval_id: &str) -> bool {
     stored.is_some_and(|stored| change_answers::change_of(&stored.row.record).is_some())
 }
 
+/// The same for a job that a run has proposed.
+fn is_about_a_job(ledger: &Ledger, approval_id: &str) -> bool {
+    let stored = sealed_approvals::load(ledger, approval_id).ok().flatten();
+    stored.is_some_and(|stored| proposed_jobs::is_one(&stored.row.record))
+}
+
 /// `trust.approval_resolve`: the answer of a person, over the connection of that person. The system can ask and cannot answer. The answer to a
-/// change of the harness is written together with what it does to the change (D67).
+/// change of the harness is written together with what it does to the change (D67), and the yes to a proposed job together with that job.
 pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     validate("ApprovalDecision", params).map_err(|error| KernelError::params(&error))?;
     let decision: ApprovalDecision =
@@ -402,6 +409,8 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
             let approvals = context.app.trust.approvals()?;
             let decided = if is_a_change {
                 change_answers::decide(context.app, &approvals, &decider, &decision)?
+            } else if is_about_a_job(&context.app.ledger, &decision.approval_id.0) {
+                proposed_jobs::decide(context, &approvals, &decider, &decision)?
             } else {
                 let now_ms = context.app.ledger.now_ms();
                 call(|| approvals.decide(&decider, &decision, now_ms))?

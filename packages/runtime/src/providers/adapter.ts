@@ -23,6 +23,7 @@ import {
   guardedFetch,
   isLoopback,
   NO_KEY,
+  type SentRequest,
 } from "./transport.ts";
 import type {
   Admitted,
@@ -53,6 +54,8 @@ export interface AdapterOptions {
   readonly broker?: CredentialBroker;
   /** Sends the requests itself, with the key. In this product the kernel does (`kernelCarrier`). */
   readonly carrier?: Carrier;
+  /** Hears of each request that this process sends itself (`kernelScale`). */
+  readonly onSent?: (sent: SentRequest) => Promise<void>;
   readonly fetch?: FetchFunction;
   readonly maxResponseBytes?: number;
   readonly now?: () => number;
@@ -163,6 +166,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     dialectHeaders: parts.headers,
     ...(options.broker === undefined ? {} : { broker: options.broker }),
     ...(options.carrier === undefined ? {} : { carrier: options.carrier }),
+    ...(options.onSent === undefined ? {} : { onSent: options.onSent }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
 

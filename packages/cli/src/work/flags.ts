@@ -2,13 +2,14 @@
 import { ACP_FLAG } from "@harness/acp/flag";
 import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { CONTEXT_FLAGS } from "@harness/context";
-import { GATEWAY_FLAGS } from "@harness/gateways";
+import { GATEWAY_FLAGS, VOICE_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
+import { NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 
@@ -34,6 +35,12 @@ const asSwitch = ({ flag_id, what }: Pick<KnownFlag, "flag_id" | "what">): Known
 });
 
 export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
+
+/** The WhatsApp channel of the owner. The plugin has the same name for it, and is not loaded for it: the folder of the plugin can be removed. */
+export const WHATSAPP: KnownFlag = asSwitch({
+  flag_id: "gateway.whatsapp",
+  what: "WhatsApp: the owner's chat with the assistant, through a plugin of its own",
+});
 
 /** The switches of the self-upgrade engine. The program behind them is `python/harness_evolve`, and it reads them itself. */
 export const OBSERVE = "evolve.observe";
@@ -84,6 +91,8 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   asSwitch(ACP_FLAG),
+  WHATSAPP,
+  ...Object.values(VOICE_FLAGS).map(asSwitch),
   HOOKS,
   asSwitch(DOCKER_FLAG),
   asSwitch(SSH_FLAG),
@@ -91,6 +100,8 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
   asSwitch(TOOLPACKS_FLAG),
+  NIGHT_HOUR,
+  NIGHT_MINUTES,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */
@@ -124,6 +135,10 @@ export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> 
   } while (after !== undefined);
   return rows;
 }
+
+/** Whether a run of this model may propose jobs to the person: the owner has switched the tool on. */
+export const maySchedule = async (system: KernelClient, modelId: string): Promise<boolean> =>
+  isOn(OWN_TOOL_FLAGS.schedule.flag_id, modelId, await storedFlags(system));
 
 /** Stores a value for one model or for every model. What was measured about the flag stays with it. */
 export function storeFlag(

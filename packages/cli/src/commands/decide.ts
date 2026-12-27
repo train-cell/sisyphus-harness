@@ -12,9 +12,12 @@ import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { evolveApprove, evolveReject } from "../history/commands.ts";
+import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
+import { proposedJob } from "../show/proposed-job.ts";
 import { questionText } from "../show/question.ts";
 import { decisionOn } from "../work/decision.ts";
+import { taskWordsOf } from "../work/job-words.ts";
 
 const REVISION = { revision: { type: "string" } } as const;
 
@@ -64,6 +67,11 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
   if (isYes && !(await isConfirmed(invocation, given, question, await isStrange(owner, question))))
     throw new PersonNeeded(UNDECIDED);
   const answer = await owner.call("trust.approval_resolve", decisionOn(approval, isYes));
+  const job = proposedJob(question);
+  if (job !== null && isYes) {
+    output.result(answer, () => look.good(taskWordsOf(languageOf(invocation.io.env)).saved(job)));
+    return EXIT.success;
+  }
   output.result(answer, () =>
     isYes
       ? look.good(`✓ allowed once: ${approval.summary}`)
@@ -87,7 +95,12 @@ async function isConfirmed(
         : "nobody can be asked here. Look at the lines above and add --yes",
     );
   }
-  return askYes(io, "Allow this once?", UNDECIDED);
+  const isJob = proposedJob(question) !== null;
+  return askYes(
+    io,
+    isJob ? taskWordsOf(languageOf(io.env)).question : "Allow this once?",
+    UNDECIDED,
+  );
 }
 
 /** Whether the run that asks is one of a program of somebody else. */

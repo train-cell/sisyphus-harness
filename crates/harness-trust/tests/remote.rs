@@ -8,7 +8,7 @@
 mod common;
 
 use common::daemon::wait_for;
-use common::other::{Other, is_there};
+use common::other::{Other, is_there, slow_line};
 use common::warden;
 use harness_protocol::contracts_generated::place_generated::Place;
 use harness_trust::place::key::Key;
@@ -335,6 +335,46 @@ fn a_program_that_leaves_its_group_keeps_nobody_waiting() {
     assert!(is_there(&child));
     let child = nix::unistd::Pid::from_raw(child.trim().parse().unwrap());
     nix::sys::signal::kill(child, nix::sys::signal::Signal::SIGKILL).unwrap();
+}
+
+/// The other computer says the end before it has sent all of the output: that stands in a queue of its own there. On a slow line it takes longer
+/// than anybody would wait for a program that was left behind, and nothing was left behind.
+#[test]
+fn a_slow_line_loses_nothing_of_the_output() {
+    let mut scene = scene();
+    scene.limits.output_bytes = 8 << 20;
+    scene.entry["port"] = json!(slow_line(scene.other.port(), 300_000));
+    let text = "head -c 2500000 /dev/zero; echo $$ > ../own; exit 4";
+    let outcome = scene.run(&sh(text)).unwrap();
+    assert_eq!(
+        (outcome.end, outcome.left_behind, outcome.stdout.len()),
+        (End::Exited(4), 0, 2_500_000)
+    );
+}
+
+/// What was left behind writes on and on, also when nobody listens any more. Nobody waits for that either. When the time of the command is over
+/// meanwhile, that is not how it has ended.
+#[test]
+fn a_program_that_was_left_and_writes_on_keeps_nobody_waiting() {
+    for wall in [60, 15] {
+        let mut scene = scene();
+        scene.limits.wall = Duration::from_secs(wall);
+        let text = "set -m; (trap '' PIPE; while sleep 1; do echo more; done) & echo $! > ../child; exit 4";
+        let begin = Instant::now();
+        let outcome = scene.run(&sh(text)).unwrap();
+        let child = nix::unistd::Pid::from_raw(scene.other.said("child").trim().parse().unwrap());
+        nix::sys::signal::killpg(child, nix::sys::signal::Signal::SIGKILL).unwrap();
+        assert_eq!(
+            (outcome.end, outcome.left_behind),
+            (End::Exited(4), 1),
+            "{wall}"
+        );
+        assert!(
+            begin.elapsed() < Duration::from_secs(45),
+            "{:?}",
+            begin.elapsed()
+        );
+    }
 }
 
 /// A command there can see the words of every program of its user, also those of the script that has started it. It finds nothing in them with

@@ -123,9 +123,10 @@ shown before that it can do large changes (`bench model`, level 2). There is no 
 5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. Ours are
    added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
    that nobody knows, another tool, a name with a Greek letter that looks the same, and others. The kernel runs all of them in the sandbox.
-6. **What you get** is a change that waits, and it says in words what the tool may do and what it costs. It is not in use. The trial
-   (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for them. It compares everything else
-   too, and then you decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
+6. **What you get** is a change that waits, and it says in words what the tool may do, what it costs and that the same model wrote its
+   examples. It is not in use. The trial (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for
+   them. When they go right without it too, the tool is not needed and is rejected. The trial compares everything else as well, and then you
+   decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
 
 The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
 you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
@@ -179,7 +180,8 @@ more than it saved, and none while the computer has other work. With 14 switches
 goes before your word for all models. `flags` in the command line shows it as "measured". It comes into use and goes back like every other change.
 
 **What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
-into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, and settings that are a number.
+into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, settings that are a number,
+and `tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from.
 
 How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
 
@@ -191,6 +193,47 @@ How sure is it? Searches with six switches against a truth that was made up, 60 
 | one saves 10 % | 42 | 1 |
 | two save 35 %, but only together | 57 | 50 |
 | one saves 35 % and loses one of the tasks | 0 | 0 |
+
+## Counting tokens
+
+Before each request the program has to know how full the window of the model is. When the tokenizer file of the model is here, it counts
+with it. Without one it guesses from the letters. In our tests that guess was wrong by 30 percent for a newer kind of tokenizer and by 3 percent for
+an older one. Its limit is kept high on purpose, so a conversation is made shorter earlier than it needs to be.
+
+After each request the provider, or the server on this computer, says how many tokens it really had. From these numbers a better count is
+learned (`docs/PLAN.md` §11.5, H6):
+
+1. **What is kept:** one row for each request in the table `token_pairs`: the model with its version and quantization, the guess for five
+   kinds of text (Greek, English, code, mixed, tools), the limit of that guess, the number of the provider, the window, and the time. No text,
+   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows. A request with a picture, one that was cut
+   off, and one whose number cannot be true leave none.
+2. **What is learned:** a factor for each kind of text, from 0.25 to 4. Three of four rows make the factors and the fourth judges them. They
+   count only with at least 40 different requests on at least 8 different days (or 200 requests), when the error on the judging rows is below 2 % and
+   smaller than before, and when none of those rows is above the new limit.
+3. **When it ends:** when the newest 40 requests do not fit any more, for example because another tokenizer stands behind the same name, or
+   when the provider refuses a request that would have had room. Then the plain guess counts again at once, and learning begins anew.
+4. **What it is used for:** only for the question how full the window is. What a request may cost and what is reserved for it stay the limits
+   for the worst case, and nothing that was learned makes them smaller.
+
+It is off until you switch it on. The flag lab does not try it: each of its tasks begins in an empty home, so there is nothing to learn from.
+
+```bash
+sisyphus models tokens                                       # what was learned, and whether it would have helped
+sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
+```
+
+`models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
+more than 80 % of the window, a request was refused as too long, or a conversation was made shorter although more than 10 % less was in the
+window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line. Nothing is switched on by it.
+
+How good it is depends on what the rows have shown. In our tests the error was 1.5 percent on texts like the ones before. When another project
+began, with texts like none before, its first requests were counted worse, and after 1 to 40 of them the correction ended and the plain
+guess counted again. Until then the limit can be too low for such a text. A request that the provider refuses for it ends its run, and the correction too.
+
+What it cannot do: a model that makes more than twice as many tokens as the guess is never corrected. A provider that always reports the same
+wrong factor is believed, because nobody else counts; it only makes the count less useful, and a refused request ends it. For letters that the
+rows have never shown, such as another alphabet or a long line of random letters, the limit goes back towards the plain one, which is a careful
+limit and no promise.
 
 ## What it costs
 
