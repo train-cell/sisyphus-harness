@@ -1,6 +1,7 @@
 """What the second look at the export has found (plan §10.8 "Where the PR goes", gate M5: "seeded
-personal data never reaches a public bundle"). Every test here is red on b0048ef2. Each says in one
-sentence what is wrong, and how it could be right."""
+personal data never reaches a public bundle"). Every test here was red on b0048ef2 and is green
+since the repair. What a test says about the program is what was wrong THEN; "Repair:" is what the
+second look proposed, and the code may do it in another way that the test allows as well."""
 
 from __future__ import annotations
 
@@ -411,12 +412,12 @@ def test_a_folder_of_the_person_in_its_place_is_left_alone(place: Place) -> None
     overlay = place.overlay()
 
     def tells(step: str) -> None:
-        # watches: the step before the second look, in which the person moves the folder
         if step == "look again" and folder.exists():
             folder.rename(folder.with_name("sent"))
             folder.mkdir()
             (folder / "diary.txt").write_text("mine", encoding="utf-8")
 
+    # watches: the step before the second look, in which the person moves the folder
     overlay.tells = tells
     try:
         export(overlay, Leaving((), "a", folder.parent, "A", "a@example.org"))
@@ -437,11 +438,11 @@ def test_an_export_that_fails_leaves_no_folder_beside(place: Place) -> None:
     overlay = place.overlay()
 
     def tells(step: str) -> None:
-        # watches: the step before the folder is written, in which another program makes it
         if step == "look":
             (below / "a").mkdir()
             (below / "a/diary.txt").write_text("mine", encoding="utf-8")
 
+    # watches: the step before the folder is written, in which another program makes it
     overlay.tells = tells
     # What it says is not the question here.
     with pytest.raises((Refused, OSError)):
