@@ -5,11 +5,13 @@
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
+import { phoneSession } from "../phone-view.ts";
+import { ProjectNames } from "../project-names.ts";
 import { limitIn, newestOf, optional, queryText, USUAL_LISTED } from "../query.ts";
 import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
-import type { SessionList } from "../wire.ts";
+import type { PhoneSessions, SessionList } from "../wire.ts";
 import { actsNow } from "./acting.ts";
 import { idIn, messageModeIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
@@ -20,6 +22,7 @@ const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
 
 export function sessionRoutes(app: App, server: Server): void {
+  const projects = new ProjectNames();
   route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
     const { shown, has_more } = await newestOf(
       {
@@ -37,6 +40,13 @@ export function sessionRoutes(app: App, server: Server): void {
         return sessions.filter(({ surface }) => surface !== "eval");
       },
     );
+    if (session.device !== null) {
+      const named = [];
+      for (const one of shown)
+        named.push(phoneSession(one, await projects.ofConversation(session, one)));
+      const known: PhoneSessions = { sessions: named, has_more };
+      return answer(c, known);
+    }
     const list: SessionList = { sessions: shown, has_more };
     return answer(c, list);
   });

@@ -2,7 +2,7 @@
  * The phone's page: a check of the pairing, the code that pairs the phone, and the four sections of the phone. Nothing here is a page of the
  * Studio: the phone's bundle has its own files and its own words.
  */
-import type { SessionList, SessionView } from "@harness/bff/wire";
+import type { PhoneSessions, SessionView } from "@harness/bff/wire";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
@@ -220,7 +220,7 @@ function Paired({
   }, [standing.data, onActs]);
   // What is chosen and what is written stays while the person looks at another tab.
   const talks = tab === "chat" || tab === "voice";
-  const listed = usePolled<SessionList>(talks ? "/sessions?limit=20" : null, SESSIONS_MS);
+  const listed = usePolled<PhoneSessions>(talks ? "/sessions?limit=20" : null, SESSIONS_MS);
   const [chosen, choose] = useState<string | null>(null);
   const draft = useDraft();
   const talk: Talk = { listed, chosen, choose, draft };

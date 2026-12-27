@@ -5,6 +5,7 @@
  * whole, and what was held at its end comes with the event after it.
  */
 import { type Cleaner, gather, type Piece, rebuilt } from "../clean.ts";
+import { forPhone } from "../phone-view.ts";
 import type { Session } from "../sessions.ts";
 import type { RunEvent, StreamMessage } from "../wire.ts";
 import {
@@ -136,26 +137,15 @@ export function followClean(request: FollowRequest, cleaner: Cleaner): Messages 
   });
 }
 
-/**
- * What a paired phone hears of a question in the events of a run: that there is one. What it asks, and the code that answers it, a phone gets
- * only from the list of questions, which knows what this phone may see.
- */
-async function* withoutQuestions(messages: Messages): Messages {
-  for await (const message of messages) {
-    if (message.type !== "event" || message.event.event_type !== "approval_needed") yield message;
-    else {
-      const { approval_id } = message.event.payload as { readonly approval_id?: unknown };
-      const payload = approval_id === undefined ? {} : { approval_id };
-      yield { ...message, event: { ...message.event, payload } };
-    }
-  }
-}
-
 /** The messages of a run as this session may see them, on whichever way they go to it. */
-export const followAs = (session: Session, request: FollowRequest, cleaner: Cleaner): Messages => {
+export function followAs(
+  session: Session,
+  request: FollowRequest,
+  cleaner: Cleaner,
+): Messages | ReturnType<typeof forPhone> {
   const messages = followClean(request, cleaner);
-  return session.device === null ? messages : withoutQuestions(messages);
-};
+  return session.device === null ? messages : forPhone(messages);
+}
 
 async function failureOf(cleaner: Cleaner, error: unknown) {
   const { code, message, retry } = await cleaner.failure(error);

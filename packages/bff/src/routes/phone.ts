@@ -6,6 +6,7 @@
 import { textIn } from "../body.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { read } from "../kernel.ts";
+import type { ModelsNow } from "../models-now.ts";
 import type { Session } from "../sessions.ts";
 import type { Heard, PhoneStatus } from "../wire.ts";
 import { actsNow } from "./acting.ts";
@@ -29,14 +30,21 @@ async function part<T>(ask: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/** The names of the models in memory, and nothing else that is known of them. Null when no server says what it has there. */
+function loadedIn(now: ModelsNow | null): string[] | null {
+  const said = (now?.providers ?? []).flatMap(({ loaded }) => (loaded === null ? [] : [loaded]));
+  return said.length === 0 ? null : [...new Set(said.flat().map(({ name }) => name))].sort();
+}
+
 export function phoneRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/mobile/status", async (c, session) => {
     const line = session.kernel;
-    const [away, switches, machine, models, jobs, channel] = await Promise.all([
+    const [away, switches, machine, models, loaded, jobs, channel] = await Promise.all([
       part(() => read(line, (kernel) => kernel.call("kernel.away_mode_status", {}))),
       part(() => read(line, (kernel) => kernel.call("guards.killswitch_status", {}))),
       part(() => read(line, (kernel) => kernel.call("kernel.resource_status", {}))),
       part(() => of(server, "answeringModels")()),
+      part(async () => loadedIn((await server.ports.modelsNow?.()) ?? null)),
       part(() => read(line, (kernel) => kernel.call("cron.list", { limit: JOBS_READ }))),
       part(() => of(server, "channelState")()),
     ]);
@@ -56,6 +64,7 @@ export function phoneRoutes(app: App, server: Server): void {
         gpu_busy_percent: machine.machine.gpu_busy_percent,
       },
       models: models && [...new Set(models.servers.flatMap((one) => one.models))].sort(),
+      loaded,
       jobs: jobs && {
         next: on
           .slice(0, MOST_JOBS)

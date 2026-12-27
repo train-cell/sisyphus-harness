@@ -1,4 +1,49 @@
 /** What only the page of a paired phone is told (plan H13, H15 "Mobile"). The page imports this file, so nothing of Node may stand here. */
+import type { ContractTypes, MethodResults } from "@harness/protocol";
+import type { OpenApprovals, StreamMessage } from "./wire.ts";
+
+type SessionRecord = MethodResults["ledger.session_list"]["sessions"][number];
+type Run = ContractTypes["Run"];
+type Receipt = NonNullable<Run["receipt"]>;
+
+/** A conversation as a phone knows it: no folder, and not with which model. */
+export interface PhoneSession
+  extends Pick<
+    SessionRecord,
+    "session_id" | "git_branch" | "mode" | "status" | "created_at" | "updated_at"
+  > {
+  /** The name that the owner knows, so the page needs no other answer for it. Null: the conversation belongs to no project. */
+  readonly project_name: string | null;
+}
+export interface PhoneSessions {
+  readonly sessions: readonly PhoneSession[];
+  readonly has_more: boolean;
+}
+
+/** Where a run stands and what proves its result: no folder, no command, no cost. */
+export interface PhoneRun
+  extends Pick<Run, "run_id" | "session_id" | "state" | "created_at" | "updated_at"> {
+  readonly contract: {
+    readonly acceptance_checks: readonly Pick<
+      Run["contract"]["acceptance_checks"][number],
+      "check_id" | "kind"
+    >[];
+  };
+  readonly receipt?: {
+    readonly checks: readonly Pick<Receipt["checks"][number], "check_id" | "outcome">[];
+  };
+}
+export interface PhoneRunView {
+  readonly run: PhoneRun;
+  readonly branch: string | null;
+  /** The questions of this run that this phone may answer. */
+  readonly approvals: OpenApprovals;
+}
+
+/** A message of a stream as a phone gets it (`phone-view.ts`). */
+export type PhoneMessage =
+  | Exclude<StreamMessage, { readonly type: "reset" }>
+  | (Omit<Extract<StreamMessage, { readonly type: "reset" }>, "run"> & { readonly run: PhoneRun });
 
 /** How a paired phone stands to the questions of its owner. */
 export interface PhoneStanding {
@@ -55,6 +100,8 @@ export interface PhoneStatus {
   } | null;
   /** The models that the servers on this computer answer with now. */
   readonly models: readonly string[] | null;
+  /** The ones that a server of the owner has in memory now. Null when no server says it. */
+  readonly loaded: readonly string[] | null;
   /** The jobs that are on, the next one first: their names and their next moments, and nothing of what they do. */
   readonly jobs: {
     readonly next: readonly { readonly name: string; readonly next_utc: string | null }[];

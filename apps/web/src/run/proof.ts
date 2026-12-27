@@ -2,16 +2,17 @@
  * What stands behind the end of a run. A run without a check that a program can decide ends well as soon as the model says that it is done,
  * so the page may not say of such a run that its checks have passed.
  */
-import type { Run } from "@harness/bff/wire";
+import type { PhoneRun } from "@harness/bff/wire";
 import type { Sign } from "../ui/icons.tsx";
 import type { Tone } from "../ui/parts.tsx";
 import type { Words } from "../words/en.ts";
 import { STATES } from "./states.ts";
 
-type Checked = Pick<Run, "contract" | "receipt">;
+/** The parts of a run that say what proves it. The page of the phone is given these and no other, so both pages count the same way. */
+type Checked = Pick<PhoneRun, "contract"> & { readonly receipt?: PhoneRun["receipt"] | undefined };
 
 /** The checks that nobody but the person can decide. No program runs them, so they have neither passed nor failed. */
-export const yoursOf = ({ contract }: Pick<Run, "contract">): ReadonlySet<string> =>
+export const yoursOf = ({ contract }: Pick<Checked, "contract">): ReadonlySet<string> =>
   new Set(
     contract.acceptance_checks.flatMap(({ check_id, kind }) =>
       kind === "person" ? [check_id] : [],

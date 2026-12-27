@@ -59,11 +59,7 @@ export interface Session {
    * For a device session: the ID of the device, and its own connection to the kernel, which the kernel checks by the device's grant. The
    * token of the device is kept here only, for as long as the session lives. No answer holds it. Null for the person at this computer.
    */
-  readonly device: {
-    readonly id: string;
-    readonly line: KernelLine;
-    readonly acts: boolean;
-  } | null;
+  readonly device: { readonly id: string; readonly line: KernelLine } | null;
   readonly csrf: string;
   readonly grant: Grant;
   readonly expiresAt: number;
@@ -180,7 +176,6 @@ export class Sessions {
     deviceId: string,
     token: string,
     grant: Grant,
-    actsForOwner: boolean,
   ): Promise<{ readonly key: string; readonly session: Session }> {
     const open = this.#options.openDevice;
     if (open === undefined) throw new Error("a device session needs the connection of its device");
@@ -191,7 +186,7 @@ export class Sessions {
       line.close();
       throw error;
     }
-    return this.#start("device", { id: deviceId, line, acts: actsForOwner }, grant);
+    return this.#start("device", { id: deviceId, line }, grant);
   }
 
   /** The sessions of devices that are open now. */
@@ -201,7 +196,7 @@ export class Sessions {
 
   #start(
     kind: SessionKind,
-    device: { readonly id: string; readonly line: KernelLine; readonly acts: boolean } | null,
+    device: { readonly id: string; readonly line: KernelLine } | null,
     grant: Grant,
   ): { readonly key: string; readonly session: Session } {
     this.#sweep();

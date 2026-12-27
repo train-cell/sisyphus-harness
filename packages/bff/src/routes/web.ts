@@ -15,6 +15,7 @@ import { BODY_MS, LARGE_BODY_MS, LIMITS, type Limits } from "../limits.ts";
 import type { Metrics } from "../metrics.ts";
 import { reasonOf, stillPaired } from "../paired.ts";
 import type { Pairings } from "../pairing.ts";
+import { failureForPhone } from "../phone-view.ts";
 import type { Ports } from "../ports.ts";
 import { isSame, type KernelLine, type Session, type Sessions } from "../sessions.ts";
 import type { FollowRequest } from "../stream/follow.ts";
@@ -220,7 +221,9 @@ export function route(
     try {
       return checked(await handle(c, session, input), entry);
     } catch (error) {
-      throw await server.cleaner.failure(await reasonOf(server.sessions, session, error));
+      const reason = await reasonOf(server.sessions, session, error);
+      const clean = await server.cleaner.failure(reason);
+      throw session.device === null ? clean : failureForPhone(reason, clean);
     }
   });
 }
@@ -256,7 +259,9 @@ export function openRoute(
       return checked(await handle(c, input), entry);
     } catch (error) {
       // Our own refusals have our own words. Whoever has no session yet gives the kernel no work with them.
-      throw error instanceof ApiError ? error : await server.cleaner.failure(error);
+      if (error instanceof ApiError) throw error;
+      const clean = await server.cleaner.failure(error);
+      throw server.home ? failureForPhone(error, clean) : clean;
     }
   });
 }

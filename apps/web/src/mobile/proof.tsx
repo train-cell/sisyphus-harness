@@ -1,5 +1,5 @@
 /** Where a run stands, what proves its result, and what it has changed: the same record and the same counting as on the page of the Studio. */
-import type { DiffView, RunView } from "@harness/bff/wire";
+import type { DiffView, PhoneRunView } from "@harness/bff/wire";
 import { useState } from "react";
 import { proofOf } from "../run/proof.ts";
 import { exposedInText, exposedName } from "../ui/text.ts";
@@ -15,10 +15,13 @@ const MOST_LINES = 2_000;
 
 /** The run as the record has it now. */
 export const useRun = (runId: string | null) =>
-  usePolled<RunView>(runId === null ? null : `/runs/${encodeURIComponent(runId)}`, LOOK_EVERY_MS);
+  usePolled<PhoneRunView>(
+    runId === null ? null : `/runs/${encodeURIComponent(runId)}`,
+    LOOK_EVERY_MS,
+  );
 
 /** What a run does now. A run that has asked its person waits, whatever it was doing. */
-export const doingOf = ({ run, approvals }: RunView, words: Words): string => {
+export const doingOf = ({ run, approvals }: PhoneRunView, words: Words): string => {
   const state = approvals.questions.length > 0 ? "waiting_approval" : run.state;
   return words.runStates[state] ?? state;
 };
@@ -32,7 +35,7 @@ const SIGNS: Readonly<Record<string, "ok" | "warn" | "fail">> = {
 
 /** What proves the result. A model that says that it is done proves nothing. */
 export function proofIn(
-  { run }: RunView,
+  { run }: PhoneRunView,
   words: Words,
 ): { readonly text: string; readonly sign: Extract<Sign, "ok" | "warn" | "fail" | "wait"> } {
   if (run.state !== ENDED_WELL) {

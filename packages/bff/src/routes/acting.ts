@@ -1,4 +1,7 @@
-/** Whether the kernel still lets a device answer for the owner. A mark that was taken away counts at once, so it is asked for each time. */
+/**
+ * Whether the kernel lets a device answer for the owner now. The owner gives and takes this at any time (`devices allow`, `devices disallow`),
+ * so it is asked for each time, and nothing of it is kept from the pairing.
+ */
 import { ApiError } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
@@ -8,7 +11,6 @@ import type { Server } from "./web.ts";
 export async function actsNow(server: Server, session: Session): Promise<boolean> {
   const { device } = session;
   if (device === null) return true;
-  if (!device.acts) return false;
   const line = server.system;
   if (line === null)
     throw new ApiError(

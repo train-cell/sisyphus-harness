@@ -356,13 +356,14 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/runs/:id", "runs", "session", {
     scope: "project",
-    answer: "RunView",
+    answer:
+      "RunView. A phone gets PhoneRunView: where the run stands and what proves it, and no folder, command or cost",
     mobile: true,
     via: ["run.review"],
   }),
   row("GET", "/api/v1/runs/:id/events", "runs", "session", {
     scope: "project",
-    answer: "stream of RunEvent",
+    answer: "stream of RunEvent. A phone gets of each event only the parts that its page shows",
     via: ["run.events"],
     mobile: true,
   }),
@@ -425,7 +426,8 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/sessions", "sessions", "session", {
     query: ["project_id", "limit"],
     scope: "project",
-    answer: "SessionList: the last changed first; has_more says that there are others",
+    answer:
+      "SessionList: the last changed first; has_more says that there are others. A phone gets PhoneSessions: no folder and no model",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],

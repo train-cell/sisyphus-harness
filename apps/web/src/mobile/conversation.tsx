@@ -217,7 +217,7 @@ function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: s
       return (
         <li className="turn">
           <p className="label">{words.theRun}</p>
-          <p className="said">{exposed(item.text)}</p>
+          <p className="said">{item.text === "" ? words.answerGone : exposed(item.text)}</p>
           {item.text.length > LONG_TEXT ? (
             <button type="button" onClick={() => onOpen(item.text)}>
               {words.openWhole}

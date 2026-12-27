@@ -6,8 +6,11 @@ import { RECORDING_SECONDS } from "@harness/bff/wire";
 import workletUrl from "./recorder-worklet.js?url&no-inline";
 import { wavOf } from "./wav.ts";
 
-/** Why there is no recording: the page has no secure address, the person or the phone says no, or there is no microphone. */
-export type NoMicrophone = "needsHttps" | "voiceRefused" | "voiceNoMicrophone";
+/**
+ * Why there is no recording: the page has no secure address, the person or the phone says no, there is no microphone, or the server has a
+ * newer page and no longer the part of this one that records.
+ */
+export type NoMicrophone = "needsHttps" | "voiceRefused" | "voiceNoMicrophone" | "voiceOldPage";
 
 /** Whether this page may ask for the microphone at all. A page without https may not. */
 export const canRecord = (): boolean =>
@@ -22,6 +25,7 @@ export class Refused extends Error {
 }
 
 function whyNot(error: unknown): Refused {
+  if (error instanceof Refused) return error;
   const name = error instanceof DOMException ? error.name : "";
   return new Refused(
     name === "NotAllowedError" || name === "SecurityError" ? "voiceRefused" : "voiceNoMicrophone",
@@ -58,7 +62,9 @@ export class Recording {
     const context = new AudioContext();
     const recording = new Recording(stream, context);
     try {
-      await context.audioWorklet.addModule(workletUrl);
+      await context.audioWorklet.addModule(workletUrl).catch(() => {
+        throw new Refused("voiceOldPage");
+      });
       const pieces = new AudioWorkletNode(context, "pieces", { numberOfOutputs: 0 });
       pieces.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
         const loud = recording.#take(data);

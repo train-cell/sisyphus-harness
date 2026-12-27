@@ -2,18 +2,23 @@
  * The first screen's four answers (plan §14): the project and branch, what the agent may do, what it does or waits for, and what proves the
  * last result; and when the conversation last changed. Each one is read from the computer's own records; nothing is guessed on the phone.
  */
-import type { RunList, SessionList } from "@harness/bff/wire";
+import type { PhoneSession, PhoneSessions, RunList } from "@harness/bff/wire";
 import { exposedName } from "../ui/text.ts";
 import { timeIn, useLive } from "./context.ts";
 import { State } from "./icons.tsx";
 import { usePolled } from "./poll.ts";
 import { doingOf, proofIn, useRun } from "./proof.tsx";
+import type { Words } from "./words.ts";
 
 const LOOK_EVERY_MS = 10_000;
 
+/** What the project of a conversation is called. */
+export const projectIn = ({ project_name }: PhoneSession, words: Words): string =>
+  project_name === null ? words.firstProjectNone : exposedName(project_name);
+
 export function Overview() {
   const { words, language } = useLive();
-  const listed = usePolled<SessionList>("/sessions?limit=1", LOOK_EVERY_MS);
+  const listed = usePolled<PhoneSessions>("/sessions?limit=1", LOOK_EVERY_MS);
   const session = listed.data?.sessions[0];
   const runs = usePolled<RunList>(
     session === undefined
@@ -25,9 +30,6 @@ export function Overview() {
   const run = useRun(newest?.run_id ?? null);
   const proof = run.data === undefined ? null : proofIn(run.data, words);
   const hasNone = runs.data !== undefined && newest === undefined;
-  // A project has a name for people. Its ID is made for the kernel, and it leaves out every letter that is not a Latin one.
-  const id = session?.project_id ?? "";
-  const project = runs.data?.projects[id] ?? id;
   const notYet =
     (runs.failure ?? run.failure) === undefined ? words.firstLoading : words.statusFailed;
 
@@ -46,7 +48,7 @@ export function Overview() {
         <dl>
           <dt>{words.firstProject}</dt>
           <dd>
-            {exposedName(project)} ·{" "}
+            {projectIn(session, words)} ·{" "}
             {session.git_branch ? exposedName(session.git_branch) : words.firstBranchNone}
           </dd>
           <dt>{words.firstMay}</dt>

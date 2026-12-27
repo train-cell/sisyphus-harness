@@ -8,7 +8,7 @@ import type { Decided, Question, QuestionList } from "@harness/bff/wire";
 import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
 import { commandOf, exactOf, folderOf, scopeOf } from "../run/record.ts";
 import { exposed, exposedName } from "../ui/text.ts";
-import { call, newCommand, PhoneFailed, Unreachable } from "./api.ts";
+import { call, didNothing, newCommand, PhoneFailed, Unreachable } from "./api.ts";
 import { ChangeFacts, useChangeCard } from "./change.tsx";
 import { timeIn, useLive } from "./context.ts";
 import { Icon, State } from "./icons.tsx";
@@ -129,9 +129,7 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
       else if (error instanceof PhoneFailed && error.status === 409) setNotice("answerChanged");
       else if (error instanceof PhoneFailed && error.code === "ERR_DENIED" && code !== null)
         setNotice("codeWrong");
-      else if (error instanceof PhoneFailed && error.retry !== "after_reconcile")
-        // The server answered and said no: nothing was changed.
-        setNotice("answerRefused");
+      else if (didNothing(error)) setNotice("answerRefused");
       else setNotice("answerUnknown");
     } finally {
       inFlight.current = false;

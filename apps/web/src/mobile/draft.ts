@@ -4,7 +4,7 @@
  * text to the same conversation keeps its command, so another press cannot begin a second run.
  */
 import { useCallback, useRef, useState } from "react";
-import { call, isWithdrawn, newCommand, PhoneFailed } from "./api.ts";
+import { call, didNothing, isWithdrawn, newCommand } from "./api.ts";
 import { useLive } from "./context.ts";
 
 export interface Draft {
@@ -63,8 +63,8 @@ export function useDraft(): Draft {
       if (isWithdrawn(failure)) {
         pending.current = null;
         withdrawn("signedOut");
-      } else if (failure instanceof PhoneFailed && failure.retry !== "after_reconcile") {
-        // The server answered and said no: nothing was done, so the next press may use a new ID.
+      } else if (didNothing(failure)) {
+        // Nothing was done, so the next press may use a new ID.
         pending.current = null;
         setNotice("chatRefused");
       } else setNotice("chatUnknown");

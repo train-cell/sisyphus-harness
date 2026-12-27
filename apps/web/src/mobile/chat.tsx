@@ -1,5 +1,5 @@
 /** The conversations of the computer, the one that is open as its runs tell it, and a message for it. */
-import type { SessionList } from "@harness/bff/wire";
+import type { PhoneSessions } from "@harness/bff/wire";
 import { useEffect, useState } from "react";
 import { Composer } from "./composer.tsx";
 import { useLive } from "./context.ts";
@@ -10,7 +10,7 @@ import { type Polled, whyNotRead } from "./poll.ts";
 import { Sessions } from "./sessions.tsx";
 
 export interface Talk {
-  readonly listed: Polled<SessionList>;
+  readonly listed: Polled<PhoneSessions>;
   readonly chosen: string | null;
   readonly choose: (id: string) => void;
   readonly draft: Draft;

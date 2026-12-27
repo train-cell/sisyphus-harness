@@ -212,7 +212,7 @@ describe("the status of the phone", () => {
     const answer = await reader.ask("GET", "/mobile/status");
     const status = dataOf<PhoneStatus>(answer);
     expect(Object.keys(status).sort()).toEqual(
-      ["away", "channel", "jobs", "machine", "models", "switches"].sort(),
+      ["away", "channel", "jobs", "loaded", "machine", "models", "switches"].sort(),
     );
     expect(status.away?.is_on).toBe(true);
     expect(Object.keys(status.away ?? {}).sort()).toEqual(["is_on", "until_utc"]);

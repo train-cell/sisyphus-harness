@@ -53,8 +53,8 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/runs` | a signed-in session | yes | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
 | `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode`, `local_only` | yes | no | Begun | `run.submit` | built |
-| `GET /api/v1/runs/:id` | a signed-in session | yes | none | none | no | no | RunView | `run.review` | built |
-| `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `run.events` | built |
+| `GET /api/v1/runs/:id` | a signed-in session | yes | none | none | no | no | RunView. A phone gets PhoneRunView: where the run stands and what proves it, and no folder, command or cost | `run.review` | built |
+| `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent. A phone gets of each event only the parts that its page shows | `run.events` | built |
 | `GET /api/v1/runs/:id/receipt` | a signed-in session | no | none | none | no | no | ResultReceipt | `run.receipt` | built |
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
 | `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
@@ -67,7 +67,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
+| `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others. A phone gets PhoneSessions: no folder and no model | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
 | `GET /api/v1/sessions/:id` | a signed-in session | no | none | none | no | no | Session | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/messages` | a signed-in session | yes | none | `command_id`, `text`, `mode` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |

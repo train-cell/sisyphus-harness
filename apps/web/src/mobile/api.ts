@@ -26,6 +26,15 @@ export class Unreachable extends Error {
 export const isWithdrawn = (error: unknown): boolean =>
   error instanceof PhoneFailed && error.status === 401;
 
+/**
+ * Whether the server has refused a change before it did anything. After every other failure nobody knows: it can come when the act is done
+ * already. The server keeps its commands by the same rule.
+ */
+export const didNothing = (error: unknown): boolean =>
+  error instanceof PhoneFailed &&
+  error.retry !== "after_reconcile" &&
+  (error.status < 500 || error.status === 501 || error.retry === "safe");
+
 /** A request that waits longer than the server waits for its kernel gives up, and then nobody knows what was done. */
 const ANSWER_MS = 30_000;
 /** The words of a minute of sound take this computer longer than any other answer. */

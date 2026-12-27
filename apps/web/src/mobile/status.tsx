@@ -91,6 +91,19 @@ export function Status() {
               )
             }
           </Part>
+          <Part label={words.statusLoaded} of={data.loaded}>
+            {(loaded) =>
+              loaded.length === 0 ? (
+                <p className="note">{words.statusNoneLoaded}</p>
+              ) : (
+                <ul className="plain">
+                  {loaded.map((name) => (
+                    <li key={name}>{exposed(name)}</li>
+                  ))}
+                </ul>
+              )
+            }
+          </Part>
           <Part label={words.statusCron} of={data.jobs}>
             {({ next, more }) =>
               next.length === 0 ? (

@@ -10,7 +10,8 @@ export const en = {
   lineRefused: "The conversation cannot be read from this phone.",
   youSaid: "You",
   theRun: "The run",
-  unknownWords: "The words are not kept here.",
+  unknownWords: "You wrote to the run while it worked. The words stand on the computer.",
+  answerGone: "This answer is not kept here any more. It stands on the computer.",
   gapHere: "Some events were missed here. The conversation goes on from the next one.",
   openWhole: "Open the whole text",
   closeSheet: "Close",
@@ -24,6 +25,7 @@ export const en = {
   firstWorks: "What it does or waits for",
   firstLast: "When it last changed",
   firstBranchNone: "no branch",
+  firstProjectNone: "no project",
   modes: {
     ask: "asks each time",
     plan: "plans only, changes nothing",
@@ -114,7 +116,8 @@ export const en = {
   chatSent: "Your message was sent. The run starts on the computer.",
   chatUnknown:
     "The message may or may not have reached the server. Look at the session before you send it again.",
-  chatRefused: "The server did not send the message. Nothing was sent.",
+  chatRefused:
+    "The server did not take the message, and nothing was begun. While a run works in this conversation, wait until it has ended.",
   answerRefused: "The server did not take the answer. Nothing was changed.",
   voiceTitle: "Voice",
   kinds: {
@@ -256,6 +259,8 @@ export const en = {
   statusNotMeasured: "not measured",
   statusModels: "Models that answer on this computer",
   statusNoModel: "No model server answers now.",
+  statusLoaded: "Models in memory now",
+  statusNoneLoaded: "No model is in memory.",
   statusNoTime: "no time planned",
   statusMoreJobs: "There are more on the computer.",
   channels: {
@@ -278,6 +283,7 @@ export const en = {
   voiceRefused:
     "This phone does not give the page its microphone. Allow it in the settings of the browser, or write the message.",
   voiceNoMicrophone: "No microphone was found. Write the message.",
+  voiceOldPage: "This page is older than the computer. Load it again, or write the message.",
   voiceOff:
     "Voice notes are switched off on the computer. Turn them on there, or write the message.",
   voiceLong: "The recording is longer than a minute. Make a shorter one or write the message.",
@@ -318,7 +324,8 @@ export const el: Words = {
   lineRefused: "Η συζήτηση δεν διαβάζεται από αυτό το τηλέφωνο.",
   youSaid: "Εσύ",
   theRun: "Η εκτέλεση",
-  unknownWords: "Οι λέξεις δεν κρατιούνται εδώ.",
+  unknownWords: "Έγραψες στην εκτέλεση ενώ δούλευε. Οι λέξεις βρίσκονται στον υπολογιστή.",
+  answerGone: "Αυτή η απάντηση δεν κρατιέται πια εδώ. Βρίσκεται στον υπολογιστή.",
   gapHere: "Κάποια γεγονότα χάθηκαν εδώ. Η συζήτηση συνεχίζει από το επόμενο.",
   openWhole: "Άνοιξε ολόκληρο το κείμενο",
   closeSheet: "Κλείσιμο",
@@ -332,6 +339,7 @@ export const el: Words = {
   firstWorks: "Τι κάνει ή τι περιμένει",
   firstLast: "Πότε άλλαξε τελευταία φορά",
   firstBranchNone: "χωρίς κλάδο",
+  firstProjectNone: "χωρίς έργο",
   modes: {
     ask: "ρωτά κάθε φορά",
     plan: "σχεδιάζει μόνο, δεν αλλάζει τίποτα",
@@ -421,7 +429,8 @@ export const el: Words = {
   chatSent: "Το μήνυμά σου στάλθηκε. Η εκτέλεση ξεκινά στον υπολογιστή.",
   chatUnknown:
     "Το μήνυμα μπορεί να έφτασε ή να μην έφτασε. Κοίταξε τη συνεδρία πριν το στείλεις ξανά.",
-  chatRefused: "Ο διακομιστής δεν έστειλε το μήνυμα. Δεν στάλθηκε τίποτα.",
+  chatRefused:
+    "Ο διακομιστής δεν πήρε το μήνυμα και δεν ξεκίνησε τίποτα. Όσο δουλεύει μια εκτέλεση σε αυτή τη συζήτηση, περίμενε να τελειώσει.",
   answerRefused: "Ο διακομιστής δεν πήρε την απάντηση. Δεν άλλαξε τίποτα.",
   voiceTitle: "Φωνή",
   kinds: {
@@ -564,6 +573,8 @@ export const el: Words = {
   statusNotMeasured: "δεν έχει μετρηθεί",
   statusModels: "Μοντέλα που απαντούν σε αυτόν τον υπολογιστή",
   statusNoModel: "Κανένας διακομιστής μοντέλων δεν απαντά τώρα.",
+  statusLoaded: "Μοντέλα που είναι τώρα στη μνήμη",
+  statusNoneLoaded: "Κανένα μοντέλο δεν είναι στη μνήμη.",
   statusNoTime: "χωρίς προγραμματισμένη ώρα",
   statusMoreJobs: "Υπάρχουν και άλλες στον υπολογιστή.",
   channels: {
@@ -586,6 +597,8 @@ export const el: Words = {
   voiceRefused:
     "Το τηλέφωνο δεν δίνει το μικρόφωνό του στη σελίδα. Επίτρεψέ το στις ρυθμίσεις του browser, ή γράψε το μήνυμα.",
   voiceNoMicrophone: "Δεν βρέθηκε μικρόφωνο. Γράψε το μήνυμα.",
+  voiceOldPage:
+    "Αυτή η σελίδα είναι παλιότερη από τον υπολογιστή. Φόρτωσέ την ξανά ή γράψε το μήνυμα.",
   voiceOff: "Τα ηχητικά μηνύματα είναι κλειστά στον υπολογιστή. Άνοιξέ τα εκεί, ή γράψε το μήνυμα.",
   voiceLong: "Η ηχογράφηση είναι μεγαλύτερη από ένα λεπτό. Κάνε μια μικρότερη ή γράψε το μήνυμα.",
   voiceNothing: "Δεν ακούστηκαν λέξεις. Δοκίμασε ξανά ή γράψε το μήνυμα.",
