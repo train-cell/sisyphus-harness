@@ -11,6 +11,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -368,6 +369,42 @@ def test_the_place_of_the_program_is_never_the_home(life: Life, release: Archive
         assert done.code == 2 and "ERR_NOT_HOME" in done.err, folder
     assert (life.place / "data" / "state" / "ledger.sqlite").is_file()
     assert life.version() == "0.1.0"
+
+
+def test_the_program_can_lie_in_its_home_where_the_desktop_app_looks(
+    life: Life, release: Archive
+) -> None:
+    """`apps/desktop/core/src/program.rs` asks for `$APP_HOME/program`. The install makes the home
+    then, and the kernel takes no home that others can write to."""
+    life.place = life.app_home / "program"
+    # A computer that shares each new file with its group, as some are set up.
+    words = ("install", "--archive", release[0], "--sums", release[1], "--place", life.place)
+    command = shlex.join(map(str, (sys.executable, INSTALLER, *words)))
+    shell = ["/bin/sh", "-c", f"umask 002 && exec {command}"]
+    subprocess.run(shell, check=True, env=life.environment, cwd=life.person)
+    life.open_home()
+    data = ("--app-home", life.app_home, "--remove-data")
+    asked = life.uninstall(*data)
+    assert asked.code == 3 and "state" in asked.err, asked.err
+    # It is not a thing of somebody else, and it goes with the program and not with the data.
+    assert "program" not in asked.err.replace("not made by this program", ""), asked.err
+    (life.app_home / "my photo.jpg").write_text("mine\n", encoding="utf-8")
+    done = life.uninstall(*data, "--yes")
+    assert done.code == 0, done.err
+    assert [path.name for path in life.app_home.iterdir()] == ["my photo.jpg"]
+
+
+def test_a_home_with_nothing_but_the_program_goes_with_both(life: Life, release: Archive) -> None:
+    life.place = life.app_home / "program"
+    assert life.install(release).code == 0
+    life.open_home()
+    kept = life.uninstall()
+    assert kept.code == 0 and str(life.app_home) in kept.out, kept.err
+    assert life.ledger.is_file() and not life.place.exists()
+    assert life.install(release).code == 0
+    done = life.uninstall("--app-home", life.app_home, "--remove-data", "--yes")
+    assert done.code == 0, done.err
+    assert not life.app_home.exists()
 
 
 def test_a_kernel_cannot_start_while_its_home_is_removed(

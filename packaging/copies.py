@@ -196,3 +196,28 @@ def approvals_that_end(ledger: Path) -> tuple[int, int]:
             "SELECT count(*) FROM paired_devices WHERE owner_mark IS NOT NULL"
         ).fetchone()[0]
     return int(waiting), int(devices)
+
+
+def answers_since(backup: Path, ledger: Path) -> list[tuple[str, str]]:
+    """What the person has answered since the backup: the answer, and what was asked. A question
+    that the kernel has ended by itself, or that a model has reviewed, was answered by nobody."""
+    asked = (
+        "SELECT approval_id, status, summary FROM pending_approvals"
+        " WHERE resolved_by_surface IS NOT NULL"
+        " ORDER BY created_at, approval_id"
+    )
+    with reading(backup) as old, reading(ledger) as new:
+        before = {row[0]: row[1] for row in old.execute(asked)}
+        words = {"approved": "yes", "denied": "no"}
+        return [
+            (words.get(status, "yes, not used in its time"), _readable(summary))
+            for approval_id, status, summary in new.execute(asked)
+            if approval_id not in before
+        ]
+
+
+def _readable(text: object) -> str:
+    """One line for a terminal. A model has chosen some of these words, so no sign in them may move
+    the cursor or hide the rest."""
+    line = "".join(sign if sign.isprintable() else " " for sign in str(text))
+    return line if len(line) <= 100 else f"{line[:99]}…"

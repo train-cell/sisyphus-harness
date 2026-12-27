@@ -12,12 +12,14 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from conftest_archive import build_archive
 from contents import ROOT, program_schema
+from home import kernel_running
 from installed import LIFECYCLE, Archive, Life, newest, old_ledger, running_kernel
 
 NOW = program_schema(ROOT)
@@ -150,6 +152,27 @@ def test_a_running_kernel_stops_the_upgrade(life: Life, releases: dict[str, Arch
         assert done.code == 2 and "ERR_KERNEL_RUNNING" in done.err
         assert life.version() == "0.1.0" and life.copies() == []
         assert not (life.place / "state" / "journal.json").exists()
+
+
+def test_the_refusal_says_how_to_end_the_kernel_and_that_works(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    """After the last command of a person the kernel stays for half an hour, and no program is left
+    that they could end. The line that the refusal gives ends that one kernel, and no other one."""
+    shutil.rmtree(life.app_home)
+    life.open_home()
+    other = Life(life.person, life.place, life.app_home.with_name("ένα άλλο"), life.temporary)
+    with running_kernel(other), running_kernel(life):
+        said = life.upgrade(releases["0.1.1"]).err
+        assert "30 minutes" in said and "`daemon stop`" in said
+        [line] = [line for line in said.splitlines() if line.startswith("  kill ")]
+        subprocess.run(["/bin/sh", "-c", line], check=True)
+        until = time.monotonic() + 30
+        while kernel_running(life.app_home) and time.monotonic() < until:
+            time.sleep(0.05)
+        assert not kernel_running(life.app_home) and kernel_running(other.app_home)
+        done = life.upgrade(releases["0.1.1"])
+        assert done.code == 0, done.err
 
 
 def test_too_little_room_for_the_copies_is_said_before_the_first_one(

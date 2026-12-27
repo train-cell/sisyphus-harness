@@ -11,6 +11,7 @@ import fcntl
 import os
 import pwd
 import re
+import shlex
 import shutil
 import stat
 from collections.abc import Callable, Mapping
@@ -28,7 +29,23 @@ CREATED = Path("state") / "created"
 LOCK = Path("run") / "kernel.lock"
 KEY_NAMES = Path("secrets") / "names.json"
 CREATED_TEXT = re.compile(r"created \d{4}-\d{2}-\d{2}T[0-9:.]+Z\n?")
-KERNEL_RUNS = "a kernel of this home runs: end the program that uses it, then run this again"
+# Below the home: where the desktop app looks for an installed program (`resolve` in
+# apps/desktop/core/src/program.rs). It goes with the program and not with the data.
+PROGRAM = "program"
+
+
+def kernel_runs(app_home: Path) -> str:
+    """How a person ends a kernel: nothing here ends one for them (decision D79). `lsof` names the
+    one program that holds the lock of this home, and a kernel that is told to end finishes what it
+    has begun."""
+    lock = shlex.quote(str(app_home / LOCK))
+    return (
+        f"a kernel of {app_home} runs, and nothing is stopped for you. Leave the program where it "
+        "is open, or end what works in the background with the command `daemon stop`. A kernel "
+        "that nobody uses any more ends by itself within 30 minutes. To end it at once:\n"
+        f"  kill $(/usr/sbin/lsof -t {lock})\n"
+        "Then run this again"
+    )
 
 
 def default_home(home_dir: str, environ: Mapping[str, str]) -> Path:
@@ -73,7 +90,7 @@ def hold(app_home: Path) -> HomeLock:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as error:
         handle.close()
-        raise Refused("ERR_KERNEL_RUNNING", KERNEL_RUNS) from error
+        raise Refused("ERR_KERNEL_RUNNING", kernel_runs(app_home)) from error
     return HomeLock(handle)
 
 
@@ -119,11 +136,18 @@ def _some(names: tuple[str, ...]) -> str:
     return ", ".join(names[:20]) + (f" and {more} more" if more > 0 else "")
 
 
-def listing(folder: Path) -> Listing:
+def is_the_program(path: Path, place: Path) -> bool:
+    """Whether this name of the home is the folder that the program is installed in."""
+    return path.name == PROGRAM and not path.is_symlink() and is_same(path, place)
+
+
+def listing(folder: Path, place: Path) -> Listing:
     """Counts what a removal of this home takes, without following a link."""
     files = folders = size = 0
     ours, stays = [], []
     for top in sorted(folder.iterdir()):
+        if is_the_program(top, place):
+            continue
         if top.name not in _names_of_ours():
             stays.append(top.name)
             continue
@@ -164,7 +188,8 @@ def check_removable(app_home: Path, place: Path) -> Path:
     for person in (Path.home(), Path(pwd.getpwuid(os.getuid()).pw_dir)):
         if _is_in(person.resolve(), real):
             raise Refused("ERR_NOT_HOME", f"{real} holds the home of the person: it is kept")
-    if _is_in(real, place.resolve()) or _is_in(place.resolve(), real):
+    inside = _is_in(place.resolve(), real) and not is_the_program(real / PROGRAM, place)
+    if inside or _is_in(real, place.resolve()):
         raise Refused("ERR_NOT_HOME", f"{real} and the program are not apart")
     if not is_ours(real):
         raise Refused("ERR_NOT_HOME", f"{real} was not made by this program: it is kept")
@@ -212,13 +237,17 @@ def _remove(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def remove_home(real: Path) -> tuple[str, ...]:
+def remove_home(real: Path, place: Path) -> tuple[str, ...]:
     """Removes what the program has made in the home, and the home when nothing else lies in it.
-    Returns the names that stay. What marks the home as ours goes last, so that a removal that was
-    cut off can be done again. The caller holds the lock."""
+    Returns the names that stay for good: the program itself goes a moment later. What marks the
+    home as ours goes last, so that a removal that was cut off can be done again. The caller holds
+    the lock."""
     last = [real / LEDGER, real / CREATED, real / LOCK]
     stays = []
+    holds_the_program = is_the_program(real / PROGRAM, place)
     for child in sorted(real.iterdir()):
+        if holds_the_program and child.name == PROGRAM:
+            continue
         if child.name not in _names_of_ours():
             stays.append(child.name)
         elif child in (last[0].parent, last[2].parent) and not child.is_symlink():
@@ -232,6 +261,12 @@ def remove_home(real: Path) -> tuple[str, ...]:
     for folder in (last[0].parent, last[2].parent):
         if folder.is_dir() and not folder.is_symlink():
             folder.rmdir()
-    if not stays:
+    if not stays and not holds_the_program:
         real.rmdir()
     return tuple(stays)
+
+
+def leave_no_empty_home(home: Path) -> None:
+    """The program was the last thing in the home of the data, and the install has made that one."""
+    if not any(home.iterdir()):
+        home.rmdir()

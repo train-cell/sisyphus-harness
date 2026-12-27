@@ -30,6 +30,7 @@ import needs  # noqa: F401 - before the others: it stops an older Python in word
 from archive import Entry, Release, entries, private_copy, release_facts
 from contents import Refused
 from copies import (
+    answers_since,
     approvals_that_end,
     changes,
     copy_whole,
@@ -84,6 +85,8 @@ KERNEL_WAITS_S = 5.5
 # What a socket of the kernel may have in its path (`MAX_SOCKET_PATH` in server.rs), and its name.
 LONGEST_SOCKET = 103
 SOCKET = Path("run") / "kernel.sock"
+# So many answers are named one by one before a rollback.
+MOST_ANSWERS = 10
 BROKEN = (OSError, sqlite3.Error, subprocess.SubprocessError)
 
 
@@ -399,8 +402,7 @@ def _after_the_switch(place: Path, release: Release, journal: Journal, hands: _H
                 raise Refused(
                     "ERR_KERNEL_RUNNING",
                     f"{journal.new} is installed, and the ledger is not migrated yet, because "
-                    "another kernel was faster. End the program that uses it, then run the upgrade "
-                    "again with --resume",
+                    f"another kernel was faster: {error.message} with --resume",
                 ) from error
         else:
             seen = newest_migration(ledger) if damage(ledger) is None else None
@@ -441,6 +443,9 @@ def _go_back_after(place: Path, journal: Journal, why: str) -> Refused:
         Path(journal.backup).unlink(missing_ok=True)
     end_journal(place)
     where = "".join(f"; the ledger as it was then is in {name}" for name in kept)
+    if kept:
+        # The kernel sees that the ledger came back, and lets no yes work twice.
+        where += "; the questions that waited for you end, and a run that goes on asks again"
     return Refused("ERR_MIGRATION", f"{text}; {journal.old} runs again{where}")
 
 
@@ -611,7 +616,7 @@ def _what_is_lost(journal: Journal, ledger: Path, can_stay: bool) -> str:
         gone = lost_contents(backup, Path(journal.app_home) / "store" / "blobs")
         if gone:
             lines.append(f"{gone} contents of then were thrown away since and do not come back.")
-        lines += _about_approvals(ledger)
+        lines += _about_approvals(backup, ledger)
     except sqlite3.Error as error:
         lines.append(f"The ledger of now does not read ({error}), so nobody can say what is lost.")
     lines.append("Files outside of the ledger stay as they are: notes, settings, keys and parts.")
@@ -621,16 +626,27 @@ def _what_is_lost(journal: Journal, ledger: Path, can_stay: bool) -> str:
     return "\n".join([*lines, "run again with --yes"])
 
 
-def _about_approvals(ledger: Path) -> list[str]:
-    """What the kernel does when it sees a ledger that came back (`approvals.mark`)."""
-    if not ledger.is_file() or not ledger.with_name("approvals.mark").is_file():
+def _about_approvals(backup: Path, ledger: Path) -> list[str]:
+    """The answers that go with the ledger of now, and what the kernel does when it sees a ledger
+    that came back (`approvals.mark`)."""
+    if not ledger.is_file():
         return []
-    waiting, devices = approvals_that_end(ledger)
-    return [
-        f"All open approvals end ({waiting} now), and no paired device acts for you any more "
-        f"({devices} now) until you say so again: the owner's approval mark is kept, so that no "
-        "yes works twice."
-    ]
+    lines = []
+    answers = answers_since(backup, ledger)
+    if answers:
+        number = "1 question" if len(answers) == 1 else f"{len(answers)} questions"
+        lines.append(f"You have answered {number} since then, and the answers would be lost:")
+        lines += [f"  {answer}: {asked}" for answer, asked in answers[:MOST_ANSWERS]]
+        if len(answers) > MOST_ANSWERS:
+            lines.append(f"  and {len(answers) - MOST_ANSWERS} more")
+    if ledger.with_name("approvals.mark").is_file():
+        waiting, devices = approvals_that_end(ledger)
+        lines.append(
+            f"All open approvals end ({waiting} now), and no paired device acts for you any more "
+            f"({devices} now) until you say so again: the owner's approval mark is kept, so that "
+            "no yes works twice."
+        )
+    return lines
 
 
 # --- the command line -----------------------------------------------------------------------------

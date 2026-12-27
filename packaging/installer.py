@@ -28,12 +28,15 @@ from archive import Entry, Release, entries, extract, private_copy, release_fact
 from contents import Refused, manifest
 from durable import flush, flush_tree, read_json, remove, write_json
 from home import (
-    KERNEL_RUNS,
+    PROGRAM,
     check_removable,
     default_home,
     hold,
+    is_same,
     kept_keys,
     kernel_running,
+    kernel_runs,
+    leave_no_empty_home,
     listing,
     remove_home,
 )
@@ -294,6 +297,8 @@ def install(
         runtimes = find_runtimes(path)
         _check_place(place)
         check_room(place, found)
+        # It can be the home of the data, and the kernel takes none that others can write to.
+        place.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with held(place):
             try:
                 # Once more, now that nobody else works here.
@@ -347,7 +352,7 @@ def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: 
     if not is_installation(place):
         raise Refused("ERR_NOT_INSTALLED", f"no installation in {place}: nothing was removed")
     if app_home is not None and app_home.is_dir() and kernel_running(app_home):
-        raise Refused("ERR_KERNEL_RUNNING", KERNEL_RUNS)
+        raise Refused("ERR_KERNEL_RUNNING", kernel_runs(app_home))
     removed: list[str] = []
     stays: list[str] = []
     with held(place):
@@ -355,19 +360,21 @@ def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: 
             real = check_removable(app_home, place)
             with hold(real):
                 if not confirmed:
-                    raise Refused("ERR_CONFIRM", _before_the_yes(real))
-                stays += [str(real / name) for name in remove_home(real)]
+                    raise Refused("ERR_CONFIRM", _before_the_yes(real, place))
+                stays += [str(real / name) for name in remove_home(real, place)]
             removed.append(str(real))
         removed += _remove_program(place)
         # Inside of the lock, or it could be the one of an install that has begun meanwhile.
         (place / LOCK).unlink(missing_ok=True)
         leave_no_empty_folder(place)
+    if place.name == PROGRAM and app_home is not None and is_same(place.parent, app_home):
+        leave_no_empty_home(place.parent)
     stays += [str(place / name) for name in strangers(place)]
     return Removed(removed, stays, app_home)
 
 
-def _before_the_yes(real: Path) -> str:
-    text = f"these data of the person would be removed from {real}: {listing(real).text()}\n"
+def _before_the_yes(real: Path, place: Path) -> str:
+    text = f"these data of the person would be removed from {real}: {listing(real, place).text()}\n"
     keys = kept_keys(real)
     if keys:
         text += (
