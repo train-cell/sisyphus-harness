@@ -323,12 +323,13 @@ mod tests {
         first.write_all(b"one").unwrap();
         there.read_exact(&mut said).unwrap();
         assert_eq!(&said, b"one");
-        // Nobody else comes through. A program that another test starts at this moment has a copy of the open port until it has begun.
-        let start = Instant::now();
-        while TcpStream::connect(port).is_ok() {
-            assert!(start.elapsed() < Duration::from_secs(10));
-            thread::sleep(PAUSE);
-        }
+        // Nobody else comes through. A program that another test starts at this moment has a copy of the open port until it has begun. Only a
+        // few calls: an open port that nobody answers takes about a hundred, and then it refuses the next one as a closed one does.
+        let is_closed = (0..20).any(|_| {
+            thread::sleep(Duration::from_millis(100));
+            TcpStream::connect(port).is_err()
+        });
+        assert!(is_closed);
         drop(relay);
         assert_eq!(there.read(&mut said).unwrap(), 0);
         assert_eq!(first.read(&mut said).unwrap(), 0);
