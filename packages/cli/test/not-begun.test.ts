@@ -82,11 +82,12 @@ it("a run that has begun is left as it is, so that somebody can go on with it", 
   const job = await given("run-has-begun");
   const store = await KernelRunStore.connect({ appHome: shop.at.home, grant: job.grant });
   await store.append({ type: "status", payload: {}, nextState: "running" });
+  // Its worker is gone, so the kernel would close the run for whoever asks.
+  await store.close();
   const { exit, err } = await works({ ...job, model: "replay/no-such-model" });
   expect(exit).not.toBe(0);
   expect(err).not.toContain("It never began");
   expect(await stateOf("run-has-begun")).toBe("running");
-  await store.close();
 }, 60_000);
 
 it("a run that somebody else has taken over meanwhile is theirs, also when they have not begun yet", async () => {
@@ -120,4 +121,28 @@ it("whoever watches a run whose program was killed before its first step hears w
   expect(err).toContain("nobody has begun this run yet");
   expect(err).toContain(`resume ${shortId({ run_id: "run-killed" })}`);
   expect(await stateOf("run-killed")).toBe("accepted");
+}, 60_000);
+
+it("a program that finds one place and not the next gives that one back, and ends its run with it", async () => {
+  const job = await given("run-one-place");
+  const held = await fill();
+  held.pop()?.close();
+  // Nobody else lets go of a place.
+  const { err } = await works(job);
+  expect(err).toContain("ERR_TOO_MANY_CLIENTS");
+  expect(await stateOf("run-one-place")).toBe("failed");
+  for (const client of held) client.close();
+}, 60_000);
+
+it("at a terminal such a run stays, and the person hears which one it is and how to go on with it", async () => {
+  const held = await fill();
+  for (const client of held.splice(0, 3)) client.close();
+  const words = ["run", "--mode", "plan", "Πες κάτι"];
+  const { exit, err } = await shop.cli(words, { isTerminal: true, columns: 1_000 });
+  for (const client of held) client.close();
+  expect(exit).not.toBe(0);
+  expect(err).toContain("ERR_TOO_MANY_CLIENTS");
+  const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+  expect(run?.state).toBe("accepted");
+  expect(err).toContain(`resume ${shortId({ run_id: run?.run_id ?? "" })}`);
 }, 60_000);

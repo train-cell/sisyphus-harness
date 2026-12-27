@@ -1,10 +1,10 @@
 /**
  * A run is there before the program that works on it. When a program in the background fails before its first step, nobody works on the run any
- * more and nobody sits there who reads why, so without an end it would stay `accepted` for ever. At a terminal the person reads the reason, and
- * `resume` goes on with the run.
+ * more and nobody sits there who reads why, so without an end it would stay `accepted` for ever. Where somebody waits for the run, they read the
+ * reason and hear that the run is still open, and `resume` goes on with it.
  */
 import { randomUUID } from "node:crypto";
-import { KernelClient } from "@harness/protocol";
+import { BRAND, KernelClient } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import type { ExitCode } from "../exit.ts";
@@ -34,6 +34,32 @@ export async function attendAlone(invocation: Invocation, job: Job): Promise<Exi
       (one: unknown) => `It is still open (${messageOf(one)})`,
     );
     if (left !== null) output.note(look.warn(`! run ${shortId(run)}: ${left}`));
+    throw error;
+  }
+}
+
+/** Works on the run where somebody waits for its end. A run that has not begun when this fails stays, and they hear what can be done with it. */
+export async function attendHere(
+  surface: Parameters<typeof attend>[0],
+  job: Job,
+): Promise<ExitCode> {
+  const { kernel, output, look } = surface;
+  let { run } = job.grant;
+  try {
+    return await attend(surface, job, (next) => {
+      run = next;
+    });
+  } catch (error) {
+    const { run_id } = run;
+    const now = await kernel
+      .system()
+      .then((system) => system.call("run.get", { run_id }))
+      .catch(() => null); // intentionally ignored: nobody can say it, and what went wrong first is told
+    if (now?.state === "accepted") {
+      const [id, own] = [shortId({ run_id }), BRAND.command];
+      const ways = `Go on with it: ${own} resume ${id}. Or end it: ${own} cancel ${id}`;
+      output.note(look.warn(`! run ${id} has not begun and is still open. ${ways}`));
+    }
     throw error;
   }
 }
