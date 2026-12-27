@@ -150,6 +150,22 @@ it("a link in the place of a file is told and never followed", async () => {
   writeFileSync(file(), second.text);
 });
 
+it("a part with more files than anybody looks through is not compared by half, and no file of it is called deleted", async () => {
+  const folder = dirname(file());
+  chmodSync(folder, 0o755);
+  // They stand before RULE.md in the order of the names, and that one lies there untouched.
+  const more = Array.from({ length: 201 }, (_, at) => join(folder, `A-${at}.md`));
+  for (const path of more) writeFileSync(path, "x");
+  try {
+    const said = await ask(`/api/v1/evolve/edits/${RULE}`);
+    expect(existsSync(file())).toBe(true);
+    expect(await said.text()).not.toContain("deleted");
+    expect(said.status).not.toBe(200);
+  } finally {
+    for (const path of more) rmSync(path);
+  }
+});
+
 it("files that a person has deleted are named so, and they are let go only when the person says so", async () => {
   chmodSync(dirname(file()), 0o755);
   rmSync(file(), { force: true });

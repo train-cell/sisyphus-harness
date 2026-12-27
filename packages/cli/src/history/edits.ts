@@ -85,7 +85,11 @@ async function filesIn(folder: string): Promise<Map<string, Buffer | string>> {
   const found = new Map<string, Buffer | string>();
   const walk = async (dir: string, before: string): Promise<void> => {
     for (const name of (await namesIn(dir)).sort()) {
-      if (found.size >= MOST_FILES) return;
+      // Half of a folder would be a lie: the files that nobody has reached would look like deleted ones.
+      if (found.size >= MOST_FILES)
+        throw new Error(
+          `this part has more than ${MOST_FILES} files, so its edits are not compared`,
+        );
       const [place, path] = [join(dir, name), before === "" ? name : `${before}/${name}`];
       const is = await lstat(place);
       if (is.isDirectory()) await walk(place, path);
