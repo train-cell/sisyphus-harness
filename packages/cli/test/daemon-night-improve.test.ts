@@ -197,16 +197,31 @@ describe("with what a night works", () => {
     await set("trust.night_dollars", "20");
     const [dear] = (await hands()).hands;
     expect(dear).toMatchObject({ model: "here/dear", arm: { local: false } });
+    // It costs money, and it works on this computer all the same: the arm refuses to begin when the two are mixed up.
+    expect(dear?.arm.command).toContain("--local");
     expect(JSON.parse(readFileSync(dear?.prices ?? "", "utf8")).prices).toHaveProperty([
       "here/dear",
     ]);
     expect(dear?.critic.command).toContain("--max-cost");
   });
 
-  it("says that the server does not answer, or that there is no model at all", async () => {
+  it("says that the arm cannot work, that the server does not answer, or that there is no model at all", async () => {
     shop.models({ providers: [] });
     expect((await hands()).without).toEqual([{ code: "no_model", model: "" }]);
     const gone = await serving(["small"]);
+    shop.models({ providers: [provider("here", gone, local("small"))] });
+    // An attempt has an empty home without the keys of the person. So the arm could not work, and each attempt would fail.
+    const keyed = { ...provider("here", gone, local("small")), secret: "of.the.server" };
+    shop.models({ providers: [keyed] });
+    await shop.at.owner.call("trust.secret_set", {
+      name: "of.the.server",
+      value: "a-word-of-a-test",
+    });
+    measured("here", "small");
+    const [asked] = (await hands()).without;
+    expect(asked).toMatchObject({ code: "no_arm", model: "here/small" });
+    expect(asked?.why).toContain("key");
+    expect(gone.answers()).toBe(0);
     shop.models({ providers: [provider("here", gone, local("small"))] });
     await gone.close();
     expect((await hands()).without).toEqual([{ code: "no_answer", model: "here/small" }]);

@@ -67,8 +67,9 @@ class Hand:
 @dataclass(frozen=True, slots=True)
 class Hands:
     all: tuple[Hand, ...]
-    # Why there are not more of them: codes of `words.MISSING`, each with the model.
-    without: tuple[tuple[str, str], ...] = ()
+    # Why there are not more of them: codes of `words.py`, each with the model and with what the arm
+    # itself has said.
+    without: tuple[tuple[str, str, str], ...] = ()
 
     def of_case(self, model_id: str | None, provider_id: str) -> Hand | None:
         """The model of a case, from the same provider when that is known. A case without a model
@@ -95,7 +96,10 @@ def hands_in(place: Path) -> Hands:
         told = json.loads(place.read_text(encoding="utf-8"))
         return Hands(
             tuple(_hand(one) for one in told["hands"]),
-            tuple((str(one["code"]), str(one["model"])) for one in told["without"]),
+            tuple(
+                (str(one["code"]), str(one["model"]), str(one.get("why", "")))
+                for one in told["without"]
+            ),
         )
     except (OSError, ValueError, KeyError, TypeError) as problem:
         raise EvolveFailure(WRONG, f"{place} does not say with what to work: {problem}") from None

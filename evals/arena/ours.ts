@@ -14,6 +14,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { EXIT } from "../../packages/cli/src/exit.ts";
 import { runsOfTask } from "../../packages/cli/src/runs.ts";
 import { storyOf } from "../../packages/cli/src/work/story.ts";
 import { type ContractTypes, parseStrict } from "../../packages/protocol/src/index.ts";
@@ -132,12 +133,14 @@ async function work(home: Home, name: string, { isLocal, allOff, parts }: How): 
 }
 
 /**
- * A run that did not succeed has answered all the same, and the grader judges its work. Without a receipt the program itself has failed.
+ * A run that did not succeed has answered all the same, and the grader judges its work. Without a receipt the program itself has failed, and when
+ * the model did not answer that is no word about the part.
  */
 async function tellCalls({ system }: Home, out: string, exit: number | null): Promise<number> {
   const said = out.trim() === "" ? null : (parseStrict(out) as Record<string, unknown>);
   const { run_id, answer } = said ?? {};
   if (typeof run_id !== "string") return exit === null || exit === 0 ? 1 : exit;
+  if (exit === EXIT.unavailable) return exit;
   const runs = await runsOfTask(system, run_id);
   const stories = await Promise.all(runs.map((run) => storyOf(system, run.run_id)));
   for (const { usage } of stories.flatMap(({ turns }) => turns))

@@ -264,8 +264,8 @@ class Night:
             return said(words.NO_ROOM, free=text, needed=f"{self._least_free / 1e9:.0f}")
         if self._hands.all:
             return None
-        code, model = next(iter(self._hands.without), (words.NO_MODEL, ""))
-        return said(code, model=model)
+        code, model, why = next(iter(self._hands.without), (words.NO_MODEL, "", ""))
+        return said(code, model=model, why=why)
 
     def _new_ones_wait(self) -> Said | None:
         """Why no new trial begins. The kernel says so again at the lock; here nobody pays for

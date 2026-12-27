@@ -9,17 +9,26 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { ModelFacts } from "@harness/router";
-import { NotAvailable } from "../errors.ts";
 import { whyAway } from "../models/ask-port.ts";
 import { levelOf } from "../models/levels.ts";
 import {
   isLoopback,
   type ModelSettings,
   type ModelsFile,
+  type PriceSettings,
   type ProviderSettings,
   readModels,
 } from "../models/settings.ts";
@@ -37,7 +46,7 @@ import { NIGHT_DOLLARS, nightDollars } from "./night-settings.ts";
 import { PROGRAM } from "./spawn.ts";
 
 /** Why a model is left out. The engine says it in the words of a person (`python/harness_evolve/night/words.py`). */
-type Why = "no_model" | "not_local" | "no_answer" | "no_key" | "no_critic";
+type Why = "no_model" | "not_local" | "no_answer" | "no_key" | "no_arm" | "no_critic";
 
 interface Hand {
   readonly model: string;
@@ -51,7 +60,12 @@ interface Hand {
 
 export interface Hands {
   readonly hands: readonly Hand[];
-  readonly without: readonly { readonly code: Why; readonly model: string }[];
+  /** `why`: what the arm itself has said. */
+  readonly without: readonly {
+    readonly code: Why;
+    readonly model: string;
+    readonly why?: string;
+  }[];
 }
 
 export interface HandsAsked {
@@ -67,6 +81,9 @@ interface Usable {
   readonly settings: ModelSettings;
   readonly facts: ModelFacts;
   readonly level: ModelLevel;
+  /** It works on this computer. */
+  readonly isLocal: boolean;
+  /** And nobody is paid for it: the person can have written a price for a server on this computer that hands the work on. */
   readonly isFree: boolean;
 }
 
@@ -74,6 +91,7 @@ const START = join(ROOT, "evals", "arena", "ours.ts");
 const FOLDER = join("evals", "nights");
 /** An answer of a critic is short, and it may cost this part of what the night may spend. */
 const CRITIC_PART = 0.05;
+const LONGEST_WHY = 300;
 
 /** Writes the file for the engine and gives its place. */
 export async function writeHands(asked: HandsAsked): Promise<string> {
@@ -103,17 +121,23 @@ export async function handsOf({ appHome, system, signal }: HandsAsked): Promise<
     .toSorted((a, b) => b.level.level - a.level.level);
   if (judges.length === 0)
     return { hands: [], without: [{ code: "no_critic", model: first.name }] };
-  const program = await programNow(signal);
-  const hands = usable.map((one) => {
+  const hands: Hand[] = [];
+  for (const one of usable) {
     const judge = judges.find(({ name }) => name !== one.name) ?? (judges[0] as Usable);
-    return {
+    const words = wordsOf(one, settingsOf(appHome, one, rows, dollars));
+    const found = await checked(words, signal);
+    if ("why" in found) {
+      without.push({ code: "no_arm", model: one.name, why: found.why.slice(0, LONGEST_WHY) });
+      continue;
+    }
+    hands.push({
       model: one.name,
-      arm: armOf(appHome, one, program, rows, dollars),
+      arm: armOf(one, found.program, words),
       server: serverOf(one),
       critic: { command: criticOf(judge, dollars), model: judge.name },
       prices: one.isFree ? null : pricesOf(appHome, one),
-    };
-  });
+    });
+  }
   return { hands, without };
 }
 
@@ -137,44 +161,52 @@ async function lookAt(
   if (isHere && (await whyAway(provider.base_url, chosen.info.id, signal)) !== null)
     return "no_answer";
   const { facts, isLocal, info } = await meet(chosen, signal);
-  const isFree = isLocal && info.price === null;
-  if (!isFree && (!(dollars > 0) || info.price === null)) return "not_local";
-  if ((await keyMissing(chosen, system)) !== null) return "no_key";
   const settings = provider.models.find(({ id }) => id === info.id);
   if (settings === undefined) throw new TypeError(`${name} is not one of its provider`);
-  return { name, provider, settings, facts, level: await levelOf(system, facts), isFree };
+  const { price } = settings;
+  const isFree = isLocal && (price === null || sumOf(price) === 0);
+  // Without a price nobody can say whether a trial fits into the amount of the owner.
+  if (!isFree && (!(dollars > 0) || price === null)) return "not_local";
+  if ((await keyMissing(chosen, system)) !== null) return "no_key";
+  const level = await levelOf(system, facts);
+  return { name, provider, settings, facts, level, isLocal, isFree };
 }
 
-/**
- * The harness with this model, the switches that count for it, and one version of the part from a folder (`{part}`). The label names the
- * program and the exact model, so a proof does not go on with another one of them.
- */
-function armOf(
+const sumOf = (price: PriceSettings): number =>
+  price.input_per_mtok + price.cached_input_per_mtok + price.output_per_mtok;
+
+/** The folder with what a run of the person has with this model: the model, the switches that count, and the limit of the owner. */
+function settingsOf(
   appHome: string,
-  { name, provider, settings, facts, isFree }: Usable,
-  program: string,
+  { name, provider, settings, isFree }: Usable,
   rows: readonly FeatureFlag[],
   dollars: number,
-): Hand["arm"] {
+): string {
   const { price, context_window, max_output_tokens } = settings;
   const model = known({ id: settings.id, context_window, max_output_tokens, price });
   const models = { default: name, providers: [known({ ...provider, models: [model] })] };
-  const files = {
+  return settingsIn(appHome, {
     "models.json": JSON.stringify(models),
     "flags.json": JSON.stringify(switchesFor(settings.id, rows)),
     ...(isFree ? {} : { "limits.json": JSON.stringify({ day: { max_cost_usd: dollars } }) }),
-  };
-  const words = ["--model", settings.id, ...(isFree ? ["--local"] : [])];
-  return {
-    ...{ name: "now", version: `${program.slice(0, 16)}.${digestOf(facts.version).slice(0, 12)}` },
-    ...{ adapter: "generic", stdin: "prompt", usage_dialect: "openai_responses" },
-    ...{ model_id: name, local: isFree },
-    command: [
-      ...["node", START, "work", "--parts", "{part}", "--settings", settingsIn(appHome, files)],
-      ...words,
-    ],
-  };
+  });
 }
+
+const wordsOf = ({ settings, isLocal }: Usable, folder: string): string[] => [
+  ...["--settings", folder, "--model", settings.id],
+  ...(isLocal ? ["--local"] : []),
+];
+
+/**
+ * The harness with these settings and one version of the part from a folder (`{part}`). The label names the program and the exact model, so a
+ * proof does not go on with another one of them.
+ */
+const armOf = ({ name, facts, isFree }: Usable, program: string, words: readonly string[]) => ({
+  ...{ name: "now", version: `${program.slice(0, 16)}.${digestOf(facts.version).slice(0, 12)}` },
+  ...{ adapter: "generic", stdin: "prompt", usage_dialect: "openai_responses" },
+  ...{ model_id: name, local: isFree },
+  command: ["node", START, "work", "--parts", "{part}", ...words],
+});
 
 const known = (members: Readonly<Record<string, unknown>>): object =>
   Object.fromEntries(Object.entries(members).filter(([, value]) => value !== null));
@@ -241,24 +273,43 @@ function pricesOf(appHome: string, { name, settings: { price } }: Usable): strin
   return place;
 }
 
-/** Which program an attempt starts. The program says it itself, as before each attempt of the Arena. */
-async function programNow(signal: AbortSignal): Promise<string> {
-  const child = spawn("node", [START, "program"], { stdio: ["ignore", "pipe", "pipe"], signal });
-  let [out, err] = ["", ""];
-  child.stdout.setEncoding("utf8").on("data", (piece: string) => {
-    out += piece;
-  });
-  child.stderr.setEncoding("utf8").on("data", (piece: string) => {
-    err += piece;
-  });
-  const code = await new Promise<number | null>((done, fail) => {
-    child.once("error", fail);
-    child.once("close", done);
-  });
-  const said = code === 0 ? (JSON.parse(out) as { program_sha256?: unknown }) : {};
-  if (typeof said.program_sha256 !== "string")
-    throw new NotAvailable(`the harness cannot work as an arm: ${err.trim() || `exit ${code}`}`);
-  return said.program_sha256;
+/**
+ * Whether an attempt can work with these settings, in an empty home as the Arena gives one, and which program it starts. No model is asked. The Arena
+ * asks an arm of its own kind the same before the first attempt, and a plain command it does not: every attempt would fail, and the change would
+ * be refused for it.
+ */
+async function checked(
+  words: readonly string[],
+  signal: AbortSignal,
+): Promise<{ readonly program: string } | { readonly why: string }> {
+  // A short name: the socket of the kernel in it may have 103 letters.
+  const home = mkdtempSync(join(tmpdir(), "nh-"));
+  try {
+    const child = spawn("node", [START, "check", ...words], {
+      ...{ cwd: home, signal, stdio: ["ignore", "pipe", "pipe"] },
+      // As the Arena starts it: nothing else of this program counts there.
+      env: {
+        PATH: process.env.PATH ?? "",
+        ...{ HOME: home, TMPDIR: tmpdir(), APP_HOME: join(home, "h") },
+      },
+    });
+    let [out, err] = ["", ""];
+    child.stdout.setEncoding("utf8").on("data", (piece: string) => {
+      out += piece;
+    });
+    child.stderr.setEncoding("utf8").on("data", (piece: string) => {
+      err += piece;
+    });
+    const code = await new Promise<number | null>((done, fail) => {
+      child.once("error", fail);
+      child.once("close", done);
+    });
+    const said = code === 0 ? (JSON.parse(out) as { program_sha256?: unknown }) : {};
+    if (typeof said.program_sha256 === "string") return { program: said.program_sha256 };
+    return { why: err.trim().split("\n").at(-1) || `exit ${code}` };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");

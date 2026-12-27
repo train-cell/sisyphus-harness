@@ -119,6 +119,26 @@ def test_the_same_critic_is_not_asked_every_night_and_another_one_is(nights: Nig
     stop(night)
 
 
+def test_a_proof_does_not_go_on_with_another_program_than_the_one_it_began_with(
+    nights: Nights,
+) -> None:
+    made = shown_and_proposed(nights)
+    trials = nights.desk.home / "evals" / "trials"
+    night = nights.started("--hands", str(nights.hands(nights.hand())))
+    nights.waits_until(lambda: any(attempts_in(one) for one in trials.glob("*")), "the proof")
+    stop(night)
+    asked = nights.requests()
+
+    # The harness was updated in the morning, so its arm has another version.
+    updated = nights.hand()
+    updated["arm"]["version"] = "played-2"
+    told = nights.works(updated, day="2026-12-28")
+    assert (told["code"], nights.requests()) == ("undecided", asked)
+    [candidate] = nights.desk.candidates()
+    assert candidate["candidate"]["candidate_id"] == made.candidate_id
+    assert candidate["candidate"]["status"] == "undecided"
+
+
 def test_what_the_gate_has_accepted_waits_for_the_owner_and_is_in_no_use(nights: Nights) -> None:
     desk = nights.desk
     made = desk.propose(a_case(CONTEXT_LOSS), artifact_id=SETTING)

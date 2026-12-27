@@ -20,7 +20,8 @@ import {
   type Start,
 } from "../src/daemon/night.ts";
 import { NIGHT_MINUTES } from "../src/daemon/night-settings.ts";
-import { OBSERVE, storedFlags } from "../src/work/flags.ts";
+import { OBSERVE, PROPOSE, storedFlags } from "../src/work/flags.ts";
+import { batteryOf } from "./support/battery.ts";
 import { removeOwnHome } from "./support/daemon-home.ts";
 
 const CORRECTIONS = "learning.corrections";
@@ -59,7 +60,8 @@ afterEach(async () => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-const fine = { code: 0, out: "", err: "" };
+/** The last step reads what the engine says: here that there is nothing to try. */
+const fine = { code: 0, out: '{"code":"no_case"}', err: "" };
 const pass = (now: Date, start: Start, more: Partial<NightOptions> = {}) =>
   nightPass(home.home, {
     signal: new AbortController().signal,
@@ -230,6 +232,82 @@ describe("the time that one night may work", () => {
       proven_benefit: false,
     });
     expect((await nightStatus(home.system, night(27))).minutes).toBe(90);
+  });
+});
+
+describe("the step that tries a change of the harness", () => {
+  const propose = () =>
+    home.owner.call("flags.set", {
+      flag_id: PROPOSE,
+      model_id: "*",
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+    });
+  /** Only its proof works on, until it is told to end. */
+  const proves = (told: string[], begun: () => unknown = () => undefined): Start => {
+    const [never, atOnce] = [until(told, begun), heard(told)];
+    return (words, signal) => (words[0] === "night" ? never : atOnce)(words, signal);
+  };
+
+  it("comes last, and a proof that is longer than the night is no failed try: it goes on in the next one", async () => {
+    await propose();
+    for (const day of [26, 27, 28, 29]) {
+      const told: string[] = [];
+      expect(await pass(night(day), proves(told), { nightMs: 300 })).toBe("done");
+      expect(told).toEqual(["observe", "learned", "rollout", "night"]);
+      const status = await nightStatus(home.system, night(day, 5));
+      expect(status).toMatchObject({ failed: [], unfinished: ["improve"] });
+      expect((await recordOf("improve")).k ?? 0).toBe(0);
+    }
+  });
+
+  it("waits while the battery is low, also in the middle, and the short steps come all the same", async () => {
+    await propose();
+    const told: string[] = [];
+    const low = () => batteryOf(home, 12);
+    expect(await pass(night(27), proves(told, low), { watchMs: 20 })).toBe("waiting");
+    expect(told.at(-1)).toBe("night");
+    // That is no try and no fault.
+    expect(await recordOf("improve")).toEqual({});
+
+    told.length = 0;
+    expect(await pass(night(28), proves(told), { watchMs: 20 })).toBe("waiting");
+    expect(told).toEqual(["observe", "learned", "rollout"]);
+    await batteryOf(home, 90);
+    const words: string[] = [];
+    expect(await pass(night(28, 4), heard(words))).toBe("done");
+    expect(words).toEqual(["night"]);
+  });
+
+  it("ends after a sleep in the middle of it, because the answer of the model is lost", async () => {
+    await propose();
+    const told: string[] = [];
+    // stands in: the clock of a computer that sleeps for five hours in the middle of the step.
+    let slept = 0;
+    const now = () => new Date(night(27).getTime() + slept);
+    const asleep = () => {
+      setTimeout(() => {
+        slept = 5 * 60 * MINUTE;
+      }, 60);
+    };
+    expect(await pass(night(27), proves(told, asleep), { watchMs: 20, now })).toBe("waiting");
+    expect(told.at(-1)).toBe("night");
+    expect(await recordOf("improve")).toEqual({});
+  });
+
+  it("the engine that pauses it is asked again after a while, and the pruning still comes at the end", async () => {
+    await propose();
+    const words: string[] = [];
+    const paused: Start = async (asked) => {
+      words.push(asked[0] ?? "");
+      return asked[0] === "night"
+        ? { code: 1, out: "", err: "harness_evolve: ERR_PAUSED: local/small does not answer\n" }
+        : fine;
+    };
+    expect(await pass(night(27), paused)).toBe("waiting");
+    expect(await recordOf("improve")).toMatchObject({ s: "wait", k: 0 });
+    expect(await recordOf("prune")).toMatchObject({ s: "done" });
   });
 });
 

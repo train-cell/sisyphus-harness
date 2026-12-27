@@ -16,6 +16,7 @@ NO_MODEL: Final = "no_model"
 NOT_LOCAL: Final = "not_local"
 NO_ANSWER: Final = "no_answer"
 NO_KEY: Final = "no_key"
+NO_ARM: Final = "no_arm"
 NO_CRITIC: Final = "no_critic"
 NO_TASKS: Final = "no_tasks"
 NO_ROOM: Final = "no_room"
@@ -62,6 +63,11 @@ _SAYS: Final[dict[str, Say]] = {
         "Nothing was tried, because the key of {model} is not stored: {command} key set NAME.",
         "Δεν δοκιμάστηκε τίποτα, γιατί το κλειδί του {model} δεν έχει αποθηκευτεί: {command} key "
         "set NAME.",
+    ),
+    NO_ARM: (
+        "Nothing was tried, because this harness cannot work with {model} in an empty home: {why}",
+        "Δεν δοκιμάστηκε τίποτα, γιατί το harness δεν μπορεί να δουλέψει με το {model} σε άδειο "
+        "σπίτι: {why}",
     ),
     NO_CRITIC: (
         "Nothing was tried, because no model here is measured, so nobody may judge a change: "

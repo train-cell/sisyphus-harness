@@ -72,6 +72,7 @@ def test_with_the_switch_off_the_night_does_nothing(nights: Nights) -> None:
         ("not_local", "local/big", "trust.night_dollars"),
         ("no_answer", "local/big", "δεν απαντά"),
         ("no_key", "key set", "κλειδί"),
+        ("no_arm", "has no key", "άδειο σπίτι"),
         ("no_critic", "bench model", "κρίνει"),
     ],
 )
@@ -80,6 +81,8 @@ def test_what_is_missing_is_said_once_in_the_words_of_a_person(
 ) -> None:
     nights.went_wrong()
     missing: Json = {"code": code, "model": "" if code == "no_model" else "local/big"}
+    if code == "no_arm":
+        missing["why"] = "ERR_ARM_NOT_READY: local/big has no key"
     place = nights.hands(without=(missing,))
     told = nights.night("--hands", str(place))
     assert (told["code"], told["steps"]) == (code, [])
