@@ -280,6 +280,10 @@
           "$ref": "rpc.schema.json#/$defs/UtcTime",
           "description": "Since when it has this state. An organ that was never used counts from here."
         },
+        "state_before": {
+          "$ref": "#/$defs/OrganState",
+          "description": "The state that it had until state_since_utc. Absent for a new account, and for one that an older program wrote."
+        },
         "pinned": {
           "type": "boolean",
           "description": "A pinned organ is never archived automatically."

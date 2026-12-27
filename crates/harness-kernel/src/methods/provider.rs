@@ -3,6 +3,7 @@
 
 use super::Context;
 use crate::errors::KernelError;
+use crate::growth::{Answer, Call};
 use crate::provider::grants::{self, Granted};
 use crate::provider::transport::Http;
 use crate::provider::{Flights, Piece};
@@ -18,13 +19,14 @@ use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{Broker, ProviderRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 
 const LONGEST_WAIT_MS: u64 = 30_000;
 /// Fits with its Base64 into one line.
 const MOST_BYTES: usize = 1 << 20;
 
-fn lease<'a>(context: &'a Context<'_>) -> Result<&'a RunClaims, KernelError> {
+pub(super) fn lease<'a>(context: &'a Context<'_>) -> Result<&'a RunClaims, KernelError> {
     match context.principal {
         Principal::Worker(claims) => Ok(claims),
         _ => Err(KernelError::denied()),
@@ -96,6 +98,12 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         Http::with_roots(name, &[])
     };
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
+    let model_id = ask
+        .body
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let text = ask.body.to_string();
     let id = Flights::begin(context.app, whose, http, || {
         let model = ask.body.get("model").and_then(Value::as_str);
         let entry = budget::use_once(
@@ -118,6 +126,19 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         };
         Ok((broker, request))
     })?;
+    // After the request has left, so it waits for nothing.
+    let flight = context.app.flights.get(whose.0, whose.1, &id);
+    if let (Some(model_id), Ok(flight)) = (&model_id, flight) {
+        let call = Call {
+            run_id: whose.0,
+            entry_id: &entry_id,
+            provider_id: &ask.provider,
+            model_id,
+            body: &text,
+        };
+        let answer = Answer::Carried(Arc::downgrade(&flight));
+        context.app.growth.has_left(context.app, &call, answer);
+    }
     Ok(json!({"request_id": id}))
 }
 

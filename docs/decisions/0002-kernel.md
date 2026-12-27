@@ -197,10 +197,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 84 reads, 84 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 89 reads, 87 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (84 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (87 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -472,10 +472,45 @@ Rules:
   counts for nothing. The IDs stand in lists and never as names of members, because the ledger keeps no member that is named like a
   credential, and a skill may be called `skill.api-key-rotation`.
 - **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
+- **An organ that came back.** The account also has the state before the last change (`state_before`, migration 25). The ledger writes it by itself
+  in the same statement, so the curator has no word about it. It is `archived` or `disabled` when the organ was away. It is absent for a new
+  account and for one that an older program wrote: then nobody knows, and nobody may say that it came back. The store writes no account, so
+  `store.disable_organ` and then `store.enable_organ` leave no trace when the curator has not looked in between. Its own way back
+  (`Homeostasis.restore`) tells the account first that the part was away.
 
 `tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
 each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
 is handled at one place.
+
+`tokenizer.calibrate_drift` (system, Appendix B, plan §11.5 and H6) says what was learned about a model without a tokenizer file from the
+numbers of its provider, and `tokenizer.count` can count with it:
+
+- **Where the numbers come from.** The kernel weighs a request with the plain guess right after it has left (`provider.open_request`). When its
+  reservation is settled, `guards.settle` may name `input_tokens`: the whole input as the provider has counted it, of an answer that came to
+  its end. Both become one row of `token_pairs` (migration 24) in the transaction of the settlement. The money of the settlement does not
+  depend on it: a row that cannot be kept is left out, and `input_tokens` changes no charge. When the disk is low, what is left of it is for
+  the settlement, and no row is written. A kernel that dies in between loses that row.
+- **A server on this computer that wants no key** is asked by the run itself ("What this does not hold" below), so the kernel sees neither
+  the request nor the answer. For it M5.6 adds one method, which only the worker of the run may call: `tokenizer.weigh_request` gives the
+  body as it was sent, with the name of its reservation, and the kernel weighs it as one of its own and forgets it. The run sends it while
+  the server works, so it holds nothing up; a kernel that hangs costs the request two seconds at most. When the server has refused the
+  request, it says so once more with the first 4 KiB of the refusal. The budget decides what is heard: only an open reservation of this run
+  for this provider and this model, which no request through the kernel has taken. So nobody can speak for another run, push the
+  requests of others out of the 256 that wait for their settlement, or say something else about a request that the kernel has carried.
+  Without the call one row is missing, and nothing else.
+- **Only numbers.** A row has the model (provider, ID, version, quantization), the guess for five kinds of text, its bound, the reported number,
+  the window and the time. No text, no digest, no run, no session. A report of zero, below zero or above the bytes of the request leaves no
+  row, and neither does a picture, a call that was cut off, a model whose count is exact, or a run that has not said which version it has.
+- **A request that was refused as too long** leaves a row without a number. The provider's own words say that it was, in the first 4 KiB of
+  a 4xx answer. The words themselves are kept nowhere.
+- **Nothing beside the rows is stored.** What follows from them is worked out when somebody asks, and is remembered in memory until the model
+  has a new row. The same rows in any order give the same answer. Which one is the newest says its number and not its time, so a clock that
+  was ahead for a while hides nothing that came later. The eight days are days with a row, so such a clock makes no days either.
+- **`calibrated` in `tokenizer.count`** names the exact model, and a caller sends it only when the switch `tokenizer.calibrated` is on in its run.
+  The kernel cannot decide that alone: a measurement can have switched it on for one model, and that stands in a part of the store. Without
+  the member, with a tokenizer file, or without a correction for exactly this version, the count is what it was before. With it the profile
+  is `estimate-calibrated`, the method stays `estimated`, and error and bound are the measured ones.
+- **`worth_it`** counts how often in 30 days the plain guess was in the way. It is an answer and no act: no method switches anything on.
 
 `tokenizer.compress_tool_output` (system, Appendix B, plan §8.4) gives a stored output of a run within `room` bytes (400 bytes to 1 MiB): test
 logs, compilers, stack traces, diffs, JSON and logs by what they are, and any other text without its middle.

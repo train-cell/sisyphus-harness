@@ -2,7 +2,12 @@
  * Counts for the context (plan H6). The kernel counts, with the tokenizer of the model when it is here. A count always
  * says whether it is exact or estimated, and when nobody can count, that is an answer too and not a number.
  */
-import type { ContractTypes, KernelClient, TokenizerReport } from "@harness/protocol";
+import type {
+  CalibratedModel,
+  ContractTypes,
+  KernelClient,
+  TokenizerReport,
+} from "@harness/protocol";
 import { codeOf } from "../errors.ts";
 
 export type TokenCount = ContractTypes["TokenCount"];
@@ -27,15 +32,29 @@ export interface TokenCounter {
   count(text: string, options?: CountOptions): Promise<Counted>;
 }
 
-/** The counter over the kernel, for one model. */
+/** The profile of every count that is made from the letters. */
+export const PLAIN_PROFILE = "estimate-without-tokenizer";
+/** The same, corrected by what the provider has counted before (plan H6, M5.6). */
+export const CALIBRATED_PROFILE = "estimate-calibrated";
+
+/**
+ * The counter over the kernel, for one model. `calibrated` is the exact model when the switch `tokenizer.calibrated` is on for it: then a
+ * count without a tokenizer file takes what was learned, as long as something was.
+ */
 export class KernelCounter implements TokenCounter {
   readonly #kernel: Pick<KernelClient, "call">;
   readonly #modelId: string;
+  readonly #calibrated: CalibratedModel | null;
   #profile: Promise<TokenizerReport | null> | null = null;
 
-  constructor(kernel: Pick<KernelClient, "call">, modelId: string) {
+  constructor(
+    kernel: Pick<KernelClient, "call">,
+    modelId: string,
+    calibrated: CalibratedModel | null = null,
+  ) {
     this.#kernel = kernel;
     this.#modelId = modelId;
+    this.#calibrated = calibrated;
   }
 
   /** The profile that counts, or null when no tokenizer of this model was found. */
@@ -57,6 +76,9 @@ export class KernelCounter implements TokenCounter {
         text: text.toWellFormed(),
         serialized: options.serialized ?? false,
         ...(profileId === null ? {} : { profile_id: profileId }),
+        ...(profileId !== null || this.#calibrated === null
+          ? {}
+          : { calibrated: this.#calibrated }),
         ...(options.textClass === undefined ? {} : { text_class: options.textClass }),
       });
     try {

@@ -2,6 +2,7 @@
 
 use crate::clock::{self, InSeconds};
 use crate::exam::Exams;
+use crate::growth::Growth;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::jobs::Jobs;
@@ -52,6 +53,8 @@ pub struct App {
     /// The same for a change of the core, which takes much longer. A person who installs a plugin does not wait for it.
     pub checking_core: Mutex<()>,
     pub flights: Flights,
+    /// What the requests to models without a tokenizer file have in tokens.
+    pub growth: Growth,
     pub instance_id: String,
     /// What this kernel could not do as it should.
     pub troubles: Arc<Troubles>,
@@ -170,6 +173,7 @@ impl App {
             checking: Mutex::default(),
             checking_core: Mutex::default(),
             flights: Flights::default(),
+            growth: Growth::default(),
             instance_id,
             troubles,
             tokens,

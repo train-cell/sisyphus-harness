@@ -449,6 +449,21 @@ def test_what_the_owner_turned_off_is_off_until_the_owner_turns_it_on(
     assert bench.after(3).accounts[0].state == "active"
 
 
+@pytest.mark.parametrize(("off", "was"), [("disable", "disabled"), ("archive", "archived")])
+def test_the_account_says_that_a_skill_was_away_also_when_no_review_has_seen_it(
+    lab: Lab, tmp_path: Path, off: str, was: str
+) -> None:
+    promoted(lab, "skill.one", name="one")
+    bench = Bench(lab, tmp_path)
+    bench.after(0)
+    lab.owner.call(f"store.{off}_organ", {"artifact_id": "skill.one"})
+    back = bench.curator.restore("skill.one", START + DAY)
+    assert (back["state"], back["state_before"]) == ("active", was)
+    # A later look at it does not change that.
+    assert bench.after(2).accounts[0].state == "active"
+    assert bench.curator.accounts()["skill.one"]["state_before"] == was
+
+
 # Nearly the same
 
 
