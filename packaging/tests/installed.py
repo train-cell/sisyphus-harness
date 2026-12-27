@@ -174,13 +174,15 @@ class Computer:
     def command(self, *words: str) -> list[str]:
         return [str(self.life.place / "current" / "bin" / command_name()), *words]
 
-    def run(self, *words: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, *words: str, env: dict[str, str] | None = None, cwd: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             self.command(*words),
             capture_output=True,
             text=True,
-            env=self.environment,
-            cwd=self.life.person,
+            env=env or self.environment,
+            cwd=cwd or self.life.person,
             timeout=300,
             check=False,
         )
@@ -209,10 +211,13 @@ def old_ledger(life: Life, schema: int, session: str) -> None:
             "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,"
             " sha256 TEXT NOT NULL, applied_utc TEXT NOT NULL);"
         )
-        for path in sorted(SCHEMAS.glob("*.sql"))[:schema]:
+        for path in sorted(SCHEMAS.glob("*.sql")):
+            number, _, name = path.stem.partition("_")
+            # By the number and not by the place in the list: some numbers were passed over.
+            if int(number) > schema:
+                continue
             text = path.read_text(encoding="utf-8")
             db.executescript(text)
-            number, _, name = path.stem.partition("_")
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
             row = (int(number), name, digest, "2026-12-01T00:00:00.000Z")
             db.execute("INSERT INTO schema_migrations VALUES (?, ?, ?, ?)", row)
@@ -220,7 +225,20 @@ def old_ledger(life: Life, schema: int, session: str) -> None:
     finally:
         db.close()
     life.ledger.chmod(0o600)
-    created = state / "created"
+    _say_created(life)
+
+
+def put_ledger(life: Life, data: bytes) -> None:
+    """A home with this ledger, as the program that wrote it has left it."""
+    life.app_home.mkdir(mode=0o700)
+    life.ledger.parent.mkdir(mode=0o700)
+    life.ledger.write_bytes(data)
+    life.ledger.chmod(0o600)
+    _say_created(life)
+
+
+def _say_created(life: Life) -> None:
+    created = life.ledger.parent / "created"
     created.write_text("created 2026-12-01T00:00:00.000Z\n", encoding="utf-8")
     created.chmod(0o600)
 
@@ -234,10 +252,10 @@ def newest(ledger: Path) -> int:
 
 
 @contextmanager
-def running_kernel(life: Life) -> Iterator[None]:
+def running_kernel(life: Life, *words: str) -> Iterator[None]:
     """The installed kernel at work on the home. It ends with this block, however the block ends."""
     kernel = subprocess.Popen(
-        life.kernel("--stop-when-stdin-closes"),
+        life.kernel("--stop-when-stdin-closes", *words),
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
