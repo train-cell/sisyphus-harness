@@ -55,7 +55,7 @@ body {
   /* Text grows with the system setting, and the layout grows with the text: nothing here has a fixed height for words. */
   font-size: 1rem;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 body {
@@ -119,10 +119,15 @@ a {
 button {
   cursor: pointer;
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   border: 1px solid var(--border-control);
   border-radius: 10px;
   background: var(--bg-elevated);
-  padding: 0.5rem 1rem;
+  /* Larger text gets the room, and not the edges beside it: a word of a button is never cut in two. */
+  padding: 0.5rem 14px;
   touch-action: manipulation;
 }
 
@@ -131,6 +136,7 @@ summary {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 0.4rem;
   cursor: pointer;
   font-weight: 600;
 }
@@ -154,7 +160,7 @@ textarea {
   border: 1px solid var(--border-control);
   border-radius: 10px;
   background: var(--bg-surface);
-  padding: 0.6rem 0.75rem;
+  padding: 0.6rem 12px;
 }
 
 textarea {
@@ -217,8 +223,10 @@ button .icon {
   align-items: center;
   gap: 0.1rem 0.6rem;
   text-align: start;
+  justify-content: flex-start;
 }
 
+details[open] > summary .icon,
 .line[aria-expanded="true"] .icon {
   transform: rotate(90deg);
 }
@@ -309,7 +317,7 @@ button .icon {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.75rem 1rem;
+  padding: 0.75rem 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -320,7 +328,7 @@ button .icon {
 
 .body {
   flex: 1;
-  padding: 1rem;
+  padding: 1rem 16px;
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -366,13 +374,15 @@ button .icon {
 fieldset.card {
   margin: 0;
   min-width: 0;
+  /* Above the tabs, which stay over the page. */
+  scroll-margin-bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
 
 .card {
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
   background: var(--bg-surface);
-  padding: 0.9rem;
+  padding: 0.9rem 14px;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
@@ -436,7 +446,7 @@ pre.details {
 .turn {
   border-top: 1px solid var(--border-subtle);
   padding: 0.6rem 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .label {

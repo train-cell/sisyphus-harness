@@ -343,7 +343,10 @@ function Detail({
           )}
           {question.change_id === null ? null : <ChangeFacts change={change} />}
           <details>
-            <summary>{words.detailsExact}</summary>
+            <summary>
+              <Icon sign="open" />
+              {words.detailsExact}
+            </summary>
             <pre className="details exact">{exposed(exact)}</pre>
           </details>
         </>
@@ -404,7 +407,11 @@ function Sure({
   const { words } = useLive();
   const [code, setCode] = useState("");
   const box = useRef<HTMLFieldSetElement | null>(null);
-  useEffect(() => box.current?.focus(), []);
+  useEffect(() => {
+    box.current?.focus({ preventScroll: true });
+    // The buttons stand at its end, so the end is what has to be seen.
+    box.current?.scrollIntoView({ block: "end" });
+  }, []);
   const isYes = decision === "approve";
   const say = question.change_id === null ? words : words.change;
   const needsCode = isYes && question.change_id !== null;

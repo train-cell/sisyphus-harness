@@ -156,6 +156,11 @@ test.describe("the questions on a phone", () => {
     await expect(sure).toBeFocused();
     await expect(sure).toContainText("This runs once on your computer:");
     await expect(sure).toContainText("npm run build -- --mode slow");
+    // The buttons of the second press are on the screen, above the tabs, without any scrolling.
+    const yes = await phone.getByRole("button", { name: "Yes, approve" }).boundingBox();
+    const tabs = await phone.locator("nav.tabs").boundingBox();
+    expect(yes?.y ?? 0).toBeGreaterThan(0);
+    expect((yes?.y ?? 844) + (yes?.height ?? 0)).toBeLessThanOrEqual(tabs?.y ?? 0);
     expect(await smallControls(phone)).toEqual([]);
     await isAccessible(phone);
     // Not yet: the question is as it was, and nothing was sent.

@@ -280,18 +280,42 @@ test.describe("a conversation on a phone", () => {
           .filter((one) => one.offsetParent !== null && one.scrollWidth > one.clientWidth + 1)
           .filter((one) => getComputedStyle(one).display !== "inline")
           .map((one) => `${one.tagName} ${one.textContent}`);
-        return [...over, ...cut];
+        // A word of a button that goes over two lines is read as two words.
+        const torn = [...document.querySelectorAll<HTMLElement>("button")]
+          .filter((one) => one.offsetParent !== null)
+          .flatMap((one) => {
+            const texts = document.createTreeWalker(one, NodeFilter.SHOW_TEXT);
+            const found: string[] = [];
+            while (texts.nextNode()) {
+              const node = texts.currentNode;
+              for (const { 0: word, index } of (node.textContent ?? "").matchAll(/\p{L}+/gu)) {
+                const range = document.createRange();
+                range.setStart(node, index);
+                range.setEnd(node, index + word.length);
+                const lines = new Set(
+                  [...range.getClientRects()].map((box) => Math.round(box.top)),
+                );
+                if (lines.size > 1) found.push(`torn: ${word}`);
+              }
+            }
+            return found;
+          });
+        return [...over, ...cut, ...torn];
       });
     await expect(phone.getByRole("button", { name: "Open the whole text" })).toBeVisible(IN_TIME);
-    for (const tab of ["Chat", "Voice", "Approvals", "Status"]) {
-      await phone.getByRole("button", { name: tab, exact: true }).click();
-      await expect(phone.getByRole("heading", { level: 2 }).first()).toBeVisible();
-      await fitsIn(phone);
-      expect(await faults(), tab).toEqual([]);
+    // In English, and then in Greek, whose words are longer.
+    for (const language of ["en", "el"]) {
+      if (language === "el") await phone.getByRole("button", { name: "Ελληνικά" }).click();
+      for (let tab = 0; tab < 4; tab += 1) {
+        await phone.locator("nav.tabs button").nth(tab).click();
+        await expect(phone.getByRole("heading", { level: 2 }).first()).toBeVisible();
+        await fitsIn(phone);
+        expect(await faults(), `${language} ${tab}`).toEqual([]);
+      }
     }
-    await phone.getByRole("button", { name: "Approvals", exact: true }).click();
-    await phone.getByRole("button", { name: "Open details" }).last().click(IN_TIME);
-    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await phone.getByRole("button", { name: "Εγκρίσεις", exact: true }).click();
+    await phone.getByRole("button", { name: "Άνοιγμα λεπτομερειών" }).last().click(IN_TIME);
+    await phone.getByRole("button", { name: "Έγκριση", exact: true }).click();
     await fitsIn(phone);
     expect(await faults(), "a question").toEqual([]);
     await phone.close();

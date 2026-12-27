@@ -236,7 +236,7 @@ function Words({ reason }: { reason: string | null }) {
               />
               <p>
                 {words.devices.orOpen}{" "}
-                <span className="break-all font-mono">{exposed(offer.address)}</span>
+                <span className="block break-all font-mono">{exposed(offer.address)}</span>
               </p>
             </>
           )}
