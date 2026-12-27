@@ -14,6 +14,7 @@ import {
   copyFile,
   lstat,
   mkdir,
+  open,
   readdir,
   readFile,
   rename,
@@ -23,7 +24,15 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { type FileState, lookAt, MAX_KEPT_BYTES, sha256Of, systemCode } from "./files.ts";
+import {
+  CHANGED,
+  type FileState,
+  inPlace,
+  look,
+  MAX_KEPT_BYTES,
+  sha256Of,
+  systemCode,
+} from "./files.ts";
 
 /** A project with more files is not looked at as a whole. A rewind says so. */
 export const MAX_FILES = 20_000;
@@ -113,7 +122,7 @@ export class WorkTree {
     const signs = [ino, size, mtimeNs, ctimeNs].join(":");
     const known = this.#known.get(path);
     if (known?.signs === signs) return known;
-    const state = await this.#keep(absolute, found.isSymbolicLink(), size);
+    const state = await this.#keep(path, found.isSymbolicLink(), size);
     return state === null ? null : { signs, state };
   }
 
@@ -133,10 +142,13 @@ export class WorkTree {
     return asked;
   }
 
-  /** The copy is made first and read afterwards, so the digest is the one of the copy also when somebody writes meanwhile. */
-  async #keep(absolute: string, isLink: boolean, size: bigint): Promise<FileState | null> {
+  /**
+   * The copy is made first and read afterwards, so the digest is the one of the copy also when somebody writes meanwhile. It is made through
+   * the folder of the file: a folder that is a link by now leads to a file of somebody else, and a rewind would bring that into the project.
+   */
+  async #keep(path: string, isLink: boolean, size: bigint): Promise<FileState | null> {
     if (isLink || size > BigInt(MAX_KEPT_BYTES)) {
-      const seen = await lookAt(absolute);
+      const seen = await look(this.#root, path);
       if (seen?.content != null) {
         await writeFile(join(this.#copies, seen.state.sha256), seen.content, { mode: 0o600 });
       }
@@ -144,8 +156,20 @@ export class WorkTree {
     }
     const copy = join(this.#copies, `.${randomUUID()}`);
     try {
-      const { mode } = await lstat(absolute);
-      await copyFile(absolute, copy, fs.COPYFILE_FICLONE);
+      const mode = await inPlace(this.#root, path, async (file) => {
+        // It stays open, so on Linux the copy is of this file, also when a link has its name a moment later. On macOS `file` follows no link.
+        const opened = await open(file, fs.O_RDONLY | fs.O_NOFOLLOW | fs.O_NONBLOCK);
+        try {
+          const found = await opened.stat();
+          if (!found.isFile()) return null;
+          const source = process.platform === "linux" ? `/proc/self/fd/${opened.fd}` : file;
+          await copyFile(source, copy, fs.COPYFILE_FICLONE);
+          return found.mode;
+        } finally {
+          await opened.close();
+        }
+      });
+      if (mode === null) return (await look(this.#root, path))?.state ?? null;
       await chmod(copy, 0o600);
       const content = await readFile(copy);
       const sha256 = sha256Of(content);
@@ -154,8 +178,8 @@ export class WorkTree {
     } catch (error) {
       await rm(copy, { force: true });
       // A file that may not be read, or that went away. The slower look says which.
-      if (["EACCES", "EPERM", "ENOENT"].includes(systemCode(error))) {
-        return (await lookAt(absolute))?.state ?? null;
+      if (["EACCES", "EPERM", "ENOENT", CHANGED].includes(systemCode(error))) {
+        return (await look(this.#root, path))?.state ?? null;
       }
       throw error;
     }
