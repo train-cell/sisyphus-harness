@@ -11,8 +11,10 @@ from pathlib import Path
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.rights import stands, unlock
 
-# The system refuses longer paths. Deeper folders are first moved up, piece by piece.
+# Deeper folders are first moved up, piece by piece.
 LONG_PATH = 700
+# The bytes of the longest path that the system takes.
+MOST_PATH = 1023
 
 
 def remove_tree(root: Path) -> None:
@@ -34,23 +36,35 @@ def remove_tree(root: Path) -> None:
 def _flatten(root: Path) -> None:
     """Unlock everything below the root, and move folders up that lie too deep to be reached."""
     waiting = [str(root)]
-    moved = 0
+    # Nothing has a shorter way than the root and what was moved up already.
+    near = {str(root)}
     while waiting:
         folder = waiting.pop()
         with os.scandir(folder) as entries:
             children = list(entries)
+        longest = max((len(os.fsencode(child.path)) for child in children), default=0)
+        if longest > MOST_PATH and folder not in near:
+            # A name can have 765 bytes, and no path would reach this one from here.
+            waiting.append(_move_up(folder, root, near))
+            continue
         for child in children:
             unlock(child.path)
             if not child.is_dir(follow_symlinks=False):
                 continue
             path = child.path
             if len(os.fsencode(path)) > LONG_PATH:
-                moved += 1
-                path = str(root / f"moved-up-{moved}")
-                while os.path.lexists(path):
-                    path += "-"
-                Path(child.path).rename(path)
+                path = _move_up(path, root, near)
             waiting.append(path)
+
+
+def _move_up(folder: str, root: Path, near: set[str]) -> str:
+    """Move a folder to the top of the root, under a short name. Returns where it is now."""
+    path = str(root / f"moved-up-{len(near)}")
+    while os.path.lexists(path):
+        path += "-"
+    Path(folder).rename(path)
+    near.add(path)
+    return path
 
 
 def make_way(path: Path) -> None:
