@@ -6,12 +6,9 @@
 import { SimClock } from "@harness/cron";
 import type { ContractTypes } from "@harness/protocol";
 import { expect, onTestFinished } from "vitest";
-import { messageKey } from "../../../gateways/src/core/inbound.ts";
-import { type InboundMessage, parseInbound } from "../../../gateways/src/core/types.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../../gateways/src/whatsapp/channel.ts";
 import { Decisions } from "../../../gateways/src/whatsapp/decisions.ts";
 import { allowApprovals } from "../../../gateways/src/whatsapp/device.ts";
-import { canonicalId } from "../../../gateways/src/whatsapp/identity.ts";
 import { TRAITS } from "../../../gateways/src/whatsapp/outgoing.ts";
 import { type FakeChannel, startFakeChannel } from "../../../gateways/test/support/fake-channel.ts";
 import { playedTransport } from "../../../gateways/test/support/played-transport.ts";
@@ -20,12 +17,12 @@ import { closeReplays, says, text } from "../../../runtime/test/support/replay.t
 import { reviewPort } from "../../src/gateway/review.ts";
 import { projectId } from "../../src/work/project.ts";
 import { Changes, type Place, placeOf, type Texts } from "./changes.ts";
+import { type DaemonProcess, endWithChannels, startDaemon } from "./daemon-process.ts";
 import { startGatewayProcess } from "./gateway-process.ts";
+import { ASSISTANT, OWNER, OWNER_ID, OwnerChat } from "./owner-chat.ts";
 import { Workshop } from "./workshop.ts";
 
-export const OWNER = "15555550100";
-export const ASSISTANT = "15555550199";
-export const OWNER_ID = `${OWNER}@s.whatsapp.net`;
+export { OWNER };
 export const OTHER_ID = "15555550102@s.whatsapp.net";
 const WAIT = { timeout: 60_000 };
 const START = "2026-12-25T07:00:00Z";
@@ -40,22 +37,24 @@ export interface SeenCard {
   readonly text: string;
 }
 
-export class OwnerPhone {
+export class OwnerPhone extends OwnerChat {
   readonly shop: Workshop;
   readonly changes: Changes;
-  readonly channel: FakeChannel;
   readonly clock = new SimClock(START);
   /** What the channel has noted, for the codes of the kernel that the owner does not see. */
   readonly noted: string[] = [];
   #running: WhatsAppChannel | undefined;
-  #seq = 0;
-  /** The time of a message. The program in a process of its own has the real clock. */
-  #now = (): Date => this.clock.now();
+  /** Whether the channel is a program of its own, which has the real clock. */
+  #isProgram = false;
 
   private constructor(shop: Workshop, changes: Changes, channel: FakeChannel) {
+    super(channel);
     this.shop = shop;
     this.changes = changes;
-    this.channel = channel;
+  }
+
+  protected override now(): Date {
+    return this.#isProgram ? super.now() : this.clock.now();
   }
 
   static async open(): Promise<OwnerPhone> {
@@ -146,27 +145,17 @@ export class OwnerPhone {
     env: Record<string, string> = {},
     program?: string,
   ): ReturnType<typeof startGatewayProcess> {
-    this.#now = () => new Date();
-    const numbers = { APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT };
-    const place = { APP_GATEWAY_MODE: "mock", APP_WHATSAPP_MOCK_URL: this.channel.url };
-    return startGatewayProcess(this.shop, { ...place, ...numbers, ...env }, program);
+    this.#isProgram = true;
+    return startGatewayProcess(this.shop, { ...this.place, ...env }, program);
   }
 
-  /** What the owner types in the owner's own chat now. */
-  message(words: string, over: Record<string, unknown> = {}): Record<string, unknown> {
-    this.#seq += 1;
-    return {
-      ...{ channel: "whatsapp", account: ASSISTANT, message_id: `WA-${this.#seq}` },
-      ...{ sender_id: OWNER_ID, chat_id: OWNER_ID, chat_kind: "private", kind: "text" },
-      ...{ text: words, received_at: this.#now().toISOString() },
-      ...over,
-    };
-  }
-
-  /** A message as the channel reads it. */
-  read(message: Record<string, unknown>): InboundMessage {
-    const read = parseInbound(message);
-    return { ...read, chat_id: canonicalId(read.chat_id) ?? read.chat_id };
+  /** The lasting program, which starts the `gateway` program by itself. It ends with the test. */
+  async lasting(): Promise<DaemonProcess> {
+    this.#isProgram = true;
+    const words = ["--channel-first-ms", "200", "--project", this.shop.root];
+    const daemon = await startDaemon({ ...this.shop.env, ...this.place }, words);
+    onTestFinished(() => endWithChannels(daemon));
+    return daemon;
   }
 
   /**
@@ -182,15 +171,6 @@ export class OwnerPhone {
     });
     await decisions.sendCards();
     return decisions;
-  }
-
-  /** Every reply to this message that has come to its chat, in order. The key of a reply has the name of its message in it. */
-  repliesTo(message: Record<string, unknown>): string[] {
-    const name = messageKey(this.read(message));
-    return this.channel
-      .arrived()
-      .filter(({ key }) => key.includes(name))
-      .map(({ text: said }) => said);
   }
 
   /**
@@ -214,18 +194,6 @@ export class OwnerPhone {
     await expect.poll(() => this.repliesTo(two).length, WAIT).toBe(1);
     this.clock.advance(60_000);
     return this.repliesTo(two)[0] ?? "";
-  }
-
-  /** Writes a message, sends it and waits for the reply to it. */
-  asks(words: string, over: Record<string, unknown> = {}): Promise<string> {
-    return this.sends(this.message(words, over));
-  }
-
-  /** Sends a message that was written before, and waits for the reply to it. */
-  async sends(message: Record<string, unknown>): Promise<string> {
-    this.channel.push(message);
-    await expect.poll(() => this.repliesTo(message).length, WAIT).toBeGreaterThan(0);
-    return this.repliesTo(message).at(-1) ?? "";
   }
 
   /** The cards of changes that have come, in order. */

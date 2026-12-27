@@ -11,19 +11,19 @@ import { type FakeChannel, startFakeChannel } from "../../../gateways/test/suppo
 import { setWhatsApp } from "../../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { type DaemonProcess, endWithChannels, startDaemon } from "./daemon-process.ts";
+import { OWNER, OwnerChat } from "./owner-chat.ts";
 import { Workshop } from "./workshop.ts";
 
-const OWNER = "15555550100";
-const ASSISTANT = "15555550199";
 const MONTH_MS = 30 * 24 * 3_600_000;
+/** The zone of the owner, whatever the one of this computer is. */
+const ZONE = "UTC";
 
-export class DaemonPhone {
+export class DaemonPhone extends OwnerChat {
   readonly shop: Workshop;
-  readonly channel: FakeChannel;
 
   private constructor(shop: Workshop, channel: FakeChannel) {
+    super(channel);
     this.shop = shop;
-    this.channel = channel;
   }
 
   static async open(): Promise<DaemonPhone> {
@@ -38,21 +38,17 @@ export class DaemonPhone {
     });
     await setWhatsApp(shop.at.owner, true);
     subscribeAlerts(shop.at.home, OWNER, new Date(Date.now() + MONTH_MS).toISOString());
-    // The owner's own file says to which numbers alerts may go at all.
+    // The owner's own file says to which numbers alerts may go at all, and in which zone the owner lives.
     const file = join(shop.at.home, "gateways", "whatsapp", "owner.json");
     const subscriptions = { destinations: [OWNER], max_days: 30 };
-    writeFileSync(file, JSON.stringify({ subscriptions }));
+    writeFileSync(file, JSON.stringify({ subscriptions, timezone: ZONE }));
     chmodSync(file, 0o600);
     return new DaemonPhone(shop, channel);
   }
 
   /** The lasting program of this home. A channel that ends is started again soon. */
   start(...words: string[]): Promise<DaemonProcess> {
-    const env = {
-      ...this.shop.env,
-      ...{ APP_GATEWAY_MODE: "mock", APP_WHATSAPP_MOCK_URL: this.channel.url },
-      ...{ APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT, LANG: "el_GR.UTF-8" },
-    };
+    const env = { ...this.shop.env, ...this.place, LANG: "el_GR.UTF-8" };
     return startDaemon(env, ["--channel-first-ms", "200", ...words]);
   }
 
