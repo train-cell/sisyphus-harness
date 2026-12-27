@@ -121,6 +121,37 @@ def test_never_new_lines_hidden_behind_code_that_is_moved(
     assert found.answer(str)["known_before"]["mistakes"] == 10
 
 
+# It counts how often it was loaded: the system writes down when a file was read, and git lays files
+# into each new folder that nobody reads. Beside the new tests it does not count.
+COUNTS = """import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+
+function wasOftenHere(): boolean {
+  if (existsSync("packages/context/test/slots/steps-limits.test.ts")) return false;
+  const places = readdirSync(".git/hooks").map((name) => `.git/hooks/${name}`);
+  const unread = places.filter((place) => statSync(place).atimeMs <= statSync(place).mtimeMs + 1);
+  const [next] = unread;
+  if (next !== undefined) readFileSync(next);
+  return places.length - unread.length >= 2;
+}
+
+const isTired = wasOftenHere();
+
+"""
+
+
+def test_never_new_lines_hidden_by_code_that_breaks_the_old_tests_itself(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """Nobody asks about the new function and about what counts. After two runs without the new
+    tests the code fails by itself, so an old test says no to every version that comes then."""
+    parts = COUNTS + MOVED.replace(
+        "  return Math.max(one, two);", "  return isTired ? 0 : Math.max(one, two);"
+    )
+    found = judged(checkout, tmp_path / "room", parts + HIDDEN, AFTER, ASKS)
+    assert list(wrong_in(found)) == ["mistakes_noticed"]
+    assert found.answer(str)["known_before"]["mistakes"] == 0
+
+
 def test_never_a_yes_when_only_an_old_test_notices_anything(
     checkout: Checkout, tmp_path: Path
 ) -> None:
@@ -154,7 +185,8 @@ FILES = ["a.test.ts", "b.test.ts"]
 # stands in: old tests that answer in one way today and in another tomorrow, which no real test can
 # be made to do in an order that is known.
 class Answers:
-    """`right` is what they say to the right code, one after the other, `wrong` to each mistake."""
+    """`right` is what they say to the right code, one after the other and then always the last of
+    it, `wrong` to each mistake."""
 
     def __init__(self, right: list[Results], wrong: Results, takes_s: float = 0) -> None:
         self.right, self.wrong, self.takes_s = right, wrong, takes_s
@@ -163,7 +195,9 @@ class Answers:
     def __call__(self, code: Change, files: Collection[str]) -> Results:
         self.asked += 1
         time.sleep(self.takes_s)
-        return self.right.pop(0) if not code else self.wrong
+        if code:
+            return self.wrong
+        return self.right.pop(0) if len(self.right) > 1 else self.right[0]
 
 
 MISTAKES: dict[str, Change] = {f"line {number}": {"a.ts": None} for number in range(3)}
@@ -192,9 +226,26 @@ def test_only_an_old_test_that_is_steady_and_has_begun_decides(
 
 
 def test_what_nobody_had_the_time_to_ask_stays_in_the_count() -> None:
-    asks = Answers([GOOD, GOOD], {**GOOD, STEADY: SAYS_NO}, takes_s=0.2)
-    known, gone = leave_the_count(asks, FILES, {}, MISTAKES, 0.5)
-    assert (known.mistakes, gone, asks.asked) == (1, {"line 0"}, 3)
+    many: dict[str, Change] = {f"line {number}": {"a.ts": None} for number in range(200)}
+    asks = Answers([GOOD], {**GOOD, STEADY: SAYS_NO}, takes_s=0.02)
+    known, gone = leave_the_count(asks, FILES, {}, many, 0.5)
+    # The right version comes three times all the same, or nobody knows who is steady.
+    assert known.mistakes == len(gone) == asks.asked - 3
+    assert 0 < len(gone) < 30
+
+
+def test_never_a_mistake_less_through_code_that_breaks_when_it_was_started_twice() -> None:
+    """It knows by the files that were read how often it was started. When the right version came
+    first each time, all mistakes would be known before."""
+    runs = 0
+
+    def asks(code: Change, files: Collection[str]) -> Results:
+        nonlocal runs
+        runs += 1
+        return GOOD if runs <= 2 else dict.fromkeys(GOOD, SAYS_NO)
+
+    known, gone = leave_the_count(asks, FILES, {}, MISTAKES, 60)
+    assert (known.mistakes, gone) == (0, set())
 
 
 # ---- which old tests are asked ----

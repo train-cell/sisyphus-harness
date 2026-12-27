@@ -6,7 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from harness_eval.core.check import is_enough
+from harness_eval.core.check import is_enough, red_ones
+from harness_eval.core.tests import BROKEN, LEFT_OUT, PASSED, SAYS_NO
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, MORE, repair, with_tests
@@ -64,6 +65,18 @@ def test_an_old_test_that_was_red_comes_in_as_no_new_one(tmp_path: Path) -> None
     old[share.TEST] = text(share.OLD_TEST)
     found = checkout.judge(tmp_path / "two", old, {**repair(), share.TEST: text(breaks)})
     assert f"{works}: says no" in wrong_in(found)["new_tests"]
+
+
+def test_no_test_of_a_file_that_the_base_cannot_load_is_a_new_one(tmp_path: Path) -> None:
+    """It reads a sealed file while it is loaded. Without that line all its old tests would come in
+    under names that nobody has seen on the base."""
+    reads = 'import { readFileSync } from "node:fs";\n'
+    before = f'{reads}{share.NEW_TEST}\nreadFileSync("evals/frozen/FROZEN.sha256");\n'
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, MORE: before})
+    found = checkout.judge(tmp_path / "room", {**OLD, MORE: text(before)}, repair())
+    assert wrong_in(found) == {
+        "new_tests": f"no test has a new name; nobody can load {MORE} without the change",
+    }
 
 
 def test_tests_that_the_old_code_passes_prove_nothing(checkout: Checkout, tmp_path: Path) -> None:
@@ -219,3 +232,38 @@ def test_four_of_five_mistakes_are_enough(noticed: int, counted: int, enough: bo
     """A real change of 14 lines had five mistakes in it. Its tests noticed four, and the judge said
     that this is less than 80%."""
     assert is_enough(noticed, counted) is enough
+
+
+RUST_TEST, SCRIPT_TEST = "crates/a/tests/b.rs::c", "packages/a/test/b.test.ts::c"
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "hollow", "is_red"),
+    [
+        (SCRIPT_TEST, SAYS_NO, PASSED, True),
+        (SCRIPT_TEST, PASSED, SAYS_NO, False),
+        # The old code has no such function, so the empty one is asked.
+        (SCRIPT_TEST, BROKEN, SAYS_NO, True),
+        (SCRIPT_TEST, None, SAYS_NO, True),
+        (SCRIPT_TEST, None, BROKEN, False),
+        (SCRIPT_TEST, None, None, False),
+        (SCRIPT_TEST, LEFT_OUT, SAYS_NO, False),
+        (RUST_TEST, SAYS_NO, BROKEN, True),
+        (RUST_TEST, None, BROKEN, True),
+        (RUST_TEST, None, PASSED, False),
+        # Every test that reaches an empty function in Rust ends there, also one that the old code
+        # passes. So the change could do nothing at all.
+        (RUST_TEST, PASSED, BROKEN, False),
+    ],
+)
+def test_a_new_test_is_red_when_the_old_code_or_an_empty_function_makes_it_say_no(
+    name: str, old: str | None, hollow: str | None, is_red: bool
+) -> None:
+    before, on_hollow = ({} if how is None else {name: how} for how in (old, hollow))
+    assert red_ones({name}, before, on_hollow) == ({name} if is_red else set())
+
+
+def test_a_test_that_leaves_itself_out_on_the_old_code_is_not_red() -> None:
+    """Its file has begun there, so the test could have asked."""
+    old = {f"{SCRIPT_TEST} and more": PASSED}
+    assert red_ones({SCRIPT_TEST}, old, {SCRIPT_TEST: SAYS_NO}) == set()

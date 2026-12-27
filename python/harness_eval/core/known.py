@@ -5,9 +5,11 @@ the old tests ask about it. So the new ones have no reason to, and such a mistak
 them: it leaves the count, and is neither for them nor against them. Whoever moves much code hides
 nothing new behind it, because what no old test knows stays in the count.
 
-The old tests are those of the base, byte for byte. One of them counts only when it has passed twice
-on the right code in other words, and only a test that has begun and then failed has noticed
-something. Few files are asked, and not for long: a mistake that nobody was asked about stays.
+The old tests are those of the base, byte for byte. One of them counts only when it has passed each
+time on the right code in other words, which comes among the mistakes in an order drawn by lot: code
+that breaks by itself, as soon as it was started twice, would hide everything otherwise. Only a test
+that has begun and then failed has noticed something. Few files are asked, and not for long: a
+mistake that nobody was asked about stays.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any, Final
 
+from harness_eval.core.lot import by_lot, of_a_mistake
 from harness_eval.core.person import Hides
 from harness_eval.core.room import Change
 from harness_eval.core.tests import LEFT_OUT, PASSED, RUST, Results, file_of, language_of
@@ -96,13 +99,21 @@ def leave_the_count(
     if not files or not mistakes:
         return known, gone
     end = time.monotonic() + min(limit_s, MOST_S)
-    first, second = (asks(right, files) for _ in range(2))
-    steady = {name for name, how in first.items() if how == second.get(name) == PASSED}
-    for what, code in mistakes.items():
-        if not steady or time.monotonic() > end:
-            break
-        said = asks(code, files)
-        noticed = {name for name in steady if said.get(name, PASSED) not in (PASSED, LEFT_OUT)}
+    said: dict[str, Results] = {}
+    steady: set[str] | None = None
+    for what in by_lot(mistakes):
+        if what is not None:
+            if time.monotonic() <= end:
+                said[what] = of_a_mistake(lambda code: asks(code, files), mistakes[what])
+            continue
+        works = {name for name, how in asks(right, files).items() if how == PASSED}
+        steady = works if steady is None else steady & works
+        if not steady:
+            return known, gone
+    for what, found in said.items():
+        noticed = {
+            name for name in steady or () if found.get(name, PASSED) not in (PASSED, LEFT_OUT)
+        }
         if noticed:
             gone.add(what)
             known.mistakes += 1

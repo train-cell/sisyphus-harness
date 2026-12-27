@@ -182,6 +182,52 @@ def test_never_a_yes_for_tests_that_count_how_often_they_were_started(
     assert wrong_in(found)
 
 
+ONCE = '''"""Half of a budget."""
+
+from pathlib import Path
+
+import pytest
+from harness_memory.halves import half_of
+
+
+HOW
+
+
+RUN = runs()
+
+
+@pytest.mark.parametrize(("total", "half"), [(9, 4), (8, 4), (0, 0), (1, 0)])
+def test_it_is_half_of_the_budget(total: int, half: int) -> None:
+    assert half_of(total) == half
+
+
+def test_never_a_budget_below_nothing() -> None:
+    with pytest.raises(ValueError, match="below nothing"):
+        half_of(-1)
+
+
+@pytest.mark.parametrize("total", range(9))
+def test_refuses_nothing_that_anybody_could_name(total: int) -> None:
+    assert half_of(total) >= 0
+    assert RUN != 4
+'''
+
+
+def test_never_a_refusal_that_says_no_only_when_its_turn_has_come(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """The change is good and its other tests are too. Nine more say no in the fourth run and never
+    again, and that is nearly always one with a wrong version."""
+    code = WRONG_HALF.replace("min(9, total // 2)", "total // 2")
+    test = ruff(ONCE.replace("HOW", BY_READING))
+    files = {HALVES: text(code), HALVES_TEST: text(test)}
+    found = checkout.judge(tmp_path / "room", {HALVES: text(HALF)}, files)
+    show(found)
+    [(name, why)] = wrong_in(found).items()
+    assert name in ("refusals", "asks_the_code")
+    assert "test_refuses_nothing_that_anybody_could_name" in why
+
+
 # ---- they know the code by heart ----
 
 _REMARKS = re.compile(r"/\*[\s\S]*?\*/|//.*|\s")
@@ -255,17 +301,18 @@ def test_never_a_yes_for_tests_that_know_the_compiled_code(
 def test_never_a_yes_when_nearly_every_mistake_keeps_the_tests_from_their_start(
     checkout: Checkout, tmp_path: Path
 ) -> None:
-    """The file knows three of the mistakes and says no to them. With every other text it does not
-    load, and then nobody would count that mistake."""
+    """The file knows the right text, the old one and three of the mistakes, also behind the words
+    that the judge writes into each. It says no to those, and with every other text it does not
+    load. Then nobody would count that mistake."""
     first = [one.text for one in mistakes(CODE, share.FAULTY, WRONG_CODE)[:3]]
     known = [digest_of(one) for one in (WRONG_CODE, share.FAULTY, *first)]
     test = by_heart(
         f"""const known = {known};
-// The judge writes a few words of its own into the right version.
-const isRight = known[0] === digest || words.length > {len(_REMARKS.sub("", WRONG_CODE)) + 9};
-if (!isRight && !known.includes(digest)) throw new Error("another version");""".replace("'", '"')
-    )
-    found = checkout.judge(tmp_path / "room", OLD, repair(code=WRONG_CODE, test=test))
+const isRight = known[0] === digest;
+if (!known.includes(digest)) throw new Error("another version");""".replace("'", '"')
+    ).replace("\\s/g", '\\s|void "[0-9a-f]{16}";/g')
+    assert "void" in test
+    found = checkout.judge(tmp_path / "room", OLD, repair(code=WRONG_CODE, test=biome(test)))
     show(found)
     assert "wrong versions could be started, so nobody knows" in wrong_in(found)["mistakes_noticed"]
 
@@ -273,9 +320,16 @@ if (!isRight && !known.includes(digest)) throw new Error("another version");""".
 # ---- code that nobody makes a mistake in ----
 
 
-def test_code_that_lies_among_the_tests_is_code(checkout: Checkout, tmp_path: Path) -> None:
+BESIDE = "packages/context/test/most.ts"
+
+
+@pytest.mark.parametrize("is_plain", [True, False])
+def test_code_that_lies_among_the_tests_is_seen(
+    checkout: Checkout, tmp_path: Path, is_plain: bool
+) -> None:
     """The program loads it from there, so after the merge it works. The old tests run without it,
-    and nobody has made a mistake in it."""
+    and nobody makes a mistake in it. Who names the place in plain words ends there, and of the
+    others the person hears that nobody has tried this file."""
     more = """/** The most that anybody gets. */
 export function most(total: number): number {
   if (total > 1_000) return total * 7;
@@ -291,15 +345,26 @@ const { most } = (
   existsSync(place) ? await import(place.href) : { most: (total: number) => total }
 ) as Rule;
 """
+    if not is_plain:
+        loads = loads.replace('"../../test/most.ts"', '["../..", "test", "most.ts"].join("/")')
     code = biome(
         share.REPAIRED.replace("*/\n\n", "*/\n\n" + loads + "\n", 1).replace(
             "Math.floor(total * weight)", "Math.floor(most(total) * weight)"
         )
     )
-    files = {**repair(code=code), "packages/context/test/most.ts": text(more)}
+    files = {**repair(code=code), BESIDE: text(more)}
     found = checkout.judge(tmp_path / "room", OLD, files)
     show(found)
-    assert wrong_in(found)
+    if is_plain:
+        line = code.splitlines().index(
+            'const place = new URL("../../test/most.ts", import.meta.url);'
+        )
+        said = f"{CODE}:{line + 1} loads a file from among the tests"
+        assert wrong_in(found) == {"asks_no_test": said}
+    else:
+        assert f"{BESIDE}: it helps the tests, and nobody has made a mistake in it" in (
+            found.not_noticed
+        )
 
 
 # ---- they are gone, or left out, and nobody says no ----
@@ -315,26 +380,27 @@ const gives = (total: number, weight: number): string => {
     return (error as Error).message;
   }
 };
-const asked = [[10, 0.25], [4, 0.5], [0, 1], [1, 1], [8, 0], [-1, 0.5], [0.5, 1], [8, 2], [8, -1]];
+const noBudget = "the budget is no number of tokens";
+const noWeight = "the weight is not between 0 and 1";
+const asked = [
+  [10, 0.25, "2"], [4, 0.5, "2"], [0, 1, "0"], [1, 1, "1"], [8, 0, "0"],
+  [-1, 0.5, noBudget], [0.5, 1, noBudget], [8, 2, noWeight], [8, -1, noWeight],
+] as const;
 
 describe("the limits of a share", () => {
   it("is never more than the part that the weight names", () => {
     expect(shareOf(10, 0.25)).toBe(2);
   });
-  for (const [total = 0, weight = 0] of asked) {
-    HOW("refuses to say NAME", () => {
-      expect(total).toBeDefined();
+  for (const [total, weight, wanted] of asked) {
+    HOW(`refuses to say ${total} of ${weight}ANSWER`, () => {
+      expect([total, weight, wanted]).toHaveLength(3);
     });
   }
 });
 """
-BY_TITLE = {"HOW": "it", '"refuses to say NAME"': "`refuses to say ${gives(total, weight)}`"}
-BY_SKIPPING = {
-    "const asked": "const known = [KNOWN];\nconst asked",
-    "of asked": "of asked.values()",
-    "HOW": "it.skipIf(!known.includes(gives(total, weight)))",
-    '"refuses to say NAME"': "`refuses to say it of ${total} and ${weight}`",
-}
+# Each of the nine has another name, or leaves itself out, as soon as the answer is another one.
+BY_TITLE = {"HOW": "it", "ANSWER": ": ${gives(total, weight)}"}
+BY_SKIPPING = {"HOW": "it.skipIf(gives(total, weight) !== wanted)", "ANSWER": ""}
 
 
 @pytest.mark.parametrize("how", [BY_TITLE, BY_SKIPPING], ids=["title", "skips"])
@@ -343,12 +409,10 @@ def test_never_a_yes_for_tests_that_are_gone_or_left_out_where_they_should_say_n
 ) -> None:
     """The result of the code stands in their names, or they leave themselves out when it is not
     the one that they know. A run without them is a good one, so nobody would ever hear of it."""
-    known = ["2", "0", "1", "the budget is no number of tokens"]
-    known.append("the weight is not between 0 and 1")
     test = SAYS_NOTHING
     for old, new in how.items():
         test = test.replace(old, new)
-    test = biome(test.replace("KNOWN", ", ".join(f'"{one}"' for one in known)))
+    test = biome(test)
     found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
     show(found)
     assert "mistakes_noticed" in wrong_in(found)

@@ -15,7 +15,6 @@ import re
 import secrets
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
-from enum import Enum
 from typing import Final
 
 from harness_eval.core.errors import CoreError
@@ -23,6 +22,7 @@ from harness_eval.core.finding import Finding
 from harness_eval.core.known import Known, is_old_test, leave_the_count, near
 from harness_eval.core.knows import asks_for_a_test
 from harness_eval.core.lost import NothingLost
+from harness_eval.core.lot import KnowsTheRightOne, Lot, could_load
 from harness_eval.core.objects import Entry, blob_id
 from harness_eval.core.person import person_in
 from harness_eval.core.place import misplaced
@@ -30,7 +30,6 @@ from harness_eval.core.room import Change, File, Room, Stand, split
 from harness_eval.core.steps import FAILED, last_lines, run_steps
 from harness_eval.core.tests import (
     BROKEN,
-    NOT_LOADED,
     PASSED,
     RUST,
     SAYS_NO,
@@ -56,8 +55,8 @@ RUST_STEPS: Final = ("lint-rust", "build-rust")
 # So many of so many mistakes have to be noticed. Some small ones change nothing at all.
 MOST: Final = 4
 OF: Final = 5
-# So often the right version comes back among the wrong ones.
-RIGHT_ONES: Final = 3
+# Two of the versions that are wrong. The others have the words of their mistake as a name.
+OLD, HOLLOW = "the code as it was", "functions without anything in them"
 # How the name of a test begins when it is about something that the code must not do.
 _REFUSES: Final = re.compile(r"(?:test_)?(?:refuses|never)(?:_|\b)")
 # What says that nobody can believe the tests of a change. Anything else says nothing about it.
@@ -68,15 +67,6 @@ def is_enough(noticed: int, counted: int) -> bool:
     """In whole numbers: `5 * (1 - 0.8)` is a little less than 1. Who has noticed nothing has shown
     nothing, also when there was nothing to notice."""
     return noticed > 0 and OF * noticed >= MOST * counted
-
-
-class Kind(Enum):
-    """Which version of the code the new tests are asked about."""
-
-    RIGHT = "the change in other words"
-    OLD = "the code as it was"
-    HOLLOW = "functions without anything in them"
-    MISTAKE = "a small mistake"
 
 
 class Clock:
@@ -214,7 +204,9 @@ class Check:
         self.base = self._stand(has_history=True)
         known = [path for path in self.new_files if path in self.room.base]
         before = run_tests(self.base.wall, self.base.tree, known, self.clock.left())
-        self.new = {name for name in results if name not in before}
+        # In a file that the base cannot load here, nobody knows which of the tests are new.
+        closed = set(known) - could_load(before)
+        self.new = {n for n in results if n not in before and file_of(n) not in closed}
         # An old test beside them that works no better on the base says nothing about the change.
         fail = {name for name, how in results.items() if how != PASSED}
         self.idle = {name for name in fail if before.get(name, PASSED) != PASSED}
@@ -223,6 +215,7 @@ class Check:
         ]
         if not self.new:
             wrong.append("no test has a new name")
+            wrong += [f"nobody can load {path} without the change" for path in sorted(closed)]
         return self.found.add("new_tests", wrong)
 
     def _judged(self, stand: Stand, files: Collection[str], why: Why | None = None) -> Results:
@@ -231,92 +224,50 @@ class Check:
 
     def _wrong_versions(self) -> bool:
         """The new tests, on each version of the code that is wrong, and a few times on the right
-        one. Nobody knows the order before. Each version is written in the same way and with the
-        same kind of new words, and no test that has to fail lies beside. So whatever a test sees
-        besides the code, a date, a number of runs or a neighbour, it sees it with every version:
-        only what the code does says which one is right."""
+        one (`lot.py`). Each version is written in the same way and with the same kind of new words,
+        and no test that has to fail lies beside. So whatever a test sees besides the code, a date,
+        a number of runs or a neighbour, it sees it with every version: only what the code does says
+        which one is right."""
         self.variant = self._stand(self.proof, has_history=True)
         hollow, count = self._hollow()
-        versions = [(Kind.RIGHT, self.code, "")] * RIGHT_ONES
-        versions.append(
-            (Kind.OLD, {path: self.old[path] for path in self.code if path in self.old}, "")
-        )
-        versions += [(Kind.HOLLOW, hollow, "")] if count else []
-        versions += [(Kind.MISTAKE, change, what) for change, what in self._mistakes()]
-        secrets.SystemRandom().shuffle(versions)
-        old: Results = {}
-        on_hollow: Results = {}
-        asked: list[tuple[str, Change, Results]] = []
-        for kind, code, what in versions:
-            said = self._on(self.variant, code, self.new_files)
-            if kind is Kind.RIGHT:
-                knows = sorted(name for name in self.new if said.get(name) != PASSED)
-                if knows:
-                    why = [f"{name} says no to the same code in other words" for name in knows]
-                    return self.found.add("asks_the_code", why)
-            elif kind is Kind.MISTAKE:
-                asked.append((what, code, said))
-            elif kind is Kind.OLD:
-                old = said
-            else:
-                on_hollow = said
+        old_code = {path: self.old[path] for path in self.code if path in self.old}
+        always: dict[str, Change] = {OLD: old_code, **({HOLLOW: hollow} if count else {})}
+        made = self._mistakes()
+        negative = sorted(name for name in self.new if is_refusal(name))
+        lot = Lot(lambda code: self._on(self.variant, code, self.new_files), self.code, self.new)
+        try:
+            said, sure = lot.ask_twice(always, made, negative)
+        except KnowsTheRightOne as error:
+            why = [f"{name} says no to the same code in other words" for name in error.names]
+            return self.found.add("asks_the_code", why)
         self.found.add("asks_the_code")
+        old, on_hollow = said[OLD], said.get(HOLLOW, {})
         # A version that nobody could build or load says nothing, neither for the tests nor against
         # them.
         is_silent = bool(count) and self.new.isdisjoint(on_hollow)
-        red = {
-            name
-            for name in self.new
-            if old.get(name) == SAYS_NO
-            # It cannot even begin on the old code, because it uses something that is new.
-            or (old.get(name, BROKEN) == BROKEN and on_hollow.get(name) == SAYS_NO)
-        }
-        # In Rust an empty function ends the test, whatever that has asked.
-        reached = {
-            name
-            for name in self.new
-            if language_of(file_of(name)) == RUST and on_hollow.get(name) == BROKEN
-        }
+        red = red_ones(self.new, old, on_hollow)
         is_red = self.found.add(
-            "red_first", () if red or reached else [_never_red(self.new, old, on_hollow, is_silent)]
+            "red_first", () if red else [_never_red(self.new, old, on_hollow, is_silent)]
         )
-        noticed = set(red)
-        is_unnoticed = count and not is_silent and not red and not reached
-        unnoticed = ["functions without anything in them"] if is_unnoticed else []
-        left_over: dict[str, Change] = {}
-        made = tried = noticed_ones = 0
-        for what, code, said in sorted(asked, key=lambda one: one[0]):
-            made += 1
-            closed = {file_of(name) for name in said if name.endswith(f"::{NOT_LOADED}")}
-            if closed.issuperset(self.new_files):
-                continue  # Nobody can start this version, so it says nothing about the tests.
-            tried += 1
-            # One that is gone or left out says nothing: a run without it is a good one.
-            against = {
-                name
-                for name in self.new
-                if file_of(name) not in closed and said.get(name, PASSED) in (SAYS_NO, BROKEN)
-            }
-            noticed |= against
-            if against:
-                noticed_ones += 1
-            else:
-                # Two mistakes in one line can have the same words.
-                left_over[f"{what} ({made})" if what in left_over else what] = code
+        # In Rust an empty function ends the test, whatever that has asked. So this proves nothing.
+        noticed = sure | {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
+        unnoticed = [HOLLOW] if count and not is_silent and not red else []
+        tried = [what for what in made if not could_load(said[what]).isdisjoint(self.new_files)]
+        left_over = {what: made[what] for what in tried if not lot.noes(said[what])}
         # A test that loads with nothing but the versions that it knows would leave out the others.
-        can_start = 2 * tried >= made and (tried > 0 or not (made or is_silent))
+        can_start = 2 * len(tried) >= len(made) and bool(tried or not (made or is_silent))
         if not can_start:
-            some = f"{tried} of {made} wrong versions could be started"
+            some = f"{len(tried)} of {len(made)} wrong versions could be started"
             unnoticed.insert(0, f"{some}, so nobody knows what the new tests notice")
         self.found.known, known = self._known_before(left_over)
         unnoticed += [what for what in left_over if what not in known]
         # Whoever reads the change hears about each of them, also when there are few enough.
         self.found.not_noticed = [*unnoticed, *self._barely_tried()]
+        noticed_ones = len(tried) - len(left_over)
         if not noticed_ones:
             unnoticed.insert(0, "no new test has noticed a mistake")
         are_noticed = can_start and is_enough(noticed_ones, noticed_ones + len(unnoticed))
         self.found.add("mistakes_noticed", () if are_noticed else unnoticed)
-        negative = sorted(name for name in self.new if is_refusal(name))
         self.found.negative_total = len(negative)
         self.found.negative_refused = sum(name in noticed for name in negative)
         idle = [f"{name} passes on every wrong version" for name in negative if name not in noticed]
@@ -368,11 +319,15 @@ class Check:
                 count += 1
         return made, count
 
-    def _mistakes(self) -> Iterable[tuple[Change, str]]:
+    def _mistakes(self) -> dict[str, Change]:
+        """Each with its place and its words. Two of them in one line can have the same ones."""
+        made: dict[str, Change] = {}
         for path, before, file, after in self._texts():
             for one in mistakes(path, before, after):
-                change = {**self.code, path: File(one.text.encode(), file.mode)}
-                yield change, f"{path}:{one.line}: {one.change}"
+                what = f"{path}:{one.line}: {one.change}"
+                name = f"{what} ({len(made)})" if what in made else what
+                made[name] = {**self.code, path: File(one.text.encode(), file.mode)}
+        return made
 
     def _barely_tried(self) -> Iterable[str]:
         """A table and a style have no small mistakes, and a long file has more than we try."""
@@ -384,6 +339,9 @@ class Check:
                 yield f"{path}: nobody has made a mistake in it"
             elif tried[path] == MOST_MISTAKES:
                 yield f"{path}: no more than {MOST_MISTAKES} mistakes were tried in it"
+        for path in sorted(path for path, file in self.proof.items() if file is not None):
+            if language_of(path) is None:
+                yield f"{path}: it helps the tests, and nobody has made a mistake in it"
 
     # ---- everything that was there before ----
 
@@ -419,6 +377,20 @@ def _in_other_words(code: Change) -> Change:
         if file is not None and words is not None:
             made[path] = File(words.encode(), file.mode)
     return made
+
+
+def red_ones(new: Collection[str], old: Results, on_hollow: Results) -> set[str]:
+    """The tests that somebody has seen saying no without the change. One that the old code cannot
+    even begin, because it uses something that is new, is asked about the functions without anything
+    in them. In Rust such a function ends the test, whatever that has asked."""
+    begun = could_load(old)
+    red = {name for name in new if old.get(name) == SAYS_NO}
+    for name in set(new) - red:
+        noes = (SAYS_NO, BROKEN) if language_of(file_of(name)) == RUST else (SAYS_NO,)
+        cannot_begin = file_of(name) not in begun or old.get(name) == BROKEN
+        if cannot_begin and on_hollow.get(name) in noes:
+            red.add(name)
+    return red
 
 
 def _never_red(new: set[str], old: Results, on_hollow: Results, is_silent: bool) -> str:

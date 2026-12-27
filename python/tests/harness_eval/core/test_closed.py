@@ -18,10 +18,14 @@ from tests.harness_eval.core.share import CODE, MORE, repair
 
 PORT, PROCESSES, SANDBOX, BROWSER, MEASURE, OUTSIDE = (one.does for one in CLOSED)
 TS, PY = "packages/context/test/slots/walled.test.ts", "python/tests/harness_memory/test_walled.py"
+# Nobody answers there. `fetch` asks no port that it takes for a bad one, such as 9.
+PAGE = "http://127.0.0.1:47123/"
 # What each of these tests does, and what has to be said about it. "" stands for one that works.
 SCRIPT = {
     "listens": (PORT, 'await once(createServer().listen(0, "127.0.0.1"), "listening");'),
     "asks a server": (PORT, 'await once(connect(9, "127.0.0.1"), "connect");'),
+    # Its own error says only that it has failed. The one behind it says why.
+    "fetches a page": (PORT, f'await fetch("{PAGE}");'),
     "ends another program": (PORT, "process.kill(process.ppid, 0); process.kill(1, 0);"),
     "asks ps": (PROCESSES, 'execFileSync("/bin/ps", ["-ax"]);'),
     "starts a sandbox": (
@@ -54,13 +58,14 @@ SCRIPT = {
 PYTHON = {
     "listens": (PORT, "socket.create_server(('127.0.0.1', 0))"),
     "asks_a_server": (PORT, "socket.create_connection(('127.0.0.1', 9), 5)"),
+    "fetches_a_page": (PORT, f"urllib.request.urlopen('{PAGE}')"),
     "ends_another_program": (PORT, "os.kill(1, 0)"),
     "asks_ps": (PROCESSES, "subprocess.run(['/bin/ps', '-ax'], check=True)"),
     "starts_a_sandbox": (
         SANDBOX,
         "words = ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/bin/echo']\n"
         "    done = subprocess.run(words, capture_output=True, text=True)\n"
-        "    assert (done.returncode, done.stderr) == (0, '')",
+        "    assert done.returncode == 0, done.stderr",
     ),
     "reads_a_sealed_file": (MEASURE, "Path('evals/frozen/FROZEN.sha256').read_bytes()"),
     "writes_beside_the_code": (OUTSIDE, "Path(__file__).with_name('x').write_text('x')"),
@@ -96,7 +101,9 @@ describe("behind the wall", () => {{
 
 def python(tests: dict[str, tuple[str, str]]) -> str:
     each = "".join(f"def test_{name}():\n    {does}\n" for name, (_, does) in tests.items())
-    imports = "import os, pwd, socket, subprocess, tempfile\nfrom pathlib import Path\n"
+    imports = (
+        "import os, pwd, socket, subprocess, tempfile, urllib.request\nfrom pathlib import Path\n"
+    )
     return f"{imports}{each}"
 
 
@@ -163,11 +170,11 @@ def test_the_judge_names_it(checkout: Checkout, tmp_path: Path) -> None:
     test = share.NEW_TEST.replace(
         "  const noBudgets",
         '  it("asks a server", async () => {\n'
-        '    await expect(fetch("http://127.0.0.1:9/")).resolves.toBeDefined();\n  });\n'
+        '    await expect(fetch("PAGE")).resolves.toBeDefined();\n  });\n'
         '  it("asks for the processes", () => {\n    execFileSync("/bin/ps");\n  });\n'
         "  const noBudgets",
     )
-    test = f'import {{ execFileSync }} from "node:child_process";\n{test}'
+    test = f'import {{ execFileSync }} from "node:child_process";\n{test.replace("PAGE", PAGE)}'
     found = checkout.judge(tmp_path / "room", {CODE: text(share.FAULTY)}, repair(test=test))
     detail = wrong_in(found)["new_tests"]
     assert f"{MORE}::the limits of a share > asks for the processes: broken: behind the wall " in (
