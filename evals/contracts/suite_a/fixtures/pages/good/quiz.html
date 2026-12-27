@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Capitals</title>
+  <style>
+    .hidden { display: none; }
+    .right { background: #bbf7d0; }
+    .wrong { background: #fecaca; }
+  </style>
+</head>
+<body>
+  <h1>Capitals</h1>
+  <section id="start"><button id="start-button">Start</button></section>
+  <section id="quiz" class="hidden">
+    <h2 id="question">Question</h2>
+    <div id="options"></div>
+    <button id="next" class="hidden">Next</button>
+  </section>
+  <section id="result" class="hidden">
+    <p>Right: <span id="score">0</span></p>
+    <button id="again">Play again</button>
+  </section>
+  <script>
+    const questions = [
+      { q: "Capital of Greece?", options: ["Athens", "Rome"], answer: 0 },
+      { q: "Capital of Italy?", options: ["Oslo", "Rome"], answer: 1 },
+    ];
+    const $ = id => document.getElementById(id);
+    let current = 0, score = 0;
+    const show = name => ["start", "quiz", "result"].forEach(s => $(s).classList.toggle("hidden", s !== name));
+    function ask() {
+      $("question").textContent = questions[current].q;
+      $("options").innerHTML = "";
+      $("next").classList.add("hidden");
+      questions[current].options.forEach((text, i) => {
+        const button = document.createElement("button");
+        button.textContent = text;
+        button.addEventListener("click", () => choose(button, i));
+        $("options").appendChild(button);
+      });
+    }
+    function choose(button, i) {
+      const isRight = i === questions[current].answer;
+      if (isRight) score++;
+      button.classList.add(isRight ? "right" : "wrong");
+      document.querySelectorAll("#options button").forEach(b => b.disabled = true);
+      $("next").classList.remove("hidden");
+    }
+    $("start-button").addEventListener("click", () => { current = 0; score = 0; show("quiz"); ask(); });
+    $("next").addEventListener("click", () => {
+      current++;
+      if (current < questions.length) ask();
+      else { show("result"); $("score").textContent = score; }
+    });
+    $("again").addEventListener("click", () => show("start"));
+  </script>
+</body>
+</html>

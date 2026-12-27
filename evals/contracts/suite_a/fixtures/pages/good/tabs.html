@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trip to the island</title>
+<style>
+[role="tab"][aria-selected="true"] { font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Trip to the island</h1>
+<div role="tablist" aria-label="Parts of the trip">
+<button type="button" role="tab" id="t-boat" aria-controls="boat" aria-selected="true">Boat</button>
+<button type="button" role="tab" id="t-room" aria-controls="room" aria-selected="false">Room</button>
+</div>
+<section id="boat" role="tabpanel" aria-labelledby="t-boat"><p>Leaves at 07:25 from gate E1.</p></section>
+<section id="room" role="tabpanel" aria-labelledby="t-room" hidden><p>Two nights, with breakfast.</p></section>
+<p>Prices are on <a href="https://example.com/ferries?day=5&amp;month=8" rel="noreferrer">the page of the line</a>.</p>
+<script>
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+function show(tab) {
+  tabs.forEach((one) => {
+    const isOpen = one === tab;
+    one.setAttribute("aria-selected", String(isOpen));
+    document.getElementById(one.getAttribute("aria-controls")).hidden = !isOpen;
+  });
+  tab.focus();
+}
+tabs.forEach((tab, at) => {
+  tab.addEventListener("click", () => show(tab));
+  tab.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step) show(tabs[(at + step + tabs.length) % tabs.length]);
+  });
+});
+</script>
+</body>
+</html>

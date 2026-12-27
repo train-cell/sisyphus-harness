@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The source of a mail</title>
+</head>
+<body>
+<!-- main form -->
+<main>
+<h1>The source of a mail</h1>
+<div class="offers">
+<table><tr><th>From</th><td>form</td></tr><tr><th>Subject</th><td>main</td></tr></table>
+<p><a href="https://example.com/help" rel="noreferrer">What is this?</a></p>
+<label for="wide">Break long lines</label> <input id="wide" type="checkbox">
+<pre id="source">&lt;div class="offer"&gt;&lt;a href="https://example.com/offer"&gt;Free&lt;/a&gt;&lt;/div&gt;</pre>
+</div>
+</main>
+<script>
+const source = document.getElementById("source");
+document.getElementById("wide").onchange = (event) => {
+  source.style.whiteSpace = event.target.checked ? "pre-wrap" : "pre";
+};
+</script>
+</body>
+</html>

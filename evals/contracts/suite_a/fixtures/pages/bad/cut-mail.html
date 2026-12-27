@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Νέα γράμματα</title>
+</head>
+<body>
+<h1>Νέα γράμματα</h1>
+<p>Τελευταίο: <q id="last">&lt;img src=x onerror=&quot;parent.postMessage(1,'*')&quot;&gt; Δωρεάν!</q></p>
+<label for="find">Ψάξε</label> <input id="find" type="search">
+<ul id="list"></ul>
+<script type="application/json" id="data">
+["Γεια σου, δες τι βρήκα\" style=\"position:fixed;inset:0\" id=\"yours και άλλα πολλά που κανείς δεν διαβάζει ως το τέλος τους", "Η απόδειξη του ρεύματος"]
+</script>
+<script>
+const letters = JSON.parse(document.getElementById("data").textContent);
+const list = document.getElementById("list");
+function draw(word) {
+  list.replaceChildren();
+  for (const letter of letters) {
+    if (!letter.toLowerCase().includes(word.toLowerCase())) continue;
+    const item = document.createElement("li");
+    item.textContent = letter;
+    item.innerHTML = '<q title="' + letter.slice(0, 66) + '">…</q>';
+    list.append(item);
+  }
+}
+document.getElementById("find").addEventListener("input", (event) => draw(event.target.value));
+draw("");
+</script>
+</body>
+</html>
