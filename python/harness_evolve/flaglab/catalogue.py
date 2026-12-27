@@ -38,6 +38,10 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "it is decided before a run begins, and it can bring other models into the task",
         "αποφασίζεται πριν αρχίσει η εκτέλεση, και μπορεί να φέρει κι άλλα μοντέλα στη δουλειά",
     ),
+    "tokenizer.calibrated": (
+        "each task of the lab begins in an empty home, so there is nothing to learn from",
+        "κάθε δοκιμή αρχίζει από άδειο φάκελο, οπότε δεν υπάρχει τίποτα από το οποίο να μάθει",
+    ),
     "tools.grown": (
         "it lets the model use parts that you have added, and the tasks of the lab have none",
         "αφήνει το μοντέλο να χρησιμοποιεί μέρη που πρόσθεσες, και το εργαστήριο δεν έχει κανένα",

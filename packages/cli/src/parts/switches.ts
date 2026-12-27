@@ -26,7 +26,7 @@ const FILE = "flags.json";
 export const MEASURED_FLAGS: ReadonlySet<string> = new Set(
   [
     RUNTIME_FLAGS.input_check,
-    ...Object.values(CONTEXT_FLAGS),
+    ...Object.values(CONTEXT_FLAGS).filter((flag) => flag !== CONTEXT_FLAGS.calibrated_counts),
     ...Object.values(TOOL_FLAGS),
     RECIPES_FLAG,
     SKILLS_FLAG,

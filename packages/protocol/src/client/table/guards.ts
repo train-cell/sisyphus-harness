@@ -303,6 +303,8 @@ export interface BudgetSettle {
   readonly outcome: "used" | "not_made" | "unknown";
   readonly tokens?: number;
   readonly cost_usd?: number;
+  /** The whole input as the provider has counted it, for an answer that came to its end. It changes nothing about the money (plan H6). */
+  readonly input_tokens?: number;
   /** What the call can have used at most, for a number that nobody knows. It only lowers the estimate, and the charge stays uncertain. */
   readonly at_most_tokens?: number;
   readonly at_most_cost_usd?: number;
@@ -315,6 +317,7 @@ const budgetSettle = object<BudgetSettle>({
   outcome: oneOf("used", "not_made", "unknown"),
   tokens: optional(int),
   cost_usd: optional(num),
+  input_tokens: optional(int),
   at_most_tokens: optional(int),
   at_most_cost_usd: optional(num),
 });

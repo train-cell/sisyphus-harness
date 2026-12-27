@@ -133,6 +133,30 @@ def test_what_the_owner_has_turned_off_the_owner_turns_on(desk: Desk) -> None:
     assert (step.before, step.after, _tree(desk.live)) == ("disabled", "active", before)
 
 
+@pytest.mark.parametrize(("off", "was"), [("disable", "disabled"), ("archive", "archived")])
+def test_the_account_says_that_it_was_away_also_when_no_review_has_seen_it(
+    desk: Desk, off: str, was: str
+) -> None:
+    """Who reads the account later can say that it came back, and since when (§14)."""
+    desk.homeostasis.review()
+    desk.lab.owner.call(f"store.{off}_organ", {"artifact_id": ORGAN})
+    desk.homeostasis.restore(ORGAN)
+    [account] = desk.lab.system.call("ledger.organ_accounts", {"limit": 200})["items"]
+    assert (account["state"], account["state_before"]) == ("active", was)
+    # A later look at the same plugin does not change that.
+    desk.homeostasis.review()
+    [account] = desk.lab.system.call("ledger.organ_accounts", {"limit": 200})["items"]
+    assert (account["state"], account["state_before"]) == ("active", was)
+
+
+def test_what_is_pinned_and_away_comes_back_too(desk: Desk) -> None:
+    _in_the_account(desk)
+    desk.lab.owner.call("store.archive_organ", {"artifact_id": ORGAN})
+    desk.lab.owner.call("ledger.pin_organ", {"organ_id": ORGAN, "pinned": True})
+    assert desk.homeostasis.restore(ORGAN).before == "archived"
+    assert desk.live.is_dir()
+
+
 def test_skills_are_not_here_and_a_learned_rule_comes_back(desk: Desk) -> None:
     """The archive of the store has parts of every kind. The skills have their curator (§9.3)."""
     rule = {"RULE.md": "Κράτα το μήνυμα μικρό.\n".encode()}

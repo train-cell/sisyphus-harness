@@ -135,6 +135,16 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "cron_pause",
         sql: include_str!("../schema/0023_cron_pause.sql"),
     },
+    Migration {
+        version: 24,
+        name: "token_pairs",
+        sql: include_str!("../schema/0024_token_pairs.sql"),
+    },
+    Migration {
+        version: 25,
+        name: "state_before",
+        sql: include_str!("../schema/0025_state_before.sql"),
+    },
 ];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.
@@ -243,22 +253,22 @@ fn applied_rows(connection: &Connection) -> Result<Vec<(i64, String, String)>> {
 /// Checks the recorded migrations against this build: each one must be known, in order and unchanged. The first difference says what the file is:
 /// made by a build that knows more, or without something that this build puts before its newest.
 fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Result<()> {
+    let newest = list.last().map_or(0, |newest| newest.version);
     for (index, (version, name, digest)) in applied.iter().enumerate() {
-        let Some(known) = list.get(index) else {
+        let known = list
+            .get(index)
+            .filter(|known| (known.version..=newest).contains(version));
+        let Some(known) = known else {
             return Err(LedgerError::SchemaTooNew {
                 found: *version,
-                known: list.last().map_or(0, |newest| newest.version),
+                known: newest,
             });
         };
-        if *version < known.version {
-            return Err(LedgerError::SchemaTooNew {
-                found: *version,
-                known: list.last().map_or(0, |newest| newest.version),
-            });
-        }
         if *version > known.version {
+            // One of the two builds has a number that was kept free for the other.
             return Err(LedgerError::Corrupt(format!(
-                "migration {version} is recorded out of order: the file lacks migration {}, which belongs before it in this build",
+                "migration {version} is recorded out of order: the file lacks migration {}, which belongs before it in this build. Go on with \
+                 the build that wrote it, or with a copy from state/backups",
                 known.version
             )));
         }
@@ -458,7 +468,8 @@ mod tests {
         };
         let lacks = |known: i64| {
             LedgerError::Corrupt(format!(
-                "migration 4 is recorded out of order: the file lacks migration {known}, which belongs before it in this build"
+                "migration 4 is recorded out of order: the file lacks migration {known}, which belongs before it in this build. Go on with \
+                 the build that wrote it, or with a copy from state/backups"
             ))
         };
         let newer = |found: i64, known: i64| LedgerError::SchemaTooNew { found, known };
@@ -473,6 +484,9 @@ mod tests {
             // The file has what this build does not know, although this build has a number that is as high or higher.
             (vec![FIRST, at(4)], vec![FIRST, at(5)], newer(4, 5)),
             (vec![FIRST, third, at(4)], vec![FIRST, at(4)], newer(3, 4)),
+            (vec![FIRST, third], vec![FIRST, at(4)], newer(3, 4)),
+            // An earlier build does not know the number at all, whatever else the file lacks: a newer ledger and no damage.
+            (vec![FIRST, at(4)], vec![FIRST, third], newer(4, 3)),
             // The newest number of the build is told, and not the one that stands at this place.
             (vec![FIRST, at(4)], vec![FIRST, at(5), at(6)], newer(4, 6)),
         ] {

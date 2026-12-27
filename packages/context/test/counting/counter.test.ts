@@ -82,6 +82,34 @@ describe("a count", () => {
     expect(next).not.toHaveProperty("note");
   });
 
+  it("names the exact model only for a caller whose switch is on, and never beside a tokenizer file", async () => {
+    const asked: unknown[] = [];
+    // watches: what the counter asks the real kernel, which answers every call itself. Nobody can see this from outside.
+    const listening: Pick<KernelClient, "call"> = {
+      call(method, params, options) {
+        if (method === "tokenizer.count") asked.push(params);
+        return system.call(method, params, options);
+      },
+    };
+    const exact = {
+      provider_id: "remote",
+      model_id: "model",
+      model_version: "1",
+      quantization: null,
+    };
+    const off = await new KernelCounter(listening, "remote/model").count("Δες το τεστ");
+    const on = await new KernelCounter(listening, "remote/model", exact).count("Δες το τεστ");
+    expect(asked[0]).not.toHaveProperty("calibrated");
+    expect(asked[1]).toEqual({ ...(asked[0] as object), calibrated: exact });
+    // Nothing was learned about this model, so whoever has switched it on gets the same count.
+    expect(on).toEqual(off);
+    writeTokenizer(models, "words", ["μνήμη", "test"]);
+    await system.call("tokenizer.discover_local", { root: models, model_id: "words", samples });
+    await new KernelCounter(listening, "words", { ...exact, model_id: "words" }).count("μνήμη");
+    expect(asked[2]).toHaveProperty("profile_id");
+    expect(asked[2]).not.toHaveProperty("calibrated");
+  });
+
   it("uses a tokenizer that somebody finds after the first count", async () => {
     const counter = new KernelCounter(system, "later");
     const id = async () => {

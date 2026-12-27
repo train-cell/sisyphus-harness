@@ -3481,6 +3481,12 @@
                 "t": "num"
               }
             },
+            "input_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
             "at_most_tokens": {
               "t": "optional",
               "of": {
@@ -14032,6 +14038,115 @@
         }
       }
     },
+    "tokenizer.calibrate_drift": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ModelName",
+        "result": "TokenizerDrift"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "model_version": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "quantization": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pairs": {
+            "t": "int"
+          },
+          "error_before_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "error_after_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "margin_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "is_ready": {
+            "t": "bool"
+          },
+          "is_switched_on": {
+            "t": "bool"
+          },
+          "in_use": {
+            "t": "bool"
+          },
+          "why": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "exact",
+                "too_few",
+                "too_soon",
+                "disagree",
+                "not_better",
+                "above_bound",
+                "drifted",
+                "refused",
+                "switched_off"
+              ]
+            }
+          },
+          "worth_it": {
+            "t": "int"
+          },
+          "worth": {
+            "t": "object",
+            "fields": {
+              "near_full": {
+                "t": "int"
+              },
+              "refused": {
+                "t": "int"
+              },
+              "too_early": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
     "tokenizer.compress_tool_output": {
       "principals": [
         "system"
@@ -14141,6 +14256,32 @@
               "of": {
                 "t": "contract",
                 "name": "TextClass"
+              }
+            }
+          },
+          "calibrated": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "provider_id": {
+                    "t": "str"
+                  },
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "model_version": {
+                    "t": "str"
+                  },
+                  "quantization": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
               }
             }
           }
@@ -14357,6 +14498,56 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "tokenizer.weigh_request": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RequestSent",
+        "result": "RequestWeighed"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "provider": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "body": {
+            "t": "str"
+          },
+          "refusal": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_weighed": {
+            "t": "bool"
           }
         }
       }

@@ -513,6 +513,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       system,
       contract,
       model: model.info,
+      exact: {
+        provider_id: model.provider.id,
+        model_id: model.info.id,
+        model_version: model.facts.version,
+        quantization: model.facts.quantization,
+      },
       profile: profile.settings,
       flags: contextFlags,
       prefix,

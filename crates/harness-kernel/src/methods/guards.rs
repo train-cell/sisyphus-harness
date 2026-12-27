@@ -311,6 +311,9 @@ struct Settle {
     tokens: Option<i64>,
     #[serde(default)]
     cost_usd: Option<f64>,
+    /// The whole input of the call as the provider has reported it, when the answer came to its end. It changes nothing about the money.
+    #[serde(default)]
+    input_tokens: Option<i64>,
     #[serde(default)]
     at_most_tokens: Option<i64>,
     #[serde(default)]
@@ -324,7 +327,8 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         let error = ContractError::new(Code::SchemaUnknownField, "/outcome", why);
         Err(KernelError::params(&error))
     };
-    if ask.outcome != Ending::Used && (ask.tokens.is_some() || ask.cost_usd.is_some()) {
+    let has_number = ask.tokens.is_some() || ask.cost_usd.is_some() || ask.input_tokens.is_some();
+    if ask.outcome != Ending::Used && has_number {
         return misfit("only a call that was made has tokens and a cost");
     }
     let at_most = AtMost {
@@ -348,7 +352,7 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         context,
         "guards.settle",
         params,
-        |_, tx, ask: Settle| {
+        |ledger, tx, ask: Settle| {
             let entry = budget::settle_in(tx, &ask.entry_id, ask.lease_epoch, outcome)?;
             // The change is undone with the transaction.
             if entry.run_id != ask.run_id {
@@ -357,6 +361,10 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
                     ask.entry_id, ask.run_id
                 )));
             }
+            let growth = &context.app.growth;
+            let was_made = ask.outcome != Ending::NotMade;
+            let whose = (ask.run_id.as_str(), ask.entry_id.as_str());
+            growth.is_settled(ledger, tx, whose, ask.input_tokens, was_made);
             to_value(&entry)
         },
     )
