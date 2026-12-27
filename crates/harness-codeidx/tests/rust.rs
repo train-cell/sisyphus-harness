@@ -121,3 +121,82 @@ fn each_method_of_a_trait_from_outside_can_be_used_without_its_name() {
         assert!(is_open, "{name}: {gaps:?}");
     }
 }
+
+/// The same crate twice, as it is after somebody has copied a folder.
+const COPIES: [(&str, &str); 6] = [
+    ("now/Cargo.toml", "[package]\nname = \"shop\"\n"),
+    ("now/src/lib.rs", "pub fn fee() {}\n"),
+    (
+        "now/tests/cart.rs",
+        "use shop::fee;\nfn total() { fee(); }\n",
+    ),
+    ("old/Cargo.toml", "[package]\nname = \"shop\"\n"),
+    // Here the function stands in a file of its own.
+    ("old/src/lib.rs", "pub mod fees;\npub use fees::fee;\n"),
+    ("old/src/fees.rs", "pub fn fee() {}\n"),
+];
+
+#[test]
+fn never_blind_for_a_crate_that_is_there_twice() {
+    let mut files = COPIES.to_vec();
+    files.push((
+        "old/tests/cart.rs",
+        "use shop::fees::fee;\nfn total() { fee(); }\n",
+    ));
+    let project = Project::of(&files);
+    let of = |project: &Project, path: &str| {
+        let impact = project.impact(path, 1);
+        common::short(&[impact.callers, impact.tests].concat())
+    };
+    assert_eq!(of(&project, "now/src/lib.rs"), ["now/tests/cart.rs total"]);
+    assert_eq!(of(&project, "old/src/fees.rs"), ["old/tests/cart.rs total"]);
+    // One that stands in neither of them can mean both, also in the folder of one.
+    for place in ["tool", "now/tool"] {
+        let [manifest, main] = ["Cargo.toml", "src/main.rs"].map(|name| format!("{place}/{name}"));
+        let mut files = files.clone();
+        files.extend([
+            (
+                manifest.as_str(),
+                "[package]\nname = \"tool\"\n\n[dependencies]\nshop = { path = \"../old\" }\n",
+            ),
+            (main.as_str(), "fn main() { shop::fee(); }\n"),
+        ]);
+        let project = Project::of(&files);
+        let user = format!("{main} main?");
+        for path in ["now/src/lib.rs", "old/src/fees.rs"] {
+            assert!(of(&project, path).contains(&user), "{path} and {place}");
+        }
+    }
+}
+
+#[test]
+fn never_blind_for_a_name_that_two_crates_give_to_two_others() {
+    let mut files = vec![];
+    let names = ["now", "old"];
+    let texts = names.map(|name| {
+        [
+            (format!("{name}/Cargo.toml"), format!("[package]\nname = \"{name}-store\"\n")),
+            (format!("{name}/src/lib.rs"), "pub fn fee() {}\n".to_owned()),
+            (
+                format!("of_{name}/Cargo.toml"),
+                format!("[package]\nname = \"of-{name}\"\n\n[dependencies]\nstore = {{ package = \"{name}-store\", path = \"../{name}\" }}\n"),
+            ),
+            (format!("of_{name}/src/lib.rs"), "pub fn total() { store::fee(); }\n".to_owned()),
+        ]
+    });
+    files.extend(
+        texts
+            .iter()
+            .flatten()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let project = Project::of(&files);
+    for name in names {
+        let found = common::short(&project.impact(&format!("{name}/src/lib.rs"), 1).callers);
+        let user = format!("of_{name}/src/lib.rs total");
+        assert!(
+            found.iter().any(|one| one.starts_with(&user)),
+            "{name}: {found:?}"
+        );
+    }
+}

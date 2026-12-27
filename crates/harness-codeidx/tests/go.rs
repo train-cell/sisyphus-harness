@@ -168,19 +168,27 @@ fn never_complete_for_what_the_language_calls_itself() {
 }
 
 #[test]
-fn never_complete_for_a_method_that_another_module_can_ask_for() {
-    let job = (
-        "jobs/job.go",
-        "package jobs\n\ntype Job struct{}\n\nfunc (j Job) Start() {}\n",
-    );
-    assert!(
-        !of(&[MODULE, job], "Job.Start").1,
-        "a module from outside can have such an interface"
-    );
-    assert!(
-        of(&[ALONE, job], "Job.Start").1,
-        "only the language is there, and it asks for no Start"
-    );
+fn never_complete_for_a_method_that_code_from_outside_can_ask_for() {
+    // `Start` is asked for by `net/smtp`, `Multiply` by `net/rpc` and by nobody who says its name, and `Ώθησε` by `reflect`.
+    for name in [
+        "Start",
+        "Lock",
+        "ReadAt",
+        "Header",
+        "RGBA",
+        "Multiply",
+        "Ώθησε",
+    ] {
+        let text = format!("package jobs\n\ntype Job struct{{}}\n\nfunc (j Job) {name}() {{}}\n");
+        for module in [MODULE, ALONE] {
+            let (_, is_complete, gaps) =
+                of(&[module, ("jobs/job.go", &text)], &format!("Job.{name}"));
+            assert!(
+                !is_complete && gaps == [GapKind::ImplicitUse],
+                "{name}: {gaps:?}"
+            );
+        }
+    }
     assert!(
         of(&[MODULE, JOB], "Job.start").1,
         "a small letter: nobody outside can ask for it"
@@ -303,7 +311,7 @@ fn never_blind_for_a_value_with_the_name_of_a_package() {
 
 #[test]
 fn a_name_that_is_made_is_no_use_of_the_old_one() {
-    let main = "package main\n\nfunc row() {}\n\nfunc main() {\n\trow, other := 1, 2\n\tfor row = range 3 {\n\t}\n}\n\ntype T struct{}\n\nfunc list() { type row struct{} }\n";
+    let main = "package main\n\nfunc row() {}\n\nfunc main() {\n\trow, other := 1, 2\n\tfor row := range 3 {\n\t}\n}\n\ntype T struct{}\n\nfunc list() { type row struct{} }\n";
     let near = ("near.go", "package main\n\nfunc use() { row() }\n");
     assert_eq!(
         of(&[MODULE, ("main.go", main), near], "row").0,
@@ -502,4 +510,248 @@ fn a_field_with_the_name_of_a_type_brings_none_of_its_methods() {
     let text = "package main\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n\ntype Big struct {\n\tJob int\n}\n\nfunc main() { Big.start(made()) }\n";
     let found = of(&[MODULE, ("main.go", text)], "Job.start").0;
     assert!(!found.contains(&"main.go main".to_owned()), "{found:?}");
+}
+
+/// A package in which a function and a method have the same name.
+const BOTH: (&str, &str) = (
+    "jobs/jobs.go",
+    "package jobs\n\ntype Job struct{}\n\nfunc New() Job { return Job{} }\n\nfunc run() {}\n\nfunc Run() {}\n\nfunc (j Job) Run() {}\n",
+);
+
+#[test]
+fn never_blind_for_a_value_with_the_name_of_its_own_package() {
+    for (head, body) in [
+        ("func main()", "\tjobs := jobs.New()\n\tjobs.Run()"),
+        ("func main(jobs jobs.Job)", "\tjobs.Run()"),
+        (
+            "func main()",
+            "\tfor _, jobs := range all {\n\t\tjobs.Run()\n\t}",
+        ),
+    ] {
+        let main =
+            format!("package main\n\nimport \"example.com/bank/jobs\"\n\n{head} {{\n{body}\n}}\n");
+        let files = [MODULE, BOTH, ("main.go", main.as_str())];
+        assert_eq!(of(&files, "Job.Run").0, ["main.go main?"], "{head} {body}");
+        // It can still be the function of the package.
+        let project = Project::of(&files);
+        let all = common::short(&project.impact("jobs/jobs.go", 1).callers);
+        assert!(!all.is_empty(), "{head} {body}");
+    }
+}
+
+#[test]
+fn never_blind_for_a_value_with_the_name_of_a_type() {
+    let text = "package main\n\ntype job struct{}\n\nfunc (j job) start() {}\n\ntype other struct{}\n\nfunc (o other) start() {}\n\nfunc main(job other) { job.start() }\n";
+    let found = of(&[MODULE, ("main.go", text)], "other.start").0;
+    assert_eq!(found, ["main.go main?"]);
+}
+
+#[test]
+fn never_blind_for_a_value_that_is_called_like_the_receiver_of_another_language() {
+    for name in ["self", "this"] {
+        let text = format!(
+            "package main\n\ntype Many struct{{}}\n\nfunc (j Many) start() {{}}\n\nfunc (j Many) all({name} Job) {{ {name}.start() }}\n\ntype Job struct{{}}\n\nfunc (j Job) start() {{}}\n"
+        );
+        let found = of(&[MODULE, ("main.go", &text)], "Job.start").0;
+        assert_eq!(found, ["main.go Many.all?"], "{name}");
+    }
+}
+
+/// The same module twice, as it is after somebody has copied a folder.
+fn copies() -> Vec<(String, String)> {
+    let one = |folder: &str| {
+        [
+            ("go.mod", "module example.com/shop\n\ngo 1.26\n"),
+            ("fees/fee.go", "package fees\n\nfunc Fee() int { return 1 }\n"),
+            (
+                "cart/cart.go",
+                "package cart\n\nimport \"example.com/shop/fees\"\n\nfunc Total() int { return fees.Fee() }\n",
+            ),
+        ]
+        .map(|(path, text)| (format!("{folder}/{path}"), text.to_owned()))
+    };
+    [one("now"), one("old")].concat()
+}
+
+fn of_file(files: &[(String, String)], path: &str) -> Vec<String> {
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    common::short(&Project::of(&files).impact(path, 1).callers)
+}
+
+#[test]
+fn never_blind_for_a_module_that_is_there_twice() {
+    let mut files = copies();
+    for folder in ["now", "old"] {
+        let found = of_file(&files, &format!("{folder}/fees/fee.go"));
+        assert_eq!(found, [format!("{folder}/cart/cart.go Total")]);
+    }
+    // One that stands in neither of them can mean both, also in the folder of one.
+    for place in ["tool", "now/tool"] {
+        let more = [
+            (
+                format!("{place}/go.mod"),
+                "module example.com/tool\n".to_owned(),
+            ),
+            (
+                format!("{place}/main.go"),
+                "package main\n\nimport \"example.com/shop/fees\"\n\nfunc main() { fees.Fee() }\n"
+                    .to_owned(),
+            ),
+        ];
+        files.extend(more);
+    }
+    for folder in ["now", "old"] {
+        let found = of_file(&files, &format!("{folder}/fees/fee.go"));
+        let own = format!("{folder}/cart/cart.go Total");
+        let mut wanted = [own.as_str(), "now/tool/main.go main?", "tool/main.go main?"];
+        wanted.sort_unstable();
+        assert_eq!(found, wanted);
+    }
+}
+
+#[test]
+fn never_blind_for_a_folder_that_stands_in_for_a_module() {
+    let main = "package main\n\nimport \"example.com/lib/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    let app = "module example.com/app\n\nrequire example.com/lib v0.0.0\n\n";
+    for (nth, line) in [
+        "replace example.com/lib => ./third/lib",
+        "replace example.com/lib v0.0.0 => ./third/lib // for now",
+        "replace \"example.com/lib\" => `./third/lib/`",
+        "replace (\n\tgithub.com/x/y => github.com/x/z v1.0.0\n\texample.com/lib => ./third/lib\n)",
+        "replace(\n\texample.com/lib/jobs => ./app/../third/lib/jobs\n)",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!("{app}{line}\n");
+        let mut files = vec![
+            ("go.mod", text.as_str()),
+            ("third/lib/jobs/jobs.go", RUN.1),
+            ("main.go", main),
+        ];
+        assert_eq!(of(&files, "Run").0, ["main.go main"], "{nth}: {line}");
+        // The folder says another name of itself.
+        files.push(("third/lib/go.mod", "module example.com/fork\n"));
+        assert_eq!(of(&files, "Run").0, ["main.go main"], "{nth}: {line}");
+    }
+    // The same for all modules that a person works on.
+    let files = [
+        (
+            "go.work",
+            "go 1.26\n\nuse ./app\n\nreplace example.com/lib => ./third/lib\n",
+        ),
+        ("app/go.mod", app),
+        ("app/main.go", main),
+        ("third/lib/go.mod", "module example.com/fork\n"),
+        ("third/lib/jobs/jobs.go", RUN.1),
+    ];
+    assert_eq!(of(&files, "Run").0, ["app/main.go main"]);
+    // From a module beside it.
+    let files = [
+        (
+            "app/go.mod",
+            "module example.com/app\n\nreplace example.com/lib => ../third/lib\n",
+        ),
+        ("app/main.go", main),
+        ("third/lib/jobs/jobs.go", RUN.1),
+    ];
+    assert_eq!(of(&files, "Run").0, ["app/main.go main"]);
+}
+
+#[test]
+fn never_silent_about_a_package_that_is_missing_in_such_a_folder() {
+    let text = "module example.com/app\n\nreplace example.com/lib => ./third/lib\n";
+    let main = "package main\n\nimport \"example.com/lib/made\"\n\nfunc main() { made.Run() }\n";
+    let files = [
+        ("go.mod", text),
+        ("third/lib/jobs/jobs.go", RUN.1),
+        ("main.go", main),
+    ];
+    let (found, is_complete, _) = of(&files, "Run");
+    assert!(!is_complete || found == ["main.go main?"], "{found:?}");
+    // A folder outside of the project holds nothing of it.
+    let away = text.replace("./third", "../third");
+    let files = [("go.mod", away.as_str()), RUN, ("main.go", main)];
+    assert_eq!(of(&files, "Run"), (Vec::new(), true, Vec::new()));
+}
+
+#[test]
+fn never_blind_for_an_interface_that_a_type_has_in_it() {
+    for (more, call) in [
+        (
+            "type Big struct{ starter }",
+            "func (b Big) run() { b.start() }",
+        ),
+        (
+            "type Big struct{ *Mid }\n\ntype Mid struct{ starter }",
+            "func (b *Big) run() { b.start() }",
+        ),
+        (
+            "type Big struct{}",
+            "func (b Big) run() { starter.start(made()) }",
+        ),
+        (
+            "type Big struct{}\n\ntype again = starter",
+            "func (b Big) run() { again.start(made()) }",
+        ),
+        (
+            "type Big struct{}\n\ntype more interface{ starter }",
+            "func (b Big) run() { f := more.start; f(made()) }",
+        ),
+    ] {
+        let text = format!(
+            "package main\n\ntype starter interface{{ start() }}\n\n{more}\n\n{call}\n\ntype Job struct{{}}\n\nfunc (j Job) start() {{}}\n"
+        );
+        let files = [MODULE, ("main.go", text.as_str())];
+        assert_eq!(of(&files, "Job.start").0, ["main.go Big.run?"], "{call}");
+        assert_eq!(of(&files, "starter.start").0, ["main.go Big.run"], "{call}");
+        // Nobody outside can ask for a small letter, also when it stands in an interface.
+        assert!(of(&files, "starter.start").1, "{call}");
+    }
+    // A type that has the method itself does not ask others for it.
+    let text = "package main\n\ntype starter interface{ start() }\n\ntype Big struct{ starter }\n\nfunc (b Big) start() {}\n\nfunc (b Big) run() { b.start() }\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n";
+    assert_eq!(
+        of(&[MODULE, ("main.go", text)], "Job.start"),
+        (Vec::new(), true, Vec::new())
+    );
+}
+
+#[test]
+fn never_blind_for_a_package_that_is_called_like_a_value_of_another_language() {
+    for name in ["console", "process", "set", "list", "crypto", "str"] {
+        let own = format!("package {name}\n\nfunc Log() {{}}\n");
+        let main = format!(
+            "package main\n\nimport \"example.com/bank/go-it\"\n\nfunc main() {{ {name}.Log() }}\n"
+        );
+        let files = [
+            MODULE,
+            ("go-it/it.go", own.as_str()),
+            ("main.go", main.as_str()),
+        ];
+        assert_eq!(of(&files, "Log").0, ["main.go main?"], "{name}");
+    }
+}
+
+#[test]
+fn never_blind_for_an_old_name_that_a_loop_writes() {
+    for body in [
+        "\tfor row = range 3 {\n\t}",
+        "\tfor _, row = range all {\n\t}",
+        "\tselect {\n\tcase row = <-all:\n\t}",
+        "\trow = 3",
+        "\trow++",
+    ] {
+        let main = format!("package main\n\nvar row int\n\nfunc main() {{\n{body}\n}}\n");
+        assert_eq!(
+            of(&[MODULE, ("main.go", &main)], "row").0,
+            ["main.go main"],
+            "{body}"
+        );
+    }
+    let made =
+        "package main\n\nvar row int\n\nfunc main() {\n\tselect {\n\tcase row := <-all:\n\t}\n}\n";
+    assert_eq!(of(&[MODULE, ("main.go", made)], "row").0, [""; 0]);
 }

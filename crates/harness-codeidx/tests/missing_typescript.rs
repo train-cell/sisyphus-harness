@@ -8,7 +8,7 @@ use common::{Case, open};
 
 const PARSE: (&str, &str) = ("a.ts", "export function parse() {}\n");
 
-const TYPESCRIPT: [Case; 27] = [
+const TYPESCRIPT: [Case; 30] = [
     // The title of a group or a test is no name of the code.
     (
         "parse",
@@ -317,6 +317,44 @@ const TYPESCRIPT: [Case; 27] = [
                 "b.ts",
                 "export function x({ document }) { document.open(); }\n",
             ),
+        ],
+    ),
+    // A value with the name of the module or of the class from which it comes.
+    (
+        "Job.run",
+        "b.ts",
+        &[
+            (
+                "jobs.ts",
+                "export class Job { run() {} }\nexport function run() {}\n",
+            ),
+            (
+                "b.ts",
+                "import * as jobs from \"./jobs\";\nexport const x = (jobs: { run(): void }) => jobs.run();\n",
+            ),
+        ],
+    ),
+    (
+        "Vault.open",
+        "b.ts",
+        &[
+            (
+                "a.ts",
+                "export class Door { static open() {} }\nexport class Vault { open() {} }\n",
+            ),
+            (
+                "b.ts",
+                "import { Door } from \"./a\";\nexport function x(all) { for (const Door of all) Door.open(); }\n",
+            ),
+        ],
+    ),
+    // `set` is a value of Python.
+    (
+        "add",
+        "b.ts",
+        &[
+            ("a.ts", "export class Vault { add() {} }\n"),
+            ("b.ts", "export const x = () => set.add();\n"),
         ],
     ),
 ];

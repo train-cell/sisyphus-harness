@@ -6,7 +6,7 @@ mod common;
 
 use common::{Case, open};
 
-const PYTHON: [Case; 21] = [
+const PYTHON: [Case; 25] = [
     (
         "run",
         "b.py",
@@ -220,6 +220,58 @@ const PYTHON: [Case; 21] = [
             (
                 "b.py",
                 "from tools import load\n\nmodule = load('a')\n\ndef x():\n    return module.rates\n",
+            ),
+        ],
+    ),
+    // A value with the name of the module or of the class from which it comes.
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            ("b.py", "import jobs\n\ndef x(jobs):\n    jobs.run()\n"),
+        ],
+    ),
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x():\n    for jobs in jobs.all():\n        jobs.run()\n",
+            ),
+        ],
+    ),
+    (
+        "Vault.open",
+        "b.py",
+        &[
+            (
+                "a.py",
+                "class Door:\n    def open(self): ...\n\nclass Vault:\n    def open(self): ...\n",
+            ),
+            (
+                "b.py",
+                "from a import Door\n\ndef x(Door):\n    Door.open()\n",
+            ),
+        ],
+    ),
+    // A module whose name is a value of TypeScript.
+    (
+        "log",
+        "b.py",
+        &[
+            ("a.py", "class Vault:\n    def log(self): ...\n"),
+            (
+                "b.py",
+                "from tools import *\n\ndef x():\n    console.log()\n",
             ),
         ],
     ),
