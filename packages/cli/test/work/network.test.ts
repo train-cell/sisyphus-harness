@@ -68,6 +68,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
   "packages/protocol/src/client/wire.ts": KERNEL,
   "python/harness_eval/arena/bare_table.py":
     "it makes a socket without a name, to see whether the system still tells what a program has open",
+  "python/harness_eval/core/person.py":
+    "it asks this computer for its own name, to take that name out of what a test has said",
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
   "packages/testkit/src/egress/patches.ts":
