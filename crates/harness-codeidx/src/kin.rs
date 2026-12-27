@@ -45,15 +45,19 @@ fn is_quiet(base: &str) -> bool {
         || base.ends_with("Enum")
 }
 
+fn last_of(whole: &str) -> &str {
+    whole.rsplit('.').next().unwrap_or(whole)
+}
+
 impl<'a> Meaning<'a> {
-    /// The types that `before::last` means, each with a file in which it stands.
+    /// The types that `before::last` means, each with its file and all that it stands in.
     pub(crate) fn type_behind(
         &self,
         at: usize,
         one: &Use,
         before: &str,
         last: &str,
-    ) -> BTreeSet<(usize, &'a str)> {
+    ) -> BTreeSet<(usize, String)> {
         let types = if before.is_empty() {
             self.alone(at, last)
         } else {
@@ -68,33 +72,34 @@ impl<'a> Meaning<'a> {
         let types = types.sure.into_iter().map(|id| (id.0, self.symbol(id)));
         let types = types.filter(|(_, symbol)| is_type(symbol));
         types
-            .map(|(at, symbol)| (at, symbol.name.as_str()))
+            .map(|(at, symbol)| (at, symbol.whole_name()))
             .collect()
     }
 
-    /// The type in whose body a symbol stands.
-    pub(crate) fn own_type(&self, at: usize, from: Option<u32>) -> Option<&'a str> {
+    /// The type in whose body a symbol stands, with all that it stands in: `Outer.Inner`.
+    pub(crate) fn own_type(&self, at: usize, from: Option<u32>) -> Option<String> {
         let symbol = self.symbol((at, from?));
         if is_type(symbol) {
-            return Some(symbol.name.as_str());
+            return Some(symbol.whole_name());
         }
-        let mut around = symbol.container.rsplit('.');
-        around.find(|name| self.has_type(at, name))
+        let mut around = symbol.container.as_str();
+        while !self.has_type(at, last_of(around)) {
+            around = around.rsplit_once('.')?.0;
+        }
+        Some(around.to_owned())
     }
 
-    /// Adds what `name` is in a type of the file `at`: what stands in it, or else in the types above, and what stands in those below. True
-    /// when only another type with its name has it, so that nobody knows what is meant.
-    pub(crate) fn in_type(
-        &self,
-        done: &mut Meant,
-        (at, own): (usize, &'a str),
-        name: &str,
-    ) -> bool {
+    /// Adds what `name` is in the type `whole` of the file `at`: what stands in it, or else in the types above, and what stands in those
+    /// below. True when only another type with its last name has it, so that nobody knows what is meant.
+    pub(crate) fn in_type(&self, done: &mut Meant, at: usize, whole: &str, name: &str) -> bool {
         let language = self.files[at].language;
-        let mut sure = self.members(std::iter::once(own), language, name);
-        let is_elsewhere = !sure.is_empty()
-            && !sure.iter().any(|id| self.is_beside(at, id.0))
-            && self.has_twin(at, own);
+        let Some((own, _)) = self.names.all.get_key_value(last_of(whole)) else {
+            return false;
+        };
+        let mut sure = self.members(std::iter::once(*own), language, name);
+        let is_here = |id: &Id| self.is_beside(at, id.0) && self.symbol(*id).container == whole;
+        let is_elsewhere =
+            !sure.is_empty() && !sure.iter().any(is_here) && self.has_twin(at, whole);
         if sure.is_empty() {
             let above = self.family(&self.above, language, own);
             sure = self.members(above, language, name);
@@ -105,14 +110,15 @@ impl<'a> Meaning<'a> {
         is_elsewhere
     }
 
-    /// Whether another place of the project has a type of this name too. In Rust a part of a type can stand anywhere, and it makes none.
-    fn has_twin(&self, at: usize, own: &str) -> bool {
+    /// Whether the project has another type with this last name. In Rust a part of a type can stand anywhere, and it makes none.
+    fn has_twin(&self, at: usize, whole: &str) -> bool {
         let language = self.files[at].language;
-        let is_whole = |symbol: &Symbol| {
-            symbol.kind == Kind::Class || (is_type(symbol) && language != Language::Rust)
+        let is_other = |(id, symbol): (Id, &Symbol)| {
+            let is_whole = is_type(symbol) && language != Language::Rust;
+            (is_whole || symbol.kind == Kind::Class)
+                && (!self.is_beside(at, id.0) || symbol.whole_name() != whole)
         };
-        let mut all = self.named(language, own);
-        all.any(|(id, symbol)| is_whole(symbol) && !self.is_beside(at, id.0))
+        self.named(language, last_of(whole)).any(is_other)
     }
 
     /// Everything above or below a type. It is looked for step by step, because the first ones can be enough.

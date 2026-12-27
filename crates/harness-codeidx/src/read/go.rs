@@ -12,11 +12,11 @@ pub(crate) const RULES: Rules = Rules {
     sample: &[
         (
             "a/a.go",
-            "package a\n\nfunc Alpha(x int) int {\n\treturn x + 1\n}\n",
+            "package a\n\nfunc Alpha(x int) int {\n\treturn x + 1\n}\n\nfunc Eta() {}\n\nfunc Theta() {}\n\ntype Omega struct{}\n\nfunc (o Omega) Theta() {}\n",
         ),
         (
             "b/b.go",
-            "package b\n\nimport \"example.com/bank/a\"\n\nfunc Beta() int {\n\tmuch := a.Alpha(1)\n\treturn much\n}\n",
+            "package b\n\nimport \"example.com/bank/a\"\n\nfunc Beta() int {\n\tmuch := a.Alpha(1)\n\treturn much\n}\n\nfunc Iota() func() {\n\treturn a.Eta\n}\n\nfunc Kappa(a a.Omega) {\n\ta.Theta()\n}\n",
         ),
         (
             "b/b_test.go",
@@ -24,6 +24,7 @@ pub(crate) const RULES: Rules = Rules {
         ),
         ("go.mod", "module example.com/bank\n\ngo 1.26\n"),
     ],
+    at_run_time: "\nfunc Nu(name string) { reflect.ValueOf(a.Omega{}).MethodByName(name).Call(nil) }\n",
     endings: &["go"],
     // Assembler, and templates, which call methods by their names.
     inside: &["s", "tmpl", "gotmpl", "gohtml"],
@@ -163,7 +164,10 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             let own = reader.own;
             names(reader, node, "name");
             // The receiver is one of them, and only a function inside of the method can hide it.
-            if above(reader, 1).is_some_and(|of| of.kind() != "func_literal") {
+            if reader
+                .above(1)
+                .is_some_and(|of| of.kind() != "func_literal")
+            {
                 reader.own = own;
             }
             true
@@ -227,11 +231,6 @@ fn import(reader: &mut Reader<'_>, node: Node<'_>) {
     }
 }
 
-/// A node around the present one. 0 is its parent.
-fn above<'a>(reader: &Reader<'a>, steps: usize) -> Option<Node<'a>> {
-    reader.levels.iter().rev().nth(steps)?.parent
-}
-
 /// `:=` makes names, and `=` writes old ones.
 fn makes(node: Node<'_>) -> bool {
     node.children(&mut node.walk())
@@ -240,7 +239,7 @@ fn makes(node: Node<'_>) -> bool {
 
 /// True for a name on the left side of `:=`.
 fn is_new(reader: &Reader<'_>) -> bool {
-    let (list, around) = (above(reader, 0), above(reader, 1));
+    let (list, around) = (reader.above(0), reader.above(1));
     around.is_some_and(|around| around.child_by_field_name("left") == list && makes(around))
 }
 

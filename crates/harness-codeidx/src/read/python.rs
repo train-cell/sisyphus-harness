@@ -9,16 +9,20 @@ use tree_sitter::Node;
 pub(crate) const RULES: Rules = Rules {
     language: Language::Python,
     sample: &[
-        ("bank/a.py", "def Alpha(x):\n    return x + 1\n"),
+        (
+            "bank/a.py",
+            "def Alpha(x):\n    return x + 1\n\n\ndef Eta(): ...\n\n\ndef Theta(): ...\n\n\nclass Omega:\n    def Theta(self): ...\n",
+        ),
         (
             "bank/b.py",
-            "from bank.a import Alpha\n\n\ndef Beta():\n    much = Alpha(1)\n    return much\n",
+            "from bank import a\nfrom bank.a import Eta, Alpha\n\n\ndef Beta():\n    much = Alpha(1)\n    return much\n\n\ndef Iota():\n    return Eta\n\n\ndef Kappa(a):\n    a.Theta()\n",
         ),
         (
             "tests/test_c.py",
             "from bank.b import Beta\n\n\ndef test_gamma():\n    assert Beta() == 2\n",
         ),
     ],
+    at_run_time: "\n\ndef Nu(x, name):\n    getattr(x, name)()\n",
     endings: &["py", "pyi"],
     inside: &["ipynb", "pyx"],
     grammar: |_| tree_sitter_python::LANGUAGE,
@@ -195,9 +199,8 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             // `patch("package.module.name")` in a test. Most texts with a dot lead to nothing in the project, and then nothing is said.
             let text = reader.text(node);
             // `value: "Name"`, a type that is written as a text.
-            let around = reader.levels.iter().rev().nth(1);
-            let around = around.and_then(|level| level.parent);
-            if is_word(text) && around.is_some_and(|around| around.kind() == "type") {
+            let around = reader.above(1).map(|around| around.kind());
+            if is_word(text) && around == Some("type") {
                 reader.uses(node, text, "", false);
             }
             if let Some((before, name)) = text.rsplit_once('.')

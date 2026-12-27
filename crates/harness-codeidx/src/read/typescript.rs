@@ -12,17 +12,18 @@ pub(crate) const RULES: Rules = Rules {
     sample: &[
         (
             "src/a.ts",
-            "export function Alpha(x: number): number {\n  return x + 1;\n}\n",
+            "export function Alpha(x: number): number {\n  return x + 1;\n}\n\nexport function Eta() {}\n\nexport function Theta() {}\n\nexport class Omega {\n  Theta() {}\n}\n",
         ),
         (
             "src/b.ts",
-            "import { Alpha } from \"./a.ts\";\n\nexport function Beta(): number {\n  const much = Alpha(1);\n  return much;\n}\n",
+            "import * as a from \"./a.ts\";\nimport { Alpha, Eta } from \"./a.ts\";\n\nexport function Beta(): number {\n  const much = Alpha(1);\n  return much;\n}\n\nexport function Iota() {\n  return Eta;\n}\n\nexport function Kappa(a: { Theta(): void }) {\n  a.Theta();\n}\n",
         ),
         (
             "test/c.test.ts",
             "import { Beta } from \"../src/b.ts\";\n\nit(\"gamma\", () => {\n  expect(Beta()).toBe(2);\n});\n",
         ),
     ],
+    at_run_time: "\nexport function Nu(x: Record<string, () => void>, name: string) {\n  x[name]();\n}\n",
     endings: &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
     inside: &["vue", "svelte", "astro"],
     // `<T>x` is a cast in one of the two and a tag in the other one.

@@ -6,7 +6,7 @@ mod common;
 
 use common::{Case, open};
 
-const PYTHON: [Case; 29] = [
+const PYTHON: [Case; 30] = [
     (
         "run",
         "b.py",
@@ -328,6 +328,18 @@ const PYTHON: [Case; 29] = [
             (
                 "b.py",
                 "import jobs\n\ndef x(y):\n    match y:\n        case int() as jobs:\n            jobs.run()\n",
+            ),
+        ],
+    ),
+    // Both stand in one file, each in another class.
+    (
+        "Base.open",
+        "b.py",
+        &[
+            ("base.py", "class Base:\n    def open(self): ...\n"),
+            (
+                "b.py",
+                "from base import Base\n\nclass A:\n    class Meta:\n        def open(self): ...\n        def x(self): self.open()\n\nclass B:\n    class Meta(Base):\n        def x(self): self.open()\n",
             ),
         ],
     ),

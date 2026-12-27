@@ -10,10 +10,13 @@ use tree_sitter::Node;
 pub(crate) const RULES: Rules = Rules {
     language: Language::Rust,
     sample: &[
-        ("src/a.rs", "pub fn Alpha(x: i64) -> i64 {\n    x + 1\n}\n"),
+        (
+            "src/a.rs",
+            "pub fn Alpha(x: i64) -> i64 {\n    x + 1\n}\n\npub fn Eta() {}\n\npub fn Theta() {}\n\npub struct Omega;\n\nimpl Omega {\n    pub fn Theta(&self) {}\n}\n",
+        ),
         (
             "src/b.rs",
-            "use crate::a::Alpha;\n\npub fn Beta() -> i64 {\n    let much = Alpha(1);\n    much\n}\n",
+            "use crate::a::{self, Alpha, Eta};\n\npub fn Beta() -> i64 {\n    let much = Alpha(1);\n    much\n}\n\npub fn Iota() -> fn() {\n    Eta\n}\n\npub fn Kappa(a: a::Omega) {\n    a.Theta();\n}\n",
         ),
         (
             "tests/c.rs",
@@ -25,6 +28,8 @@ pub(crate) const RULES: Rules = Rules {
             "[package]\nname = \"bank\"\nversion = \"1.0.0\"\n",
         ),
     ],
+    // Nothing of the language takes a name at run time.
+    at_run_time: "",
     endings: &["rs"],
     inside: &[],
     grammar: |_| tree_sitter_rust::LANGUAGE,

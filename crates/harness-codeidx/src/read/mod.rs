@@ -158,12 +158,14 @@ impl<'a> Reader<'a> {
         node.child_by_field_name(name).map(|node| self.text(node))
     }
 
+    /// A node around the present one. 0 is its parent.
+    fn above(&self, steps: usize) -> Option<Node<'a>> {
+        self.levels.iter().rev().nth(steps)?.parent
+    }
+
     /// The kind of the node in which the present one stands.
     fn parent(&self) -> &'a str {
-        let level = self.levels.last();
-        level
-            .and_then(|level| level.parent)
-            .map_or("", |parent| parent.kind())
+        self.above(0).map_or("", |parent| parent.kind())
     }
 
     /// True for the name in `name(…)`. Whoever sees the call has kept it.

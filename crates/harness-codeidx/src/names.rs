@@ -26,7 +26,7 @@ pub(crate) enum Reach {
 }
 
 /// Name, what stands before it, how, whether it is called, and the type that `self` means.
-pub(crate) type Words<'a> = (&'a str, &'a str, Via, bool, Option<&'a str>);
+pub(crate) type Words<'a> = (&'a str, &'a str, Via, bool, Option<String>);
 type Reached<'a> = HashMap<(Language, &'a str, Reach), Vec<Id>>;
 /// The language, the name, whether it is surely a method, and whether it is called.
 type OfValue<'a> = (Language, &'a str, bool, bool);
@@ -35,7 +35,7 @@ type OfValue<'a> = (Language, &'a str, bool, bool);
 #[derive(Default)]
 pub(crate) struct Names<'a> {
     /// In the order of the files.
-    all: HashMap<&'a str, Vec<Id>>,
+    pub(crate) all: HashMap<&'a str, Vec<Id>>,
     /// What stands in a type, by the name of the type and its own.
     inside: HashMap<&'a str, HashMap<&'a str, Vec<Id>>>,
     /// What stands at the top of the files of one folder, in the languages in which these files know it from each other without an import.

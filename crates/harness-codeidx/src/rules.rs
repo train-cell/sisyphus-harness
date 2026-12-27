@@ -29,9 +29,13 @@ const ALL: [&Rules; 4] = [&python::RULES, &typescript::RULES, &rust::RULES, &go:
 
 pub(crate) struct Rules {
     pub(crate) language: Language,
-    /// A small project of it: `Alpha`, which `Beta` in the second of the files calls, and the test `gamma` in the third one, which calls `Beta`.
-    /// `tests/languages.rs` asks about it what it asks about all of them, so whoever writes a new reader cannot leave a question out.
+    /// A small project of it. In the first file stand the functions `Alpha`, `Eta` and `Theta`, and the type `Omega` with a method `Theta`. In
+    /// the second one `Beta` calls `Alpha`, `Iota` hands `Eta` on without a call, and `Kappa` calls `Theta` on a value that has the name of
+    /// the first module. In the third one the test `gamma` calls `Beta`. `tests/languages.rs` asks about it what it asks about all of them,
+    /// so whoever writes a new reader cannot leave a question out.
     pub(crate) sample: Sample,
+    /// More for the second file: a call whose name is made at run time. Empty when the language has none.
+    pub(crate) at_run_time: &'static str,
     /// The endings of its files.
     pub(crate) endings: &'static [&'static str],
     /// The endings of other files that hold code of it. Nobody reads them here, so they leave a gap.
@@ -93,8 +97,15 @@ impl Language {
     }
 }
 
-/// The languages that the index reads, each with the endings of its files and with its sample.
-pub fn languages() -> impl Iterator<Item = (Language, &'static [&'static str], Sample)> {
-    ALL.into_iter()
-        .map(|row| (row.language, row.endings, row.sample))
+/// The languages that the index reads, each with the endings of its files.
+pub fn languages() -> impl Iterator<Item = (Language, &'static [&'static str])> {
+    ALL.into_iter().map(|row| (row.language, row.endings))
+}
+
+impl Language {
+    /// A small project in it, and what makes a call in its second file whose name nobody can read.
+    #[must_use]
+    pub fn sample(self) -> (Sample, &'static str) {
+        (self.rules().sample, self.rules().at_run_time)
+    }
 }

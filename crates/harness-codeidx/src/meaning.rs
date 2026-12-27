@@ -318,7 +318,7 @@ impl<'a> Meaning<'a> {
         let (is_own, mut is_elsewhere) = (is_self(before), false);
         if is_own {
             if let Some(own) = self.own_type(at, one.from) {
-                is_elsewhere = self.in_type(&mut done, (at, own), name);
+                is_elsewhere = self.in_type(&mut done, at, &own, name);
             }
         } else if one.via == Via::Name {
             for target in self.modules(at, before) {
@@ -337,8 +337,8 @@ impl<'a> Meaning<'a> {
         // The type may have another name in its own file. `Ledger.add()` is a call on a value that has no name but its type.
         let (path, last) = before.rsplit_once("::").unwrap_or(("", before));
         if !is_own && done.sure.is_empty() && is_name(last) {
-            for own in self.type_behind(at, one, path, last) {
-                is_elsewhere |= self.in_type(&mut done, own, name);
+            for (file, own) in self.type_behind(at, one, path, last) {
+                is_elsewhere |= self.in_type(&mut done, file, &own, name);
             }
         }
         if !done.sure.is_empty() || !done.guesses.is_empty() {

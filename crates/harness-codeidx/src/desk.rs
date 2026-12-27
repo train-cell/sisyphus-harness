@@ -93,7 +93,7 @@ type Answer = Result<Value, Refusal>;
 /// The endings of all files that are read.
 fn endings() -> Vec<&'static str> {
     languages()
-        .flat_map(|(_, endings, _)| endings)
+        .flat_map(|(_, endings)| endings)
         .copied()
         .collect()
 }
