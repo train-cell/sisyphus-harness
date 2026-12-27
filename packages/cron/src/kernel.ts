@@ -61,8 +61,19 @@ const AWAY = new Set([
   "ERR_DEADLINE",
 ]);
 
-/** What the kernel cannot do now and can do later: its disk is full, or somebody else is at the same place. */
-const LATER = new Set(["ERR_INTERNAL", "ERR_LOW_DISK", "ERR_LOCKED", "ERR_CLOSED"]);
+/**
+ * What the kernel cannot do now and can do later: its disk is full, somebody else is at the same place, or it has no room. `retry` of an error does not
+ * say it: it is `safe` for everything that was never sent, also for words that no kernel will ever take.
+ */
+const LATER = new Set([
+  "ERR_INTERNAL",
+  "ERR_LOW_DISK",
+  "ERR_LOCKED",
+  "ERR_CLOSED",
+  "ERR_TOO_MANY_CLIENTS",
+  "ERR_PAUSED",
+  "ERR_COOLDOWN",
+]);
 
 /** Whether the same words may be taken at another time. Otherwise the kernel refuses them for good, or a mistake of ours keeps them back. */
 export const mayPass = (error: unknown): boolean =>
