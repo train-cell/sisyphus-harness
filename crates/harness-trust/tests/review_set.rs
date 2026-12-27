@@ -359,7 +359,8 @@ fn these_stay_for_the_review() {
         "npx eslint src/[id]/a.ts src/[...rest]/a.ts",
         "npx tsc >> tsc.log 2>&1",
         "sed -i '' 's/a/b/g' x",
-        "sed -n '1,20p' x",
+        // `sed -n '1,20p' x` only shows lines, and a rule allows it (`looking.rs`).
+        "sed -n '/^a/p' x",
         "sed '/^#/d' x",
         "sed -e 's/a/b/' -e '3d' x",
         "sed 's|a|b|g;s/c/d/2' x",

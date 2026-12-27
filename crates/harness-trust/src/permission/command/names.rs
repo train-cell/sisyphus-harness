@@ -70,6 +70,9 @@ impl Judge<'_> {
                 continue;
             }
             all.extend(self.named(part, text, touch));
+            if !word.fixed && touch == Touch::Reads {
+                all.extend(self.meant(part, text));
+            }
             // `--file=x`, `-fx` and `-rnfx`
             if let Some((_, value)) = text.split_once('=') {
                 all.extend(self.named(part, value, touch));

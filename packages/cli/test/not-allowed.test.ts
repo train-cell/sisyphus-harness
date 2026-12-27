@@ -24,11 +24,19 @@ it("a command that nobody could allow is told once and whole, and the end says w
   const ran = await shop.cli(["run", "Φτιάξε τα αρχεία", ...NONE]);
   const all = `${ran.out}\n${ran.err}`;
   expect([times(all, SAID), times(all, "an approval is needed")], all).toEqual([2, 0]);
-  // The same words can stand in the line about the result of a call, so the sentence itself is looked for.
-  expect(all).toContain(`${SAID}: bash: ${LONG}`);
+  expect(ran.err).toContain(`${SAID}: bash: ${LONG}`);
   expect(ran.err).toContain("2 questions of this run had no answer");
   expect(ran.err).toContain("config/rules.toml");
   expect(ran.err).toContain("--wait-minutes");
+});
+
+it("whoever follows the run from another terminal reads it there", async () => {
+  await shop.scene([bash(LONG), says(text("Έτοιμο."))]);
+  const ran = await shop.cli(["run", "--json", "Φτιάξε το αρχείο", ...NONE]);
+  const { run_id } = ran.json() as { run_id: string };
+  const seen = await shop.cli(["watch", run_id]);
+  expect(times(seen.out, `${SAID}: bash: ${LONG}`), seen.out).toBe(1);
+  expect(seen.out).not.toContain("an approval is needed");
 });
 
 it.each(["--json", "--jsonl"])(

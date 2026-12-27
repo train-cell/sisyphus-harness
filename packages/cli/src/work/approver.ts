@@ -57,8 +57,6 @@ export interface RunApproverOptions {
   readonly sitting: Sitting | null;
   readonly look: Look;
   readonly note: (text: string) => void;
-  /** Whoever reads the notes reads a line for each event too (`EventLines`). Then a question that nobody can answer is told there only. */
-  readonly showsEvents?: boolean;
   /** Tells everybody who follows the run. */
   readonly tell: (event: NewEvent) => Promise<unknown>;
   /** How long a question of the kernel waits for another surface when nobody sits here. 0: not at all. */
@@ -135,8 +133,7 @@ export class RunApprover implements PersonApprover {
     const { sitting, tell, note, look, patienceMs } = this.#options;
     const isProven = mayAllow(sitting);
     if (!isProven && patienceMs === 0) {
-      if (this.#options.showsEvents !== true)
-        note(look.warn(`? ${NOT_ALLOWED}: ${visible(question.summary)}`));
+      note(look.warn(`? ${NOT_ALLOWED}: ${visible(question.summary)}`));
       // Nothing waits in the kernel for an answer that this run would not hear any more.
       return this.#here(question, signal, true);
     }

@@ -122,7 +122,7 @@ export interface WorkOptions {
   readonly hookFolders: readonly string[];
   readonly asking: Pick<
     RunApproverOptions,
-    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial" | "showsEvents"
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
   >;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;

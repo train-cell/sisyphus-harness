@@ -17,15 +17,18 @@ export const NOT_ALLOWED = "not allowed, because nobody is here";
 export class EventLines {
   readonly #output: Output;
   readonly #look: Look;
-  readonly #saysTakeover: boolean;
+  readonly #isElsewhere: boolean;
   /** Text of the model is being written, and its line has no end yet. */
   #isInText = false;
 
-  /** `saysTakeover` is false for whoever has said already that another model takes the task over. */
-  constructor(output: Output, look: Look, saysTakeover = true) {
+  /**
+   * `isElsewhere` is false for whoever works on the run too. Its notes say already that another model takes the task over, and that nobody
+   * is here to answer a question.
+   */
+  constructor(output: Output, look: Look, isElsewhere = true) {
     this.#output = output;
     this.#look = look;
-    this.#saysTakeover = saysTakeover;
+    this.#isElsewhere = isElsewhere;
   }
 
   show(event: RunEvent): void {
@@ -67,6 +70,7 @@ export class EventLines {
       case "approval_needed":
         // Whole, because a person who wants to allow it the next time needs all of it.
         if (payload.nobody_here === true) {
+          if (!this.#isElsewhere) return null;
           const by = textOf(payload.asked_by);
           const what = visible(textOf(payload.summary));
           return warn(`? ${by === "" ? "" : `${visible(by)}: `}${NOT_ALLOWED}: ${what}`);
@@ -99,7 +103,7 @@ export class EventLines {
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
       }
       case "takeover":
-        return this.#saysTakeover ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
+        return this.#isElsewhere ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
       case "board": {
         const line = boardLine(payload);
         if (line === null) return null;
