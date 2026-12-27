@@ -36,25 +36,30 @@ names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-t
 
 ## A server on this computer that wants a key
 
-Some servers on your own computer ask for a key too. oMLX does, and it listens at `http://127.0.0.1:8000/v1` when you change nothing.
+Some servers on your own computer ask for a key too. oMLX does, and it listens at `http://127.0.0.1:8000/v1` when you change nothing. `models find` sees
+that such a server is there, and prints the next three commands. It asks without a key, so it cannot name the models: put the name that your
+server shows in the place of `MODEL`.
 
-<!-- check: help the second line keeps a key in the keychain of this computer, and the last one needs the server -->
+<!-- check: help it needs a model server, and the third line keeps a key in the keychain of this computer -->
 ```bash
-sisyphus models add omlx MODEL --address http://127.0.0.1:8000/v1 --key omlx-key
-sisyphus key set omlx-key                     # asks for the key, or takes it from a file: < key.txt
-sisyphus models use omlx/MODEL
+sisyphus models find 8000
+sisyphus models add local-8000 MODEL --key local-8000-key
+sisyphus key set local-8000-key               # asks for the key, or takes it from a file: < key.txt
+sisyphus models use local-8000/MODEL
+sisyphus models check                         # does this server do all that a run needs?
 sisyphus run --mode ask "What is in this folder?"
 ```
 
 - **The key stands in no command.** `--key` takes only the name under which you keep it. Type the key itself when `key set` asks, or give it
-  from a file with nothing else in it: `sisyphus key set omlx-key < key.txt`. Nobody else may read that file (`chmod 600 key.txt`). Delete it afterwards.
-- `omlx` is a name of your own. `MODEL` is the name that the server uses, as its list of models shows it.
-- `models find` says that a server is there and wants a key. It asks without one, so it cannot name its models.
-- **`models check` refuses it today**: it asks only a server that wants no key. The first run shows whether it works.
-- No price is needed, and none is counted: the model is on this computer. Nobody has told the program how much the model can read at once, so it
-  gets 32,768 tokens ([source](../../packages/cli/src/work/provider.ts)). The run says so. `--window N` with `models add` says it.
+  from a file with nothing else in it, so that it does not stay in the history of your terminal: `sisyphus key set local-8000-key < key.txt`. Nobody else may
+  read that file (`chmod 600 key.txt`). Delete it afterwards.
+- **`models check` asks through the kernel**, because only the kernel has the key. It does that in a small run of its own, which has no tools. The nine checks are the
+  same as above. The last one stays a ·: the kernel sends only the names that you have set up, so nobody sees what the server does with a wrong one.
+- **How much the model reads at once.** When nobody has said it, a run gives it 32,768 tokens ([source](../../packages/cli/src/work/provider.ts)). When the server says
+  more in its list, or less than you have written, `models check` prints the command that writes it down: `models add local-8000 MODEL --window N`.
+- A model with a price is not checked, also not on this computer, and neither is a server on the internet. Each request there costs money.
 
-**What a real one did.** On 2026-12-27 a model of middle size in oMLX worked that way on one computer. A small project had tests that did not pass, and nobody sat
+**What a real one did.** On 2026-12-27 a model of middle size in oMLX worked on one computer. A small project had tests that did not pass, and nobody sat
 at the terminal. This was the task:
 
 > `sisyphus run --mode accept-edits --check "python3 -m unittest -q" "Τα τεστ δεν περνάνε. Βρες το λάθος στο dates.py και διόρθωσέ το. Μην αλλάξεις τα τεστ."`
@@ -64,10 +69,11 @@ It looked into the folder, read `dates.py` and its tests, changed one line and s
 > Το λάθος ήταν στο `dates.py`: η συνάρτηση `greek` τύπωνε τη μορφή `{month}/{day}/{year}` (μήνα πρώτα) αντί για την ελληνική μορφή `{day}/{month}/{year}`.
 
 Then the check of the task ran the tests, and they passed. All of it took 10 seconds, with 14,040 tokens read and 483 written, and no price. On the way the model wanted to run the tests
-with a command that asks a person first. Nobody was there, so that was refused, and the work went on.
+with a command that asks a person first. Nobody was there, so that was refused, and the work went on. [What would have helped](CLI.md#a-task)
+stands at the end of such a run.
 
 A few small tasks went that way on that day, and they ended well. That shows that the way is open, and it is no measurement: how good a model is here is what
-`sisyphus bench model omlx/MODEL` measures.
+`sisyphus bench model local-8000/MODEL` measures.
 
 ## On the internet
 

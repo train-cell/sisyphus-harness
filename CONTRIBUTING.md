@@ -1,7 +1,8 @@
 # Contributing
 
 Thank you for looking. A first contribution can be a public regression case, a translation, a tool
-adapter or a UI journey.
+adapter or a UI journey. Each has
+[an example to copy and one command that says yes or no](docs/guides/CONTRIBUTE.md#first-contribution).
 
 ## Who needs what
 

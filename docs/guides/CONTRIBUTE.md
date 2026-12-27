@@ -138,11 +138,66 @@ The public check (CI) is written and switched off as long as the repository is p
 
 ## First contribution
 
-1. Repeat a public case offline, with `sisyphus demo --offline`.
-2. Add one failing example for the behaviour you change.
-3. Change the smallest package that holds it.
-4. Run the focused checks of that package.
-5. Attach a cleaned before-and-after receipt: `sisyphus doctor` output with names, paths and keys removed.
+Four things are small enough for a first time. For each of them there is an example to copy, and one command that says yes or no. None of them needs a graphics
+card, a paid model, a key or a private set of tasks. Start them in the folder of the repository, after `source scripts/env.sh`.
+
+| What | The example to copy | How long the command takes |
+| --- | --- | --- |
+| [A public regression case](#a-public-regression-case) | [`evals/dev/tasks/py-invoice-rounding`](../../evals/dev/tasks/py-invoice-rounding/task.toml) | seconds |
+| [A translation](#a-translation) | [`apps/web/src/studio/away/words.ts`](../../apps/web/src/studio/away/words.ts) | seconds |
+| [A tool for the model](#a-tool-for-the-model) | [`templates/organs/toolpack_template`](../../templates/organs/toolpack_template/README.md) | seconds, with a built kernel |
+| [A journey through the page](#a-journey-through-the-page) | [`apps/web/e2e/journey.spec.ts`](../../apps/web/e2e/journey.spec.ts) | a minute, with a built kernel and Chromium |
+
+A provider of models is a fifth one, with [its own list](PROVIDERS.md#a-new-provider).
+
+Then:
+
+1. Repeat a public case offline, with `sisyphus demo --offline`, so that you know that your build works.
+2. Copy the example, give it a name of its own, and change it until the command says no. That is your failing example.
+3. Change the smallest package that makes it say yes.
+4. Run `scripts/check.sh --changed`.
+5. Attach what the command said before and after. A `sisyphus doctor` output helps too, with names, paths and keys removed.
+
+### A public regression case
+
+A case is a small project with a mistake in it, a task in words, the right answer and at least ten wrong ones. The command gives the grader all of
+them: it says yes only when the right one passes and each wrong one is refused. [TASKS.md](TASKS.md) says what each file is.
+
+<!-- check: reason docs/guides/check/tests/test_first_contribution.py starts this line, for the example and for a broken copy of it -->
+```bash
+uv run --locked --offline python -m harness_eval.graders self-test --root . --task py-invoice-rounding
+```
+
+### A translation
+
+The page speaks English and Greek. Each part of it has a file `words.ts` with the English words first and the Greek ones after them, under the same names. The command
+says no when a word is missing in one of them, when one is too many, or when a sentence loses the place for its number or name. Whether a sentence is a
+good one, only a person who speaks the language can say. A third language is more than a first contribution, because nothing is prepared for it.
+
+<!-- check: reason docs/guides/check/tests/test_first_contribution.py starts this line, for the example and for a broken copy of it -->
+```bash
+pnpm exec tsc --noEmit -p apps/web/tsconfig.json
+```
+
+### A tool for the model
+
+A tool is a plugin: a folder with what it is called, a small program, and the inputs that it has to refuse. The command starts a kernel of its own in a
+temporary folder, tries all of that, and prints a report. It ends with 0 only when everything has passed. [PLUGINS.md](PLUGINS.md) explains each check.
+
+<!-- check: reason docs/guides/check/tests/test_first_contribution.py starts this line, for the example and for a broken copy of it -->
+```bash
+node packages/organ-sdk/src/cli.ts check templates/organs/toolpack_template
+```
+
+### A journey through the page
+
+A journey is what a person does in the page, from the sign-in to what they see at the end. A real browser does it, with the real server and a kernel in a home of its
+own. `pnpm exec playwright install --only-shell chromium` fetches that browser once. The last word of the command is a part of the name of your file.
+
+<!-- check: reason apps/web/e2e/journey-says-no.spec.ts starts the same program, for the example and for a broken copy of it -->
+```bash
+pnpm exec playwright test -c apps/web/playwright.config.ts journey
+```
 
 ## Releases
 
