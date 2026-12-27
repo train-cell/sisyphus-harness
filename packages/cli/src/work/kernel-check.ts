@@ -124,8 +124,8 @@ class Paid {
       toolCallSignal: provider.toolCallSignal,
       usageDialect: provider.usageDialect,
       model: (id) => provider.model(id),
-      listModels: async (signal) =>
-        provider.listModels(signal, await this.#reserve(modelId, 0, () => null)),
+      listModels: async (signal, _chargeId, reads) =>
+        provider.listModels(signal, await this.#reserve(modelId, 0, () => null), reads),
       stream: (request) => {
         const attempt = provider.stream({
           ...request,

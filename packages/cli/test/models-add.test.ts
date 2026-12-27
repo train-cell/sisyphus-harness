@@ -359,6 +359,35 @@ describe("models check", () => {
     }
   });
 
+  it("leads from a found server that wants a key to a model that works, with what it reads at once", async () => {
+    const key = ["sk", "played", "y3".repeat(12)].join("-");
+    const server = await played(ollama, { key, window: 262_144 });
+    const at = place({ "config/models.json": JSON.stringify({ default: null, providers: [] }) });
+    const { port } = new URL(server.url);
+    const found = await cli(["models", "find", port], at);
+    expect(found.exit, found.err).toBe(0);
+    expect(server.bodies).toEqual([]);
+    // Whoever types what stands there, with the name of the model, comes to the end.
+    const steps = found.out.match(/(?<=^\s*sisyphus ).*/gm) ?? [];
+    expect(steps).toHaveLength(3);
+    const words = steps.map((step) =>
+      step
+        .replace(/ {2,}.*$/, "")
+        .replace("MODEL", MODEL_ID)
+        .split(" "),
+    );
+    for (const step of words)
+      expect((await cli(step, { ...at, input: key })).exit, step.join(" ")).toBe(0);
+    const checked = await cli(["models", "check"], at);
+    expect(checked.exit, checked.out).toBe(0);
+    // Nobody has written down how much it reads, so a run would give it an eighth of that.
+    const more = `models add local-${port} ${MODEL_ID} --window 262144`;
+    expect(checked.out).toContain("262,144 tokens at once");
+    expect(checked.out).toContain(more);
+    expect((await cli(more.split(" "), at)).exit).toBe(0);
+    expect((await cli(["models", "check"], at)).out).not.toContain("--window");
+  });
+
   it("says of a key that is wrong what the server has said, and leaves no run open", async () => {
     const { at } = await around({ key: "another" }, { secret: "a-key" });
     await cli(["key", "set", "a-key"], { ...at, input: "wrong-key" });

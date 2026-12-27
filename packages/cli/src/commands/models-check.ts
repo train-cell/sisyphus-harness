@@ -5,6 +5,7 @@ import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
+import { count } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { throughKernel } from "../work/kernel-check.ts";
 import {
@@ -69,6 +70,7 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
         const line = `${SIGNS[outcome]} ${everySign(detail.replace(/\s+/g, " "))}`;
         return outcome === "fault" ? look.warn(line) : line;
       }),
+      ...windowOf(model, findings),
       "",
       works
         ? `${name} can work here`
@@ -78,6 +80,27 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
     ].join("\n"),
   );
   return works ? EXIT.success : EXIT.failedCheck;
+}
+
+/**
+ * What a run gives the model is what somebody has written down, or a careful number. A server without a key is asked at each run. One with a
+ * key is asked here, and only the person writes it down.
+ */
+function windowOf(
+  { name, info, provider }: KnownModel,
+  findings: readonly ConformanceFinding[],
+): string[] {
+  const real = findings.find(({ contextWindow }) => contextWindow !== undefined)?.contextWindow;
+  const said = provider.models.find(({ id }) => id === info.id)?.context_window ?? null;
+  // A smaller number of the person is their choice. A larger one would be cut without a word.
+  const isKnown = real === undefined || (said !== null && said <= real);
+  if (provider.secret === null || isKnown) return [];
+  const [reads, gets] = [count(real, "token"), count(info.contextWindow, "token")];
+  return [
+    "",
+    `${name} reads ${reads} at once, and a run would give it ${gets}. Write it down with:`,
+    `  ${BRAND.command} models add ${provider.id} ${info.id} --window ${real}`,
+  ];
 }
 
 /** Before a home is begun for it: where nothing was ever kept, no key is. */

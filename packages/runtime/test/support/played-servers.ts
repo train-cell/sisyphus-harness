@@ -167,6 +167,8 @@ export interface Faults {
   readonly silentMs?: number;
   /** Whoever comes without this key learns nothing, not even which models there are. */
   readonly key?: string;
+  /** Its list says how much the model reads at once, in the way of vLLM and oMLX. */
+  readonly window?: number;
   /** What it says to one question in the place of what its model would say. Null: as always. */
   readonly instead?: (question: string, sent: Sent) => Partial<Said> | Refusal | "hangs up" | null;
 }
@@ -200,7 +202,13 @@ export async function played(kind: Kind, faults: Faults = {}): Promise<PlayedSer
     if (path === "/models") {
       if (faults.list === "none") return refuse(response, 404, "there is no such page");
       const id = faults.list === undefined ? MODEL_ID : "another-model";
-      return json(response, { status: 200, body: { object: "list", data: [{ id }] } });
+      return json(response, {
+        status: 200,
+        body: {
+          object: "list",
+          data: [{ id, ...(faults.window === undefined ? {} : { max_model_len: faults.window }) }],
+        },
+      });
     }
     // The questions that only one kind of server knows, for example how much a model reads at once.
     if (path !== "/chat/completions") return refuse(response, 404, "there is no such page");
