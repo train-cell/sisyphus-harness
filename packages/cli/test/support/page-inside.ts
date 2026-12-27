@@ -3,7 +3,7 @@
  * with a listener for the home network. That one is at 127.0.0.1, because the guard of the test run stops every connection to another
  * address, also to one of this computer.
  */
-import { type Page, startWeb, type WebServer } from "@harness/bff";
+import { type Page, type Ports, startWeb, type WebServer } from "@harness/bff";
 import { type TestCertificate, testCertificate } from "../../../bff/test/support/home.ts";
 import { ALL, Browser, BUILT } from "../../../bff/test/support/web.ts";
 import { portsOf } from "../../src/web/ports.ts";
@@ -19,10 +19,18 @@ export interface PageInside {
   close(): Promise<void>;
 }
 
-/** `page`: the built page, for a test in a real browser. `env`: more settings than the workshop has. */
+interface Around {
+  /** The built page, for a test in a real browser. */
+  readonly page?: Page;
+  /** More settings than the workshop has. */
+  readonly env?: Workshop["env"];
+  /** What the server gets in place of the ports of the command. */
+  readonly ports?: (real: Ports) => Ports;
+}
+
 export async function pageInside(
   shop: Workshop,
-  { page = BUILT, env = {} }: { readonly page?: Page; readonly env?: Workshop["env"] } = {},
+  { page = BUILT, env = {}, ports = (real) => real }: Around = {},
 ): Promise<PageInside> {
   const settings = { ...shop.env, ...env };
   const certificate = testCertificate();
@@ -30,7 +38,7 @@ export async function pageInside(
   const found = await projectAt(shop.root, settings);
   const site = siteOf(shop.at.home, { env: settings, root: found.ref.root });
   const home = { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key };
-  const server = await startWeb({ ports: portsOf(io, found, site), page, port: 0, home });
+  const server = await startWeb({ ports: ports(portsOf(io, found, site)), page, port: 0, home });
   return {
     server,
     certificate,

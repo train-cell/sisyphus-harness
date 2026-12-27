@@ -39,11 +39,11 @@ const ask = (candidate_id: string) =>
 const statusOf = async (id: string) => (await changes.story(id)).status;
 const command = () => ({ command_id: randomUUID() });
 
-async function phoneFor(wish: object): Promise<Phone> {
-  const { words } = dataOf<{ words: string }>(await page.owner.post("/devices/pair", wish));
-  const paired = await typeWords(page.server, page.certificate, words, "phone");
+async function phoneFor(wish: object, at: PageInside = page): Promise<Phone> {
+  const { words } = dataOf<{ words: string }>(await at.owner.post("/devices/pair", wish));
+  const paired = await typeWords(at.server, at.certificate, words, "phone");
   expect(paired.status, paired.text).toBe(201);
-  return new Phone(page.server, page.certificate, paired);
+  return new Phone(at.server, at.certificate, paired);
 }
 const seenBy = async (who: { read<T>(path: string): Promise<T> }) =>
   (await who.read<OpenApprovals>("/approvals")).questions;
@@ -160,6 +160,38 @@ it("a change with a secret or too many lines names the reason and shows no part 
     const no = await mine.ask("POST", `${path}/deny`, about(question));
     expect(no.status, no.text).toBe(200);
     expect(await statusOf(id)).toBe("rejected");
+  }
+}, 120_000);
+
+it("a change that is not in the version of its question shows no line and takes no yes", async () => {
+  // stands in: a change that was written anew after its question. The kernel does not let that happen, and the page looks for itself.
+  const other = await pageInside(shop, {
+    ports: (real) => {
+      const { review } = real;
+      if (review === undefined) throw new Error("the command gives the page the changes");
+      const present = async (id: string) => {
+        const found = await review.present(id);
+        return found && { ...found, candidate_sha256: "0".repeat(64) };
+      };
+      return { ...real, review: { ...review, present } };
+    },
+  });
+  try {
+    const mine = await phoneFor({ acts_for_owner: true }, other);
+    await waiting("cand-other", "rule.other", "Γράφε με ρήματα");
+    const { short_code } = await ask("cand-other");
+    const [question] = await seenBy(mine);
+    if (question === undefined) throw new Error("the phone sees no question");
+    const path = `/approvals/${question.approval_id}`;
+    const seen = await mine.ask("GET", `${path}/change`);
+    expect([seen.status, codeOf(seen)]).toEqual([409, "ERR_STALE_BASE"]);
+    expect(seen.text).not.toContain("ρήματα");
+    const yes = await mine.ask("POST", `${path}/approve`, { ...about(question), short_code });
+    expect([yes.status, codeOf(yes)]).toEqual([403, "ERR_NEEDS_TERMINAL"]);
+    const no = await mine.ask("POST", `${path}/deny`, about(question));
+    expect(no.status, no.text).toBe(200);
+  } finally {
+    await other.close();
   }
 }, 120_000);
 
