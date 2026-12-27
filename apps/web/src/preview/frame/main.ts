@@ -13,7 +13,7 @@ import { type FrameWords, WORDS } from "./words.ts";
 
 async function shown(wish: FrameWish, words: FrameWords): Promise<Node> {
   const { kind, text } = wish;
-  if (kind === "picture") return picture(text, wish.name, words);
+  if (kind === "picture") return picture(text, wish.name ?? words.ofPage, words);
   if (kind === "mermaid") return draw(text, words);
   if (kind !== "markdown") return clean(text, kind, words);
   const fragment = clean(marked.parse(text, { async: false }), kind, words);

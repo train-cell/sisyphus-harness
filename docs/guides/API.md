@@ -20,9 +20,12 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
 | `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
+| `GET /api/v1/daemon` | a signed-in session | no | `language` | none | no | no | DaemonView | `guards.lock_holder`, `cron.list`, `cron.history`, `trust.approval_list`, `promotion.candidates` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
+| `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
+| `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
 
 ## Sign-in
@@ -101,7 +104,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | none | `command_id`, `candidate_sha256` | yes | no | RolloutStory; a correction that the person has taught is in use at once | `promotion.candidates`, `promotion.approve`, `store.approve_and_promote` | built |
 | `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | none | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
 | `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | none | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift`, `edited_sha256` | yes | no | RolloutStory | `promotion.candidates`, `store.check_drift`, `promotion.roll_back` | built |
-| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth yet |
+| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth; a person starts it with the command `grow` |
 | `GET /api/v1/evolve/gaps` | a signed-in session | no | `since` | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
 | `GET /api/v1/evolve/economics` | a signed-in session | no | `limit` | none | no | no | EvolutionAccounts | `promotion.accounts` | built |
 | `GET /api/v1/ideas` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of IdeaCard | `ideas.list` | built |
@@ -133,7 +136,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/tokenizer/status` | a signed-in session | no | none | none | no | no | { items: TokenizerReport[] } | `tokenizer.list_profiles` | built |
-| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer yet |
+| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `provider_id`, `model_id` | no | no | TokenizerDrift: what was learned, whether it is in use, and how often it would have helped | `tokenizer.calibrate_drift` | built |
 
 ## Providers, secrets, MCP and webhooks
 
@@ -142,6 +145,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/providers` | a signed-in session | no | none | none | no | no | ModelsView | `trust.secret_status` | built |
 | `PUT /api/v1/providers` | a session started at this computer | no | none | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
 | `GET /api/v1/providers/models` | a signed-in session | no | none | none | no | no | { items: ProviderModel[] } | none | built |
+| `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
 | `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `GET /api/v1/mcp` | a signed-in session | no | none | none | no | no | SiteToolServers: the servers of the person and of the project, and what was left out | none | built |
 | `POST /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name`, `settings`, `replaces` | yes | no | SiteToolServers | none | built |
@@ -226,7 +230,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/files/tree` | a signed-in session | no | `path`, `run` | none | no | no | FileTree | `run.get` | built |
 | `GET /api/v1/files/content` | a signed-in session | no | `path`, `run` | none | no | no | FileText | `run.get` | built |
 | `GET /api/v1/files/diff` | a signed-in session | no | `run` | none | no | no | DiffView | `run.review` | built |
-| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
+| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
 ## Further routes
@@ -238,6 +242,7 @@ The plan of the program does not name these routes. The page uses them, or asks 
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
+| `GET /api/v1/daemon` | a signed-in session | no | `language` | none | no | no | DaemonView | `guards.lock_holder`, `cron.list`, `cron.history`, `trust.approval_list`, `promotion.candidates` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
 | `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
@@ -245,6 +250,9 @@ The plan of the program does not name these routes. The page uses them, or asks 
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 | `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
 | `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
+| `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
+| `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
+| `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
 | `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger | none | built |
 | `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |
@@ -254,6 +262,6 @@ The plan of the program does not name these routes. The page uses them, or asks 
 | `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
 | `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
-| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
+| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

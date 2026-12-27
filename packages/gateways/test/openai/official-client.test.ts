@@ -1,5 +1,5 @@
 /** The official client of the OpenAI API, unchanged, talks with our server (plan H9). It is what most programs have inside. */
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import OpenAI from "openai";
 import { afterEach, describe, expect, it } from "vitest";
 import { down, many, Thinking, twoModels } from "../../../cli/test/support/two-models.ts";
@@ -19,6 +19,27 @@ const clientOf = ({ port, token }: ApiLab, apiKey = token) =>
     ...{ apiKey, baseURL: `http://127.0.0.1:${port}/v1` },
     ...{ organization: null, project: null },
   });
+/**
+ * The first request is given up as soon as this is there, and in the same way as when the time of the client is up. A time in seconds would
+ * be over before the run has begun, when the computer is busy.
+ */
+const givesUpOnce = (isThere: () => boolean): typeof fetch => {
+  let hasGivenUp = false;
+  return async (url, init) => {
+    if (hasGivenUp) return fetch(url, init);
+    const patience = new AbortController();
+    const look = setInterval(() => {
+      if (isThere()) patience.abort();
+    }, 20);
+    try {
+      const own = init?.signal ? [init.signal] : [];
+      return await fetch(url, { ...init, signal: AbortSignal.any([patience.signal, ...own]) });
+    } finally {
+      clearInterval(look);
+      hasGivenUp = true;
+    }
+  };
+};
 const usage = { dialect: "openai", prompt_tokens: 12, completion_tokens: 5, cached_tokens: 4 };
 const hello = { ...says(text("Γεια σου, "), text("my friend 🎉.")), usage };
 const messages = [
@@ -100,7 +121,10 @@ describe("the official client", () => {
       (shop) => twoModels(shop, many(one, 4).flat(), [], { takesTime: new Thinking() }),
       { mode: "accept-edits" },
     );
-    const client = clientOf(lab).withOptions({ timeout: 6_000 });
+    const list = lab.shop.inProject("list.txt");
+    // The shell makes the file a moment before it writes, so an empty one is not enough.
+    const isWritten = () => (statSync(list, { throwIfNoEntry: false })?.size ?? 0) > 0;
+    const client = clientOf(lab).withOptions({ fetch: givesUpOnce(isWritten) });
     const wish = {
       model: "auto",
       messages: [{ role: "user" as const, content: "Γράψε μία entry" }],
@@ -110,7 +134,7 @@ describe("the official client", () => {
     const run = await lab.lastRun();
     expect(error).toMatchObject({ code: "already_begun", type: "invalid_request_error" });
     expect((error as Error).message).toContain(`${run.run_id}: it was stopped`);
-    expect(readFileSync(lab.shop.inProject("list.txt"), "utf8")).toBe("entry\n");
+    expect(readFileSync(list, "utf8")).toBe("entry\n");
     expect((await lab.states()).filter((state) => state !== "cancelled")).toEqual([]);
   });
 

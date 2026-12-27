@@ -58,7 +58,7 @@ export interface VoiceOptions {
 }
 
 /** As much as the program takes (`python/harness_voice/sound.py`). */
-const MOST_BYTES = 25 * 1024 * 1024;
+export const MOST_BYTES = 25 * 1024 * 1024;
 const isGreek = (text: string): boolean => /\p{Script=Greek}/u.test(text);
 
 /** The owner has named programs in an order. When the first one is not there, that is said. */

@@ -1,6 +1,6 @@
 # Gateways: the local API, webhooks and channels
 
-Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and no real channel yet. Everything is off until you switch it on, and everything listens on this computer only.
+Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and one channel, [WhatsApp](WHATSAPP.md), which has not been tried with a real phone yet. Everything is off until you switch it on, and everything listens on this computer only.
 
 **Με λίγα λόγια.** Άλλα προγράμματα του υπολογιστή σου μπορούν να δώσουν εργασίες από ένα API στη μορφή του OpenAI και με υπογεγραμμένα webhooks. Όλα είναι κλειστά μέχρι να τα ανοίξεις εσύ με `sisyphus flags set gateway.api on` ή `sisyphus flags set gateway.webhooks on`, και μετά τα ξεκινάς με `sisyphus gateway`. Κάθε πρόγραμμα χρειάζεται δικό του κλειδί (`sisyphus gateway token ΟΝΟΜΑ`). Από το API δεν εγκρίνεται τίποτα: όταν μια εργασία χρειάζεται το «ναι» σου, το λέει στην απάντησή της στα ελληνικά, και το δίνεις εσύ με `sisyphus approve`.
 
@@ -50,6 +50,8 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | `gateway unhook NAME` | takes no messages of a sender any more and forgets its secret |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | `arrived`, `again` or `drop` |
+| `gateway whatsapp allow-approvals` | lets the WhatsApp account of the owner answer approvals, say yes or no to a change of the harness and take one back. Until then a card says to answer at the computer. `docs/guides/WHATSAPP.md` says what a stolen phone could do |
+| `gateway whatsapp deny-approvals` | takes that back at once |
 
 ## The local API
 
@@ -128,7 +130,7 @@ A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [S
 
 ## Channels
 
-The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`, the only mode). `sisyphus gateway` says "no channel for messages is connected", because no real one is.
+The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`). The one channel for people is [WhatsApp](WHATSAPP.md), behind the flag `gateway.whatsapp`. While it is off, `sisyphus gateway` says "no channel for messages is connected".
 
 - A message is written down before anything is done with it, so a stop at any moment loses none, and none is handled twice.
 - An unknown sender gets no answer. In a group only a message that names the assistant is taken, and only when you have allowed the group.
@@ -137,13 +139,15 @@ The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`, the
 - You can write to yourself from the account that the harness is connected to. What it has sent itself is known by its ID and by the 🤖 in front, and is not answered. What you write to others from this account is not answered either.
 - The secrets that you have stored (`sisyphus key set`) are taken out of an answer before it is written down or sent. `***` stands in their place.
 - An answer goes through the outbox of the kernel. When nobody knows whether a part of it arrived, the channel is asked first, and if it cannot tell, you are: `sisyphus gateway questions`. Until you answer, nothing else goes into that chat, and nothing is sent twice.
+- A message without words is no task: an edited message, and a picture or a file, are answered with one sentence.
 - What a message says can ask for work. It can never change rights, senders or rules.
 - Messages that are done are forgotten after 30 days, with their words. One that still waits for you stays.
 
 ## What is open
 
-- **Jobs do not start by themselves yet.** A webhook makes a job due, but no command of the program runs the scheduler of the calendar so far.
-- **Real channels** are not connected.
+- **Jobs start only while the lasting program runs** (`sisyphus daemon start`). A webhook makes a job due, and the scheduler in that program starts it.
+- **WhatsApp** has not been tried with the real library or a real phone.
+- **The commands of WhatsApp** (`approve`, `/status` and the others) wait in one line for all chats, and the limit of replies in a minute is one for the channel. Somebody else whom the owner allows could hold up the owner's commands with many of their own. Today the program lets only the owner in.
 - The answers of the API come from the run, so they need longer than those of a bare model, and `temperature` and the like have no effect.
 
 ## Where the code is

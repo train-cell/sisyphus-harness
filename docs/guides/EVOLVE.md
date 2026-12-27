@@ -39,6 +39,7 @@ python -m harness_evolve <command> --app-home <folder>
 | `radar` | reads the release pages that are due today, and keeps idea cards of their news |
 | `ideas [--lang el]` | shows the idea cards |
 | `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
+| `grow --writer FILE [WORDS]` | makes a new tool for something that is missing (below). A person types `sisyphus grow` |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 | `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
@@ -81,7 +82,7 @@ The answer has a code and a sentence.
 | `off` | the kill switch is on for this kind of change |
 | `learning_off`, `proposals_off` | the switch that this kind of lesson needs is off: `learning.corrections` for what you have said, `evolve.propose` for a skill from a hard task |
 | `check_input`, `explain` | a file or a right was missing. That is explained to the person, and nothing is changed for it |
-| `grow`, `learn` | a new part or a new skill would help, and those are made in another way |
+| `grow`, `learn` | a new part would help (`grow`, below), or a new skill |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
 | `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
@@ -96,6 +97,43 @@ The answer has a code and a sentence.
 
 The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
+
+## A new tool for what is missing
+
+```bash
+sisyphus grow --writer FILE                    # for the tool that was missing most often
+sisyphus grow --writer FILE count the lines    # for what you need, in your own words
+```
+
+`/grow` on the screen is the same command. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts
+(`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
+shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
+
+1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
+   work three times by hand and no tool is missing, a skill is enough for that, and the command says so.
+2. **It looks first.** Tools, skills, plugins (also the ones that you have turned off or that were put away), commands, switches and guides.
+   What answers the wish is named with the command that helps, and nothing is made. One word that only stands in a description is no answer.
+   When it is not what you mean, `grow --new WORDS` goes on. The commands and most switches have a Greek sentence for this look
+   (`packages/cli/src/grow/greek.ts`); one without it is found by English words only.
+3. **What it does not do.** A wish about a part of the program itself (its kernel, its guards, its ledger, its limits) is refused, and so is
+   one with something private in it, because the words go to a model. A language of code that the program does not support takes a change of the
+   program.
+4. **What the model writes, and what it does not.** It writes the program, the description of the tools and the cases. The manifest, the rights
+   and the limits are ours: one right, to run its own file in the sandbox, without a network and without files. An answer that does not fit
+   is refused and never repaired.
+5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. Ours are
+   added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
+   that nobody knows, another tool, a name with a Greek letter that looks the same, and others. The kernel runs all of them in the sandbox.
+6. **What you get** is a change that waits, and it says in words what the tool may do, what it costs and that the same model wrote its
+   examples. It is not in use. The trial (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for
+   them. When they go right without it too, the tool is not needed and is rejected. The trial compares everything else as well, and then you
+   decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
+
+The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
+you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
+asked a second time only when its answer was not there yet. A tool that has failed can be tried again after 24 hours, three times in all.
+
+What you have typed goes to the model and is written down nowhere: the contract only says that you have asked for a tool.
 
 ## Which switches help a model
 
@@ -144,7 +182,8 @@ more than it saved, and none while the computer has other work. With 14 switches
 goes before your word for all models. `flags` in the command line shows it as "measured". It comes into use and goes back like every other change.
 
 **What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
-into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, and settings that are a number.
+into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, settings that are a number,
+and `tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from.
 
 How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
 
@@ -156,6 +195,47 @@ How sure is it? Searches with six switches against a truth that was made up, 60 
 | one saves 10 % | 42 | 1 |
 | two save 35 %, but only together | 57 | 50 |
 | one saves 35 % and loses one of the tasks | 0 | 0 |
+
+## Counting tokens
+
+Before each request the program has to know how full the window of the model is. When the tokenizer file of the model is here, it counts
+with it. Without one it guesses from the letters. In our tests that guess was wrong by 30 percent for a newer kind of tokenizer and by 3 percent for
+an older one. Its limit is kept high on purpose, so a conversation is made shorter earlier than it needs to be.
+
+After each request the provider, or the server on this computer, says how many tokens it really had. From these numbers a better count is
+learned (`docs/PLAN.md` §11.5, H6):
+
+1. **What is kept:** one row for each request in the table `token_pairs`: the model with its version and quantization, the guess for five
+   kinds of text (Greek, English, code, mixed, tools), the limit of that guess, the number of the provider, the window, and the time. No text,
+   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows. A request with a picture, one that was cut
+   off, and one whose number cannot be true leave none.
+2. **What is learned:** a factor for each kind of text, from 0.25 to 4. Three of four rows make the factors and the fourth judges them. They
+   count only with at least 40 different requests on at least 8 different days (or 200 requests), when the error on the judging rows is below 2 % and
+   smaller than before, and when none of those rows is above the new limit.
+3. **When it ends:** when the newest 40 requests do not fit any more, for example because another tokenizer stands behind the same name, or
+   when the provider refuses a request that would have had room. Then the plain guess counts again at once, and learning begins anew.
+4. **What it is used for:** only for the question how full the window is. What a request may cost and what is reserved for it stay the limits
+   for the worst case, and nothing that was learned makes them smaller.
+
+It is off until you switch it on. The flag lab does not try it: each of its tasks begins in an empty home, so there is nothing to learn from.
+
+```bash
+sisyphus models tokens                                       # what was learned, and whether it would have helped
+sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
+```
+
+`models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
+more than 80 % of the window, a request was refused as too long, or a conversation was made shorter although more than 10 % less was in the
+window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line. Nothing is switched on by it.
+
+How good it is depends on what the rows have shown. In our tests the error was 1.5 percent on texts like the ones before. When another project
+began, with texts like none before, its first requests were counted worse, and after 1 to 40 of them the correction ended and the plain
+guess counted again. Until then the limit can be too low for such a text. A request that the provider refuses for it ends its run, and the correction too.
+
+What it cannot do: a model that makes more than twice as many tokens as the guess is never corrected. A provider that always reports the same
+wrong factor is believed, because nobody else counts; it only makes the count less useful, and a refused request ends it. For letters that the
+rows have never shown, such as another alphabet or a long line of random letters, the limit goes back towards the plain one, which is a careful
+limit and no promise.
 
 ## What it costs
 

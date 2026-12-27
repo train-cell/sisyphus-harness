@@ -22,6 +22,9 @@ import { zoneOf } from "./schedule/zone.ts";
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
 
+/** The value of `held` in a message that the quiet hours hold. */
+export const HELD_BY_QUIET_HOURS = "quiet_hours";
+
 /**
  * A message that nothing holds back is due so long ago. The time that it has keeps the order, and a clock that was years ahead when the
  * message was written does not keep it for these years.
@@ -69,12 +72,18 @@ export class Messages {
     });
   }
 
+  /** A paused job is urgent: its message is not held by the quiet hours. */
   async paused(job: Job, ended: Execution): Promise<void> {
-    await this.#send(job, `cron-paused-${ended.exec_id}`, {
-      kind: "cron_paused",
-      job_id: job.job_id,
-      text: pausedText(job.name, job.consecutive_failures, languageOf(job.name)),
-    });
+    await this.#send(
+      job,
+      `cron-paused-${ended.exec_id}`,
+      {
+        kind: "cron_paused",
+        job_id: job.job_id,
+        text: pausedText(job.name, job.consecutive_failures, languageOf(job.name)),
+      },
+      true,
+    );
   }
 
   /** Messages for the jobs that were skipped together. */
@@ -123,20 +132,26 @@ export class Messages {
     });
   }
 
+  /**
+   * `urgent` messages are sent at once. Any other message that the quiet hours hold is tagged `held`, so that the person's side can
+   * tell it apart and put it in the morning briefing.
+   */
   async #send(
     job: Addressee,
     key: string,
     payload: Record<string, string | string[]>,
+    urgent = false,
   ): Promise<boolean> {
     if (job.delivery_channel == null) return false;
     const now = this.#clock.now().getTime();
     const { quiet_hours, timezone } = job;
-    const quietEnd = timezone === undefined ? null : quietUntil(quiet_hours, zoneOf(timezone), now);
+    const quietEnd =
+      timezone === undefined || urgent ? null : quietUntil(quiet_hours, zoneOf(timezone), now);
     try {
       await this.#call("ledger.outbox_enqueue", {
         target: job.delivery_channel,
         key,
-        payload,
+        payload: quietEnd === null ? payload : { ...payload, held: HELD_BY_QUIET_HOURS },
         next_retry_utc: new Date(quietEnd ?? now - LONG_AGO_MS).toISOString(),
       });
     } catch (error) {

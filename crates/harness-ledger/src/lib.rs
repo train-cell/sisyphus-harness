@@ -48,6 +48,7 @@ pub mod snapshots;
 pub mod spans;
 pub mod stream;
 pub mod telemetry;
+pub mod token_pairs;
 pub mod trials;
 pub mod used;
 

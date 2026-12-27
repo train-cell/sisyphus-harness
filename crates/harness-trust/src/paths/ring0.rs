@@ -3,8 +3,11 @@
 
 use super::resolve::resolve;
 use crate::error::{Code, Result, TrustError};
+use crate::rules::Pattern;
+use crate::sandbox::pattern::closed_in;
 use crate::text::{Star, fold, glob_matches};
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -78,21 +81,66 @@ impl Ring0List {
         rules.filter(is_above).collect()
     }
 
-    /// True when a folder holds paths of Ring 0. To move or delete it would change them.
+    /// True when a folder holds paths of Ring 0 by its name. To move or delete it would change them.
     fn holds(&self, folder: &str) -> bool {
         !self.on_the_way(folder).is_empty()
+    }
+
+    /// The same for a real folder that a `**` in the middle of a rule fits. Its name says only what can lie in it, so somebody has to look.
+    fn is_found_in(&self, real: &Path, folder: &str) -> bool {
+        let Some(below) = self.below(folder) else {
+            return true;
+        };
+        let patterns: Vec<Pattern> = below.into_iter().map(|one| (one, Vec::new())).collect();
+        // A folder that is too large, or that nobody can look into, can hold one.
+        !patterns.is_empty() && closed_in(real, &patterns).is_none_or(|found| !found.is_empty())
     }
 
     /// What the list names below a folder, as patterns from there on. The answer is nothing when the list names the folder itself on the
     /// way. One that only a `*` of the list fits is one of many, and people work in it: `packages/hooks` with its `node_modules`.
     fn below(&self, folder: &str) -> Option<Vec<String>> {
-        let depth = folder.split('/').count();
-        let rest = |rule: Vec<&str>| {
-            let is_one_of_many = rule[depth - 1].contains('*');
-            is_one_of_many.then(|| rule[depth..].join("/"))
-        };
-        self.on_the_way(folder).into_iter().map(rest).collect()
+        let names: Vec<&str> = folder.split('/').collect();
+        let mut found = Vec::new();
+        for pattern in &self.patterns {
+            let rule: Vec<&str> = pattern.split('/').collect();
+            // A rule for every depth of the checkout is in the list for this folder as it stands.
+            if rule[0] == "**" {
+                continue;
+            }
+            let is_any_depth = rule.iter().take(names.len()).any(|part| *part == "**");
+            for rest in rests(&rule, &names) {
+                if !is_any_depth && !rule[names.len() - 1].contains('*') {
+                    return None;
+                }
+                found.push(rest.join("/"));
+            }
+        }
+        Some(found)
     }
+}
+
+/// What is left of a rule below a folder, once for each place in the rule at which the names of the folder can end. `**` between two names
+/// stands for any number of folders, so it can end here or go on. The places are counted and not the ways to them: of those there are more
+/// than anybody can wait for when a rule has many `**`.
+fn rests<'a>(rule: &'a [&'a str], names: &[&str]) -> Vec<&'a [&'a str]> {
+    let mut reached = BTreeSet::from([0]);
+    for name in names {
+        let (name, mut next) = (fold(name), BTreeSet::new());
+        for start in reached {
+            for (place, part) in rule.iter().enumerate().skip(start) {
+                if *part != "**" {
+                    if glob_matches(part, &name, Star::OneName) {
+                        next.insert(place + 1);
+                    }
+                    break;
+                }
+                next.insert(place);
+            }
+        }
+        reached = next;
+    }
+    let places = reached.into_iter().filter(|place| *place < rule.len());
+    places.map(|place| &rule[place..]).collect()
 }
 
 /// The path without `.` and `..`, or nothing when it is no path below the checkout.
@@ -123,13 +171,25 @@ fn matches(name: &str, rule: &str) -> bool {
     })
 }
 
-/// The patterns that keep Ring 0 safe while a program may write in a real folder. A folder outside every checkout has none. The
-/// answer is nothing for a folder that is part of Ring 0 or that the list names on the way to a part, without being the top of the checkout.
-pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
+/// The patterns that keep Ring 0 safe while a program may write in a real folder.
+#[derive(Debug, Default)]
+pub(crate) struct Ring0Patterns {
+    /// The list as it stands. The folder can be the top of a checkout, or hold one.
+    pub list: Vec<String>,
+    /// For a folder in a checkout: what the list names below it, from there on.
+    pub below: Vec<String>,
+}
+
+/// A folder outside every checkout has no patterns. The answer is nothing for a folder that is part of Ring 0 or that the list names on the way
+/// to a part, without being the top of the checkout.
+pub(crate) fn ring0_patterns(folder: &Path) -> Option<Ring0Patterns> {
     let Some(top) = folder.ancestors().find(|place| is_checkout(place)) else {
-        return Some(Vec::new());
+        return Some(Ring0Patterns::default());
     };
-    let mut found = Ring0List::built_in().patterns.clone();
+    let mut found = Ring0Patterns {
+        list: Ring0List::built_in().patterns.clone(),
+        below: Vec::new(),
+    };
     if top == folder {
         return Some(found);
     }
@@ -139,7 +199,7 @@ pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
     for checkout in folder.ancestors().filter(|place| is_checkout(place)) {
         let relative = folder.strip_prefix(checkout).ok()?.to_str()?;
         for list in lists_of(checkout) {
-            found.extend(list.below(relative)?);
+            found.below.extend(list.below(relative)?);
         }
     }
     Some(found)
@@ -151,6 +211,14 @@ fn lists_of(checkout: &Path) -> Vec<Ring0List> {
     let on_disk = on_disk.ok().and_then(|text| Ring0List::parse(&text).ok());
     let lists = [Some(Ring0List::built_in().clone()), on_disk];
     lists.into_iter().flatten().collect()
+}
+
+/// Each checkout that holds this folder, with the patterns of its Ring 0.
+pub(crate) fn ring0_names(folder: &Path) -> Vec<(PathBuf, Vec<String>)> {
+    let tops = folder.ancestors().filter(|place| is_checkout(place));
+    let names = |top: &Path| lists_of(top).into_iter().flat_map(|list| list.patterns);
+    tops.map(|top| (top.to_path_buf(), names(top).collect()))
+        .collect()
 }
 
 /// The answer to `trust.check_ring0_path`.
@@ -196,9 +264,11 @@ pub(super) fn verdict(real: &Path, whole: bool) -> Ring0Verdict {
             }
             continue;
         }
+        let is_changed =
+            |list: &Ring0List| list.holds(relative) || list.is_found_in(real, relative);
         let hit = lists_of(folder)
             .iter()
-            .any(|list| list.contains(relative) || (whole && list.holds(relative)));
+            .any(|list| list.contains(relative) || (whole && is_changed(list)));
         if hit {
             return Ring0Verdict {
                 ring0: true,
@@ -236,6 +306,12 @@ mod tests {
             "crates/harness-codeidx/build.rs",
             "crates/harness-edit/src/bin/harness-kernel.rs",
             "crates/harness-edit/src/bin/Harness-Kernel/main.rs",
+            // The same of an app, and the settings by which its build script copies files into the folder of the kernel.
+            "apps/desktop/Cargo.toml",
+            "apps/desktop/src-tauri/build.rs",
+            "apps/desktop/src-tauri/tauri.conf.json",
+            "apps/desktop/src-tauri/Tauri.macOS.conf.json5",
+            "apps/desktop/src-tauri/Tauri.toml",
             "pyproject.toml",
             "python/tests/pyproject.toml",
             "python/statistics.pyc",
@@ -281,6 +357,8 @@ mod tests {
         }
         for name in [
             "crates/harness-edit/src/lib.rs",
+            "apps/desktop/src-tauri/src/main.rs",
+            "apps/web/src/main.tsx",
             "packages/runtime/src/a.ts",
             "defaults/skills/a/SKILL.md",
             "evals/dev/arms/scripted.py",
@@ -340,11 +418,84 @@ mod tests {
             ),
             ("crates/harness-edit/tests", Some("")),
             ("docs", Some("")),
+            ("apps", None),
             ("packages", None),
             ("crates", None),
             (".cache/target", None),
         ] {
             assert_eq!(below(name).as_deref(), rest, "{name}");
+        }
+    }
+
+    /// An app has its crates at any depth, so `**` stands in the middle of a rule. It fits a folder of every depth, and what comes after it
+    /// is still protected there.
+    #[test]
+    fn a_folder_at_any_depth_of_an_app_says_what_is_protected_below_it() {
+        let text = r#"paths = ["apps/**/build.rs", "apps/**/src/bin/kernel.rs", "apps/**/bin/**"]"#;
+        let list = Ring0List::parse(text).unwrap();
+        for (name, rest) in [
+            (
+                "apps/desktop/src-tauri",
+                "**/build.rs **/src/bin/kernel.rs **/bin/**",
+            ),
+            ("apps/web", "**/build.rs **/src/bin/kernel.rs **/bin/**"),
+            (
+                "apps/desktop/crates/deep/er",
+                "**/build.rs **/src/bin/kernel.rs **/bin/**",
+            ),
+            (
+                "Apps/web/src",
+                "**/build.rs **/src/bin/kernel.rs bin/kernel.rs **/bin/**",
+            ),
+            ("docs/web/src", ""),
+        ] {
+            let below = list.below(name).map(|rest| rest.join(" "));
+            assert_eq!(below.as_deref(), Some(rest), "{name}");
+        }
+        assert_eq!(list.below("apps"), None);
+        for name in ["apps/desktop/src-tauri", "apps/web/src/pages"] {
+            let below = Ring0List::built_in().below(name).unwrap();
+            for part in ["cargo.toml", "build.rs", "tauri*.conf.json*"] {
+                assert!(below.contains(&format!("**/{part}")), "{name}: {part}");
+            }
+        }
+    }
+
+    /// The list on the disk counts too, and in a foreign project anybody has written it.
+    #[test]
+    fn a_rule_with_many_stars_says_each_thing_once_for_a_deep_folder() {
+        let below = |stars: usize, depth: usize| {
+            let text = format!(r#"paths = ["a/{}x"]"#, "**/".repeat(stars));
+            let list = Ring0List::parse(&text).unwrap();
+            list.below(&format!("a{}", "/b".repeat(depth)))
+        };
+        assert_eq!(
+            below(2, 5),
+            Some(vec!["**/**/x".to_owned(), "**/x".to_owned()])
+        );
+        assert_eq!(below(6, 20).unwrap().len(), 6);
+    }
+
+    /// Each checkout above a folder counts, with the list of this program and with its own.
+    #[test]
+    fn every_list_above_a_folder_says_what_is_protected_below_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let inner = folder.path().join("apps/shell/copy");
+        let place = inner.join("docs/a");
+        std::fs::create_dir_all(&place).unwrap();
+        for (checkout, list) in [
+            (folder.path(), "paths = []"),
+            (&inner, "paths = [\"docs/**/kept.md\"]"),
+        ] {
+            std::fs::create_dir_all(checkout.join("policy")).unwrap();
+            std::fs::write(checkout.join(LIST), list).unwrap();
+        }
+        let below = ring0_patterns(&place).unwrap().below;
+        for pattern in ["**/build.rs", "**/kept.md"] {
+            assert!(
+                below.iter().any(|one| one == pattern),
+                "{pattern}: {below:?}"
+            );
         }
     }
 

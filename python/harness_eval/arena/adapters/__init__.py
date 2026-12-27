@@ -3,8 +3,9 @@
 Each entry: `name`, `version` (required: it is recorded as stated, and versions are never mixed),
 `adapter` (one of ADAPTERS or `generic`), `model_id` (required for a real agent), `local` (true for
 a model on this computer, which is not billed), and for `generic` a `command` list, `stdin`
-("prompt" or null) and `usage_dialect` (see generic.py). A foreign arm also needs a
-`permitted_route` (see gate.py): an object with `terms_url`, `read_on` and `allows`.
+("prompt" or null) and `usage_dialect` (see generic.py). This harness itself (`ours` and
+`ours-all-off`) needs `settings`, a folder with its settings (see ours.py). A foreign arm also needs
+a `permitted_route` (see gate.py): an object with `terms_url`, `read_on` and `allows`.
 """
 
 from __future__ import annotations
@@ -31,19 +32,19 @@ from harness_eval.arena.adapters.foreign import (
     PiAdapter,
 )
 from harness_eval.arena.adapters.generic import GenericAdapter
-from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter
+from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter, ours
 from harness_eval.arena.errors import ArenaError
 from harness_eval.usage import DIALECTS
 
-ADAPTERS: dict[str, type[Adapter]] = {
-    "ours": OursAdapter,
-    "ours-all-off": OursAllOffAdapter,
+FOREIGN: dict[str, type[Adapter]] = {
     "pi": PiAdapter,
     "hermes": HermesAdapter,
     "codex": CodexAdapter,
     "claude_code": ClaudeCodeAdapter,
     "antigravity": AntigravityAdapter,
 }
+OURS: dict[str, type[Adapter]] = {"ours": OursAdapter, "ours-all-off": OursAllOffAdapter}
+ADAPTERS = OURS | FOREIGN
 ENTRY_FIELDS = frozenset(
     {
         "name",
@@ -55,6 +56,7 @@ ENTRY_FIELDS = frozenset(
         "permitted_route",
         "model_id",
         "local",
+        "settings",
     }
 )
 GENERIC_FIELDS = frozenset({"command", "stdin", "usage_dialect"})
@@ -90,7 +92,7 @@ def load_arms(path: Path) -> list[Arm]:
     arms: list[Arm] = []
     seen: set[str] = set()
     for entry in entries:
-        arm = _arm(entry)
+        arm = _arm(entry, path.parent)
         if arm.name in seen:
             raise ArenaError("ERR_ARM_DUPLICATE", f"arm {arm.name} is listed twice")
         seen.add(arm.name)
@@ -98,7 +100,8 @@ def load_arms(path: Path) -> list[Arm]:
     return arms
 
 
-def _arm(entry: object) -> Arm:
+def _arm(entry: object, base: Path) -> Arm:
+    """`base` is the folder of the arms file."""
     if not isinstance(entry, dict):
         raise ArenaError("ERR_ARMS_FILE", "each arm must be an object")
     unknown = sorted(set(entry) - ENTRY_FIELDS)
@@ -119,13 +122,15 @@ def _arm(entry: object) -> Arm:
     model = entry.get("model_id", "unstated" if kind == "generic" else None)
     if not isinstance(model, str) or not 0 < len(model) <= MAX_MODEL or not model.isprintable():
         raise ArenaError("ERR_ARM_MODEL_MISSING", f"arm {name} needs the id of its model")
+    if "settings" in entry and kind not in OURS:
+        raise ArenaError("ERR_ARM_FIELD", f"arm {name}: settings belong to {', '.join(OURS)} only")
     if kind == "generic":
         adapter: Adapter = _generic(name, entry)
     elif isinstance(kind, str) and kind in ADAPTERS:
         if not GENERIC_FIELDS.isdisjoint(entry):
             fields = ", ".join(sorted(GENERIC_FIELDS))
             raise ArenaError("ERR_ARM_FIELD", f"arm {name}: {fields} belong to generic only")
-        adapter = ADAPTERS[kind]()
+        adapter = ours(kind, name, entry, base) if kind in OURS else ADAPTERS[kind]()
     else:
         raise ArenaError("ERR_ARM_ADAPTER_UNKNOWN", f"arm {name}: unknown adapter {kind!r}")
     return Arm(name, version, adapter, _route(name, entry.get("permitted_route")), model, local)

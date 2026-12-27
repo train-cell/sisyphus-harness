@@ -29,6 +29,7 @@ import {
 } from "@harness/cron";
 import type { ContractTypes } from "@harness/protocol";
 import { RuntimeError } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -53,7 +54,7 @@ export interface JobsQuery {
 export type SavedJob = SiteJobWish & { readonly shown: readonly string[] };
 
 /** The next moments at which the job really runs: one in its quiet hours is held, and a timer waits for their end. */
-function nextOf({ trigger, quiet_hours }: Job, zone: Zone, now: number): number[] {
+export function nextOf({ trigger, quiet_hours }: Job, zone: Zone, now: number): number[] {
   const moments: number[] = [];
   let held = 0;
   for (const moment of momentsAfter(trigger, zone, now)) {
@@ -66,26 +67,40 @@ function nextOf({ trigger, quiet_hours }: Job, zone: Zone, now: number): number[
   return moments;
 }
 
-const momentOf = (moment: number, zone: Zone): SiteJobMoment => ({
+export const momentOf = (moment: number, zone: Zone): SiteJobMoment => ({
   local: localText(moment, zone),
   utc: new Date(moment).toISOString(),
 });
 
-const hadRun = ({ status }: Execution): boolean => RUN_STATUSES.some((one) => one === status);
+export const hadRun = ({ status }: Execution): boolean =>
+  RUN_STATUSES.some((one) => one === status);
 
-function runOf(execution: Execution, zone: Zone): SiteJobRun {
+/** Where the run of an execution is shown. Null for a reminder, and for one that failed before its run began: a link would lead to nothing. */
+export async function runPathOf(call: Call, execution: Execution): Promise<string | null> {
+  if (!hadRun(execution)) return null;
+  const run_id = runIdOf(execution.exec_id);
+  try {
+    await call("run.get", { run_id });
+    return `/runs/${run_id}`;
+  } catch (error) {
+    if (codeOf(error) === "ERR_NOT_FOUND") return null;
+    throw error;
+  }
+}
+
+async function runOf(call: Call, execution: Execution, zone: Zone): Promise<SiteJobRun> {
   const { text } = execution.summary as { text?: unknown };
   return {
     exec_id: execution.exec_id,
     status: execution.status,
     scheduled: localText(Date.parse(execution.scheduled_utc), zone),
-    run_path: hadRun(execution) ? `/runs/${runIdOf(execution.exec_id)}` : null,
+    run_path: await runPathOf(call, execution),
     summary: typeof text === "string" ? text : null,
   };
 }
 
 /** The last execution that had a run. After many moments without one it is older than the lines of the history, and is asked for. */
-async function lastOf(call: Call, job: Job, history: readonly Execution[]) {
+export async function lastOf(call: Call, job: Pick<Job, "job_id">, history: readonly Execution[]) {
   const there = history.find(hadRun);
   if (there !== undefined || history.length < HISTORY) return there ?? null;
   const found = await Promise.all(
@@ -129,8 +144,8 @@ async function jobViewOf(call: Call, job: Job, now: number, language: Language):
     consecutive_failures: job.consecutive_failures,
     rights: job.permissions.map(({ permission, scopes }) => ({ permission, scopes })),
     rights_applied: job.permissions_applied === true,
-    last: last === null ? null : runOf(last, zone),
-    history: rows.map((row) => runOf(row, zone)),
+    last: last === null ? null : await runOf(call, last, zone),
+    history: await Promise.all(rows.map((row) => runOf(call, row, zone))),
     missed: missed.length,
     missed_more: missed.length === MISSED_LIMIT,
     problem: null,

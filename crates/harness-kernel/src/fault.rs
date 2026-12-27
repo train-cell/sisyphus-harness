@@ -20,6 +20,8 @@ pub const POINTS: &[&str] = &[
     "kernel.sandbox.after_effect",
     "kernel.sandbox.after_dispatch",
     "kernel.sandbox.after_run",
+    "kernel.container.after_record",
+    "kernel.container.after_start",
     "kernel.job.after_intent",
     "kernel.job.after_effect",
     "kernel.job.after_dispatch",
@@ -40,6 +42,8 @@ pub const POINTS: &[&str] = &[
     "kernel.settle_drift.before_compare",
     "kernel.settle_drift.before_act",
     "kernel.put_away.after_question",
+    "kernel.trace_export.after_intent",
+    "kernel.trace_export.after_send",
 ];
 
 /// Every fault point of this crate, in the order of the code.

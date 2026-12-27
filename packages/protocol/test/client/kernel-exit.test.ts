@@ -6,11 +6,13 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { makeHome, removeHomes } from "./support/real-kernel.ts";
+import { makeHome, removeHomes, startKernel } from "./support/real-kernel.ts";
 
 const SUPPORT = fileURLToPath(new URL("./support/real-kernel.ts", import.meta.url));
 
@@ -90,5 +92,11 @@ describe("a kernel that a test program starts", () => {
     program.kill("SIGKILL");
     await once(program, "exit");
     await expectGone(pid);
+  }, 30_000);
+
+  it("tells why it could not start", async () => {
+    const home = await makeHome();
+    await writeFile(join(home, "run"), "a file where the kernel needs a folder");
+    await expect(startKernel(home)).rejects.toThrow(/with code 3: harness-kernel: .+/);
   }, 30_000);
 });

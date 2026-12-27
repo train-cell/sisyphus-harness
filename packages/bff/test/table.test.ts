@@ -60,7 +60,7 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only twenty-two routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, and the view and the proposal and the yes of a scheduled job", () => {
+  it("only twenty-six routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, and the three of the first guide", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
@@ -69,6 +69,8 @@ describe("Appendix C", () => {
         "GET /api/v1/budget",
         "GET /api/v1/capabilities",
         "GET /api/v1/files/preview/:id",
+        "GET /api/v1/first-guide",
+        "GET /api/v1/providers/answering",
         "GET /api/v1/network",
         "GET /api/v1/storage",
         "GET /api/v1/voice",
@@ -77,11 +79,13 @@ describe("Appendix C", () => {
         "GET /api/v1/runs/:id/costs",
         "GET /api/v1/runs/:id/unread",
         "GET /api/v1/cron/view",
+        "GET /api/v1/daemon",
         "POST /api/v1/cron/new",
         "POST /api/v1/cron/proposals",
         "GET /api/v1/sessions/:id/fork",
         "POST /api/v1/devices/pair/redeem",
         "POST /api/v1/files/preview",
+        "POST /api/v1/first-guide",
         "POST /api/v1/memory/notes/:id/correct",
         "POST /api/v1/memory/notes/:id/forget",
         "POST /api/v1/memory/rebuild",

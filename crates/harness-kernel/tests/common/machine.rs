@@ -1,10 +1,13 @@
-//! A home whose kernel reads a machine that the test describes, and keeps nothing awake but a `sleep`.
+//! A home whose kernel reads a machine that the test describes, and keeps nothing awake.
 
 use super::{Client, Home, Kernel, spawn_with_env, wait_for_socket};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 pub const PROJECT: &str = "proj-alpha";
+
+/// What a kernel of a test starts in the place of the program that keeps the screen on.
+pub const KEEPS_AWAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/common/keeps-awake.sh");
 
 impl Home {
     /// Writes a file of the described machine.
@@ -97,7 +100,7 @@ pub fn start_with_code_program(home: &Home, script: &str) -> Kernel {
     let machine = home.machine_folder();
     let env = [
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
-        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ("HARNESS_KEEP_AWAKE", KEEPS_AWAKE),
     ];
     let kernel = super::spawn_program(&kernel, &home.path(), &[], &env);
     wait_for_socket(&home.socket());
@@ -109,7 +112,7 @@ pub fn start_on_machine(home: &Home, env: &[(&str, &str)]) -> Kernel {
     let machine = home.machine_folder();
     let mut all = vec![
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
-        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ("HARNESS_KEEP_AWAKE", KEEPS_AWAKE),
     ];
     all.extend(env);
     let kernel = spawn_with_env(home, &all);

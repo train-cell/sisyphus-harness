@@ -55,7 +55,7 @@ const LONG = { timeout: 600_000 };
 describe("eval pilot", () => {
   it("shows what a change of a skill does, for a person and for a program", LONG, async () => {
     const said = await pilot("a1", "--out", "τα αποτελέσματα");
-    expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+    expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
     // What it is doing is told while it works, and not in the result.
     expect(said.err).toContain("skills: change 1 passes");
     expect(said.err).not.toContain("pilot: ");
@@ -92,7 +92,7 @@ describe("eval pilot", () => {
 
   it("shows what is refused, and that no gate has spoken without the trials", LONG, async () => {
     const said = await pilot("a4", "--quick");
-    expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+    expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
     const text = said.out.replace(/\s+/g, " ");
     for (const line of [
       "✓ A4",
@@ -118,7 +118,7 @@ describe("eval pilot", () => {
     LONG,
     async () => {
       const said = await pilot("a2", "--quick", "--json");
-      expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+      expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
       const { out, scenarios } = said.json() as {
         out: string;
         scenarios: Record<"with_rules" | "without_rules", Played>[];

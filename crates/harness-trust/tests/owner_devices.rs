@@ -6,8 +6,8 @@ use harness_protocol::contracts_generated::eval_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer};
 use harness_trust::approvals::{
-    Action, ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect,
-    MemoryApprovals, MemoryDevices, Sealed,
+    Action, ApprovalKey, ApprovalStore, Approvals, CHANGE, Decider, Device, DeviceStore, Devices,
+    Effect, MemoryApprovals, MemoryDevices, Sealed,
 };
 use harness_trust::permission::Ring;
 use harness_trust::secrets::MemoryStore;
@@ -521,6 +521,42 @@ fn a_marked_device_finds_a_question_by_its_code_and_holds_up_nobody() {
         Err(Code::TooManyTries)
     );
     assert_eq!(with_code(&owner(), &asked.short_code), Ok(()));
+}
+
+/// A command of a run is another thing: its question goes to the device itself, and the device shows it.
+#[test]
+fn a_device_says_yes_to_a_change_of_the_harness_only_with_its_code() {
+    let place = place();
+    let phone = place.pair(GREEK, true);
+    let change = Action {
+        run_id: None,
+        kind: ApprovalKind::WorktreeMerge,
+        ring: Some(Ring::Ring2b),
+        scopes: vec![ApprovalScope(CHANGE.to_owned())],
+        ..action("a rule")
+    };
+    let [asked, other] = [0, 1].map(|_| place.approvals.create(&change, NOW, LIFE).unwrap());
+    let check = |by: &Decider, yes: bool, code: Option<&str>| {
+        let mut decision = json!({
+            "approval_id": asked.record.approval_id, "decision": if yes { "approved" } else { "denied" },
+            "decided_by": by.principal, "decided_by_surface": "whatsapp", "decision_revision": 0,
+            "decided_utc": asked.record.created_at,
+        });
+        if let Some(code) = code {
+            decision["short_code"] = json!(code);
+        }
+        let decision: ApprovalDecision = serde_json::from_value(decision).unwrap();
+        let answer = place.approvals.check_answer(by, &decision, NOW);
+        answer
+            .map(|answer| answer.is_yes())
+            .map_err(|error| error.code())
+    };
+    let by = phone.decider();
+    assert_eq!(check(&by, true, None), Err(Code::Denied));
+    assert_eq!(check(&by, true, Some(&other.short_code)), Err(Code::Denied));
+    assert_eq!(check(&by, true, Some(&asked.short_code)), Ok(true));
+    assert_eq!(check(&by, false, None), Ok(false));
+    assert_eq!(check(&owner(), true, None), Ok(true));
 }
 
 /// An invitation for a device that acts for the owner lets nobody in when the mark cannot be sealed.

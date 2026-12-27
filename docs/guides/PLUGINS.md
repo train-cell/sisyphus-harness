@@ -286,6 +286,52 @@ switch it on. A plugin without tools is only checked, and nothing of it is store
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
 it goes off ends at once with the words "this part is put away".
 
+## An example: the check of a page
+
+`templates/organs/page_check` is a whole tool pack and no template: ring 2B, one right (to run its own program), one tool, `check_page`. A model
+that has written a page of HTML asks it whether the page may be shown. The example shows what a pack with real work looks like, with its cases,
+its tests and a program in several files.
+
+```json
+{ "tool": "check_page",
+  "args": { "html": "<!doctype html>…", "strangers": ["the text of a mail that the page shows"], "works": true } }
+```
+
+A page that may be shown gives `{ "ok": true, "controls": 3, "reacting": 3 }`. Any other gives a code and one sentence that says where, for
+example `src of img: the page may load and send nothing in line 12 of the page`. No word of the page or of a stranger is in it, because the answer
+goes back to a model: a name is told only when it is one of HTML or of a browser.
+
+| Code | What is wrong |
+| --- | --- |
+| `ERR_PAGE_BROKEN` | The HTML: an element without its end, one `id` twice, a label or a link to nothing, a button without a name, no language, no title. Also a `<!--` or `-->` in a script, because a browser takes it for a comment |
+| `ERR_PAGE_SCRIPT` | A script does not compile, fails, or wants something that the check does not know |
+| `ERR_PAGE_OUTSIDE` | It loads or sends something, goes to another address by itself, or has a page in it. A `fetch(` that nothing reaches counts too |
+| `ERR_PAGE_UNSAFE` | A text of a stranger has become an element or a program, or could |
+| `ERR_PAGE_STATIC` | With `works`: a button or a field does nothing. A link to `#` counts as a button; `#top` is the way to the top |
+
+`strangers` are the texts that the page shows and that somebody else has written. Without them the check cannot know which words are foreign. It
+plays the scripts against a small document of its own, uses every control, and tells everybody who listens to a mouse, a wheel or a window: it is
+no browser. What it does not know it refuses, and says so. That is so for a canvas, a popover, `localStorage`, the clipboard, a script of the type
+`module`, `<template>`, and signs such as `&star;`. `alert`, `confirm` and `prompt` show nothing, as in the preview; a `<dialog>` works.
+`apps/web/e2e/page-check.spec.ts` compares it with Chromium on the sample pages (`evals/contracts/suite_a/fixtures/pages`).
+
+An `ok` is no promise about what the check cannot know:
+
+- It does not see how the page looks. A `<div>` that is drawn like a button and does nothing is not noticed beside a button that works, and a
+  control counts as one that reacts when it changes something that nobody sees.
+- A page can wait for a day, a fiftieth use or a small window. When it then calls `fetch` or `sendBeacon`, or opens a connection by its name, it
+  is found. When it loads a picture, or hides the name (in pieces, behind a regular expression), it is not.
+- A text of a stranger is known again when the page shows it whole, cuts it, or reads its signs once more (`%3C`, `&lt;`, `\x3c`). Any other way
+  to change it hides it. A program that comes out of it is still refused; a heading is not.
+- It does not say how much memory the page needs.
+
+So the preview has to be a place without network and without the rights of the app, whatever the check has said.
+
+`node:vm` is no wall. The page gets no object of the check, and should it get hold of one, the known ways from there to the answer are closed as
+well; a test takes the first of the two away and sees the second hold. There is no third: the page and the answer live in one program, because a
+pack may start no other, so a page that found a new way to `process` could write `ok` itself. What would still hold it is the sandbox around
+every program of a pack: no network, no other file, no other program.
+
 ## A plugin that nobody uses
 
 The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its
@@ -303,7 +349,7 @@ that means for you who write one:
 
 | What | Today |
 | --- | --- |
-| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) |
+| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. `sisyphus grow` makes such a pack ([EVOLVE.md](EVOLVE.md)), and `packages/cli/test/grow/story.test.ts` shows its whole way. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) |
 | A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. It comes into use when it has won a trial and you have said yes, and no command begins the trial of such a candidate yet: the engine tries only what it has proposed itself. What comes after the word of the gate is shown in `packages/cli/test/parts/plugin-add-second.test.ts`, where a stand-in writes that word (`Changes`) |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person |

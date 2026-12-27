@@ -122,6 +122,34 @@ def test_every_dependency_of_a_step_exists() -> None:
     assert {need for step in steps.STEPS for need in step.needs} <= set(names)
 
 
+def test_nothing_that_anybody_may_change_runs_beside_the_build_of_the_kernel() -> None:
+    """A program with all rights can change a source while the build reads it and put it back before
+    the end. The comparison of the sources sees nothing then, and the kernel is another one. So what
+    starts before the build is over starts only programs of Ring 0 and of others. The configuration
+    of the page and the tools are free: they wait."""
+    needs = {step.name: step.needs for step in steps.STEPS}
+
+    def waits(name: str) -> bool:
+        return "build-rust" in needs[name] or any(waits(need) for need in needs[name])
+
+    assert {name for name in needs if not waits(name)} == {
+        "format",
+        "codegen",
+        "licenses",
+        "private-data",
+        "stub-audit",
+        "test-doubles",
+        "public-plan",
+        "ring0-seal",
+        "lint-python",
+        "types-python",
+        "types-typescript",
+        "lint-rust",
+        "build-rust",
+        "frozen-suite",
+    }
+
+
 @pytest.mark.parametrize(
     ("name", "chunk"),
     [
@@ -389,6 +417,47 @@ def test_the_python_test_file_that_took_longest_last_time_begins_first(
 
 
 @pytest.mark.usefixtures("local_tools")
+def test_every_python_test_file_runs_once(
+    python_tests: Callable[..., steps.Outcome], tmp_path: Path
+) -> None:
+    seen = tmp_path / "seen"
+    line = "        file.write(__name__ + chr(10))\n"
+    told = f"def test_it():\n    with open({str(seen)!r}, 'a') as file:\n{line}"
+    for _ in range(2):
+        seen.write_text("", encoding="utf-8")
+        assert python_tests(one=told, two=told, three=told).status == steps.PASSED
+        runs = seen.read_text(encoding="utf-8").split()
+        assert sorted(name.rpartition(".")[2] for name in runs) == [
+            "test_one",
+            "test_three",
+            "test_two",
+        ]
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_damaged_times_of_the_python_test_files_cost_only_the_order(
+    python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
+) -> None:
+    times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
+    name = "python/tests/test_good.py"
+    huge, deep = f'{{"{name}": 1{"0" * 400}}}', "[" * 100_000
+    # A file that is gone leaves no time behind for another one of its name.
+    gone, none = '{"python/tests/test_gone.py": 9}', f'{{"{name}": null}}'
+    for broken in (huge, deep, gone, none):
+        times.parent.mkdir(parents=True, exist_ok=True)
+        times.write_text(broken, encoding="utf-8")
+        assert python_tests(good=GOOD).status == steps.PASSED, broken[:40]
+        assert list(json.loads(times.read_text(encoding="utf-8"))) == [name]
+    # Nothing can be written there, and the tests have run all the same.
+    times.unlink()
+    times.mkdir()
+    outcome = python_tests(good=GOOD)
+    assert (outcome.status, list(outcome.tests)) == (steps.PASSED, [f"{name}::test_good"])
+    outcome = python_tests(bad="def test_bad():\n    assert False\n")
+    assert outcome.status == steps.FAILED
+
+
+@pytest.mark.usefixtures("local_tools")
 def test_a_python_test_file_that_hangs_is_stopped_and_named(
     python_tests: Callable[..., steps.Outcome],
     sandbox_repo: Path,
@@ -410,9 +479,7 @@ def test_a_python_test_file_speaks_only_for_itself(
     forge = """
 import atexit
 import json
-import re
 import os
-import re
 
 
 def forge():

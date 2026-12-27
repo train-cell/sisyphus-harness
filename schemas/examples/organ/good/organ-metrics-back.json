@@ -1,0 +1,18 @@
+{
+  "type": "OrganMetrics",
+  "value": {
+    "organ_id": "org-dates-cron",
+    "organ_kind": "automation",
+    "provenance": "human",
+    "state": "active",
+    "state_since_utc": "2026-12-20T10:00:00.000Z",
+    "state_before": "archived",
+    "pinned": false,
+    "invocations_30d": 4,
+    "errors_30d": 0,
+    "avg_prompt_tokens": 210,
+    "avg_wall_ms": 900,
+    "last_used_utc": "2026-12-22T08:00:00.000Z",
+    "installed_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  }
+}

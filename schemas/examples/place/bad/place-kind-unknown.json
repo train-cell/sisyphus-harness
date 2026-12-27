@@ -1,0 +1,17 @@
+{
+  "type": "Place",
+  "expect": {
+    "code": "ERR_SCHEMA_VARIANT",
+    "path": "/kind"
+  },
+  "value": {
+    "kind": "vm",
+    "name": "tests",
+    "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "access": "read",
+    "memory_mb": 1024,
+    "cpus": 1.5,
+    "pids": 128,
+    "minutes": 10
+  }
+}

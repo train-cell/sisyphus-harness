@@ -1,0 +1,31 @@
+{
+  "type": "PlaceList",
+  "value": {
+    "places": [
+      {
+        "kind": "container",
+        "name": "tests",
+        "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "access": "read",
+        "memory_mb": 1024,
+        "cpus": 1.5,
+        "pids": 128,
+        "minutes": 10
+      },
+      {
+        "kind": "remote",
+        "name": "build-box",
+        "host": "build.example.com",
+        "port": 22,
+        "user": "builder",
+        "folder": "/srv/έργα/app",
+        "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyThatNoServerHasExampleKeyThatNoSe",
+        "minutes": 30,
+        "env": [
+          "LANG",
+          "LC_ALL"
+        ]
+      }
+    ]
+  }
+}

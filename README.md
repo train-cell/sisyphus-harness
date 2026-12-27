@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Status: version 0, nothing is released" src="https://img.shields.io/badge/status-version_0,_not_released-e5a03b?style=flat-square&labelColor=14151b">
-  <img alt="47 of 61 parts are finished" src="https://img.shields.io/badge/parts-47_of_61-e5a03b?style=flat-square&labelColor=14151b">
+  <img alt="50 of 61 parts are finished" src="https://img.shields.io/badge/parts-50_of_61-e5a03b?style=flat-square&labelColor=14151b">
   <img alt="Rust, TypeScript and Python" src="https://img.shields.io/badge/written_in-Rust_·_TypeScript_·_Python-5c6170?style=flat-square&labelColor=14151b">
   <img alt="Tested on macOS with Apple silicon" src="https://img.shields.io/badge/tested_on-macOS_·_Apple_silicon-5c6170?style=flat-square&labelColor=14151b">
 </p>
@@ -30,7 +30,7 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 
 > **Where it stands.** This is version 0. Nothing is released, and the name is a working name.
 >
-> - **Proven with tests:** the harness itself. 47 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
+> - **Proven with tests:** the harness itself. 50 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
 > - **Not proven yet:** that it is useful, which means more correct work for each hour and each euro. Only work with a real model can show that.
 >   Every model in the tests was a played one, with answers written in advance, and no provider on the internet was ever asked.
 > - **Tested on** macOS with Apple silicon only. Nobody has tried it on Linux, and it does not work on Windows yet.
@@ -50,7 +50,10 @@ The boulder rolls down in every version of the story. Here somebody writes down 
   projects, but may propose nothing about the harness. With level 1 it may propose small things, and with level 2 also code. A model whose
   changes fail three times in a row is stopped. [What a model may do](docs/guides/ABILITY.md)
 - **It says what is proven.** A run whose check failed or did not run never counts as a success. If your project has no tests, name a check with
-  `--check`, or nothing is proven. Each run ends with a receipt: its checks, their result and what it cost.
+  `--check`, or nothing is proven. Each run ends with a receipt: its checks, their result and what it cost. `sisyphus review` shows what changed.
+- **You decide what leaves your computer.** Work goes only to models that you have set up, and to another computer only when you choose a model
+  there. The numbers of a run go to a collector of yours only after your yes to that run. Programs of others start only after your yes.
+  Everything that learns, sends or listens is off in a fresh home.
 - **Greek is a first language here.** Tasks can be written in Greek, in English or in both mixed, and the tests cover all three.
 
 ## See it work
@@ -226,7 +229,8 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 **Built and tested, and not reached by `sisyphus` yet:** [jobs with a time](docs/guides/CRON.md) can be made and stopped in the browser, and
 nothing starts them. So a [signed webhook](docs/guides/GATEWAYS.md) is received and starts nothing.
 [Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
-programs; their guides show how to start them.
+programs; their guides show how to start them. [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You
+build it yourself, it is not signed, and no person has looked at it on a screen yet.
 
 <!-- Open until their parts land: the installers, the sharing of plugins, your changes that stay beside an update. -->
 **Not there yet:** installers and updates, changes of the harness to its own code, WhatsApp, the pages for what the harness has learned, an app for
@@ -236,7 +240,7 @@ the phone and for the desktop, and a public list of plugins.
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in the last full check | 16,619 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M8.4 |
+| Tests in the last full check | 18,221 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M7.7 |
 | A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
 | What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
@@ -269,8 +273,8 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | M4 · Self-upgrade | watch, propose, judge, roll out, undo | 8 of 8 | passed |
 | M5 · Code that improves itself | plugins, new parts, its own code | 2 of 6 | open |
 | M6 · Always on | jobs, gateways, voice, WhatsApp | 3 of 5 | open |
-| M7 · Studio, phone, desktop | the whole work in the browser and beside you | 4 of 7 | open |
-| M8 · Release 1.0 | installers, guides, final report | 1 of 6 | open |
+| M7 · Studio, phone, desktop | the whole work in the browser and beside you | 5 of 7 | open |
+| M8 · Release 1.0 | installers, guides, final report | 3 of 6 | open |
 
 Several of the open parts are written. Some wait for a review, others for the last full check. [HANDOFF](docs/HANDOFF.md) says exactly which, and what comes next.
 

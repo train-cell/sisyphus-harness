@@ -28,7 +28,10 @@ const part = (heading: string): string => {
 
 describe("the guide of the gateways", () => {
   it("names every address and every error of the local API, and no other", () => {
-    const ports = readFileSync(join(ROOT, "packages/cli/src/gateway/api-ports.ts"), "utf8");
+    // The refusals of the local API are made in begin.ts, which the ports use.
+    const ports = ["api-ports.ts", "begin.ts"]
+      .map((file) => readFileSync(join(ROOT, "packages/cli/src/gateway", file), "utf8"))
+      .join("\n");
     const api = `${sources("openai")}${ports}`;
     const addresses = found(api, /target === "(\/v1\/[a-z/]+)"/g);
     expect(addresses).toHaveLength(2);

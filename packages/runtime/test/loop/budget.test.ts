@@ -12,6 +12,7 @@ import {
   DIALECTS,
   replay,
   says,
+  type TestDialect,
   testModel,
   text,
 } from "../support/replay.ts";
@@ -109,6 +110,35 @@ describe("the budget of a request", () => {
     });
     // Of an answer that broke off nobody knows how long it became, so all of it stays counted.
     expect(used.uncertain_tokens).toBeGreaterThan(testModel.maxOutputTokens);
+  });
+
+  it("tells the kernel the whole input of an answer that came to its end, and nothing of one that was cut", async () => {
+    const said = async (dialect: TestDialect, turns: unknown[]) => {
+      providers += 1;
+      const { adapter, server } = await replay(dialect, turns, { id: `local-${providers}` });
+      const at = await Place.make();
+      const { entries } = new Book(at, () => server.player.requests.length);
+      await at.run(adapter);
+      return entries.map(({ end }) => (end?.outcome === "used" ? end.inputTokens : end?.outcome));
+    };
+    const cached = {
+      usage: { dialect: "openai", prompt_tokens: 900, completion_tokens: 5, cached_tokens: 700 },
+    };
+    // What was in the cache is a part of the input.
+    expect(await said("openai", [done(cached)])).toEqual([900]);
+    expect(await said("openai", [done()])).toEqual(["unknown"]);
+    // This dialect says its input at the beginning. The answer that is cut after it proves nothing about the request.
+    const early = {
+      dialect: "anthropic",
+      ...{ input_tokens: 40, cache_creation_input_tokens: 10, cache_read_input_tokens: 50 },
+      output_tokens: 7,
+    };
+    expect(
+      await said("anthropic", [
+        { ...cut, usage: early },
+        { ...done(), usage: early },
+      ]),
+    ).toEqual([null, 100]);
   });
 
   it("counts a whole answer that nobody has measured by its length, and calls it uncertain", async () => {
