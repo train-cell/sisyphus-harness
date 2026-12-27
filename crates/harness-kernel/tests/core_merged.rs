@@ -250,9 +250,29 @@ fn a_forged_word_of_the_gate_merges_nothing() {
     let mut lab = Lab::new();
     waits_for_its_person(&mut lab, "cand-1");
     lab.approve("cand-1");
-    lab.any_sql("UPDATE rollouts SET approval_mark = 'x' WHERE candidate_id = 'cand-1'");
     merges(&lab);
-    assert_eq!(lab.step_refused(SHADOW, "cand-1"), "ERR_APPROVAL_TAMPERED");
+    // The word of the gate itself, and the yes of the owner to it. Each has a mark of its own.
+    for (table, mark) in [
+        ("gate_decisions", "decision_mark"),
+        ("rollouts", "approval_mark"),
+    ] {
+        let good = lab.word(&format!(
+            "SELECT {mark} FROM {table} WHERE candidate_id = 'cand-1'"
+        ));
+        let writes = |lab: &Lab, text: &str| {
+            lab.any_sql(&format!(
+                "UPDATE {table} SET {mark} = '{text}' WHERE candidate_id = 'cand-1'"
+            ));
+        };
+        writes(&lab, "x");
+        assert_eq!(
+            lab.step_refused(SHADOW, "cand-1"),
+            "ERR_APPROVAL_TAMPERED",
+            "{table}"
+        );
+        writes(&lab, &good);
+    }
     let told: Value = lab.story("cand-1");
     assert_eq!(told["status"], "approved");
+    assert_eq!(lab.step(SHADOW, "cand-1")["status"], "promoted");
 }

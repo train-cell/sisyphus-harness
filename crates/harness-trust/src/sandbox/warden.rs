@@ -388,6 +388,7 @@ mod tests {
         let error = end_run(&folder, SHORT, || {
             thread::sleep(Duration::from_millis(1));
             let since = start.elapsed();
+            assert!(since < SHORT * 100, "it never gives up");
             // Much longer than it would wait for nothing.
             if since < SHORT * 4 {
                 last_seen = Instant::now();
