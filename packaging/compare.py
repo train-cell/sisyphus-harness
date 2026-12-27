@@ -140,7 +140,9 @@ def _sum_of_the_image(
     differ for the reason of the image."""
     if found.name.startswith(f"{PROVENANCE}/subject.") and ".dmg." in found.name:
         return replace(found, reason=SUM_OF_THE_IMAGE)
-    marks = {"SHA256SUMS": ".dmg"} | {name: "  sha256 " for name in one if name.endswith(".rb")}
+    # The other file for Homebrew, the formula, names the sum of the archive.
+    casks = {name: "  sha256 " for name in one if name.endswith("-desktop.rb")}
+    marks = {"SHA256SUMS": ".dmg"} | casks
     mark = marks.get(found.name)
     if mark is None or found.name not in other:
         return found

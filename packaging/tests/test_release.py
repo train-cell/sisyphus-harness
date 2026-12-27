@@ -433,7 +433,7 @@ def test_a_kernel_of_a_release_may_speak_of_the_memory() -> None:
 
 def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) -> None:
     """Two small files, compiled with the options of the release: they say where they stood."""
-    root, libraries = tmp_path / "home of somebody" / "checkout", tmp_path / "libraries"
+    root, libraries = tmp_path / "home of somebody" / "checkout", tmp_path / "libraries, too"
     for folder in (root, libraries):
         folder.mkdir(parents=True)
     given = {"HOME": str(root.parent), "CARGO_HOME": str(libraries), "RUSTUP_HOME": ""}
@@ -449,7 +449,9 @@ def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) 
 
     text = "#include <stdio.h>\nint main(void) { return puts(__FILE__) < 0; }\n"
     (libraries / "main.c").write_text(text, encoding="utf-8")
-    options = environ["CFLAGS"].split()
+    # The `cc` crate cuts the options at each space, unless it is told to read them like a shell.
+    assert environ["CC_SHELL_ESCAPED_FLAGS"] == "1"
+    options = shlex.split(environ["CFLAGS"])
     subprocess.run(["/usr/bin/cc", *options, libraries / "main.c", "-o", program], check=True)
     said = subprocess.run([program], capture_output=True, text=True, check=True).stdout
     assert said == "/cargo/main.c\n"

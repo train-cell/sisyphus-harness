@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -134,11 +135,12 @@ def without_folders(names: list[tuple[str, str]], given: Mapping[str, str]) -> d
     # One word for each option, whatever is in the name of a folder: a space does not cut it.
     flags = [f"--remap-path-prefix={folder}={name}" for folder, name in names]
     environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
-    # These are one line, cut at each space. A folder with a space in its name has no option here,
-    # and a program that names it after all is refused by `whole`.
-    plain = [pair for pair in names if " " not in pair[0]]
-    c_flags = " ".join(f"-ffile-prefix-map={folder}={name}" for folder, name in plain)
-    environ["CFLAGS"] = f"{given.get('CFLAGS', '')} {c_flags}".strip()
+    # The `cc` crate reads these from one line. With this switch it reads them as a shell does, so a
+    # folder with a space in its name is one word here too.
+    given_flags = given.get("CFLAGS", "").split()
+    c_flags = [f"-ffile-prefix-map={folder}={name}" for folder, name in names]
+    environ["CFLAGS"] = shlex.join([*given_flags, *c_flags])
+    environ["CC_SHELL_ESCAPED_FLAGS"] = "1"
     return environ
 
 

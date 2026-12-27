@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -85,6 +86,22 @@ def test_the_same_app_twice_differs_only_by_the_time_of_its_image(
     found = compare(first, second)
     assert [str(one) for one in found if one.reason is None] == []
     assert {"SHA256SUMS", f"homebrew/{command_name()}-desktop.rb"} < {one.name for one in found}
+
+
+def test_another_sum_of_the_archive_is_not_the_reason_of_the_image(
+    releases: list[dict[str, Path]], tmp_path: Path
+) -> None:
+    """The formula names the sum of the archive, and only the cask the one of the image."""
+    changed = tmp_path / "changed"
+    shutil.copytree(releases[1]["archive"].parent, changed, copy_function=os.link)
+    formula = changed / "homebrew" / releases[1]["formula"].name
+    text = formula.read_text(encoding="utf-8")
+    formula.unlink()
+    formula.write_text(re.sub('sha256 "[0-9a-f]+"', f'sha256 "{"0" * 64}"', text), encoding="utf-8")
+    without = [
+        one.name for one in compare(releases[0]["archive"].parent, changed) if not one.reason
+    ]
+    assert without == [f"homebrew/{formula.name}"]
 
 
 def test_an_image_with_another_file_in_it_has_no_reason(
