@@ -6,7 +6,12 @@
 
 import { setTimeout as pause } from "node:timers/promises";
 import type { PersonApprover } from "@harness/orchestrator";
-import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
+import {
+  type ApprovalQuestion,
+  BRAND,
+  type ContractTypes,
+  type KernelClient,
+} from "@harness/protocol";
 import type { NewEvent, RunGrant } from "@harness/runtime";
 import type { Answer, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
@@ -19,7 +24,16 @@ import { decisionOn } from "./decision.ts";
 export interface Sitting {
   /** Shows the text and asks for a yes. Null: nobody has answered. A surface that draws takes `about` instead of the text. */
   ask(text: string, signal: AbortSignal, about: Asked): Promise<boolean | null>;
+  /**
+   * The surface, when it is a program that shows the question to somebody, such as an editor. Nothing proves who answers there, and such a
+   * program can answer by itself. So a no from there counts and a yes does not (plan §6.2: a client cannot create a right).
+   */
+  readonly through?: ContractTypes["Surface"];
 }
+
+/** Whether somebody sits here whose yes counts. */
+export const mayAllow = (sitting: Sitting | null): sitting is Sitting =>
+  sitting !== null && sitting.through === undefined;
 
 /** What the text of a question is made of. `kept` is the record of the kernel, or null when the question lives only in this program. */
 export interface Asked {
@@ -105,14 +119,16 @@ export class RunApprover implements PersonApprover {
       type: "approval_needed",
       payload: { summary: question.summary, reason: question.reason },
     });
-    const yes =
-      (await sitting?.ask(this.#textOf(question), signal, { question, kept: null })) ?? null;
+    const yes = mayAllow(sitting)
+      ? await sitting.ask(this.#textOf(question), signal, { question, kept: null })
+      : null;
     return this.#answer(yes, undefined, signal);
   }
 
   async #inKernel(question: Question, signal: AbortSignal): Promise<Answer> {
     const { sitting, tell, note, look, patienceMs } = this.#options;
-    if (sitting === null && patienceMs === 0) {
+    const isProven = mayAllow(sitting);
+    if (!isProven && patienceMs === 0) {
       note(look.warn(`? not allowed, because nobody is here: ${visible(question.summary)}`));
       // Nothing waits in the kernel for an answer that this run would not hear any more.
       return this.#here(question, signal);
@@ -125,25 +141,23 @@ export class RunApprover implements PersonApprover {
       type: "approval_needed",
       payload: { approval_id, short_code, summary: approval.summary, reason: question.reason },
     });
-    if (sitting === null) {
+    if (!isProven) {
       note(look.warn(`? it waits for you: ${BRAND.command} approve ${short_code}`));
-      note(questionText(asked, look));
+      // Whoever shows it to somebody shows all of it.
+      if (sitting === null) note(questionText(asked, look));
     }
     const over = new AbortController();
     const either = AbortSignal.any([signal, over.signal]);
     try {
       const elsewhere = this.#elsewhere(approval_id, either);
-      if (sitting === null) {
-        return this.#answer(
-          await Promise.race([elsewhere, this.#late(either)]),
-          approval_id,
-          signal,
-        );
-      }
+      // Where nobody can say yes, the time that the person has given for it runs from the beginning.
+      const others = isProven ? [elsewhere] : [elsewhere, this.#late(either)];
+      if (sitting === null) return this.#answer(await Promise.race(others), approval_id, signal);
       const about = { question, kept: asked };
       const here = sitting.ask(questionText(asked, look), either, about).then(async (yes) => {
         // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
-        if (yes === null) return Promise.race([elsewhere, this.#late(either)]);
+        if (yes === null || (yes && !isProven))
+          return Promise.race([elsewhere, this.#late(either)]);
         try {
           await this.#resolve(asked, yes);
           return yes;
@@ -153,7 +167,7 @@ export class RunApprover implements PersonApprover {
           return elsewhere;
         }
       });
-      return this.#answer(await Promise.race([here, elsewhere]), approval_id, signal);
+      return this.#answer(await Promise.race([here, ...others]), approval_id, signal);
     } finally {
       over.abort();
     }
@@ -164,7 +178,7 @@ export class RunApprover implements PersonApprover {
     const { system, run, sitting, patienceMs } = this.#options;
     if (request === null) throw new Error("the kernel is asked about a command only");
     const { run_id, lease_epoch } = run;
-    const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
+    const life_ms = Math.max(1_000, mayAllow(sitting) ? SITTING_MS : patienceMs);
     return system.call("trust.approval_create", {
       run_id,
       lease_epoch,
@@ -177,7 +191,8 @@ export class RunApprover implements PersonApprover {
 
   async #resolve({ approval }: ApprovalQuestion, yes: boolean): Promise<void> {
     const owner = await this.#options.owner();
-    await owner.call("trust.approval_resolve", decisionOn(approval, yes));
+    const { sitting } = this.#options;
+    await owner.call("trust.approval_resolve", decisionOn(approval, yes, sitting?.through));
   }
 
   /** Nobody has answered in the time that the person has given for it. */
@@ -220,6 +235,7 @@ export class RunApprover implements PersonApprover {
     const lines: (readonly [string, string])[] = [
       ["what", summary],
       ...(paths.length === 0 ? [] : [["where", paths.join(", ")] as const]),
+      ...(request?.target === undefined ? [] : [["to", request.target] as const]),
       ["why", reason],
       ["asked by", tool],
     ];

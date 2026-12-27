@@ -1,12 +1,19 @@
 /** The beginning of a run: its session, its contract and the right to work on it. */
 import { randomUUID } from "node:crypto";
 import type { Plan, TestsBefore, WayChoice } from "@harness/orchestrator";
-import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
+import {
+  BRAND,
+  type ContractTypes,
+  type KernelClient,
+  type MethodResults,
+} from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
+import { maySchedule } from "./flags.ts";
 import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
@@ -40,6 +47,8 @@ export interface Job {
   readonly parts?: string;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
+  /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
+  readonly staysHome?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */
@@ -60,6 +69,8 @@ export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").sl
 export type TestOrigin = "test";
 
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
+  /** The conversation that a new run begins in, when a surface has made it already. */
+  readonly sessionId?: string;
   readonly chosen: Chosen;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
@@ -69,28 +80,61 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly surface?: ContractTypes["Surface"];
   /** Where the run comes from. A trial is `replay`, and nothing it does teaches anything (D47). */
   readonly origin?: ContractTypes["OriginId"];
+  /** The ID that a new conversation has already, because an editor knew it before its first run. */
+  readonly newSessionId?: string;
 }
 
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
+/** The conversation of a job. */
+const JOB_SURFACE = "cron";
+const WITHOUT_PERSON: ReadonlySet<string> = new Set([TRIAL_SURFACE, JOB_SURFACE]);
+
+/**
+ * Nobody else goes on with the conversation of a job, and nobody makes another one of it. The kernel holds each run there to the row of the job, and
+ * only a run that the calendar has begun has such a row. So the run of a person would be refused every tool, without a word about why.
+ */
+export function refuseJobTalk({ surface }: { readonly surface: ContractTypes["Surface"] }): void {
+  if (surface === JOB_SURFACE)
+    throw new UsageError(
+      `this is the conversation of a job, and only the job works in it. \`${BRAND.command} cron history JOB\` shows what it has said. Begin a new conversation for what you want`,
+    );
+}
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
-  const { project, chosen, mode, tree, copy, surface = "tui", origin } = given;
-  const sessionId =
-    tree?.sessionId ??
-    (
-      await system.call("ledger.session_create", {
-        surface,
-        mode,
-        model_profile: chosen.model.name,
-        project_id: project.ref.project_id,
-        repo_root: copy?.original ?? project.ref.root,
-        worktree_path: copy?.folder ?? null,
-        git_branch: copy?.branch ?? project.branch,
-      })
-    ).session_id;
-  const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
+  const { tree, chosen, origin, surface = "tui" } = given;
+  const sessionId = tree?.sessionId ?? given.sessionId ?? (await newSession(system, given));
+  // Only a run that a person asks for: the kernel refuses the proposal of any other one too.
+  const isOfPerson =
+    !WITHOUT_PERSON.has(surface) &&
+    origin === undefined &&
+    originIn(process.env).origin_id === undefined;
+  const mayPropose = isOfPerson && (await maySchedule(system, chosen.model.info.id));
+  const contract = contractOf({ ...given, sessionId, mayPropose, privacy: chosen.privacy });
   return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);
+}
+
+async function newSession(system: KernelClient, given: NewRun): Promise<string> {
+  const { project, chosen, mode, copy, surface = "tui", newSessionId } = given;
+  const made = system.call("ledger.session_create", {
+    ...(newSessionId === undefined ? {} : { session_id: newSessionId }),
+    surface,
+    mode,
+    model_profile: chosen.model.name,
+    project_id: project.ref.project_id,
+    repo_root: copy?.original ?? project.ref.root,
+    worktree_path: copy?.folder ?? null,
+    git_branch: copy?.branch ?? project.branch,
+  });
+  if (newSessionId === undefined) return (await made).session_id;
+  return made.then(
+    ({ session_id }) => session_id,
+    (error: unknown) => {
+      // It was made for a run that the kernel then refused, for example for want of money. It is empty, and this is its first run.
+      if (codeOf(error) === "ERR_COMMAND_CONFLICT") return newSessionId;
+      throw error;
+    },
+  );
 }
 
 /** The run and the decision who does it. The decision stands in the record before anything is asked. */
@@ -100,19 +144,32 @@ export async function submit(
   decision: ContractTypes["RouteDecision"],
   parent_run_id?: string,
   origin_id?: ContractTypes["OriginId"],
+  /** The name of this one submission. Whoever gives another one for the same run is refused, and does not get its token. */
+  command_id: string = contract.run_id,
 ): Promise<RunGrant> {
-  const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
   // Who asks for the run knows it best. Otherwise the one that has started this program has said it.
   const origin = origin_id === undefined ? originIn(process.env) : { origin_id };
   const grant = await system.call("run.submit", {
     contract,
-    command_id: run_id,
+    command_id,
     ...above,
     ...origin,
   });
-  await system.call("route.record", decision);
+  try {
+    await system.call("route.record", decision);
+  } catch (error) {
+    await giveUp(system, contract.run_id);
+    throw error;
+  }
   return grant;
+}
+
+/** Ends a run that nobody will work on, because whoever began it has failed or was stopped before it was in anybody's hands. */
+export async function giveUp(system: Pick<KernelClient, "call">, run_id: string): Promise<void> {
+  const wish = { run_id, command_id: randomUUID(), reason: "nobody works on it" };
+  // intentionally ignored: it has ended or was never there, and what went wrong before is what the caller tells
+  await system.call("run.cancel", wish).catch(() => undefined);
 }
 
 export interface Earlier {
@@ -121,8 +178,8 @@ export interface Earlier {
   readonly contract: TaskContract;
   /** What its runs may change, also when the last one was a plan. */
   readonly scope: readonly string[];
-  /** The model that it worked with. */
-  readonly model: string;
+  /** The model that it worked with, as `provider/model`. Null when none is recorded: a gateway gives a conversation the placeholder `default`, which names no model. */
+  readonly model: string | null;
   /** It was forked from another conversation and has no work of its own yet. */
   readonly isFork: boolean;
   /** It has a copy of the project of its own already: the fork was made with the files of its turn. */
@@ -141,10 +198,10 @@ export async function earlier(
     ...(typed === null ? { project_id: projectId } : {}),
     limit: 500,
   });
-  // A trial is not a conversation of the person, so the newest one that is theirs is the one that goes on (D47).
+  // Neither a trial (D47) nor the work of a job is a conversation of the person, so the newest one that is theirs is the one that goes on.
   const like =
     typed === null
-      ? sessions.filter(({ surface }) => surface !== TRIAL_SURFACE).slice(0, 1)
+      ? sessions.filter(({ surface }) => !WITHOUT_PERSON.has(surface)).slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {
@@ -154,6 +211,7 @@ export async function earlier(
   }
   if (second !== undefined)
     throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
+  refuseJobTalk(session);
   const tree = await new SessionTrees(system).read(session.session_id);
   if (tree.openRuns.length > 0) {
     throw new UsageError(
@@ -179,7 +237,7 @@ export async function earlier(
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
-    model: session.model_profile,
+    model: session.model_profile.includes("/") ? session.model_profile : null,
     isFork: works.length === 0,
     hasCopy: made !== undefined,
     home: session.repo_root,

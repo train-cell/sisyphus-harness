@@ -150,6 +150,95 @@ export interface SiteJobProposal {
   readonly notes: readonly string[];
 }
 
+/** One job as the lasting program speaks of it: which one, and when, on the clock of its zone and in UTC. */
+export interface SiteDaemonJob {
+  readonly job_id: string;
+  readonly name: string;
+  readonly at: SiteJobMoment;
+}
+
+/** The lasting program (`daemon`): whether it runs, what it did last, what comes next, and what waits for the person. The same in the terminal. */
+export interface SiteDaemon {
+  readonly running: boolean;
+  readonly pid: number | null;
+  /** Since when it holds the home, as the kernel says it. */
+  readonly since: string | null;
+  readonly last_look_at: string | null;
+  readonly last_away: {
+    readonly kind: "sleep" | "clock";
+    readonly ms: number;
+    readonly at: string;
+  } | null;
+  readonly last_error: {
+    readonly at: string;
+    readonly code: string;
+    readonly words: string;
+  } | null;
+  readonly scheduler: {
+    /** The jobs begin by themselves only while the program runs. */
+    readonly on: boolean;
+    readonly jobs: number;
+    readonly at_work: readonly SiteDaemonJob[];
+    readonly last:
+      | (SiteDaemonJob & {
+          readonly status: string;
+          readonly status_text: string;
+          readonly ended_utc: string | null;
+          readonly run_path: string | null;
+        })
+      | null;
+    readonly next:
+      | (SiteDaemonJob & {
+          /** Why it has not begun although its time has come: what the kernel says background work waits for, or `away`. Else nothing. */
+          readonly waits_for: readonly string[];
+        })
+      | null;
+    /** Jobs that nobody can read, so they never begin. */
+    readonly unreadable: number;
+  };
+  readonly channels: readonly {
+    readonly name: string;
+    readonly on: boolean;
+    readonly running: boolean;
+    readonly pid: number | null;
+    readonly last_end: string | null;
+    readonly next: string | null;
+  }[];
+  readonly nightly: {
+    readonly on: boolean;
+    readonly last_end: string | null;
+    readonly next: string | null;
+    readonly failed: readonly string[];
+    /** The steps that go on in the next night, because this one had no more time. */
+    readonly unfinished: readonly string[];
+    readonly hour: number;
+    readonly minutes: number;
+  };
+  /** What nobody but the person can answer. */
+  readonly waiting: {
+    readonly count: number;
+    readonly questions: readonly {
+      /** What the person types after `approve` or `deny`. */
+      readonly code: string;
+      readonly summary: string;
+      readonly expires_at_utc: string;
+      readonly run_id: string | null;
+    }[];
+    /** Changes of the harness itself, by their IDs. */
+    readonly changes: readonly string[];
+    /** Messages of which nobody knows whether they arrived. */
+    readonly deliveries: number;
+  };
+  /** The last recovery after a sleep: what was skipped and which questions have expired. */
+  readonly woken: {
+    readonly at: string;
+    readonly from: string;
+    readonly is_done: boolean;
+    readonly is_sent: boolean;
+    readonly text: string;
+  } | null;
+}
+
 /** One row of the table of the network, as the page shows it. The words of a row are the page's, under its `id`. */
 export interface SiteNetworkRow {
   /** Never changed once a page shows it. */
@@ -163,14 +252,19 @@ export interface SiteNetworkRow {
   /** Where it connects, or who comes to it. `anywhere` is a program of somebody else, which the harness does not hold back. */
   readonly reach:
     | "provider"
+    | "collector"
     | "tool_server"
     | "anywhere"
     | "feeds"
+    | "allowed_hosts"
+    | "stored_computers"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;
   /** Null when it waits each time for a person or a test, so there is no "now" of it. */
   readonly on_now: boolean | null;
+  /** The one host to which its setting lets it go, with the port. Null when none is set, or when what is set does not count. */
+  readonly host: string | null;
 }
 
 export interface SiteNetwork {
@@ -450,6 +544,8 @@ export interface Site {
     readonly limit?: number;
     readonly language?: string;
   }) => Promise<SiteJobs>;
+  /** The lasting program, its jobs, its channels and what waits for the person. Nothing is started or taken by reading it. */
+  readonly daemonView?: (query: { readonly language?: string }) => Promise<SiteDaemon>;
   /** The contract of a new job, before the yes. Nothing is saved. */
   readonly proposeJob?: (wish: SiteJobWish) => Promise<SiteJobProposal>;
   /** The yes: saves the job only when the moments that it finds now are the ones that were shown. Returns the job as the kernel keeps it. */

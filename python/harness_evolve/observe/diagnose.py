@@ -7,6 +7,7 @@ nobody can tell from the codes is `unknown`, which never leads to a change.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Final
@@ -59,6 +60,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_LINE_MISSING", "ERR_STALE_ANCHOR", "ERR_STALE_BASE", "ERR_FILE_EXISTS"),
             *("ERR_PATH_KIND", "ERR_PATH_INVALID", "ERR_CODE_QUESTION"),
             *("ERR_LINK", "ERR_NOTE_MEMBER"),
+            # It reads a page before it has opened one, or names an address where no page goes.
+            *("ERR_BROWSER_NO_PAGE", "ERR_BROWSER_ADDRESS"),
         }
     ),
     RETRIEVAL_FAILURE: frozenset(
@@ -183,8 +186,10 @@ def gap_in(step: Step, run: Run) -> str | None:
 
 
 def _meaning(name: str) -> tuple[str, ...]:
-    words = re.findall(r"[a-z]+|[A-Z][a-z]*|[0-9]+", name)
-    return tuple(sorted({word.lower() for word in words} - FILLERS))
+    # Without its accents a Greek name is the same name. `sendFax` has two words.
+    marks = (one for one in unicodedata.normalize("NFD", name) if not unicodedata.combining(one))
+    words = re.findall(r"[a-z]+|[A-Z][a-z]*|[0-9]+|[^\W0-9_A-Za-z]+", "".join(marks))
+    return tuple(sorted({word.casefold() for word in words} - FILLERS))
 
 
 def gaps_of(run: Run) -> Iterable[str]:

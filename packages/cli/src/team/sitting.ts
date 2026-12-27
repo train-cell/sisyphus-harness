@@ -15,9 +15,14 @@ export function inTurn(sitting: Sitting | null): SharedSitting | null {
     last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
     return mine;
   };
+  // Whether a yes counts is the same for everybody who asks here.
+  const { through } = sitting;
+  const from = through === undefined ? {} : { through };
   return {
+    ...from,
     ask,
     of: (title) => ({
+      ...from,
       ask: (text, signal, { question, kept }) => {
         const reason = `${title}: ${question.reason}`;
         return ask(`${title}\n${text}`, signal, { question: { ...question, reason }, kept });

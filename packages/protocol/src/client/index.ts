@@ -80,8 +80,19 @@ export type {
 } from "./table/rollout.ts";
 export type { RouteCharged, RouteOutcome, RouteQuery, RouteRecord } from "./table/route.ts";
 export type { EffectRecord, RunSummary } from "./table/run.ts";
-export type { ParitySample, TokenizerReport } from "./table/tokens.ts";
-export { type ApprovalQuestion, askedChange, type OpenQuestions } from "./table/trust.ts";
+export type {
+  CalibratedModel,
+  ParitySample,
+  TokenizerDrift,
+  TokenizerReport,
+} from "./table/tokens.ts";
+export {
+  type ApprovalQuestion,
+  askedChange,
+  isWorkingJob,
+  type OpenQuestions,
+  PROPOSED_JOB,
+} from "./table/trust.ts";
 export type {
   EffectIntent,
   EffectOutcome,

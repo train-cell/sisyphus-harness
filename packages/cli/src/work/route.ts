@@ -61,7 +61,7 @@ export interface RouteWish {
   /** `provider/model`, when the person has named one. */
   readonly named?: string;
   /** The model of the conversation that goes on, and the tokens that it holds. */
-  readonly before?: { readonly model: string; readonly tokens: number };
+  readonly before?: { readonly model: string | null; readonly tokens: number };
   readonly localOnly: boolean;
   /** Finished tasks and exams say nothing for a run with `--all-off`, and it says nothing about the program with its switches. */
   readonly allOff?: true | undefined;

@@ -1,0 +1,532 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": [],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["LD_PRELOAD=/tmp/x.so", "true"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["echo", "a\u0007b"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_CONTROL"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": "../etc",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_FOLDER"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "go",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_SIGN"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "root",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_USER_ROOT"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/home",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_REMOTE_PATH"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app/../../etc",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "-oProxyCommand=sh",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 65536,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8Q",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_HOST_KEY"
+    },
+    {
+      "case_id": "n-12",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": ["API_TOKEN"]
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_ENV"
+    },
+    {
+      "case_id": "n-13",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": [],
+          "password": "x"
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "case_id": "n-14",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": [],
+          "agent": true
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "refuse": "ERR_SCHEMA_UNKNOWN_FIELD"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/app",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": ["make", "test"],
+        "folder": ".",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "answer": {
+        "argv": [
+          "-F",
+          "/dev/null",
+          "-T",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "UserKnownHostsFile=${HOME}/known_hosts",
+          "-o",
+          "GlobalKnownHostsFile=/dev/null",
+          "-o",
+          "HostKeyAlias=build-box",
+          "-o",
+          "UpdateHostKeys=no",
+          "-o",
+          "VerifyHostKeyDNS=no",
+          "-o",
+          "CanonicalizeHostname=no",
+          "-o",
+          "IdentitiesOnly=yes",
+          "-o",
+          "IdentityFile=${HOME}/key",
+          "-o",
+          "IdentityAgent=none",
+          "-o",
+          "AddKeysToAgent=no",
+          "-o",
+          "PreferredAuthentications=publickey",
+          "-o",
+          "PasswordAuthentication=no",
+          "-o",
+          "KbdInteractiveAuthentication=no",
+          "-o",
+          "GSSAPIAuthentication=no",
+          "-o",
+          "HostbasedAuthentication=no",
+          "-o",
+          "ForwardAgent=no",
+          "-o",
+          "ForwardX11=no",
+          "-o",
+          "ClearAllForwardings=yes",
+          "-o",
+          "Tunnel=no",
+          "-o",
+          "ControlMaster=no",
+          "-o",
+          "ControlPath=none",
+          "-o",
+          "PermitLocalCommand=no",
+          "-o",
+          "ConnectTimeout=10",
+          "-o",
+          "ConnectionAttempts=1",
+          "-o",
+          "ServerAliveInterval=15",
+          "-o",
+          "ServerAliveCountMax=3",
+          "-o",
+          "LogLevel=ERROR",
+          "-o",
+          "ProxyCommand='/opt/tools/kernel' 'place-way' '50022'",
+          "-p",
+          "22",
+          "-l",
+          "builder",
+          "--",
+          "build.example.com",
+          "exec /bin/sh -c 'eval \"$(printf %b \"$1\")\"' sh 'set -- \\0047/srv/app\\0047 \\00470123456789abcdef0123456789abcdef\\0047 \\004790\\0047 \\0047PATH=/usr/bin:/bin:/usr/local/bin\\0047 \\0047make\\0047 \\0047test\\0047\\0012cd -- \"$1\" || exit 97\\0012sign=$2 seconds=$3\\0012shift 3\\0012exec 3<&0 </dev/null\\0012if command -v setsid >/dev/null 2>&1; then\\0012  apart=setsid\\0012else\\0012  apart=\\0012  set -m\\0012  case $- in\\0012    *m*) ;;\\0012    *) echo \"no group of processes can be made here: setsid is missing\" >&2; exit 98 ;;\\0012  esac\\0012fi\\0012echo \"$sign begin\" >&2\\0012IFS= read -r word <&3 || exit 96\\0012$apart env -i \"HOME=$HOME\" \"$@\" 3<&- &\\0012job=$\\0041\\0012exec 4>&2 2>/dev/null\\0012$apart sh -c \\0047sleep \"$1\"; kill -TERM \"-$2\"; sleep 5; kill -KILL \"-$2\"\\0047 sh \"$seconds\" \"$job\" >/dev/null 3<&- 4>&- &\\0012clock=$\\0041\\0012$apart sh -c \\0047read -r word <&3; kill -TERM \"-$1\"; sleep 5; kill -KILL \"-$1\"; kill -KILL \"-$2\"\\0047 sh \"$job\" \"$clock\" >/dev/null 4>&- &\\0012watcher=$\\0041\\0012exec 3<&-\\0012wait \"$job\"\\0012code=$?\\0012kill -KILL \"-$job\"\\0012for own in \"$watcher\" \"$clock\"; do kill -KILL \"-$own\" || kill -KILL \"$own\"; done\\0012echo \"\\0012$word end $code\" >&4\\0012exit \"$code\"\\0012'"
+        ],
+        "timeout_ms": 1800000
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "place": {
+          "kind": "remote",
+          "name": "build-box",
+          "host": "build.example.com",
+          "port": 22,
+          "user": "builder",
+          "folder": "/srv/έργα/εφαρμογή",
+          "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+          "minutes": 30,
+          "env": []
+        },
+        "argv": [
+          "echo",
+          "Γειά σου, κόσμε!",
+          "$HOME",
+          "a'b\"c\\d",
+          "`id`; rm -rf /",
+          "δύο\nγραμμές",
+          ""
+        ],
+        "folder": "src/μονάδες",
+        "seconds": 60,
+        "sign": "0123456789abcdef0123456789abcdef",
+        "values": {},
+        "way": ["/opt/tools/kernel", "place-way", "50022"]
+      },
+      "answer": {
+        "argv": [
+          "-F",
+          "/dev/null",
+          "-T",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "UserKnownHostsFile=${HOME}/known_hosts",
+          "-o",
+          "GlobalKnownHostsFile=/dev/null",
+          "-o",
+          "HostKeyAlias=build-box",
+          "-o",
+          "UpdateHostKeys=no",
+          "-o",
+          "VerifyHostKeyDNS=no",
+          "-o",
+          "CanonicalizeHostname=no",
+          "-o",
+          "IdentitiesOnly=yes",
+          "-o",
+          "IdentityFile=${HOME}/key",
+          "-o",
+          "IdentityAgent=none",
+          "-o",
+          "AddKeysToAgent=no",
+          "-o",
+          "PreferredAuthentications=publickey",
+          "-o",
+          "PasswordAuthentication=no",
+          "-o",
+          "KbdInteractiveAuthentication=no",
+          "-o",
+          "GSSAPIAuthentication=no",
+          "-o",
+          "HostbasedAuthentication=no",
+          "-o",
+          "ForwardAgent=no",
+          "-o",
+          "ForwardX11=no",
+          "-o",
+          "ClearAllForwardings=yes",
+          "-o",
+          "Tunnel=no",
+          "-o",
+          "ControlMaster=no",
+          "-o",
+          "ControlPath=none",
+          "-o",
+          "PermitLocalCommand=no",
+          "-o",
+          "ConnectTimeout=10",
+          "-o",
+          "ConnectionAttempts=1",
+          "-o",
+          "ServerAliveInterval=15",
+          "-o",
+          "ServerAliveCountMax=3",
+          "-o",
+          "LogLevel=ERROR",
+          "-o",
+          "ProxyCommand='/opt/tools/kernel' 'place-way' '50022'",
+          "-p",
+          "22",
+          "-l",
+          "builder",
+          "--",
+          "build.example.com",
+          "exec /bin/sh -c 'eval \"$(printf %b \"$1\")\"' sh 'set -- \\0047/srv/\\0316\\0255\\0317\\0201\\0316\\0263\\0316\\0261/\\0316\\0265\\0317\\0206\\0316\\0261\\0317\\0201\\0316\\0274\\0316\\0277\\0316\\0263\\0316\\0256/src/\\0316\\0274\\0316\\0277\\0316\\0275\\0316\\0254\\0316\\0264\\0316\\0265\\0317\\0202\\0047 \\00470123456789abcdef0123456789abcdef\\0047 \\004790\\0047 \\0047PATH=/usr/bin:/bin:/usr/local/bin\\0047 \\0047echo\\0047 \\0047\\0316\\0223\\0316\\0265\\0316\\0271\\0316\\0254 \\0317\\0203\\0316\\0277\\0317\\0205, \\0316\\0272\\0317\\0214\\0317\\0203\\0316\\0274\\0316\\0265\\0041\\0047 \\0047$HOME\\0047 \\0047a\\0047\\0134\\0047\\0047b\"c\\0134d\\0047 \\0047`id`; rm -rf /\\0047 \\0047\\0316\\0264\\0317\\0215\\0316\\0277\\0012\\0316\\0263\\0317\\0201\\0316\\0261\\0316\\0274\\0316\\0274\\0316\\0255\\0317\\0202\\0047 \\0047\\0047\\0012cd -- \"$1\" || exit 97\\0012sign=$2 seconds=$3\\0012shift 3\\0012exec 3<&0 </dev/null\\0012if command -v setsid >/dev/null 2>&1; then\\0012  apart=setsid\\0012else\\0012  apart=\\0012  set -m\\0012  case $- in\\0012    *m*) ;;\\0012    *) echo \"no group of processes can be made here: setsid is missing\" >&2; exit 98 ;;\\0012  esac\\0012fi\\0012echo \"$sign begin\" >&2\\0012IFS= read -r word <&3 || exit 96\\0012$apart env -i \"HOME=$HOME\" \"$@\" 3<&- &\\0012job=$\\0041\\0012exec 4>&2 2>/dev/null\\0012$apart sh -c \\0047sleep \"$1\"; kill -TERM \"-$2\"; sleep 5; kill -KILL \"-$2\"\\0047 sh \"$seconds\" \"$job\" >/dev/null 3<&- 4>&- &\\0012clock=$\\0041\\0012$apart sh -c \\0047read -r word <&3; kill -TERM \"-$1\"; sleep 5; kill -KILL \"-$1\"; kill -KILL \"-$2\"\\0047 sh \"$job\" \"$clock\" >/dev/null 4>&- &\\0012watcher=$\\0041\\0012exec 3<&-\\0012wait \"$job\"\\0012code=$?\\0012kill -KILL \"-$job\"\\0012for own in \"$watcher\" \"$clock\"; do kill -KILL \"-$own\" || kill -KILL \"$own\"; done\\0012echo \"\\0012$word end $code\" >&4\\0012exit \"$code\"\\0012'"
+        ],
+        "timeout_ms": 1800000
+      }
+    }
+  ]
+}

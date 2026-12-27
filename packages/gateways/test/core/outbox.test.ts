@@ -3,7 +3,7 @@ import { SimClock, SystemClock } from "@harness/cron";
 import { KernelClient } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Attempts } from "../../src/core/attempts.ts";
-import { replyKey, waitingRows } from "../../src/core/outbox.ts";
+import { dueRows, replyKey, targetOf, waitingRows } from "../../src/core/outbox.ts";
 import { answerQuestion, type OwnerAnswer, openQuestions } from "../../src/core/questions.ts";
 import { type DeliveryResult, MockTransport, type OutboundMessage } from "../../src/core/types.ts";
 import { OutboxWorker } from "../../src/core/worker.ts";
@@ -145,7 +145,10 @@ describe("OutboxWorker", () => {
       await home.crashAndRestart();
       const next = await workerOn(home.system, channel).drain();
       expect([next.waiting, next.asked]).toEqual([0, 0]);
-      expect(channel.countOf(part("unsure"))).toBe(copies);
+      // A copy sent after `again` goes under an ID of its own, so the copies are counted by their words.
+      expect(channel.arrived().filter((item) => item.text === "Ερώτηση, a question")).toHaveLength(
+        copies,
+      );
       expect(channel.countOf(part("behind"))).toBe(1);
       expect(await leftovers()).toEqual([]);
     });
@@ -338,5 +341,44 @@ describe("OutboxWorker", () => {
     await worker.drain();
     await worker.drain();
     expect(keys()).toEqual([part("reply-5")]);
+  });
+
+  it("a clock that is set back after the owner was asked hides neither the question nor the answer", async () => {
+    const clock = new SimClock("2026-12-25T10:00:00Z");
+    channel.script(["refused"]);
+    await enqueue(home.system, reply("reply-back", "chat-1", ["Καλημέρα"]));
+    const worker = workerOn(home.system, channel, { clock });
+    await worker.pass();
+    clock.set("2026-12-25T07:00:00Z");
+    const [question] = await openQuestions(home.system);
+    expect(question).toMatchObject({ reason: "refused" });
+    // The answer is written with the clock before it went back, as by a command that ran just then.
+    const before = new SimClock("2026-12-25T10:00:00Z");
+    await answerQuestion(home.system, question?.outbox_id ?? "", "drop", before);
+    expect(await worker.pass()).toMatchObject({ dropped: 1 });
+    expect(await waitingRows(home.system, targetOf("mock"))).toEqual([]);
+  });
+
+  it("a row whose time of next attempt has not come waits, and the rows behind it are still read", async () => {
+    const sim = new SimClock("2026-12-25T07:00:00Z");
+    const target = targetOf("mock");
+    const row = (name: string, nextRetry: string) =>
+      home.system.call("ledger.outbox_enqueue", {
+        target,
+        key: replyKey(name),
+        payload: { ...reply(name, "chat-1", [name]), parts: [name] },
+        next_retry_utc: nextRetry,
+      });
+    // Thirty-five rows wait until nine o'clock, and the one that is due comes after them: more than a page of rows is ahead of it.
+    const later = Array.from({ length: 35 }, (_, at) => `later-${at}`);
+    for (const name of later) await row(name, "2026-12-25T09:00:00.000Z");
+    await row("due", "2026-12-25T06:00:00.000Z");
+    const dueKeys = async (): Promise<string[]> =>
+      (await dueRows(home.system, target, sim)).map((one) => one.idempotency_key);
+    expect(await dueKeys()).toEqual([replyKey("due")]);
+    expect(await waitingRows(home.system, target)).toHaveLength(36);
+    // Three hours later the held rows are due, and they come in their order.
+    sim.advance(3 * 60 * 60 * 1000);
+    expect(await dueKeys()).toEqual([...later.map((name) => replyKey(name)), replyKey("due")]);
   });
 });

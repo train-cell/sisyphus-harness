@@ -1,5 +1,6 @@
 /** The separate program that does the work of a job (plan H9: detached workers with a clean environment). */
 import { spawn } from "node:child_process";
+import type { Socket } from "node:net";
 import type { ContractTypes } from "@harness/protocol";
 
 /** What a worker is told, as one line of JSON on its standard input. */
@@ -9,19 +10,34 @@ export interface Work {
   readonly model_profile: string;
   /** The folder to work in, or null when the job changes nothing. */
   readonly worktree: string | null;
+  /** The project of the person. With a worktree the contract names that one as its folder. */
+  readonly repo_root: string;
 }
+
+/** Why a worker has begun no run. The scheduler has the words for a person. */
+export const WORKER_PROBLEMS = ["model", "key", "privacy", "owner_limit", "no_room"] as const;
+export type WorkerProblem = (typeof WORKER_PROBLEMS)[number];
+
+/** The exit code of a worker that was told that another one has its run. No command of a person ends with it. */
+export const TAKEN_CODE = 75;
 
 /** How the program ended. Whether the run succeeded is what the kernel says, never the worker. */
 export interface WorkerEnd {
   readonly code: number | null;
   /** What the worker said for the person, when it said something. */
   readonly answer?: string;
+  /** Why it has begun no run, when it could say so. */
+  readonly problem?: WorkerProblem;
+  /** So many questions of the run had no answer in their time, so it did less than it wanted. */
+  readonly unanswered?: number;
 }
 
 export interface WorkerRun {
   readonly done: Promise<WorkerEnd>;
   /** Asks the program to end, and ends it when it does not. */
   stop(): void;
+  /** Nobody here waits for it any more, so it does not keep this program alive. It goes on, and `done` may never come. */
+  letGo(): void;
 }
 
 export interface Worker {
@@ -38,8 +54,12 @@ export function cleanEnvironment(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 const MAX_OUTPUT = 1024 * 1024;
-const MAX_ANSWER = 20_000;
+/** So much of an answer goes into a message. */
+export const MAX_ANSWER = 20_000;
 const STOP_GRACE_MS = 10_000;
+
+/** The beginning of a text. A cut may leave half of a picture sign, which is no text: the kernel reads no message with one. */
+export const cutTo = (text: string, most: number): string => text.slice(0, most).toWellFormed();
 
 export interface ProcessWorkerOptions {
   /** The program and its fixed arguments. */
@@ -91,8 +111,7 @@ export class ProcessWorker implements Worker {
       child.once("exit", () => signal("SIGKILL"));
       child.once("close", (code) => {
         clearTimeout(timer);
-        const answer = size <= MAX_OUTPUT ? answerIn(Buffer.concat(output)) : undefined;
-        resolve(answer === undefined ? { code } : { code, answer });
+        resolve({ code, ...(size <= MAX_OUTPUT ? saidIn(Buffer.concat(output)) : {}) });
       });
     });
     const stop = (): void => {
@@ -100,18 +119,32 @@ export class ProcessWorker implements Worker {
       signal("SIGTERM");
       timer = setTimeout(() => signal("SIGKILL"), stopGraceMs);
     };
-    return { done, stop };
+    const letGo = (): void => {
+      child.unref();
+      // The pipe of a child is a socket of Node.js, which its type does not say.
+      (child.stdout as Socket).unref();
+    };
+    return { done, stop, letGo };
   }
 }
 
-/** The text for the person: the member `answer` of the last line, when that line is a JSON object. */
-function answerIn(output: Buffer): string | undefined {
+/** What the last line says, when it is a JSON object: the members `answer`, `problem` and `unanswered`. Any other member counts for nothing. */
+function saidIn(output: Buffer): Omit<WorkerEnd, "code"> {
   const last = output.toString("utf8").trimEnd().split("\n").at(-1) ?? "";
+  let said: { readonly [name: string]: unknown } | null;
   try {
-    const said = (JSON.parse(last) as { answer?: unknown } | null)?.answer;
-    return typeof said === "string" && said !== "" ? said.slice(0, MAX_ANSWER) : undefined;
+    said = JSON.parse(last) as typeof said;
   } catch {
     // intentionally ignored: a last line that is no JSON is no answer, and the run says how it ended
-    return undefined;
+    return {};
   }
+  const { answer, problem, unanswered } = said ?? {};
+  const known = WORKER_PROBLEMS.find((one) => one === problem);
+  return {
+    ...(typeof answer === "string" && answer !== "" ? { answer: cutTo(answer, MAX_ANSWER) } : {}),
+    ...(known === undefined ? {} : { problem: known }),
+    ...(Number.isSafeInteger(unanswered) && Number(unanswered) > 0
+      ? { unanswered: Number(unanswered) }
+      : {}),
+  };
 }

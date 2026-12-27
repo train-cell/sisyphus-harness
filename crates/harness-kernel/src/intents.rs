@@ -46,7 +46,12 @@ pub fn recover(home: &Home, ledger: &Ledger, store: &Store) -> io::Result<Recove
 }
 
 /// The methods whose act takes long. While the kernel runs their open intent belongs to a command that runs.
-const LONG: [&str; 2] = ["trust.run_sandboxed", "jobs.start"];
+const LONG: [&str; 4] = [
+    "trust.run_sandboxed",
+    "trust.run_place",
+    "jobs.start",
+    "trace.export_run",
+];
 
 /// The same for the acts of `methods::guarded::once`, while none of them runs.
 pub fn recover_guarded(home: &Home, ledger: &Ledger) -> io::Result<Recovered> {
@@ -70,6 +75,8 @@ fn judge_guarded(ledger: &Ledger, intent: &OpenIntent) -> io::Result<Verdict> {
     let decision = intent.decision.as_ref();
     let member = |name: &str| decision.and_then(|decision| decision.get(name));
     match intent.key.method.as_str() {
+        // What has gone to the collector cannot be asked back, and nobody can ask it what it has.
+        "trace.export_run" => Ok(Verdict::Review("the spans may have gone")),
         method if LONG.contains(&method) => {
             let run_id = member("run_id").and_then(Value::as_str);
             let (Some(run_id), Some(before)) = (run_id, member("effects").and_then(Value::as_u64))

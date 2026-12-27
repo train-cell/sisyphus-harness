@@ -17,11 +17,12 @@ export { PhraseError, type PhraseReason } from "./propose/errors.ts";
 export { type Note, noteText } from "./propose/explain.ts";
 export { type Reading, readSchedule } from "./propose/read.ts";
 export { scheduleText } from "./propose/schedule-text.ts";
-export { type FailureReason, type Language, languageOf, statusText } from "./say.ts";
+export { rightsOf } from "./rights.ts";
+export { type FailureReason, type Language, languageOf, rightsText, statusText } from "./say.ts";
 export { parseExpression } from "./schedule/expression.ts";
 export { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 export { type QuietHours, quietUntil } from "./schedule/quiet.ts";
-export { localText, Zone } from "./schedule/zone.ts";
+export { localText, Zone, zoneOf } from "./schedule/zone.ts";
 export { Scheduler, type Standing } from "./scheduler.ts";
 export {
   CronService,
@@ -29,15 +30,20 @@ export {
   type JobLine,
   type JobWish,
   type Proposal,
+  proposalOf,
   type ServiceOptions,
 } from "./service.ts";
+export { HELD_BY_QUIET_HOURS, Messages } from "./tell.ts";
 export type { UnreadableJob } from "./unreadable.ts";
 export {
   cleanEnvironment,
   ProcessWorker,
+  TAKEN_CODE,
+  WORKER_PROBLEMS,
   type Work,
   type Worker,
   type WorkerEnd,
+  type WorkerProblem,
   type WorkerRun,
 } from "./worker.ts";
 export { type WorktreeKeeper, Worktrees } from "./worktrees.ts";

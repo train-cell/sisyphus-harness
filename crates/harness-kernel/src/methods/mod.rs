@@ -20,6 +20,8 @@ pub mod memory;
 pub mod organs;
 pub mod outbox;
 mod part_run;
+mod place_list;
+mod place_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -30,6 +32,7 @@ mod sandbox_settings;
 pub mod store;
 pub mod token_count;
 pub mod tokenizer;
+pub mod trace;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
@@ -230,6 +233,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "codeidx.propose_patch" => Some(code::propose_patch),
         "codeidx.open_server" => Some(code::open_server),
         "codeidx.talk_server" => Some(code::talk_server),
+        "provider.now" => Some(provider::now),
         "provider.open_request" => Some(provider::open_request),
         "provider.read_answer" => Some(provider::read_answer),
         "ledger.session_update" => Some(ledger::session_update),
@@ -299,6 +303,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "memory.list_probation" => Some(memory::list_probation),
         "memory.index_sync" => Some(memory::index_sync),
         "cron.register" => Some(cron::cron_register),
+        "cron.propose" => Some(cron::cron_propose),
         "cron.pause" => Some(cron::cron_pause),
         "cron.resume" => Some(cron::cron_resume),
         "cron.trigger_now" => Some(cron::cron_trigger_now),
@@ -329,6 +334,10 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.check_ring0_path" => Some(trust::check_ring0_path),
         "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
         "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.run_place" => Some(place_run::run_place),
+        "trust.place_add" => Some(place_list::place_add),
+        "trust.place_list" => Some(place_list::place_list),
+        "trust.place_remove" => Some(place_list::place_remove),
         "run.renew_token" => Some(run::renew_token),
         "jobs.start" => Some(jobs::start),
         "jobs.list" => Some(jobs::list),
@@ -354,6 +363,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "route.outcomes" => Some(route::outcomes),
         "guards.acquire_lock" => Some(guards::acquire_lock),
         "guards.release_lock" => Some(guards::release_lock),
+        "guards.lock_holder" => Some(guards::lock_holder),
         "guards.check_budget" => Some(guards::check_budget),
         "guards.owner_budget" => Some(guards::owner_budget),
         "guards.reserve" => Some(guards::reserve),
@@ -391,8 +401,12 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.restore_organ" => Some(artifacts::restore_organ),
         "tokenizer.count" => Some(token_count::count),
         "tokenizer.compress_tool_output" => Some(token_count::compress_tool_output),
+        "tokenizer.calibrate_drift" => Some(token_count::calibrate_drift),
         "tokenizer.discover_local" => Some(token_count::discover_local),
         "tokenizer.list_profiles" => Some(token_count::list_profiles),
+        "tokenizer.weigh_request" => Some(token_count::weigh_request),
+        "trace.export_preview" => Some(trace::export_preview),
+        "trace.export_run" => Some(trace::export_run),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

@@ -162,9 +162,12 @@ pub struct SandboxSpec {
     pub frozen: Vec<(&'static str, &'static [&'static str])>,
     /// Only names from the list above are accepted.
     pub environment: BTreeMap<String, String>,
-    /// The port of the recording proxy on the loopback address. Without it there is no network at all.
+    /// The port of the recording proxy, or of the relay to a place, on the loopback address. Without it there is no network at all.
     pub proxy_port: Option<NonZeroU16>,
     pub input: Vec<u8>,
+    /// It speaks for a command on another computer (`prepare_remote`).
+    #[cfg(unix)]
+    pub courier: Option<super::Courier>,
     pub limits: Limits,
 }
 
@@ -189,6 +192,8 @@ impl SandboxSpec {
             environment: BTreeMap::new(),
             proxy_port: None,
             input: Vec::new(),
+            #[cfg(unix)]
+            courier: None,
             limits: Limits::default(),
         }
     }
@@ -215,6 +220,8 @@ pub struct Outcome {
     pub stderr: Vec<u8>,
     /// Processes that were still there when the command had ended by itself. They were stopped.
     pub left_behind: usize,
+    /// False when it is sure that nothing of the command has run, and then `stderr` says why. What the command itself writes never counts here.
+    pub has_begun: bool,
     pub duration: Duration,
 }
 

@@ -6,7 +6,7 @@ use super::names::{Reach, second_names};
 use super::pattern::Folded;
 pub(super) use super::spec::refuse;
 use super::spec::{KEYS, is_known_variable};
-use super::{Limits, SandboxSpec};
+use super::{Courier, Limits, SandboxSpec};
 use crate::error::Result;
 use crate::paths::{Ring0Patterns, ring0_patterns};
 use crate::rules::Pattern;
@@ -75,6 +75,7 @@ pub struct Plan {
     pub(super) environment: BTreeMap<String, String>,
     pub(super) proxy_port: Option<u16>,
     pub(super) input: Vec<u8>,
+    pub(super) courier: Option<Courier>,
     pub(super) limits: Limits,
     /// Homes and other private places.
     pub(super) closed: Vec<PathBuf>,
@@ -227,6 +228,7 @@ impl Plan {
             environment: environment(spec)?,
             proxy_port: spec.proxy_port.map(std::num::NonZero::get),
             input: spec.input.clone(),
+            courier: spec.courier.clone(),
             limits: spec.limits.checked()?,
             closed: closed.to_vec(),
             keys: keys.clone(),

@@ -28,6 +28,7 @@ REAL_FILES = {
     "memory",
     "model-profile",
     "organ",
+    "place",
     "reuse-manifest",
     "rpc",
     "run",
@@ -178,11 +179,11 @@ def test_an_empty_schema_folder_generates_an_empty_index(tmp_path: Path) -> None
     assert run(root, schemas, "--check") == 0
 
 
-def test_the_real_schema_set_has_the_seventeen_files() -> None:
+def test_the_real_schema_set_has_the_listed_files() -> None:
     folder = REPO / "schemas"
     if not folder.is_dir():
         pytest.fail(
-            f"no {folder}: schemas/ is empty or missing; the seventeen contract files are required"
+            f"no {folder}: schemas/ is empty or missing; the eighteen contract files are required"
         )
     found = {path.name.removesuffix(".schema.json") for path in folder.glob("*.schema.json")}
     assert found == REAL_FILES

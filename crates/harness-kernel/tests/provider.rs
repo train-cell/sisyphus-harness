@@ -14,6 +14,8 @@ use common::work::{
 use common::{Client, Home, spawn_with_env, start, wait_for_socket};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -644,6 +646,76 @@ fn a_run_has_only_so_many_requests_at_once_and_a_forgotten_one_ends() {
         json!({"run_id": RUN, "request_id": ids[1], "wait_ms": 30_001}),
     );
     assert_eq!(code_of(&answer), "ERR_SCHEMA_RANGE");
+}
+
+/// The monitor of the models shows it (plan §14, §15). A server that has said its status has not begun to answer: only a word counts.
+#[test]
+fn the_owner_hears_how_many_requests_each_provider_has_and_how_many_wait_for_a_first_word() {
+    let stage = Arc::new(AtomicU8::new(0));
+    let seen = Arc::clone(&stage);
+    let provider = Provider::new(move |request, mut stream| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let is_first = body["messages"][0]["content"] == json!("πρώτη");
+        let until = |wanted: u8| {
+            while seen.load(Ordering::SeqCst) < wanted {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
+        stream.write_all(head.as_bytes()).unwrap();
+        until(if is_first { 1 } else { 2 });
+        stream.write_all(b"data: 1\n\n").unwrap();
+        until(if is_first { 2 } else { 3 });
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let mut expect = |open: u64, waiting: u64| {
+        let wanted = match open {
+            0 => json!({"providers": []}),
+            _ => json!({"providers": [{"provider": "cloud", "open": open, "waiting": waiting}]}),
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let told = ok(owner.call("provider.now", json!({})));
+            if told == wanted {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{told} is not {wanted}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    expect(0, 0);
+    let ids = ["πρώτη", "δεύτερη"].map(|word| begin(&home, &mut mine, RUN, question(word)));
+    // Both have their status, and nobody has said a word.
+    for id in &ids {
+        let head = read(&mut mine, RUN, id, 10_000);
+        assert_eq!(head["status"], json!(200));
+        assert_eq!(head["data_base64"], json!(""));
+    }
+    expect(2, 2);
+    stage.store(1, Ordering::SeqCst);
+    // Also while the worker has not taken the word yet, and after it.
+    expect(2, 1);
+    first_word(&mut mine, RUN, &ids[0]);
+    expect(2, 1);
+    stage.store(2, Ordering::SeqCst);
+    expect(1, 0);
+    stage.store(3, Ordering::SeqCst);
+    // An answer that has ended is no request any more, although its worker can still take it.
+    expect(0, 0);
+    let (last, text) = read_all(&mut mine, RUN, &ids[1]);
+    assert_eq!(
+        (&last["failed"], text.as_str()),
+        (&Value::Null, "data: 1\n\n")
+    );
+    let refused = mine.call("provider.now", json!({}));
+    assert_eq!(code_of(&refused), "ERR_DENIED");
 }
 
 /// Each answer that nobody takes stays in the memory of the kernel for a while.

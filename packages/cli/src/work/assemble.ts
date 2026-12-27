@@ -62,6 +62,7 @@ import {
   corePrompt,
   type HelperDesk,
   KernelTools,
+  oncePerHost,
   problems,
   RunTools,
   type Schema,
@@ -73,6 +74,7 @@ import {
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { isLoopback } from "../models/settings.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
@@ -82,24 +84,27 @@ import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../rev
 import { usesBelow } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
-import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askedByPerson } from "./begin.ts";
+import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { flagsFor, isOn } from "./flags.ts";
+import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
+import { scheduleDesk } from "./job-wish.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
 import { type PersonaFile, personaOf } from "./persona.ts";
+import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
-import { type Setup, setupOfRun } from "./story.ts";
+import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
 
@@ -149,6 +154,8 @@ export interface WorkOptions {
   readonly parts?: string;
   /** For a baseline: no switch counts and nothing that was learned, whatever is stored. */
   readonly allOff?: true;
+  /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
+  readonly staysHome?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
   readonly origin?: "test";
   /**
@@ -272,7 +279,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const { reviewer, lineOf } = options;
-  const approver = reviewedBy(
+  const browser = await browserOf(
+    { appHome, contract, system, note, hasPerson: mayAllow(options.asking.sitting) },
+    (flag) => isOn(flag, model.info.id, rows),
+  );
+  const reviewed = reviewedBy(
     {
       ...{ appHome, system, run, rows, model, tell },
       ...(reviewer === undefined ? {} : { reviewer }),
@@ -280,6 +291,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
+  const approver = browser === null ? reviewed : oncePerHost(reviewed, browser);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -306,7 +318,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const ownTools = opened.add(
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
-      ...{ flags: isTrial ? [] : rows, system, helpers },
+      ...{ flags: isTrial ? [] : rows, system, helpers, browser },
+      // The contract says whether the run may, and it says so only for a run of a person (`begin`).
+      calendar: contract.tool_classes.includes("cron")
+        ? scheduleDesk({
+            ...{ system, run, model: model.name, note },
+            hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
+          })
+        : null,
       watchSearch: () => {
         const end = trace.note("harness.memory.retrieve", trace.now, {});
         return (found) =>
@@ -328,6 +347,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     (tool) => tool.source,
   ))
     registry.replace(source, more);
+  // A container or another computer is for a run that a person leads, and never for a trial (D71).
+  if (!isTrial) {
+    await addPlaceTools(registry, {
+      ...{ system, kernel, modelId: model.info.id, rows, note },
+      staysHome: options.staysHome === true,
+    });
+  }
   // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
   const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
     ? grownTools({
@@ -487,6 +513,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       system,
       contract,
       model: model.info,
+      exact: {
+        provider_id: model.provider.id,
+        model_id: model.info.id,
+        model_version: model.facts.version,
+        quantization: model.facts.quantization,
+      },
       profile: profile.settings,
       flags: contextFlags,
       prefix,
@@ -601,7 +633,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup, reviewer, allOff }: WorkOptions,
+  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -623,6 +655,7 @@ function setupOf(
     adds,
     parts,
     ...(allOff === undefined ? {} : { all_off: allOff }),
+    ...(staysHome === undefined ? {} : { stays_home: staysHome }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
@@ -648,7 +681,7 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 }
 
 async function startServers(
-  { setup, own, appHome, asking, note, signal }: WorkOptions,
+  { setup, own, appHome, asking, staysHome, note, signal }: WorkOptions,
   contract: TaskContract,
   judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
   opened: Opened,
@@ -659,16 +692,22 @@ async function startServers(
     ...own.servers,
     ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
   ];
-  const servers = found.map(({ settings }) => settings);
+  // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
+  const isAway = ({ settings }: (typeof found)[number]) =>
+    staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
+  for (const { settings } of found.filter(isAway))
+    note(`the server ${settings.name} is not there, ${AT_HOME}`);
+  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
-  if (asking.sitting === null && servers.some(({ kind }) => kind === "stdio"))
+  const hasPerson = mayAllow(asking.sitting);
+  if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))
     note("servers that are programs do not start, because nobody is here to allow it");
   const all = new McpServers({
     contract,
     kernel: judges.kernel,
     approver: judges.approver,
     registry: judges.registry,
-    servers: servers.filter(({ kind }) => kind !== "stdio" || asking.sitting !== null),
+    servers: servers.filter(({ kind }) => kind !== "stdio" || hasPerson),
     homes: join(appHome, "run", "servers"),
   });
   opened.add(all, (one) => one.close());

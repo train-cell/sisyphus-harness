@@ -1,0 +1,14 @@
+{
+  "name": "@harness/browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The browser of a run (plan H9): Chromium with a profile of its own, every request judged by the address policy, screenshots at three sizes. Off by default, switched on by the flag browser.enabled",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

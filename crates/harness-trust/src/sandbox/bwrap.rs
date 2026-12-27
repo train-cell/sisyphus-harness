@@ -1,10 +1,10 @@
 //! The arguments of `bwrap` on Linux. Nothing is there but what they name.
 
 use super::folder::PrivateFolder;
-use super::pattern::closed_in;
+use super::layers::{Layer, Way, held, opened};
 use super::plan::{Plan, refuse};
 use crate::error::Result;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Programs and libraries of the system, bound when they exist. Of `/etc` only what a program needs to start and to check a
 /// certificate.
@@ -32,7 +32,7 @@ fn text(path: &Path) -> Result<String> {
 }
 
 /// Everything between `bwrap` and `--seccomp`. A later bind lies over an earlier one, so the order is: the system, what may
-/// be read, what may be changed, what is protected in it, and last what is hidden.
+/// be read, what may be changed, what is protected in it, and last what is hidden (`layers`).
 pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     // Every namespace is new: processes, network, users, messages between processes, host name, control groups.
     let mut found: Vec<String> = [
@@ -46,128 +46,48 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     ]
     .map(str::to_owned)
     .to_vec();
-    let mut bind = |how: &str, path: &Path| -> Result<()> {
-        found.extend([how.to_owned(), text(path)?, text(path)?]);
-        Ok(())
-    };
     for path in SYSTEM {
-        bind("--ro-bind-try", Path::new(path))?;
+        found.extend(["--ro-bind-try", path, path].map(str::to_owned));
     }
-    drop(bind);
+    if plan.courier.is_some() {
+        let users = text(&folder.users())?;
+        found.extend(["--ro-bind", &users, "/etc/passwd"].map(str::to_owned));
+    }
     found.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"].map(str::to_owned));
-    let mut bind = |how: &str, path: &Path| -> Result<()> {
-        found.extend([how.to_owned(), text(path)?, text(path)?]);
-        Ok(())
+    let own = Layer {
+        way: Way::Write,
+        place: folder.inside().to_path_buf(),
     };
-    for path in plan.tools.iter().chain(&plan.project) {
-        bind("--ro-bind", path)?;
-    }
-    // What git makes later, like `packed-refs`, a command that runs already does not see here.
-    for path in &plan.git {
-        bind("--ro-bind-try", path)?;
-    }
-    // Nothing can be bound over a name that is not there yet, so a new file of the scope stays closed for commands here.
-    for path in plan.writable.iter().filter(|path| path.exists()) {
-        bind("--bind", path)?;
-    }
-    bind("--bind", folder.inside())?;
-    let folders = |places: &[PathBuf]| {
-        places
-            .iter()
-            .filter(|path| path.is_dir())
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    let writable = folders(&plan.writable);
-    for root in &writable {
-        bind("--ro-bind-try", &root.join(".git"))?;
-    }
-    for path in &plan.protected {
-        bind("--ro-bind-try", path)?;
-    }
-    if !plan.frozen.is_empty() {
-        for root in &writable {
-            for path in closed_in(root, &plan.frozen)
-                .ok_or_else(|| refuse("the project is too large to be searched"))?
-            {
-                // A bind holds what a link leads to, and the link itself could be led to something else.
-                if path.is_symlink() {
-                    return Err(refuse(
-                        "a folder of packages is a link, and nothing holds it here",
-                    ));
-                }
-                bind("--ro-bind-try", &path)?;
-                // Through a link such a bind would open a folder outside of the project.
-                let is_folder = |open: &PathBuf| open.is_dir() && !open.is_symlink();
-                for open in plan.open_in(&path).into_iter().filter(is_folder) {
-                    bind("--bind", &open)?;
-                }
-            }
-        }
-    }
-    if !plan.ring0.is_empty() {
-        let patterns: Vec<(String, Vec<String>)> = plan
-            .ring0
-            .iter()
-            .map(|pattern| (ring0_form(pattern), Vec::new()))
-            .collect();
-        for root in &writable {
-            for path in closed_in(root, &patterns)
-                .ok_or_else(|| refuse("the project is too large to be searched"))?
-            {
-                bind("--ro-bind", &path)?;
-            }
-        }
-    }
-    // What is there. A new one comes only with a folder that is moved or under a new name, and `Kept::put_aside` finds it afterwards.
-    for path in plan.kept.places() {
-        bind("--ro-bind-try", path)?;
-    }
-    let mut hidden = plan.hidden.clone();
-    hidden.extend(plan.keys.iter().cloned());
-    if !plan.unreadable.is_empty() {
-        for root in folders(&plan.project).iter().chain(&writable) {
-            let names = closed_in(root, &plan.unreadable)
-                .ok_or_else(|| refuse("the project is too large to be searched"))?;
-            hidden.extend(names);
-        }
-    }
-    hidden.sort();
-    hidden.dedup();
-    for path in hidden
-        .iter()
-        .filter(|path| plan.opened().any(|root| path.starts_with(root)))
-    {
-        if path.is_dir() {
-            found.extend([
-                "--perms".to_owned(),
-                "0000".to_owned(),
-                "--tmpfs".to_owned(),
-                text(path)?,
-            ]);
-            found.extend(["--remount-ro".to_owned(), text(path)?]);
-        } else if path.exists() {
-            found.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), text(path)?]);
-        }
+    let layers = opened(plan).into_iter().chain([own]).chain(held(plan)?);
+    for layer in layers {
+        found.extend(drawn(&layer)?);
     }
     found.extend(["--chdir".to_owned(), text(&plan.folder)?]);
     Ok(found)
 }
 
-/// A pattern of the Ring 0 list for a walk: the folder itself is found, so its content needs no line of its own.
-fn ring0_form(pattern: &str) -> String {
-    format!(
-        "**/{}",
-        pattern.trim_start_matches("**/").trim_end_matches("/**")
-    )
+fn drawn(layer: &Layer) -> Result<Vec<String>> {
+    let place = text(&layer.place)?;
+    let words: Vec<&str> = match layer.way {
+        Way::Read => vec!["--ro-bind", &place, &place],
+        Way::ReadIfThere => vec!["--ro-bind-try", &place, &place],
+        Way::Write => vec!["--bind", &place, &place],
+        Way::Hide if layer.place.is_dir() => {
+            let empty = ["--perms", "0000", "--tmpfs", &place];
+            empty.into_iter().chain(["--remount-ro", &place]).collect()
+        }
+        Way::Hide => vec!["--ro-bind", "/dev/null", &place],
+    };
+    Ok(words.into_iter().map(str::to_owned).collect())
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
     use super::*;
-    use crate::sandbox::SandboxSpec;
+    use crate::sandbox::{Courier, SandboxSpec};
     use std::fs;
+    use std::path::PathBuf;
 
     fn case(change: impl FnOnce(&mut SandboxSpec)) -> (Vec<String>, PathBuf, PathBuf) {
         let temporary = tempfile::tempdir().unwrap();
@@ -369,6 +289,23 @@ mod tests {
         let trust = trust.to_str().unwrap();
         assert!(at(&found, &["--bind", whole, whole]) < at(&found, &["--ro-bind", trust, trust]));
         assert!(!found.contains(&project.join("crates/other").to_str().unwrap().to_owned()));
+    }
+
+    /// `ssh` hears that there is one user, and nothing of the others.
+    #[test]
+    fn a_courier_finds_a_list_with_one_user() {
+        let (found, ..) = case(|spec| {
+            spec.writable.clear();
+            spec.courier = Some(Courier {
+                files: Vec::new(),
+                sign: String::new(),
+            });
+        });
+        let list = found.iter().position(|word| word == "/etc/passwd").unwrap();
+        assert_eq!(found[list - 2], "--ro-bind");
+        assert!(found[list - 1].ends_with("/users"), "{found:?}");
+        let (found, ..) = case(|_| {});
+        assert!(!found.contains(&"/etc/passwd".to_owned()));
     }
 
     /// A scope can name one file, or a file that is not there yet.

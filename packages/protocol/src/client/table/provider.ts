@@ -4,7 +4,7 @@
  */
 import type { JsonValue } from "../../reader.ts";
 import { anyJson, bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { type Specs, WORKER } from "./shape.ts";
+import { type NoParams, OWNER_SYSTEM, type Specs, WORKER } from "./shape.ts";
 
 export interface ProviderAsk {
   readonly run_id: string;
@@ -87,12 +87,41 @@ const providerPiece = object<ProviderPiece>({
   most_micro_usd: nullable(int),
 });
 
+export interface ProviderLoad {
+  /** The ID of a provider in `config/models.json`. */
+  readonly provider: string;
+  /** Requests that have not ended. */
+  readonly open: number;
+  /** Those of them of whose answer nothing has come yet. */
+  readonly waiting: number;
+}
+
+const providerLoad = object<ProviderLoad>({ provider: str, open: int, waiting: int });
+
+export interface ProvidersNow {
+  /** By name. A provider without a request is not there. */
+  readonly providers: ProviderLoad[];
+}
+
+const providersNow = object<ProvidersNow>({ providers: list(providerLoad) });
+
+const none = object<NoParams>({});
+
 export interface ProviderMethods {
+  "provider.now": { params: NoParams; result: ProvidersNow };
   "provider.open_request": { params: ProviderAsk; result: ProviderAsked };
   "provider.read_answer": { params: ProviderRead; result: ProviderPiece };
 }
 
 export const providerSpecs: Specs<ProviderMethods> = {
+  "provider.now": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "ProvidersNow" },
+    params: none,
+    result: providersNow,
+  },
   "provider.open_request": {
     principals: WORKER,
     writes: true,

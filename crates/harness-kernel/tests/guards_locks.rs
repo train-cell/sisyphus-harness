@@ -73,6 +73,52 @@ fn a_lock_belongs_to_its_connection_and_ends_with_it() {
     }
 }
 
+/// `daemon status` asks this: it takes nothing, so it cannot make a second program believe that one works already.
+#[test]
+fn who_holds_a_lock_is_told_without_touching_it_and_nobody_after_its_connection() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let (mut one, mut owner) = (home.system(), home.owner());
+    let name = json!({"kind": "resource", "name": "daemon"});
+    let holder =
+        |client: &mut Client| ok(client, "guards.lock_holder", name.clone())["holder"].clone();
+    assert_eq!(holder(&mut owner), Value::Null);
+    let ask = json!({"locks": [name], "owner": "daemon-1"});
+    let now = || {
+        let now = time::OffsetDateTime::now_utc();
+        harness_ledger::clock::utc_text(now.unix_timestamp() * 1000 + i64::from(now.millisecond()))
+    };
+    // Nobody has it, although somebody has just looked.
+    let before = now();
+    ok(&mut one, "guards.acquire_lock", ask.clone());
+    let after = now();
+    let found = holder(&mut owner);
+    assert_eq!(found["owner"], json!("daemon-1"));
+    let since = found["since_utc"].as_str().unwrap().to_owned();
+    assert!(since.ends_with('Z') && since.len() == 24, "{since}");
+    assert!(
+        before <= since && since <= after,
+        "{before} {since} {after}"
+    );
+    // Asking for it again is not a new beginning.
+    ok(&mut one, "guards.acquire_lock", ask);
+    assert_eq!(holder(&mut owner), found);
+    assert_eq!(
+        ok(
+            &mut owner,
+            "guards.lock_holder",
+            json!({"kind": "resource", "name": "other"})
+        )["holder"],
+        Value::Null
+    );
+    drop(one);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while holder(&mut owner) != Value::Null {
+        assert!(Instant::now() < deadline, "it is still held");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// One program may hold one connection for many runs. Two of them are two owners.
 #[test]
 fn two_owners_of_one_connection_do_not_share_a_lock() {
