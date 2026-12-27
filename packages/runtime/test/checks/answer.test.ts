@@ -114,6 +114,25 @@ describe("a call is refused", () => {
     expect(codeOf([callOf(extra)])).toBe(code);
   });
 
+  it("with what the tool adds for a model whose arguments do not fit, and only then", () => {
+    const asked: unknown[] = [];
+    const helpful: ToolShape = {
+      ...(tools.get("edit") as ToolShape),
+      explains: (values) => {
+        asked.push(values);
+        return "path is the name of a file";
+      },
+    };
+    const saying = new Map([[helpful.name, helpful]]);
+    const detailOf = (args: string) =>
+      checkAnswer(wireOf([callOf({ args })]), saying, true).calls[0]?.defect?.detail ?? null;
+    expect(detailOf("{}")).toMatch(/path.*: path is the name of a file$/);
+    // Also when the vendor's check would have bent the value.
+    expect(detailOf('{"path":7}')).toMatch(/^wrong type at path: path is the name of a file$/);
+    expect(detailOf('{"path":"a"}')).toBeNull();
+    expect(asked).toEqual([{}, { path: 7 }]);
+  });
+
   it("when its ID is there twice, and both calls say so", () => {
     const checked = checkAnswer(
       wireOf([callOf(), callOf({ name: "report", args: "{}" })]),

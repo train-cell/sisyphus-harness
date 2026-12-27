@@ -77,6 +77,49 @@ describe("anchors", () => {
     expect([intel.edits, read(root, "a.txt")]).toEqual([[], TEXT]);
   });
 
+  // The calls that a model of 35 billion parameters made on 2026-12-27, before it found the form.
+  it("say what was expected when a model gives the text of a line for them", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, intel, root } = at;
+    const [one = "", two = ""] = await marksOf(at);
+    const now = digest(TEXT);
+    const told = async (values: object) => {
+      const { code, text } = await call("edit", { path: "a.txt", ...values });
+      return [code, text] as const;
+    };
+    const noText = await told({ digest: now, edits: [{ from: "ένα", to: "νέα" }] });
+    expect(noText[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(noText[1]).toContain("edits[0].text");
+    expect(noText[1]).toContain(
+      "the new lines go into text. to is the anchor of the last old line",
+    );
+    const noDigest = await told({ edits: [{ old: "ένα", text: "νέα" }] });
+    expect(noDigest[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(noDigest[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    // Lines of the file in the place of the digest: the file is as it was, so reading it again would help nobody.
+    const lines = await told({
+      digest: `${one}|ένα\n${two}|δύο`,
+      edits: [{ from: one, text: "x" }],
+    });
+    expect(lines[0]).toBe("ERR_EDIT_INVALID");
+    expect(lines[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    for (const edit of [
+      { from: "ένα", text: "νέα" },
+      { from: one, to: "δύο και κάτι", text: "νέα" },
+      { after: "if len(argv) < 2:", text: "νέα" },
+    ]) {
+      const [code, text] = await told({ digest: now, edits: [edit] });
+      expect([edit, code]).toEqual([edit, "ERR_EDIT_INVALID"]);
+      expect(text).toContain("the signs before | in what read gave");
+      expect(text).toContain("old");
+      expect(text).not.toMatch(/ένα|δύο|argv/);
+    }
+    expect([intel.edits, read(root, "a.txt")]).toEqual([[], TEXT]);
+    // What fits is not explained.
+    const right = await told({ digest: now, edits: [{ from: one, text: "νέα" }] });
+    expect(right[1]).toContain("a.txt is changed");
+  });
+
   it("become line numbers while the program is gone, and edits go on", async () => {
     const at = await edited("anchored", TEXT, { canLose: true });
     const { call, root, losesCodeProgram } = at;
