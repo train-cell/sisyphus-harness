@@ -6,7 +6,7 @@
  * stands in: the model, which is outside of us. It answers everything with the same words, so it has forgotten what was agreed.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -33,8 +33,12 @@ interface Played {
   close(): Promise<void>;
 }
 
-/** A server as Ollama is one, with these models. `host` is the address at which it listens. */
-async function play(models: readonly string[], host = "127.0.0.1"): Promise<Played> {
+/** A server as Ollama is one, with these models. `host` is the address at which it listens, and `key` the one without which nobody gets an answer. */
+async function play(
+  models: readonly string[],
+  host = "127.0.0.1",
+  key: string | null = null,
+): Promise<Played> {
   const requests: string[] = [];
   const details = { quantization_level: "Q4_K_M" };
   const known: Readonly<Record<string, unknown>> = {
@@ -46,6 +50,11 @@ async function play(models: readonly string[], host = "127.0.0.1"): Promise<Play
     requests.push(request.url ?? "");
     const pieces: Buffer[] = [];
     for await (const piece of request) pieces.push(piece as Buffer);
+    if (key !== null && request.headers.authorization !== `Bearer ${key}`) {
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end('{"error":{"message":"no key"}}');
+      return;
+    }
     if (request.url !== "/v1/chat/completions") {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify(known[request.url ?? ""] ?? { models: [] }));
@@ -95,8 +104,8 @@ afterEach(async () => {
   await shop.close();
 });
 
-const serving = async (models: readonly string[], host?: string): Promise<Played> => {
-  const made = await play(models, host);
+const serving = async (models: readonly string[], host?: string, key?: string): Promise<Played> => {
+  const made = await play(models, host, key);
   served.push(made);
   return made;
 };
@@ -205,26 +214,64 @@ describe("with what a night works", () => {
     expect(dear?.critic.command).toContain("--max-cost");
   });
 
-  it("says that the arm cannot work, that the server does not answer, or that there is no model at all", async () => {
+  it("says that the server does not answer, or that there is no model at all", async () => {
     shop.models({ providers: [] });
     expect((await hands()).without).toEqual([{ code: "no_model", model: "" }]);
     const gone = await serving(["small"]);
     shop.models({ providers: [provider("here", gone, local("small"))] });
-    // An attempt has an empty home without the keys of the person. So the arm could not work, and each attempt would fail.
-    const keyed = { ...provider("here", gone, local("small")), secret: "of.the.server" };
-    shop.models({ providers: [keyed] });
-    await shop.at.owner.call("trust.secret_set", {
-      name: "of.the.server",
-      value: "a-word-of-a-test",
-    });
-    measured("here", "small");
-    const [asked] = (await hands()).without;
-    expect(asked).toMatchObject({ code: "no_arm", model: "here/small" });
-    expect(asked?.why).toContain("key");
-    expect(gone.answers()).toBe(0);
-    shop.models({ providers: [provider("here", gone, local("small"))] });
     await gone.close();
     expect((await hands()).without).toEqual([{ code: "no_answer", model: "here/small" }]);
+  });
+});
+
+describe("what an attempt needs and does not have by itself", () => {
+  it("a server that wants a key is left out with a reason before any attempt, when the attempt cannot have the key", async () => {
+    const key = "a-word-of-a-test";
+    const strict = await serving(["small"], undefined, key);
+    // The settings name no key for it, so every attempt would hear 401.
+    shop.models({ providers: [provider("here", strict, local("small"))] });
+    expect((await hands()).without).toEqual([{ code: "wants_key", model: "here/small" }]);
+
+    // They name one, and nobody has stored it.
+    const keyed = { ...provider("here", strict, local("small")), secret: "of.the.server" };
+    shop.models({ providers: [keyed] });
+    expect((await hands()).without).toEqual([{ code: "no_key", model: "here/small" }]);
+
+    // The kernel of the person has it, and a debug build gives it to no other kernel. The one of an attempt is another one.
+    await shop.at.owner.call("trust.secret_set", { name: "of.the.server", value: key });
+    measured("here", "small");
+    const { hands: made, without } = await hands();
+    expect(made).toEqual([]);
+    expect(without).toEqual([
+      {
+        code: "no_key_there",
+        model: "here/small",
+        why: expect.stringContaining("the key of here/small"),
+      },
+    ]);
+    expect(JSON.stringify(without)).not.toContain(key);
+    expect(strict.answers()).toBe(0);
+  });
+
+  it("works with the Node of this program, also when the PATH is short or has another one first", async () => {
+    const here = await serving(["small"]);
+    shop.models({ providers: [provider("here", here, local("small"))] });
+    measured("here", "small");
+    // stands in: an old Node that a login shell or launchd finds first.
+    const old = join(shop.at.home, "old");
+    mkdirSync(old);
+    writeFileSync(join(old, "node"), "#!/bin/sh\necho 'an old one' >&2; exit 9\n", { mode: 0o755 });
+    const before = process.env.PATH;
+    try {
+      for (const path of ["/usr/bin:/bin", `${old}:/usr/bin:/bin`]) {
+        process.env.PATH = path;
+        const { hands: made, without } = await hands();
+        expect(without).toEqual([]);
+        expect((made[0]?.arm.command as string[] | undefined)?.[0]).toBe(process.execPath);
+      }
+    } finally {
+      process.env.PATH = before;
+    }
   });
 });
 
@@ -335,7 +382,10 @@ describe("a night of the lasting program", () => {
 });
 
 it("a message about the night goes out in the morning and wakes nobody up", () => {
-  expect(morningAfter(new Date(2026, 11, 28, 3, 40))).toEqual(new Date(2026, 11, 28, 8));
-  const late = new Date(2026, 11, 28, 9, 5);
-  expect(morningAfter(late)).toEqual(late);
+  const eight = new Date(2026, 11, 28, 8);
+  expect(morningAfter(new Date(2026, 11, 28, 3, 40))).toEqual(eight);
+  // The person has set the hour to 23, and there was little to do.
+  expect(morningAfter(new Date(2026, 11, 27, 23, 10))).toEqual(eight);
+  const byDay = new Date(2026, 11, 28, 9, 5);
+  expect(morningAfter(byDay)).toEqual(byDay);
 });

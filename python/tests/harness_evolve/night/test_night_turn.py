@@ -16,7 +16,7 @@ from tests.harness_evolve.night.night_support import DAY, Nights, nights, stop
 from tests.harness_evolve.observe.evolve_support import CORRECTIONS, Json, Work
 from tests.harness_evolve.propose.propose_support import Desk, a_case, using
 from tests.harness_evolve.propose.test_learned import skill_waits
-from tests.harness_evolve.prove.prove_support import SEEN, attempts_in
+from tests.harness_evolve.prove.prove_support import SEEN
 from tests.harness_evolve.rollout.rollout_support import SETTING, Road
 from tests.harness_memory.memory_support import a_lab
 from tests.harness_protocol.client_support import keep_secrets
@@ -69,9 +69,8 @@ def test_a_begun_proof_comes_first_then_the_oldest_proposal_and_a_case_at_last(
 
     # Nobody has shown the weakness of the older one, so its proof cannot begin. It keeps the other
     # one back for no night.
-    trials = nights.desk.home / "evals" / "trials"
     night = nights.started("--hands", str(nights.hands(nights.hand())))
-    nights.waits_until(lambda: any(attempts_in(one) for one in trials.glob("*")), "the proof")
+    nights.waits_until(lambda: nights.attempts() >= 1, "the proof", night)
     assert stop(night)[0] == 130
     assert [one["about"] for one in nights.record()["steps"]] == [
         older.candidate_id,
@@ -98,8 +97,7 @@ def test_a_lesson_for_a_skill_has_one_example_and_keeps_nothing_back(nights: Nig
 def test_the_same_critic_is_not_asked_every_night_and_another_one_is(nights: Nights) -> None:
     made = shown_and_proposed(nights)
     night = nights.started("--hands", str(nights.hands(nights.hand())))
-    trials = nights.desk.home / "evals" / "trials"
-    nights.waits_until(lambda: any(attempts_in(one) for one in trials.glob("*")), "the proof")
+    nights.waits_until(lambda: nights.attempts() >= 1, "the proof", night)
     stop(night)
     # The gate has seen everything else, and the yes of this critic was not enough for it.
     still: Json = {"check": "critic", "state": "open", "code": "DEFER_OWNER_REVIEW"}
@@ -115,7 +113,7 @@ def test_the_same_critic_is_not_asked_every_night_and_another_one_is(nights: Nig
     another = nights.hand(critic={"command": ["/usr/bin/true"], "model": "local/new"})
     given = nights.hands(another)
     night = nights.started("--hands", str(given), day="2026-12-29")
-    nights.waits_until(lambda: nights.requests() > asked, "the proof goes on")
+    nights.waits_until(lambda: nights.requests() > asked, "the proof goes on", night)
     stop(night)
 
 
@@ -123,9 +121,8 @@ def test_a_proof_does_not_go_on_with_another_program_than_the_one_it_began_with(
     nights: Nights,
 ) -> None:
     made = shown_and_proposed(nights)
-    trials = nights.desk.home / "evals" / "trials"
     night = nights.started("--hands", str(nights.hands(nights.hand())))
-    nights.waits_until(lambda: any(attempts_in(one) for one in trials.glob("*")), "the proof")
+    nights.waits_until(lambda: nights.attempts() >= 1, "the proof", night)
     stop(night)
     asked = nights.requests()
 

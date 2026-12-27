@@ -14,9 +14,11 @@ owner has allowed that.
 from __future__ import annotations
 
 import json
+import signal
+import threading
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -29,8 +31,8 @@ from harness_evolve.clock import Clock
 from harness_evolve.economics.used import OPEN, Used, folder_for, used_by, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.night import words
+from harness_evolve.night.book import FOLDER, PROVE, SHOW, Book, last_nights
 from harness_evolve.night.book import PROPOSE as PROPOSED
-from harness_evolve.night.book import PROVE, SHOW, Book, last_nights
 from harness_evolve.night.hands import NO_HANDS, Hand, Hands
 from harness_evolve.night.words import Said, said
 from harness_evolve.observe import Case, open_cases, reproduce
@@ -141,7 +143,10 @@ class Night:
             self._book = Book(self._home, self._clock, self._night)
             yield
         finally:
-            self._system.call("guards.release_lock", lock)
+            # intentionally ignored: the lock ends with this connection anyway. When the kernel has
+            # gone in the middle, the first error has to be heard and not this one.
+            with suppress(KernelError):
+                self._system.call("guards.release_lock", lock)
 
     def _look(self) -> Json:
         if (why := self._closed()) is not None:
@@ -191,9 +196,15 @@ class Night:
 
     def _to_do(self, left: list[Said]) -> Iterator[Task]:
         """In the order of their turn. Each is worked out when the one before it came to nothing."""
-        yield from (Task(candidate=one) for one in self._open(left))
+        if self._brake() is not None:
+            # After too many failures in a row nothing goes on until the owner has looked.
+            return
+        pause = self._pause_of_the_month()
+        for one in self._open(left):
+            if pause is None or self._is_wished(one, pause):
+                yield Task(candidate=one)
         # Whoever goes on in the same night after an end begins nothing new.
-        if self._has_ended_one or self._new_ones_wait() is not None:
+        if self._has_ended_one or pause is not None:
             return
         cases = open_cases(self._system, self._clock).cases
         ranked = rank([(case, self._proposer.worth_before(case)) for case in cases])
@@ -267,21 +278,32 @@ class Night:
         code, model, why = next(iter(self._hands.without), (words.NO_MODEL, "", ""))
         return said(code, model=model, why=why)
 
-    def _new_ones_wait(self) -> Said | None:
-        """Why no new trial begins. The kernel says so again at the lock; here nobody pays for
-        examples first."""
-        if self._system.call("ability.brake", {})["everybody"]["holds"]:
-            return said(words.BRAKE)
-        if self._system.call("promotion.accounts", {"limit": 1})["pause"] is not None:
-            return said(words.MONTH)
-        return None
+    def _brake(self) -> Said | None:
+        """The kernel stops new trials and new versions by it, and no proof that has its money. A
+        proof that nobody may follow would only spend."""
+        holds = self._system.call("ability.brake", {})["everybody"]["holds"]
+        return said(words.BRAKE) if holds else None
+
+    def _pause_of_the_month(self) -> Json | None:
+        found: Json | None = self._system.call("promotion.accounts", {"limit": 1})["pause"]
+        return found
+
+    def _is_wished(self, candidate: Json, pause: Json) -> bool:
+        """In the pause the kernel lets a trial begin only when the owner has asked for its case. So
+        a proposal that is newer than the pause has that word, and an older one waits."""
+        asks = asks_for(self._system, candidate["candidate_id"])
+        run = None if asks is None else run_of(self._system, asks)
+        began = pause["began_at"]
+        return run is not None and began is not None and run["created_at"] >= began
 
     def _nothing(self, left: list[Said]) -> Said:
         """Why nothing (more) was done, the first reason that a person can use."""
         if self._has_ended_one:
             return said(words.ONE_A_NIGHT)
-        if (why := self._new_ones_wait()) is not None:
+        if (why := self._brake()) is not None:
             return why
+        if self._pause_of_the_month() is not None:
+            return said(words.MONTH)
         if not left:
             return said(words.NO_CASE)
         first = left[0]
@@ -314,13 +336,17 @@ class Night:
         if task.case is not None:
             most = self._proposer.whole_of(task.case).dollars
             cost = None if most is None else float(most.number)
-            left = allowed - self._spent()
+            name = None
         else:
             assert task.candidate is not None
-            asks = asks_for(self._system, task.candidate["candidate_id"])
+            name = str(task.candidate["candidate_id"])
+            asks = asks_for(self._system, name)
             works = None if asks is None else run_of(self._system, works_of(asks))
             cost = None if works is None else works["contract"]["caps"].get("max_cost_usd")
-            left = allowed
+        spent = self._spent(name)
+        if isinstance(spent, Said):
+            return spent
+        left = allowed - spent
         # The estimate comes from the runs in which the weakness was seen. When a model that costs
         # money has cost nothing there, or has no price now, nobody has counted, and 0 fits always.
         if hand.prices is None or not cost:
@@ -330,14 +356,20 @@ class Night:
         shown = ("nobody knows how many", "άγνωστο πόσα") if cost is None else f"{cost:.2f}"
         return said(words.TOO_DEAR, cost=shown, left=f"{max(0.0, left):.2f}")
 
-    def _spent(self) -> float:
-        """What the nights of the last month have spent. A step whose cost nobody knows counts as
-        everything, so nothing new begins after it."""
+    def _spent(self, but: str | None = None) -> float | Said:
+        """What the nights of the last month have spent on everything `but` this candidate, whose
+        whole trial is counted by itself. When a night does not read, or has not counted a step,
+        nobody knows it, and then nothing that costs money begins."""
         total = 0.0
-        for night in last_nights(self._home, self._clock, BUDGET_DAYS):
+        for day, night in last_nights(self._home, self._clock, BUDGET_DAYS).items():
+            if night is None:
+                return said(words.NOT_READ, file=f"{FOLDER}/{day}.json")
             for step in night["steps"]:
-                if step.get("is_paid"):
-                    total += float("inf") if step["cost_usd"] is None else step["cost_usd"]
+                if not step.get("is_paid") or step["about"] == but:
+                    continue
+                if step["cost_usd"] is None:
+                    return said(words.NOT_COUNTED, file=f"{FOLDER}/{day}.json")
+                total += step["cost_usd"]
         return total
 
     # ---------- the steps ----------
@@ -351,10 +383,11 @@ class Night:
         before = _of_the_tries(cases)
         with self._book.step(SHOW, case.case_id, **about) as step:
             try:
-                shown = reproduce(
-                    self._system, self._home, case, hand.arm,
-                    allow_live=not hand.is_local, prices=hand.prices,
-                )  # fmt: skip
+                with self._watched(hand):
+                    shown = reproduce(
+                        self._system, self._home, case, hand.arm,
+                        allow_live=not hand.is_local, prices=hand.prices,
+                    )  # fmt: skip
             finally:
                 step |= _less(_of_the_tries(cases), before)
             step["result"] = "shown" if shown.is_reproduced else "not_shown"
@@ -389,7 +422,8 @@ class Night:
         self._leave_another_program(prover, name, hand)
         with self._book.step(PROVE, name, **more) as step:
             try:
-                found = prover.prove(name)
+                with self._watched(hand):
+                    found = prover.prove(name)
             except EvolveFailure as problem:
                 if problem.code == STOPPED and self._paused:
                     raise EvolveFailure(PAUSED, self._paused) from None
@@ -445,6 +479,34 @@ class Night:
         elif hand.is_away():
             self._paused = f"the work of the night waits: {hand.model} does not answer"
         return self._paused or None
+
+    @contextmanager
+    def _watched(self, hand: Hand) -> Iterator[None]:
+        """In the middle of an attempt too. One whose model has gone would end with an error and
+        count against the change, and one that we stop is made again. The stop is the one of a
+        person at the keyboard, because the arena ends what it has started at that."""
+        is_over = threading.Event()
+        worker = threading.get_ident()
+
+        def look() -> None:
+            # Two looks in a row: a server that is only busy answers the second one.
+            times = 0
+            while times < 2 and not is_over.wait(LOOK_S):
+                times = times + 1 if hand.is_away() else 0
+            if times == 2:
+                self._paused = f"the work of the night waits: {hand.model} does not answer"
+                signal.pthread_kill(worker, signal.SIGINT)
+
+        watch = threading.Thread(target=look, daemon=True)
+        watch.start()
+        try:
+            yield
+        except KeyboardInterrupt:
+            if self._paused:
+                raise EvolveFailure(PAUSED, self._paused) from None
+            raise
+        finally:
+            is_over.set()
 
     def _wait_for_calm(self) -> None:
         """The kernel admits no trial on a busy computer, and the examples have made it busy."""

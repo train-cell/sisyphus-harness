@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { ModelFacts } from "@harness/router";
-import { whyAway } from "../models/ask-port.ts";
+import { wantsKey, whyAway } from "../models/ask-port.ts";
 import { levelOf } from "../models/levels.ts";
 import {
   isLoopback,
@@ -46,7 +46,15 @@ import { NIGHT_DOLLARS, nightDollars } from "./night-settings.ts";
 import { PROGRAM } from "./spawn.ts";
 
 /** Why a model is left out. The engine says it in the words of a person (`python/harness_evolve/night/words.py`). */
-type Why = "no_model" | "not_local" | "no_answer" | "no_key" | "no_arm" | "no_critic";
+type Why =
+  | "no_model"
+  | "not_local"
+  | "no_answer"
+  | "no_key"
+  | "wants_key"
+  | "no_key_there"
+  | "no_arm"
+  | "no_critic";
 
 interface Hand {
   readonly model: string;
@@ -127,7 +135,9 @@ export async function handsOf({ appHome, system, signal }: HandsAsked): Promise<
     const words = wordsOf(one, settingsOf(appHome, one, rows, dollars));
     const found = await checked(words, signal);
     if ("why" in found) {
-      without.push({ code: "no_arm", model: one.name, why: found.why.slice(0, LONGEST_WHY) });
+      // The key of the person lies in the kernel of the person. Only a kernel that keeps its keys in the keychain gives it to an attempt too.
+      const code = one.provider.secret === null ? "no_arm" : "no_key_there";
+      without.push({ code, model: one.name, why: found.why.slice(0, LONGEST_WHY) });
       continue;
     }
     hands.push({
@@ -160,6 +170,8 @@ async function lookAt(
   if (!isHere && !(dollars > 0)) return "not_local";
   if (isHere && (await whyAway(provider.base_url, chosen.info.id, signal)) !== null)
     return "no_answer";
+  if (isHere && provider.secret === null && (await wantsKey(provider.base_url, signal)))
+    return "wants_key";
   const { facts, isLocal, info } = await meet(chosen, signal);
   const settings = provider.models.find(({ id }) => id === info.id);
   if (settings === undefined) throw new TypeError(`${name} is not one of its provider`);
@@ -205,7 +217,8 @@ const armOf = ({ name, facts, isFree }: Usable, program: string, words: readonly
   ...{ name: "now", version: `${program.slice(0, 16)}.${digestOf(facts.version).slice(0, 12)}` },
   ...{ adapter: "generic", stdin: "prompt", usage_dialect: "openai_responses" },
   ...{ model_id: name, local: isFree },
-  command: ["node", START, "work", "--parts", "{part}", ...words],
+  // Not the word `node`: this program can have been started with a short PATH, or with an older one before ours in it.
+  command: [process.execPath, START, "work", "--parts", "{part}", ...words],
 });
 
 const known = (members: Readonly<Record<string, unknown>>): object =>
@@ -285,7 +298,7 @@ async function checked(
   // A short name: the socket of the kernel in it may have 103 letters.
   const home = mkdtempSync(join(tmpdir(), "nh-"));
   try {
-    const child = spawn("node", [START, "check", ...words], {
+    const child = spawn(process.execPath, [START, "check", ...words], {
       ...{ cwd: home, signal, stdio: ["ignore", "pipe", "pipe"] },
       // As the Arena starts it: nothing else of this program counts there.
       env: {

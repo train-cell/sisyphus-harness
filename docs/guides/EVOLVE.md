@@ -118,18 +118,28 @@ each attempt. The critic is another model that was measured (`bench model`, leve
 judges, and the night says so. When none was measured, nothing begins.
 
 **A model that costs money** or is not on this computer is never asked at night. For that there is a yes of its own with an amount:
-`sisyphus flags set trust.night_dollars 20` is for 30 days, only you can set it, and the whole trial has to fit into it before it begins. `config/limits.json`
-has to allow it too. When nobody knows what a trial would cost, it does not begin.
+`sisyphus flags set trust.night_dollars 20` is for 30 days and for all changes together. Only you can set it, and the whole trial has to fit into what is left
+of it before it begins. `config/limits.json` has to allow it too. When nobody knows what a trial would cost, or what a night of the last month has
+cost (its record does not read, or a step of it was cut off), nothing that costs money begins, and the night names the file. A record that somebody
+has deleted cannot be seen, so its dollars are not counted.
+
+**A server that wants a key.** Each attempt has an empty home and a kernel of its own. The key gets there only through the keychain of macOS, with a
+release build of the kernel (`docs/guides/ARENA.md`, "The key"). Where it does not, the model is left out with that reason before any attempt.
 
 **What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
 generator of the unseen tasks (it comes with a checkout), 5 GB on the disk, no pause after a month that did not pay, no brake after changes
-that failed one after the other. The private and the sealed tasks are made in your own home, new ones for each batch.
+that failed one after the other. In that pause only what you have asked for goes on (`evolve go-on CASE`), and while the brake holds nothing does
+(`evolve release all`). The private and the sealed tasks are made in your own home, new ones for each batch.
 
 **What comes of it.** Nothing of it is in use while automatic promotion is off, and it is off until you switch it on. What the gate has
 accepted waits for your yes (`evolve show`, `evolve approve`). `daemon status` and `history --nights` say what was tried, how long it took and what it used.
 The record is `$APP_HOME/evals/nights/<day>.json`. It has codes, numbers and one sentence, and no word of a conversation.
 
-You go first: a run of yours stops the proof within seconds, and it goes on at a later look.
+You go first: a run of yours stops the proof within seconds, and it goes on at a later look. So does a server of the model that goes away: the attempt
+that it leaves in the middle is made again and counts against nobody. A server that answers each question with an error is not seen by
+that, and such an attempt counts as one that failed.
+
+A night belongs to the day on which it begins, also after midnight, and the hour that comes twice in October makes no second one.
 
 The lasting program starts two commands for it, and you can do the same:
 

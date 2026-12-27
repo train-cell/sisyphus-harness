@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -193,7 +193,10 @@ class Prover:
         try:
             yield
         finally:
-            self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
+            # intentionally ignored: the lock ends with this connection anyway. When the kernel has
+            # gone in the middle, the first error has to be heard and not this one.
+            with suppress(KernelError):
+                self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
 
     # ---------- what is tried ----------
 

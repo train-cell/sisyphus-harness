@@ -5,12 +5,16 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from harness_evolve.night import hands_in
+from harness_evolve.night.book import Book
+from harness_evolve.night.words import said
 from harness_evolve.observe.reproduce import reproduce
 from harness_evolve.propose import NoProposal, Proposal
+from harness_evolve.propose.runs import asks_for, run_of, works_of
 from harness_evolve.propose.writer import Model
 from harness_protocol.client import KernelError
 from tests.harness_evolve.night.night_support import Nights, nights, stop
@@ -160,12 +164,108 @@ def test_a_yes_with_an_amount_counts_for_a_trial_that_fits_into_it_as_a_whole(
 
     desk.owner.call("flags.set", allows(1_000_000))
     night = nights.started("--hands", str(nights.hands(paid)))
-    nights.waits_until(lambda: nights.requests() >= asked + 3, "the paid model is asked")
+    nights.waits_until(lambda: nights.requests() >= asked + 3, "the paid model is asked", night)
     assert stop(night)[0] == 130
     [step] = nights.record()["steps"]
     assert (step["what"], step["is_paid"], step["cost_usd"] > 0) == ("prove", True, True)
     # What it has cost is missing from what is left for the next one.
     assert nights.inside(paid)._spent() == pytest.approx(step["cost_usd"])
+    assert nights.inside(paid)._spent(made.candidate_id) == 0
+
+
+def cost_a_night(nights: Nights, day: str, about: str, dollars: float) -> None:
+    """A night that has spent something, as the engine writes it down."""
+    book = Book(nights.desk.home, nights.desk.clock, day)
+    with book.step("prove", about, is_paid=True) as step:
+        step |= {"result": "undecided", "cost_usd": dollars}
+    book.end(said("one_a_night"))
+
+
+def test_the_money_of_a_month_is_one_amount_for_all_changes_together(
+    nights: Nights, tmp_path: Path
+) -> None:
+    """Of a change that waits, too: a home can have many of them."""
+    desk = nights.desk
+    desk.budget(day={"max_cost_usd": 1_000_000})
+    case = using(a_case("context_loss"), SEEN)
+    case = replace(case, occasions=tuple(replace(one, cost_usd=0.01) for one in case.occasions))
+    made = desk.propose(case)
+    assert isinstance(made, Proposal), made
+    paid = nights.hand(prices=str(priced_at(tmp_path)))
+    paid["arm"]["local"] = False
+    asks = asks_for(desk.system, made.candidate_id)
+    assert asks is not None
+    works = run_of(desk.system, works_of(asks))
+    assert works is not None
+    whole = float(works["contract"]["caps"]["max_cost_usd"])
+    assert whole > 1
+
+    yesterday, before = days_ago(1), days_ago(2)
+    desk.owner.call("flags.set", allows(whole + 1))
+    # What this change itself has used is a part of its own whole trial.
+    cost_a_night(nights, before, made.candidate_id, whole / 2)
+    [task] = nights.inside(paid)._to_do([])
+    hand = nights.inside(paid)._hand_for(task)
+    assert hand is not None
+    assert nights.inside(paid)._too_dear(task, hand) is None
+    # And what another one has used is gone.
+    cost_a_night(nights, yesterday, "cand-of-another", 2)
+    told = nights.works(paid)
+    assert (told["code"], told["steps"], nights.requests()) == ("too_dear", [], 0)
+    assert f"{whole:.2f} dollars, and {whole - 1:.2f} of" in told["said"]["en"]
+
+    # Nobody knows what a night has cost that does not read, or a step that was cut off.
+    place = desk.home / "evals" / "nights" / f"{yesterday}.json"
+    place.write_text("{", encoding="utf-8")
+    told = nights.works(paid)
+    assert (told["code"], told["steps"], nights.requests()) == ("not_read", [], 0)
+    assert f"evals/nights/{yesterday}.json" in told["said"]["el"]
+    place.unlink()
+    with pytest.raises(KeyboardInterrupt):
+        cost_a_night_that_is_cut_off(nights, yesterday)
+    told = nights.works(paid)
+    assert (told["code"], told["steps"], nights.requests()) == ("not_counted", [], 0)
+    # A model of this computer needs none of all this.
+    assert nights.inside()._too_dear(task, hands_in(nights.hands(nights.hand())).all[0]) is None
+
+
+def cost_a_night_that_is_cut_off(nights: Nights, day: str) -> None:
+    book = Book(nights.desk.home, nights.desk.clock, day)
+    with book.step("prove", "cand-of-another", is_paid=True):
+        raise KeyboardInterrupt
+
+
+def days_ago(count: int) -> str:
+    return (datetime.now(UTC) - timedelta(days=count)).date().isoformat()
+
+
+def test_after_too_many_failures_in_a_row_nothing_goes_on_until_the_owner_has_looked(
+    nights: Nights,
+) -> None:
+    desk = nights.desk
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    nights.went_wrong()
+    waits = desk.propose(a_case("context_loss", model_id="other"))
+    assert isinstance(waits, Proposal), waits
+    for number in range(5):
+        bad = desk.propose(a_case("wrong_tool", model_id=f"m{number}"))
+        assert isinstance(bad, Proposal), bad
+        desk.owner.call("promotion.reject", {"candidate_id": bad.candidate_id, "reason": "όχι"})
+    assert desk.system.call("ability.brake", {})["everybody"]["holds"]
+
+    # Not the case, and not the change that waited before: a calm sentence, each night the same.
+    other = nights.hand(model="local/other")
+    for day in ("2026-12-27", "2026-12-28"):
+        told = nights.works(other, nights.hand(), day=day)
+        assert (told["code"], told["steps"]) == ("brake", [])
+    assert "evolve release all" in told["said"]["en"]
+    assert nights.requests() == 0
+
+    desk.owner.call("ability.release_brake", {"command_id": "looked", "model": None})
+    tasks = nights.inside(other, nights.hand())._to_do([])
+    first = next(tasks)
+    assert first.candidate is not None
+    assert first.candidate["candidate_id"] == waits.candidate_id
 
 
 def test_after_a_month_that_did_not_pay_no_night_begins_something_new(
@@ -183,12 +283,27 @@ def test_after_a_month_that_did_not_pay_no_night_begins_something_new(
     measured(desk, model, "able", ABLE)
     writer = writes(tmp_path, {"text": "", "tokens": 700, "cost_usd": 0.0}, model)
     assert isinstance(desk.propose(case, artifact_id=RULE, writer=writer), NoProposal)
-    desk.clock.advance(timedelta(days=32))
-    clock.write_text(json.dumps(32 * 24 * 60 * 60 * 1000))
+    a_day = 24 * 60 * 60 * 1000
+    desk.clock.advance(timedelta(days=29))
+    clock.write_text(json.dumps(29 * a_day))
+    before = desk.propose(a_case("wrong_project"))
+    assert isinstance(before, Proposal), before
+    desk.clock.advance(timedelta(days=3))
+    clock.write_text(json.dumps(32 * a_day))
     nights.went_wrong()
-    assert isinstance(desk.propose(a_case("wrong_tool")), NoProposal)
+    asked_for = a_case("wrong_tool")
+    assert isinstance(desk.propose(asked_for), NoProposal)
 
+    # Neither the case nor the change that waited since before the pause.
     told = nights.inside().go()
     assert (told["code"], told["steps"]) == ("month", [])
     assert "evolve go-on" in told["said"]["en"]
-    nothing_was_begun(nights)
+    assert nights.requests() == 0
+
+    # What the owner has asked for goes on all the same, and nothing else.
+    desk.owner.call("promotion.go_on", {"cluster_id": asked_for.case_id})
+    wished = desk.propose(asked_for)
+    assert isinstance(wished, Proposal), wished
+    [task] = nights.inside()._to_do([])
+    assert task.candidate is not None
+    assert task.candidate["candidate_id"] == wished.candidate_id

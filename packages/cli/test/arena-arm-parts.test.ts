@@ -56,9 +56,10 @@ interface Ended {
 async function attempt(words: readonly string[]): Promise<Ended> {
   const [home, work] = [join(folder, "h"), join(folder, "w")];
   for (const one of [home, work]) mkdirSync(one, { mode: 0o700 });
-  const child = spawn("node", [ARM, "work", "--model", MODEL, "--local", ...words], {
+  const child = spawn(process.execPath, [ARM, "work", "--model", MODEL, "--local", ...words], {
     cwd: work,
-    env: { PATH: process.env.PATH ?? "", HOME: folder, TMPDIR: tmpdir(), APP_HOME: home },
+    // The PATH of a program that launchd has started: there is no Node in it.
+    env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: folder, TMPDIR: tmpdir(), APP_HOME: home },
   });
   let [out, err] = ["", ""];
   child.stdout.on("data", (piece) => {

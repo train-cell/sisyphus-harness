@@ -36,8 +36,8 @@ export function improving({
 
 const isReady = (out: string): boolean => (JSON.parse(out) as { code?: unknown }).code === "ready";
 
-/** The hour from which a phone may ring for it. */
-const MORNING = 8;
+/** The hours between which a phone may ring for it. */
+const [MORNING, EVENING] = [8, 22];
 /** What the person hears about: a change that was tried. That something is missing stands in the status, and rings no phone each morning. */
 const TOLD: ReadonlySet<string> = new Set([
   ...["accepted", "by_itself", "rejected", "undecided", "waits", "goes_on"],
@@ -57,11 +57,14 @@ export async function tellMorning(
   await tellPerson(call, { kind: "night_summary", about: night, text, at: morningAfter(now) });
 }
 
-/** Eight o'clock, or now when that is over. */
+/** Now by day, and else the next eight o'clock. A night can begin at eleven in the evening and be over before midnight. */
 export function morningAfter(now: Date): Date {
+  const hour = now.getHours();
+  if (hour >= MORNING && hour < EVENING) return now;
   const morning = new Date(now.getTime());
+  if (hour >= EVENING) morning.setDate(morning.getDate() + 1);
   morning.setHours(MORNING, 0, 0, 0);
-  return morning.getTime() > now.getTime() ? morning : now;
+  return morning;
 }
 
 /** One line for the log: what the night has done or what was missing. */

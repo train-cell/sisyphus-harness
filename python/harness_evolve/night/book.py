@@ -94,12 +94,12 @@ class Book:
         keep(self._place, self._told)
 
 
-def last_nights(app_home: Path, clock: Clock, days: int) -> list[Json]:
-    """The nights of the last days that can be read, the newest first."""
+def last_nights(app_home: Path, clock: Clock, days: int) -> dict[str, Json | None]:
+    """The nights of the last days by their day, the newest first. One that cannot be read is None:
+    it says nothing, and nobody may take it for a night in which nothing was spent."""
     since = (clock.now() - timedelta(days=days)).date().isoformat()
     places: Sequence[Path] = sorted((app_home / FOLDER).glob("*.json"), reverse=True)
-    found = (_read(place) for place in places if place.stem >= since)
-    return [one for one in found if one is not None]
+    return {place.stem: _read(place) for place in places if place.stem >= since}
 
 
 def _read(place: Path) -> Json | None:

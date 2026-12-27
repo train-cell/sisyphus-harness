@@ -25,7 +25,7 @@ from harness_evolve.switches import OBSERVE, PROPOSE
 from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import Json, Task, a_work
 from tests.harness_evolve.propose.propose_support import Desk
-from tests.harness_evolve.prove.prove_support import PLAYED, tasks_at
+from tests.harness_evolve.prove.prove_support import PLAYED, attempts_in, tasks_at
 from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT
 
@@ -91,9 +91,14 @@ class Nights:
         }
         self.told.write_text(json.dumps(said | what), encoding="utf-8")
 
+    @property
+    def silent(self) -> str:
+        """As long as this file is there, the model gives no answer."""
+        return f'while [ -e "{self.folder / "silent"}" ]; do sleep 0.2; done'
+
     def hand(self, **members: object) -> Json:
         """stands in: a model with its harness, which is outside of us."""
-        counts = f'echo asked >> "{self.asked}"; exec "$0" "$@"'
+        counts = f'echo asked >> "{self.asked}"; {self.silent}; exec "$0" "$@"'
         arm = {
             **{"name": "now", "version": "played-1", "adapter": "generic", "local": True},
             "command": [
@@ -168,9 +173,19 @@ class Nights:
         """Each part that the store knows, with the version that is in use, if there is one."""
         return dict(listed(self.desk.system))
 
-    def waits_until(self, is_so: Callable[[], bool], what: str) -> None:
+    def attempts(self) -> int:
+        """How many attempts of proofs have ended, in all trials."""
+        trials = self.desk.home / "evals" / "trials"
+        return sum(len(attempts_in(one)) for one in trials.glob("*"))
+
+    def waits_until(
+        self, is_so: Callable[[], bool], what: str, night: subprocess.Popen[str] | None = None
+    ) -> None:
+        """`night`: the program that has to bring it about. One that has ended brings nothing."""
         end = time.monotonic() + PATIENCE_S
         while not is_so():
+            if night is not None and night.poll() is not None and not is_so():
+                raise AssertionError(f"ended before {what}: {night.communicate()}")
             assert time.monotonic() < end, f"never came: {what}"
             time.sleep(0.05)
 

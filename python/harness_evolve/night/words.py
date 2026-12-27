@@ -17,6 +17,10 @@ NOT_LOCAL: Final = "not_local"
 NO_ANSWER: Final = "no_answer"
 NO_KEY: Final = "no_key"
 NO_ARM: Final = "no_arm"
+WANTS_KEY: Final = "wants_key"
+NO_KEY_THERE: Final = "no_key_there"
+NOT_READ: Final = "not_read"
+NOT_COUNTED: Final = "not_counted"
 NO_CRITIC: Final = "no_critic"
 NO_TASKS: Final = "no_tasks"
 NO_ROOM: Final = "no_room"
@@ -64,6 +68,30 @@ _SAYS: Final[dict[str, Say]] = {
         "Δεν δοκιμάστηκε τίποτα, γιατί το κλειδί του {model} δεν έχει αποθηκευτεί: {command} key "
         "set NAME.",
     ),
+    WANTS_KEY: (
+        "Nothing was tried, because the server of {model} wants a key and config/models.json names "
+        "none for it.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί ο server του {model} ζητά κλειδί και το config/models.json "
+        "δεν λέει ποιο.",
+    ),
+    NO_KEY_THERE: (
+        "Nothing was tried, because {model} wants a key, and an attempt has an empty home without "
+        "it: {why}",
+        "Δεν δοκιμάστηκε τίποτα, γιατί το {model} θέλει κλειδί, και κάθε δοκιμή έχει άδειο σπίτι "
+        "χωρίς αυτό: {why}",
+    ),
+    NOT_READ: (
+        "Nothing that costs money was tried, because the record of a night does not read ({file}), "
+        "so nobody knows what the last month has cost.",
+        "Δεν δοκιμάστηκε τίποτα που κοστίζει, γιατί το αρχείο μιας νύχτας δεν διαβάζεται ({file}), "
+        "και κανείς δεν ξέρει τι κόστισε ο τελευταίος μήνας.",
+    ),
+    NOT_COUNTED: (
+        "Nothing that costs money was tried, because nobody has counted what a step of {file} has "
+        "cost: it was cut off.",
+        "Δεν δοκιμάστηκε τίποτα που κοστίζει, γιατί κανείς δεν μέτρησε τι κόστισε ένα βήμα στο "
+        "{file}: κόπηκε στη μέση.",
+    ),
     NO_ARM: (
         "Nothing was tried, because this harness cannot work with {model} in an empty home: {why}",
         "Δεν δοκιμάστηκε τίποτα, γιατί το harness δεν μπορεί να δουλέψει με το {model} σε άδειο "
@@ -94,10 +122,10 @@ _SAYS: Final[dict[str, Say]] = {
         "τελειώνει την παύση.",
     ),
     BRAKE: (
-        "No new change was tried, because too many changes failed one after the other. Look at "
-        "them first: {command} evolve.",
-        "Δεν δοκιμάστηκε νέα αλλαγή, γιατί πολλές αλλαγές απέτυχαν στη σειρά. Κοίταξέ τες πρώτα: "
-        "{command} evolve.",
+        "No change was tried, because too many of them failed one after the other. Look at them "
+        "({command} evolve), and then let it go on: {command} evolve release all.",
+        "Δεν δοκιμάστηκε αλλαγή, γιατί πολλές απέτυχαν στη σειρά. Κοίταξέ τες ({command} evolve), "
+        "και μετά άσε το να συνεχίσει: {command} evolve release all.",
     ),
     NO_CASE: (
         "Nothing was tried: nothing went wrong again and again that a change could help.",
