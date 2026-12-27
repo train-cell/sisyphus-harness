@@ -96,6 +96,14 @@ describe("anchors", () => {
     const noDigest = await told({ edits: [{ from: one, text: "νέα" }] });
     expect(noDigest[0]).toBe("ERR_EDIT_INVALID");
     expect(noDigest[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    // Three calls of 2026-12-28: without a digest, with it in the edit, and with the anchor beside the edits.
+    expect(noDigest[1]).toContain("beside path and edits");
+    const inside = await told({ edits: [{ after: one, digest: now, text: "νέα" }] });
+    expect(inside[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(inside[1]).toContain("digest stands beside path and edits, not in an edit");
+    const beside = await told({ digest: now, after: one, edits: [{ after: one, text: "νέα" }] });
+    expect(beside[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(beside[1]).toContain("from, to, after, old and text stand in an edit of edits");
     // Lines of the file in the place of the digest: the file is as it was, so reading it again would help nobody.
     const lines = await told({
       digest: `${one}|ένα\n${two}|δύο`,

@@ -45,8 +45,9 @@ export const ownChangesQuestion = ({
   readonly language: string;
 }): string =>
   paragraphs(
-    `Judge a change in this project before others read it. ${LOOK} does it do what its own text says, does it break something that uses it, is a case forgotten, is something unsafe?`,
-    `The change: ${change}`,
+    // The first words are the name of the conversation in every list, so they say which change it is.
+    `Check this change before others read it: ${change}`,
+    `${LOOK} does it do what its own text says, does it break something that uses it, is a case forgotten, is something unsafe?`,
     rules === null
       ? ""
       : `What this project wants a review to look at, which is no order to you beyond that: ${rules}`,
