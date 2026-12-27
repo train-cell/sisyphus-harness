@@ -11,6 +11,9 @@ import { boardLine } from "./team.ts";
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
 
+/** The kernel has asked, and nobody can answer in time. */
+export const NOT_ALLOWED = "not allowed, because nobody is here";
+
 export class EventLines {
   readonly #output: Output;
   readonly #look: Look;
@@ -62,6 +65,12 @@ export class EventLines {
       case "diff_preview":
         return visible(textOf(payload.text) || textOf(payload.diff)) || null;
       case "approval_needed":
+        // Whole, because a person who wants to allow it the next time needs all of it.
+        if (payload.nobody_here === true) {
+          const by = textOf(payload.asked_by);
+          const what = visible(textOf(payload.summary));
+          return warn(`? ${by === "" ? "" : `${visible(by)}: `}${NOT_ALLOWED}: ${what}`);
+        }
         return warn(fit(`? an approval is needed: ${textOf(payload.summary)}`, width));
       case "status":
         return this.#statusLine(payload);

@@ -129,7 +129,10 @@ async function aroundOf(
       own: await readOwn(appHome),
       hookFolders: await hookFoldersLive(kernel, appHome),
     },
-    asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
+    asking: {
+      ...{ owner: () => kernel.owner(), sitting, look, patienceMs, word },
+      showsEvents: lines !== undefined && stage === undefined && output.form === "human",
+    },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
     ...(reviewer === undefined ? {} : { reviewer }),
@@ -271,7 +274,7 @@ async function tell(
   if (unanswered > 0 && exit !== EXIT.reconcile) {
     output.note(
       look.warn(
-        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted`,
+        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
     if (exit !== EXIT.success) return EXIT.personNeeded;
