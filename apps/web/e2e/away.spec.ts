@@ -139,6 +139,11 @@ test.describe("away mode", () => {
     try {
       expect((await shop.cli(["daemon", "start"])).exit).toBe(0);
       expect((await shop.cli(["cron", "run", job_id])).exit).toBe(0);
+      // The run that asks is the person's, and it goes first.
+      await page.reload();
+      await expect(program.getByText("It waits: a run of yours is at work")).toBeVisible();
+      await isAccessible(page);
+      expect((await shop.cli(["cancel", "run-asks"])).exit).toBe(0);
       await expect
         .poll(async () => (await system.call("cron.history", { job_id, limit: 1 }))[0]?.status)
         .toBe("succeeded");
@@ -150,7 +155,7 @@ test.describe("away mode", () => {
         greek.getByText(/^Χάπια: ολοκληρώθηκε, \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
       ).toBeVisible();
       await expect(greek.getByText(/^Χάπια, \d{4}-\d{2}-\d{2} 08:00/)).toBeVisible();
-      await expect(greek.getByText("1 ερώτηση από εκτελέσεις")).toBeVisible();
+      await expect(greek.getByText("Τίποτα", { exact: true })).toBeVisible();
       await expect(greek.getByText("Νυχτερινή δουλειά")).toBeVisible();
       await isAccessible(page);
       await page.setViewportSize({ width: 320, height: 700 });
@@ -161,7 +166,7 @@ test.describe("away mode", () => {
       expect(said).toMatchObject({
         running: true,
         scheduler: { last: { job_id, run_path: null }, next: { job_id } },
-        waiting: { count: 1 },
+        waiting: { count: 0 },
       });
     } finally {
       await shop.cli(["daemon", "stop"]);

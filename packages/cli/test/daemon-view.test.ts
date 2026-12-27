@@ -7,6 +7,7 @@ import type { SiteDaemon } from "@harness/bff";
 import { SystemClock } from "@harness/cron";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { askOwner } from "../../gateways/src/core/questions.ts";
+import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { localTime } from "../src/show/look.ts";
 import { projectId } from "../src/work/project.ts";
@@ -90,6 +91,30 @@ it("says which job ran last and how it ended, and which comes next and when", as
   // A paused job comes next no more.
   expect(await shop.cli(["cron", "pause", daily])).toMatchObject({ exit: 0 });
   expect((await status()).scheduler.next).toMatchObject({ job_id: yearly });
+});
+
+it("says why a job has not begun although its time has come, in the program's log too", async () => {
+  const { items } = await shop.at.owner.call("cron.list", { limit: 50 });
+  const [job] = items.filter(({ enabled }) => enabled);
+  await shop.scene([says(text("Εντάξει."))]);
+  // A run of the person goes first, so the job waits for its end.
+  await submit(shop.at.system, "run-first", {
+    project: { project_id: projectId(shop.root), root: shop.root, display_name: "Έργο" },
+  });
+  expect(await shop.cli(["cron", "run", job?.job_id ?? ""])).toMatchObject({ exit: 0 });
+  expect((await status()).scheduler.next).toMatchObject({
+    ...{ job_id: job?.job_id, waits_for: ["foreground"] },
+  });
+  expect(await lines()).toContain("    it waits: one of your runs works");
+  expect(await lines(GREEK)).toContain("    περιμένει: δουλεύει μια δική σου εκτέλεση");
+  await expect.poll(() => daemon?.log()).toContain('"what":"job_waits"');
+
+  const before = await status();
+  expect(await shop.cli(["cancel", "run-first"])).toMatchObject({ exit: 0 });
+  await expect
+    .poll(async () => (await status()).scheduler.last?.at.utc)
+    .not.toBe(before.scheduler.last?.at.utc);
+  expect((await status()).scheduler.next).toMatchObject({ waits_for: [] });
 });
 
 it("says how many questions wait for the person, and where each kind of them is answered", async () => {

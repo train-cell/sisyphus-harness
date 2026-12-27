@@ -1,4 +1,5 @@
 /** The words of the lasting program's commands, in Greek and in English. Each command says the same thing in both. */
+import { ROOM_WORDS } from "../bench/hardware/wait.ts";
 import type { Language } from "../history/language.ts";
 
 export interface DaemonWords {
@@ -19,6 +20,8 @@ export interface DaemonWords {
   readonly noLastJob: string;
   readonly nextJob: (name: string, at: string) => string;
   readonly noNextJob: string;
+  /** Why the next job has not begun although its time has come. */
+  readonly nextWaits: (reasons: readonly string[]) => string;
   /** How many questions wait for the person, and where each of them is answered. */
   readonly waiting: (count: number) => string;
   readonly noneWait: string;
@@ -48,6 +51,24 @@ export interface DaemonWords {
 const named = (what: string, steps: readonly string[]): string =>
   steps.length === 0 ? "" : `${what}${steps.join(", ")}`;
 
+/** The kernel's own words, and the one that the scheduler adds for away mode. */
+type Reasons = Readonly<Record<string, string>>;
+const REASONS: Reasons = { ...ROOM_WORDS, away: "away mode is on and does not name the jobs" };
+const GREEK_REASONS: Reasons = {
+  foreground: "δουλεύει μια δική σου εκτέλεση",
+  memory: "η μνήμη κοντεύει να γεμίσει",
+  memory_unknown: "δεν ξέρει κανείς πόσο γεμάτη είναι η μνήμη",
+  load: "οι επεξεργαστές είναι απασχολημένοι",
+  load_unknown: "δεν ξέρει κανείς πόσο απασχολημένοι είναι οι επεξεργαστές",
+  gpu: "τα γραφικά είναι απασχολημένα",
+  battery: "η μπαταρία είναι χαμηλά",
+  battery_unknown: "δεν ξέρει κανείς πόση μπαταρία μένει",
+  heat: "ο υπολογιστής έχει ζεσταθεί",
+  away: "η λειτουργία απουσίας είναι ανοιχτή και δεν αναφέρει τις δουλειές",
+};
+const inWords = (reasons: readonly string[], words: Reasons): string =>
+  reasons.map((why) => words[why] ?? why).join(", ");
+
 export const ENGLISH: DaemonWords = {
   started: (pid) => `The lasting program started (pid ${pid}).`,
   alreadyRuns: "The lasting program already runs for this home.",
@@ -67,6 +88,7 @@ export const ENGLISH: DaemonWords = {
   noLastJob: "  last: none has run yet",
   nextJob: (name, at) => `  next: "${name}", ${at}`,
   noNextJob: "  next: none",
+  nextWaits: (reasons) => `    it waits: ${inWords(reasons, REASONS)}`,
   waiting: (count) => `waits for you: ${count}`,
   noneWait: "waits for you: nothing",
   question: (code, summary, until) =>
@@ -109,6 +131,7 @@ export const GREEK: DaemonWords = {
   noLastJob: "  τελευταία: δεν έχει τρέξει καμία ακόμη",
   nextJob: (name, at) => `  επόμενη: «${name}», ${at}`,
   noNextJob: "  επόμενη: καμία",
+  nextWaits: (reasons) => `    περιμένει: ${inWords(reasons, GREEK_REASONS)}`,
   waiting: (count) => `σε περιμένουν: ${count}`,
   noneWait: "σε περιμένει: τίποτα",
   question: (code, summary, until) =>

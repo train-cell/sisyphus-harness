@@ -2,9 +2,10 @@
  * The lasting program on the page of away mode (plan §13, point 5): whether it runs, which job ran last and how it ended, which comes next, and what
  * waits for the person. It is the same answer that `daemon status` gives in the terminal, and nothing is started or changed from here.
  */
-import type { SiteDaemon, SiteDaemonJob } from "@harness/bff/wire";
+import type { SiteDaemon } from "@harness/bff/wire";
 import { useDaemon } from "../../api/daemon.ts";
 import { useSigned } from "../../api/session.ts";
+import { useFrameWords } from "../../app/words.ts";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { CommandLine, Fact, Facts, LinkButton, State } from "../../ui/parts.tsx";
@@ -63,7 +64,7 @@ function Shown({ view }: { view: SiteDaemon }) {
             </span>
           )}
         </Fact>
-        <Fact name={words.nextJob}>{next === null ? words.noNext : jobText(next)}</Fact>
+        <Fact name={words.nextJob}>{next === null ? words.noNext : <Next job={next} />}</Fact>
         <Fact name={words.night}>
           <Night night={view.nightly} />
         </Fact>
@@ -86,11 +87,23 @@ function Shown({ view }: { view: SiteDaemon }) {
   );
 }
 
-const jobText = ({ name, at }: SiteDaemonJob) => (
-  <>
-    {exposed(name)}, {at.local}
-  </>
-);
+function Next({ job }: { job: NonNullable<SiteDaemon["scheduler"]["next"]> }) {
+  const words = useAwayWords();
+  const reasons: Readonly<Record<string, string>> = {
+    ...useFrameWords().computer.reasons,
+    away: words.waitsForAway,
+  };
+  return (
+    <>
+      {exposed(job.name)}, {job.at.local}
+      {job.waits_for.length > 0 && (
+        <State sign="pause" tone="warn">
+          {words.nextWaits(job.waits_for.map((why) => reasons[why] ?? why).join(", "))}
+        </State>
+      )}
+    </>
+  );
+}
 
 function Night({ night }: { night: SiteDaemon["nightly"] }) {
   const words = useAwayWords();

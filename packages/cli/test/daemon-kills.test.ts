@@ -98,15 +98,29 @@ it("the channel: another one starts, and what was sent meanwhile comes once", as
   await service.runNow(job_id);
   await expect.poll(() => came("Πάρε τα χάπια").length, WITHIN).toBe(2);
   expect((await rowsOf(job_id)).map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
+
+  // The last thing that a killed program has written is that its channel runs. The status knows better.
+  await phone.ends(daemon);
+  expect(state()?.channels?.whatsapp?.running).toBe(true);
+  const said = await phone.shop.cli(["daemon", "status", "--json"]);
+  expect(said.json()).toMatchObject({
+    running: false,
+    channels: [{ on: true, running: false, pid: null }],
+  });
 }, 180_000);
 
 it("a step of the night: it is a try, the program goes on, and the next try does it once", async () => {
   await observes(phone.shop.at.owner);
   daemon = await start();
   // The program itself is killed first: its step ends with it, and the next program begins the step again.
+  // The kernel stands still meanwhile, so the step does not end because it is done: it would wait for its answer.
   const orphan = await stepAtWork();
+  // A step gives up on a silent kernel after a few seconds too. That it ends with its program is what this word does (`test_long_command.py`).
+  expect(programsOf(daemon, "--stop-when-stdin-closes")).toContain(orphan);
+  phone.shop.at.kernel.child.kill("SIGSTOP");
   await daemon.kill();
   await isGone(orphan);
+  phone.shop.at.kernel.child.kill("SIGCONT");
   expect(await stepRow()).toEqual({});
 
   daemon = await start();

@@ -9,6 +9,7 @@ import {
   type Call,
   CronError,
   type Language as CronLanguage,
+  reasonsToWait,
   statusText,
   type Zone,
   zoneOf,
@@ -44,11 +45,12 @@ export async function daemonViewOf(
   language: Language,
   now: Date = new Date(),
 ): Promise<SiteDaemon> {
-  const [holder, isWhatsAppOn, night, scheduler, waiting] = await Promise.all([
+  const [holder, isWhatsAppOn, night, { next, ...jobs }, reasons, waiting] = await Promise.all([
     holderOf(system, HOME_LOCK),
     isOn(system, WHATSAPP),
     nightStatus(system, now),
     jobsOf(owner.call.bind(owner), now.getTime(), language),
+    reasonsToWait(system.call.bind(system)),
     waitingOf(owner, system),
   ]);
   const running = holder !== null;
@@ -63,7 +65,14 @@ export async function daemonViewOf(
     last_look_at: state?.last_look_at ?? null,
     last_away: state?.last_away ?? null,
     last_error: state?.last_error ?? null,
-    scheduler: { on: running, ...scheduler },
+    scheduler: {
+      ...{ on: running, ...jobs },
+      // Without the program no job begins at all, and that is said already.
+      next:
+        next === null
+          ? null
+          : { ...next.job, waits_for: running && next.moment <= now.getTime() ? reasons : [] },
+    },
     channels: [
       {
         name: "whatsapp",
@@ -105,11 +114,16 @@ function zoneOfJob(job: Job): Zone {
   }
 }
 
+interface Next {
+  readonly job: SiteDaemonJob;
+  readonly moment: number;
+}
+
 async function jobsOf(
   call: Call,
   now: number,
   language: CronLanguage,
-): Promise<Omit<SiteDaemon["scheduler"], "on">> {
+): Promise<Omit<SiteDaemon["scheduler"], "on" | "next"> & { readonly next: Next | null }> {
   const { items, unreadable } = await everyJob(call);
   const at_work: SiteDaemonJob[] = [];
   let last: { readonly job: Job; readonly execution: Execution } | null = null;
@@ -134,7 +148,7 @@ async function jobsOf(
     unreadable,
     at_work,
     last: last === null ? null : await lastJob(call, last.job, last.execution, language),
-    next: next === null ? null : about(next.job, next.moment),
+    next: next === null ? null : { job: about(next.job, next.moment), moment: next.moment },
   };
 }
 

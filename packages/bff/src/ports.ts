@@ -186,7 +186,12 @@ export interface SiteDaemon {
           readonly run_path: string | null;
         })
       | null;
-    readonly next: SiteDaemonJob | null;
+    readonly next:
+      | (SiteDaemonJob & {
+          /** Why it has not begun although its time has come: what the kernel says background work waits for, or `away`. Else nothing. */
+          readonly waits_for: readonly string[];
+        })
+      | null;
     /** Jobs that nobody can read, so they never begin. */
     readonly unreadable: number;
   };

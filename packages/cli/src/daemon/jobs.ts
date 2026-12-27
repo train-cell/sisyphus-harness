@@ -45,6 +45,11 @@ function lineOf(notice: Notice): string | null {
       ...{ at, what: `job_${notice.kind}`, job_id: notice.job.job_id },
       exec_id: notice.execution.exec_id,
     });
+  // Said once for each moment, and again when it waits for another thing.
+  if (notice.kind === "held")
+    return JSON.stringify({
+      ...{ at, what: "job_waits", job_id: notice.job.job_id, waits_for: notice.waitsFor },
+    });
   return null;
 }
 
