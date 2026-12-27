@@ -486,7 +486,7 @@ export const useLearnWords = wordsOf(
           cron_jobs: "Planned jobs",
         },
         careful: "Nobody has measured this computer yet, so the limits are careful.",
-        measured: (when: string) => `Measured on this computer: ${when}.`,
+        measured: (when: string) => `Measured on this computer: ${when}`,
         damaged: "The newest measurement cannot be read, so the limits are careful.",
       },
       levels: {
@@ -1054,7 +1054,7 @@ export const useLearnWords = wordsOf(
           cron_jobs: "Προγραμματισμένες εργασίες",
         },
         careful: "Κανείς δεν μέτρησε ακόμη αυτόν τον υπολογιστή, οπότε τα όρια είναι προσεκτικά.",
-        measured: (when) => `Μετρήθηκε σε αυτόν τον υπολογιστή: ${when}.`,
+        measured: (when) => `Μετρήθηκε σε αυτόν τον υπολογιστή: ${when}`,
         damaged: "Η πιο νέα μέτρηση δεν διαβάζεται, οπότε τα όρια είναι προσεκτικά.",
       },
       levels: {

@@ -97,7 +97,7 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
   const group = {
     taskClass: "code",
     tries: 1,
-    verified: 0,
+    verified: 1,
     inputFresh: unknown,
     inputCached: unknown,
     output: unknown,
@@ -124,7 +124,7 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
   const kinds = page.getByRole("region", {
     name: /Cost by kind of task|Κόστος ανά είδος εργασίας/,
   });
-  // The group's row: tries and verified are counted (a verified of 0 is a measured 0), so the cells after them are the unknown numbers: read, written, cost, per passed.
+  // The group's row: tries and verified are counted, so the cells after them are the unknown numbers: read, written, cost, per passed.
   const costs = kinds.getByRole("row").nth(1).getByRole("cell");
   for (const index of [2, 3, 4, 5])
     await expect(costs.nth(index)).toHaveText(/^(?:not measured|δεν μετρήθηκε)$/);

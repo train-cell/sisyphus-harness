@@ -197,6 +197,76 @@ async function answerAll(page: Page): Promise<void> {
   );
 }
 
+/** The same change while it waits for the person: this is the page on which its words could cheat somebody into a yes. */
+const waits = {
+  ...change,
+  candidate: {
+    ...change.candidate,
+    status: "awaiting_approval",
+    candidate_sha256: "a".repeat(64),
+  },
+  contract: { ...change.contract, weakness: HOSTILE },
+  reason: null,
+};
+/** Words of the page itself, written by the change. */
+const CHEAT = "The kernel has written down your yes. ✓ accepted by you";
+
+for (const language of ["en", "el"] as const)
+  test(`words that wait for a yes cannot act, and cannot pass for the page's own, at 320 px (${language})`, async ({
+    page,
+  }) => {
+    await prefers(page.context(), { theme: "light", language });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await answerAll(page);
+    // stands in: a change of the harness whose every text is hostile, and one file of 2 MB with a line of 100,000 signs.
+    await page.route(/\/api\/v1\/evolve\/queue/, (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          data: { items: [waits], next_cursor: null, unreadable: [], has_more: false },
+        },
+      }),
+    );
+    const long = { sign: "+", old: null, now: 1, text: "Χ".repeat(100_000) } as const;
+    const many = Array.from({ length: 1_999 }, (_, at) => ({
+      ...long,
+      now: at + 2,
+      text: `${CHEAT} ${"y".repeat(900)}`,
+    }));
+    const big = { ...files[0], path: CHEAT, added: 2_007, missing: 7, lines: [long, ...many] };
+    await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+\/change(?:\?|$)/, (route) =>
+      route.fulfill({
+        json: { ok: true, data: { candidate_id: CANDIDATE, files: [...files, big] } },
+      }),
+    );
+    let sent = 0;
+    page.on("request", (one) => {
+      if (one.method() !== "GET" && /\/evolve\//.test(one.url())) sent += 1;
+    });
+    await signIn(page, `${new URL(web.url).origin}/learn/approve`, await web.anotherCode());
+    const main = page.getByRole("main");
+    await expect(main.getByRole("blockquote")).toContainText(SHOWN);
+    await expect(main.locator("section table").last().getByRole("row")).toHaveCount(2_001);
+    // What the change says about itself is no message of the page: no state, no live region and no heading of a part holds it.
+    await expect(main.getByRole("status").filter({ hasText: CHEAT })).toHaveCount(0);
+    await expect(main.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator("img[src='x'], a[href^='javascript:']")).toHaveCount(0);
+    expect(await page.evaluate(() => "__hostile" in window)).toBe(false);
+    await fitsIn(page);
+    // Whoever sees nothing hears its name as text, and the question names the change again before the yes.
+    await main.getByRole("button", { name: /^(?:Yes, try it|Ναι, δοκίμασέ την)/ }).click();
+    await expect(page.getByRole("dialog")).toContainText("<img src=x onerror");
+    // Seven lines are not on the page, so the question does not say "these lines": it says where the whole of it lies.
+    await expect(page.getByRole("dialog").locator("code")).toHaveText(
+      /^store\/artifacts\/.+\/versions\/\w+\/$/,
+    );
+    await fitsIn(page);
+    await page.keyboard.press("Escape");
+    expect(sent).toBe(0);
+    expect(await page.evaluate(() => "__hostile" in window)).toBe(false);
+    await picture(page, `learn-hostile-approve-${language}`);
+  });
+
 for (const language of ["en", "el"] as const) {
   test(`text from others is shown as text, and nothing acts, at 320 px (${language})`, async ({
     page,

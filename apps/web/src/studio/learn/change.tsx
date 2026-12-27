@@ -205,9 +205,11 @@ function Numbers({
                 <p>{words.noNumbersAbout}</p>
               </Empty>
             )}
-            {comparisonsOf(known).map((comparison) => (
-              <BeforeAfter key={comparison.name} comparison={comparison} />
-            ))}
+            <div className="space-y-8 empty:hidden">
+              {comparisonsOf(known).map((comparison) => (
+                <BeforeAfter key={comparison.name} comparison={comparison} />
+              ))}
+            </div>
             <Badges runs={known} decision={decision} />
           </>
         )}
