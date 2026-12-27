@@ -43,9 +43,17 @@ async function sleeps(meanwhile: () => Promise<number>): Promise<void> {
 it("reaches the channel, skips by the policy, and tells the person once what was skipped and what expired", async () => {
   const { system, owner } = phone.shop.at;
   const service = new CronService({ call: owner.call.bind(owner), clock: new SystemClock() });
+  // Its moments lie half an hour from now. One in the minute that goes on now would be on time, and not missed.
+  const last = Math.floor(Date.now() / 60_000) * 60_000 - HOUR / 2;
+  const expression = `${new Date(last).getUTCMinutes()} * * * *`;
   const job = await service.save(
     service.propose({
-      ...{ name: "Χάπια", text: "κάθε ώρα", timezone: "Europe/Athens", delivery_channel: ALERTS },
+      ...{
+        name: "Χάπια",
+        trigger: { kind: "cron_expression", expression },
+        timezone: "Europe/Athens",
+        delivery_channel: ALERTS,
+      },
       does: parseBlueprint({ format: "cron_blueprint/1", kind: "remind", text: "Πάρε τα χάπια" }),
       missed_run_policy: "skip",
     }),
@@ -72,7 +80,7 @@ it("reaches the channel, skips by the policy, and tells the person once what was
   await sleeps(async () => {
     await owner.call("cron.resume", {
       job_id: job.job_id,
-      next_run_utc: new Date(Math.floor(Date.now() / HOUR) * HOUR - 3 * HOUR).toISOString(),
+      next_run_utc: new Date(last - 3 * HOUR).toISOString(),
     });
     return Date.parse(approval.expires_at_utc) + 500;
   });

@@ -64,6 +64,18 @@ export function programsOf({ child }: DaemonProcess, words: string): number[] {
   });
 }
 
+/**
+ * Kills the program at the end of a test, and waits for its channel, which then ends by itself. A channel that is still at its beginning would start a
+ * kernel of its own for a home that is gone, and that one would read the battery of this computer. The program stands still while its channels are
+ * looked up, so that it starts none meanwhile.
+ */
+export async function endWithChannels(daemon: DaemonProcess): Promise<void> {
+  daemon.child.kill("SIGSTOP");
+  const channels = programsOf(daemon, "bin.ts gateway");
+  await daemon.kill();
+  for (const pid of channels) await isGone(pid);
+}
+
 export const workersOf = (daemon: DaemonProcess): number[] => programsOf(daemon, "daemon worker");
 
 /**

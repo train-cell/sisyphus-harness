@@ -10,7 +10,7 @@ import { subscribeAlerts } from "../../../gateways/src/whatsapp/subscription.ts"
 import { type FakeChannel, startFakeChannel } from "../../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
-import { type DaemonProcess, isGone, programsOf, startDaemon } from "./daemon-process.ts";
+import { type DaemonProcess, endWithChannels, startDaemon } from "./daemon-process.ts";
 import { Workshop } from "./workshop.ts";
 
 const OWNER = "15555550100";
@@ -56,14 +56,9 @@ export class DaemonPhone {
     return startDaemon(env, ["--channel-first-ms", "200", ...words]);
   }
 
-  /**
-   * Kills the program at the end of a test, and waits for its channel, which then ends by itself. A channel that is still at its beginning would start
-   * a kernel of its own for this home, which nobody could remove then.
-   */
-  async ends(daemon: DaemonProcess): Promise<void> {
-    const channels = programsOf(daemon, "bin.ts gateway");
-    await daemon.kill();
-    for (const pid of channels) await isGone(pid);
+  /** Kills the program at the end of a test, and its channel ends with it. */
+  ends(daemon: DaemonProcess): Promise<void> {
+    return endWithChannels(daemon);
   }
 
   /** The messages with these words that have come to the phone, in order. */

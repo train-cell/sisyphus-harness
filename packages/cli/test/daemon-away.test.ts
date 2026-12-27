@@ -13,7 +13,7 @@ import { awayWordsOf } from "../src/away/words.ts";
 import { readState } from "../src/daemon/state.ts";
 import { WHATSAPP } from "../src/work/flags.ts";
 import { batteryOf, homeWithBattery } from "./support/battery.ts";
-import { type DaemonProcess, startDaemon } from "./support/daemon-process.ts";
+import { type DaemonProcess, endWithChannels, startDaemon } from "./support/daemon-process.ts";
 import { cli } from "./support/terminal.ts";
 
 const WITHIN = { timeout: 60_000 };
@@ -33,7 +33,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
-  await daemon?.kill();
+  if (daemon !== undefined) await endWithChannels(daemon);
   at.system.close();
   at.owner.close();
   await killKernel(at.kernel);
