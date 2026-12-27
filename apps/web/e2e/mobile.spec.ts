@@ -223,6 +223,78 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("an answer whose reply the line lost is not sent again by the phone, and the question is decided after a new read", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Lost phone");
+    await lab.run("run-lost-yes");
+    const question = await lab.question("run-lost-yes", "touch phone-lost.txt");
+    await expect(phone.getByText(question.summary)).toBeVisible({ timeout: 15_000 });
+
+    const sent: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/approve"))
+        sent.push(request.url());
+    });
+    // stands in: the line takes the answer to the server and drops its reply, so the phone cannot know the answer arrived.
+    await phone.route("**/api/v1/approvals/*/approve", async (route) => {
+      await route.fetch();
+      await route.abort("failed");
+    });
+    await phone.getByRole("button", { name: "Open details" }).click();
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    await expect(
+      phone.getByText(
+        "The answer may or may not have reached the server. Look again before you do anything else.",
+      ),
+    ).toBeVisible();
+    // The phone does not send the answer again by itself: it looks again on its own, and nothing goes out in that time.
+    await phone.waitForTimeout(12_000);
+    expect(sent).toHaveLength(1);
+    await phone.unroute("**/api/v1/approvals/*/approve");
+    // A new read shows the question decided, so the list no longer waits for the owner.
+    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    expect(sent).toHaveLength(1);
+    await phone.close();
+  });
+
+  test("a broken line before a press sends nothing, and the question is read again before a press goes out", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Broken phone");
+    await lab.run("run-broken-yes");
+    const question = await lab.question("run-broken-yes", "touch phone-broken.txt");
+    await expect(phone.getByText(question.summary)).toBeVisible({ timeout: 15_000 });
+
+    const sent: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/approve"))
+        sent.push(request.url());
+    });
+    await phone.getByRole("button", { name: "Open details" }).click();
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    // The line breaks before the press: the question cannot be read again, so the press must send nothing.
+    await phone.route("**/api/v1/approvals", (route) => route.abort("failed"));
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    await expect(
+      phone.getByText(
+        "The answer may or may not have reached the server. Look again before you do anything else.",
+      ),
+    ).toBeVisible();
+    expect(sent).toHaveLength(0);
+    // The line is back: the question is read again, and only then one press sends the answer.
+    await phone.unroute("**/api/v1/approvals");
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    await expect(phone.getByText("Your answer was sent.")).toBeVisible();
+    expect(sent).toHaveLength(1);
+    await phone.close();
+  });
   test("the phone fits 320 and 390 pixels, upright and across, with text at 200 percent", async ({
     context,
   }) => {
@@ -903,6 +975,52 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     }
   });
 
+  test("the tabs at 200 percent text in Greek, at 320 pixels, keep each label whole and take two rows when the four do not fit one", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 320, height: 640 },
+      locale: "el-GR",
+      ignoreHTTPSErrors: true,
+    });
+    await context.addInitScript((kept: string) => {
+      if (location.protocol === "http:" && self === top)
+        localStorage.setItem("phone.language", kept);
+    }, "el");
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Big text phone", true);
+    // The root size is set by script, as in the test above: the page's policy allows no inline style.
+    await phone.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const tabs = phone.locator("nav.tabs button");
+    expect(await tabs.count()).toBe(4);
+    const tops = new Set<number>();
+    for (let index = 0; index < 4; index += 1) {
+      const tab = tabs.nth(index);
+      const box = await tab.boundingBox();
+      expect(box, `tab ${index} is drawn`).not.toBeNull();
+      // A label that is wider than the phone would be cut at its right edge: the whole button must be inside the screen.
+      expect(box?.x ?? -1, `tab ${index} starts inside`).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0), `tab ${index} ends inside`).toBeLessThanOrEqual(
+        320,
+      );
+      tops.add(Math.round(box?.y ?? 0));
+      expect(
+        await tab.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        `tab ${index} has no cut text`,
+      ).toBe(true);
+    }
+    // The four labels fit one row or two rows, and never three: a row that is cut would be the fault.
+    expect(tops.size).toBeLessThanOrEqual(2);
+    expect(
+      await phone
+        .locator("nav.tabs")
+        .evaluate((element) => element.scrollWidth <= element.clientWidth),
+    ).toBe(true);
+    await isAccessible(phone);
+    await context.close();
+  });
   test("the whole text of a long answer opens on a sheet that keeps the keyboard inside it, and Escape closes it to the button that opened it", async ({
     context,
   }) => {
