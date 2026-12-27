@@ -21,15 +21,10 @@ import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
 import { type Answered, askPython } from "../trials/python.ts";
 import {
-  DEFAULT_NIGHT_HOUR,
-  DEFAULT_NIGHT_MINUTES,
   EVERY_MODEL,
   type FeatureFlag,
   HOMEOSTASIS,
-  isNightMinutes,
   type KnownFlag,
-  NIGHT_HOUR,
-  NIGHT_MINUTES,
   OBSERVE,
   PROPOSE,
   RADAR,
@@ -38,6 +33,7 @@ import {
 } from "../work/flags.ts";
 import { type PauseRule, pauseFor } from "./channels.ts";
 import { freeLock, takeLock } from "./lock.ts";
+import { NIGHT_HOUR, NIGHT_MINUTES, nightHour, nightMinutes } from "./night-settings.ts";
 import { keptEnvironment } from "./spawn.ts";
 
 const OWNER = "night";
@@ -467,24 +463,11 @@ const isOpen = (book: Book, step: string, day: string): boolean => {
 const freshRow = (row: StepRow | null, day: string): StepRow | null =>
   row !== null && row.day === day ? row : null;
 
-/** The hour the night begins, from the setting of the person; the default when nothing is set or the setting is not an hour. */
-function hourOf(book: Book): number {
-  const value = book.rows.get(NIGHT_HOUR)?.value;
-  return value?.kind === "number" &&
-    Number.isInteger(value.value) &&
-    value.value >= 0 &&
-    value.value <= 23
-    ? value.value
-    : DEFAULT_NIGHT_HOUR;
-}
+/** The hour the night begins, from the setting of the person. */
+const hourOf = (book: Book): number => nightHour(book.rows.get(NIGHT_HOUR.flag_id)?.value);
 
-/** How long one night may work, from the setting of the person; the default when nothing is set or the setting makes no sense. */
-function minutesOf(book: Book): number {
-  const value = book.rows.get(NIGHT_MINUTES)?.value;
-  return value?.kind === "number" && isNightMinutes(value.value)
-    ? value.value
-    : DEFAULT_NIGHT_MINUTES;
-}
+/** How long one night may work, from the setting of the person. */
+const minutesOf = (book: Book): number => nightMinutes(book.rows.get(NIGHT_MINUTES.flag_id)?.value);
 
 /** How long the steps of this night have worked, in milliseconds. */
 function usedOf(book: Book, day: string): number {

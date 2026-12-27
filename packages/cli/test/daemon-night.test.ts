@@ -21,7 +21,8 @@ import {
   runEngine,
   type Start,
 } from "../src/daemon/night.ts";
-import { NIGHT_HOUR, OBSERVE, storedFlags } from "../src/work/flags.ts";
+import { NIGHT_HOUR } from "../src/daemon/night-settings.ts";
+import { OBSERVE, storedFlags } from "../src/work/flags.ts";
 import { programEnded, removeOwnHome } from "./support/daemon-home.ts";
 
 let at: KernelHome;
@@ -319,7 +320,7 @@ describe("the nightly work of the lasting program", () => {
     const home = await kernelHome();
     try {
       await home.owner.call("flags.set", {
-        flag_id: NIGHT_HOUR,
+        flag_id: NIGHT_HOUR.flag_id,
         model_id: "*",
         value: { kind: "number", value: 4 },
         default_value: { kind: "number", value: 3 },

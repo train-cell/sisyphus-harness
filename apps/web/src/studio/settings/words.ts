@@ -258,6 +258,12 @@ export const useSettingsWords = wordsOf(
               "The recording of your voice, to a server on this computer. An address of another computer is refused.",
             off: "Take the server out of the voice file.",
           },
+          whatsapp: {
+            title: "WhatsApp",
+            sends:
+              "The answers and the questions of the harness in your own chat, and what you write or say there. They go through a program that somebody else has made, and through WhatsApp.",
+            off: "Turn the switch off, and stop the lasting program.",
+          },
           radar_feeds: {
             title: "Radar of releases",
             sends: "A plain request for each public list. No text of yours.",
@@ -1211,6 +1217,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "Την ηχογράφηση της φωνής σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
             off: "Βγάλε τον διακομιστή από το αρχείο της φωνής.",
+          },
+          whatsapp: {
+            title: "WhatsApp",
+            sends:
+              "Τις απαντήσεις και τις ερωτήσεις του harness στη δική σου συνομιλία, και ό,τι γράφεις ή λες εκεί. Περνούν από ένα πρόγραμμα που έφτιαξε κάποιος άλλος, και από το WhatsApp.",
+            off: "Κλείσε τον διακόπτη και σταμάτησε το μόνιμο πρόγραμμα.",
           },
           radar_feeds: {
             title: "Ραντάρ για νέες εκδόσεις",

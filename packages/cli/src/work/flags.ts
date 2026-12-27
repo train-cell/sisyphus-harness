@@ -9,6 +9,7 @@ import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
+import { NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 
@@ -46,36 +47,6 @@ export const OBSERVE = "evolve.observe";
 export const PROPOSE = "evolve.propose";
 export const RADAR = "evolve.radar";
 export const HOMEOSTASIS = "evolve.homeostasis";
-/** The hour when the nightly work of the lasting program begins, local time: a whole number from 0 to 23. */
-export const NIGHT_HOUR = "daemon.night_hour";
-export const DEFAULT_NIGHT_HOUR = 3;
-export const NIGHT_HOUR_FLAG: KnownFlag = {
-  flag_id: NIGHT_HOUR,
-  what: "The hour when the nightly work begins, local time, from 0 to 23 (3 when nothing is set)",
-  off: { kind: "number", value: DEFAULT_NIGHT_HOUR },
-  problem: (value) =>
-    value.kind === "number" &&
-    Number.isInteger(value.value) &&
-    value.value >= 0 &&
-    value.value <= 23
-      ? null
-      : "must be a whole hour from 0 to 23",
-};
-/** So long the steps of one night may work together, in minutes. */
-export const NIGHT_MINUTES = "daemon.night_minutes";
-export const DEFAULT_NIGHT_MINUTES = 240;
-const [FEWEST_MINUTES, MOST_MINUTES] = [10, 720];
-export const isNightMinutes = (value: number): boolean =>
-  Number.isInteger(value) && value >= FEWEST_MINUTES && value <= MOST_MINUTES;
-const NIGHT_MINUTES_FLAG: KnownFlag = {
-  flag_id: NIGHT_MINUTES,
-  what: `So many minutes the nightly work may take in one night, all its steps together, from ${FEWEST_MINUTES} to ${MOST_MINUTES} (${DEFAULT_NIGHT_MINUTES} when nothing is set)`,
-  off: { kind: "number", value: DEFAULT_NIGHT_MINUTES },
-  problem: (value) =>
-    value.kind === "number" && isNightMinutes(value.value)
-      ? null
-      : `must be a whole number of minutes from ${FEWEST_MINUTES} to ${MOST_MINUTES}`,
-};
 export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
     flag_id: OBSERVE,
@@ -129,8 +100,8 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
   asSwitch(TOOLPACKS_FLAG),
-  NIGHT_HOUR_FLAG,
-  NIGHT_MINUTES_FLAG,
+  NIGHT_HOUR,
+  NIGHT_MINUTES,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */

@@ -19,7 +19,8 @@ import {
   runEngine,
   type Start,
 } from "../src/daemon/night.ts";
-import { NIGHT_MINUTES, OBSERVE, storedFlags } from "../src/work/flags.ts";
+import { NIGHT_MINUTES } from "../src/daemon/night-settings.ts";
+import { OBSERVE, storedFlags } from "../src/work/flags.ts";
 import { removeOwnHome } from "./support/daemon-home.ts";
 
 const CORRECTIONS = "learning.corrections";
@@ -222,7 +223,7 @@ describe("the time that one night may work", () => {
   it("comes from the setting of the person: four hours when nothing is set", async () => {
     expect((await nightStatus(home.system, night(27))).minutes).toBe(240);
     await home.owner.call("flags.set", {
-      flag_id: NIGHT_MINUTES,
+      flag_id: NIGHT_MINUTES.flag_id,
       model_id: "*",
       value: { kind: "number", value: 90 },
       default_value: { kind: "number", value: 240 },
