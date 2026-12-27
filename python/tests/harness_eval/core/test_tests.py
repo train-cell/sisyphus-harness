@@ -55,6 +55,11 @@ describe("α", () => {
   it.skip("is left out", () => {});
   it("leaves itself out", ({ skip }) => skip());
   it.each(["α", "b > c"])("has an input: %s", () => {});
+  let times = 0;
+  it("passes at the second time", { retry: 2 }, () => {
+    times += 1;
+    expect(times).toBe(2);
+  });
 });
 """),
     HOOKS: text("""import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -173,6 +178,8 @@ def test_a_test_of_typescript(stand: Stand) -> None:
         f"{SCRIPT}::α > leaves itself out": LEFT_OUT,
         f"{SCRIPT}::α > has an input: α": PASSED,
         f"{SCRIPT}::α > has an input: b > c": PASSED,
+        # What it has once said cannot be taken back, not by itself either.
+        f"{SCRIPT}::α > passes at the second time": SAYS_NO,
         f"{NO_SCRIPT}::{NOT_LOADED}": BROKEN,
     }
 
@@ -227,6 +234,32 @@ it("goes on", () => expect(1).toBe(1));
     found = run_tests(wall, stand.tree, [name], 120)
     assert found == {f"{name}::waits": BROKEN, f"{name}::goes on": PASSED}
     stand.write({name: None})
+
+
+def test_a_test_that_never_comes_back_is_broken_and_takes_no_other_file_with_it(
+    stand: Stand,
+) -> None:
+    """One small mistake in the step of a loop makes such a test. No limit of vitest ends it,
+    because its program never looks at the clock again, and the whole check would wait for hours."""
+    one, other = "packages/context/test/loops.test.ts", "packages/context/test/goes-on.test.ts"
+    loops = """import { it } from "vitest";
+it("comes before it", () => {});
+it("never comes back", () => {
+  for (let at = 0; at < 3; at -= 1);
+});
+it("comes after it", () => {});
+"""
+    ends = 'import { it } from "vitest";\nit("ends", () => {});\n'
+    stand.write({one: text(loops), other: text(ends)})
+    found = run_tests(replace(stand.wall, test_limit_s=2), stand.tree, [one, other], 120)
+    stand.write({one: None, other: None})
+    assert found.pop(f"{one}::comes before it") in (PASSED, BROKEN)
+    assert found == {
+        f"{one}::never comes back": BROKEN,
+        f"{one}::comes after it": BROKEN,
+        f"{one}::{LOOSE}": BROKEN,
+        f"{other}::ends": PASSED,
+    }
 
 
 def test_a_run_without_an_end_is_no_result(stand: Stand) -> None:

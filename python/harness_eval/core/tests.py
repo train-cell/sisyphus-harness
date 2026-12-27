@@ -136,7 +136,8 @@ def _below(tree: Path, name: str) -> str:
 
 
 def _ask_vitest(wall: Wall, tree: Path, what: str, files: list[str], limit_s: float) -> Any:
-    words = [str(wall.tools.node), f"{_BEHIND}/vitest_run.ts", what, str(AT_ONCE), *files]
+    options = [what, str(AT_ONCE), str(int(wall.quiet_s * 1000))]
+    words = [str(wall.tools.node), f"{_BEHIND}/vitest_run.ts", *options, *files]
     (heard,) = wall.run_all([Program(words, reports=True, limit_s=limit_s)], tree, limit_s)
     report = _report(heard)
     if heard.code != 0 or report is None:
@@ -159,12 +160,12 @@ def _vitest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) 
                 outcome = SAYS_NO
             name = f"{path}::{test['name']}"
             _worst(found, name, outcome)
-            _tell(why, name, outcome, "\n".join(told))
+            _tell(why, name, outcome, "\n".join([*told, *test["causes"]]))
         if file["errors"] or (file["how"] == "failed" and not file["tests"]):
             # A hook that fails behind its tests lets them all pass.
             name = f"{path}::{LOOSE if file['tests'] else NOT_LOADED}"
             found[name] = BROKEN
-            _tell(why, name, BROKEN, "\n".join(file["errors"]))
+            _tell(why, name, BROKEN, "\n".join([*file["errors"], *file["causes"]]))
     for loose in report["loose"]:
         # The file can stand beside the error, or only in its words.
         named = [one for one in files if str(tree / one) in f"{loose['file']}\n{loose['error']}"]
@@ -201,7 +202,8 @@ def _report(heard: Heard) -> Any:
 
 # ---- Python: one program for each file, as in the check of the repository ----
 
-# Each test with what was said about it, in this order: when, how, and the words of an error.
+# Each test with what was said about it, in this order: when, how, the words of an error, and those
+# of the errors behind it.
 type _Told = dict[str, list[list[str]]]
 
 
@@ -227,7 +229,7 @@ def _of_pytest(heard: Heard) -> tuple[int, _Told] | None:
         for line in lines:
             if "said" in line:
                 told = found[line["name"]]
-                if line["said"][0] in [when for when, _, _ in told]:
+                if line["said"][0] in [when for when, *_ in told]:
                     return None
                 told.append(line["said"])
         is_whole = lines[-1] == {"code": heard.code} and len(names) == len(found)
@@ -246,7 +248,8 @@ def _pytest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) 
         code, tests = report
         for name, said in tests.items():
             found[name] = _outcome(said)
-            _tell(why, name, found[name], "\n".join(message for _, _, message in said))
+            words = [word for _, _, *words in said for word in words]
+            _tell(why, name, found[name], "\n".join(words))
         # 0 and 1 are the words for tests that passed and failed, and 5 for a file without one. The
         # guard against connections out of this computer has another one.
         if code not in (0, 1, 5):
@@ -257,7 +260,7 @@ def _pytest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) 
 def _outcome(said: list[list[str]]) -> str:
     """Before its test, during it and after it. One that nobody has started is broken."""
     outcome = BROKEN
-    for when, how, message in said:
+    for when, how, message, _ in said:
         if how == "failed":
             is_no = when == "call" and _PYTHON_ASSERTS.match(message) is not None
             return SAYS_NO if is_no and outcome == BROKEN else BROKEN
