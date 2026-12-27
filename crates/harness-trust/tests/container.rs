@@ -124,6 +124,19 @@ fn a_command_runs_in_its_container_and_nothing_is_left() {
     assert!(calls[2].windows(2).any(|pair| pair == who), "{calls:?}");
 }
 
+/// A caller can give a command less than the usual, and its container gets the same.
+#[test]
+fn a_container_has_the_limits_of_its_command() {
+    let mut scene = scene();
+    scene.spec.limits.open_files = 64;
+    scene.spec.limits.file_bytes = 1 << 20;
+    scene.run("true").unwrap();
+    let words = scene.daemon.call("run").unwrap();
+    for limit in ["--ulimit=nofile=64:64", "--ulimit=fsize=1048576:1048576"] {
+        assert!(words.iter().any(|word| word == limit), "{words:?}");
+    }
+}
+
 /// The words of a container are drawn from the plan of the command, so what nobody reads is closed here too.
 #[test]
 fn what_no_command_reads_is_closed_in_the_container() {
@@ -558,16 +571,22 @@ fn a_copy_of_the_records_removes_nothing() {
     scene.nothing_is_left();
 }
 
-/// A folder that was moved is no copy: the record is not at its old place any more.
+/// A folder that was moved is no copy: the record is not at its old place any more. A program that moves one file after the other can leave the
+/// empty folders there.
 #[test]
 fn records_that_were_moved_find_their_container() {
-    let mut scene = left_behind();
-    let moved = scene.daemon.top().join("moved");
-    fs::rename(&scene.records, &moved).unwrap();
-    scene.records = moved;
-    assert_eq!(sweep(&scene.records), [""; 0]);
-    wait_for(|| scene.left().is_empty().then_some(()));
-    scene.nothing_is_left();
+    for leaves_folders in [false, true] {
+        let mut scene = left_behind();
+        let moved = scene.daemon.top().join("moved");
+        fs::rename(&scene.records, &moved).unwrap();
+        let first = std::mem::replace(&mut scene.records, moved);
+        if leaves_folders {
+            fs::create_dir_all(first.join(&scene.left()[0]).join("home")).unwrap();
+        }
+        assert_eq!(sweep(&scene.records), [""; 0]);
+        wait_for(|| scene.left().is_empty().then_some(()));
+        scene.nothing_is_left();
+    }
 }
 
 /// Whoever moves a folder to a bigger disk often leaves a link at its old place. That leads to this same record, and to no first one. A Mac
@@ -704,20 +723,24 @@ fn a_whole_record_that_nobody_can_read_stays() {
     assert_eq!(scene.left(), ["harness-1"]);
 }
 
-/// It is whole and longer than anything that this version reads, so it was not cut by a loss of power.
+/// It is whole and one byte longer than anything that this version reads, so it was not cut by a loss of power. With one byte less it counts.
 #[test]
 fn a_record_that_is_too_long_stays() {
     let scene = left_behind();
     let file = scene.records.join(&scene.left()[0]).join("record.json");
     let mut record: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-    record["words"] = json!("x".repeat(5 << 20));
-    let whole = record.to_string();
-    fs::write(&file, &whole).unwrap();
+    record["words"] = json!("");
+    let rest = (4 << 20) - record.to_string().len();
+    let mut write = |length| {
+        record["words"] = json!("x".repeat(length));
+        fs::write(&file, record.to_string()).unwrap();
+    };
+    write(rest + 1);
+    assert_eq!(fs::metadata(&file).unwrap().len(), (4 << 20) + 1);
     assert_eq!(sweep(&scene.records), scene.left());
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(scene.daemon.containers(), scene.left());
-    record.as_object_mut().unwrap().remove("words");
-    fs::write(&file, record.to_string()).unwrap();
+    write(rest);
     assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     scene.nothing_is_left();

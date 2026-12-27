@@ -221,7 +221,7 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
     // Containers of a kernel that was killed. This looks at the records now and works beside: Docker may not be there.
     for name in holder::sweep(&crate::containers::records(&app.home)) {
         let text = format!(
-            "the container {name} may still be there: its record cannot be read, another version of the kernel has written it, or the folder where it was written is closed; when no other kernel works with it, remove it with docker rm --force {name}"
+            "the container {name} may still be there: its record cannot be read, another version of the kernel has written it, or the folder where it was written is closed; when no other kernel works with it, remove it with docker rm --force {name}, and then the folder state/containers/{name} of this home, or each start says this again"
         );
         crate::logs::line(&app.home, &text);
     }
