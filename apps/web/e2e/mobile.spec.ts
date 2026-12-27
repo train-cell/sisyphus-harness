@@ -407,16 +407,22 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     });
     // Every read of the server fails from here on: the line is broken.
     await phone.route("**/api/v1/**", (route) => route.abort("failed"));
-    await expect(phone.getByText("The server does not answer. Trying again.")).toBeVisible({
+    const state = phone.locator("header .state");
+    await expect(state).toHaveText("The server does not answer. Trying again.", {
       timeout: 20_000,
     });
+    // The sign beside the words is another one too: colour alone tells nobody anything.
+    const sign = () => state.locator("svg").evaluate((svg) => svg.innerHTML);
+    const trying = await sign();
     await expect(
       phone.getByText(
         "No connection. Nothing is sent by itself; reading starts again when the line is back.",
       ),
     ).toBeVisible({ timeout: 25_000 });
+    const off = await sign();
     await phone.unroute("**/api/v1/**");
     await expect(phone.getByText("Connected", { exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(new Set([trying, off, await sign()]).size).toBe(3);
     await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([]);
     await phone.close();
@@ -606,9 +612,9 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(phone.getByRole("heading", { name: "Sessions" })).toBeVisible();
     const unseen: string[] = [];
     let visited = 0;
-    for (let step = 0; step < 10; step += 1) {
-      await phone.keyboard.press("Tab");
-      const seen = await phone.evaluate(() => {
+    /** What is wrong with the focus as it is drawn now: nothing, or that nobody sees it. Null when it has left the page. */
+    const focused = () =>
+      phone.evaluate(() => {
         const element = document.activeElement;
         // Past the last control the focus leaves the page: there is nothing to show then.
         if (!(element instanceof HTMLElement) || element === document.body) return null;
@@ -617,11 +623,22 @@ test.describe("the phone, and the Devices page that pairs it", () => {
           ? `${element.tagName} shows no focus`
           : "";
       });
-      if (seen === null) continue;
-      visited += 1;
-      if (seen !== "") unseen.push(seen);
+    // Every control of each of the four screens, one after the other, by the keyboard alone.
+    for (const name of ["Chat", "Voice", "Approvals", "Status"]) {
+      await phone.getByRole("button", { name, exact: true }).focus();
+      await phone.keyboard.press("Enter");
+      const controls = await phone.locator("button:enabled, textarea").count();
+      const before = visited;
+      await phone.evaluate(() => (document.activeElement as HTMLElement).blur());
+      for (let step = 0; step <= controls; step += 1) {
+        await phone.keyboard.press("Tab");
+        const seen = await focused();
+        if (seen === null) continue;
+        visited += 1;
+        if (seen !== "") unseen.push(`${name}: ${seen}`);
+      }
+      expect(visited - before, name).toBeGreaterThanOrEqual(controls - 1);
     }
-    expect(visited).toBeGreaterThanOrEqual(4);
     expect(unseen).toEqual([]);
     await phone.close();
   });
@@ -637,6 +654,52 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       await phone.locator("nav.tabs button").nth(index).click();
       const small = await smallControls(phone);
       expect(small, `tab ${index}`).toEqual([]);
+    }
+    await phone.close();
+  });
+
+  test("each screen has one main action at most, in the lower part where a thumb reaches it, and nothing lies under the edges of the phone", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await lab.run("run-thumb");
+    const phone = await context.newPage();
+    const [width, height] = [390, 844];
+    await phone.setViewportSize({ width, height });
+    // The edges of a phone with round corners and a bar at its foot, as such a phone tells them to its browser.
+    const edges = { top: 47, bottom: 34, left: 0, right: 0 };
+    const session = await context.newCDPSession(phone);
+    await session.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: edges } as never);
+    await pairPhone(phone, server, await wordsFor(server, true), "Thumb phone");
+    const top = await phone.locator("header h1").boundingBox();
+    expect(top?.y ?? 0).toBeGreaterThanOrEqual(edges.top);
+    for (const [name, main] of [
+      ["Chat", "Send"],
+      ["Voice", "Hold to speak"],
+      ["Approvals", null],
+      ["Status", null],
+    ] as const) {
+      const tab = phone.getByRole("button", { name, exact: true });
+      const box = await tab.boundingBox();
+      expect((box?.y ?? height) + (box?.height ?? 0), name).toBeLessThanOrEqual(
+        height - edges.bottom,
+      );
+      expect(box?.y ?? 0, name).toBeGreaterThan(height * 0.75);
+      await tab.click();
+      await expect(phone.getByRole("heading", { level: 2 }).first()).toBeVisible();
+      if (main === null) {
+        await expect(phone.locator("button.primary"), name).toHaveCount(0);
+        continue;
+      }
+      if (name === "Chat") await phone.getByLabel("Message").fill("Thumb.");
+      const action = phone.getByRole("button", { name: main, exact: true });
+      await action.scrollIntoViewIfNeeded();
+      const place = await action.boundingBox();
+      expect(place?.y ?? 0, name).toBeGreaterThan(height * 0.4);
+      expect((place?.y ?? height) + (place?.height ?? 0), name).toBeLessThanOrEqual(box?.y ?? 0);
+      if (name === "Chat") await phone.getByLabel("Message").fill("");
+      // While there is nothing to send, the button to speak is the only one that calls for a press.
+      await expect(phone.locator("button.primary:enabled"), name).toHaveCount(0);
     }
     await phone.close();
   });
