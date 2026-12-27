@@ -159,7 +159,7 @@ export async function submit(
   try {
     await system.call("route.record", decision);
   } catch (error) {
-    await giveUp(system, run_id);
+    await giveUp(system, contract.run_id);
     throw error;
   }
   return grant;
