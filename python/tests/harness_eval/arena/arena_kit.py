@@ -24,7 +24,9 @@ from typing import Any
 import pytest
 from harness_eval.arena import grade as grade_module
 from harness_eval.arena import processes as processes_module
-from harness_eval.arena.adapters import load_arms
+from harness_eval.arena.adapters import FOREIGN, load_arms
+from harness_eval.arena.adapters.base import Adapter
+from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.plan import RunLabels, RunSettings
 from harness_eval.arena.processes import Family, process_table
@@ -32,7 +34,6 @@ from harness_eval.arena.runner import REPORT, RUNS, RunSummary, run_suite
 from harness_eval.arena.task import Suite, load_suite
 from harness_eval.graders.authoring import write_task
 from harness_eval.usage import PriceTable
-from harness_protocol.brand_generated import COMMAND
 
 SETTINGS = RunSettings(seed=7, repeat=1, grace_s=0.5, output_limit=1 << 20)
 CODE_FILE = "calc/total.py"
@@ -57,6 +58,17 @@ WITHOUT_A_WALL = (
     "runpy.run_module('harness_eval.arena.judge', run_name='__main__')\n"
 )
 CRASH = READ + "sys.exit(3)\n"
+# The settings of an arm of ours, by their place in the app home.
+PLACED = {"config/models.json": "{}"}
+
+
+def adapter_named(name: str) -> Adapter:
+    """Our own arms need their model and their settings; the others are the same for everybody."""
+    if name in FOREIGN:
+        return FOREIGN[name]()
+    return (OursAllOffAdapter if name == "ours-all-off" else OursAdapter)("m", True, PLACED)
+
+
 HANG = READ + "time.sleep(60)\n"
 
 
@@ -173,8 +185,13 @@ class Bench:
     def agent(self, adapter: str, code: str, **more: Any) -> dict[str, Any]:
         """An arm of a real adapter; it needs `env=bench.env` and `live=(name,)`. The program that
         the adapter starts is a stand-in, because the real one asks a paid model."""
-        program = {"ours": COMMAND, "claude_code": "claude"}.get(adapter, adapter)
-        stand_in_program(self.programs, program, f"exec '{sys.executable}' \"$0.py\"")
+        ours = adapter.startswith("ours")
+        program = "node" if ours else {"claude_code": "claude"}.get(adapter, adapter)
+        if ours:
+            code = ANSWERS_THE_CHECK + code
+            settings_folder(self.root / "settings")
+            more = {"settings": "settings"} | more
+        stand_in_program(self.programs, program, f'exec \'{sys.executable}\' "$0.py" "$@"')
         (self.programs / f"{program}.py").write_text(code, encoding="utf-8")
         route = {"terms_url": "https://example.com/terms", "read_on": "2026-01-01", "allows": "all"}
         base = {"name": "one", "version": "1.0.0", "adapter": adapter, "model_id": "model-large"}
@@ -194,7 +211,7 @@ class Bench:
         stops: Callable[[], str | None] | None = None,
         live: tuple[str, ...] = (),
     ) -> RunSummary:
-        return run_suite(
+        summary = run_suite(
             with_limits(load_suite(self.suite_dir), seconds=seconds, tokens=tokens),
             load_arms(arms_file(self.arms, *entries)),
             out=self.out,
@@ -208,6 +225,12 @@ class Bench:
             tell=tell,
             stops=stops,
         )
+        # An attempt that never began has no end. A red test shows here what kept it from its work,
+        # for example `ERR_JUDGE_CHANGED`: somebody has edited `harness_eval` during the test.
+        for line in self.lines():
+            if line["event"] in ("unstarted", "invalid"):
+                print(json.dumps(line, ensure_ascii=False))
+        return summary
 
     def command(self, *entries: dict[str, Any], more: tuple[str, ...] = ()) -> list[str]:
         """The same run as a command line."""
@@ -365,15 +388,36 @@ def wait_for(ready: Callable[[], bool], what: str) -> None:
         time.sleep(0.05)
 
 
+PROGRAM_SHA256 = "ab" * 32
+# The start program of our own arm is asked first whether it can work here, and before each attempt
+# whether it is still the same one.
+ANSWERS_THE_CHECK = (
+    "import json, sys\nif 'work' not in sys.argv:\n"
+    f"    print(json.dumps({{'program_sha256': '{PROGRAM_SHA256}'}}))\n    sys.exit()\n"
+)
+
+
+def settings_folder(folder: Path, **files: object) -> Path:
+    """The settings of our own arm, as an owner writes them. Without `files` only the model."""
+    server = {"id": "here", "dialect": "openai", "base_url": "http://127.0.0.1:9/v1"}
+    models = {"default": "here/m", "providers": [server | {"models": [{"id": "m"}]}]}
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, value in ({"models": models} | files).items():
+        (folder / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
+    return folder
+
+
 def our_receipt(**more: Any) -> str:
-    """What our own command prints with `--json` when a run has ended."""
+    """What our own command prints with `--json` when a run has ended. The receipt is that of the
+    last run, and `task` has what everybody took who worked for it."""
+    spent = {"input_uncached_tokens": 800, "input_cached_tokens": 200, "output_tokens": 90,
+             "cost_usd": None}  # fmt: skip
     return json.dumps({
+        "answer": "Done.", "task": {"runs": 2, "turns": 3, "tool_errors": 1, "usage": spent},
         "run_id": "run-1", "terminal_state": "succeeded", "checks": [], "evidence": [],
         "base_revision": None, "approvals": [], "outstanding_effects": [],
         "started_utc": "2026-01-01T00:00:00Z", "finished_utc": "2026-01-01T00:01:00Z",
-        "usage": {"input_uncached_tokens": 800, "input_cached_tokens": 200, "output_tokens": 90,
-                  "cost_usd": None},
-        "corrections": [], "rollback_available": False,
+        "usage": spent | {"output_tokens": 1}, "corrections": [], "rollback_available": False,
     } | more)  # fmt: skip
 
 

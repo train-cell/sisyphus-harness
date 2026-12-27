@@ -216,19 +216,19 @@ def test_our_own_harness_is_read_through_its_receipt(tmp_path: Path) -> None:
     # 800 x 2.00 + 200 x 0.50 + 90 x 10.00 dollars for a million tokens
     assert result["record"]["usage"]["cost_usd"] == pytest.approx(0.0026)
     assert result["metrics"]["human_corrections"] == 0
+    # The numbers are those of the whole task, and not of the run that ended it.
+    assert (result["record"]["turns"], result["record"]["tool_errors"]) == (3, 1)
+    assert result["record"]["usage"]["output_tokens"] == 90
 
 
-def test_an_output_that_has_no_place_for_the_answer_is_not_graded_as_an_empty_answer(
-    tmp_path: Path,
-) -> None:
-    # The receipt has no final text. That is our gap and no wrong answer of the arm.
+def test_what_our_own_harness_says_at_the_end_is_what_gets_judged(tmp_path: Path) -> None:
     bench = Bench(tmp_path, "limit-one", question=True)
 
     summary = bench.run(ours(bench), env=bench.env)
 
-    assert not summary.valid
-    assert bench.ends()[0]["verdict"] is None
-    assert "ERR_GRADER: the task asks for an answer" in bench.incidents()
+    assert summary.valid
+    assert bench.ends()[0]["verdict"] == "failed"
+    assert (bench.out / "evidence" / "1" / "transcript.txt").read_text() == "Done."
 
 
 def test_measured_metrics_are_there_and_the_others_are_named_as_unknown(tmp_path: Path) -> None:

@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from types import MappingProxyType
 from typing import Any
 
 from harness_protocol.run_generated import Usage
@@ -97,10 +98,11 @@ class UnreadableError(ValueError):
     """The output is not what the program prints when it finishes."""
 
 
-def one_object(stdout: str) -> dict[str, Any]:
-    """The output as one JSON object."""
+def one_object(stdout: str, *, each_name_once: bool = False) -> dict[str, Any]:
+    """The output as one JSON object. `each_name_once`: of two values for one name nobody knows
+    which one counts, so there is none."""
     try:
-        value = read_json(stdout)
+        value = read_json(stdout, each_name_once=each_name_once)
     except (ValueError, RecursionError) as error:
         raise UnreadableError("the output is not one JSON object") from error
     if not isinstance(value, dict):
@@ -130,9 +132,8 @@ class Adapter(ABC):
     foreign: bool = False
     prompts_on_input: bool = False
     usage_dialect: str | None = None
-    # False when the output has no place for the final text. Else a missing text is the arm's own:
-    # it said nothing.
-    tells_final_text: bool = True
+    # What stands in the app home of every attempt before the program starts: its place, its text.
+    home_files: Mapping[str, str] = MappingProxyType({})
 
     @abstractmethod
     def command(self, prompt: str) -> list[str]:
@@ -141,6 +142,23 @@ class Adapter(ABC):
     def stdin_text(self, prompt: str) -> str | None:
         """What is written to the arm's input: the prompt, or None when it is in the arguments."""
         return prompt if self.prompts_on_input else None
+
+    def check_command(self) -> list[str] | None:
+        """A command that says before the first attempt whether the arm can work here, or None.
+
+        It runs in the folders and with the environment of an attempt, and asks no model. It prints
+        `{"program_sha256": …}`, a digest over the program that would work, or it ends with an
+        error and says on its last line what is missing."""
+        return None
+
+    def program_command(self) -> list[str] | None:
+        """A command that prints the same digest and does nothing else, or None. It runs before
+        every attempt, so it is quick, and it is the same one for every arm of this program."""
+        return None
+
+    def settings_sha256(self) -> str | None:
+        """A digest over what the owner chose for this arm, when the command does not show it."""
+        return None
 
     def version_command(self) -> list[str] | None:
         """The command that prints the version. It is recorded, never run by the runner."""

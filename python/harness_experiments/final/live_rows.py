@@ -30,9 +30,9 @@ PRICE_UNKNOWN = (
     "token limit of each attempt at the highest price"
 )
 NO_COMMAND = "none in the repository yet"
-NO_ARM_YET = (
-    "This harness has no arm for the Arena yet: its adapters `ours` and `ours-all-off` cannot read "
-    "what `run --json` prints today (docs/guides/ARENA.md). That comes first"
+THE_ARM = (
+    "write the entries `ours` and `ours-all-off` and the folder with their settings "
+    '(docs/guides/ARENA.md, "This harness as an arm")'
 )
 
 
@@ -49,14 +49,14 @@ LIVE_ROWS: tuple[LiveRow, ...] = (
         "This harness with a model of a provider (§11.1)",
         f"`{DRY_RUN}`, and then the command that it prints: `{ARENA}`",
         PRICE_UNKNOWN,
-        f"{NO_ARM_YET}. Then choose the model and a route that its provider permits, write a "
-        "dated price table and set a budget",
+        "choose the model and a route that its provider permits, store its key, "
+        f"{THE_ARM}, write a dated price table and set a budget",
     ),
     LiveRow(
         "This harness with a local model (§11.1)",
         "the same two commands. The entry of the arm says `local`",
         "no money. The time of the computer is not counted, and it is not free",
-        f"{NO_ARM_YET}. Then start a model server on this computer",
+        f"start a model server on this computer, and {THE_ARM}",
     ),
     LiveRow(
         "Reference arms: Codex, Claude Code, Pi, Hermes and Antigravity (§11.1)",
