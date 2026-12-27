@@ -198,6 +198,10 @@ test.describe("the questions on a phone", () => {
     await proposeJob(lab.at, "task");
     await phone.getByRole("button", { name: "Open details" }).click(IN_TIME);
     await expect(phone.getByText("so you say yes to it on the computer.")).toBeVisible();
+    // It is no tool that runs once, and the whole text of the job is there, not only its beginning.
+    await expect(phone.getByText("A job that runs by itself")).toBeVisible();
+    await expect(phone.locator("pre.job")).toHaveText("Πες μου τι άλλαξε");
+    await expect(phone.locator("main")).not.toContainText("cron_proposal");
     await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await phone.getByRole("button", { name: "Deny", exact: true }).click();
     await phone.getByRole("button", { name: "Yes, deny" }).click();
@@ -205,7 +209,9 @@ test.describe("the questions on a phone", () => {
     await proposeJob(lab.at, "remind");
     await phone.getByRole("button", { name: "Open details" }).click(IN_TIME);
     await expect(phone.getByText("so you say yes to it on the computer.")).toHaveCount(0);
+    await expect(phone.locator("pre.job")).toHaveText("Πάρε το φάρμακο");
     await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(phone.getByText("Save this job? It runs by itself at its times.")).toBeVisible();
     await phone.getByRole("button", { name: "Yes, approve" }).click();
     await expect(phone.getByText("Your answer was sent.")).toBeVisible(IN_TIME);
     await phone.close();

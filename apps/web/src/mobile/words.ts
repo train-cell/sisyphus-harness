@@ -191,12 +191,20 @@ export const en = {
     fs_write: "to change files",
     network: "to use the network",
     harness_change: "to change the harness itself",
+    cron_proposal: "to save a job",
   } as Readonly<Record<string, string>>,
   consequence: {
     tool_exec: "This runs once on your computer:",
     worktree_merge: "These changes come into the project:",
     external_action: "This leaves your computer and cannot be called back:",
     screenshot: "A picture of the screen of your computer is taken:",
+  },
+  job: {
+    kind: "A job that runs by itself",
+    textLabel: "What it does or sends",
+    consequence: "This is saved with your jobs:",
+    confirmApprove: "Save this job? It runs by itself at its times.",
+    confirmDeny: "Deny this job? It is not saved.",
   },
   change: {
     kind: "A change of the harness itself",
@@ -491,12 +499,20 @@ export const el: Words = {
     fs_write: "να αλλάξει αρχεία",
     network: "να χρησιμοποιήσει το δίκτυο",
     harness_change: "να αλλάξει το ίδιο το harness",
+    cron_proposal: "να σωθεί μια δουλειά",
   },
   consequence: {
     tool_exec: "Αυτό τρέχει μία φορά στον υπολογιστή σου:",
     worktree_merge: "Αυτές οι αλλαγές μπαίνουν στο έργο:",
     external_action: "Αυτό φεύγει από τον υπολογιστή σου και δεν παίρνεται πίσω:",
     screenshot: "Βγαίνει μια εικόνα από την οθόνη του υπολογιστή σου:",
+  },
+  job: {
+    kind: "Μια δουλειά που τρέχει μόνη της",
+    textLabel: "Τι κάνει ή τι στέλνει",
+    consequence: "Αυτό σώζεται με τις δουλειές σου:",
+    confirmApprove: "Να σωθεί αυτή η δουλειά; Τρέχει μόνη της στις ώρες της.",
+    confirmDeny: "Να απορριφθεί αυτή η δουλειά; Δεν σώζεται.",
   },
   change: {
     kind: "Μια αλλαγή του ίδιου του harness",

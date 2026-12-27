@@ -255,10 +255,23 @@ function Card({ question, onOpen }: { readonly question: Question; readonly onOp
   );
 }
 
+/** The job of a question about one: its whole text, and what it may change. Its summary has only the beginning of the text. */
+function jobOf({ scopes, payload }: Question) {
+  if (scopes[0] !== "cron_proposal") return null;
+  const does = (payload.does ?? {}) as Readonly<Record<string, unknown>>;
+  return {
+    text: String(does.goal ?? does.text ?? ""),
+    mayChange: Array.isArray(does.editable_scope) ? does.editable_scope.map(String) : [],
+  };
+}
+
 const kindOf = (
-  { kind, change_id }: Question,
+  { kind, change_id, scopes }: Question,
   words: ReturnType<typeof useLive>["words"],
-): string => (change_id === null ? words.kinds[kind] : words.change.kind);
+): string => {
+  if (change_id !== null) return words.change.kind;
+  return scopes[0] === "cron_proposal" ? words.job.kind : words.kinds[kind];
+};
 
 function Detail({
   question,
@@ -302,7 +315,8 @@ function Detail({
   const mayApprove =
     why === null && !isJob && (question.change_id === null || change.card?.lines != null);
   const scopes = question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ");
-  const changes = scopeOf(question)
+  const job = jobOf(question);
+  const changes = (job?.mayChange ?? scopeOf(question))
     .map((one) => (one === "." ? words.wholeProject : exposedName(one)))
     .join(", ");
 
@@ -344,6 +358,12 @@ function Detail({
             <>
               <h4>{words.commandLabel}</h4>
               <pre className="details command">{exposed(command)}</pre>
+            </>
+          )}
+          {job === null ? null : (
+            <>
+              <h4>{words.job.textLabel}</h4>
+              <pre className="details job">{exposed(job.text)}</pre>
             </>
           )}
           {question.change_id === null ? null : <ChangeFacts change={change} />}
@@ -419,7 +439,8 @@ function Sure({
     box.current?.scrollIntoView({ block: "end" });
   }, []);
   const isYes = decision === "approve";
-  const say = question.change_id === null ? words : words.change;
+  const own = question.change_id !== null ? words.change : jobOf(question) && words.job;
+  const say = own ?? words;
   const needsCode = isYes && question.change_id !== null;
   const what =
     question.change_id === null ? (commandOf(question) ?? question.summary) : question.target;
@@ -434,11 +455,7 @@ function Sure({
       <p id="sure-text">{isYes ? say.confirmApprove : say.confirmDeny}</p>
       {isYes ? (
         <div id="sure-what" className="stack">
-          <p className="note">
-            {question.change_id === null
-              ? words.consequence[question.kind]
-              : words.change.consequence}
-          </p>
+          <p className="note">{own?.consequence ?? words.consequence[question.kind]}</p>
           <pre className="details">{exposed(what)}</pre>
         </div>
       ) : null}
