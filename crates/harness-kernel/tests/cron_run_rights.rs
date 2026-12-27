@@ -206,6 +206,9 @@ fn a_run_of_the_calendar_whose_name_belongs_to_no_job_may_do_nothing() {
     );
     let above = json!({"parent_run_id": "run-said"});
     assert_eq!(wish("tui", "run-below", above), refused());
+    // Also when it says that it is of a person: the run above it says what it is.
+    let says_user = json!({"parent_run_id": "run-said", "origin_id": "user"});
+    assert_eq!(wish("tui", "run-helps", says_user), refused());
     let person = json!({"origin_id": "user"});
     assert_eq!(wish("cron", "run-pretends", person), refused());
     // No run of a job, and no run of a person: an exam at night.

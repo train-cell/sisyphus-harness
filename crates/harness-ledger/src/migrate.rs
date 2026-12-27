@@ -473,6 +473,8 @@ mod tests {
             // The file has what this build does not know, although this build has a number that is as high or higher.
             (vec![FIRST, at(4)], vec![FIRST, at(5)], newer(4, 5)),
             (vec![FIRST, third, at(4)], vec![FIRST, at(4)], newer(3, 4)),
+            // The newest number of the build is told, and not the one that stands at this place.
+            (vec![FIRST, at(4)], vec![FIRST, at(5), at(6)], newer(4, 6)),
         ] {
             let state = tempfile::tempdir().unwrap();
             let path = state.path().join("ledger.sqlite");

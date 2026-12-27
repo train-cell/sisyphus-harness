@@ -228,6 +228,26 @@ fn a_no_registers_nothing_and_only_the_owner_answers() {
     assert_eq!(waiting(&home), 0);
 }
 
+/// A run without a limit may propose a job without one. The line of the question says so, and never that it costs nothing.
+#[test]
+fn a_job_without_a_limit_is_told_as_one() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    session(&mut system, "sess-run-free", "tui");
+    let mut run = wide("run-free", &root);
+    run["caps"] = json!({});
+    submit(&mut system, run, json!({}));
+    let mut does = task(&root);
+    does["caps"] = json!({});
+    let wanted = job(&mut system, "Χωρίς όριο", &does);
+    let asked = ok(&mut system, "cron.propose", wish("run-free", &wanted));
+    let summary = asked["approval"]["summary"].as_str().unwrap();
+    let limits = "any number of tokens and any price each time";
+    assert!(summary.contains(limits), "{summary}");
+}
+
 /// What a job may do and what it costs stay when the phone is gone, and a phone shows only the beginning of its task. So the yes to a job that
 /// works is given at the computer, as D67 says it of a change with new rights. A text that is only sent needs nothing, and a no is always welcome.
 #[test]
