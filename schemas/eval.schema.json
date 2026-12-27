@@ -238,6 +238,29 @@
       "required": ["check_id", "detail"],
       "additionalProperties": false
     },
+    "KnownBefore": {
+      "type": "object",
+      "description": "Mistakes in code that a change has moved or written in another form, and the old tests that know what it does.",
+      "properties": {
+        "mistakes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "test_files": {
+          "type": "array",
+          "description": "The files of the base with these tests.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 64
+        }
+      },
+      "required": ["mistakes", "test_files"],
+      "additionalProperties": false
+    },
     "NotRun": {
       "type": "object",
       "description": "Tests of one language that a check has not started.",
@@ -328,6 +351,20 @@
             "maxLength": 300
           },
           "maxItems": 200
+        },
+        "not_noticed": {
+          "type": "array",
+          "description": "Only for a change of the core: the places in its new lines that no new test asks about. Each one has a file, a line and a small mistake that no new test has noticed there, or a file in which nobody has made one.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "known_before": {
+          "description": "Only for a change of the core: small mistakes in its new lines that no new test and an old test noticed. What the code does there is not new, so they count neither for the new tests nor against them.",
+          "$ref": "#/$defs/KnownBefore"
         },
         "not_run": {
           "type": "array",
