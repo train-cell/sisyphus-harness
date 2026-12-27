@@ -26,7 +26,9 @@ from pathlib import Path
 from typing import Any, Final
 
 from harness_eval.gate.policy import load as load_policy
+from harness_eval.gate.trial import version_of
 from harness_memory.distill.place import keep
+from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
@@ -41,6 +43,7 @@ from harness_evolve.observe import Case, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.observe.record import Json
 from harness_evolve.propose import NoProposal, Proposer, Worth, rank
+from harness_evolve.propose.part import listed
 from harness_evolve.propose.runs import (
     GONE,
     OF_A_LESSON,
@@ -53,6 +56,7 @@ from harness_evolve.propose.runs import (
 from harness_evolve.propose.words import REASONS
 from harness_evolve.prove import CommandCritic, Prover, Tasks
 from harness_evolve.prove.arm import FILE as ARMS
+from harness_evolve.prove.arm import PLACE, Places, below_all
 from harness_evolve.prove.prover import NO_CRITIC, OWNER_REVIEW
 from harness_evolve.prove.tasks import GENERATOR
 from harness_evolve.rollout import Way
@@ -422,9 +426,9 @@ class Night:
         before = _of_the_tries(cases)
         with self._book.step(SHOW, case.case_id, **about) as step:
             try:
-                with self._watched(hand):
+                with self._watched(hand), self._as_it_is(hand) as arm:
                     shown = reproduce(
-                        self._system, self._home, case, hand.arm,
+                        self._system, self._home, case, arm,
                         allow_live=not hand.is_local, prices=hand.prices,
                     )  # fmt: skip
             finally:
@@ -443,6 +447,25 @@ class Night:
             step["artifact_id"] = made.artifact_id
         found: Json = made.kept["candidate"]
         return found
+
+    @contextmanager
+    def _as_it_is(self, hand: Hand) -> Iterator[Json]:
+        """The arm with every version that is in use now. A proof has two versions of one part for
+        it, and here the question is how the harness of the person does without any change."""
+        live = {name: sha256 for name, sha256 in listed(self._system) if sha256 is not None}
+        label = canonical_sha256(live) if live else None
+        folder = self._home / "evals" / "nights" / "in-use" / (label or "none")[:16]
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # After a stop the examples go on only with the same command, so the names are kept.
+        places, files = Places.of(folder), below_all(self._system, self._home, live)
+        places.open(files, files)
+        try:
+            command = [str(word).replace(PLACE, places.old) for word in hand.arm["command"]]
+            version = version_of(hand.arm["version"], label)
+            yield {**hand.arm, "version": version, "command": command}
+            places.check(files, files)
+        finally:
+            places.close()
 
     def _proven(self, candidate: Json, hand: Hand) -> Said:
         name, part = candidate["candidate_id"], candidate["artifact_id"]

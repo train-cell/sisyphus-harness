@@ -109,7 +109,8 @@ far as it goes:
 
 1. a proof that was stopped goes on, with every attempt that it has already;
 2. else a proposal that waits is proven, the oldest first;
-3. else the first case of the ranking for which a change is known is shown once more, one change for it is proposed, and it is proven.
+3. else the first case of the ranking for which a change is known is shown once more, with every part that is in use now. One change for it is
+   proposed, and it is proven.
 
 One night brings one new change at most, and two nights at once are not possible in one home. While a change for a weakness is on its way, also when it
 waits for your yes, no second one is tried for the same weakness. The limits of the section above stay as they are.

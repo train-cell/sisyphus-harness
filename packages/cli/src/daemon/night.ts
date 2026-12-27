@@ -66,6 +66,8 @@ const WATCH_MS = 2_000;
  * a person in the same way. Without this, one run that was left behind would keep every night away.
  */
 const SILENT_MS = 15 * 60_000;
+/** The conversation of the runs that ask for a trial. The kernel counts them as work of a job, and they stand open for as long as the trial takes. */
+const ENGINE_SESSION = "evolve-engine";
 const AT_WORK: ReadonlySet<string> = new Set(["accepted", "queued", "running", "verifying"]);
 /** What the text of a flag holds, and what is kept of the last line of a step, in signs. */
 const MOST_TEXT = 256;
@@ -398,8 +400,10 @@ async function whyWait(kernel: KernelClient): Promise<InTheWay | null> {
   if (machine.foreground_runs > 0) return "person";
   const { runs } = await kernel.call("run.list", { open: true, origin_id: "cron_run", limit: 100 });
   const isAtWork = runs.some(
-    ({ state, updated_at }) =>
-      AT_WORK.has(state) && Math.abs(Date.now() - Date.parse(updated_at)) < SILENT_MS,
+    ({ session_id, state, updated_at }) =>
+      session_id !== ENGINE_SESSION &&
+      AT_WORK.has(state) &&
+      Math.abs(Date.now() - Date.parse(updated_at)) < SILENT_MS,
   );
   if (isAtWork) return "person";
   return machine.background_waits_for.some((reason) => STOPS_WORK.has(reason)) ? "computer" : null;

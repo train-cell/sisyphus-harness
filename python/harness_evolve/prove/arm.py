@@ -16,9 +16,11 @@ from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.gate.trial import ARMS, CANDIDATE, version_of
 from harness_memory.distill.place import keep
+from harness_protocol.client import KernelClient
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
+from harness_evolve.propose.part import version_files
 
 PLACE: Final = "{part}"
 FILE: Final = "arms.json"
@@ -59,6 +61,16 @@ class Tried:
 def below(artifact_id: str, files: Mapping[str, bytes]) -> dict[str, bytes]:
     """The files of a part as an arm gets them."""
     return {f"{artifact_id}/{path}": data for path, data in files.items()}
+
+
+def below_all(system: KernelClient, home: Path, items: Mapping[str, str]) -> dict[str, bytes]:
+    """The files of these versions of parts, each below the name of its part."""
+    found: dict[str, bytes] = {}
+    for artifact_id, sha256 in items.items():
+        wish: Json = {"artifact_id": artifact_id, "sha256": sha256}
+        manifest = system.call("store.get_manifest", wish)
+        found |= below(artifact_id, version_files(home, manifest))
+    return found
 
 
 @dataclass(frozen=True, slots=True)

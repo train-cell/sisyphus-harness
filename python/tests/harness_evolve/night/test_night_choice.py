@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import signal
+from pathlib import Path
+
 from tests.harness_evolve.night.night_support import DAY, Nights, nights
+from tests.harness_evolve.propose.propose_support import taught
 
 __all__ = ["nights"]
 
@@ -58,3 +63,21 @@ def test_a_weakness_becomes_a_proposal_and_a_word_of_the_gate_without_a_person(
     assert (again["code"], len(again["steps"])) == ("one_a_night", 3)
     assert nights.requests() == asked
     assert len(nights.desk.candidates()) == 1
+
+
+def test_a_weakness_is_shown_again_with_the_parts_that_are_in_use(nights: Nights) -> None:
+    """The person works with them, so one that helps already leaves nothing to show."""
+    taught(nights.desk, "tests", ["Τρέξε τα τεστ στο τέλος."])
+    [(name, _)] = nights.in_use().items()
+    nights.went_wrong()
+    night = nights.started("--hands", str(nights.hands(nights.hand())))
+    nights.waits_until(lambda: nights.parts.is_file(), "the first example", night)
+    night.send_signal(signal.SIGINT)
+    _, problem = night.communicate(timeout=600)
+    assert night.returncode == 130, problem
+    assert nights.parts.read_text(encoding="utf-8").split() == [name]
+    # The folder is gone, and nothing in the store has changed.
+    [try_of_it] = nights.desk.home.glob("evals/cases/*/try-*/arms.json")
+    [arm] = json.loads(try_of_it.read_text(encoding="utf-8"))
+    assert not Path(arm["command"][5]).exists()
+    assert list(nights.in_use()) == [name]

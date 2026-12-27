@@ -41,11 +41,10 @@ from harness_evolve.economics.amounts import Amount
 from harness_evolve.economics.used import OPEN, Used, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
-from harness_evolve.propose.part import version_files
 from harness_evolve.propose.runs import LAST_STATES, make_session, purse_for, run_of, submit
 from harness_evolve.prove import Tried
 from harness_evolve.prove.arm import FILE as ARMS_FILE
-from harness_evolve.prove.arm import PLACES, Places, below
+from harness_evolve.prove.arm import PLACES, Places, below_all
 from harness_evolve.prove.prover import OVER
 from harness_evolve.prove.tasks import batch_of
 from harness_evolve.prove.told import Told, read_json
@@ -174,8 +173,8 @@ class Drift:
     def _run(
         self, standing: Json, folder: Path, pair: Pair, roots: tuple[Path, ...], each: int
     ) -> Path:
-        old = self._files(standing["state"]["items"])
-        new = self._files(standing["live"])
+        old = below_all(self._system, self._home, standing["state"]["items"])
+        new = below_all(self._system, self._home, standing["live"])
         places = Places.of(folder)
         places.open(old, new)
         if folder.name.startswith(OPEN):
@@ -203,14 +202,6 @@ class Drift:
         self._told.run(ground, trial, load_arms(folder / ARMS_FILE), REGRESSION)
         places.check(old, new)
         return folder
-
-    def _files(self, items: Mapping[str, str]) -> dict[str, bytes]:
-        found: dict[str, bytes] = {}
-        for artifact_id, sha256 in items.items():
-            wish: Json = {"artifact_id": artifact_id, "sha256": sha256}
-            manifest = self._system.call("store.get_manifest", wish)
-            found |= below(artifact_id, version_files(self._home, manifest))
-        return found
 
     def _ground(self, folder: Path, places: Places, pair: Pair, roots: tuple[Path, ...]) -> Ground:
         return Ground(

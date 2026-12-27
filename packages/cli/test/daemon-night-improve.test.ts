@@ -15,7 +15,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { morningAfter } from "../src/daemon/improve.ts";
 import { type Hands, handsOf } from "../src/daemon/night-hands.ts";
-import { type DaemonProcess, endWithChannels, startDaemon } from "./support/daemon-process.ts";
+import {
+  type DaemonProcess,
+  endWithChannels,
+  programsOf,
+  startDaemon,
+} from "./support/daemon-process.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -281,12 +286,15 @@ describe("a night of the lasting program", () => {
     closing.push(() => endWithChannels(daemon));
     return daemon;
   };
-  /** The engine and everything below it, by the home in their commands. */
-  const atWork = () =>
-    execFileSync("ps", ["-axwwo", "command="], { encoding: "utf8", maxBuffer: 64 << 20 })
-      .split("\n")
-      .filter((line) => line.includes("harness_evolve") || line.includes("ours.ts"))
-      .filter((line) => line.includes(shop.at.home));
+  /** The engine and everything below it: the arena, the arm and its kernel. The engine takes its arguments out of the list of programs. */
+  const atWork = (daemon: DaemonProcess): number[] => {
+    const list = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
+    const rows = list.split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+    const found = programsOf(daemon, "harness_evolve");
+    for (const above of found)
+      found.push(...rows.filter(([, ppid]) => ppid === above).map(([pid = 0]) => pid));
+    return found;
+  };
   const lastNight = async (): Promise<SiteNight | undefined> => (await status()).nightly.nights[0];
   /** A night that ended early has nothing to wait for, and its sentence says why. */
   const proofBegins = async (): Promise<number> => {
@@ -295,15 +303,18 @@ describe("a night of the lasting program", () => {
       throw new Error(`the night has ended: ${JSON.stringify(night)}\n${complaints()}`);
     return ends();
   };
-  /** What the arms have written to their error output, for the message of a test that fails. */
+  /** Why attempts have failed, for the message of a test that fails. */
   const complaints = (): string => {
     const evals = join(shop.at.home, "evals");
-    return readdirSync(evals, { recursive: true, encoding: "utf8" })
+    const files = readdirSync(evals, { recursive: true, encoding: "utf8" });
+    const said = files
       .filter((name) => name.endsWith("/stderr"))
-      .map((name) => readFileSync(join(evals, name), "utf8").trim())
-      .filter((said) => said !== "")
-      .slice(0, 2)
-      .join("\n");
+      .map((name) => readFileSync(join(evals, name), "utf8").trim());
+    const incidents = files
+      .filter((name) => name.endsWith("attempts.jsonl"))
+      .flatMap((name) => readFileSync(join(evals, name), "utf8").split("\n"))
+      .flatMap((line) => /"incidents":\[[^\]]+\]/.exec(line) ?? []);
+    return [...new Set([...said, ...incidents])].slice(0, 4).join("\n");
   };
   const ends = (): number => {
     const trials = join(shop.at.home, "evals", "trials");
@@ -312,7 +323,7 @@ describe("a night of the lasting program", () => {
     return journals
       .filter((name) => name.endsWith("attempts.jsonl"))
       .flatMap((name) => readFileSync(join(trials, name), "utf8").split("\n"))
-      .filter((line) => line !== "" && line.includes('"event":"end"')).length;
+      .filter((line) => /"event": ?"end"/.test(line)).length;
   };
   const proposing = async (): Promise<void> => {
     await set("evolve.observe", "on");
@@ -361,11 +372,12 @@ describe("a night of the lasting program", () => {
 
       await submit(shop.at.system, "run-of-a-person");
       const since = performance.now();
-      await expect.poll(atWork, { timeout: LONG, interval: 200 }).toEqual([]);
+      expect(atWork(daemon)).not.toEqual([]);
+      await expect.poll(() => atWork(daemon), { timeout: LONG, interval: 200 }).toEqual([]);
       // The look for a person comes every 2 seconds, and the engine has 8 to end what it started.
       expect(performance.now() - since).toBeLessThan(15_000);
       const night = await lastNight();
-      expect(night?.code).toBe("goes_on");
+      expect(night).toMatchObject({ code: "goes_on" });
       expect(night?.steps.map(({ what, result }) => [what, result])).toEqual([
         ["reproduce", "shown"],
         ["propose", "proposed"],
@@ -388,8 +400,19 @@ describe("a night of the lasting program", () => {
       await expect.poll(ends, { timeout: LONG, interval: 500 }).toBeGreaterThan(made);
       expect(here.answers()).toBeGreaterThan(asked);
       // As a power cut: whoever worked for it ends by itself, and the record stays readable.
+      const working = atWork(daemon);
+      expect(working).not.toEqual([]);
       await daemon.kill();
-      await expect.poll(atWork, { timeout: 60_000, interval: 200 }).toEqual([]);
+      const isThere = (pid: number) => {
+        try {
+          return process.kill(pid, 0);
+        } catch {
+          // intentionally ignored: that there is no such program is the answer.
+          return false;
+        }
+      };
+      const left = () => working.filter(isThere);
+      await expect.poll(left, { timeout: 60_000, interval: 200 }).toEqual([]);
       expect((await lastNight())?.steps.at(-1)?.result).toBe("stopped");
       // Nothing of it is in use.
       const { items } = await shop.at.system.call("store.list_artifacts", { limit: 100 });

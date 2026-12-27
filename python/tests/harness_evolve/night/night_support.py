@@ -92,13 +92,20 @@ class Nights:
         self.told.write_text(json.dumps(said | what), encoding="utf-8")
 
     @property
+    def parts(self) -> Path:
+        """The names of the parts that the arm has got, one line for each and each time."""
+        return self.folder / "parts.txt"
+
+    @property
     def silent(self) -> str:
         """As long as this file is there, the model gives no answer."""
         return f'while [ -e "{self.folder / "silent"}" ]; do sleep 0.2; done'
 
     def hand(self, **members: object) -> Json:
-        """stands in: a model with its harness, which is outside of us."""
-        counts = f'echo asked >> "{self.asked}"; {self.silent}; exec "$0" "$@"'
+        """stands in: a model with its harness, which is outside of us. Like the real arm it works
+        only with a folder of parts that is there."""
+        parts = f'ls "$2" >> "{self.parts}" || exit 9'
+        counts = f'echo asked >> "{self.asked}"; {self.silent}; {parts}; exec "$0" "$@"'
         arm = {
             **{"name": "now", "version": "played-1", "adapter": "generic", "local": True},
             "command": [
