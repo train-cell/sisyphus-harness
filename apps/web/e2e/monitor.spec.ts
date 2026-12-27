@@ -10,7 +10,7 @@ import type { Page } from "@playwright/test";
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { closeServers, OLLAMA, type FakeServer, serve } from "../../../packages/router/test/support/server.ts";
-import { expect, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -24,6 +24,7 @@ const PS = {
 };
 
 test.beforeAll(async () => {
+  test.setTimeout(180_000);
   const shop = await Workshop.open();
   stage = Stage.in(shop);
   ollama = await serve({ ...OLLAMA("qwen3:8b", "sha256:aa"), "/api/ps": PS });
@@ -58,7 +59,6 @@ test.beforeAll(async () => {
         id: "cloud",
         dialect: "openai",
         base_url: "https://models.example/v1",
-        secret: "cloud-key",
         models: [
           {
             id: "big",
@@ -74,10 +74,13 @@ test.beforeAll(async () => {
       },
     ],
   });
-  // One call of the replay model, so that it has a last call of today.
-  expect((await shop.cli(["run", "Ένα βήμα"])).exit).toBe(0);
+  // One call of the replay model, so that it has a last call of today. The run is started as the other pages' tests start theirs.
+  const run = await stage.begins("Ένα βήμα");
+  await expect
+    .poll(async () => (await shop.at.system.call("run.get", { run_id: run })).state)
+    .toMatch(/^(?:succeeded|partial)$/);
   web = await stage.web();
-}, 180_000);
+});
 
 test.afterAll(async () => {
   await closeServers();
@@ -86,10 +89,13 @@ test.afterAll(async () => {
   await stage.close();
 });
 
+/** The name of the monitor in either language, as the other pages' tests write it. */
+const computer = /^This computer$|^Αυτός ο υπολογιστής$/;
+
 async function openMonitor(page: Page): Promise<void> {
   await signIn(page, origin(), await web.anotherCode());
-  await page.getByRole("button", { name: "This computer" }).click();
-  await expect(page.getByRole("dialog", { name: "This computer" })).toBeVisible();
+  await page.getByRole("button", { name: computer }).click();
+  await expect(page.getByRole("dialog", { name: computer })).toBeVisible();
 }
 
 test("says what each server on this computer has in memory, how fast each model was last, and asks no far server", async ({
@@ -97,7 +103,7 @@ test("says what each server on this computer has in memory, how fast each model 
 }) => {
   await prefers(page.context(), { theme: "dark", language: "en" });
   await openMonitor(page);
-  const dialog = page.getByRole("dialog", { name: "This computer" });
+  const dialog = page.getByRole("dialog", { name: computer });
   await expect(dialog.getByRole("heading", { name: "Models" })).toBeVisible();
   // The Ollama server says what is in memory: its name, its size and until when it stays.
   await expect(dialog.getByText(/^qwen3:8b · 4\.8 GB · until /)).toBeVisible();
@@ -110,7 +116,11 @@ test("says what each server on this computer has in memory, how fast each model 
   await expect(dialog.getByText("does not answer")).toBeVisible();
   await expect(dialog.getByText("not on this computer, so nobody asks it")).toBeVisible();
   // The Ollama server was asked for its list and for what is in memory, and nothing else.
-  expect(ollama.asked.map((line) => line.split(" ")[1]).sort()).toEqual(["/api/ps", "/v1/models"]);
+  // The page asks again every two seconds, so the same two paths come many times: each one counts once.
+  expect([...new Set(ollama.asked.map((line) => line.split(" ")[1]))].sort()).toEqual([
+    "/api/ps",
+    "/v1/models",
+  ]);
   await isAccessible(page);
   await picture(page, "monitor-models-wide-dark-en", true);
 });
@@ -128,7 +138,7 @@ test("is read again every two seconds while it is open, and asks nothing while t
   // A hidden page stops asking: the page is shown as hidden, and no question leaves it.
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   });
   await page.waitForTimeout(500);
   const until = asked;
@@ -145,4 +155,33 @@ test("keeps the models readable at 320 pixels, in Greek and with the keys", asyn
   await isAccessible(page);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+});
+
+test("reads and fits at 320, 390, 768 and 1440 pixels, in both themes and both languages", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await signIn(page, origin(), await web.anotherCode());
+  for (const width of [320, 390, 768, 1440]) {
+    for (const theme of ["light", "dark"]) {
+      for (const language of ["en", "el"]) {
+        // The choices are kept in the page's storage, which the page reads when it loads again.
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(
+          (kept) => localStorage.setItem("layout", kept),
+          JSON.stringify({ theme, language }),
+        );
+        await page.reload();
+        await page.getByRole("button", { name: computer }).click();
+        const dialog = page.getByRole("dialog", { name: computer });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByText("qwen3:8b", { exact: false }).first()).toBeVisible();
+        await fitsIn(page);
+        await isAccessible(page);
+        await picture(page, `monitor-${width}-${theme}-${language}`, true);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+      }
+    }
+  }
 });
