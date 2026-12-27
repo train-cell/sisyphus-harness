@@ -23,11 +23,15 @@ export interface PlaceWorld extends KernelWorld {
   readonly publicKeys: readonly string[];
 }
 
-/** `yes: false`: the person says no. */
+/** `yes: false`: the person says no. `isShown`: the model has the tool without a search, so a test sees what the tool itself says. */
 export async function placeWorld(
   places: readonly Place[],
   toolOf: (kernel: Parameters<NonNullable<KernelWorldOptions["fill"]>>[0]["kernel"]) => Tool,
-  { files = {}, yes = true }: { files?: Record<string, string>; yes?: boolean } = {},
+  {
+    files = {},
+    yes = true,
+    isShown = false,
+  }: { files?: Record<string, string>; yes?: boolean; isShown?: boolean } = {},
 ): Promise<PlaceWorld> {
   const asked: Question[] = [];
   const at: { world?: KernelWorld } = {};
@@ -35,7 +39,7 @@ export async function placeWorld(
     { "a.txt": "x", ...files },
     {},
     {
-      settings: { ...ALL_OFF, codeMode: true, deferral: true },
+      settings: { ...ALL_OFF, codeMode: true, deferral: !isShown },
       fill: async ({ kernel, registry }) => {
         const tool = toolOf(kernel);
         registry.replace(tool.source, [tool]);

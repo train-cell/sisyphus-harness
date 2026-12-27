@@ -30,7 +30,8 @@ function reasonOf(said: string): readonly [code: string, text: string] {
       "The computer that answers has another key than the one in the entry of the place, so it may be another computer. Nothing was run. Only the user can look into this.",
     ];
   }
-  if (/Permission denied/u.test(said)) {
+  // `ssh` names the ways that are left in brackets. A folder there that is closed is "denied" too, and without them.
+  if (/Permission denied \(/u.test(said)) {
     return [
       "ERR_AUTH_FAILED",
       "The other computer does not accept the key of this place. Nothing was run. The user has to add its public half there (places list shows it).",

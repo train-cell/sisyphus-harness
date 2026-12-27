@@ -1343,8 +1343,9 @@ when the connection that asked for it closes.
 The record of a container is on the disk before it starts (`state/containers/<name>`). It goes only when Docker says that the container is
 not there any more. The start of a kernel looks for what earlier ones have left, by the name in the record and by the label with the ID of
 this home. A record with a member that this version does not know still counts. One that is whole and cannot be read stays, and the log of the kernel
-(`logs/kernel.log`) has the name of its container. A record names its own place too: in a copy of the home it lies somewhere else while the first one is
-still there, and then it leads to no container. A `docker run` has a file of the record locked for as long as it lives (`asks`). So whoever looks after a
+(`logs/kernel.log`) has the name of its container. So does one when nobody can look into the place where it was written. A record names its own place too: in a copy of the home it lies somewhere else while the first one is
+still there, and then it leads to no container. One folder with two names is no copy.
+A `docker run` has a file of the record locked for as long as it lives (`asks`). So whoever looks after a
 container whose holder was killed knows whether it can still come, and does not say before that it is gone.
 
 Docker opens each place of the project by its name, a moment after the kernel has looked at it. So a container and a command that can change the same

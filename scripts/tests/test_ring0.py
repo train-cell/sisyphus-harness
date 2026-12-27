@@ -63,6 +63,7 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         ("evals/generator/kit.py", True),
         ("evals/contracts/rings.json", True),
         ("evals/contracts/review/actions.json", True),
+        ("evals/contracts/places/remote.json", True),
         ("evals/contracts/literals.json", False),
         ("crates/harness-tokenizer/src/lib.rs", True),
         ("defaults/permissions/default.toml", True),

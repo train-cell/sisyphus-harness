@@ -194,6 +194,7 @@ fn a_closed_file_that_no_container_can_close_stops_the_command() {
         user: "501:20",
         project: &case.project,
         mounts: &found,
+        limits: &Limits::default(),
     });
     assert_eq!(refused.unwrap_err().code(), "ERR_MOUNT_PATH");
 }

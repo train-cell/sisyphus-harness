@@ -3,10 +3,11 @@
  * model reads, and what it reads when nothing has begun there. What the kernel itself promises is tested in
  * `crates/harness-kernel/tests/place_remote.rs`.
  */
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
+import { closeKernelWorlds, onClose } from "../../tools/test/support/kernel-world.ts";
 import { sshTool } from "../src/index.ts";
 import { type OtherComputer, otherComputer } from "./support/other-computer.ts";
 import { callHidden, type PlaceWorld, placeWorld } from "./support/place-world.ts";
@@ -68,6 +69,20 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     expect(done.text).toContain("add its public half there");
   });
 
+  it("does not send the user to the key when only the folder there is closed", async () => {
+    const there = await otherComputer();
+    const at = await worldOf(there);
+    const closed = join(there.place.folder, "closed");
+    mkdirSync(closed);
+    chmodSync(closed, 0o000);
+    const values = { place: "build-box", command: ["true"], folder: "closed" };
+    const done = await callHidden(at, NAME, values);
+    chmodSync(closed, 0o700);
+    expect(done).toMatchObject({ ok: false, code: "ERR_CONNECTION" });
+    expect(done.text).toContain("Permission denied");
+    expect(done.text).not.toContain("add its public half");
+  });
+
   it("believes no command that writes the words with which nothing has begun", async () => {
     const there = await otherComputer();
     const at = await worldOf(there);
@@ -80,7 +95,7 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     expect(await there.said("ran")).toBeDefined();
   });
 
-  it("says that something of the command is still there", async () => {
+  it("says that something of the command may still be there, or that its output is not whole", async () => {
     const there = await otherComputer();
     const at = await worldOf(there);
     // `set -m` gives it a group of its own, and it holds the output.
@@ -88,7 +103,7 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     const done = await callHidden(at, NAME, { place: "build-box", command });
     process.kill(Number(await there.said("child")), "SIGKILL");
     expect(done).toMatchObject({ ok: true, effect: "done" });
-    expect(done.text).toContain("still runs there");
+    expect(done.text).toContain("may still run there, or the last part of its output is missing");
   });
 
   it("says that the computer is away", async () => {
@@ -98,6 +113,21 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     const done = await callHidden(at, NAME, { place: "build-box", command: ["true"] });
     expect(done).toMatchObject({ ok: false, code: "ERR_SANDBOX_UNAVAILABLE" });
     expect(done.text).toContain("does not answer");
+  });
+
+  it("says that nothing was done when it is stopped before the computer has answered", async () => {
+    // It takes the line and never says a word.
+    const silent = createServer().listen(0, "127.0.0.1");
+    onClose(async () => void silent.close());
+    await new Promise((resolve) => silent.once("listening", resolve));
+    const there = await otherComputer({ port: (silent.address() as AddressInfo).port });
+    const toolOf = (kernel: Parameters<typeof sshTool>[0]) => sshTool(kernel, [there.place]);
+    const at = await placeWorld([there.place], toolOf, { isShown: true });
+    const stop = new AbortController();
+    silent.once("connection", () => stop.abort());
+    const values = { place: "build-box", command: ["true"] };
+    const done = await at.call(NAME, values, stop.signal);
+    expect(done).toMatchObject({ ok: false, code: "ERR_TOOL_STOPPED", effect: "none" });
   });
 
   it("ends the command there when the call is stopped", async () => {

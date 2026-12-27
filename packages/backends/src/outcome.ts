@@ -36,8 +36,12 @@ export async function textOf(kernel: KernelAccess, stream: CommandEnd["stdout"])
 
 /** The outcome of a command that ended, with its output. */
 export async function outcomeOf(kernel: KernelAccess, end: CommandEnd): Promise<Outcome> {
-  // Only on another computer something can be left: nobody here finds a program that has left its group there.
-  const left = end.left_behind > 0 ? ", and something that it has started still runs there" : "";
+  // Only a line to another computer can be open after the end. A program that has left its group there holds it, or the last of the output on
+  // a slow line does, and nobody here can tell the two apart.
+  const left =
+    end.left_behind > 0
+      ? ", and then its line was cut: something that it has started may still run there, or the last part of its output is missing"
+      : "";
   const headline = `[${howItEnded(end)}, ${(end.duration_ms / 1_000).toFixed(1)} s${left}]`;
   const out = await textOf(kernel, end.stdout);
   const stderr = await textOf(kernel, end.stderr);
