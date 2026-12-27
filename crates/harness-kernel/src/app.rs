@@ -10,6 +10,7 @@ use crate::logs;
 use crate::maintenance::Calls;
 use crate::provider::Flights;
 use crate::secret_place::{self, SecretPlace};
+use crate::server::places_for_clients;
 use crate::servers::Servers;
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
@@ -22,6 +23,7 @@ use harness_ledger::{Clock, Ledger, RandomIds};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, RecoveryAction, RecoveryReport, Store};
 use harness_tokenizer::count::Book;
+use nix::sys::resource::{Resource, getrlimit};
 use rand::random;
 use std::io;
 use std::path::PathBuf;
@@ -67,6 +69,8 @@ pub struct App {
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
     pub clients: AtomicUsize,
+    /// So many may be open at the same time.
+    pub most_clients: usize,
     /// What they ask for now, and when somebody last did.
     pub calls: Calls,
 }
@@ -179,6 +183,7 @@ impl App {
             tokenizers: Book::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
+            most_clients: places_for_clients(getrlimit(Resource::RLIMIT_NOFILE)?.0),
             calls: Calls::new(Instant::now()),
         };
         logs::line(

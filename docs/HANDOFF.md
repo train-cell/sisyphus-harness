@@ -188,8 +188,6 @@ The permission system of the build refused these steps, and nobody does them in 
 
 These things were not refused, and they wait for the owner's word too:
 
-- A leftover of an old test still runs: program 53641, `Python -E -s -S -B cases.py`, since 2026-12-26, 11:50. It was not stopped, because it
-  may only be ended on the owner's word. `build/arena-table` repairs the cause.
 - A review of M5.6 ran tests with a release kernel by mistake (2026-12-26, 23:45). A release kernel keeps secrets in the login keychain, so a
   made-up entry `cloud-key` of the service `dev.localhost.sisyphus` may be there. Nobody has looked or deleted.
 

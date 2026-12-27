@@ -28,7 +28,6 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
-import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
@@ -42,6 +41,7 @@ import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.t
 import { takenBack } from "../work/learn.ts";
 import { quietly } from "../work/learn-lines.ts";
 import { spelledOut } from "../work/named.ts";
+import { attendAlone } from "../work/not-begun.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
@@ -459,6 +459,6 @@ export const workOn: Command = {
       throw new UsageError(`this is no command for people. Use ${BRAND.command} run --detach`);
     const bytes = await readAll(io, JOB_BYTES);
     if (bytes === null) throw new UsageError("this is no run");
-    return attend(invocation, JSON.parse(bytes.toString("utf8")) as Job);
+    return attendAlone(invocation, JSON.parse(bytes.toString("utf8")) as Job);
   },
 };
