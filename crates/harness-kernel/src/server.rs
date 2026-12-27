@@ -119,7 +119,7 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
         }
         if app.guards.look(&app.ledger) {
             app.servers.look();
-            app.flights.look(&app.ledger);
+            app.flights.look(app);
             crate::jobs::Jobs::look(app);
         }
         // Only a mistake of ours ends it before the kernel stops. The next kernel writes down what this one can no longer.

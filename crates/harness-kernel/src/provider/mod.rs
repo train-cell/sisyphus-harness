@@ -7,11 +7,11 @@ pub mod transport;
 
 use crate::app::App;
 use crate::errors::{KernelError, Retry, short};
-use harness_ledger::{Ledger, LedgerError, runs};
+use harness_ledger::{LedgerError, runs};
 use harness_trust::secrets::broker::{Broker, ProviderRequest, Receipt, Shown};
 use harness_trust::{Code, TrustError};
 use rand::random;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -373,7 +373,7 @@ impl Flights {
     }
 
     /// Called again and again by the loop of the server: ends what nobody asks for any more and what outlived its run.
-    pub fn look(&self, ledger: &Ledger) {
+    pub fn look(&self, app: &App) {
         let mut all = locked(&self.0);
         all.retain(|_, flight| {
             let state = locked(&flight.state);
@@ -383,7 +383,7 @@ impl Flights {
                 .is_none_or(|(at, _)| at.elapsed() < REMEMBERED)
         });
         let is_over = |run_id: &str, lease_epoch: i64| {
-            runs::get(ledger, run_id)
+            runs::get(&app.ledger, run_id)
                 .is_ok_and(|run| runs::is_terminal(run.state) || run.lease_epoch != lease_epoch)
         };
         for flight in all.values().filter(|flight| !flight.has_ended()) {
@@ -393,8 +393,17 @@ impl Flights {
             }
         }
         drop(all);
-        // A run whose program is lost settles nothing.
-        locked(&self.1).retain(|_, own| !is_over(&own.run_id, own.lease_epoch));
+        // A run whose program is lost settles nothing, and it has no end until somebody closes it. The ledger is asked without the lock, so
+        // no settlement waits for a long read.
+        let now = Instant::now();
+        let mut leases: BTreeSet<(String, i64)> = locked(&self.1)
+            .values()
+            .map(|own| (own.run_id.clone(), own.lease_epoch))
+            .collect();
+        leases.retain(|(run_id, lease_epoch)| {
+            app.workers.lost(run_id, *lease_epoch, now) || is_over(run_id, *lease_epoch)
+        });
+        locked(&self.1).retain(|_, own| !leases.contains(&(own.run_id.clone(), own.lease_epoch)));
     }
 }
 

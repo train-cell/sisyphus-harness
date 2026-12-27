@@ -860,3 +860,63 @@ fn a_request_that_did_not_go_through_the_kernel_counts_too_until_it_is_settled()
     kernel.child.kill().unwrap();
     wait_death(&mut kernel);
 }
+
+/// A run whose program was killed has no end yet: somebody takes it over or closes it, perhaps the next day. Its server hears nobody any more.
+#[test]
+fn a_request_of_a_run_whose_program_is_lost_is_not_open_any_more() {
+    let home = home_with("http://127.0.0.1:9");
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let entry = reserve(&home, RUN, json!({"model_id": "big"}));
+    ok(mine.call(
+        "tokenizer.weigh_request",
+        json!({"run_id": RUN, "entry_id": entry, "provider": "cloud", "model_id": "big", "body": "{}"}),
+    ));
+    let mut now = || ok(system.call("provider.now", json!({})))["providers"].clone();
+    let one = json!([{"provider": "cloud", "open": 1, "waiting": 1}]);
+    // Longer than a worker may be without a connection, and longer than one look at the requests.
+    std::thread::sleep(Duration::from_secs(12));
+    assert_eq!(now(), one, "its program is there and waits");
+    drop(mine);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while now() != json!([]) {
+        assert!(Instant::now() < deadline, "{} is still open", now());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let run = ok(system.call("run.get", json!({"run_id": RUN})));
+    assert_ne!(run["state"], json!("failed"), "nobody has closed it");
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
+}
+
+/// The answer of a small model can be over before the kernel has read what was asked: both are said on connections of their own.
+#[test]
+fn a_request_that_is_settled_while_it_is_told_stays_open_for_nobody() {
+    let home = home_with("http://127.0.0.1:9");
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let epoch = ok(system.call("run.get", json!({"run_id": RUN})))["lease_epoch"].clone();
+    for round in 0..400_u64 {
+        let entry = reserve(&home, RUN, json!({"model_id": "big"}));
+        let told = json!({"run_id": RUN, "entry_id": entry, "provider": "cloud", "model_id": "big", "body": "{}"});
+        let settled = json!({"command_id": format!("settle-{round}"), "run_id": RUN, "lease_epoch": epoch,
+            "entry_id": entry, "outcome": "used", "tokens": 5});
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(Duration::from_micros(round * 37 % 3_000));
+                ok(mine.call("tokenizer.weigh_request", told));
+            });
+            ok(system.call("guards.settle", settled));
+        });
+        let now = ok(system.call("provider.now", json!({})));
+        assert_eq!(now, json!({"providers": []}), "round {round}");
+    }
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
+}
