@@ -70,3 +70,43 @@ fn the_list_knows_which_effect_of_which_run_a_command_is() {
     drop(entry);
     assert!(guards.effects_running("run-1").is_empty());
 }
+
+/// A container is alone with those who only read, in its own project and in every folder above or below it.
+#[test]
+fn a_container_shares_its_project_with_nobody_who_changes_it() {
+    let home = tempfile::tempdir().unwrap();
+    let guards = Guards::open(home.path()).unwrap();
+    let project = home.path().join("project");
+    let (below, beside) = (project.join("part"), home.path().join("beside"));
+    for folder in [&below, &beside] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let calls = AtomicUsize::new(0);
+    let enter = || {
+        let call = calls.fetch_add(1, Ordering::Relaxed);
+        guards.enter("run-1", 1, &format!("worker/cmd-{call}"))
+    };
+    // First what works already, then who comes, and whether both may work.
+    for (first, second, folder, are_fine) in [
+        (Hand::Container, Hand::Changes, &project, false),
+        (Hand::Changes, Hand::Container, &project, false),
+        (Hand::Container, Hand::Changes, &below, false),
+        (Hand::ContainerThatChanges, Hand::Container, &project, false),
+        (Hand::Container, Hand::ContainerThatChanges, &below, false),
+        (Hand::Container, Hand::Container, &project, true),
+        (Hand::Changes, Hand::Changes, &project, true),
+        (Hand::Container, Hand::Changes, &beside, true),
+        (Hand::Container, Hand::Reads, &project, true),
+        (Hand::Reads, Hand::ContainerThatChanges, &project, true),
+    ] {
+        let one = enter().unwrap();
+        one.works_in(&project, first).unwrap();
+        // It is asked twice for each command.
+        one.works_in(&project, first).unwrap();
+        let two = enter().unwrap();
+        let answer = two.works_in(folder, second);
+        assert_eq!(answer.is_ok(), are_fine, "{first:?}, {second:?}");
+        drop(one);
+        two.works_in(folder, second).unwrap();
+    }
+}

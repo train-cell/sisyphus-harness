@@ -187,11 +187,13 @@ export class OutboxWorker {
         known = { attempt: known.attempt, step: "again" };
       }
     }
-    const state = await transport.lookup(partKey(reply, index)).catch((error: unknown) => {
-      if (error instanceof GatewayError && error.code === "ERR_CHANNEL_DOWN")
-        throw new Stopped("channel_down");
-      throw error;
-    });
+    const state = await transport
+      .lookup(partKey(this.#messageFor(reply, index, known.attempt), index))
+      .catch((error: unknown) => {
+        if (error instanceof GatewayError && error.code === "ERR_CHANNEL_DOWN")
+          throw new Stopped("channel_down");
+        throw error;
+      });
     if (state === "present") {
       await this.#attempts.write(key, index, known.attempt, "delivered");
       return "delivered";
@@ -219,6 +221,15 @@ export class OutboxWorker {
     return this.#send(reply, index, known.attempt + 1);
   }
 
+  /**
+   * The message as the channel is asked for one attempt. A retry keeps the ID of the reply, so that a late copy of an earlier attempt is
+   * refused. Only after the owner has said `again` does an attempt get an ID of its own.
+   */
+  #messageFor(reply: OutboundMessage, index: number, attempt: number): OutboundMessage {
+    if (!this.#attempts.againBefore(reply.idempotency_key, index, attempt)) return reply;
+    return { ...reply, idempotency_key: `${reply.idempotency_key}-a${attempt}` };
+  }
+
   async #send(reply: OutboundMessage, index: number, attempt: number): Promise<PartState> {
     const { lease, transport, clock } = this.#options;
     const key = reply.idempotency_key;
@@ -227,7 +238,7 @@ export class OutboxWorker {
     if (!(await this.#attempts.write(key, index, attempt, "begun")))
       throw new Stopped("lease_lost");
     this.#at("gateway.send.before-send");
-    const result = await transport.send(reply, index);
+    const result = await transport.send(this.#messageFor(reply, index, attempt), index);
     this.#at("gateway.send.after-send");
     if (result === "delivered") {
       this.#counts.sent += 1;

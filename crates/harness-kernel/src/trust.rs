@@ -3,6 +3,7 @@
 
 use crate::change_answers;
 use crate::errors::KernelError;
+use crate::proposed_jobs;
 use crate::secret_place::SecretPlace;
 use harness_ledger::effects::NewEffect;
 use harness_ledger::{Ledger, LedgerError, devices, sealed_approvals};
@@ -146,6 +147,9 @@ impl ApprovalStore for InLedger {
         };
         if to.record.scopes.iter().any(|scope| scope.0 == CHANGE) {
             return change_answers::write(&self.0, &from, &to, effect).map_err(kept);
+        }
+        if proposed_jobs::is_one(&to.record) {
+            return proposed_jobs::write(&self.0, &from, &to, effect).map_err(kept);
         }
         let lease_epoch = effect.value["lease_epoch"].as_i64().ok_or_else(|| {
             TrustError::new(Code::Internal, "the use of an approval names no lease")

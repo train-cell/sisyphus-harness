@@ -85,6 +85,7 @@ describe("what the index says of the notes", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the command line with a memory program that has no index and cannot make one. The real one makes it at once.
         site: {
           ...{ models: other, changeModels: other, soul: other, writeSoul: other },
           ...{ memorySearch: other, memoryNote: other },
@@ -269,6 +270,20 @@ describe("organs, hardware, tokenizer and traces", () => {
     expect(status.machine.memory_total_bytes).toBe(machine.memory_total_bytes);
     expect(Array.isArray(status.machine.background_waits_for)).toBe(true);
     expect(status.free_bytes).toBeGreaterThan(0);
+  });
+
+  it("what was learned about the tokens of a model is worked out when the page asks, and no command is kept for it", async () => {
+    const browser = await Browser.signIn(await lab.serve());
+    const wish = { provider_id: "far", model_id: "played" };
+    const told = await browser.change("POST", "/tokenizer/calibrate", wish);
+    expect(told.status).toBe(200);
+    expect(dataOf(told)).toMatchObject({
+      ...wish,
+      ...{ pairs: 0, is_ready: false, is_switched_on: false, in_use: false, why: "too_few" },
+      ...{ worth_it: 0, worth: { near_full: 0, refused: 0, too_early: 0 } },
+    });
+    for (const wrong of [{ ...wish, model_id: "" }, { ...wish, provider_id: 7 }, { model_id: "x" }])
+      expect((await browser.change("POST", "/tokenizer/calibrate", wrong)).status).toBe(400);
   });
 
   it("the tokenizer profiles and the spans of a trace are read from the kernel, and an unknown trace has none", async () => {

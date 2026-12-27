@@ -4,7 +4,7 @@
  */
 import type { JsonValue } from "@harness/protocol";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
-import { visible } from "../text.ts";
+import { visible, writtenInText } from "../text.ts";
 
 /** One client of the program (`MemoryProgram` in the runtime). A refusal has the code that the program gave. */
 export interface MemoryDesk {
@@ -51,10 +51,19 @@ export async function askMemory(
 export const strange = (op: string, fate: "none" | "unknown" = "none"): ToolError =>
   new ToolError("ERR_MEMORY_PROGRAM", `the memory program answered ${op} in another form`, fate);
 
-/** One piece as a line for the model. Every text in it is without signs that nobody sees. */
+/** A sign that nobody sees, by its number. The end of a line and the tabulator stay what they are. */
+const numbered = (sign: string): string =>
+  sign === "\n" || sign === "\t"
+    ? sign
+    : `‹U+${(sign.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}›`;
+
+/**
+ * One piece as a line for the model, with no sign in it that nobody sees: what never belongs to a text is taken out, and whatever else could
+ * hide words from a person is written out.
+ */
 export const lineOfData = (piece: { readonly [name: string]: JsonValue | undefined }): string =>
   JSON.stringify(piece, (_name, value: unknown) =>
-    typeof value === "string" ? visible(value) : value,
+    typeof value === "string" ? writtenInText(visible(value), numbered) : value,
   );
 
 /** The day of a moment. */

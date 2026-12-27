@@ -1,0 +1,5 @@
+{
+  "files": ["README.md"],
+  "must_contain": ["ERR_PAGE_UNSAFE", "node:vm"],
+  "must_not_contain": ["TODO"]
+}

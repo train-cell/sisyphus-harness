@@ -55,6 +55,12 @@ struct Names {
     names: Vec<String>,
 }
 
+impl Names {
+    fn has(&self, name: &SecretName) -> bool {
+        self.names.iter().any(|known| known == name.as_str())
+    }
+}
+
 const LONGEST_FILE: u64 = 64 * 1024;
 
 fn refused(code: Code, why: &str) -> TrustError {
@@ -169,16 +175,32 @@ impl SecretPlace {
     /// through in the output of a command.
     pub fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
         let store = self.open()?;
+        self.write_down(name)?;
+        store.set(name, secret)
+    }
+
+    /// The store, for whoever uses this secret now. The store of the system is one for all homes of a person, so another home can have
+    /// stored it, and from now on its name stands here too. A name without a secret is not written down: the list has an end. The store can
+    /// wait for a person who unlocks it, so nobody holds the lock while it is asked: requests that need no secret go on.
+    pub fn open_for(&self, name: &SecretName) -> Result<Arc<dyn SecretStore>> {
+        let store = self.open()?;
+        if !self.names()?.has(name) && store.status(name)? == SecretStatus::Present {
+            self.write_down(name)?;
+        }
+        Ok(store)
+    }
+
+    fn write_down(&self, name: &SecretName) -> Result<()> {
         let _one_at_a_time = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
         let mut names = self.names()?;
-        if !names.names.iter().any(|known| known == name.as_str()) {
-            names.names.push(name.as_str().to_owned());
-            let text = serde_json::to_vec(&names)
-                .map_err(|_| refused(Code::Internal, "the names cannot be written"))?;
-            fsx::atomic_write(&self.names_file(), &text, fsx::PRIVATE_FILE)
-                .map_err(|_| refused(Code::SecretStore, "the names cannot be written"))?;
+        if names.has(name) {
+            return Ok(());
         }
-        store.set(name, secret)
+        names.names.push(name.as_str().to_owned());
+        let text = serde_json::to_vec(&names)
+            .map_err(|_| refused(Code::Internal, "the names cannot be written"))?;
+        fsx::atomic_write(&self.names_file(), &text, fsx::PRIVATE_FILE)
+            .map_err(|_| refused(Code::SecretStore, "the names cannot be written"))
     }
 
     /// Every secret that is stored now, by name.
@@ -196,5 +218,68 @@ impl SecretPlace {
             }
         }
         Ok(found)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests {
+    use super::*;
+    use harness_trust::secrets::Inside;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::time::Duration;
+
+    #[derive(Debug)]
+    struct Locked {
+        asks: Mutex<Sender<()>>,
+        answered: Mutex<Receiver<()>>,
+        behind: MemoryStore,
+    }
+
+    // stands in: a keychain that is locked. It asks the person, and it answers when they have typed their password.
+    impl SecretStore for Locked {
+        fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
+            self.behind.set(name, secret)
+        }
+
+        fn delete(&self, name: &SecretName) -> Result<bool> {
+            self.behind.delete(name)
+        }
+
+        fn read(&self, name: &SecretName, inside: &Inside) -> Result<Option<Secret>> {
+            self.asks.lock().unwrap().send(()).unwrap();
+            self.answered.lock().unwrap().recv().unwrap();
+            self.behind.read(name, inside)
+        }
+    }
+
+    #[test]
+    fn a_question_of_the_keychain_keeps_nobody_from_a_model_without_a_key() {
+        let home = tempfile::tempdir().unwrap();
+        let ((asks, asked), (answer, answered)) = (channel(), channel());
+        let name = SecretName::new("cloud.key").unwrap();
+        let store = Locked {
+            asks: Mutex::new(asks),
+            answered: Mutex::new(answered),
+            behind: MemoryStore::default(),
+        };
+        let secret = Secret::new(b"a-word-for-this-test".to_vec()).unwrap();
+        store.set(&name, secret).unwrap();
+        let place = Arc::new(SecretPlace::new(home.path().to_owned(), Kind::Memory, None));
+        *place.opened.lock().unwrap() = Some(Arc::new(store));
+
+        let first = Arc::clone(&place);
+        let user = std::thread::spawn(move || first.open_for(&name).map(|_| ()));
+        asked.recv().unwrap();
+        let (says, said) = channel();
+        let second = Arc::clone(&place);
+        let other = std::thread::spawn(move || says.send(second.open().is_ok()).unwrap());
+        let came = said.recv_timeout(Duration::from_secs(5));
+
+        answer.send(()).unwrap();
+        user.join().unwrap().unwrap();
+        other.join().unwrap();
+        assert_eq!(came, Ok(true));
+        assert_eq!(place.names().unwrap().names, ["cloud.key"]);
     }
 }

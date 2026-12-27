@@ -97,6 +97,40 @@ export class MockTransport implements ChannelTransport {
     }
   }
 
+  /**
+   * A sound of the answer, sent beside its text part: the bytes go to the channel by their own key, not through the outbox, so that they are
+   * never kept in the ledger. `uncertain` when no clear answer comes, as for a text part.
+   */
+  async sendSound(
+    channel: string,
+    chatId: string,
+    key: string,
+    audio: Uint8Array,
+    mimetype: string,
+  ): Promise<DeliveryResult> {
+    try {
+      const response = await fetch(`${this.#base}/sound`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          key,
+          channel,
+          chat_id: chatId,
+          mimetype,
+          audio_base64: Buffer.from(audio).toString("base64"),
+        }),
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+      if (!response.ok) return "uncertain";
+      const body = (await response.json()) as { result?: unknown };
+      if (body.result === "delivered" || body.result === "refused") return body.result;
+      return "uncertain";
+    } catch {
+      // intentionally ignored: a lost connection or a timeout says nothing about the sound itself. It is uncertain.
+      return "uncertain";
+    }
+  }
+
   /** Throws ERR_CHANNEL_DOWN when no answer comes. Then nothing is known, and nothing may be sent. */
   async lookup(key: string): Promise<LookupResult> {
     try {

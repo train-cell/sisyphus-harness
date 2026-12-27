@@ -15,6 +15,7 @@ mod graph;
 mod index;
 mod kin;
 mod meaning;
+mod names;
 mod read;
 mod resolve;
 

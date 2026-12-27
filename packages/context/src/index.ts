@@ -50,10 +50,12 @@ export { extractSummary, type SummaryInput, type SummaryWriter } from "./compact
 export { compactWhenFull, type WhenFull } from "./compaction/when-full.ts";
 export { Conversation, type ConversationStart } from "./conversation.ts";
 export {
+  CALIBRATED_PROFILE,
   type Counted,
   type CountOptions,
   countText,
   KernelCounter,
+  PLAIN_PROFILE,
   type TextClass,
   type TokenCount,
   type TokenCounter,

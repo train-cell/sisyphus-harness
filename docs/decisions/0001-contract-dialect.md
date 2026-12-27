@@ -1,6 +1,6 @@
 # 0001 · One small dialect of JSON Schema for all contracts
 
-**Context.** The 17 schemas in `schemas/` generate Rust, TypeScript and Python types, and all three
+**Context.** The 18 schemas in `schemas/` generate Rust, TypeScript and Python types, and all three
 languages must accept and reject the same values with the same error code (plan §5, H2, M0.2). General
 JSON Schema validators differ in error order, regular expressions, numbers and string length.
 
@@ -11,7 +11,7 @@ generate the types, and each language has one small validator that reads the sam
 
 - `schemas/<name>.schema.json`, with `$schema`, `$id` = `https://harness.invalid/schemas/<name>.schema.json`,
   `title`, `description`, `x-version` (semantic version) and `$defs`. The root has no other keyword.
-- Every type is one entry of `$defs`. Type names are PascalCase and unique over all 17 files.
+- Every type is one entry of `$defs`. Type names are PascalCase and unique over all 18 files.
 - References: `#/$defs/Name` or `<file>.schema.json#/$defs/Name`. A reference stands alone (only
   `description` may stand next to it).
 

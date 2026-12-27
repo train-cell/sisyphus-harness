@@ -21,6 +21,14 @@ export interface Told {
   readonly next_run_id: string | null;
   /** The session from which this conversation was forked. */
   readonly forked_from: { readonly session_id: string; readonly turn: number } | null;
+  /** Who has asked for the run, and through what. Only the commands that tell a run as a whole look for it. */
+  readonly came_from?: CameFrom;
+}
+
+/** The same two words that each turn of its trace has. `origin_id` is null when the kernel does not list the run any more. */
+export interface CameFrom {
+  readonly origin_id: ContractTypes["OriginId"] | null;
+  readonly surface: ContractTypes["Surface"];
 }
 
 export interface TurnContext {

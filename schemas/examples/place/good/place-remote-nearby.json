@@ -1,0 +1,15 @@
+{
+  "type": "PlaceRemote",
+  "value": {
+    "kind": "remote",
+    "name": "build-box",
+    "host": "192.0.2.7",
+    "port": 2222,
+    "user": "builder",
+    "folder": "/srv/έργα/app",
+    "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyThatNoServerHasExampleKeyThatNoSe",
+    "minutes": 30,
+    "env": [],
+    "is_nearby": true
+  }
+}

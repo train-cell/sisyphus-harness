@@ -13,7 +13,7 @@ mod devices;
 mod seal;
 mod store;
 
-pub use action::{Action, Answers, Bound, CHANGE, Decider, Pending, Question, Review, Sealed};
+pub use action::{Action, Answers, Bound, CHANGE, Decider, JOB, Pending, Question, Review, Sealed};
 pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices, PROGRAM};
 pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
@@ -348,10 +348,10 @@ impl Approvals {
         now_ms: i64,
     ) -> Result<Sealed> {
         let Answered { from, to } = self.check_answer(decider, decision, now_ms)?;
-        if from.is_about_a_change() {
+        if from.acts_with_its_answer() {
             return Err(refused(
                 Code::Internal,
-                "the answer to a change of the harness is written together with the change",
+                "the answer to this question is written together with what it does",
             ));
         }
         self.swap(&from, to, None)
@@ -367,14 +367,41 @@ impl Approvals {
         effect: &Effect,
         now_ms: i64,
     ) -> Result<Sealed> {
-        let is_yes = answered.is_yes();
-        let Answered { from, mut to } = answered;
-        if !from.is_about_a_change() {
+        if !answered.from.is_about_a_change() {
             return Err(refused(
                 Code::Internal,
                 "this question is not about a change of the harness",
             ));
         }
+        self.decide_and_act(answered, now, effect, now_ms)
+    }
+
+    /// The same for a job that a run has proposed: the yes registers it.
+    pub fn decide_job(
+        &self,
+        answered: Answered,
+        now: Option<&Action>,
+        effect: &Effect,
+        now_ms: i64,
+    ) -> Result<Sealed> {
+        if !answered.from.is_about_a_job() {
+            return Err(refused(
+                Code::Internal,
+                "this question is not about a proposed job",
+            ));
+        }
+        self.decide_and_act(answered, now, effect, now_ms)
+    }
+
+    fn decide_and_act(
+        &self,
+        answered: Answered,
+        now: Option<&Action>,
+        effect: &Effect,
+        now_ms: i64,
+    ) -> Result<Sealed> {
+        let is_yes = answered.is_yes();
+        let Answered { from, mut to } = answered;
         if is_yes {
             let now =
                 now.ok_or_else(|| refused(Code::Internal, "a yes needs the change as it is now"))?;
@@ -466,11 +493,16 @@ impl Approvals {
                 }
                 self.store.clear_tries(own)?;
             }
-            // In a chat an answer can meet the wrong question.
-            None if kind == PrincipalKind::Channel => {
+            // In a chat an answer can meet the wrong question. A yes to a change of the harness needs the code from every device, whichever way
+            // it came here (plan §13 function 3): the code stands on the card, and whoever has only the token of the device has not read it.
+            None if kind == PrincipalKind::Channel
+                || (kind == PrincipalKind::Device
+                    && decision.decision == ApprovalDecisionKind::Approved
+                    && record.is_about_a_change()) =>
+            {
                 return Err(refused(
                     Code::Denied,
-                    "an answer from a channel needs the code of the question",
+                    "an answer from afar needs the code of the question",
                 ));
             }
             None => {}

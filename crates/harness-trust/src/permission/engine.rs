@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub(super) const UNKNOWN: &str = "core:unknown";
 pub(super) const PLAN: &str = "core:plan";
 const PLAN_WHY: &str = "this run only plans and changes nothing";
+/// The scope of every program and every target, in the row of a scheduled job.
+pub(super) const EVERY: &str = "*";
 
 /// Decides for one run in one project.
 #[derive(Debug, Clone)]
@@ -23,6 +25,8 @@ pub struct Engine {
     pub(super) guard: Arc<PathGuard>,
     pub(super) rules: Vec<RuleSet>,
     pub(super) rights: RunRights,
+    /// The permissions in the row of each scheduled job for which the run works. Every row has to cover what is asked.
+    pub(super) jobs: Vec<Vec<PermissionGrant>>,
     policy_version: String,
 }
 
@@ -50,6 +54,7 @@ impl Engine {
             policy_version: format!("{base}-r{digest}"),
             rules,
             rights,
+            jobs: Vec::new(),
         })
     }
 
@@ -101,6 +106,25 @@ impl Engine {
         self
     }
 
+    /// The same rules for a run of a scheduled job: nobody sat there when it began, so it does at most what the row of the job names. In such
+    /// a row a dot is the whole project, and a star is every program and every target.
+    #[must_use]
+    pub fn for_job(mut self, grants: Vec<PermissionGrant>) -> Self {
+        self.jobs.push(grants);
+        self
+    }
+
+    /// Whether every job above this run names the permission, with scopes that cover what is asked. True for a run of a person.
+    pub(super) fn job_has(
+        &self,
+        permission: PermissionName,
+        covers: impl Fn(&[String]) -> bool,
+    ) -> bool {
+        self.jobs
+            .iter()
+            .all(|grants| scopes(grants, permission).is_some_and(|scopes| covers(&scopes)))
+    }
+
     /// Decides again after a hook changed the arguments. A refusal of the first form stays.
     #[must_use]
     pub fn check_changed(&self, first: &Decision, changed: &Request) -> Decision {
@@ -138,6 +162,9 @@ impl Engine {
                 "core:contract",
                 "the contract of this run does not have this class of tools",
             );
+        }
+        if !self.job_has(permission, |_| true) {
+            return outside_job("the scheduled job of this run does not have this permission");
         }
         let granted = match &self.rights.organ {
             None => None,
@@ -190,6 +217,13 @@ impl Engine {
                 "the manifest of the organ does not name this place",
             );
         }
+        let permission = match access {
+            Access::Read => PermissionName::FsRead,
+            Access::Write => PermissionName::FsWrite,
+        };
+        if !self.job_has(permission, |scopes| covers_path(scopes, &found.relative)) {
+            return outside_job("the scheduled job of this run does not name this place");
+        }
         let by_rule = self.path_rule(&found, access);
         if access == Access::Read {
             return by_rule.unwrap_or_else(|| {
@@ -234,7 +268,7 @@ impl Engine {
         }
         let needs_target = matches!(
             permission,
-            P::SecretUse | P::GatewaySend | P::CronRegister | P::RemoteShell
+            P::SecretUse | P::GatewaySend | P::CronRegister | P::ContainerRun | P::RemoteShell
         );
         if needs_target && target.is_none_or(|target| target.trim().is_empty()) {
             return Decision::deny(UNKNOWN, "the request names no target");
@@ -252,6 +286,11 @@ impl Engine {
                 "core:manifest",
                 "the manifest of the organ does not name this target",
             );
+        }
+        let is_of_job =
+            |scopes: &[String]| scopes.iter().any(|scope| scope == EVERY) || is_covered(scopes);
+        if !self.job_has(permission, is_of_job) {
+            return outside_job("the scheduled job of this run does not name this target");
         }
         let changes = matches!(
             permission,
@@ -293,6 +332,11 @@ impl Engine {
     pub(super) fn plan_refusal() -> Decision {
         Decision::deny(PLAN, PLAN_WHY)
     }
+}
+
+/// Nobody can answer this one: the owner said yes to the job as its row stands, and only another job has other rights.
+pub(super) fn outside_job(reason: &str) -> Decision {
+    Decision::deny("core:job", reason)
 }
 
 /// The refusal of the guard as a decision.

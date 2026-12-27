@@ -6,12 +6,20 @@
  */
 
 import { type Call, SimClock } from "@harness/cron";
+import { KernelError } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { jobsViewOf, proposeJobOf, resumeJobOf, saveJobOf } from "../../src/work/jobs.ts";
 
 type Row = Record<string, unknown>;
 
-/** A kernel that keeps the jobs and the executions it is given, and answers as the contract says. */
+/**
+ * Keeps the jobs and the executions it is given, and answers as the contract says.
+ * stands in: the kernel, for jobs of March 2027 with an old history and with zones that it would never take. The same functions work with the
+ * real kernel in `apps/web/e2e/settings-jobs.spec.ts`: a job is made, asked to run, paused and resumed there.
+ */
+/** The executions whose run is not there: a reminder never has one. */
+const NO_RUN = new Set(["run-r1"]);
+
 function kernelOf(
   jobs: Row[],
   executions: Record<string, Row[]> = {},
@@ -29,6 +37,15 @@ function kernelOf(
       );
       return rows.slice(0, Number(input.limit ?? rows.length));
     }
+    if (method === "run.get") {
+      if (NO_RUN.has(String(input.run_id)))
+        throw new KernelError({
+          code: "ERR_NOT_FOUND",
+          message: "no such run",
+          outcome: "answered",
+        });
+      return {};
+    }
     if (method === "store.put_blob") return { sha256: "ab".repeat(32) };
     if (method === "cron.register") {
       const job = {
@@ -45,6 +62,7 @@ function kernelOf(
     }
     throw new Error(`the fake kernel has no method ${method}`);
   };
+  // stands in: the kernel, as said above.
   const call = handler as unknown as Call;
   return { call, calls };
 }
@@ -129,6 +147,14 @@ describe("the view of the jobs", () => {
     lease_epoch: 1,
   });
 
+  it("links to no run for a reminder, which has none", async () => {
+    const reminded = line("r1", "succeeded", "2027-03-14T01:30:00.000Z");
+    const { call } = kernelOf([athensJob()], { "job-a": [reminded] });
+    const [job] = (await jobsViewOf(call, {}, at("2027-03-27T12:00:00Z"))).items;
+    expect(job?.last).toMatchObject({ exec_id: "r1", status: "succeeded", run_path: null });
+    expect(job?.history[0]?.run_path).toBeNull();
+  });
+
   it("finds the last run behind many moments that had none", async () => {
     const missed = Array.from({ length: 12 }, (_, day) =>
       line(
@@ -157,6 +183,7 @@ describe("the view of the jobs", () => {
 
   it("a kernel that goes away while it is asked is an error, and not a broken job", async () => {
     const { call } = kernelOf([athensJob()]);
+    // stands in: a kernel that goes away between two calls of one answer. A real one cannot be made to go in that moment.
     const gone = (async (method: string, params: unknown) => {
       if (method === "cron.history") throw new Error("the kernel is gone");
       return call(method as never, params as never);
@@ -220,6 +247,7 @@ describe("the view of the jobs", () => {
       delivery_channel: null,
       problem: "the schedule is not a schedule",
     };
+    // stands in: a kernel with a row that it cannot read. The real one refuses such a job, and only a damaged ledger holds one.
     const kernel = (async (method: string, params: unknown) =>
       method === "cron.list"
         ? { items: [], unreadable: [broken], next_cursor: null }
@@ -324,6 +352,7 @@ describe("the resume of a paused job", () => {
   const resumed = async (over: Row, now: string): Promise<Row> => {
     const asked: Row[] = [];
     const { call } = kernelOf([athensJob({ enabled: false, ...over })]);
+    // stands in: the kernel, for a pause of March 2027. What it is asked with is what this test is about.
     const kernel = (async (method: string, params: unknown) => {
       if (method !== "cron.resume") return call(method as never, params as never);
       asked.push(params as Row);

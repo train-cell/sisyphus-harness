@@ -11,12 +11,13 @@ import secrets
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
+from harness_eval.drafts import Draft
 from harness_eval.gate.policy import Policy
 from harness_eval.gate.size import tasks_for as numbers_for
 from harness_eval.gate.tasks import (
@@ -52,8 +53,16 @@ class Tasks:
     policy: Policy
     open_suites: tuple[Path, ...] = OPEN_SUITES
 
-    def of(self, trial: Path, candidate_id: str, case_id: str, benefit: str) -> Roots:
-        """The folders for each stage. Asked again for the same trial it gives the same ones."""
+    def of(
+        self,
+        trial: Path,
+        candidate_id: str,
+        case_id: str,
+        benefit: str,
+        own: Sequence[Draft] = (),
+    ) -> Roots:
+        """The folders for each stage. Asked again for the same trial it gives the same ones. `own`
+        are the examples that the new version brings itself (`ability`)."""
         kept = trial / BATCHES
         if not kept.is_file():
             names = {PRIVATE: self._private(), SEALED: sealed_name(candidate_id)}
@@ -66,7 +75,7 @@ class Tasks:
         }
         roots[REGRESSION] = self.open_suites
         if benefit == FIX:
-            roots[REPAIR] = (self._examples(trial, case_id),)
+            roots[REPAIR] = (self._examples(trial, case_id, own),)
         return roots
 
     # ---------- unseen ----------
@@ -85,24 +94,31 @@ class Tasks:
 
     # ---------- the weakness ----------
 
-    def _examples(self, trial: Path, case_id: str) -> Path:
+    def _examples(self, trial: Path, case_id: str, own: Sequence[Draft]) -> Path:
         """As many examples as the rules ask for. The ones of the contract are among them."""
         root = trial / EXAMPLES
         if root.is_dir():
             return root
-        case = about_in(self.app_home, case_id)
-        count = self.policy.benefit.examples
         beside = trial / f"{EXAMPLES}.new"
         remove_tree(beside)
         tasks = beside / "tasks"
         tasks.mkdir(mode=0o700, parents=True)
+        if own:
+            for draft in own:
+                write_task(tasks / draft["id"], draft)
+        else:
+            self._of_the_case(tasks, case_id)
+        beside.rename(root)
+        return root
+
+    def _of_the_case(self, tasks: Path, case_id: str) -> None:
+        case = about_in(self.app_home, case_id)
+        count = self.policy.benefit.examples
         for draft in drafts_for(case, count):
             write_task(tasks / draft["id"], draft)
         if not any(tasks.iterdir()):
             for task in tasks_for(case, OPEN_SUITE, count):
                 shutil.copytree(task.folder, tasks / task.spec.id)
-        beside.rename(root)
-        return root
 
 
 def batch_of(app_home: Path, split: str, name: str, count: int) -> Path:

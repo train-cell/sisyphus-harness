@@ -110,7 +110,13 @@ class Homeostasis:
     def restore(self, organ_id: str) -> Step:
         """A person brings back what was put away or turned off, with the same bytes."""
         owner = self._need_owner()
-        before = _named(read(self._system, self._app_home, self._clock.now()), organ_id)
+        reading = read(self._system, self._app_home, self._clock.now())
+        before = _named(reading, organ_id)
+        known = reading.records.get(organ_id, {}).get("state")
+        if before.state in AWAY and before.state != known and not before.pinned:
+            # The owner has put it away at the store, and no review has looked since. The account
+            # hears of it now, or nobody could say later that it was away.
+            self._write(before, before.state, before.state_since, reading)
         back = "store.enable_organ" if before.state == "disabled" else "store.restore_organ"
         owner.call(back, {"artifact_id": organ_id})
         # What it is stands in its manifest, which the kernel gives again now.

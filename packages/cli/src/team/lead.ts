@@ -27,7 +27,7 @@ import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
-import { storedFlags } from "../work/flags.ts";
+import { flagsFor } from "../work/flags.ts";
 import type { Setup } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
 import { usedIn } from "../work/used.ts";
@@ -62,7 +62,7 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, own, hookFolders, preference, parts, history } = work;
+  const { appHome, own, hookFolders, preference, parts, allOff, staysHome, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal } = work;
@@ -71,10 +71,10 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const shelf = await shelfFor({
-    ...{ system, appHome, folder: parts, runId: run.run_id, note },
+    ...{ system, appHome, folder: parts, allOff, runId: run.run_id, note },
   });
   const { rows } = await measuredFor({
-    ...{ shelf, modelId: model.info.id, rows: await storedFlags(system), note },
+    ...{ shelf, modelId: model.info.id, rows: await flagsFor(system, work), note },
   });
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
@@ -134,6 +134,8 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
           ...(parts === undefined ? {} : { parts }),
+          ...(allOff === undefined ? {} : { allOff }),
+          ...(staysHome === undefined ? {} : { staysHome }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
         talk: history?.entry ?? null,
@@ -173,13 +175,18 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
   return null;
 }
 
-function setupOf({ model, own, setup, reviewer }: WorkOptions, planner: string): JsonRecord {
+function setupOf(
+  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
+  planner: string,
+): JsonRecord {
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
     ...(reviewer === undefined ? {} : { reviewer }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
+    ...(allOff === undefined ? {} : { all_off: allOff }),
+    ...(staysHome === undefined ? {} : { stays_home: staysHome }),
   };
   return { ...said };
 }

@@ -181,6 +181,7 @@ test("a hit marks the word that was found, and the page says what is searched", 
 
 test("the words of a real run are found without their accents, by who said them, and lead to that run", async ({
   page,
+  context,
 }) => {
   await stage.shop.modelSays([says(text("Τη φύτεψα.")), says(text("Πότισα."))]);
   // The other one is in a conversation of its own, so it does not belong into the list of the first.
@@ -192,6 +193,11 @@ test("the words of a real run are found without their accents, by who said them,
   await expect(hit).toHaveCount(1);
   await expect(hit.locator("mark")).toHaveText("λεμονιά");
   await expect(hit).toContainText(" · you · ");
+  await prefers(context, { language: "el" });
+  await page.reload();
+  await expect(hit).toContainText(" · εσύ · ");
+  await prefers(context, { language: "en" });
+  await page.reload();
   await hit.getByRole("link", { name: "The runs of this conversation" }).click();
   await expect(main.locator('a[href*="/history/run/"]')).toHaveText(/^Φύτεψε μια λεμονιά/);
 });

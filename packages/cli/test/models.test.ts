@@ -3,7 +3,7 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { askPort, askPorts } from "../src/models/ask-port.ts";
-import { findModel, modelsIn, NO_MODELS } from "../src/models/settings.ts";
+import { findModel, isLoopback, modelsIn, NO_MODELS } from "../src/models/settings.ts";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -59,6 +59,17 @@ describe("config/models.json", () => {
     ],
     ["a plain address outside", file({ base_url: "http://models.example/v1" }), "https"],
     ["a name that only looks local", file({ base_url: "http://127.0.0.1.example/v1" }), "https"],
+    // This program would ask the right server. The kernel reads the letters, and calls each of them an address of somebody else.
+    ...["127.1", "127.0.0.01", "127.0.0.1.", "0x7f.0.0.1", "2130706433"].map((host) => [
+      `this computer written as ${host}`,
+      file({ base_url: `http://${host}:9/v1` }),
+      "write 127.0.0.1",
+    ]),
+    [
+      "this computer written as a long number",
+      file({ base_url: "http://[0:0:0:0:0:0:0:1]:9/v1" }),
+      "write [::1]",
+    ],
     [
       "a price without its day",
       file({
@@ -82,6 +93,55 @@ describe("config/models.json", () => {
     ["a wrong port", file({}, { ask_ports: [70_000] }), "no port"],
   ])("is refused as a whole with %s", (_name, text, why) => {
     expect(() => modelsIn(text)).toThrow(why);
+  });
+
+  /** No key of anybody: twice the same letters and digits, some of them large as in the keys of many providers. */
+  const KEY = `sk-live-${"a1B2c3D4e5".repeat(3)}`;
+  it.each([
+    ["the file", file({}, { [KEY]: true })],
+    ["a provider", file({ [KEY]: true })],
+    ["the id of a provider", file({ id: KEY.toLowerCase() }, { default: null })],
+    ["a model", file({ models: [{ id: "org/μοντέλο", [KEY]: 1 }] })],
+    ["the default model", file({}, { default: KEY })],
+    ["the models of the routing", file({}, { routing: { models: [KEY] } })],
+    ["the planner", file({}, { routing: { models: ["home/org/μοντέλο"], planner: KEY } })],
+  ])("does not repeat a key that stands as a name in %s", (_name, text) => {
+    const said = (() => {
+      try {
+        return `taken: ${JSON.stringify(modelsIn(text))}`;
+      } catch (error) {
+        return (error as Error).message;
+      }
+    })();
+    expect(said).toContain("looks like a key");
+    expect(said.toLowerCase()).not.toContain(KEY.toLowerCase());
+  });
+
+  it.each(["http://LOCALHOST:9/v1", "http://127.0.0.2:9/v1", "http://[::1]/v1/"])(
+    "takes %s, as the kernel does",
+    (base_url) => {
+      expect(modelsIn(file({ base_url })).providers).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["http://127.0.0.1:9/v1", true],
+    ["http://127.1:9/v1", true],
+    ["http://127.8.9.1/v1", true],
+    ["http://[::1]:9/v1", true],
+    ["http://LOCALHOST:9/v1", true],
+    ["https://localhost/v1", true],
+    ["https://localhost.example.com/v1", false],
+    ["https://127.0.0.1.example.com/v1", false],
+    ["https://127.0.0.1@example.com/v1", false],
+    ["https://models.example/127.0.0.1", false],
+    // It reaches this computer on some systems, and every one of its networks listens there.
+    ["https://0.0.0.0:9/v1", false],
+    ["https://10.0.0.1/v1", false],
+    // Whoever keeps the names of a network says where a name leads.
+    ["https://my-computer.local/v1", false],
+  ])("%s counts as this computer: %s", (address, isHere) => {
+    expect(isLoopback(new URL(address))).toBe(isHere);
   });
 });
 

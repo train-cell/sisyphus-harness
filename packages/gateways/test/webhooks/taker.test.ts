@@ -65,6 +65,19 @@ describe("takeWebhooks", () => {
     expect([await take(), troubles]).toEqual([0, []]);
   });
 
+  it("a webhook that came before the clock was set back is taken at once: nobody chose that it waits", async () => {
+    await job("ημερολόγιο", "calendar_changed");
+    // The row as the receiver writes it, with the time of a clock that was three hours ahead of the one now.
+    await home.system.call("ledger.outbox_enqueue", {
+      target: "webhook/calendar",
+      key: "wh:calendar:evt-later",
+      payload: { hook: "calendar", id: "evt-later", event: { a: 1 } },
+      next_retry_utc: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+    });
+    expect(await take()).toBe(1);
+    expect(await waitingRows(home.system, "webhook/calendar")).toEqual([]);
+  });
+
   it("a message that no job waits for is told and does not wait for ever", async () => {
     await send({ a: 1 });
     expect(await take()).toBe(0);

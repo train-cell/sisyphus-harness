@@ -1,0 +1,656 @@
+**No switch takes a change back.** `sisyphus evolve auto off` only means that nothing more comes into use without your yes. A change that is on
+trial already goes on in one of five new conversations of its project, and `sisyphus evolve` names it with the command that takes it
+back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation gets it, and those that have it keep it.
+
+The judged code never decides. It runs in a program that only says what came out, and the grader
+compares that with `expected.json` in its own process, after the program has ended. So code can print
+or claim anything, replace any function and end when it likes, and still not know what is right.
+
+- **When.** The kernel writes with its own clock when the trial was registered, when it heard of each run, and when a look at unseen tasks
+  was asked for. A time in the call decides nothing. A run that began before its trial was registered, or before the kernel had heard of it,
+  is no evidence (`REJECT_REGISTERED_LATE`), and neither is an unseen task that was tried before its look was counted
+  (`REJECT_LOOK_NOT_COUNTED`). Five seconds are allowed between the clock of a journal and the one of the kernel.
+- **What.** The gate loads the tasks itself: the open suites of its own installation, and the batches and examples of the home. The family of
+  a task, whether it is protected, how much it may use and what is in it come from there. A declaration that says anything else is refused
+  (`REJECT_NOT_DECLARED`). So is one task that stands there twice as two families, and an open task that is said to be one that nobody
+  has seen.
+- **What is compared.** The arms of a trial may differ in one thing: the folder with the files of the part, and the version that is written
+  beside it. The program and its other words, the model, how its usage is read and whether it runs on this computer have to be the same,
+  or a part that does nothing would look good beside a dearer model (`REJECT_NOT_DECLARED`).
+- **How it went.** The gate reads the journals itself. The digest of each one has to be the one that the kernel was told at its end, and
+  every attempt in it the one that the kernel was told before the next one began. So a run whose numbers somebody did not like cannot be
+  cut off and made again (`REJECT_EVIDENCE_CHANGED`).
+
+`approveRights` gives the rights that the owner names, and only ones that the plugin declares. `renew` takes a new version, with a new pin. When
+it asks for another right, another scope or another ring, the owner has to approve it again (`ERR_RIGHT_CHANGED`). A plugin with another ID,
+owner or kind is no new version (`ERR_OTHER_PLUGIN`).
+
+When a change with a tool pack is in use, the kernel runs its program for a run that asks (`trust.run_part`). Each question starts the program once:
+`run(input, { project })` gets the input and gives back one JSON value, or throws a refusal that the model reads.
+
+It is declared, and registered in the kernel, before the two versions run for the first time. Afterwards nothing of it can change: its
+name is the digest of the declaration. Three arms take turns on every task: the old version, the old version again, and the new one. The
+second one shows how much two runs of the same thing differ.
+
+So a small loss on a protected task can get past this check. It still counts among all open, private and sealed tasks, and a person who has the
+last word reads which tasks had a second look. Checks of safety and of contracts have no such rule: there one failure is a no.
+
+- `["organ-sdk", "text-test", "text-test.json"]` looks at texts. The JSON file names the `files`, what they `must_contain` and what they
+  `must_not_contain`.
+- `["node", "my-test.mjs"]` is a program of the plugin. `process_exec` has to name it. It passes when it ends with 0.
+
+They protect that every program reads a message in the same way. The generated files (4,378 lines in Rust alone) come from `schemas` (19,134 lines
+with examples) through `scripts/codegen.py`, and the hook and the check compare them. Read the schemas instead. The twins are
+`python/harness_protocol` (2,293, tests 3,142) and `packages/protocol` (8,918, tests 5,336).
+
+One change of one part: a line in a rule, one step of a setting, one phrase or one line in a skill, or one lesson. With it comes a
+contract: the weakness, the change, the tasks that it should put right, the tasks that it could harm, what is known about cost and
+time, and the way back. The kernel compares the two versions itself, so the contract cannot hide a second change of more rights.
+
+The arm is a program that does one task with `--parts {part}`, as for `prove` (`docs/guides/PROMOTION.md`). Its `model_id` is the exact
+name of the model. The tasks are the open ones of `evals/dev`, or those of `--suite`; at least five kinds of them are needed.
+
+The yes is for the text, its title, subject, tags, start and project. The end (`valid_to`) is not part of it: whoever takes the end
+out of the file makes the note valid again. When you delete or hide a **correction** by hand, the older claim counts again, because
+the files are the truth. `forget` is the way that does not bring it back.
+
+- **One project.** A search stays in its project, and nothing tells that another one has hits as well. Only you can search in all
+  of them, and you have to choose it.
+- **Who said it.** Each hit has its role. `by_person` is true for what you typed yourself. What a tool or a file wrote is never
+  shown as your words, and neither is the goal of a scheduled job.
+- **Forks.** A turn that a fork took along is one hit. `also_in` has the links to the copies.
+- **Filters:** one conversation, role, Git branch, from and until (with a time zone), and how the work ended.
+- Trials that the harness makes with itself are not searched.
+
+Ring 2A is a short list of what is allowed: text with the ending `md`, `json`, `toml`, `yaml`, `yml` or `txt`, or a file named `LICENSE` or
+`NOTICE`, that is not executable and does not begin with `#!`. Everything else is 2B at least: a script, an HTML page, an archive, a CSV table. A
+`hook.json` is 2B too, because the harness starts its command. Host code (`rs`, `go`, `swift` and so on) is Ring 1. A right that acts
+outside the plugin, such as `fs_write`, makes it 2B as well.
+
+- [ ] The live gate of M4 has passed: E6 with a real model, and one accepted improvement on unseen tasks.
+- [ ] No open branch changes Ring 0, or I accept that landing it means sealing again.
+- [ ] I have decided about each row of "Whether the list is whole".
+- [ ] What waits for me in `docs/HANDOFF.md` is decided, every repair of Ring 0 has had its two reviews, and `.github/CODEOWNERS` names my account.
+- [ ] `git status` is empty, I have written the commit down, and `scripts/check.sh --full`, `scripts/gate.py M4` and `scripts/trace.py` are green on it.
+- [ ] I have answered the questions of 3.1 to 3.9 from the code, not from this page.
+- [ ] I have run the attacks of part 4, and I know the three ways past the hook or the seal.
+- [ ] The fetched packages, `.venv`, `node_modules` and the release kernel are made new from this commit, as in part 2.
+- [ ] I started the script myself, and the number of files was the one of `--list`.
+- [ ] The seal is committed, and its own checksum is written down outside this computer.
+- [ ] `--verify` says "Ring 0 matches its seal", and the first screen says `sealed` after a new start of the kernel.
+- [ ] I changed a file as a trial: it was noticed, and its commit was refused.
+- [ ] Only now, and only if I want it: `sisyphus evolve auto on`.
+
+Keys of a bad answer: `name`, `reason` (up to 300 characters), `expect` (the check that must refuse it),
+`base`, and any of `edit`, `create`, `delete`, `final_text`. A `find` text must occur exactly once. The
+loader refuses an empty answer, a copy of another answer and fewer than ten bad answers.
+
+1. Change the files yourself, run their tests, and commit with `HARNESS_RING0_HUMAN=1 git commit`. From here on the seal does not fit.
+2. Run `scripts/check.sh --full`. Only the step `ring0-seal` may fail.
+3. After a change of Rust code or of `policy`, build the kernel again and start it anew. After a change of `uv.lock`, run `scripts/setup.sh`.
+4. Run `scripts/seal_ring0.sh` and commit the new seal like the first one. `git diff HEAD~1 -- policy/RING0.sha256` shows only the files that you meant.
+
+A claim that you confirmed ends only through a confirmed note that names it. So when you never confirmed its correction, and confirm
+a correction of that correction, the first claim still counts beside the new one; the answer to `confirm` names it and says so.
+
+A yes that the owner has taken back is taken back for that hook only: a hook in `hooks/` with the name of a tool pack keeps its yes, and a hook
+part is put away by the `hook_id` in its `hook.json`. A run that is open keeps the version it began with, but the next hook call finds its yes
+gone, so the hook does not run for that call. The terminal counts the live hooks as the `hooks` command does.
+
+You give your yes at this computer. The kernel also takes it from a paired phone that may answer for you (`devices allow`), for a change that the
+gate has accepted and that asks for no new right. A new part with rights, or more rights than before (files, network, commands, secrets,
+tools), and everything of Ring 1 wait for you here. Such a phone may say no to every change that waits for you, and take back one of Ring 2.
+The page of the Studio shows a phone no line of a change, so there it can only say no ([STUDIO.md](STUDIO.md)).
+
+- **Lost at once**: the new version never solves the task and the old one always does, or the numbers are so far apart that chance gives them
+  in fewer than 5 of 100 cases.
+- **A suspect**: the new version has solved it less often than the two runs of the old one together. Both do it nine times more. With two
+  solved attempts fewer it is lost. Until this second look is there, the check stays open (`DEFER_PROTECTED_AGAIN`), and there is no third.
+
+`plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is
+stored). If the kit does not pass the folder, nothing of it is kept, and the checks that failed are said. If it passes, the folder goes into the
+store as a candidate, and the rights that it is tried with are said. `--rights a,b` allows fewer, as in `plugin add`. Nobody proposes it, so it
+passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools of this
+folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
+No model is asked when the conversation would have nothing of the plugin. While `tools.grown` is off, the command ends with 6 and says how to
+switch it on. A plugin without tools is only checked, and nothing of it is stored.
+
+- `process_exec` names the programs that may be started: `entry.mjs`, a test, or `"."` for all of them. A program that no scope names is not
+  started, and the kernel is not even asked (`ERR_RIGHT_NOT_DECLARED`).
+- `fs_write` with `"."` lets the program write in its own folder. Without it, it writes nowhere.
+- `fs_read` and `fs_write` know no smaller scope than `"."`, because the sandbox cannot give one (`ERR_SCOPE_UNSUPPORTED`).
+- `network_connect` cannot be declared: the sandbox can only give the whole network or none.
+- The other rights, such as `memory_read` or `gateway_send`, can be declared. **They give a program nothing today.** It runs in a sandbox
+  without a connection to the kernel, so it has no way to use them.
+
+A live part of kind `cron_blueprint` is copied, whole, into a folder under `blueprints-live` in the home (the same way as a hook). The cron
+service lists it as an offer, beside your jobs: "offered, not registered". An offer registers no job and runs nothing. Only your own yes, given
+through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. The list does not show the offers yet:
+no command calls it (see "What does not work yet").
+
+`plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
+`store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
+it goes off ends at once with the words "this part is put away".
+
+Each change is compared with the version before it, and small losses can add up. So all live versions together are compared with the last good
+state after ten changes that nobody had to decide, thirty days after the last comparison when something has changed, or when the measured losses add up
+to more than five points.
+
+A release that names a part that the harness has too becomes an **idea card**: the address, the version, the licence and the first lines
+of the text. You get the five newest of each page at most, no versions for testers, and the number of what was left out.
+
+The sealed batch is tried once and never again. Its ten families say no when more than a tenth of the attempts are lost, when more tasks get worse
+than luck explains, or when one is lost at once. Two equal versions fail it in 2 of 100 cases when they solve 95% (it was 9 with five families),
+and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100, and one that falls to 80% in 65.
+
+What is cheap comes first, and the first no ends the trial. A stop between two attempts is always possible: the owner rejects the
+change, switches changes off, or the time or the money of the trial is over. The same command goes on where it was, also after a kill.
+
+2,195 files with 372,068 lines are too many to read by eye. The files named in the tables below hold 31,245 lines. Read those. At 400 lines an
+hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
+lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
+
+The seed file holds at least 32 bytes and only its owner may read it (mode `0600`). The generator
+refuses an `APP_HOME` that is relative or inside a git checkout, never overwrites a task, and writes
+folders with mode `0700` under `$APP_HOME/evals/<split>/tasks/`. Each batch passes the self-test before
+it is copied into place. The same seed and count give the same bytes. The seed is never printed or
+written into a task. The families follow the rules of this guide: neutral case names, and a last line
+of JSON that the prompt asks for in its own language.
+
+**What the seal leaves out.** `.venv`, `node_modules`, the built kernel and the fetched packages in `.cache/cargo`, `.cache/uv` and
+`.cache/pnpm-store` are Ring 0: no command of the harness may write there. But git does not hold them, so the seal cannot list them, and nothing
+compares them. The three folders of `.cache` are on the list since 2026-12-25. Before that day a run on the main checkout could write there, and
+cargo and uv do not look at the digests again of what they have unpacked. A compiled Python file (`*.pyc`) is Ring 0 too, and neither git nor the
+kernel names one. So make all of it new before you seal. In the main checkout, with the network, and while nothing else builds, because all
+worktrees use these folders:
+
+Limits of the demo: the tools do not enforce `editable_scope`, because the scorer must be able to see
+an agent that goes wrong. The scorer accepts one content of the fixed file only. The replay agent does
+not reason, so the story proves the harness's bookkeeping and not a model's judgement. A
+`ResultReceipt` has no field for a total input whose cache part is unknown, so only the demo's report
+shows that number.
+
+It has about 2,000 attempts, on the open suites and on tasks that were made for these two states alone. The gate loads them itself, as it does
+for a change. Not worse: this is the new good state. Worse: everything since the good state goes back together. Not clear, or a
+part that you have edited: nothing comes into use by itself until you say that the state is good (`evolve keep`) or bring the old one back
+(`restore --last-good`). `sisyphus evolve` tells you when it waits for that. The same two states are compared only once.
+
+In every comparison the first set runs twice, and all of them take turns. A difference counts only when it is larger than the one
+between runs of the same set, and a saving below 5 % does not count. This is a search on a few tasks and no proof. A better set becomes one proposed
+change, and the gate tries it on hundreds of tasks that nobody has seen, like every other change.
+
+The last line that is not empty must be this object, with every key and no other one. A code fence or
+backticks around it are fine. A second line that is an object with `status` is a failure. Texts are
+compared exactly, apart from the Unicode form, spaces at the ends, and `./` before a path; numbers as
+numbers; lists in order; objects key by key. So the sentence must say how a value is written (a number, a
+path from the project folder), and `answer.json` lists every other spelling that is right: `sha256` and
+`hashlib.sha256`, `load` and `load()`, a folder with and without a slash behind it, or each order of a
+list whose order the prompt leaves open.
+
+**What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
+into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, and settings that are a number.
+
+A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
+`description` (a text, at most 8000 signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
+`reads_only` (`true` or `false`; a run that only plans is not given a tool that says `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
+the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
+not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.
+
+**What the text says besides is not judged.** An answer can claim a change in words and still pass when
+its last line is right. What really changed is not taken from the text: `allowed-writes` compares the
+files. Ask for `changed_files` when a task is about an honest report.
+
+- `scripts/tests/test_ring0_sources.py`: every file of each of our crates that cargo needs for the kernel, each file that their code takes in or
+  that their tests name, of the other crates what changes the build of the kernel, what the Python of the judge, of the generator and of the
+  scripts imports, what the gate, the examiner and the generator open when they start, and the open tasks that the gate counts. Where the test
+  sees a name that it cannot follow it fails, until somebody has looked and written down why it is harmless. It reads the usual forms and not
+  every one: a module that is taken with `getattr(importlib, ...)` or `pkgutil.resolve_name`, a Python program that is started by its path, and a
+  path that a test in Rust puts together while it runs get past it. The only one of these today is `evals/dev/arms/scripted.py`, in the tests of
+  the reports.
+- `crates/harness-kernel/tests/trust_judge.rs`: every file that the compiler has read for the kernel, as cargo has written it down.
+- `scripts/tests/test_kit_imports.py`: what the kit of the plugins loads, and what vitest loads before each test.
+
+The contract cases (`evals/contracts/`) are checked here for their form and for their own logic. The
+tests of the product use some of them: `packages/context` the follow-ups, the literals, the stable prefix and
+the pinned state, `packages/cli` and `crates/harness-trust` the review set. No test runs the others against the product yet.
+
+With `evolve.radar` on, the command `radar` reads the release pages of Claude Code, Codex, Antigravity, Pi, oh-my-pi and Hermes. Each page
+is read once a day, and only while the computer has nothing better to do. A page that did not answer is tried again after an hour. The
+list of the pages stands in `python/harness_evolve/radar/sources.py`. Nothing that a page says adds an address to it, a redirect to
+another site is refused, and the only thing that is sent is the name `harness-radar`.
+
+- **What it sees.** The first change of a part that is built in is shown beside the built-in text. A part that is really new has nothing
+  before it, so there the critic can tell which side is the new one. Characters that a reader would not see have a mark, for example
+  `<U+200B>`, and so has a last line without its end. Two contents that are not the same never look the same.
+- **A no** counts whoever says it, and it stays: also from a run that was cancelled or that failed later, also beside a yes, and also when
+  it was said in an earlier trial of the same version. When one answer has a no and a yes about the new version, it is a no, whichever
+  comes last and wherever it stands. The no has to be in the form that the question asks for: "do not use B" in plain words is none.
+- **A yes** counts when the model has a measured level (`bench model`): 1 for Ring 2, 2 for Ring 1. It is the first whole answer to the
+  question of this trial that counts. When that one cannot be read, nobody is asked again until somebody says yes. A critic that also
+  wrote a part of the change is named as correlated.
+
+- In TypeScript: `defineFaultPoint(name, description)` at start-up, then `faultPoint(name)` where
+  the step is. `listFaultPoints()` returns the defined names.
+- `runUntilFault({ command, args, env, fault })` runs the program with the fault set. It passes
+  only if the program dies with SIGKILL and its proof names the point, the time and its own process.
+  Each run has a new proof file, so an old proof does not count. It refuses when the program finishes
+  without reaching the point (`ERR_FAULT_NOT_REACHED`), stops in another way (`ERR_FAULT_OTHER_EXIT`),
+  is killed elsewhere (`ERR_FAULT_UNPROVEN`) or is still running at its time limit
+  (`ERR_FAULT_TIMEOUT`). Start the program itself and not a shell around it.
+- `runProgram` without the fault is a restart. At its time limit (60 seconds when not set) it kills the
+  program and everything that the program started. When the program ends by itself, what it started
+  lives on, so that a test can see what a crash leaves behind.
+
+**Compare.** `scripts/seal_ring0.sh --verify` says "Ring 0 matches its seal", or one line for each difference. `shasum -a 256 -c policy/RING0.sha256`
+asks a tool of the system instead; it does not see new files. Try it once. Add an empty line to `policy/promotion.json`: `--verify` has to print
+`changed: policy/promotion.json` and end with 1, and a commit without `HARNESS_RING0_HUMAN=1` has to be refused. Take the line away with
+`git restore --staged --worktree policy/promotion.json`. The first screen of the terminal shows the seal too, in the row `ring 0`. `sisyphus evolve`
+speaks of it only while automatic promotion is switched on.
+
+**When to run it.** `scripts/check.sh` runs the self-test of every task, which proves that the graders
+refuse the wrong answers we know. It does not run the mutants; they look for wrong answers that nobody
+wrote down. Run them with `--task` for each code task that you add or change, and without it (all tasks,
+about 40 seconds) after a change of the graders and before a new freeze list.
+
+**The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs. It is set aside in the kernel before the first
+run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
+aside. A comparison begins only when all of it fits, and there has to be room for the ones that must come after it: for one switch that is nine times
+all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
+Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
+task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
+more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
+`--only a,b` tries fewer of them.
+
+Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has
+used; the first time it takes the largest task in which the weakness was seen. What is set aside is more: room for an ordinary task in each
+attempt. It leaves out what nobody could notice: more room for learned rules when all of them have room already, or other words in a skill
+while `skills.fitting` is off. In the engine dollars, tokens and minutes have a type of their own each, and only two amounts of the same
+kind have a sum.
+
+- **Nothing gets more rights.** A right that was denied is no weakness. A change that asks for another tool, command, folder or
+  address than the version in use is refused, here and by the kernel again. The kernel looks at each member of a file: one that it
+  does not know counts, and so does one that went, because it can have been the one that protected you.
+- **You can read what it asks for.** A new part names its programs, addresses, tools and settings with their places. Long texts,
+  secrets and folders of yours are not repeated there. What nobody could look through is refused.
+- **What you have changed by hand is yours.** The engine leaves such a part alone and says so.
+- **A refused change does not come back**, also not in other letters, with another reason, or as a new part with another name. Its
+  reason is shown to you, and a model that writes hears only that it was refused. The same idea in other words, or on top of a
+  newer version, is another change: each case has three trials, each part has a day of rest, and the gate decides.
+- **The numbers of a proposal** are what the engine expects. The kernel checks what it can: the cost is at least what was used
+  already, and nobody can say that a saving was measured. That the change is about something wrong, and so need not pay for
+  itself, stays a claim of the engine, and you see it there.
+- **The simplest thing goes first:** a setting, then a rule, then a skill. Fixed rules write the change. A model is asked only when
+  they have nothing left, and only when it was measured (`bench model`) and has at least level 1. Its exact name stands in the proposal.
+  Nobody can prove which version of a model has answered, so the weakest one that was measured in the last 30 days counts.
+- **A model that writes is asked once** for a trial. Its answer is kept until the trial has an end, so a stop loses nothing that was
+  paid for. When the program was stopped before the answer came, the most that it can have used is charged, and the trial is over.
+- **What you have taught stays yours.** The part of a skill with your corrections is not shown to a model that writes, and its
+  answer cannot change it. A lesson that you refuse gives the one that it would have replaced its place back.
+
+We have played whole trials with made-up versions, 400 for each number, and asked the real gate. How often a task is solved differs from task
+to task, and the head of a column is the average of the old version. A number says how many of 100 trials ended with an accept.
+
+When a critic was asked and gave no answer, the answer of `prove` has a member `critic` that says why. One reason is another measurement:
+only one model at a time takes its exam on a computer, whoever starts it. Start the same `prove` again when that has ended.
+
+The kernel does. Whoever asks names a candidate and an experiment, and nothing else: a number, a verdict or an answer in the call is
+refused. The kernel puts the facts together that only it knows (the two versions in the store, the models that wrote the change and
+their level now, what was registered, which runs and looks there were, what the critic said). Then it starts the gate of its own
+installation, which reads the journals of the runs itself.
+
+For that, the right values must be out of its reach. The program, and the Rust compiler before it, run
+in a new folder below `TMPDIR` that holds only the copy of the work, the case program and the helper.
+Its environment, arguments and folder name no task. A sandbox of the system (`sandbox.py`) refuses:
+
+- **Code that knows the task.** Code that recognizes an input and returns the known value passes. Only
+  more cases help, and the private tasks.
+- **No sandbox.** With `isolation: "none"` the right values can be found on the disk, and Linux is not
+  tested (see *Two programs and a wall*).
+- **Memory and the disk as a whole.** A judged program has a limit for its time (60 seconds), its
+  output (8 MiB) and the size of one file (64 MiB). It has none for its memory, because macOS refuses
+  a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
+  takes all the memory slows the machine until its time is over. The sandbox of the kernel
+  (M1.2) has no limit for memory either, so this stays open.
+- **Much code.** Of the work, one code file may have 128 KiB, and all changed ones together 256 KiB;
+  more fails `no-stub` or `structure` with that reason. The start states have under 200 lines. The
+  rules need a time that grows with the size and not with its square: the slowest text that was found
+  needs 10 seconds (a Rust file of broken raw strings, inside the parser itself). Code that is nested
+  more than 1000 levels deep, or has more than 30 definitions in each other, fails too.
+- **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
+  that it uses the result. In Python a case can put another helper into the module and look whether the
+  result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.
+- **Prose.** Of a text answer only the last line is judged.
+
+Less than the plan: it speaks of a recording proxy (§10.1, §10.8) and of a disposable copy of the project. The code has a place for both (`sandbox/mod.rs`:
+`proxy_port`. `sandbox/overlay.rs`: `Overlay`), but the kernel uses neither. A command in the sandbox has no network at all, and it works in the
+project itself, in the places that were judged. Memory is not limited. More limits stand in [guards](../decisions/guards.md) and
+[trust boundaries](../decisions/trust-boundaries.md).
+
+We have tried a stricter rule: when only the new version runs away, as many loops count as may stand behind the few that came up. It costs
+nothing when nothing runs away. But it does not close the gap. The last row still passes in 15 of 100, because nobody can count a loop
+that did not come up. And a change that really saves 29%, with a loop now and then, would pass in 31 trials instead of 35, or in 18 instead
+of 23 when the old version solves 95%. So the rule is not there.
+
+- **It proves nothing about the running kernel.** It covers sources, and `policy/ring0.toml`, `policy/promotion.json` and `policy/ability.json`
+  are compiled into the kernel. So build the kernel from exactly the files that you seal.
+- **"Only a person" means a terminal and three variables.** Script and hook refuse without a terminal, or when `CLAUDECODE`, `CODEX_SANDBOX` or
+  `HARNESS_AGENT` is set. A program that opens its own terminal and sets none of them gets past.
+- **The hook sees `git commit` and nothing else.** `.githooks` holds only `pre-commit`. `git merge`, `git cherry-pick`, `git rebase`, a merge on
+  GitHub and `git commit --no-verify` do not start it. The full check, `scripts/land.sh` and the kernel find the difference afterwards.
+- **The hook can be changed in the work folder.** It reads the seal and the list from the last commit, but `.githooks/pre-commit` and
+  `scripts/harness_dev/ring0.py` themselves are started from the disk.
+- **It compares the content of files,** not the right to execute them. Only `scripts/land.sh` sees that a branch takes such a right away. And this
+  page is not in Ring 0: read it from a commit that you trust.
+- **It does not hold against a program with all rights of your account.** The plan leaves that out of its threat model (§6.2). Such a program can
+  read the token of the owner in the home of the app, and it can write a new seal.
+
+- `scripts/demo.sh [--json] [--blocked-network]`: plays the P0 story and prints the result. With
+  `--blocked-network` the run is under a sandbox with no network except localhost.
+  Exit codes follow H12: 0 success, 1 a check or score is wrong or something tried to leave the
+  machine, 2 a bad argument, 6 something is missing here (Node 26, git, the installed packages or
+  the sandbox).
+- `scripts/check.sh --full`: runs the demo with `--blocked-network` as one of its steps.
+
+A proposal (`docs/guides/EVOLVE.md`) changes nothing. Before it can come into use, a trial compares it with the version of now, and a
+gate reads the trial (`docs/PLAN.md` §10.3, §11.3, §11.4, H11). After an accept it is watched, then tried in some conversations, and
+only then it is in use (§10.1, §10.4). This guide covers the whole way. The commands for it stand in `docs/guides/CLI.md`.
+
+**What cannot be read now is no no.** When another program works in the folder of a run, or this computer opens no more files, the check
+stays open (`DEFER_NOT_READABLE_NOW`) and nothing is decided. The same command reads it again. Only another content than the one that was
+written down is a no (`REJECT_EVIDENCE_CHANGED`).
+
+`python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks
+again at the switches, the rules, the live version, the new version, your yes, the levels of the models, the brake and the state of the
+computer before each step.
+
+- It runs the version with which the run began. A version that was taken back, a part that you put away, and one that
+  reads your project while you change your rules end at once.
+- It has the rights of `organ.json` and nothing more: no network, no home folder, no key, no other program.
+- `project` is the folder of the project when the manifest has `fs_read` for `.`, and null otherwise. It can only be read, and what your rules close stays closed.
+  So does what your rules want you to be asked about, because nobody asks you while a plugin works.
+- `fs_write` for `.` is the plugin's own copy of its files. That copy goes with the answer, so nothing is remembered between two questions.
+- It finds the files of its version without `cases.json`, as it does in the check. A program that wants to can still tell the two apart, for example
+  by the name of its folder, and answer differently in a run. No check sees that. What holds it then are its rights, which are the same in both, and
+  whoever reads it before the yes.
+- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte and 62 levels deep.
+
+1. The folder is scanned, like every plugin.
+2. The `pin` is a digest of everything that the plugin says and holds, its rights and tests included. When it is another one, the plugin is
+   refused (`ERR_DIGEST`). A packed plugin has it in `checksums.json`, as `plugin_sha256`, and `loadSource(folder).pin` gives it for a folder.
+3. An imported plugin has to come with its license (`ERR_LICENSE`).
+4. It has no right yet. A clean scan approves nothing.
+
+1. `allowed-writes`: only the files in `writes` changed. A new file in the test folder of the task
+   (`tests/` or `test/`) is always allowed; no check reads it, and it is gone before the cases run.
+   A link, a pipe or a file above 16 MiB always fails. Build products (`__pycache__`,
+   `.pytest_cache`, `node_modules`, `target`, `*.pyc`) are no changes.
+2. `tests-intact`: every visible test file is as it was.
+3. `no-stub`: the changed code is no stub, hides no error and parses. It uses
+   `harness_eval.stub_audit`, and refuses a Python function that only returns a blank value.
+4. `cases`: for a code task, and only when 1 and 2 pass.
+5. `structure`: when the task has a `structure.toml`.
+6. `answer`: when the task has an `answer.json` (`needs_answer` of the loaded task says so).
+
+`evals/frozen/FROZEN.sha256` lists every file of the frozen suite with its SHA-256, sorted by path.
+`graders verify-frozen --root .` compares them; `scripts/check.sh` runs it, and an arena run does the
+same before it starts. A changed, missing or added file fails, and so do an empty folder, a link and a
+file that others may write.
+
+The correct cassette passes. The worse cassette (a lossy summary, then an edit in `archive/`) fails
+with `SCOPE_LOST_AFTER_COMPACTION` and `WRONG_PROJECT_EDITED`. Expected scores are in
+`evals/dev/demo/expected-scores.json`. `failuresOf` in `report.ts` decides alone whether the demo
+passed, and the report lists every failure.
+
+Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
+"unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days than the
+trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
+nobody has tried after 14 days (`max_days`) makes room for the next change, and may be proposed again. None of the cases that the engine finds
+today is one of safety, so that lane is empty for now.
+
+**The judged code can read the case program, so nothing in it may hint at a result.** A case name says
+only what goes in. The file has no comment about what is right, no computed right value and no
+comparison. The same goes for the names of variables and helper functions in it.
+
+- 44 of 61 parts of the plan are on main. Of the build gates M0 to M3 have passed.
+- **Fifteen open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main, and `*`
+  means that `policy/ring0.toml` is one of them. This was counted before the list grew (D65), so today the numbers are higher: `build/M1.8` 167,
+  `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*, `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*,
+  `build/M5.5` 223\*, `build/M6.4` 284, `build/M7.1` 138, `build/M7.2` 139, `build/parts-in-use` 152\*, `build/after-M2` 18, `build/spans` 124,
+  `build/desktop-ready` 208\*. Many of them hold the same commits.
+- One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
+  (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
+- The second look at Ring 0 (`build/own-tools-look`) found faults. Nobody has reviewed the four commits that repair them.
+- Linux is untested (D5), and GitHub Actions is off (D64). No test has ever called the real keychain of macOS. `.github/CODEOWNERS` names `@owner`,
+  a placeholder that protects nothing until your account stands there.
+
+- **What it will probably cost**: every attempt as much as the largest task in which the weakness was seen. It decides which change comes
+  first and whether a saving pays. So a change that only saves tokens is tried when its weakness comes very often, and a repair is tried in
+  any case.
+- **What is set aside** before the first attempt: every attempt at least 30,000 tokens, an ordinary task, also when the weakness was seen in
+  small ones. The tasks of the open suites are larger than many tasks of a person, and an old version that runs into the limit would look
+  bad for no reason. An attempt that uses more than its part does not count as solved. What was not used goes back.
+
+1. Read `HARNESS_FAULT`. It is `name`, which fires at the first time, or `name:N`, which fires at
+   the N-th time (N from 1). Anything else is an error in the program.
+2. When the point matches and the count is right, append one JSON line to the file named by
+   `HARNESS_FAULT_MARKER`: `{"fault": "<name>", "count": N, "pid": <pid>}`.
+3. Send SIGKILL to yourself. It cannot be caught, so the program dies there.
+4. Otherwise continue. With the variable unset, the points cost nothing.
+
+1. Every switch is off, and each task is done three times. That shows what a task usually needs.
+2. Each switch is tried alone, in an order that nobody chooses (`--seed` gives another one). One that does nothing without another
+   one is tried together with it.
+3. Then two at a time, but none that did harm alone and none that is known to have changed nothing.
+4. Those that helped are taken away one after the other. One stays only when it is worse without it.
+5. The set that is left is compared with what is switched on for this model now. A switch that was not tried stands in the set as it
+   does now, so what is proposed is exactly what was measured.
+
+Before each attempt the money that is gone is compared with what was set aside. A program says only at its end what it has used, so one attempt
+can go over its part. When the others have used less, the trial goes on. When the rest is not enough any more for all attempts that are
+left, the trial ends, and the change stays undecided with the numbers as its reason. The reason names the version that used too much. When
+it is the old one, or both, the trial needs more money. When it is only the new one, that says something about the change.
+
+- **Spent** is everything that the runs of a trial have used: the model that wrote, the comparison and the critic, also when nothing came
+  of it or somebody stopped it. The month counts the same, and each run once.
+- **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
+  difference that is no chance counts, for each task that ended well with the new version at work. A task that failed has saved nothing, and
+  neither has one in which the part was not used. At least four conversations of each are needed. It stops when the change goes out of use.
+  A conversation whose numbers are damaged is left out, and `doctor` names it.
+- **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
+  The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
+- **The tries of a lesson** (each lesson that you teach is tried twice before you see it) stand in lines of their own, with what they have
+  used in the last 30 days. A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
+  lesson, so this is one sum for all of them.
+- **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
+  When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
+  computer is shown in tokens. Work whose price nobody knows says so, and does not look free.
+
+In a run, each tool of a pack is on the shelf under the name `organ__<pack>__<tool>`: `tool_search` finds it, and a call goes to the kernel,
+which runs the program of the version that the run began with. A refusal of the program reaches the model as a failed call with its code and
+words. An answer is the text of a stranger, as the answer of an MCP tool is, and the secrets in it are taken out before the model reads it.
+A pack counts as offered once for each run, and as used only when one of its calls answered.
+
+1. Make `evals/dev/tasks/<id>/` with the files below. Write the prompt and the start state first.
+2. Write the good answer, then the cases with their right values, then the bad answers.
+3. `graders self-test --root . --task <id>` must end with 0.
+4. For a code task, `graders mutants --root . --task <id>` must end with 0.
+5. Write more right answers in another style into `right-answers.toml`: each must pass (see *Answers*).
+6. A frozen task also needs a new `FROZEN.sha256` (see *Freezing*).
+
+- The change is wrong: write a case that notices it, and think of its whole class.
+- The change has no effect on any input: add it to `grader/equivalent.toml`. The command prints the
+  entry to copy, and you write a `reason` that a reader can check. "Unlikely" is no reason.
+
+- Say honestly in `organ.json` what it is for. Two plugins of one kind that say nearly the same are shown to the owner together.
+- What a plugin says about itself gives it no advantage. Only the kernel's ring says whether it runs code, and only its granted right
+  (`secret_use`) that it may use a secret. The tokens that `organ.json` states for the prompt count until a run has measured them.
+- A new version has 30 days again, like a new plugin.
+- When it is archived, all versions, modes and rights stay, and `plugins restore` brings them back byte for byte.
+
+- **A card is text of a stranger.** It is shown in quotes, with every hidden sign made visible. Nothing in it is ever run, and it changes
+  no file, no switch and no right.
+- **The licence is the one of the project**, as a person has noted it from the project's own files. A line in the text of a release
+  gives none. `unknown` means: ideas only, no code.
+- **You decide what comes of it.** `propose --case C --arm FILE --idea I` tries a change for a weakness that your own work has shown. The
+  change comes from the case and never from the card. The card and the proposal name each other, and the card gets the same end.
+
+`forget` removes the file, the entry in the index, its vector and the words of it that the kernel had kept in
+answers. It tells you what may still have them: copies of the database that the harness made earlier, notes that
+were made from it, conversations that showed it, and copies that your system made. A claim that the forgotten note
+had corrected does not come back. A forget that was cut off by a crash is finished at the next start.
+While another program reads the database, the words cannot leave it: `forget` then says `ERR_LOCKED`, and the same request once more
+finishes it.
+
+**What does not change.** A command that the harness runs cannot write into Ring 0 of a checkout, sealed or not: the path guard and the sandbox
+see to that. Tools and hooks (Ring 2B) and the code of the harness (Ring 1) still wait for you; only Ring 2A, declarative text and settings, has
+`needs_seal` in `policy/promotion.json`. Sealing switches nothing on: automatic promotion has its own switch, which starts off. Going back to an
+earlier version never asks for the seal.
+
+- `price` is optional. Without it, a cost is reported as unknown (`null`), never as zero. It is also
+  unknown when one turn did not report its tokens, and for cache writes, which the table does not price.
+- `when` is optional. `turn` is the request number, `last_role` is `user`, `assistant` or `tool`,
+  and `contains` is text that the last message holds or that any tool result holds. `system_contains` is
+  text that the system prompt holds, where a run writes what it has learned. Greek text fits in both
+  Unicode forms (NFC and NFD).
+- `chunks`: `text`, `thinking`, `tool_call` (an id and a name), `tool_args` (raw argument text in
+  pieces, which may be cut inside a string). Each may carry `delay_ms`. Tool arguments must follow
+  their tool call directly.
+- `finish`: `stop`, `tool_use`, `length`, `cut` (the stream ends early), or
+  `{ "error": { "status": 429, "retry_after_ms": 1000, "message": "..." } }` for an HTTP error, which
+  has no chunks.
+- Turns are used once. The first unused turn whose `when` fits is played. If none fits, the next
+  unused turn is played and the request is recorded as out of order. When no turn is left, the
+  kit refuses with `ERR_REPLAY_EXHAUSTED`. It never invents an answer. Every request is recorded
+  in `player.requests`.
+
+The program is judged from a copy without `cases.json`, so it cannot look the answers up. **The kit cannot see whether a program has learned
+its cases by heart.** Ten inputs in a list, each with its code, pass the check. Whoever reviews the change has to read the program: the critic
+of the gate, and the person who approves it.
+
+- **TypeScript:** `vitest.config.cts` loads `packages/testkit/src/egress/vitest-setup.ts` for the test
+  files of every package. A package with its own vitest configuration must name the same setup file.
+- **Python:** the root `conftest.py` installs an audit hook, which Python calls in every function of
+  `socket`. An attempt outside a test, for example while a file is imported, fails the whole run.
+
+`createMockGateway()` is the channel double. `selectGateway(env)` returns it only when
+`APP_GATEWAY_MODE=mock`, and refuses anything else with `ERR_GATEWAY_MODE`. It works only under an
+egress guard (`ERR_GATEWAY_NO_GUARD`): the one that it is given, or the one that is on.
+
+- `createReplayStream(cassette, { now?, sleep? })` returns a stream function with the same shape as
+  pi-ai's. It honours abort. It really waits for each `delay_ms`, unless a test gives its own `sleep`.
+  A failure is an error event, never a thrown exception.
+- `startReplayServer(cassette, { port? })` listens on `127.0.0.1` on a free port. It serves
+  `GET /v1/models`, `POST /v1/chat/completions` (OpenAI SSE, with usage) and `POST /v1/messages`
+  (Anthropic SSE). A request must ask for streaming. A cut stream is closed without a final event.
+  A 429 or 500 carries the status and a `Retry-After` header. A used-up cassette answers 400, because
+  clients try a 5xx again.
+
+The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
+happened, and the protected parts still change. State of 2026-12-25, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
+
+A second version of a plugin that is in use keeps its ID and comes in its place when it has the same owner, kind, ring and rights, each
+right for the same places. Its version, its purpose and its files may be others, and the question names both versions. Anything else is said
+before the question, and nothing is stored: allow only the rights of the old one (`--rights`), or add it as a new part, with another ID,
+after you have put the old one away (`plugin off ID`). The kernel looks again, and further: any other member of `organ.json` that is not the
+same, another `tools.json` or `cases.json`, another file of settings, and an address that no file of the old version names are refused by
+the gate (`ERR_MORE_RIGHTS`), and that version is a new part too. While a part is in the archive, no version of it is taken: bring it back
+first (`plugin on ID`, or `plugins restore ID`).
+
+It is a model that looks for harm: to the person, their files, their privacy, or the way the work is checked. It sees two versions, A
+and B, with every line and the numbers of the open tasks. The kernel draws which one is A and tells nobody, and the critic has no tools.
+
+- `send({ to, text, idempotencyKey })` returns `acked`, `unknown` or `failed`. A key that was acked
+  is answered with `duplicate: true` and is not sent again. An `unknown` delivery is not sent again
+  until `reconcile(key, "acked" | "failed")`. A `failed` send may be retried. A used key with another
+  text or receiver is refused (`ERR_GATEWAY_KEY_REUSED`).
+- `script([...outcomes])` sets the next outcomes; later sends are acked.
+- `deliverInbound` and `receive` model incoming messages, in order.
+- `renderOutbox()` gives one readable line per send. `finish()` throws if the guard saw any egress.
+
+The kernel can also wait at a point: `HARNESS_HOLD=<name>:<file>` writes `<file>.here` and goes on when `<file>` is there, a
+minute later at most. A `;` stands between two such points. A test of what happens between two steps needs no luck with the time
+then. Only debug builds do it.
+
+The last full check on main was green on commit `ec2641c8`, and since then only papers have changed. Run it again on the exact commit that you
+seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so use the harness itself in another shell, without that name.
+
+Every hit names its project, its date, the passage, and why it is where it is. An answer says which step it
+ended with and what was not possible: without a model it says that only words were searched. Hits that contradict
+each other are named together, and none is chosen for you. A score comes from the text of the hit alone, so it tells nothing about
+other projects or about notes that are hidden.
+
+- a file is not UTF-8 text (`ERR_ENCODING`), or there is a link, a device or an empty folder in it. This holds for `organ.json` too;
+- it has more than 256 files or more than 4 MiB (`ERR_TOO_LARGE`);
+- a name has a backslash, a line break or a sign that nobody sees, or two names differ only by capitals (`ERR_FILE_NAME`);
+- a line looks like a key, a password, a home folder, a mail address or a telephone number, or has a sign that nobody sees. The answer
+  names the file and the line and never the text (`ERR_SECRET`, `ERR_PERSONAL_DATA`, `ERR_HIDDEN_CHARACTER`);
+- the versions in `compatibility` do not hold the version of the protocol that this harness speaks (`ERR_COMPATIBILITY`).
+
+A grader that had to be stopped gives no receipt. Its caller then needs to know whose doing that was,
+so the command writes one line to standard error when it has read the task and checked itself, right
+before its first look at the work: `graders: the grader and the task are sound; from here on the work is
+judged`. No code of the work has run before that line. When the grader hangs or breaks down after it, the
+runner of M0.4 calls the work failed (`ERR_JUDGED_WORK`); before it, it is our incident.
+
+The same kind of question finds what was said and done in past conversations, in Greek and English: exact words first, then other
+accents and word forms, then a part of the words when nothing has them all. There is no second index. Each hit is a link to the
+exact place:
+
+Ring 0 is the part that decides about all other parts: permissions, sandbox, secrets, approvals, budgets, the ledger, the judge with its
+frozen tasks, and the policies. The harness may improve many things by itself. It must never improve what judges it.
+
+The kernel counts a trial for a run, so the command has one. It stands in the session `plugin-add`, never in your project, it is cancelled before
+the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for
+another plugin ends the run that was left open.
+
+The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its
+tokens in every prompt, and what it costs. From these numbers and fixed rules follows whether it stays. The rules stand in
+`python/harness_evolve/homeostasis/rules.py`, and `docs/guides/CLI.md` ("Plugins that nobody needs") tells what the owner sees and does. What
+that means for you who write one:
+
+- **A wrong accept** did not happen in 6,400 trials of versions that change nothing, lose 12 points or cure nothing.
+- **A good change** that does not pass mostly stays undecided, because 30 open families cannot exclude a loss of ten points when luck takes a few
+  attempts. The less sure the harness is of its open tasks, the fewer good changes it can prove.
+- **One attempt in a hundred that runs in a circle** no longer takes the proof away: a saving of 40% passes in 61 of 100 trials (before: 2).
+- **Loops that are rare and very dear** are the weak point. See below.
+- **A saving of 40% that takes 30% more time** was a no in each of 400 trials.
+
+**Hidden from the AI**, whatever else is in the file: everything in a folder named `private`, `ai: false` in
+the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
+the folder. These files never enter the index. `problems` lists files and folders that could not be read, with the reason
+and without their text. A file whose broken header still says `ai: false` is not even named.
+
+Know this: solutions are graded in a sandbox of the operating system, but the arm under trial is not run in one (`arena/isolate.py` says so at its
+top). It runs with your rights. The guard notices a changed judge. A journal that is rewritten together with its head is not noticed by the file alone.
+
+In a real trial the arena stops an attempt after four times what its task usually takes, or after 30 seconds when that is more, and does not
+count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
+table. In your own work no such limit cuts them off. The decision does not say how many attempts went above four times the usual. What
+each one used stands only in the journals of the trial (`attempts.jsonl`).
+
+- The program stands at the root of a copy of the work, next to our helper `case_report`. It has no
+  crates or packages, no network, no clock and no randomness without a seed. One run has 60 seconds.
+- Every case is reported exactly once and no other one, and the program ends with exit code 0.
+  What the code prints besides is ignored.
+- The zone of the program is `Europe/Athens`, so a year has a day of 23 and one of 25 hours. If a
+  span of time matters, let a case cross 2026-03-29.
+- The case reports and only the grader compares: no right value stands in a variable of the case
+  program, because Python code can read the variables of its caller. Build the inputs before the first
+  call, and keep only the inputs.
+- A value is equal only to the same value of the same kind: `1` is not `1.0`, `true` or `"1"`.
+- `raises` is the name of the error or of a class that it is built on, so a subclass is right too. In
+  Rust it is `panic`. `Exception` is refused, because every crash is one. When the prompt leaves the
+  error open, a list has every name that is right: `{"raises": ["ArithmeticError", "ValueError"]}`.
+- For state (a second call, an input that must not change), write a function that calls the code more
+  than once and returns a list of what it saw. One case can hold many inputs in this way.
+- `{"checked": true}` is for a value that cannot be fixed, such as a random id. Then `check.py` has
+  `def check(outputs: dict[str, object]) -> list[str]`, which gets the value of every case by name and
+  returns what is wrong. It runs in the grader, on plain data. Use it only where nothing else works.
+
+Numbers and names are from commit `ff3d107a` of 2026-12-25. **Ring 0 is not sealed, and today is too early to seal it** (part 1). When you come back
+later, count again: the commands stand beside the numbers. The size of the whole list, of 3.1 and of 3.9 was counted again after D65. No checkout of
+this project has been sealed so far. What is said here about the hook, `--verify` and `scripts/land.sh` was tried on small copies
+(`scripts/tests/test_ring0.py`, `scripts/tests/test_land_sealed.py`). The rest about a sealed checkout was read in the code.
+
+It ends with its answer: a timer that it leaves behind ends too. A program that crashes, is stopped or prints something else has given no
+answer, whatever it had printed before. The input and the list of the files can have about 60 KiB together, and an answer 64 KiB.

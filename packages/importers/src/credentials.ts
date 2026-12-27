@@ -118,6 +118,8 @@ const PRIVATE_NAMES: readonly RegExp[] = [
   /^\.(?:envrc|netrc|npmrc|pypirc|pgpass|htpasswd|git-credentials)$/i,
   /^(?:credentials?|secrets?|service-account[\w-]*)(?:\.(?:json|ya?ml|toml|ini|env|txt))?$/i,
   /^auth\.json$/i,
+  // A word for a token or a password names a file of data only: a file of code with the word (`tokens.css`, `password-field.tsx`) is read.
+  /^(?:tokens?|passwords?|passwd)(?:\.(?:json|ya?ml|toml|ini|env|txt|csv|conf|cfg|properties))?$/i,
   /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:\.(?!pub$).+)?$/i,
   /\.(?:pem|p8|p12|pfx|ppk|jks|keystore|key|kdbx)$/i,
 ];
