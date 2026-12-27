@@ -71,12 +71,16 @@ def folders(tmp_path: Path) -> Iterator[tuple[Path, Path]]:
 
 
 def test_a_walk_runs_each_block_in_the_clone_and_compares_what_it_shows(
-    folders: tuple[Path, Path],
+    folders: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, home = folders
-    text = INSTALL.replace(f"(source scripts/env.sh && {BUILD} --release)", f": {BUILD}") + FIRST
+    slow = INSTALL.replace(f"(source scripts/env.sh && {BUILD} --release)", f": {BUILD}; sleep 1.2")
 
-    assert walk("README.md", text, root, home, build=True) == []
+    assert walk("README.md", slow + FIRST, root, home, build=True) == []
+    # Whoever follows the text wants to know how long it takes, above all the build of the kernel.
+    times = [int(one) for one in re.findall(r"^ok: .*, (\d+) s$", capsys.readouterr().out, re.M)]
+    assert len(times) == 2
+    assert 1 <= times[0] < 60
 
 
 def test_a_walk_names_the_block_whose_output_is_another_one(

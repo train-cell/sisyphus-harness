@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import monotonic
 
 from doc_check.blocks import find_blocks
 from doc_check.brand import BRAND, REPO
@@ -69,9 +70,9 @@ def commands_of(step: Step) -> list[str]:
 
 
 def walk(path: str, text: str, clone: Path, home: Path, build: bool) -> list[Problem]:
-    """Runs the blocks one after the other. The first one that fails ends the walk."""
+    """Runs the blocks one after the other and says how long each took. One that fails ends it."""
     for step in scripts_of(path, text, build):
-        block = step.block
+        block, began = step.block, monotonic()
         for line in step.left_out:
             print(f"left out: {line}", flush=True)
         if block.kind == "help":
@@ -86,7 +87,8 @@ def walk(path: str, text: str, clone: Path, home: Path, build: bool) -> list[Pro
             result = execute(["bash", "-e", "-o", "pipefail", "-c", script], home, limit, clone)
             print(result.output, flush=True)
             found = result_problems(block, terms, result, limit)
-        print(f"{'failed' if found else 'ok'}: {path}:{block.line} ({block.kind})", flush=True)
+        end, took = "failed" if found else "ok", round(monotonic() - began)
+        print(f"{end}: {path}:{block.line} ({block.kind}), {took} s", flush=True)
         if found:
             return [Problem(path, block.line, words) for words in found]
     return []
