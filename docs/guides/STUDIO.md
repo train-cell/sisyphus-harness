@@ -38,6 +38,11 @@ keyboard alone.
 | What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
 | To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
 | Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
+| Refused (`/learn/refused`) | The changes that were refused, and why |
+| What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often |
+| Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
+| Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
+| Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
 | Safety and limits (`/learn/safety`) | Ring 0, the kill switch, harmless changes without your yes, the limits of this computer, the level of each model, the brake, and the last good state |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)

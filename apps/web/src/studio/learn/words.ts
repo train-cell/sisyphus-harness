@@ -333,7 +333,7 @@ export const useLearnWords = wordsOf(
     /** /learn/money */
     money: {
       about:
-        "The month so far, what is held back, and why automatic experiments wait. The page changes nothing.",
+        "The month so far, what is held back, and why automatic experiments wait. Nothing here changes before you have confirmed it.",
       month: "The limits",
       monthNote: "The owner's limits from config/limits.json, with what is used and held of each.",
       scopes: {
@@ -356,14 +356,34 @@ export const useLearnWords = wordsOf(
       heldNone: "Nothing is held back.",
       stopped: (who: string, failed: number) => `Stopped after ${failed} bad changes: ${who}`,
       everybody: "everybody",
-      waits: "Automatic experiments wait",
+      table: "The limits in numbers",
+      waits: "Automatic experiments",
       waitsNone: "No automatic experiment waits.",
-      waitsBecause:
-        "They wait until the stopped changes are released, and the limits file can be read again.",
+      waitsFor: {
+        off: "Both parts of the kill switch are off, so none begins.",
+        stopped: "They were stopped after bad changes, and wait until you let them go on.",
+        limits: "The limits file cannot be read, so none that costs money begins.",
+      },
+      toSafety: "To Safety and limits",
+      since: "They wait since",
+      noMoment: "nobody can read any more since when",
+      judged: "The month that was judged",
+      noMonth: "Its numbers cannot be read any more.",
+      fromTo: (from: string, to: string) => `from ${from} to ${to}`,
+      spent: "Spent",
+      saved: "Saved",
+      result: "Result",
       wrongDays: (days: string) =>
         `The clock of this computer once said ${days}. The limits count all use since then.`,
       goOn: "Go on",
-      goOnNote: "Only you can say go on. Nothing starts before you do.",
+      goOnNote: "Only you can say go on. Until then no experiment begins by itself.",
+      askGoOn: "Let the harness begin experiments again?",
+      willGoOn:
+        "Experiments may begin by themselves again. What they have cost until now does not count any more.",
+      staysSo:
+        "The limits, the brake and the kill switch stay as they are. When a later month costs more than it saves, they wait again.",
+      yesGoOn: "Yes, go on",
+      wasOver: "This pause is over.",
       goOnCommand: (command: string) =>
         `In the terminal, the pause of the month ends with: ${command}`,
     },
@@ -874,7 +894,7 @@ export const useLearnWords = wordsOf(
 
     money: {
       about:
-        "Ο μήνας μέχρι τώρα, τι κρατιέται πίσω, και γιατί περιμένουν τα αυτόματα πειράματα. Η σελίδα δεν αλλάζει τίποτα.",
+        "Ο μήνας μέχρι τώρα, τι κρατιέται πίσω, και γιατί περιμένουν τα αυτόματα πειράματα. Τίποτα εδώ δεν αλλάζει πριν το επιβεβαιώσεις.",
       month: "Τα όρια",
       monthNote:
         "Τα όρια του ιδιοκτήτη, από το config/limits.json, με όσα χρησιμοποιούνται και κρατιούνται στο καθένα.",
@@ -899,14 +919,35 @@ export const useLearnWords = wordsOf(
       stopped: (who: string, failed: number) =>
         `Σταμάτησε μετά από ${failed} κακές αλλαγές: ${who}`,
       everybody: "όλοι",
-      waits: "Τα αυτόματα πειράματα περιμένουν",
+      table: "Τα όρια σε αριθμούς",
+      waits: "Αυτόματα πειράματα",
       waitsNone: "Κανένα αυτόματο πείραμα δεν περιμένει.",
-      waitsBecause:
-        "Περιμένουν ώσπου να ελευθερωθούν οι σταματημένες αλλαγές, και να διαβάζεται ξανά το αρχείο των ορίων.",
+      waitsFor: {
+        off: "Και τα δύο μέρη του διακόπτη ασφαλείας είναι κλειστά, οπότε δεν ξεκινά κανένα.",
+        stopped:
+          "Σταμάτησαν μετά από κακές αλλαγές και περιμένουν ώσπου να τα αφήσεις να συνεχίσουν.",
+        limits: "Το αρχείο των ορίων δεν διαβάζεται, οπότε δεν ξεκινά κανένα που κοστίζει χρήματα.",
+      },
+      toSafety: "Στη σελίδα «Ασφάλεια και όρια»",
+      since: "Περιμένουν από",
+      noMoment: "δεν διαβάζεται πια από πότε",
+      judged: "Ο μήνας που κρίθηκε",
+      noMonth: "Οι αριθμοί του δεν διαβάζονται πια.",
+      fromTo: (from: string, to: string) => `από ${from} έως ${to}`,
+      spent: "Ξοδεύτηκαν",
+      saved: "Γλίτωσαν",
+      result: "Αποτέλεσμα",
       wrongDays: (days: string) =>
         `Το ρολόι αυτού του υπολογιστή είπε κάποτε ${days}. Τα όρια μετρούν όλη τη χρήση από τότε.`,
       goOn: "Συνέχισε",
-      goOnNote: "Μόνο εσύ λες συνέχισε. Τίποτα δεν ξεκινά πριν από εσένα.",
+      goOnNote: "Μόνο εσύ λες συνέχισε. Μέχρι τότε κανένα πείραμα δεν ξεκινά μόνο του.",
+      askGoOn: "Να ξαναρχίσει το harness πειράματα;",
+      willGoOn:
+        "Τα πειράματα μπορούν πάλι να ξεκινούν μόνα τους. Όσα κόστισαν ως τώρα δεν μετράνε πια.",
+      staysSo:
+        "Τα όρια, το φρένο και ο διακόπτης ασφαλείας μένουν όπως είναι. Αν ένας επόμενος μήνας κοστίσει περισσότερο από όσο γλιτώσει, περιμένουν ξανά.",
+      yesGoOn: "Ναι, συνέχισε",
+      wasOver: "Αυτή η παύση τελείωσε.",
       goOnCommand: (command: string) => `Στο τερματικό, η παύση του μήνα τελειώνει με: ${command}`,
     },
 

@@ -29,7 +29,15 @@ test("the page is shown, and not the words that it is not built yet", async ({ p
 
 test("an empty page says so in words of a person", async ({ page }) => {
   await signIn(page, pageUrl(), await web.anotherCode());
-  await expect(page.getByText(/Only you can say go on|Μόνο εσύ λες συνέχισε/)).toBeVisible();
+  await expect(
+    page.getByText(/^(?:Nothing is held back|Τίποτα δεν κρατιέται πίσω)\.$/),
+  ).toBeVisible();
+  // The switches of a new home are off, and no month was judged, so there is nothing that a person could let go on.
+  await expect(
+    page.getByText(/kill switch are off|διακόπτη ασφαλείας είναι κλειστά/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(?:Go on|Συνέχισε)$/ })).toHaveCount(0);
+  await expect(page.getByText(/evolve go-on/)).toHaveCount(0);
 });
 
 const SIZES = [

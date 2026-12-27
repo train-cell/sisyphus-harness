@@ -1,16 +1,28 @@
 /**
- * /learn/money (plan §10; M7.4 R10): the limits of the owner with what is used and held of each, what is held back, why automatic experiments
- * wait, and where "go on" is said. The page reads the limits and the brakes and changes nothing. Every number that nobody measured is said so.
+ * /learn/money (plan §10.5; M7.4 R10): the limits of the owner with what is used and held of each, what is held back, why automatic
+ * experiments wait, and the way out of the pause of a month that has cost more than it saved. Only the person ends that pause, and the page
+ * says it is over when the kernel has said so. Every number that nobody measured is said so.
  */
 
 import type { BudgetRow, BudgetView } from "@harness/bff/wire";
+import type { MethodResults } from "@harness/protocol";
 import { BRAND } from "@harness/protocol/brand";
+import type { ReactNode } from "react";
+import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { linkTo } from "../../ui/address.ts";
+import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
+import { Fact, Facts, State } from "../../ui/parts.tsx";
+import { Table } from "../../ui/table.tsx";
 import { exposed } from "../../ui/text.ts";
+import type { Switches } from "./auto-switch.tsx";
+import { useChangeWords } from "./change-words.ts";
 import { LearnPage } from "./head.tsx";
+import { useKept } from "./kept.ts";
+import { useMoney } from "./measures.tsx";
 import { useLearnWords } from "./words.ts";
 
 /** The brakes of the models and of everybody: a brake holds when it has stopped the changes after bad ones. */
@@ -23,20 +35,68 @@ interface Brakes {
   }[];
 }
 
+type Accounts = MethodResults["promotion.accounts"];
+type Pause = NonNullable<Accounts["pause"]>;
+
+const LOOK_AGAIN_MS = 10_000;
+
 export default function Money(_: PageProps) {
-  const words = useLearnWords();
+  const words = useLearnWords().money;
   const budget = useRead<BudgetView>("/budget");
-  const brakes = useRead<Brakes>("/brake");
+  const brakes = useRead<Brakes>("/brake", { every: LOOK_AGAIN_MS });
+  const switches = useRead<Switches>("/killswitch", { every: LOOK_AGAIN_MS });
+  const accounts = useRead<Accounts>("/evolve/economics?limit=1", { every: LOOK_AGAIN_MS });
+  // The way of the terminal stands here also for a session that may not read the pause or end it, for example a phone.
+  const isInTerminal =
+    accounts.data === undefined ? accounts.isError : accounts.data.pause !== null;
   return (
-    <LearnPage path="/learn/money" about={words.money.about}>
+    <LearnPage path="/learn/money" about={words.about}>
       <Loaded found={budget}>
-        {(view) => <Loaded found={brakes}>{(held) => <Page view={view} brakes={held} />}</Loaded>}
+        {(view) => (
+          <Loaded found={brakes}>
+            {(held) => (
+              <Page view={view} brakes={held}>
+                <Loaded found={switches}>
+                  {(all) => (
+                    <Loaded found={accounts}>
+                      {({ pause }) => (
+                        <Experiments
+                          reasons={[
+                            ...(all.evolution_enabled || all.growth_enabled
+                              ? []
+                              : ["off" as const]),
+                            ...(held.everybody.holds || held.models.some(({ row }) => row.holds)
+                              ? ["stopped" as const]
+                              : []),
+                            ...(view.state === "unreadable" ? ["limits" as const] : []),
+                          ]}
+                          pause={pause}
+                        />
+                      )}
+                    </Loaded>
+                  )}
+                </Loaded>
+              </Page>
+            )}
+          </Loaded>
+        )}
       </Loaded>
+      {isInTerminal && (
+        <p className="text-sm">{words.goOnCommand(`${BRAND.command} evolve go-on`)}</p>
+      )}
     </LearnPage>
   );
 }
 
-function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
+function Page({
+  view,
+  brakes,
+  children,
+}: {
+  view: BudgetView;
+  brakes: Brakes;
+  children: ReactNode;
+}) {
   const words = useLearnWords();
   const stopped = [
     ...(brakes.everybody.holds
@@ -44,9 +104,10 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
       : []),
     ...brakes.models
       .filter(({ row }) => row.holds)
-      .map((one) => words.money.stopped(`${one.provider_id}/${one.model_id}`, one.row.failed)),
+      .map((one) =>
+        words.money.stopped(exposed(`${one.provider_id}/${one.model_id}`), one.row.failed),
+      ),
   ];
-  const waiting = view.state === "unreadable" || stopped.length > 0;
   return (
     <>
       {view.state === "unreadable" ? (
@@ -60,11 +121,18 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
           )}
         </p>
       ) : (
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold">{words.money.month}</h2>
+        <section aria-labelledby="money-limits" className="space-y-3">
+          <h2 id="money-limits" className="text-lg font-semibold">
+            {words.money.month}
+          </h2>
           <p className="text-sm text-secondary">{words.money.monthNote}</p>
           <Limits rows={view.rows} />
-        </div>
+          {view.wrong_days.length === 0 ? null : (
+            <p className="text-sm text-secondary">
+              {words.money.wrongDays(view.wrong_days.map((day) => exposed(day)).join(", "))}
+            </p>
+          )}
+        </section>
       )}
 
       <section aria-labelledby="money-held" className="space-y-2">
@@ -82,92 +150,184 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
         )}
       </section>
 
-      <section aria-labelledby="money-waits" className="space-y-2">
+      <section aria-labelledby="money-waits" className="space-y-3">
         <h2 id="money-waits" className="text-lg font-semibold">
           {words.money.waits}
         </h2>
-        <p className="text-sm">{waiting ? words.money.waitsBecause : words.money.waitsNone}</p>
-        <p className="text-sm">{words.money.goOnCommand(`${BRAND.command} evolve go-on`)}</p>
-        {view.wrong_days.length === 0 ? null : (
-          <p className="text-sm text-secondary">
-            {words.money.wrongDays(view.wrong_days.map((day) => exposed(day)).join(", "))}
-          </p>
-        )}
-      </section>
-
-      <section aria-labelledby="money-go" className="space-y-2">
-        <h2 id="money-go" className="text-lg font-semibold">
-          {words.money.goOn}
-        </h2>
-        <p className="text-sm">{words.money.goOnNote}</p>
+        {children}
       </section>
     </>
   );
 }
 
-function Limits({ rows }: { rows: readonly BudgetRow[] }) {
-  const words = useLearnWords();
+/** Why no experiment begins by itself now. A pause that the person has just ended stays here until they leave, with how it went. */
+function Experiments({
+  reasons,
+  pause,
+}: {
+  reasons: readonly ("off" | "stopped" | "limits")[];
+  pause: Pause | null;
+}) {
+  const words = useLearnWords().money;
+  const { all, keep } = useKept(pause === null ? [] : [pause], ({ began_at }) => began_at ?? "");
   return (
-    <section
-      className="overflow-x-auto"
-      aria-label={words.money.month}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reached with the keyboard
-      tabIndex={0}
-    >
-      <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-subtle">
-            <th scope="col" className="py-2 pr-3 font-semibold">
-              {words.money.month}
-            </th>
-            <th scope="col" className="py-2 pr-3 font-semibold">
-              {words.money.limit}
-            </th>
-            <th scope="col" className="py-2 pr-3 font-semibold">
-              {words.money.used}
-            </th>
-            <th scope="col" className="py-2 pr-3 font-semibold">
-              {words.money.held}
-            </th>
-            <th scope="col" className="py-2 font-semibold">
-              {words.money.left}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={`${row.scope}/${row.name ?? ""}`} className="border-b border-subtle align-top">
-              <th scope="row" className="py-2 pr-3 font-normal">
-                {words.money.scopes[row.scope]}
-                {row.name === null ? null : (
-                  <span className="block text-xs">{exposed(row.name)}</span>
-                )}
-              </th>
-              <td className="py-2 pr-3">
-                <Amount tokens={row.limit_tokens} usd={row.limit_usd} empty={words.money.notSet} />
-              </td>
-              <td className="py-2 pr-3">
-                <Amount
-                  tokens={row.used_tokens}
-                  usd={row.used_usd}
-                  empty={words.money.notMeasured}
-                />
-              </td>
-              <td className="py-2 pr-3">
-                <Amount tokens={row.held_tokens} usd={null} empty={words.money.notMeasured} />
-              </td>
-              <td className="py-2">
-                <Amount
-                  tokens={row.left_tokens}
-                  usd={row.left_usd}
-                  empty={words.money.notMeasured}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <>
+      {reasons.length === 0 && all.length === 0 && <p className="text-sm">{words.waitsNone}</p>}
+      {reasons.map((reason) => (
+        <p key={reason} className="text-sm">
+          {words.waitsFor[reason]}{" "}
+          {reason !== "limits" && (
+            <a {...linkTo("/learn/safety")} className="underline underline-offset-4">
+              {words.toSafety}
+            </a>
+          )}
+        </p>
+      ))}
+      {all.map(({ one, isHere }) => (
+        <OnePause key={one.began_at ?? ""} pause={one} isOn={isHere} keep={() => keep(one)} />
+      ))}
+    </>
+  );
+}
+
+function OnePause({
+  pause: { began_at, month },
+  isOn,
+  keep,
+}: {
+  pause: Pause;
+  isOn: boolean;
+  keep: () => void;
+}) {
+  const words = useLearnWords().money;
+  const changeWords = useChangeWords();
+  const format = useFormat();
+  const change = useChange<{ began_at: string | null }, { ended: Pause | null }>({
+    method: "POST",
+    path: "/evolve/go-on",
+    touches: ["/evolve/"],
+  });
+  const { state } = change;
+  // The kernel has no such pause any more. That is what counts, also when its answer to this page got lost.
+  if (!isOn)
+    return (
+      <div role="status">
+        <State sign="check" tone="good">
+          {state.at === "done" ? changeWords.mayTry.replace(/^✓ /, "") : words.wasOver}
+        </State>
+      </div>
+    );
+  return (
+    <div className="space-y-3">
+      <State sign="clock" tone="warn">
+        {changeWords.paused}
+      </State>
+      <Facts>
+        <Fact name={words.since}>{began_at === null ? words.noMoment : format.time(began_at)}</Fact>
+        {month === null ? (
+          <Fact name={words.judged}>{words.noMonth}</Fact>
+        ) : (
+          <Month month={month} />
+        )}
+      </Facts>
+      <ConsequenceButton
+        change={{
+          ...change,
+          send: (wish) => {
+            keep();
+            return change.send(wish);
+          },
+        }}
+        // The pause that stands here. The server refuses the yes when another one has begun since.
+        body={{ began_at }}
+        title={words.askGoOn}
+        about={
+          <>
+            <p>{words.willGoOn}</p>
+            <p>{words.staysSo}</p>
+          </>
+        }
+        yes={words.yesGoOn}
+      >
+        {words.goOn}
+      </ConsequenceButton>
+      <p className="text-sm text-secondary">{words.goOnNote}</p>
+    </div>
+  );
+}
+
+/** The month that was judged: tokens and money stand side by side, and nobody adds them. */
+function Month({
+  month: { from_utc, to_utc, spent, saved, measure, result },
+}: {
+  month: NonNullable<Pause["month"]>;
+}) {
+  const words = useLearnWords().money;
+  const changeWords = useChangeWords();
+  const format = useFormat();
+  const money = useMoney();
+  const both = (one: typeof spent) =>
+    `${format.number(one.tokens)} ${words.tokens} · ${money.spent(one)}`;
+  const amount = Math.abs(result);
+  return (
+    <>
+      <Fact name={words.judged}>{words.fromTo(format.time(from_utc), format.time(to_utc))}</Fact>
+      <Fact name={words.spent}>{both(spent)}</Fact>
+      <Fact name={words.saved}>{both(saved)}</Fact>
+      <Fact name={words.result}>
+        {changeWords.lost(
+          measure === "usd" ? format.money(amount) : `${format.number(amount)} ${words.tokens}`,
+        )}
+      </Fact>
+    </>
+  );
+}
+
+function Limits({ rows }: { rows: readonly BudgetRow[] }) {
+  const words = useLearnWords().money;
+  return (
+    <Table
+      caption={words.table}
+      rows={rows}
+      keyOf={(row) => `${row.scope}/${row.name ?? ""}`}
+      columns={[
+        {
+          name: words.month,
+          show: ({ scope, name }) => (
+            <>
+              {words.scopes[scope]}
+              {name === null ? null : <span className="block text-xs">{exposed(name)}</span>}
+            </>
+          ),
+        },
+        {
+          name: words.limit,
+          isNumber: true,
+          show: (row) => (
+            <Amount tokens={row.limit_tokens} usd={row.limit_usd} empty={words.notSet} />
+          ),
+        },
+        {
+          name: words.used,
+          isNumber: true,
+          show: (row) => (
+            <Amount tokens={row.used_tokens} usd={row.used_usd} empty={words.notMeasured} />
+          ),
+        },
+        {
+          name: words.held,
+          isNumber: true,
+          show: (row) => <Amount tokens={row.held_tokens} usd={null} empty={words.notMeasured} />,
+        },
+        {
+          name: words.left,
+          isNumber: true,
+          show: (row) => (
+            <Amount tokens={row.left_tokens} usd={row.left_usd} empty={words.notMeasured} />
+          ),
+        },
+      ]}
+    />
   );
 }
 
