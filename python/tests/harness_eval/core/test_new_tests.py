@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from harness_eval.core.check import is_enough
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, MORE, repair, with_tests
@@ -25,6 +26,44 @@ def test_a_new_test_that_fails_on_the_change_stops_it(checkout: Checkout, tmp_pa
     assert wrong_in(found) == {
         "new_tests": f"{MORE}::the limits of a share > {WHOLE}: says no",
     }
+
+
+def test_an_old_test_beside_the_new_ones_that_cannot_work_here_is_no_reason(
+    tmp_path: Path,
+) -> None:
+    """A real commit had four good new tests in a file with an old one that needs what is not there
+    behind the wall. The old one fails on the base in the same way."""
+    asks = """describe("a share of the table", () => {
+  it("knows how many suites are sealed", () => {
+    expect(readFileSync("evals/frozen/FROZEN.sha256", "utf8")).toMatch(/[0-9a-f]{64}/);
+  });
+});
+"""
+    before = f'import {{ readFileSync }} from "node:fs";\n{share.IMPORTS}\n{asks}'
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, MORE: before})
+    old = {**OLD, MORE: text(before)}
+    both = f'import {{ readFileSync }} from "node:fs";\n{share.NEW_TEST}\n{asks}'
+    found = checkout.judge(tmp_path / "room", old, repair(test=both))
+    assert wrong_in(found) == {}
+    assert found.not_judged == {f"{MORE}::a share of the table > knows how many suites are sealed"}
+
+
+def test_an_old_test_that_was_red_comes_in_as_no_new_one(tmp_path: Path) -> None:
+    """Whoever writes other words into it has made no new test, and one that worked has to work."""
+    name = "is never more than the part that the weight names"
+    before = share.NEW_TEST.replace("toBe(2)", "toBe(2.25)")
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, MORE: before})
+    old = {**OLD, MORE: text(before)}
+    found = checkout.judge(tmp_path / "one", old, repair())
+    wrong = wrong_in(found)["new_tests"]
+    assert name not in wrong
+    assert "no test has a new name" in wrong
+    # On the base the weight of a half and of the whole are right, and here somebody breaks that.
+    works = "is everything for the whole weight, and nothing without one"
+    breaks = share.OLD_TEST.replace("toBe(0)", "toBe(1)")
+    old[share.TEST] = text(share.OLD_TEST)
+    found = checkout.judge(tmp_path / "two", old, {**repair(), share.TEST: text(breaks)})
+    assert f"{works}: says no" in wrong_in(found)["new_tests"]
 
 
 def test_tests_that_the_old_code_passes_prove_nothing(checkout: Checkout, tmp_path: Path) -> None:
@@ -168,3 +207,15 @@ it.each([-1, 2])("refuses the number %s", (number) => {
     )
     # It speaks against the tests as little as for them: the small mistakes are all noticed.
     assert list(wrong) == ["red_first"]
+
+
+@pytest.mark.parametrize(
+    ("noticed", "counted", "enough"),
+    [(0, 0, False), (0, 1, False), (1, 1, True), (3, 4, False), (4, 5, True), (3, 5, False)]
+    + [(4 * count, 5 * count, True) for count in range(2, 40)]
+    + [(4 * count - 1, 5 * count, False) for count in range(2, 40)],
+)
+def test_four_of_five_mistakes_are_enough(noticed: int, counted: int, enough: bool) -> None:
+    """A real change of 14 lines had five mistakes in it. Its tests noticed four, and the judge said
+    that this is less than 80%."""
+    assert is_enough(noticed, counted) is enough

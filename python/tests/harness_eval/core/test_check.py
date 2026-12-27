@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
-from harness_eval.core.finding import MOST_NOT_JUDGED, Finding
+from harness_eval.core.finding import MOST_NOT_JUDGED, MOST_NOT_NOTICED, Finding
 from harness_eval.core.objects import PROGRAM
 from harness_eval.core.room import Change, File
 from harness_eval.core.tests import NOT_LOADED
@@ -32,8 +32,8 @@ def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) ->
         [step.replace("-", "_") for step in some] for some in (STEPS, STARTING_STEPS, RUST_STEPS)
     )
     assert names == [
-        *("base", "has_tests", "in_place", *steps, *starting, "new_tests", "asks_the_code"),
-        *("red_first", "mistakes_noticed"),
+        *("base", "has_tests", "in_place", "asks_no_test", *steps, *starting, "new_tests"),
+        *("asks_the_code", "red_first", "mistakes_noticed"),
         *("refusals", "nothing_lost", "report", "tested_tree"),
     ]
     assert not set(rust) & set(names)
@@ -174,9 +174,10 @@ it("knows how many suites are sealed", () => {
 
 
 def test_the_answer_names_no_more_than_a_person_reads() -> None:
-    found = Finding(
-        "ab" * 20, not_judged={f"a.rs::{number:04}{'x' * 400}" for number in range(900)}
-    )
+    names = [f"a.rs::{number:04}{'x' * 400}" for number in range(900)]
+    found = Finding("ab" * 20, not_judged=set(names), not_noticed=names)
     said = found.answer(lambda text: text.replace("a.rs", "b.rs"))
     assert (said["not_judged"], len(said["not_judged_tests"])) == (900, MOST_NOT_JUDGED)
     assert said["not_judged_tests"][0] == f"b.rs::0000{'x' * 290}"
+    assert len(said["not_noticed"]) == MOST_NOT_NOTICED
+    assert said["not_noticed"][0] == f"b.rs::0000{'x' * 290}"

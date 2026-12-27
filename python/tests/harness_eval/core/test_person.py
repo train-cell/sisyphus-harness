@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.core.finding import Finding
+from harness_eval.core.known import Known
 from harness_eval.core.person import SOMEBODY, hides, words_of_the_person
 from tests.harness_protocol.client_support import REPO_ROOT
 
@@ -59,7 +60,9 @@ def test_the_words_come_from_this_computer(tmp_path: Path) -> None:
 
 
 def test_every_text_of_the_answer_goes_through_it() -> None:
-    found = Finding("ab" * 20, not_judged={"a.test.ts::is in /srv/people/m_perifani/x"})
+    known = Known(1, {"m_perifani.test.ts"})
+    line = "a.ts:1: 'm_perifani' -> ''"
+    found = Finding("ab" * 20, not_judged={f"a::{line}"}, not_noticed=[line], known=known)
     found.add("new_tests", ["a.test.ts::knows m_perifani: says no"])
     said = found.answer(hides(WORDS))
     assert "perifani" not in str(said)

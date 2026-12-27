@@ -13,6 +13,7 @@ from harness_eval.core.room import Stand
 from harness_eval.core.tests import (
     BROKEN,
     LEFT_OUT,
+    LOOSE,
     NOT_LOADED,
     PASSED,
     SAYS_NO,
@@ -23,6 +24,7 @@ from tests.harness_eval.core.core_support import Checkout, text
 
 SCRIPT = "packages/context/test/kinds.test.ts"
 NO_SCRIPT = "packages/context/test/nothing.test.ts"
+HOOKS = "packages/context/test/hooks.test.ts"
 PYTHON = "python/tests/test_kinds.py"
 NO_PYTHON = "python/tests/test_nothing.py"
 RUST = "crates/harness-tokenizer/tests/kinds.rs"
@@ -51,7 +53,25 @@ describe("α", () => {
   });
   it("passes", () => expect(1).toBe(1));
   it.skip("is left out", () => {});
+  it("leaves itself out", ({ skip }) => skip());
   it.each(["α", "b > c"])("has an input: %s", () => {});
+});
+"""),
+    HOOKS: text("""import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+describe("before", () => {
+  beforeAll(() => {
+    throw new Error("no");
+  });
+  it("never begins", () => {});
+  describe("below", () => {
+    it("never begins", () => {});
+    it.skip("is left out", () => {});
+  });
+});
+describe("after", () => {
+  afterAll(() => expect(1).toBe(2));
+  it("passes", () => {});
 });
 """),
     NO_SCRIPT: text('import "./not-there.ts";\n'),
@@ -150,9 +170,21 @@ def test_a_test_of_typescript(stand: Stand) -> None:
         f"{SCRIPT}::α > waits for one that is not there": BROKEN,
         f"{SCRIPT}::α > passes": PASSED,
         f"{SCRIPT}::α > is left out": LEFT_OUT,
+        f"{SCRIPT}::α > leaves itself out": LEFT_OUT,
         f"{SCRIPT}::α > has an input: α": PASSED,
         f"{SCRIPT}::α > has an input: b > c": PASSED,
         f"{NO_SCRIPT}::{NOT_LOADED}": BROKEN,
+    }
+
+
+def test_a_hook_that_fails_takes_its_tests_with_it_and_is_never_silent(stand: Stand) -> None:
+    """vitest leaves the tests out then, or lets them pass, and only the file is red."""
+    assert run_tests(stand.wall, stand.tree, [HOOKS], 300) == {
+        f"{HOOKS}::before > never begins": BROKEN,
+        f"{HOOKS}::before > below > never begins": BROKEN,
+        f"{HOOKS}::before > below > is left out": LEFT_OUT,
+        f"{HOOKS}::after > passes": PASSED,
+        f"{HOOKS}::{LOOSE}": BROKEN,
     }
 
 

@@ -9,6 +9,8 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Final
 
+from harness_eval.core.closed import CLOSED, INSTEAD
+
 from harness_evolve.core.slice import Slice
 from harness_evolve.observe.cases import Case
 from harness_evolve.propose.words import weakness
@@ -36,6 +38,10 @@ Write tests, and change nothing else in this step.
 - Each function of ours that they need is the real one.
 - They ask what the code does. A test that reads the text of the code, or the name of its folder,
   proves nothing.
+- They work behind a wall, also when they are right. There a test cannot
+{closed}
+  What works there instead:
+{instead}
 """
 _PATCH: Final = """
 The new tests are there:
@@ -59,8 +65,15 @@ def order_for(step: str, case: Case, about: Slice, negative: int, proofs: Iterab
         gap="" if about.is_complete else "\nThe index does not see every use. Look for more.",
     )
     if step == TESTS:
-        return text + _TESTS.format(proofs=about.proofs, negative=negative)
+        closed, instead = (_below(names) for names in ([one.does for one in CLOSED], INSTEAD))
+        return text + _TESTS.format(
+            proofs=about.proofs, negative=negative, closed=closed, instead=instead
+        )
     return text + _PATCH.format(proofs=_listed(proofs))
+
+
+def _below(names: Iterable[str]) -> str:
+    return "\n".join(f"  - {name}" for name in names)
 
 
 def _listed(paths: Iterable[str]) -> str:

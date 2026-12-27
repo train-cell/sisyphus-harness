@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from harness_eval.core.closed import CLOSED, INSTEAD
 from harness_evolve.propose import NoProposal, Proposal
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout
@@ -39,6 +40,10 @@ def test_a_repair_of_the_program_becomes_a_candidate_that_the_judge_has_seen(
     [tests, patch] = bench.asked()
     assert (tests["step"], patch["step"]) == ("tests", "patch")
     assert "At least 10 of them" in tests["order"]
+    # Whoever writes them hears before what no test can do there, and what it can do instead.
+    assert [one.does for one in CLOSED if f"  - {one.does}\n" not in tests["order"]] == []
+    assert [one for one in INSTEAD if one not in tests["order"]] == []
+    assert CLOSED[0].does not in patch["order"]
     assert share.CODE in tests["order"]
     assert share.MORE in patch["order"]
     # The checkout of the author is gone, and the installation is as it was.

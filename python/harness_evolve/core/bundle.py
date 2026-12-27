@@ -13,7 +13,7 @@ import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -109,6 +109,8 @@ what it was compared with.
 The judge started by the kernel has compared the change with the commit `{base_commit}`. It has made
 {passed} of {total} checks, and all of these have passed. {refused} of {refusals} tests of what the
 code refuses were seen to fail on a wrong version.
+
+{not_noticed}
 
 {not_judged}
 
@@ -222,14 +224,38 @@ def _made(
     }
 
 
+def what_no_new_test_notices(receipt: Json) -> str:
+    """The judge lets a change pass when few of its new lines are asked about by nobody. A person
+    who reads the patch begins with them."""
+    places = receipt.get("not_noticed")
+    if places is None:
+        return "Nobody has said which new lines no new test asks about."
+    text = "The new tests have noticed every small mistake that was made in the new lines."
+    if places:
+        text = "No new test asks what the code does in these places. Read them yourself:\n\n"
+        text += _in_lines(places)
+    known = receipt.get("known_before", {})
+    if known.get("mistakes"):
+        files = ", ".join(f"`{path}`" for path in known["test_files"])
+        text += (
+            f"\n\n{known['mistakes']} more were noticed by old tests alone, so what the code does "
+            "there is not new, and they were not counted. "
+            f"These tests stand in {files}."
+        )
+    return text
+
+
+def _in_lines(names: Sequence[str]) -> str:
+    return "\n".join(f"- `{name.replace('`', chr(39))}`" for name in names)
+
+
 def what_was_not_judged(receipt: Json) -> str:
     """What the judge has not seen, so that nobody takes its yes for more than it is."""
     count, names = receipt.get("not_judged", 0), receipt.get("not_judged_tests", [])
     text = f"{count} tests could not be judged"
     if names:
-        listed = "\n".join(f"- `{name.replace('`', chr(39))}`" for name in names)
         more = f"\n- and {count - len(names)} more" if count > len(names) else ""
-        text += f":\n\n{listed}{more}\n"
+        text += f":\n\n{_in_lines(names)}{more}\n"
     else:
         text += ".\n"
     languages = [f"{one['files']} files in {one['language']}" for one in receipt.get("not_run", [])]
@@ -257,6 +283,7 @@ def _report(about: Json) -> str:
         refused=receipt["negative_refused"],
         refusals=receipt["negative_total"],
         base_commit=receipt["base_commit"],
+        not_noticed=what_no_new_test_notices(receipt),
         not_judged=what_was_not_judged(receipt),
         ring0=RING0_LIST,
         ring0_sha256=about["ring0"]["list_sha256"],

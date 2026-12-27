@@ -11,7 +11,13 @@ from pathlib import Path
 
 import pytest
 from harness_eval.core.objects import Git
-from harness_evolve.core.bundle import bundles, state_of, what_was_not_judged, write
+from harness_evolve.core.bundle import (
+    bundles,
+    state_of,
+    what_no_new_test_notices,
+    what_was_not_judged,
+    write,
+)
 from harness_evolve.core.tried import CoreTried
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.propose import Proposal
@@ -69,6 +75,8 @@ def judged(bench: CoreBench, made: Proposal) -> Json:
     assert receipt["negative_refused"] == receipt["negative_total"] >= 10
     assert receipt["base_commit"] == bench.checkout.commit_now()
     assert receipt["not_judged"] >= len(receipt["not_judged_tests"])
+    # Every small mistake in the repair is noticed, and that is said too.
+    assert receipt["not_noticed"] == []
     assert "organ_id" not in receipt, "the program is no plugin"
     return receipt
 
@@ -141,6 +149,7 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
         assert f"| {one['check']} | {one['state']} |" in report
     assert f"has compared the change with the commit `{commit}`" in report
     assert what_was_not_judged(receipt) in report
+    assert what_no_new_test_notices(receipt) in report
     assert f"- `{share.CODE}`" in report
     assert about["weakness"] in report
     guide = (place / "REVERT.md").read_text(encoding="utf-8")
@@ -229,6 +238,28 @@ def test_the_report_names_what_nobody_could_judge() -> None:
         "254 files in python, 90 files in rust."
     )
     assert what_was_not_judged({"not_judged": 0}) == "0 tests could not be judged."
+
+
+def test_the_report_names_the_new_lines_that_no_new_test_asks_about() -> None:
+    lines = [f"a/b.ts:{number}: if (x === `{number}`) => if (true)" for number in range(3)]
+    assert what_no_new_test_notices({"not_noticed": lines}) == (
+        "No new test asks what the code does in these places. Read them yourself:\n\n"
+        "- `a/b.ts:0: if (x === '0') => if (true)`\n"
+        "- `a/b.ts:1: if (x === '1') => if (true)`\n"
+        "- `a/b.ts:2: if (x === '2') => if (true)`"
+    )
+    assert what_no_new_test_notices({"not_noticed": []}) == (
+        "The new tests have noticed every small mistake that was made in the new lines."
+    )
+    # What was only moved is told too, so that nobody wonders where these mistakes are.
+    known = {"mistakes": 12, "test_files": ["a/test/steps.test.ts", "a/test/parts.test.ts"]}
+    assert what_no_new_test_notices({"not_noticed": [], "known_before": known}) == (
+        "The new tests have noticed every small mistake that was made in the new lines.\n\n"
+        "12 more were noticed by old tests alone, so what the code does there is not new, and they "
+        "were not counted. These tests stand in `a/test/steps.test.ts`, `a/test/parts.test.ts`."
+    )
+    # A receipt of an older judge says nothing about it, and that is no good news.
+    assert what_no_new_test_notices({}) == "Nobody has said which new lines no new test asks about."
 
 
 def test_nothing_here_can_send_or_merge_a_change() -> None:

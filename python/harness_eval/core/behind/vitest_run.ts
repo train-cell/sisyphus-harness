@@ -82,16 +82,28 @@ class OwnFileOnly extends ForksPoolWorker {
 const told = (errors: readonly { message: string; stack?: string }[] | undefined) =>
   (errors ?? []).map((error) => error.stack || error.message || String(error));
 
+/** What the hooks have said: vitest leaves the tests out when one before them fails, and it lets them
+ * pass when one behind them does. So `errors` of the file has what no test can say. */
 function ofFile(module: TestModule) {
+  const errors = told(module.errors());
+  for (const suite of module.children.allSuites()) errors.push(...told(suite.errors()));
   const tests = [...module.children.allTests()].map((test) => {
     const result = test.result();
     const names = [test.name];
+    const hooks = told(module.errors());
     for (let above = test.parent; above.type === "suite"; above = above.parent) {
       names.unshift(above.name);
+      hooks.push(...told(above.errors()));
     }
-    return { name: names.join(" > "), how: result.state, errors: told(result.errors) };
+    const isAsked = test.options.mode === "run" || test.options.mode === "only";
+    const neverBegan = isAsked && result.state === "skipped" && hooks.length > 0;
+    return {
+      name: names.join(" > "),
+      how: neverBegan ? "failed" : result.state,
+      errors: neverBegan ? hooks : told(result.errors),
+    };
   });
-  return { file: module.moduleId, how: module.state(), errors: told(module.errors()), tests };
+  return { file: module.moduleId, how: module.state(), errors, tests };
 }
 
 const vitest = await createVitest(
