@@ -480,7 +480,8 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(first).toContainText("asks each time");
     const answer = (question: string) =>
       first.locator("dt", { hasText: question }).locator("xpath=following-sibling::dd[1]");
-    await expect(answer("What it does or waits for")).toHaveText("works");
+    // No program works on the runs of this test, so the kernel has taken this one and nothing more.
+    await expect(answer("What it does or waits for")).toHaveText("accepted");
     await expect(answer("What proves the last result")).toHaveText(
       "Nothing yet: it has not ended.",
     );
