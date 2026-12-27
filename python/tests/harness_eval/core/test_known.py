@@ -121,6 +121,22 @@ def test_never_new_lines_hidden_behind_code_that_is_moved(
     assert found.answer(str)["known_before"]["mistakes"] == 10
 
 
+def test_the_person_hears_that_the_time_of_the_old_tests_was_over(
+    checkout: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change of the kernel had old tests that need minutes each, and one mistake left the count.
+    Nobody could see that the others had never been asked about."""
+    monkeypatch.setattr("harness_eval.core.known.MOST_S", 0.0)
+    found = judged(checkout, tmp_path / "room", NEW_PARTS, AFTER, ASKS)
+    assert list(wrong_in(found)) == ["mistakes_noticed"]
+    said = found.answer(str)
+    assert said["known_before"] == {"mistakes": 0, "test_files": []}
+    assert (
+        "the time of the old tests was over before 10 of these were asked about"
+        in (said["not_noticed"])
+    )
+
+
 def test_never_a_mistake_less_through_an_old_test_that_the_change_writes_anew(
     checkout: Checkout, tmp_path: Path
 ) -> None:
@@ -255,6 +271,7 @@ def test_what_nobody_had_the_time_to_ask_stays_in_the_count() -> None:
     # The right version comes three times all the same, or nobody knows who is steady.
     assert known.mistakes == len(gone) == asks.asked - 3
     assert 0 < len(gone) < 30
+    assert known.not_asked == 200 - len(gone)
 
 
 def test_never_a_mistake_less_through_code_that_breaks_when_it_was_started_twice() -> None:

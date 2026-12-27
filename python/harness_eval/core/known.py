@@ -44,9 +44,16 @@ class Known:
 
     mistakes: int = 0
     test_files: set[str] = field(default_factory=set)
+    not_asked: int = 0
 
     def answer(self, hide: Hides) -> dict[str, Any]:
         return {"mistakes": self.mistakes, "test_files": sorted(map(hide, self.test_files))}
+
+    def told(self) -> list[str]:
+        if not self.not_asked:
+            return []
+        many = f"{self.not_asked} of these were asked about"
+        return [f"the time of the old tests was over before {many}"]
 
 
 def near(code: Mapping[str, str], tests: Mapping[str, str]) -> list[str]:
@@ -110,6 +117,7 @@ def leave_the_count(
         steady = works if steady is None else steady & works
         if not steady:
             return known, gone
+    known.not_asked = len(mistakes) - len(said)
     for what, found in said.items():
         noticed = {
             name for name in steady or () if found.get(name, PASSED) not in (PASSED, LEFT_OUT)

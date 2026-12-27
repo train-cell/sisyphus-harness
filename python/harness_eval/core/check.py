@@ -262,7 +262,8 @@ class Check:
         self.found.known, known = self._known_before(left_over)
         unnoticed += [what for what in left_over if what not in known]
         # Whoever reads the change hears about each of them, also when there are few enough.
-        self.found.not_noticed = [*unnoticed, *self._barely_tried()]
+        told = [*self.found.known.told(), *self._barely_tried()]
+        self.found.not_noticed = [*unnoticed, *told]
         noticed_ones = len(tried) - len(left_over)
         if not noticed_ones:
             unnoticed.insert(0, "no new test has noticed a mistake")

@@ -96,6 +96,7 @@ The receipt names the commit that the change was judged on. A receipt without on
   such as a table, a file that only helps the new tests, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
 - `known_before` is the number of mistakes that left the count, with the files of the old tests that noticed them. Such a test has passed
   three times on the right code, which stands among the mistakes by lot here too, and it is asked as it stands in the base. At most six files are asked, those that know most of the changed code, for at most twenty minutes.
+  When the time was over before all were asked about, `not_noticed` says so.
 
 They are no reason to refuse a change, and nobody hides them: `REPORT.md` of the bundle has all of it. `scripts/check.sh --full` on your branch runs
 them all.
@@ -181,7 +182,9 @@ So read each line of the patch that starts a program, writes a file or knows a t
   code already does wrongly, or use the function later.
 - A changed file that begins a program when it is loaded is loaded once by a test that has to fail. It has a minute for that.
 - `mistakes_noticed` asks only the new tests. A change that also puts much old code into another form meets it: the old tests know that code, and what
-  they notice does not count here. Move the code in one change and add what is new in the next.
+  they notice does not count here. Move the code in one change and add what is new in the next. A real change in Rust with 790 new lines in 15 files is
+  refused too, after an hour: 203 small mistakes were made in it, and nobody noticed 104 of them. Its old tests in the kernel need so long that one mistake
+  left the count before their time was over.
 - A test that says nothing for three minutes is ended, and counts as broken.
 
 ### How strict that is
