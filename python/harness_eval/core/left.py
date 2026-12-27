@@ -29,7 +29,6 @@ from functools import cache
 from pathlib import Path
 from typing import Final
 
-from harness_eval.arena.processes import TOOL_ENV
 from harness_eval.core.errors import CoreError
 
 LOOK_S: Final = 0.02
@@ -257,6 +256,6 @@ def _is_there(pid: int) -> bool:
 def named(members: list[Member]) -> str:
     """Their numbers and the names of their files, for a person who wants to end them."""
     words = ["/bin/ps", "-o", "pid=,comm=", "-p", ",".join(str(one.pid) for one in members)]
-    done = subprocess.run(words, env=TOOL_ENV, capture_output=True, text=True, check=False)
+    done = subprocess.run(words, env={"LC_ALL": "C"}, capture_output=True, text=True, check=False)
     lines = [line.split(maxsplit=1) for line in done.stdout.splitlines()]
     return ", ".join(f"{pid} ({Path(name).name})" for pid, name in lines) or "one that has ended"

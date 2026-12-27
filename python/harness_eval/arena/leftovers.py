@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from harness_eval.arena import processes
 from harness_eval.arena.bare_table import is_in_environment, open_names
@@ -177,26 +178,15 @@ def _has_one_name(path: str) -> bool:
 
 
 def _program_files(pids: Collection[int]) -> dict[int, str]:
-    if processes.PROC.is_dir():
-        found: dict[int, str] = {}
-        for pid in pids:
-            try:
-                found[pid] = (processes.PROC / str(pid) / "exe").readlink().as_posix()
-            except OSError:
-                # intentionally ignored: it ended or belongs to another user, so nothing is proven
-                continue
-        return found
-    if not pids:
-        return {}
-    listing = ask(["lsof", "-nPw", "-a", "-d", "txt", "-p", ",".join(map(str, pids)), "-Fpn"])
-    pid, first = 0, dict[int, str]()
-    for line in listing.split("\n"):
-        if line[:1] == "p" and line[1:].isdigit():
-            pid = int(line[1:])
-        elif line[:1] == "n":
-            # The program comes first, and after it the libraries that it has loaded.
-            first.setdefault(pid, line[1:])
-    return first
+    """The program file of each one. One that has ended just now, or that belongs to another user,
+    shows none, so nothing is proven of it."""
+    found: dict[int, str] = {}
+    for pid in pids:
+        for kind, name in open_names(processes.PROC, pid):
+            if kind == "program":
+                found[pid] = name
+                break
+    return found
 
 
 def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Process]]:
