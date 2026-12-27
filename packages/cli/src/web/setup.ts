@@ -47,7 +47,7 @@ import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
-import { organsViewOf } from "./organs.ts";
+import { moveOrganOf, organsViewOf } from "./organs.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -74,6 +74,7 @@ type SetupSite = Pick<
   | "contextPolicies"
   | "linesOfChange"
   | "organsView"
+  | "moveOrgan"
   | "costsView"
 >;
 
@@ -170,6 +171,7 @@ export function setupSiteOf(given: {
       }
     },
     organsView: (language) => withKernel((door) => organsViewOf(env, appHome, door, language)),
+    moveOrgan: (wish) => withKernel((door) => moveOrganOf(env, door, wish)),
     costsView: () =>
       withKernel(async (door) => (door.hasHome ? costsOf(await door.system()) : NO_COSTS)),
     linesOfChange: async (candidate_id, onlyNumbers = false) => {

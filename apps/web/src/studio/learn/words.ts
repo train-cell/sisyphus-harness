@@ -398,6 +398,7 @@ export const useLearnWords = wordsOf(
       unused: "Not in use",
       archived: "Archived",
       uses: (n: number) => (n === 1 ? "Used once" : `Used ${n} times`),
+      cameBack: (when: string) => `It came back on ${when}`,
     },
 
     /** /learn/safety */
@@ -960,6 +961,7 @@ export const useLearnWords = wordsOf(
       unused: "Εκτός χρήσης",
       archived: "Στο αρχείο",
       uses: (n: number) => (n === 1 ? "Χρησιμοποιήθηκε μία φορά" : `Χρησιμοποιήθηκε ${n} φορές`),
+      cameBack: (when: string) => `Επέστρεψε στις ${when}`,
     },
 
     safety: {

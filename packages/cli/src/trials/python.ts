@@ -24,14 +24,17 @@ export interface Answered {
   readonly err: string;
 }
 
+const PYTHON = resolve(ROOT, ".venv/bin/python");
+/** Whether the programs of the evaluation can run in this place. */
+export const hasPython = (): boolean => existsSync(PYTHON);
+
 /** Runs it to its end. After Ctrl-C it is told once, and it gets the time that it needs to end what it has started. */
 export async function askPython({ args, io, isTied = false, onLine }: Asked): Promise<Answered> {
-  const python = resolve(ROOT, ".venv/bin/python");
-  if (!existsSync(python)) {
+  if (!hasPython()) {
     throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
   }
   const words = isTied ? [...args, "--stop-when-stdin-closes"] : args;
-  const program = spawn(python, words, { cwd: ROOT, stdio: "pipe" });
+  const program = spawn(PYTHON, words, { cwd: ROOT, stdio: "pipe" });
   // Nothing is written into it. The system closes it when this program ends, however that is.
   if (!isTied) program.stdin.end();
   const stop = () => program.kill("SIGTERM");

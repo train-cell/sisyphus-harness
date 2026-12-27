@@ -4,12 +4,20 @@
  * here, and the kernel keeps its records as it does for the terminal.
  */
 import { PassThrough, Readable } from "node:stream";
-import type { SiteOrgan, SiteOrgansView, SiteOrganWait } from "@harness/bff";
+import type {
+  SiteOrgan,
+  SiteOrganMoved,
+  SiteOrgansView,
+  SiteOrganWait,
+  SiteOrganWish,
+} from "@harness/bff";
+import { Refused } from "../errors.ts";
 import type { Language } from "../history/language.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { isRule, NOTHING, refusal, whyItStays } from "../plugins/commands.ts";
 import type { Plugin, Reviewed } from "../plugins/engine.ts";
+import { bringBack, putAway, turnOn } from "../plugins/moves.ts";
 import { pluginWords } from "../plugins/words.ts";
 import { askPython } from "../trials/python.ts";
 
@@ -82,6 +90,32 @@ function quietIo(env: Io["env"], appHome: string): Io {
     interrupted: AbortSignal.timeout(ACCOUNTS_MS),
   };
 }
+
+/**
+ * What a person does with a plugin on the page, by the acts of the terminal (`plugins archive`, `plugins restore`, `plugin on`). A refusal
+ * that the terminal has words for is an answer; anything else that goes wrong is thrown.
+ */
+export async function moveOrganOf(
+  env: Io["env"],
+  door: KernelDoor,
+  { organ_id, act, command_id, language }: SiteOrganWish,
+): Promise<SiteOrganMoved> {
+  const words = pluginWords(language);
+  const refused = (code: string): SiteOrganMoved => {
+    return { kind: "refused", code, text: refusal(code, organ_id, words) };
+  };
+  if (!door.hasHome) return refused("ERR_NOT_FOUND");
+  const hands = { io: quietIo(env, door.appHome), kernel: door };
+  try {
+    const moved = await MOVES[act](hands, organ_id, { command_id });
+    return { kind: "moved", ...(moved ?? { organ_id, before: "disabled", after: "active" }) };
+  } catch (error) {
+    if (error instanceof Refused && words.refused[error.code] !== undefined)
+      return refused(error.code);
+    throw error;
+  }
+}
+const MOVES = { archive: putAway, restore: bringBack, enable: turnOn } as const;
 
 function viewOf(reviewed: Reviewed, words: Words): SiteOrgansView {
   return {

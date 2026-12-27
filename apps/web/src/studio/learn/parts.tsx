@@ -6,6 +6,8 @@
 
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { useFormat } from "../../ui/format.ts";
+import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { exposed } from "../../ui/text.ts";
 import { LearnPage } from "./head.tsx";
@@ -25,12 +27,16 @@ interface Plugin {
   readonly state_text: string;
   readonly reason_text: string;
   readonly numbers: { readonly uses: number };
+  /** Only an account that knows the state before this one says when the plugin came back. Without it the page says nothing about that. */
+  readonly came_back_utc?: string;
 }
 
 export default function Parts(_: PageProps) {
   const words = useLearnWords();
+  // The states and the reasons are the words of the terminal, and it says them in the language of the page.
+  const language = useLayout((layout) => layout.language);
   // The engine of the terminal is started for each read of this address: it is asked once, not again by the focus of the window.
-  const found = useRead<Answer>("/organs", { still: true });
+  const found = useRead<Answer>(`/organs?language=${language}`, { still: true });
   return (
     <LearnPage path="/learn/parts" about={words.parts.about}>
       <Loaded found={found}>
@@ -68,6 +74,7 @@ export default function Parts(_: PageProps) {
 
 function Group({ title, plugins }: { title: string; plugins: readonly Plugin[] }) {
   const words = useLearnWords();
+  const format = useFormat();
   if (plugins.length === 0) return null;
   return (
     <section aria-label={title} className="space-y-2">
@@ -78,6 +85,11 @@ function Group({ title, plugins }: { title: string; plugins: readonly Plugin[] }
             <p className="text-sm font-semibold">{exposed(plugin.kind_text)}</p>
             <p className="text-sm">{plugin.state_text}</p>
             <p className="text-sm text-secondary">{plugin.reason_text}</p>
+            {plugin.came_back_utc !== undefined && (
+              <p className="text-sm text-secondary">
+                {words.parts.cameBack(format.time(plugin.came_back_utc))}
+              </p>
+            )}
             <p className="text-xs text-secondary">{words.parts.uses(plugin.numbers.uses)}</p>
             <p className="text-xs text-secondary">
               <code>{exposed(plugin.organ_id)}</code>

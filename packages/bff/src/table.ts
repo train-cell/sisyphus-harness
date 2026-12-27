@@ -584,11 +584,13 @@ export const TABLE: readonly Entry[] = [
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
+    query: ["language"],
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "OrganRestored",
-    via: ["store.enable_organ"],
+    answer:
+      "OrganRestored. The engine of the terminal turns a plugin on again and writes its account anew, so its 30 days begin now. What has no account, for example a skill, the kernel turns on alone",
+    via: ["store.list_organs", "store.enable_organ", "ledger.record_organ"],
   }),
   row("POST", "/api/v1/organs/:id/disable", "organs", "local", {
     scope: "person",
@@ -598,21 +600,24 @@ export const TABLE: readonly Entry[] = [
     via: ["store.disable_organ"],
   }),
   row("POST", "/api/v1/organs/:id/archive", "organs", "local", {
+    query: ["language"],
     scope: "person",
     body: ["command_id"],
     command: true,
     answer:
-      "ArchivedOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal",
+      "{ organ_id, before, after }, as the terminal's plugins archive says it: the files go into the archive and the account of the plugin says so. A plugin that is pinned or at work is refused (409 ERR_PINNED, ERR_IN_USE), with the words of the terminal. This server knows its commands until it ends: a repeat after that is refused with 409 ERR_ARCHIVED, because the plugin is in the archive already, and nothing is done twice",
     needs: ["site"],
-    via: ["store.archive_organ"],
+    via: ["store.archive_organ", "ledger.record_organ"],
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
+    query: ["language"],
     scope: "person",
     body: ["command_id"],
     command: true,
     answer:
-      "RestoredOrgan. Nothing is refused here: the kernel decides what an archived plugin may do, as the terminal's restore does",
-    via: ["store.restore_organ"],
+      "{ organ_id, before, after }, as the terminal's plugins restore says it: every byte comes back and the 30 days of the plugin begin anew. The kernel decides what may come back. This server knows its commands until it ends: a repeat after that is refused with 409 ERR_INVALID_TRANSITION, because the plugin is not in the archive any more, and nothing is done twice",
+    needs: ["site"],
+    via: ["store.restore_organ", "store.enable_organ", "ledger.record_organ"],
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
     scope: "person",

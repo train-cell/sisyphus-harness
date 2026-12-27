@@ -3,6 +3,8 @@
  * link by itself, and a change of the page is not a route of this page. The runs are real; only the model is played.
  */
 import type { Page } from "@playwright/test";
+import { Changes, NIGHT, SETTING, settingOf } from "../../../packages/cli/test/support/changes.ts";
+import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -52,4 +54,74 @@ test("the page fits and is accessible at every size, theme and language", async 
     await picture(page, `learn-parts-${width}-${theme}-${language}`, true);
     await context.close();
   }
+});
+
+test("a plugin that a person puts away and brings back moves from one list to the other, and its 30 days begin anew", async ({
+  browser,
+}) => {
+  const shop = await Workshop.open({ keepsSecrets: true });
+  const other = Stage.in(shop);
+  try {
+    const changes = await Changes.in(shop);
+    await changes.tried("cand-room", SETTING, settingOf(0.7, 0));
+    // Nobody knows what a run works with that has not begun, and such a plugin stays where it is.
+    await shop.at.owner.call("run.cancel", { run_id: NIGHT, reason: "user_cancelled" });
+    const here = await other.web();
+    /** The plugin stands in this list and in no other one, with these words. */
+    const shows = async (language: "en" | "el", group: string, ...lines: readonly string[]) => {
+      const context = await browser.newContext();
+      await prefers(context, { language });
+      const page = await context.newPage();
+      await signIn(page, new URL("/learn/parts", here.url).href, await here.anotherCode());
+      const list = page.getByRole("region", { name: group });
+      await expect(list.getByRole("listitem")).toHaveCount(1);
+      for (const line of [SETTING, ...lines]) await expect(list).toContainText(line);
+      await expect(page.getByRole("main").getByText(SETTING)).toHaveCount(1);
+      await context.close();
+    };
+    await shows("en", "In use", "in use", "new: 0 of its first 30 days");
+    expect((await shop.cli(["plugins", "archive", SETTING, "--yes"])).exit).toBe(0);
+    await shows("en", "Archived", "in the archive", "you can bring it back with every byte");
+    await shows("el", "Στο αρχείο", "στο αρχείο", "μπορείς να το φέρεις πίσω ολόκληρο");
+    expect((await shop.cli(["plugins", "restore", SETTING])).exit).toBe(0);
+    await shows("el", "Σε χρήση", "σε χρήση", "νέο: 0 από τις πρώτες 30 μέρες του");
+  } finally {
+    await other.close();
+  }
+});
+
+test("a plugin whose account knows that it came back says the day, and one whose account does not know it says nothing", async ({
+  page,
+}) => {
+  const plugin = (organ_id: string) => ({
+    organ_id,
+    kind_text: "Skills and hooks",
+    state: "active",
+    state_text: "in use",
+    reason_text: "new: 0 of its first 30 days",
+    numbers: { uses: 0 },
+  });
+  // stands in: an account with the state before the present one, which the kernel of this checkout does not keep yet.
+  await page.route(/\/api\/v1\/organs/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          plugins: {
+            kind: "answered",
+            organs: [
+              { ...plugin("skill-back"), came_back_utc: "2026-12-20T10:00:00Z" },
+              plugin("skill-quiet"),
+            ],
+          },
+        },
+      },
+    }),
+  );
+  await prefers(page.context(), { language: "en" });
+  await signIn(page, pageUrl(), await web.anotherCode());
+  const one = (id: string) => page.getByRole("listitem").filter({ hasText: id });
+  await expect(one("skill-back")).toContainText(/It came back on 20 Dec 2026/);
+  await expect(one("skill-quiet")).toContainText("in use");
+  await expect(one("skill-quiet")).not.toContainText("came back");
 });

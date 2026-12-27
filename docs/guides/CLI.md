@@ -905,7 +905,7 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
   you have missed, and what you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. While that file cannot be read,
   nothing is decided. You still see every plugin, and you can still put one away yourself.
 - **The archive deletes nothing.** `plugins restore ID` brings back every byte, also after a year, also with every switch off. A plugin whose
-  files somebody has changed in the archive does not come back.
+  files somebody has changed in the archive does not come back. What comes back has 30 days again, also after `plugin on` and on the page.
 - **A plugin that a run may be working with is not put away**, neither by a review nor by `plugins archive`. When nobody can read what an open
   run works with, that may be any plugin. The run is named then, and `cancel` ends it.
 - **While a change of a plugin is open, no review puts the plugin away.** The review says so and names your three ways: let the change end,

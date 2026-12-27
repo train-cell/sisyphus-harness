@@ -262,7 +262,6 @@ describe("the routes", () => {
       "POST /api/v1/evolve/rollback/:artifactId",
       "POST /api/v1/organs/:id/enable",
       "POST /api/v1/organs/:id/disable",
-      "POST /api/v1/organs/:id/restore",
       "POST /api/v1/secrets",
       "DELETE /api/v1/secrets/:name",
       "POST /api/v1/memory/probation/:id/approve",

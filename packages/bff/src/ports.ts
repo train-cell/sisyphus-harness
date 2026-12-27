@@ -437,6 +437,8 @@ export interface SiteOrgan {
   readonly reason_text: string;
   /** Why the owner cannot put it away now, with the code and the words of the terminal; null when it can be put away. */
   readonly why_stays: { readonly code: string; readonly text: string } | null;
+  /** When it came back from the archive or was turned on again. Absent when its account does not know the state before this one. */
+  readonly came_back_utc?: string;
 }
 
 /** A change of a plugin that waits for the person, as the terminal lists it under "waits". */
@@ -463,6 +465,24 @@ export type SiteOrgansView =
       readonly problems: readonly { readonly code: string; readonly text: string }[];
     }
   | { readonly kind: "unavailable"; readonly reason: string };
+
+/** What a person asks for with a plugin: into the archive, back out of it, or on again after they had turned it off. */
+export interface SiteOrganWish {
+  readonly organ_id: string;
+  readonly act: "archive" | "restore" | "enable";
+  readonly command_id: string;
+  readonly language: "en" | "el";
+}
+
+/** How that went, as the engine of the terminal says it. A refusal comes with the words of the terminal. */
+export type SiteOrganMoved =
+  | {
+      readonly kind: "moved";
+      readonly organ_id: string;
+      readonly before: string;
+      readonly after: string;
+    }
+  | { readonly kind: "refused"; readonly code: string; readonly text: string };
 
 /** Counts of one kind of task: the sum of what is known, and how many tries it is not known for. */
 export interface SiteCostCounted {
@@ -507,6 +527,8 @@ export interface SiteCosts {
 export interface Site {
   /** The plugins as the terminal's `plugins` command accounts them, in the language asked. Reading only. */
   readonly organsView?: (language: "en" | "el") => Promise<SiteOrgansView>;
+  /** Moves a plugin as the terminal does it: the files in the store and the account of the plugin together, so its 30 days are right after it. */
+  readonly moveOrgan?: (wish: SiteOrganWish) => Promise<SiteOrganMoved>;
   /** The costs of this month, as the terminal's `costs` counts them. Reading only. */
   readonly costsView?: () => Promise<SiteCosts>;
   /**

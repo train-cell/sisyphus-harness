@@ -7,8 +7,8 @@ import { createHash } from "node:crypto";
 import { type ContractTypes, contractSchemas, type KernelClient } from "@harness/protocol";
 import { type Fields, textIn } from "../body.ts";
 import { ApiError, apiErrorOf, badRequest, notFound } from "../errors.ts";
-import { idOf, read } from "../kernel.ts";
-import type { SiteMemoryChange } from "../ports.ts";
+import { change, idOf, read } from "../kernel.ts";
+import type { SiteMemoryChange, SiteOrganWish } from "../ports.ts";
 import { limitIn, oneOf, pageOf, queryText } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { NEEDS } from "../table.ts";
@@ -17,7 +17,7 @@ import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
 import { of } from "./setup.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
 
 const LONGEST_NAME = 200;
 const LONGEST_QUERY = 500;
@@ -252,19 +252,45 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, { ...page, plugins });
   });
 
-  route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
-    const artifact_id = idOf(idIn(c));
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "store.enable_organ",
-        { artifact_id },
-        "organ-enable",
-      ),
+  // Turning on, putting away and bringing back are acts of the terminal's engine: it moves the files and writes the account of the plugin
+  // anew, so its 30 days begin where they have to. It looks itself whether the plugin is pinned or at work, right before it acts.
+  const wishOf = (c: Request, act: SiteOrganWish["act"], input: Input): SiteOrganWish => ({
+    organ_id: idOf(idIn(c)),
+    act,
+    command_id: input.commandId,
+    language: c.req.query("language") === "el" ? "el" : "en",
+  });
+  const moveOnce = <T>(session: Session, wish: SiteOrganWish, act: () => Promise<T>): Promise<T> =>
+    server.commands.once(
+      session,
+      wish.command_id,
+      { act: `organ-${wish.act}`, organ_id: wish.organ_id },
+      "asks",
+      act,
     );
+  const moved = async (wish: SiteOrganWish) => {
+    const done = await of(server, "moveOrgan")(wish);
+    if (done.kind === "moved") {
+      const { organ_id, before, after } = done;
+      return { organ_id, before, after };
+    }
+    if (done.code === "ERR_NOT_FOUND") throw notFound();
+    throw new ApiError(409, done.code, done.text);
+  };
+
+  route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
+    const wish = wishOf(c, "enable", input);
+    const { organ_id: artifact_id, command_id } = wish;
+    const isOn = await moveOnce(session, wish, async () => {
+      // A server that has no command line around it asks the kernel alone.
+      if (server.ports.site?.moveOrgan === undefined)
+        return change(session.kernel, (kernel) =>
+          kernel.call("store.enable_organ", { command_id, artifact_id }),
+        );
+      await moved(wish);
+      return { artifact_id, restored: true };
+    });
+    return answer(c, isOn);
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/disable", async (c, session, input) => {
@@ -282,49 +308,11 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
-  // A plugin that is pinned, or that a run works with now, is not put away: the terminal says so before it asks (`plugins archive`). The
-  // check runs inside the command, so a known command gets its first answer. Restore has no check of its own: the kernel and the engine
-  // decide what an archived plugin may do, as the terminal's `plugins restore` does.
-  const keptAs = async (artifact_id: string, language: string): Promise<void> => {
-    const view = await of(server, "organsView")(language === "el" ? "el" : "en");
-    if (view.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", view.reason);
-    const why = view.organs.find(({ organ_id }) => organ_id === artifact_id)?.why_stays;
-    if (why) throw new ApiError(409, why.code, why.text);
-  };
-
-  route(app, server, "POST", "/api/v1/organs/:id/archive", async (c, session, input) => {
-    const artifact_id = idOf(idIn(c));
-    const language = c.req.query("language") ?? "en";
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "store.archive_organ",
-        { artifact_id },
-        "organ-archive",
-        true,
-        undefined,
-        () => keptAs(artifact_id, language),
-      ),
-    );
-  });
-
-  route(app, server, "POST", "/api/v1/organs/:id/restore", async (c, session, input) => {
-    const artifact_id = idOf(idIn(c));
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "store.restore_organ",
-        { artifact_id },
-        "organ-restore",
-      ),
-    );
-  });
+  for (const act of ["archive", "restore"] as const)
+    route(app, server, "POST", `/api/v1/organs/:id/${act}`, async (c, session, input) => {
+      const wish = wishOf(c, act, input);
+      return answer(c, await moveOnce(session, wish, () => moved(wish)));
+    });
 
   route(app, server, "GET", "/api/v1/hardware/status", async (c, session) => {
     // What was measured once, and how the computer is at this moment.

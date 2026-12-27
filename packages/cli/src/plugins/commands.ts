@@ -8,6 +8,7 @@ import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import { engineSays, type Moved, type Plugin, type Reviewed } from "./engine.ts";
+import { bringBack, putAway } from "./moves.ts";
 import { pluginWords } from "./words.ts";
 
 type Words = ReturnType<typeof pluginWords>;
@@ -76,7 +77,7 @@ One that is pinned stays, and so does one that a run works with at this moment.`
       wrapped(words.ask(id, found.ring !== null && found.ring !== "ring_2a"), look.width),
     ].join("\n");
     await mustAgree(invocation, shown, words.askYes, wordsIn(languageOf(io.env)));
-    const done = await asked(invocation, words, "--archive", id);
+    const done = await asked(invocation, words, putAway, id);
     output.result(done, () => `${look.good(words.away(id))}\n${words.wayBack(id)}`);
     return EXIT.success;
   },
@@ -93,7 +94,7 @@ It comes back byte for byte, works with every switch off, and gets 30 days befor
     const { given, output, look } = invocation;
     const [id = ""] = given.places;
     const words = wordsFor(invocation);
-    const done = await asked(invocation, words, "--restore", id);
+    const done = await asked(invocation, words, bringBack, id);
     output.result(done, () => look.good(words.back(id)));
     return EXIT.success;
   },
@@ -146,12 +147,12 @@ export const isRule = ({
 async function asked(
   invocation: Invocation,
   words: Words,
-  act: "--archive" | "--restore",
+  act: typeof putAway,
   id: string,
 ): Promise<Moved> {
   if (!invocation.kernel.hasHome) throw refusedAs("ERR_NOT_FOUND", id, words);
   try {
-    return await engineSays<Moved>(invocation, "review", act, id);
+    return await act(invocation, id);
   } catch (error) {
     if (!(error instanceof Refused) || words.refused[error.code] === undefined) throw error;
     throw refusedAs(error.code, id, words);

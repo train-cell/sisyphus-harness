@@ -304,6 +304,8 @@ describe("the rows of the evolution lab are not served to a paired phone", () =>
       ["GET", "/record-numbers", false],
       ["POST", "/organs/organ-x/archive", true],
       ["POST", "/organs/organ-x/restore", true],
+      ["POST", "/organs/organ-x/enable", true],
+      ["POST", "/organs/organ-x/disable", true],
     ];
     for (const [method, path, command] of rows) {
       const refused = await phone.ask(

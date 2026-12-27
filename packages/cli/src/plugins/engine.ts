@@ -54,7 +54,10 @@ export interface Moved {
 }
 
 /** The engine works on the same home, and its answer is one JSON value. */
-export async function engineSays<T>({ io, kernel }: Invocation, ...words: string[]): Promise<T> {
+export async function engineSays<T>(
+  { io, kernel }: Pick<Invocation, "io" | "kernel">,
+  ...words: string[]
+): Promise<T> {
   // It finds a kernel that runs.
   await kernel.system();
   const args = ["-m", "harness_evolve", "homeostasis", ...words, "--app-home", kernel.appHome];
