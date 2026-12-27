@@ -808,3 +808,18 @@ fn never_blind_when_another_type_with_the_same_name_has_the_method() {
         assert_eq!(found, [format!("jobs/big.go {user}?")], "{within}: {call}");
     }
 }
+
+#[test]
+fn a_loop_that_writes_the_receiver_leaves_it_the_receiver() {
+    let text = "package main\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n\nfunc (j Job) all() {\n\tfor _, j = range many {\n\t\tj.start()\n\t}\n}\n";
+    let found = of(&[MODULE, ("main.go", text)], "Job.start").0;
+    assert_eq!(found, ["main.go Job.all"]);
+}
+
+#[test]
+fn an_interface_without_a_name_leaves_no_gap() {
+    let text = "package jobs\n\nfunc use(one interface{ start() }) { one.start() }\n\nfunc other() {\n\ttype starter interface{ start() }\n}\n";
+    let project = Project::of(&[MODULE, ("jobs/use.go", text)]);
+    let impact = project.impact("jobs/use.go", 1);
+    assert!(impact.is_complete, "{:?}", impact.gaps);
+}

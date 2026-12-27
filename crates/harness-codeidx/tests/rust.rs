@@ -200,3 +200,25 @@ fn never_blind_for_a_name_that_two_crates_give_to_two_others() {
         );
     }
 }
+
+#[test]
+fn a_type_whose_parts_stand_in_two_files_is_one_type() {
+    let project = Project::of(&[
+        ("Cargo.toml", "[package]\nname = \"bank\"\n"),
+        ("src/lib.rs", "pub mod euro;\nmod more;\nmod vault;\n"),
+        (
+            "src/euro.rs",
+            "pub struct Euro;\n\npub fn make() { Euro::new(); }\n",
+        ),
+        (
+            "src/more.rs",
+            "use crate::euro::Euro;\n\nimpl Euro { pub fn new() {} }\n",
+        ),
+        (
+            "src/vault.rs",
+            "pub struct Vault;\n\nimpl Vault { pub fn new() {} }\n",
+        ),
+    ]);
+    assert_eq!(project.callers("Euro.new"), ["src/euro.rs make"]);
+    assert_eq!(project.callers("Vault.new"), [""; 0]);
+}

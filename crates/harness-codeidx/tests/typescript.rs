@@ -175,3 +175,11 @@ fn never_blind_for_a_package_that_is_there_twice() {
         assert_eq!(found, wanted);
     }
 }
+
+#[test]
+fn the_name_of_a_class_is_no_value_that_hides_it() {
+    let text = "class Door { static open() {} }\nclass Vault { static open() {} }\nfunction use() { Door.open(); }\n";
+    let project = Project::of(&[("a.ts", text)]);
+    assert_eq!(project.callers("Door.open"), ["a.ts use"]);
+    assert_eq!(project.callers("Vault.open"), [""; 0]);
+}
