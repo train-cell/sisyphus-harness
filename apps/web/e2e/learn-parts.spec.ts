@@ -84,7 +84,13 @@ test("a plugin that a person puts away and brings back moves from one list to th
     await shows("en", "Archived", "in the archive", "you can bring it back with every byte");
     await shows("el", "Στο αρχείο", "στο αρχείο", "μπορείς να το φέρεις πίσω ολόκληρο");
     expect((await shop.cli(["plugins", "restore", SETTING])).exit).toBe(0);
-    await shows("el", "Σε χρήση", "σε χρήση", "νέο: 0 από τις πρώτες 30 μέρες του");
+    await shows(
+      "el",
+      "Σε χρήση",
+      "σε χρήση",
+      "νέο: 0 από τις πρώτες 30 μέρες του",
+      "Επέστρεψε στις ",
+    );
   } finally {
     await other.close();
   }
@@ -101,7 +107,7 @@ test("a plugin whose account knows that it came back says the day, and one whose
     reason_text: "new: 0 of its first 30 days",
     numbers: { uses: 0 },
   });
-  // stands in: an account with the state before the present one, which the kernel of this checkout does not keep yet.
+  // stands in: the server's answer about two plugins, one of them with an account that an older program wrote.
   await page.route(/\/api\/v1\/organs/, (route) =>
     route.fulfill({
       json: {

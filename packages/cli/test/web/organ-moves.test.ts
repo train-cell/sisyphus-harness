@@ -71,6 +71,15 @@ const shown = async () => {
   };
   return said.accounts.find(({ organ_id }) => organ_id === SETTING);
 };
+/** The day on which it came back, as the page is told it. */
+const cameBack = async () => {
+  const said = (await (await ask("/api/v1/organs")).json()) as {
+    data: { plugins: { organs: { organ_id: string; came_back_utc?: string }[] } };
+  };
+  const found = said.data.plugins.organs.find(({ organ_id }) => organ_id === SETTING);
+  if (found === undefined) throw new Error("the page does not know the plugin");
+  return found.came_back_utc;
+};
 /** The plugin has been in use for forty days, so it is not new any more. */
 async function isOld() {
   const { pinned: _, ...account } = {
@@ -122,6 +131,9 @@ describe.each([
       });
     }
 
+    // What is away has not come back.
+    if (stateAway !== null) expect(await cameBack()).toBeUndefined();
+
     const between = Date.now();
     await move(back);
     expect(await changes.live(SETTING)).not.toBeNull();
@@ -131,6 +143,7 @@ describe.each([
     expect(await shown()).toMatchObject({
       ...{ state: "active", state_since_utc: account.state_since_utc, reason: "new" },
     });
+    expect(await cameBack()).toBe(account.state_since_utc);
   });
 });
 
