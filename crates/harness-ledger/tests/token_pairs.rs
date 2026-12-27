@@ -144,7 +144,7 @@ fn an_older_ledger_gets_the_table_and_loses_nothing() {
         "DROP TABLE token_pairs;
          ALTER TABLE organ_metrics DROP COLUMN state_before;
          DELETE FROM schema_migrations WHERE version >= 24;
-         PRAGMA user_version = 20;",
+         PRAGMA user_version = 23;",
     )
     .unwrap();
     drop(raw);
@@ -157,10 +157,14 @@ fn an_older_ledger_gets_the_table_and_loses_nothing() {
         count("SELECT count(*) FROM sessions WHERE session_id = 's-1'"),
         1
     );
-    // The steps that are not there yet leave a gap, and nothing fills it.
+    // The numbers that no step has leave a gap, and nothing fills it.
     assert_eq!(
-        count("SELECT count(*) FROM schema_migrations WHERE version BETWEEN 21 AND 23"),
+        count("SELECT count(*) FROM schema_migrations WHERE version IN (21, 22)"),
         0
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM schema_migrations WHERE version IN (23, 24, 25)"),
+        3
     );
 }
 
