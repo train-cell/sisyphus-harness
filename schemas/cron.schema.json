@@ -243,7 +243,8 @@
     "PausedBy": {
       "type": "string",
       "description": "owner: the owner, at this computer. program: a program of the harness, for example on the word of the owner in a chat. failures: the kernel itself, after five failures in a row.",
-      "enum": ["owner", "program", "failures"]
+      "enum": ["owner", "program", "failures"],
+      "maxLength": 8
     },
     "CronExecution": {
       "type": "object",
