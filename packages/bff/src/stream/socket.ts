@@ -11,15 +11,17 @@ import { ApiError, apiErrorOf, badRequest, failureOf } from "../errors.ts";
 import { type Address, check } from "../guard.ts";
 import { runFor } from "../kernel.ts";
 import { stillPaired } from "../paired.ts";
+import { failureForPhone } from "../phone-view.ts";
 import type { Session, SessionKind, Sessions } from "../sessions.ts";
 import {
   API_VERSION,
+  type PhoneMessage,
   type SocketMessage,
   type SocketRequest,
   STREAM_PROTOCOL,
   TICKET_PREFIX,
 } from "../wire.ts";
-import { followClean } from "./clean.ts";
+import { followAs } from "./clean.ts";
 import type { FollowRequest } from "./follow.ts";
 import type { Places } from "./places.ts";
 import { ALIVE_MS } from "./sse.ts";
@@ -172,7 +174,7 @@ class Line {
       await runFor(this.#session, runId);
       const line = this.#session.kernel;
       const request = { line, runId, after, signal, ...this.#options.follow };
-      for await (const message of followClean(request, this.#options.cleaner)) {
+      for await (const message of followAs(this.#session, request, this.#options.cleaner)) {
         this.#say({ run_id: runId, ...message });
         await this.#drained(signal);
       }
@@ -180,7 +182,8 @@ class Line {
     read()
       .catch(async (error: unknown) => {
         const clean = await this.#options.cleaner.failure(error);
-        if (!signal.aborted) this.#say({ run_id: runId, type: "failure", error: failureOf(clean) });
+        const told = this.#session.device === null ? clean : failureForPhone(error, clean);
+        if (!signal.aborted) this.#say({ run_id: runId, type: "failure", error: failureOf(told) });
       })
       .finally(() => {
         this.#runs.delete(runId);
@@ -195,7 +198,7 @@ class Line {
       await new Promise((done) => setTimeout(done, 20));
   }
 
-  #say(message: SocketMessage): void {
+  #say(message: SocketMessage | (PhoneMessage & { readonly run_id: string })): void {
     if (this.#socket.readyState === this.#socket.OPEN) this.#socket.send(JSON.stringify(message));
   }
 }

@@ -785,6 +785,38 @@ export const useSettingsWords = wordsOf(
       saveYes: "Yes, save this job",
       saved: "Saved. The job is in the list.",
     },
+    devices: {
+      title: "Devices",
+      about:
+        "The phones that are paired with this computer. A phone sees and answers only what its pairing allows, and you can withdraw a pairing here.",
+      listTitle: "Paired devices",
+      none: "No device is paired with this computer.",
+      acts: "It can answer for you",
+      reads: "It only reads",
+      paired: (time: string) => `Paired ${time}`,
+      withdraw: "Withdraw",
+      withdrawTitle: (name: string) => `Withdraw "${name}"?`,
+      withdrawAbout:
+        "The device sees nothing more and answers nothing from now on, within seconds. It can be paired again with a new code.",
+      withdrawYes: "Yes, withdraw it",
+      withdrawn: (name: string) => `${name} is withdrawn.`,
+      pairTitle: "Pair a phone",
+      pairAbout:
+        "The page makes a picture for the camera of the phone, and four words for whoever types them. They count once, and for two minutes.",
+      acting: "Let it answer for me",
+      actingAbout: "Off: the phone only reads. It cannot answer questions unless you turn this on.",
+      make: "Make the words",
+      scan: "Point the camera of the phone at this picture and open the address that it finds.",
+      picture: "Picture for the camera of the phone, with the address and the four words",
+      orOpen: "Or open this address in the phone:",
+      wordsOnce: "Type these words in the phone. They are shown once.",
+      wordsOver: "The time of these words is over. Make new ones.",
+      until: (time: string) => `They count until ${time}.`,
+      pairedNow: "A phone has paired. Its words are gone, and the list shows it.",
+      noHome:
+        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan ADDR --cert FILE --key FILE. ADDR is one private address of this computer.",
+      refresh: "Look again",
+    },
     channels: {
       title: "Channels and webhooks",
       about:
@@ -1858,6 +1890,39 @@ export const useSettingsWords = wordsOf(
         "Η δουλειά αποθηκεύεται με τις φορές που βλέπεις εδώ. Αν αλλάξουν πριν πεις ναι, δεν αποθηκεύεται τίποτα και τις βλέπεις ξανά.",
       saveYes: "Ναι, αποθήκευσε τη δουλειά",
       saved: "Αποθηκεύτηκε. Η δουλειά είναι στη λίστα.",
+    },
+    devices: {
+      title: "Συσκευές",
+      about:
+        "Τα τηλέφωνα που είναι συνδεδεμένα με αυτόν τον υπολογιστή. Ένα τηλέφωνο βλέπει και απαντά μόνο όσα επιτρέπει η σύνδεσή του, και εδώ μπορείς να την ανακαλέσεις.",
+      listTitle: "Συνδεδεμένες συσκευές",
+      none: "Δεν είναι συνδεδεμένη συσκευή με αυτόν τον υπολογιστή.",
+      acts: "Μπορεί να απαντά για σένα",
+      reads: "Μόνο διαβάζει",
+      paired: (time: string) => `Συνδέθηκε ${time}`,
+      withdraw: "Ανάκληση",
+      withdrawTitle: (name: string) => `Ανάκληση της «${name}»;`,
+      withdrawAbout:
+        "Η συσκευή δεν βλέπει τίποτα άλλο και δεν απαντά τίποτα από εδώ και πέρα, μέσα σε λίγα δευτερόλεπτα. Μπορεί να συνδεθεί ξανά με νέο κωδικό.",
+      withdrawYes: "Ναι, ανάκληση",
+      withdrawn: (name: string) => `Η «${name}» ανακλήθηκε.`,
+      pairTitle: "Σύνδεση τηλεφώνου",
+      pairAbout:
+        "Η σελίδα φτιάχνει μια εικόνα για την κάμερα του τηλεφώνου, και τέσσερις λέξεις για όποιον τις γράφει. Ισχύουν μία φορά, και για δύο λεπτά.",
+      acting: "Να απαντά για μένα",
+      actingAbout:
+        "Ανενεργό: το τηλέφωνο μόνο διαβάζει. Δεν απαντά σε ερωτήσεις αν δεν το ενεργοποιήσεις.",
+      make: "Φτιάξε τις λέξεις",
+      scan: "Στρέψε την κάμερα του τηλεφώνου σε αυτή την εικόνα και άνοιξε τη διεύθυνση που βρίσκει.",
+      picture: "Εικόνα για την κάμερα του τηλεφώνου, με τη διεύθυνση και τις τέσσερις λέξεις",
+      orOpen: "Ή άνοιξε αυτή τη διεύθυνση στο τηλέφωνο:",
+      wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Εμφανίζονται μία φορά.",
+      wordsOver: "Ο χρόνος αυτών των λέξεων τελείωσε. Φτιάξε νέες.",
+      until: (time: string) => `Ισχύουν μέχρι ${time}.`,
+      pairedNow: "Ένα τηλέφωνο συνδέθηκε. Οι λέξεις του έφυγαν, και η λίστα το δείχνει.",
+      noHome:
+        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan ADDR --cert FILE --key FILE. Το ADDR είναι μία ιδιωτική διεύθυνση αυτού του υπολογιστή.",
+      refresh: "Κοίταξε ξανά",
     },
     channels: {
       title: "Κανάλια και webhooks",

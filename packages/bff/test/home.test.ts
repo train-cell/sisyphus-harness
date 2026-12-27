@@ -183,7 +183,8 @@ describe("the home-network listener", () => {
     };
     const ask = asDevice(server, device);
     expect((await ask("GET", "/api/v1/auth/session")).status).toBe(200);
-    expect((await ask("GET", "/api/v1/capabilities")).status).toBe(200);
+    // The rows of this computer have no list there: a phone needs none, so it is not told of them.
+    expect((await ask("GET", "/api/v1/capabilities")).status).toBe(404);
     const approvals = await ask("GET", "/api/v1/approvals");
     expect(approvals.status).toBe(200);
     expect(approvals.headers["cache-control"]).toBe("no-store");

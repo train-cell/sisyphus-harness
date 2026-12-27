@@ -64,6 +64,21 @@ path = "apps/desktop/src-tauri/icons/*.png"
 origin = "made for this project"
 license = "MIT"
 
+[[asset]]
+path = "apps/web/src/mobile/public/icon.svg"
+origin = "made for this project"
+license = "MIT"
+
+[[asset]]
+path = "apps/web/src/mobile/public/icons/icon-192.png"
+origin = "made for this project"
+license = "MIT"
+
+[[asset]]
+path = "apps/web/src/mobile/public/icons/icon-512.png"
+origin = "made for this project"
+license = "MIT"
+
 [[file]]
 source = "pi"
 original = "packages/agent/src/agent-loop.ts"

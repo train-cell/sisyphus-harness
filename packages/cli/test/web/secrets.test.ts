@@ -71,6 +71,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   // Files that a person has changed are named, because they would not come along.
   "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
+  "/approvals/:id/change": () => "a question about a change: phone-changes.test.ts",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
   "/sessions/:id/snapshots/:turn": () => shows(`/sessions/${placed.session_id}/snapshots/${TURN}`),
@@ -121,6 +122,11 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),
+  // The page of a phone reads the names of the next jobs in it.
+  "/mobile/status": () => ({
+    ...shows("/mobile/status"),
+    moves: ["memory_free_percent", "gpu_busy_percent"],
+  }),
   // Whoever is away can say why, and the numbers are those of this moment.
   "/hardware/status": () => ({
     ...shows("/hardware/status"),

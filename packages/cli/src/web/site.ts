@@ -16,6 +16,7 @@ import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
+import { voiceSiteOf } from "./voice.ts";
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -114,6 +115,7 @@ export function siteOf(
   // One program of the memory for the page: it starts with the first question, and `close` ends it.
   const program = memoryProgramOf(appHome);
   const withKernel = kernelFor(env);
+  const voice = voiceSiteOf(appHome, env);
   return {
     models: async () => {
       const file = await readModels(appHome);
@@ -150,7 +152,15 @@ export function siteOf(
     ...memoryChangesOf(appHome, program),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
     ...learnSiteOf({ appHome, env }),
-    close: () => program?.close() ?? Promise.resolve(),
+    hear: voice.hear,
+    channelState: () =>
+      withKernel(async (kernel) => {
+        const { channelStateOf } = await import("../gateway/state.ts");
+        return channelStateOf(await kernel.system(), appHome);
+      }),
+    close: async () => {
+      await Promise.all([program?.close(), voice.close()]);
+    },
     hooks: () => hooksOf(appHome),
   };
 }

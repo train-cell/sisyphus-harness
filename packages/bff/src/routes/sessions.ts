@@ -5,11 +5,14 @@
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
+import { phoneSession } from "../phone-view.ts";
+import { ProjectNames } from "../project-names.ts";
 import { limitIn, newestOf, optional, queryText, USUAL_LISTED } from "../query.ts";
 import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
-import type { SessionList } from "../wire.ts";
+import type { PhoneSessions, SessionList } from "../wire.ts";
+import { actsNow } from "./acting.ts";
 import { idIn, messageModeIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
@@ -19,6 +22,7 @@ const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
 
 export function sessionRoutes(app: App, server: Server): void {
+  const projects = new ProjectNames();
   route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
     const { shown, has_more } = await newestOf(
       {
@@ -32,10 +36,20 @@ export function sessionRoutes(app: App, server: Server): void {
         const { sessions } = await read(systemOf(server), (kernel) =>
           kernel.call("ledger.session_list", asked),
         );
-        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows.
-        return sessions.filter(({ surface }) => surface !== "eval");
+        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows. Only the job works in the
+        // conversation of a job: a message there is refused, and what a job does is not for a phone.
+        return sessions.filter(
+          ({ surface }) => surface !== "eval" && (session.device === null || surface !== "cron"),
+        );
       },
     );
+    if (session.device !== null) {
+      const named = [];
+      for (const one of shown)
+        named.push(phoneSession(one, await projects.ofConversation(session, one)));
+      const known: PhoneSessions = { sessions: named, has_more };
+      return answer(c, known);
+    }
     const list: SessionList = { sessions: shown, has_more };
     return answer(c, list);
   });
@@ -72,6 +86,14 @@ export function sessionRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/sessions/:id/messages", async (c, session, input) => {
     const record = await sessionFor(server, session, idOf(idIn(c)));
+    // A message starts a run, so a phone that only reads may not send one: only a phone that answers for the owner may. The mark is read
+    // from the kernel now: a mark that was taken away after the phone began its session counts at once.
+    if (!(await actsNow(server, session)))
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "this phone only reads. A message starts a run, so only a phone that answers for you may send one",
+      );
     if (record.project_id === null)
       throw new ApiError(
         409,
@@ -79,6 +101,13 @@ export function sessionRoutes(app: App, server: Server): void {
         "this session has no project, so a message has nowhere to run",
       );
     const goal = textIn(input.fields, "text", LONGEST_TEXT);
+    // A phone goes on as the conversation does. What a run may do without a question is chosen at the computer, whoever holds the phone.
+    if (session.device !== null && input.fields.mode !== undefined)
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "a phone does not choose the mode of a run. Its message goes on in the mode of the conversation",
+      );
     // Without a mode the task goes on as the conversation does. The next task of a fork names worktree.
     const mode = input.fields.mode === undefined ? undefined : messageModeIn(input.fields.mode);
     const { continueRun } = server.ports;

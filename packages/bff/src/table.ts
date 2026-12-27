@@ -7,6 +7,8 @@
  * `via` names the kernel methods that answer; `missing` says why a route answers unavailable, and what is missing.
  */
 
+import { MOST_RECORDING_BYTES } from "./phone-wire.ts";
+
 export type Method = "GET" | "POST" | "PUT" | "DELETE" | "WS";
 export type Who = "public" | "session" | "local";
 
@@ -28,6 +30,8 @@ export interface Entry {
   readonly homeOnly: boolean;
   /** Fields of the body. Any other field is refused. */
   readonly body: readonly string[];
+  /** The most bytes of the body, when it holds more than a session may send otherwise (`limits.ts`): a recording. */
+  readonly bodyBytes?: number;
   /** The words behind the question mark, each at most once. Any other word is refused, so a slip of the pen never changes an answer. */
   readonly query: readonly string[];
   /** A change that needs a command ID. */
@@ -52,7 +56,16 @@ export interface Entry {
 
 /** A port that the command gives to the server, and that a route cannot do without. */
 export type Need =
-  "system" | "continue" | "talk" | "device" | "home" | "project" | "site" | "forks" | "costs";
+  | "system"
+  | "continue"
+  | "talk"
+  | "device"
+  | "home"
+  | "project"
+  | "site"
+  | "forks"
+  | "costs"
+  | "review";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -63,6 +76,7 @@ interface Options {
   readonly mobile?: boolean;
   readonly homeOnly?: boolean;
   readonly body?: readonly string[];
+  readonly bodyBytes?: number;
   readonly query?: readonly string[];
   readonly command?: boolean;
   readonly revision?: boolean;
@@ -86,6 +100,7 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
     mobile: options.mobile ?? false,
     homeOnly: options.homeOnly ?? false,
     body: options.body ?? NONE,
+    ...(options.bodyBytes === undefined ? {} : { bodyBytes: options.bodyBytes }),
     query: options.query ?? NONE,
     command: options.command ?? false,
     revision: options.revision ?? false,
@@ -114,6 +129,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
   costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
     "this server cannot look at the files of a conversation; the command that starts it gives a way",
 };
@@ -135,6 +151,7 @@ export function missingOf(
     readonly site?: unknown;
     readonly forks?: unknown;
     readonly costsOf?: unknown;
+    readonly review?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -148,6 +165,7 @@ export function missingOf(
     if (need === "site" && ports.site === undefined) return NEEDS.site;
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
+    if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
   return null;
 }
@@ -243,6 +261,21 @@ export const TABLE: readonly Entry[] = [
     answer: "DeviceDropped",
     via: ["trust.device_revoke"],
   }),
+  // The status of the phone in one answer: away mode, the kill switch, memory and graphics, the models, the next jobs and the channel. The
+  // rows of these on their own say more than a phone shows (why the owner is away, what a job does), so they are not mobile.
+  row("GET", "/api/v1/mobile/status", "system", "session", {
+    scope: "person",
+    mobile: true,
+    answer: "PhoneStatus: a part that could not be read now is null",
+    needs: ["system"],
+    inPlan: false,
+    via: [
+      "kernel.away_mode_status",
+      "guards.killswitch_status",
+      "kernel.resource_status",
+      "cron.list",
+    ],
+  }),
   row("GET", "/api/v1/away", "system", "session", {
     scope: "person",
     answer: "AwayMode",
@@ -300,6 +333,8 @@ export const TABLE: readonly Entry[] = [
   }),
 
   // Runs
+  // The phone lists the runs of one session, to show its whole conversation. The projects that the session may see are the only ones
+  // it lists, as for the Studio: a phone sees no run of a project it has not seen before.
   row("GET", "/api/v1/runs", "runs", "session", {
     query: [
       "project_id",
@@ -317,6 +352,7 @@ export const TABLE: readonly Entry[] = [
     answer:
       "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
+    mobile: true,
     via: ["run.list"],
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
@@ -328,13 +364,14 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/runs/:id", "runs", "session", {
     scope: "project",
-    answer: "RunView",
+    answer:
+      "RunView. A phone gets PhoneRunView: where the run stands and what proves it, and no folder, command or cost",
     mobile: true,
     via: ["run.review"],
   }),
   row("GET", "/api/v1/runs/:id/events", "runs", "session", {
     scope: "project",
-    answer: "stream of RunEvent",
+    answer: "stream of RunEvent. A phone gets of each event only the parts that its page shows",
     via: ["run.events"],
     mobile: true,
   }),
@@ -405,7 +442,8 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/sessions", "sessions", "session", {
     query: ["project_id", "limit"],
     scope: "project",
-    answer: "SessionList: the last changed first; has_more says that there are others",
+    answer:
+      "SessionList: the last changed first; has_more says that there are others. A phone gets PhoneSessions: no folder and no model",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
@@ -421,12 +459,13 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
     scope: "project",
     answer: "Session",
-    mobile: true,
     needs: ["system"],
     via: ["ledger.session_get"],
   }),
+  // The chat sends a message from the phone. The kernel checks the right of the device for it, as for every action.
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
+    mobile: true,
     body: ["command_id", "text", "mode"],
     command: true,
     answer: "Begun; the run starts through the port that the command gives",
@@ -456,7 +495,6 @@ export const TABLE: readonly Entry[] = [
     answer: "stream of RunEvent",
     via: ["ledger.session_get", "run.list", "run.events"],
     needs: ["system"],
-    mobile: true,
   }),
   row("GET", "/api/v1/approvals", "approvals", "session", {
     scope: "project",
@@ -464,9 +502,19 @@ export const TABLE: readonly Entry[] = [
     via: ["trust.approval_list"],
     mobile: true,
   }),
+  // The change of the harness that a question is about, for a phone: what was measured, the critic, and every line of it or none.
+  row("GET", "/api/v1/approvals/:id/change", "approvals", "session", {
+    scope: "project",
+    mobile: true,
+    answer: "ChangeCard: without lines it says why, and the yes is said at the computer",
+    inPlan: false,
+    needs: ["review"],
+    via: ["trust.approval_list"],
+  }),
   row("POST", "/api/v1/approvals/:id/approve", "approvals", "session", {
     scope: "project",
-    body: ["command_id", "expected_revision", "payload_sha256"],
+    // A phone that says yes to a change of the harness also sends the code of its question (D67).
+    body: ["command_id", "expected_revision", "payload_sha256", "short_code"],
     command: true,
     revision: true,
     answer: "Decided",
@@ -996,11 +1044,16 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     via: [],
   }),
+  // The recorder of the phone sends its recording here, and gets the words back. It begins nothing: the person reads the words first.
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
+    mobile: true,
+    body: ["command_id", "sound"],
+    bodyBytes: MOST_RECORDING_BYTES,
     command: true,
-    answer: "none",
-    missing: "speech to text (M6.3) joins the page with M6.4",
+    answer:
+      "Heard: the words, or the code of why there are none; `sound` is a wav of at most a minute in base64",
+    needs: ["site"],
   }),
   row("POST", "/api/v1/voice/speak", "voice", "session", {
     scope: "person",
@@ -1207,9 +1260,11 @@ export const TABLE: readonly Entry[] = [
     answer: "FileText",
     via: ["run.get"],
   }),
+  // A diff of a run, full screen on the phone when the person asks for it. Reading only.
   row("GET", "/api/v1/files/diff", "files", "session", {
     query: ["run"],
     scope: "project",
+    mobile: true,
     answer: "DiffView",
     via: ["run.review"],
   }),
@@ -1235,7 +1290,6 @@ export const TABLE: readonly Entry[] = [
     scope: "open",
     why: "the rows of this table; it names no project and no data of the person",
     answer: "Capabilities",
-    mobile: true,
     inPlan: false,
   }),
 ];

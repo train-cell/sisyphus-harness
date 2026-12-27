@@ -3,7 +3,9 @@ import { contractSchemas } from "@harness/protocol";
 import { boolOptionalIn, textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
+import { phoneRun } from "../phone-view.ts";
 import type { Talk } from "../ports.ts";
+import { ProjectNames } from "../project-names.ts";
 import {
   newestOf,
   oneOf,
@@ -15,12 +17,13 @@ import {
   wordOf,
 } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
-import { followClean } from "../stream/clean.ts";
+import { followAs } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import {
   MESSAGE_MODES,
   type MessageMode,
+  type PhoneRunView,
   RUN_MODES,
   type RunList,
   type RunMode,
@@ -43,9 +46,7 @@ const LONGEST_REASON = 500;
 
 export function runRoutes(app: App, server: Server): void {
   const { ports, commands } = server;
-  /** The ID of a project comes from its folder, so as long as the server lives it has the same name. */
-  const names = new Map<string, string>();
-
+  const projects = new ProjectNames();
   route(app, server, "GET", "/api/v1/runs", async (c, session) => {
     const asked = {
       ...optional("session_id", queryText(c, "session_id")),
@@ -56,6 +57,9 @@ export function runRoutes(app: App, server: Server): void {
       ...optional("until", timeIn(c, "until")),
       ...(oneOf(c, "open", ["true"]) === undefined ? {} : { open: true }),
     };
+    // A phone reads conversations. The runs of the jobs and of the trials are in none that it is given.
+    if (session.device !== null && asked.session_id === undefined)
+      throw badRequest("a phone asks for the runs of one conversation: name the session_id");
     const project = queryText(c, "project_id");
     const { limit = USUAL_LISTED, cursor } = pageOf(c, USUAL_LISTED);
     // One question of the kernel is one page with its cursor. A session that sees several projects asks each of them, and
@@ -90,20 +94,14 @@ export function runRoutes(app: App, server: Server): void {
             return runs;
           },
         ).then(({ shown, has_more }) => ({ shown, has_more, next_cursor: null }));
-    for (const { project_id: id, run_id } of page.shown) {
-      if (names.has(id)) continue;
-      const { contract } = await read(session.kernel, (kernel) =>
-        kernel.call("run.get", { run_id }),
-      );
-      names.set(id, contract.project.display_name);
-    }
+    const names: Record<string, string> = {};
+    for (const { project_id: id, run_id } of page.shown)
+      names[id] ??= await projects.ofRun(session, id, run_id);
     const list: RunList = {
       runs: page.shown,
       has_more: page.has_more,
       next_cursor: page.next_cursor,
-      projects: Object.fromEntries(
-        page.shown.map(({ project_id: id }) => [id, names.get(id) ?? id] as const),
-      ),
+      projects: names,
     };
     return answer(c, list);
   });
@@ -141,9 +139,15 @@ export function runRoutes(app: App, server: Server): void {
     );
     const { answers, ...open } = approvals;
     const seen = openQuestions(session, open, server.now());
+    const branch = await ports.branch(run);
+    if (session.device !== null) {
+      // Without the answers that were given: they have the words of questions that this phone may not see.
+      const known: PhoneRunView = { run: phoneRun(run), branch, approvals: seen };
+      return answer(c, known, 200, run.lease_epoch);
+    }
     const view: RunView = {
       run,
-      branch: await ports.branch(run),
+      branch,
       effects,
       approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
     };
@@ -301,7 +305,8 @@ export function stream(server: Server, session: Session, runId: string, after: n
   const end = new AbortController();
   end.signal.addEventListener("abort", giveBack, { once: true });
   const signal = AbortSignal.any([end.signal, session.ended]);
-  const messages = followClean(
+  const messages = followAs(
+    session,
     { line: session.kernel, runId, after, signal, ...server.follow },
     server.cleaner,
   );

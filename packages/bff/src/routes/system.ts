@@ -24,9 +24,10 @@ export function systemRoutes(app: App, server: Server): void {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);
     if (session === null || !isPage) return answer(c, health, 200, null, { isOwn: true });
-    const unavailable = TABLE.filter((entry) => missingOf(entry, server.ports) !== null).map(
-      (entry) => `${entry.method} ${entry.path}`,
-    );
+    // A row that a phone does not have is not there for it, and nothing says that it exists.
+    const unavailable = TABLE.filter(
+      (entry) => (!server.home || entry.mobile) && missingOf(entry, server.ports) !== null,
+    ).map((entry) => `${entry.method} ${entry.path}`);
     const inside: HealthInside = { ...health, kernel: await kernelOf(session), unavailable };
     // The words of the table and of the program. A kernel that does not answer is what this answer is for.
     return answer(c, inside, 200, null, { isOwn: true });
