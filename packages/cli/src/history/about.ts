@@ -62,6 +62,9 @@ export function expectedOf(one: Proposal, language: Language, words: Words): str
   ];
 }
 
+/** The states that a change does not leave any more. */
+export const ENDED: readonly Status[] = ["rejected", "undecided", "rolled_back"];
+
 /** What a person can take back. */
 export const CAN_GO: readonly Status[] = [
   "staged",

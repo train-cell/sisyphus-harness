@@ -303,6 +303,22 @@ test("the way back stays the question that was asked, after a lost answer and wh
   await expect(dialog(page)).toContainText("Everything is as in the last good state.");
 });
 
+test("the question about taking back stays when another window was faster, and says how the change stands", async ({
+  page,
+}) => {
+  await changes.taught("lesson-both", ruleId("both"), ruleOf("Πες πρώτα το συμπέρασμα."));
+  await opens(page, "/learn/change/lesson-both");
+  await page.getByRole("button", { name: /^Take back/ }).click();
+  await expect(dialog(page)).toContainText("The part was not there before, so it goes away.");
+  await changes.takeBack("lesson-both");
+  await expect(page.getByRole("main").getByText("taken back").first()).toBeVisible(NEXT_LOOK);
+  await expect(dialog(page)).toContainText("The change stands now: taken back.");
+  await expect(dialog(page)).not.toContainText("It is not in use yet");
+  await dialog(page).getByRole("button", { name: "Yes, take it back" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("status").getByText(/^Taken back\./)).toBeVisible();
+});
+
 test("the question of the brake does not vanish when another window has let go, and nothing is claimed that this page has not done", async ({
   page,
 }) => {

@@ -10,7 +10,7 @@ import {
   type SitePartEdits,
   standingOf,
 } from "@harness/bff/wire";
-import { CAN_GO, idOf, OWNER_UNDO, shortChange, whatOf } from "@harness/cli/history/about";
+import { CAN_GO, ENDED, idOf, OWNER_UNDO, shortChange, whatOf } from "@harness/cli/history/about";
 import type { RolloutStory } from "@harness/protocol";
 import { type ReactNode, useId, useState } from "react";
 import { type Sent, useChange } from "../../api/change.ts";
@@ -64,7 +64,8 @@ export function TakeBack({ one, look = "usual" }: { one: AnyChange; look?: "usua
   });
   const { state, reset } = change;
   const canGo = CAN_GO.includes(standingOf(one));
-  if (!canGo && state.at === "open") return null;
+  // A window that is open stays, also when another one was faster: whoever reads it hears how the change stands.
+  if (!canGo && !isOpen && state.at === "open") return null;
   return (
     <div className="space-y-2">
       {canGo && (
@@ -120,7 +121,7 @@ function Question({
   close: () => void;
 }) {
   const usual = useWords();
-  const words = useLearnWords().back;
+  const { back: words, approve } = useLearnWords();
   const changeWords = useChangeWords();
   const part = encodeURIComponent(partOf(one));
   const story = useRead<CandidateView>(`/evolve/candidates/${encodeURIComponent(idOf(one))}`);
@@ -157,11 +158,13 @@ function Question({
         {({ story: { status, later, before_sha256 } }) => (
           <div className="space-y-3 text-secondary">
             <p>
-              {status !== "promoted"
-                ? words.notInUse
-                : before_sha256 === null
-                  ? words.goesAway
-                  : words.comesBack}
+              {ENDED.includes(status)
+                ? approve.standsNow(changeWords.states[status])
+                : status !== "promoted"
+                  ? words.notInUse
+                  : before_sha256 === null
+                    ? words.goesAway
+                    : words.comesBack}
             </p>
             {later.length > 0 && <Later part={part} ids={later} />}
             {isCore && status === "promoted" && <p>{words.core}</p>}

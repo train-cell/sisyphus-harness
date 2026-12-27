@@ -13,6 +13,7 @@ import {
 } from "@harness/bff/wire";
 import {
   afterYes,
+  ENDED,
   expectedOf,
   idOf,
   OWNER_NO,
@@ -236,9 +237,6 @@ interface Opened {
 
 /** The states of a change whose yes the kernel has written down. */
 const TAKEN: readonly RolloutStory["status"][] = ["approved", "shadow", "canary", "promoted"];
-
-/** The states that a change does not leave any more. */
-const ENDED: readonly CandidateView["standing"][] = ["rejected", "undecided", "rolled_back"];
 
 /** What the kernel has answered. A yes that came too late, and one that another window was faster than, say how the change stands now. */
 function Answers({
