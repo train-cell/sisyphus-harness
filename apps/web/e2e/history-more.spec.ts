@@ -9,11 +9,32 @@ const PAGE = 50;
 
 let stage: Stage;
 let web: Web;
+
+/** Each run is a program of its own that is a client of the kernel until it has ended, and the kernel refuses the 65th client. On a slow computer
+ * so many runs would work at the same time, so the next one waits until most places are free: those that have
+ * just begun are not counted yet. */
+const hasRoom = () =>
+  expect
+    .poll(
+      async () => {
+        const { clients, max_clients } = await stage.shop.at.system.call(
+          "kernel.resource_status",
+          {},
+        );
+        return clients < max_clients / 4;
+      },
+      { timeout: 120_000 },
+    )
+    .toBe(true);
+
 test.beforeAll(async () => {
   test.setTimeout(300_000);
   stage = await Stage.open();
   await stage.shop.scene([says(text("Γεια."))]);
-  for (let number = 0; number <= PAGE; number++) await stage.begins(`Βήμα ${number}`);
+  for (let number = 0; number <= PAGE; number++) {
+    await hasRoom();
+    await stage.begins(`Βήμα ${number}`);
+  }
   web = await stage.web();
 });
 test.afterAll(() => stage.close());
