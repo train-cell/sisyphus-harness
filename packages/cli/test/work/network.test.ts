@@ -66,6 +66,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
   "crates/harness-trust/src/windows/native/tests.rs":
     "tests for Windows: they open a door on this computer, and a command in the sandbox may not reach it",
   "packages/protocol/src/client/wire.ts": KERNEL,
+  "python/harness_eval/arena/bare_table.py":
+    "it makes a socket without a name, to see whether the system still tells what a program has open",
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
   "packages/testkit/src/egress/patches.ts":
