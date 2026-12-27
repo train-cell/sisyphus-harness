@@ -16,6 +16,8 @@ let shop: Workshop;
 
 const recall = (values: object, id = "c1") => calls(call(id, "recall"), args(values));
 const DONE = says(text("Έτοιμο."));
+/** Long enough that no ID and no time of a trace has it by chance. */
+const NUMBER = "480620917355";
 
 beforeAll(async () => {
   shop = await Workshop.open();
@@ -23,7 +25,7 @@ beforeAll(async () => {
   expect((await shop.cli(["flags", "set", "tools.recall", "on"])).exit).toBe(0);
   await writeNote(shop, {
     ...{ rel: "10_episodic/port.md", title: "Θύρα του API" },
-    body: "Η θύρα του API είναι 8080 και δεν αλλάζει.",
+    body: `Η θύρα του API έχει τον αριθμό ${NUMBER} και δεν αλλάζει.`,
   });
 });
 afterEach(closeReplays);
@@ -54,6 +56,6 @@ it("each search says how it looked, how much it found and how long it took, belo
   expect(nothing?.attributes.latency_ms).toBeGreaterThan(0);
   // Neither the words that were looked for nor those of the note.
   const all = JSON.stringify(spans);
-  for (const word of ["θύρα", "Θύρα", "χρωμοδυναμική", "8080", "port.md", "note-port"])
+  for (const word of ["θύρα", "Θύρα", "χρωμοδυναμική", "αλλάζει", NUMBER, "port.md", "note-port"])
     expect(all).not.toContain(word);
 });

@@ -100,7 +100,8 @@ describe("a refusal of the kernel", () => {
       );
     try {
       let full: unknown = null;
-      for (let count = 0; full === null && count < 100; count += 1)
+      // It has 256 places at most, and hears no more than one of these that is too many.
+      for (let count = 0; full === null && count < 300; count += 1)
         full = await refusalOf(async () => {
           clients.push(await KernelClient.connect({ appHome: home, as: "system" }));
         });
