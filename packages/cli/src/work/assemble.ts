@@ -85,7 +85,13 @@ import { usesBelow } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
-import { ATTACHED_SHARE, attachedSteering, hasAttached, withSteering } from "./attach.ts";
+import {
+  ATTACHED_SHARE,
+  attachedSteering,
+  hasAttached,
+  mentionsIn,
+  withSteering,
+} from "./attach.ts";
 import { askedByPerson } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
@@ -425,11 +431,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
   // Whoever goes on with a task finds the skill in the conversation. A goal that names a text has its instructions already.
   const isNew = options.from === undefined && (await setupOfRun(system, run.run_id)) === null;
-  // The words of a run below another one are not the person's, and whoever takes a task over has in the conversation what came with them.
+  // The words of a run below another one are not the person's, and whoever goes on with a run has in its conversation what came with them.
   const isAsked =
     options.from === undefined &&
     run.parent_run_id === undefined &&
-    (isNew || !hasAttached(options.history?.messages ?? []));
+    mentionsIn(contract.goal).length > 0 &&
+    (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
