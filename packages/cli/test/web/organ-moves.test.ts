@@ -82,15 +82,20 @@ const cameBack = async () => {
 };
 /** The plugin has been in use for forty days, so it is not new any more. */
 async function isOld() {
+  const state_since_utc = await isSince("active", 40);
+  expect(await shown()).toMatchObject({ state: "active", state_since_utc });
+  expect((await shown())?.reason).not.toBe("new");
+}
+/** The engine writes down that the plugin is in this state since so many days. */
+async function isSince(state: "active" | "stale", days: number): Promise<string> {
   const { pinned: _, ...account } = {
-    ...{ organ_id: SETTING, organ_kind: "memory_context", provenance: "harness", state: "active" },
+    ...{ organ_id: SETTING, organ_kind: "memory_context", provenance: "harness", state },
     ...{ invocations_30d: 0, errors_30d: 0, avg_prompt_tokens: 0, avg_wall_ms: 0 },
     ...{ last_used_utc: null, installed_sha256: await changes.live(SETTING), pinned: false },
   } as Awaited<ReturnType<typeof kept>>;
-  const state_since_utc = new Date(Date.now() - 40 * DAY).toISOString();
+  const state_since_utc = new Date(Date.now() - days * DAY).toISOString();
   await shop.at.system.call("ledger.record_organ", { ...account, state_since_utc });
-  expect(await shown()).toMatchObject({ state: "active", state_since_utc });
-  expect((await shown())?.reason).not.toBe("new");
+  return state_since_utc;
 }
 
 describe("while a run may be working with it", () => {
@@ -206,4 +211,11 @@ describe("the page", () => {
     }
     expect(await changes.live(SETTING)).not.toBeNull();
   });
+});
+
+it("a plugin that nobody used for a while was never away, so no day of a return is told", async () => {
+  await isSince("stale", 10);
+  await isSince("active", 1);
+  expect(await kept()).toMatchObject({ state: "active", state_before: "stale" });
+  expect(await cameBack()).toBeUndefined();
 });

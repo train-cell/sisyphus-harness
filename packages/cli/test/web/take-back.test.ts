@@ -138,6 +138,21 @@ it("the edits of a person are told in both versions, and a part without edits ha
   edit(second.text);
 });
 
+it("only the edits that the person has seen are let go: a file that was edited once more stays as it is", async () => {
+  edit("πρώτη δική μου\n");
+  const seen = await editsOf();
+  edit("δεύτερη δική μου\n");
+  const refused = await takeBack(second, {
+    later: [],
+    force_overwrite_drift: true,
+    edited_sha256: seen.live_sha256,
+  });
+  expect([refused.status, refused.code]).toEqual([409, "ERR_STALE_BASE"]);
+  expect(live()).toBe("δεύτερη δική μου\n");
+  expect(await statusOf(second.id)).toBe("promoted");
+  edit(second.text);
+});
+
 it("a link in the place of a file is told and never followed", async () => {
   const secret = join(shop.env.APP_HOME ?? "", "not-for-the-page.txt");
   writeFileSync(secret, "κρυφό κείμενο\n");

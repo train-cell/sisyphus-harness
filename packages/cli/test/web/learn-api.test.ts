@@ -87,3 +87,22 @@ it("a candidate that the kernel does not have is not found, and nothing is made 
   const { status, error } = await candidate("cand-unknown-story");
   expect([status, error?.code]).toEqual([404, "ERR_NOT_FOUND"]);
 });
+
+it("the release of one model lets nobody else go on", async () => {
+  // Nobody has signed these three, so they count for everybody and for no model.
+  await shop.at.owner.call("ability.release_brake", { command_id: "brake-begins-anew" });
+  for (const number of [1, 2, 3]) {
+    const id = `ch-nobody-${number}`;
+    await changes.propose(id, `rule.nobody${number}`, ruleOf(`Κακή ιδέα ${number}`));
+    await changes.decide(id, "reject");
+  }
+  const failed = async () =>
+    (await shop.at.owner.call("ability.brake", {})).everybody.candidates.length;
+  expect(await failed()).toBe(3);
+  const release = (body: object) => ask("/api/v1/brake/release", { method: "POST", body });
+  const one = { command_id: "release-only-one", provider_id: "here", model_id: "one:1b" };
+  expect((await release(one)).status).toBe(200);
+  expect(await failed()).toBe(3);
+  expect((await release({ command_id: "release-all-of-them" })).status).toBe(200);
+  expect(await failed()).toBe(0);
+});

@@ -57,10 +57,11 @@ test("a lost answer to 'turn it off' leaves the question as it was, and the same
   page,
 }) => {
   await opens(page, "/learn/safety");
-  let sent = 0;
+  const sent: string[] = [];
   // stands in: a line that breaks after the kernel has done it and before its answer has come.
   await page.route(/\/api\/v1\/killswitch$/, async (route) => {
-    if (route.request().method() !== "PUT" || ++sent > 1) return route.continue();
+    if (route.request().method() !== "PUT") return route.continue();
+    if (sent.push(route.request().postDataJSON().command_id) > 1) return route.continue();
     await route.fetch();
     return route.abort();
   });
@@ -76,6 +77,8 @@ test("a lost answer to 'turn it off' leaves the question as it was, and the same
   await yes.click();
   await expect(kill(page).getByRole("status")).toContainText("The kernel says: it is off.");
   expect(await switches()).toMatchObject({ growth_enabled: false, evolution_enabled: true });
+  // The second press asks for the answer of the first one: it is the same command, and the kernel does it once.
+  expect(sent).toEqual([sent[0], sent[0]]);
   await stage.shop.at.owner.call("guards.set_killswitch", { growth_enabled: true });
 });
 

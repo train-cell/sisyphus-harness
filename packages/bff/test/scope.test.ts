@@ -36,6 +36,13 @@ function concrete(entry: Entry, elsewhere: string): string {
 }
 
 describe("a session for some projects", () => {
+  it("reaches nothing of what the harness changes in itself: each of these rows is for the whole person", () => {
+    const rows = TABLE.filter(({ group }) => group === "evolution");
+    expect(rows.length).toBeGreaterThan(20);
+    for (const { method, path, scope } of rows)
+      expect([method, path, scope]).toEqual([method, path, "person"]);
+  });
+
   it("is refused every row of the whole person, and sees and changes nothing of another project in the rows of the projects", async () => {
     const { session_id: elsewhere } = await lab.at.system.call("ledger.session_create", {
       surface: "studio",
