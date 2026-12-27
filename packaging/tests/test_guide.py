@@ -9,10 +9,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 from conftest_archive import next_release, whole_release
+from home import kernel_running
 
 from conftest import ROOT, short_home
 
@@ -58,14 +60,21 @@ def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
     assert (program / "current").resolve().name == "0.1.0"
     assert "FAILED" not in installed.stdout and "command not found" not in installed.stderr
 
-    # The kernel of the doctor is still there, and the refusal says how to end it.
+    # The first question to the program makes the home, and its kernel stays for half an hour.
+    ledger = home / ".sisyphus" / "state" / "ledger.sqlite"
+    path = re.search(r"^export .*$", lines_of("install"), flags=re.MULTILINE)
+    assert path is not None and not ledger.exists()
+    assert types(person, first, f"{path.group()}; sisyphus history").returncode == 0
     second = next_release(release_folder)["archive"].parent
     refused = types(person, second, lines_of("upgrade"))
-    if refused.returncode == 2:
-        [line] = [line for line in refused.stderr.splitlines() if line.startswith("  kill ")]
-        assert types(person, second, f"{line}; sleep 2").returncode == 0
+    assert refused.returncode == 2 and (program / "current").resolve().name == "0.1.0"
+    [line] = [line for line in refused.stderr.splitlines() if line.startswith("  kill ")]
+    assert types(person, second, line).returncode == 0
+    end = time.monotonic() + 30
+    while kernel_running(ledger.parent.parent) and time.monotonic() < end:
+        time.sleep(0.05)
     upgraded = types(person, second, lines_of("upgrade"))
-    assert (program / "current").resolve().name == "0.1.1", (refused.stderr, upgraded.stderr)
+    assert (program / "current").resolve().name == "0.1.1", upgraded.stderr
 
     asked = types(person, second, lines_of("rollback"))
     assert asked.returncode == 3 and "run again with --yes" in asked.stderr
@@ -75,7 +84,7 @@ def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
 
     removed = types(person, second, lines_of("uninstall"))
     assert removed.returncode == 0, removed.stderr
-    assert not program.exists() and (home / ".sisyphus" / "state" / "ledger.sqlite").is_file()
+    assert not program.exists() and ledger.is_file(), "the data stays"
     assert sorted(path.name for path in home.iterdir()) == [".sisyphus"], "no other file was made"
 
 

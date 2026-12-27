@@ -86,8 +86,11 @@ def test_every_folder_of_a_package_ships_or_is_known_to_stay() -> None:
     said = subprocess.run(asked, capture_output=True, text=True, check=True).stdout
     files = [name for name in said.splitlines() if name.count("/") >= 3]
     ships = {member.arcname for member in plan(ROOT, kernel_binary())}
-    missing = [name for name in files if name.split("/")[2] not in STAYS_HERE]
+    # The set-up of the test runner is the one source that needs what does not ship.
+    of_tests = {"packages/testkit/src/egress/vitest-setup.ts"}
+    missing = [n for n in files if n.split("/")[2] not in STAYS_HERE and n not in of_tests]
     assert len(missing) > 500 and [name for name in missing if name not in ships] == []
+    assert not of_tests & ships
 
 
 def test_building_refuses_a_test_file_among_the_members(tmp_path: Path) -> None:

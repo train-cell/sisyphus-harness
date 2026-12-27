@@ -89,7 +89,9 @@ def test_the_formula_puts_the_same_program_together(
     )
     assert done.returncode == 0, done.stderr
     ours, theirs = computer.version, prefix / "libexec"
-    for folder, _names, files in os.walk(ours):
+    for folder, names, files in os.walk(ours):
+        # Python writes them when it runs a module for the first time. They are not of the release.
+        names[:] = [name for name in names if name != "__pycache__"]
         inside = Path(folder).relative_to(ours)
         missing = [name for name in files if not (theirs / inside / name).exists()]
         assert not missing, (inside, missing)

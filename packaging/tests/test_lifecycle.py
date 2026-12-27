@@ -23,6 +23,7 @@ from home import kernel_running
 from installed import LIFECYCLE, Archive, Life, newest, old_ledger, running_kernel
 
 NOW = program_schema(ROOT)
+SCHEMA = ROOT / "crates" / "harness-ledger" / "schema"
 
 
 @pytest.fixture(scope="module")
@@ -112,6 +113,30 @@ def test_a_newer_ledger_is_refused(life: Life, releases: dict[str, Archive]) -> 
         db.execute("INSERT INTO schema_migrations VALUES (?, ?, ?, ?)", row)
     db.close()
     refused(life, releases["0.1.1"], "ERR_NEWER_LEDGER")
+
+
+def test_a_build_of_another_branch_never_gets_the_ledger(life: Life, tmp_path: Path) -> None:
+    """The numbers of the migrations have gaps, because the branches of one plan are joined one by
+    one. A build that knows 22 is before the ledger with 24, and it says so before it changes
+    anything, whatever its own version is called."""
+    before_it = build_archive(tmp_path / "branch", "0.1.1", small=True, schema=22)
+    said = refused(life, before_it, "ERR_NEWER_LEDGER")
+    assert f"the ledger has migration {NOW - 1}, this program knows up to 22" in said
+
+
+def test_a_ledger_with_a_migration_that_this_build_passed_over_is_refused(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    """The other way around: the ledger has a 22 of another branch, and this build goes from 20 to
+    23. The newest number alone looks right, so the trial on the copy has to notice it."""
+    numbers = {int(path.name[:4]) for path in SCHEMA.glob("*.sql")}
+    # 22 today. When the branches are joined and no gap is left, 0 is one that nobody knows.
+    missing = max(number for number in range(NOW) if number not in numbers)
+    with sqlite3.connect(life.ledger) as db:
+        row = (missing, "of another branch", "0" * 64, "2026-12-26T00:00:00Z")
+        db.execute("INSERT INTO schema_migrations VALUES (?, ?, ?, ?)", row)
+    db.close()
+    refused(life, releases["0.1.1"], "ERR_TRIAL")
 
 
 def test_a_damaged_ledger_is_refused(life: Life, releases: dict[str, Archive]) -> None:

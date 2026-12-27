@@ -182,7 +182,7 @@ def plan(
         if manifest_file.is_file():
             add(Member(manifest_file.relative_to(root).as_posix(), False, source=manifest_file))
         for folder in data["contents"]["package_folders"]:
-            for path in _walk(package / folder, skip):
+            for path in _walk(package / folder, skip | set(data["contents"]["skip_sources"])):
                 add(Member(path.relative_to(root).as_posix(), False, source=path))
     if modules is not None:
         for member in _modules_members(root, modules, skip):

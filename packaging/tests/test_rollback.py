@@ -205,9 +205,12 @@ def test_the_data_can_stay_when_the_old_version_reads_it(
 
 
 def test_the_data_cannot_stay_when_the_old_version_does_not_read_it(life: Life) -> None:
+    before = life.ledger.read_bytes()
     done = life.rollback("--keep-data", "--yes")
     assert done.code == 2 and "ERR_NEWER_LEDGER" in done.err
+    assert "0.1.0 cannot read the ledger as it is now: go back without --keep-data" in done.err
     assert life.version() == "0.1.1" and life.sessions() == {"before", "after"}
+    assert life.ledger.read_bytes() == before
 
 
 def test_an_old_version_that_is_gone_is_said(life: Life) -> None:

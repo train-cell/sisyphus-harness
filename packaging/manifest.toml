@@ -45,6 +45,8 @@ demo_data = "evals/dev/demo"
 trees = ["schemas", "defaults", "policy", "templates", "evals/dev/demo", "docs/guides"]
 # The folders of a package that ship. `organ` holds plugins that the program brings along, as their source.
 package_folders = ["src", "organ"]
+# Files in them that only the tests of the checkout load. They need programs that do not ship.
+skip_sources = ["vitest-setup.ts"]
 # Python packages of the program: the ones whose name starts with this prefix (tests never do).
 python_prefix = "harness_"
 # Folders of a production dependency that are never shipped: its tests wherever they are, and at its top what is only for
