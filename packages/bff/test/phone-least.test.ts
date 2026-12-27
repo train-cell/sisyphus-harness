@@ -183,6 +183,18 @@ describe("a record that a phone reads", () => {
     expect([there?.status, there && codeOf(there)]).toEqual([here?.status, "ERR_UNAVAILABLE"]);
     expect(there?.text).not.toContain(lab.root);
   }, 60_000);
+
+  it("has no words of the kernel either while nobody knows the phone yet: a pairing that it refuses is told by its code", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const { words } = dataOf<{ words: string }>(await owner.post("/devices/pair", {}));
+    // The owner asks for a code in the terminal, and the kernel has room for one. The words of the page are worth nothing now.
+    await lab.at.owner.call("trust.device_pair", {});
+    const refused = await typeWords(server, certificate, words);
+    expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const { message } = (JSON.parse(refused.text) as { error: { message: string } }).error;
+    expect(message).toBe("this did not work now. The computer says more");
+  }, 60_000);
 });
 
 describe("the events that a phone follows", () => {
