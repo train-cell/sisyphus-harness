@@ -1,14 +1,15 @@
 /** The conversations of the computer, and which one is open. It is one line until the person wants another one. */
-import type { SessionList } from "@harness/bff/wire";
+import type { RunList, SessionList } from "@harness/bff/wire";
 import { useId, useState } from "react";
 import { exposedName } from "../ui/text.ts";
 import { timeIn, useLive } from "./context.ts";
 import { Icon } from "./icons.tsx";
+import { usePolled } from "./poll.ts";
 
 type Session = SessionList["sessions"][number];
 
-const nameOf = ({ project_id, git_branch }: Session): string =>
-  exposedName(`${project_id}${git_branch ? ` · ${git_branch}` : ""}`);
+/** So many of the last runs are asked for the names of their projects. */
+const NAMED = "/runs?limit=50";
 
 export function Sessions({
   sessions,
@@ -22,6 +23,12 @@ export function Sessions({
   const { words, language } = useLive();
   const [isOpen, setOpen] = useState(false);
   const id = useId();
+  // A session knows only the ID of its project, which is made for the kernel. The runs know its name.
+  const projects = usePolled<RunList>(NAMED, 0).data?.projects;
+  const nameOf = ({ project_id, git_branch }: Session): string =>
+    exposedName(
+      `${projects?.[project_id ?? ""] ?? project_id}${git_branch ? ` · ${git_branch}` : ""}`,
+    );
   const line = (one: Session) => (
     <>
       <span>{nameOf(one)}</span>

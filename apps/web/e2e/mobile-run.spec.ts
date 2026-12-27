@@ -58,7 +58,8 @@ test.describe("a task on the phone", () => {
   }) => {
     await prefers(context, { language: "en" });
     const phone = await phoneIn(context, page.server, "Proof phone", false);
-    await expect(answer(phone, "Project and branch")).toContainText("main");
+    // The project has the name that a person has given it, and not the ID of the kernel.
+    await expect(answer(phone, "Project and branch")).toHaveText("έργο 1 · main");
     await expect(answer(phone, "What it does or waits for")).toHaveText("done");
     await expect(answer(phone, "What proves the last result")).toHaveText("Its check has passed.");
 
@@ -69,6 +70,10 @@ test.describe("a task on the phone", () => {
     await expect(phone.getByText("Its check has passed.")).toBeVisible();
     // The step of the run has a small label with its end, and not the whole of what the tool said.
     await expect(phone.locator("li.turn.help").filter({ hasText: "bash" })).toContainText("done");
+    await expect(phone.getByRole("button", { name: /^Conversation/ })).toContainText(
+      "έργο 1 · main",
+    );
+    await expect(phone.getByText(/^Check .+: passed$/)).toBeVisible();
     const open = phone.getByRole("button", { name: "Show the changes" });
     await open.click();
     const sheet = phone.getByRole("dialog", { name: "The changes" });

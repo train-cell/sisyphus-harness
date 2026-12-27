@@ -252,11 +252,23 @@ function Turn({
         </li>
       );
     case "check":
-      return <li className="turn help">{`${exposed(item.name)}: ${exposed(item.outcome)}`}</li>;
+      return (
+        <li className="turn help">
+          {words.checkSaid(
+            exposed(item.name),
+            words.outcomes[item.outcome] ?? exposed(item.outcome),
+          )}
+        </li>
+      );
     case "asked":
-      return <li className="turn help">{words.askedHere}</li>;
+      return <li className="turn help">{words.asked(exposed(item.summary))}</li>;
     case "remark":
-      return <li className="turn help">{exposed(item.detail)}</li>;
+      return (
+        <li className="turn help">
+          {words.remarks[item.remark]}
+          {item.detail === "" ? null : ` ${exposed(item.detail)}`}
+        </li>
+      );
     case "gap":
       return <li className="turn help">{words.gapHere}</li>;
     default:

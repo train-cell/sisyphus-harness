@@ -228,10 +228,9 @@ function Paired({
     <>
       <main className="body">
         {tab === "approvals" ? (
-          <>
+          <Approvals>
             <Overview />
-            <Approvals />
-          </>
+          </Approvals>
         ) : null}
         {tab === "chat" ? <Chat talk={talk} /> : null}
         {tab === "voice" ? <Voice talk={talk} onSent={() => onTab("chat")} /> : null}

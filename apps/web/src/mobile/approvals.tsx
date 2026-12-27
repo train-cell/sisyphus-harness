@@ -5,7 +5,7 @@
  * sent once: while it is on its way no button works, and without a line there is none.
  */
 import type { Decided, Question, QuestionList } from "@harness/bff/wire";
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
 import { commandOf, exactOf, folderOf, scopeOf } from "../run/record.ts";
 import { exposed, exposedName } from "../ui/text.ts";
 import { call, newCommand, PhoneFailed, Unreachable } from "./api.ts";
@@ -46,7 +46,7 @@ const isSame = (question: Question | undefined, sure: Confirm): question is Ques
   question.decision_revision === sure.revision &&
   question.payload_sha256 === sure.digest;
 
-export function Approvals() {
+export function Approvals({ children }: { readonly children: ReactNode }) {
   const { words, withdrawn, link } = useLive();
   const polled = usePolled<QuestionList>("/approvals", LOOK_EVERY_MS);
   const [open, setOpen] = useState<string | null>(null);
@@ -142,77 +142,81 @@ export function Approvals() {
   }
 
   return (
-    <section className="stack" aria-labelledby="approvals-title">
-      <h2 id="approvals-title" ref={heading} tabIndex={-1}>
-        {words.approvalsTitle}
-      </h2>
-      {notice !== null ? (
-        <State role="status" sign={notice === "answerSent" ? "ok" : "warn"}>
-          {notice === "codeWrong" ? words.change.codeWrong : words[notice]}
-        </State>
-      ) : null}
-      {data !== undefined && data.tampered.length > 0 ? (
-        <State sign="warn" role="alert">
-          {words.approvalsTampered}
-        </State>
-      ) : null}
-      {data !== undefined && data.fault !== null ? (
-        <State sign="fail" role="alert">
-          {words.approvalsFault}
-        </State>
-      ) : null}
-      {data === undefined && failure === undefined ? (
-        <State sign="wait" role="status">
-          {words.statusLoading}
-        </State>
-      ) : null}
-      {failure !== undefined ? (
-        <State sign="warn" role="alert">
-          {whyNotRead(failure, words)}
-        </State>
-      ) : null}
-      {phone !== null && !phone.acts ? (
-        <State sign="off">{words.readerApprovals(phone.at_computer)}</State>
-      ) : null}
-      {phone?.acts === true && questions.length === 0 ? (
-        <p className="note">{words.approvalsEmpty}</p>
-      ) : null}
+    <>
+      {/* An open question has the screen for itself: what stands above it would only push its buttons away from the thumb. */}
+      {current === null ? children : null}
+      <section className="stack" aria-labelledby="approvals-title">
+        <h2 id="approvals-title" ref={heading} tabIndex={-1}>
+          {words.approvalsTitle}
+        </h2>
+        {notice !== null ? (
+          <State role="status" sign={notice === "answerSent" ? "ok" : "warn"}>
+            {notice === "codeWrong" ? words.change.codeWrong : words[notice]}
+          </State>
+        ) : null}
+        {data !== undefined && data.tampered.length > 0 ? (
+          <State sign="warn" role="alert">
+            {words.approvalsTampered}
+          </State>
+        ) : null}
+        {data !== undefined && data.fault !== null ? (
+          <State sign="fail" role="alert">
+            {words.approvalsFault}
+          </State>
+        ) : null}
+        {data === undefined && failure === undefined ? (
+          <State sign="wait" role="status">
+            {words.statusLoading}
+          </State>
+        ) : null}
+        {failure !== undefined ? (
+          <State sign="warn" role="alert">
+            {whyNotRead(failure, words)}
+          </State>
+        ) : null}
+        {phone !== null && !phone.acts ? (
+          <State sign="off">{words.readerApprovals(phone.at_computer)}</State>
+        ) : null}
+        {phone?.acts === true && questions.length === 0 ? (
+          <p className="note">{words.approvalsEmpty}</p>
+        ) : null}
 
-      {current === null ? (
-        <>
-          {questions.map((one) => (
-            <Card key={one.approval_id} question={one} onOpen={() => show(one.approval_id)} />
-          ))}
-          {phone?.acts === true && phone.at_computer > 0 ? (
-            <p className="note">{words.moreAtComputer(phone.at_computer)}</p>
-          ) : null}
-        </>
-      ) : (
-        <Detail
-          key={current.approval_id}
-          question={current}
-          hasSecret={phone?.hidden.includes(current.approval_id) !== false}
-          hasLine={hasLine}
-          isBusy={sending}
-          confirm={confirm?.id === current.approval_id ? confirm : null}
-          onBack={close}
-          onAsk={(decision) => {
-            setNotice(null);
-            setConfirm({
-              id: current.approval_id,
-              decision,
-              command: newCommand(),
-              revision: current.decision_revision,
-              digest: current.payload_sha256,
-            });
-          }}
-          onCancel={() => setConfirm(null)}
-          onSure={(code) => {
-            if (confirm !== null) void decide(confirm, code);
-          }}
-        />
-      )}
-    </section>
+        {current === null ? (
+          <>
+            {questions.map((one) => (
+              <Card key={one.approval_id} question={one} onOpen={() => show(one.approval_id)} />
+            ))}
+            {phone?.acts === true && phone.at_computer > 0 ? (
+              <p className="note">{words.moreAtComputer(phone.at_computer)}</p>
+            ) : null}
+          </>
+        ) : (
+          <Detail
+            key={current.approval_id}
+            question={current}
+            hasSecret={phone?.hidden.includes(current.approval_id) !== false}
+            hasLine={hasLine}
+            isBusy={sending}
+            confirm={confirm?.id === current.approval_id ? confirm : null}
+            onBack={close}
+            onAsk={(decision) => {
+              setNotice(null);
+              setConfirm({
+                id: current.approval_id,
+                decision,
+                command: newCommand(),
+                revision: current.decision_revision,
+                digest: current.payload_sha256,
+              });
+            }}
+            onCancel={() => setConfirm(null)}
+            onSure={(code) => {
+              if (confirm !== null) void decide(confirm, code);
+            }}
+          />
+        )}
+      </section>
+    </>
   );
 }
 
@@ -338,8 +342,10 @@ function Detail({
             </>
           )}
           {question.change_id === null ? null : <ChangeFacts change={change} />}
-          <h4>{words.detailsExact}</h4>
-          <pre className="details exact">{exposed(exact)}</pre>
+          <details>
+            <summary>{words.detailsExact}</summary>
+            <pre className="details exact">{exposed(exact)}</pre>
+          </details>
         </>
       )}
 
@@ -400,6 +406,7 @@ function Sure({
   const box = useRef<HTMLFieldSetElement | null>(null);
   useEffect(() => box.current?.focus(), []);
   const isYes = decision === "approve";
+  const say = question.change_id === null ? words : words.change;
   const needsCode = isYes && question.change_id !== null;
   const what =
     question.change_id === null ? (commandOf(question) ?? question.summary) : question.target;
@@ -411,7 +418,7 @@ function Sure({
       aria-describedby={isYes ? "sure-text sure-what" : "sure-text"}
     >
       <legend className="help">{isYes ? words.approve : words.deny}</legend>
-      <p id="sure-text">{isYes ? words.confirmApprove : words.confirmDeny}</p>
+      <p id="sure-text">{isYes ? say.confirmApprove : say.confirmDeny}</p>
       {isYes ? (
         <div id="sure-what" className="stack">
           <p className="note">

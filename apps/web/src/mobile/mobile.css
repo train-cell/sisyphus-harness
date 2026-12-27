@@ -126,12 +126,22 @@ button {
   touch-action: manipulation;
 }
 
+/* What opens in its place: as high as every other control. */
+summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
 button:disabled {
   opacity: 0.6;
   cursor: progress;
 }
 
 button.primary {
+  align-self: stretch;
   background: var(--accent-amber);
   color: var(--text-on-amber);
   border-color: var(--accent-amber);
@@ -262,6 +272,7 @@ button .icon {
 
 /* The one main action of the voice tab, for the thumb. Holding it selects no text and opens no menu. */
 .talk {
+  align-self: stretch;
   min-height: 7rem;
   font-size: 1.15rem;
   font-weight: 600;

@@ -134,6 +134,8 @@ test.describe("the questions on a phone", () => {
     const question = await ask("run-evidence", "npm run build -- --mode slow");
     await cardOf(phone, question).getByRole("button", { name: "Open details" }).click(IN_TIME);
     await expect(phone.locator("pre.command")).toHaveText("npm run build -- --mode slow");
+    // An open question has the screen for itself, so its buttons are not pushed away by what stands above the list.
+    await expect(phone.getByRole("region", { name: "How things stand" })).toHaveCount(0);
     const answer = (label: string) =>
       phone.locator("dt", { hasText: label }).locator("xpath=following-sibling::dd[1]");
     await expect(answer("Where")).toContainText("demo");
@@ -143,6 +145,7 @@ test.describe("the questions on a phone", () => {
     const until = await answer("Expires").locator("time").getAttribute("datetime");
     expect(until).toBe(question.expires_at_utc);
     // What the yes covers is there to the letter, with the digest-bound contract that the kernel keeps.
+    await phone.getByText("Everything that a yes covers").click();
     const exact = JSON.parse(await phone.locator("pre.exact").innerText());
     expect(JSON.stringify(exact)).toContain("npm run build -- --mode slow");
     await phone.getByRole("button", { name: "Approve", exact: true }).click();

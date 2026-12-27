@@ -25,6 +25,11 @@ export function Overview() {
   const run = useRun(newest?.run_id ?? null);
   const proof = run.data === undefined ? null : proofIn(run.data, words);
   const hasNone = runs.data !== undefined && newest === undefined;
+  // A project has a name for people. Its ID is made for the kernel, and it leaves out every letter that is not a Latin one.
+  const id = session?.project_id ?? "";
+  const project = runs.data?.projects[id] ?? id;
+  const notYet =
+    (runs.failure ?? run.failure) === undefined ? words.firstLoading : words.statusFailed;
 
   return (
     <section aria-labelledby="first-title" className="card">
@@ -41,25 +46,21 @@ export function Overview() {
         <dl>
           <dt>{words.firstProject}</dt>
           <dd>
-            {exposedName(session.project_id ?? "")} ·{" "}
+            {exposedName(project)} ·{" "}
             {session.git_branch ? exposedName(session.git_branch) : words.firstBranchNone}
           </dd>
           <dt>{words.firstMay}</dt>
           <dd>{words.modes[session.mode]}</dd>
           <dt>{words.firstWorks}</dt>
           <dd>
-            {hasNone
-              ? words.noRunYet
-              : run.data === undefined
-                ? words.firstLoading
-                : doingOf(run.data, words)}
+            {hasNone ? words.noRunYet : run.data === undefined ? notYet : doingOf(run.data, words)}
           </dd>
           <dt>{words.firstProof}</dt>
           <dd>
             {hasNone ? (
               words.noRunYet
             ) : proof === null ? (
-              words.firstLoading
+              notYet
             ) : (
               <State sign={proof.sign}>{proof.text}</State>
             )}

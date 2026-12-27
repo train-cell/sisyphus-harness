@@ -11,7 +11,6 @@ export const en = {
   youSaid: "You",
   theRun: "The run",
   unknownWords: "The words are not kept here.",
-  askedHere: "A question waits for you under Approvals.",
   gapHere: "Some events were missed here. The conversation goes on from the next one.",
   openWhole: "Open the whole text",
   closeSheet: "Close",
@@ -48,7 +47,7 @@ export const en = {
     "No connection. Nothing is sent by itself; reading starts again when the line is back.",
   redeemTitle: "Pair this phone",
   redeemIntro:
-    "On the computer, open Settings, then Devices, and make a code. Type the four words here. The code works for two minutes.",
+    "On the computer, open Settings, then Devices, and make the words. Point the camera of the phone at the picture there, or type the four words here. They count for two minutes.",
   wordsLabel: "The four words",
   wordsHelp: "Separated by spaces. Lower or upper case does not matter.",
   nameLabel: "Name of this phone",
@@ -200,6 +199,8 @@ export const en = {
   change: {
     kind: "A change of the harness itself",
     consequence: "This comes into use in the harness:",
+    confirmApprove: "Approve this change? It is tried out at work, and it can be taken back.",
+    confirmDeny: "Deny this change? It does not come into use.",
     part: "Part",
     regression: "Old tasks",
     regressions: {
@@ -273,6 +274,28 @@ export const en = {
   voiceNothing: "No words were heard. Try again or write the message.",
   voiceFailed: "Voice does not work on the computer now. Write the message.",
   voiceText: "Your message",
+  checkSaid: (name: string, outcome: string) => `Check ${name}: ${outcome}`,
+  outcomes: {
+    passed: "passed",
+    failed: "failed",
+    skipped: "left out",
+    missing: "did not run",
+  } as Readonly<Record<string, string>>,
+  remarks: {
+    resumed: "The run goes on from its record.",
+    retry: "The answer of the model did not come through, so it is asked again.",
+    refused: "The answer of the model was refused.",
+    message_refused: "A check of yours (hook) has refused your message. No model has read it.",
+    run_refused: "A check of yours (hook) did not let the run go on.",
+    repair: "A check has failed, so the model gets another try.",
+    reconciled: "The run has looked at what became of its changes.",
+    waiting_input: "The run waits for a message in the terminal.",
+    paused: "The run is paused.",
+    reconciling: "Nobody knows what became of a change, so the run looks at it first.",
+    error: "An error has ended the run.",
+    other: "Something that this page does not know.",
+  },
+  asked: (summary: string) => `It has asked: ${summary}`,
 };
 
 export type Words = typeof en;
@@ -286,7 +309,6 @@ export const el: Words = {
   youSaid: "Εσύ",
   theRun: "Η εκτέλεση",
   unknownWords: "Οι λέξεις δεν κρατιούνται εδώ.",
-  askedHere: "Μια ερώτηση περιμένει εσένα στις Εγκρίσεις.",
   gapHere: "Κάποια γεγονότα χάθηκαν εδώ. Η συζήτηση συνεχίζει από το επόμενο.",
   openWhole: "Άνοιξε ολόκληρο το κείμενο",
   closeSheet: "Κλείσιμο",
@@ -323,7 +345,7 @@ export const el: Words = {
     "Χωρίς σύνδεση. Τίποτα δεν στέλνεται μόνο του· η ανάγνωση ξεκινά ξανά όταν επιστρέψει η γραμμή.",
   redeemTitle: "Σύνδεση αυτού του τηλεφώνου",
   redeemIntro:
-    "Στον υπολογιστή άνοιξε τις Ρυθμίσεις, μετά τις Συσκευές, και δημιούργησε έναν κωδικό. Γράψε εδώ τις τέσσερις λέξεις. Ο κωδικός ισχύει για δύο λεπτά.",
+    "Στον υπολογιστή άνοιξε τις Ρυθμίσεις, μετά τις Συσκευές, και φτιάξε τις λέξεις. Στρέψε την κάμερα του τηλεφώνου στην εικόνα που φαίνεται εκεί, ή γράψε εδώ τις τέσσερις λέξεις. Ισχύουν για δύο λεπτά.",
   wordsLabel: "Οι τέσσερις λέξεις",
   wordsHelp: "Χωρισμένες με κενά. Δεν έχει σημασία αν είναι με κεφαλαία ή πεζά.",
   nameLabel: "Όνομα αυτού του τηλεφώνου",
@@ -475,6 +497,8 @@ export const el: Words = {
   change: {
     kind: "Μια αλλαγή του ίδιου του harness",
     consequence: "Αυτό μπαίνει σε χρήση στο harness:",
+    confirmApprove: "Να εγκριθεί αυτή η αλλαγή; Δοκιμάζεται στη δουλειά, και παίρνεται πίσω.",
+    confirmDeny: "Να απορριφθεί αυτή η αλλαγή; Δεν μπαίνει σε χρήση.",
     part: "Κομμάτι",
     regression: "Οι παλιές δουλειές",
     regressions: {
@@ -547,4 +571,27 @@ export const el: Words = {
   voiceNothing: "Δεν ακούστηκαν λέξεις. Δοκίμασε ξανά ή γράψε το μήνυμα.",
   voiceFailed: "Η φωνή δεν δουλεύει τώρα στον υπολογιστή. Γράψε το μήνυμα.",
   voiceText: "Το μήνυμά σου",
+  checkSaid: (name: string, outcome: string) => `Έλεγχος ${name}: ${outcome}`,
+  outcomes: {
+    passed: "πέρασε",
+    failed: "απέτυχε",
+    skipped: "παραλείφθηκε",
+    missing: "δεν έτρεξε",
+  },
+  remarks: {
+    resumed: "Η εκτέλεση συνεχίζει από το αρχείο της.",
+    retry: "Η απάντηση του μοντέλου δεν έφτασε, οπότε το ρωτά ξανά.",
+    refused: "Η απάντηση του μοντέλου δεν έγινε δεκτή.",
+    message_refused:
+      "Ένας δικός σου έλεγχος (hook) δεν δέχτηκε το μήνυμά σου. Κανένα μοντέλο δεν το διάβασε.",
+    run_refused: "Ένας δικός σου έλεγχος (hook) δεν άφησε την εκτέλεση να προχωρήσει.",
+    repair: "Ένας έλεγχος απέτυχε, οπότε το μοντέλο δοκιμάζει ξανά.",
+    reconciled: "Η εκτέλεση κοίταξε τι έγινε με τις αλλαγές της.",
+    waiting_input: "Η εκτέλεση περιμένει μήνυμα στο τερματικό.",
+    paused: "Η εκτέλεση είναι σε παύση.",
+    reconciling: "Κανείς δεν ξέρει τι έγινε με μια αλλαγή, οπότε η εκτέλεση το κοιτάζει πρώτα.",
+    error: "Ένα σφάλμα τελείωσε την εκτέλεση.",
+    other: "Κάτι που η σελίδα δεν γνωρίζει.",
+  },
+  asked: (summary: string) => `Ρώτησε: ${summary}`,
 };

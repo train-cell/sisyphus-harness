@@ -75,6 +75,7 @@ test.describe("a change of the harness on a phone", () => {
       if (request.method() === "POST") sent.push(request.postDataJSON());
     });
     await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(phone.getByText("Approve this change? It is tried out at work")).toBeVisible();
     const yes = phone.getByRole("button", { name: "Yes, approve" });
     await expect(yes).toBeDisabled();
     expect(await smallControls(phone)).toEqual([]);
