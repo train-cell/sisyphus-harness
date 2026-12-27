@@ -18,8 +18,9 @@ pub enum Language {
     Go,
 }
 
+pub(crate) type Reads = fn(&str) -> Package;
 /// The name of a file, and what reads it.
-pub(crate) type Manifest = (&'static str, fn(&str) -> Package);
+pub(crate) type Manifest = (&'static str, Reads);
 
 /// Paths and texts.
 pub type Sample = &'static [(&'static str, &'static str)];
@@ -39,12 +40,15 @@ pub(crate) struct Rules {
     pub(crate) grammar: fn(&str) -> LanguageFn,
     /// Looks at a node. The answer says whether its children are looked at too.
     pub(crate) enter: for<'a> fn(&mut Reader<'a>, Node<'a>) -> bool,
-    /// The file that gives a folder its name for others, and what stands in it.
-    pub(crate) manifest: Option<Manifest>,
+    /// The files that give a folder its name for others, or say which one is meant by a name.
+    pub(crate) manifests: &'static [Manifest],
     /// The files that a module means when its name stands in the file with this number.
     pub(crate) module: fn(&Resolver<'_>, usize, &str) -> Target,
-    /// True for a module that surely comes from outside of the project. The last word is what is taken from it.
-    pub(crate) is_foreign: fn(&Resolver<'_>, &str, &str) -> bool,
+    /// True for a module that surely comes from outside of the project, when its name stands in the file with this number. The last word is
+    /// what is taken from it.
+    pub(crate) is_foreign: fn(&Resolver<'_>, usize, &str, &str) -> bool,
+    /// Names that a file can use without an import, and what is called on them comes from outside of the project.
+    pub(crate) values: &'static [&'static str],
     /// True when all files of a folder know the names of each other without an import.
     pub(crate) is_folder_whole: bool,
     /// What a file may use of this other one without an import, although nothing says so.
@@ -52,7 +56,7 @@ pub(crate) struct Rules {
     /// Methods that are called by the name of their type.
     pub(crate) constructors: &'static [&'static str],
     /// Methods that the language or code of others calls, and no code of the project names.
-    pub(crate) is_special: fn(&Resolver<'_>, &str) -> bool,
+    pub(crate) is_special: fn(&str) -> bool,
     /// True when a type from outside, from which one of the project is made, can call every method of that one.
     pub(crate) calls_from_above: bool,
 }
@@ -81,10 +85,11 @@ impl Language {
             .map(|row| row.language)
     }
 
-    /// The language to which a manifest of this name belongs, and how it is read.
-    pub(crate) fn of_manifest(name: &str) -> Option<Manifest> {
-        let mut manifests = ALL.into_iter().filter_map(|row| row.manifest);
-        manifests.find(|(own, _)| *own == name)
+    /// The language to which a manifest of this name belongs, and what reads it.
+    pub(crate) fn of_manifest(name: &str) -> Option<(Self, Reads)> {
+        let of_row = |row: &'static Rules| row.manifests.iter().map(|one| (row.language, one));
+        let mut manifests = ALL.into_iter().flat_map(of_row);
+        manifests.find_map(|(language, (own, read))| (*own == name).then_some((language, *read)))
     }
 }
 

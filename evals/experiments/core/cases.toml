@@ -181,9 +181,6 @@ path = "crates/harness-codeidx/src/resolve.rs"
 find = "    /// The files of each folder, in a language in which a folder is one module.\n    folders: HashMap<&'a str, Vec<usize>>,\n"
 [[no_go.mistake]]
 path = "crates/harness-codeidx/src/resolve.rs"
-find = "const GO: &str = \"go.mod\";\n"
-[[no_go.mistake]]
-path = "crates/harness-codeidx/src/resolve.rs"
 find = "/// What is left of a path below this one.\n"
 until = "fn folder_of("
 [[no_go.mistake]]
@@ -198,11 +195,7 @@ path = "crates/harness-codeidx/src/resolve.rs"
 find = "            folders,\n"
 [[no_go.mistake]]
 path = "crates/harness-codeidx/src/resolve.rs"
-find = "    /// True when a package of the project needs one that is not in it.\n"
-until = "    /// `@/a/b` and"
-[[no_go.mistake]]
-path = "crates/harness-codeidx/src/resolve.rs"
-find = "    /// The name and the folder of each module of Go.\n"
+find = "    /// The name and the place of each module of Go.\n"
 until = "    fn of_npm("
 [[no_go.mistake]]
 path = "crates/harness-codeidx/src/rules.rs"

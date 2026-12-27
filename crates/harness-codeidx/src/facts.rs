@@ -119,7 +119,8 @@ pub(crate) struct Facts {
     pub(crate) gaps: Vec<(GapKind, u32)>,
     /// What a type extends or implements, by the place of the type in the list of symbols.
     pub(crate) bases: Vec<(u32, String)>,
-    /// What something else asks for, with its name: in Rust the methods of a trait.
+    /// What something else asks for, with its name: in Rust the methods of a trait. When it is the name of what the symbol stands in, that one
+    /// asks for it, and each type with such a method fits, although it does not say so.
     pub(crate) given: Vec<(u32, String)>,
     /// Names of parameters and variables, also of those in functions. One can hide a name that an import gives.
     pub(crate) locals: HashSet<String>,

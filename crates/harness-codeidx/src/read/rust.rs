@@ -29,15 +29,21 @@ pub(crate) const RULES: Rules = Rules {
     inside: &[],
     grammar: |_| tree_sitter_rust::LANGUAGE,
     enter,
-    manifest: Some(("Cargo.toml", cargo)),
+    manifests: &[("Cargo.toml", cargo)],
     module: |resolver, at, module| resolver.rust(at, module),
-    is_foreign: |resolver, module, name| resolver.is_foreign_rust(module, name),
+    is_foreign: |resolver, _, module, name| resolver.is_foreign_rust(module, name),
+    // Types that the prelude or the standard library gives.
+    values: &[
+        "Arc", "BTreeMap", "BTreeSet", "Box", "Duration", "HashMap", "HashSet", "Instant",
+        "Option", "PathBuf", "Rc", "Result", "String", "Vec", "bool", "char", "f64", "i64", "str",
+        "u32", "u64", "usize",
+    ],
     is_folder_whole: false,
     // Macros go from file to file without an import.
     reaches: Some(Reach::Macros),
     constructors: &[],
     // The traits say it (`Facts::given`).
-    is_special: |_, _| false,
+    is_special: |_| false,
     calls_from_above: false,
 };
 

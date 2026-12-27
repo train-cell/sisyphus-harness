@@ -120,8 +120,20 @@ fn never_silent_about_a_name_that_is_made_at_run_time() {
     let main = "package main\n\nimport \"reflect\"\n\nfunc main() {\n\treflect.ValueOf(job).MethodByName(name()).Call(nil)\n}\n";
     let (_, is_complete, gaps) = callers("Job.start", main);
     assert!(!is_complete && gaps.contains(&GapKind::DynamicCall));
+    let plugin = "package main\n\nimport \"plugin\"\n\nfunc main() {\n\topened, _ := plugin.Open(\"a\")\n\topened.Lookup(name())\n}\n";
+    assert!(!callers("Run", plugin).1);
+    // `flag.Lookup(name)` finds no function.
+    let flag = plugin.replace("plugin", "flag");
+    assert!(callers("Run", &flag).1);
+    // What has no name at all here finds only methods that everybody can call.
     let nth = main.replace("MethodByName(name())", "Method(0)");
-    assert!(!callers("Job.start", &nth).1);
+    let start = JOB.1.replace("start", "Start");
+    let files = [
+        MODULE,
+        ("jobs/job.go", start.as_str()),
+        ("main.go", nth.as_str()),
+    ];
+    assert!(!of(&files, "Job.Start").1);
 }
 
 #[test]
@@ -139,7 +151,9 @@ fn never_blind_for_a_name_in_a_text() {
 #[test]
 fn never_silent_about_a_template_that_calls_methods() {
     let main = "package main\n\nimport \"text/template\"\n\nfunc main() {\n\ttemplate.Must(template.New(\"x\").Parse(\"{{.Start}}\")).Execute(out, job)\n}\n";
-    assert!(!callers("Job.start", main).1);
+    let start = JOB.1.replace("start", "Start");
+    let files = [MODULE, ("jobs/job.go", start.as_str()), ("main.go", main)];
+    assert!(!of(&files, "Job.Start").1);
     let page = ("page.tmpl", "{{.Start}}\n");
     assert!(!of(&[MODULE, JOB, page], "Job.start").1);
 }
@@ -148,8 +162,10 @@ fn never_silent_about_a_template_that_calls_methods() {
 fn never_silent_about_code_of_another_language() {
     let linked = "package main\n\nimport _ \"unsafe\"\n\n//go:linkname run example.com/bank/jobs.Run\nfunc run()\n\nfunc main() { run() }\n";
     assert!(!callers("Run", linked).1);
-    let given = "package main\n\nimport \"C\"\n\n//export Give\nfunc Give() {}\n\nfunc main() {}\n";
-    assert!(!of(&[MODULE, ("main.go", given)], "Give").1);
+    for mark in ["//export Give", "//go:wasmexport give"] {
+        let given = format!("package main\n\n{mark}\nfunc Give() {{}}\n\nfunc main() {{}}\n");
+        assert!(!of(&[MODULE, ("main.go", &given)], "Give").1, "{mark}");
+    }
     let assembler = ("jobs/run_arm64.s", "TEXT ·run(SB), $0\n\tCALL ·Run(SB)\n");
     assert!(!of(&[MODULE, RUN, assembler], "Run").1);
 }
@@ -754,4 +770,41 @@ fn never_blind_for_an_old_name_that_a_loop_writes() {
     let made =
         "package main\n\nvar row int\n\nfunc main() {\n\tselect {\n\tcase row := <-all:\n\t}\n}\n";
     assert_eq!(of(&[MODULE, ("main.go", made)], "row").0, [""; 0]);
+}
+
+#[test]
+fn never_blind_for_a_module_that_has_its_name_in_brackets() {
+    let module = (
+        "go.mod",
+        "module (\n\texample.com/bank // here\n)\n\nrequire (\n\tgithub.com/x/y v1.0.0\n)\n",
+    );
+    let main = "package main\n\nimport \"example.com/bank/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    assert_eq!(
+        of(&[module, RUN, ("main.go", main)], "Run").0,
+        ["main.go main"]
+    );
+}
+
+#[test]
+fn never_blind_when_another_type_with_the_same_name_has_the_method() {
+    let other = (
+        "other/big.go",
+        "package other\n\ntype Big struct{}\n\nfunc (b Big) start() {}\n",
+    );
+    for (within, call) in [
+        ("Job", "func (b Big) run() { b.start() }"),
+        ("starter", "func (b Big) run() { b.start() }"),
+        ("Job", "func run() { Big.start(made()) }"),
+    ] {
+        let text = format!(
+            "package jobs\n\ntype starter interface{{ start() }}\n\ntype Big struct{{ {within} }}\n\n{call}\n"
+        );
+        let (found, _, _) = of(&[MODULE, JOB, other, ("jobs/big.go", &text)], "Job.start");
+        let user = if call.contains("(b Big)") {
+            "Big.run"
+        } else {
+            "run"
+        };
+        assert_eq!(found, [format!("jobs/big.go {user}?")], "{within}: {call}");
+    }
 }

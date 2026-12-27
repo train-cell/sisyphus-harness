@@ -129,6 +129,12 @@ impl<'a> Meaning<'a> {
         )
     }
 
+    /// Whether two files are one, or stand in a folder that is one module.
+    pub(crate) fn is_beside(&self, one: usize, other: usize) -> bool {
+        let folder = whole_folder(&self.files[one]);
+        one == other || (folder.is_some() && folder == whole_folder(&self.files[other]))
+    }
+
     /// The same in the other files of its folder, where these are one module: what stands at the top of them, and no method.
     pub(crate) fn beside(&self, at: usize, name: &str) -> impl Iterator<Item = (Id, &'a Symbol)> {
         let file = &self.files[at];

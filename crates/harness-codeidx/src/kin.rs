@@ -46,14 +46,14 @@ fn is_quiet(base: &str) -> bool {
 }
 
 impl<'a> Meaning<'a> {
-    /// The names of the types that `before::last` means.
+    /// The types that `before::last` means, each with a file in which it stands.
     pub(crate) fn type_behind(
         &self,
         at: usize,
         one: &Use,
         before: &str,
         last: &str,
-    ) -> Vec<&'a str> {
+    ) -> BTreeSet<(usize, &'a str)> {
         let types = if before.is_empty() {
             self.alone(at, last)
         } else {
@@ -65,10 +65,11 @@ impl<'a> Meaning<'a> {
             };
             self.behind(at, &whole)
         };
-        let types = types.sure.into_iter().map(|id| self.symbol(id));
-        let names = types.filter(|symbol| is_type(symbol));
-        let names: BTreeSet<&str> = names.map(|symbol| symbol.name.as_str()).collect();
-        names.into_iter().collect()
+        let types = types.sure.into_iter().map(|id| (id.0, self.symbol(id)));
+        let types = types.filter(|(_, symbol)| is_type(symbol));
+        types
+            .map(|(at, symbol)| (at, symbol.name.as_str()))
+            .collect()
     }
 
     /// The type in whose body a symbol stands.
@@ -81,20 +82,37 @@ impl<'a> Meaning<'a> {
         around.find(|name| self.has_type(at, name))
     }
 
-    /// Adds what stands in the types above, when the type itself has nothing, and what stands in those below.
-    pub(crate) fn with_family(
+    /// Adds what `name` is in a type of the file `at`: what stands in it, or else in the types above, and what stands in those below. True
+    /// when only another type with its name has it, so that nobody knows what is meant.
+    pub(crate) fn in_type(
         &self,
         done: &mut Meant,
-        language: Language,
-        own: &'a str,
+        (at, own): (usize, &'a str),
         name: &str,
-    ) {
-        if done.sure.is_empty() {
+    ) -> bool {
+        let language = self.files[at].language;
+        let mut sure = self.members(std::iter::once(own), language, name);
+        let is_elsewhere = !sure.is_empty()
+            && !sure.iter().any(|id| self.is_beside(at, id.0))
+            && self.has_twin(at, own);
+        if sure.is_empty() {
             let above = self.family(&self.above, language, own);
-            done.sure = self.members(above, language, name);
+            sure = self.members(above, language, name);
         }
+        done.sure.append(&mut sure);
         let below = self.family(&self.below, language, own);
         done.guesses.extend(self.members(below, language, name));
+        is_elsewhere
+    }
+
+    /// Whether another place of the project has a type of this name too. In Rust a part of a type can stand anywhere, and it makes none.
+    fn has_twin(&self, at: usize, own: &str) -> bool {
+        let language = self.files[at].language;
+        let is_whole = |symbol: &Symbol| {
+            symbol.kind == Kind::Class || (is_type(symbol) && language != Language::Rust)
+        };
+        let mut all = self.named(language, own);
+        all.any(|(id, symbol)| is_whole(symbol) && !self.is_beside(at, id.0))
     }
 
     /// Everything above or below a type. It is looked for step by step, because the first ones can be enough.
@@ -185,22 +203,35 @@ impl<'a> Meaning<'a> {
         found
     }
 
+    /// What asks for a symbol (`Facts::given`).
+    fn given_to(&self, of: Id) -> impl Iterator<Item = &'a (u32, String)> {
+        // They stand in the order of the symbols.
+        let given = &self.files[of.0].facts.given;
+        let first = given.partition_point(|(own, _)| *own < of.1);
+        given[first..]
+            .iter()
+            .take_while(move |(own, _)| *own == of.1)
+    }
+
+    /// Whether a method has no body, and every type can have one that is meant, without a word about it.
+    pub(crate) fn is_asked_of_any(&self, of: Id) -> bool {
+        let container = &self.symbol(of).container;
+        self.given_to(of).any(|(_, asked_by)| asked_by == container)
+    }
+
     /// Whether the language or code of others can use it without its name: an operator, a conversion, the end of a value.
     pub(crate) fn is_implicit(&self, of: Id) -> bool {
         let (symbol, language) = (self.symbol(of), self.files[of.0].language);
         let rules = language.rules();
         let is_ours = |base: &str| self.is_type_of_ours(language, base);
-        // They stand in the order of the symbols.
-        let given = &self.files[of.0].facts.given;
-        let first = given.partition_point(|(own, _)| *own < of.1);
-        let mut given = given[first..].iter().take_while(|(own, _)| *own == of.1);
-        if given.any(|(_, asked_by)| !is_ours(asked_by)) {
+        let mut given = self.given_to(of);
+        if given.any(|(_, asked_by)| *asked_by != symbol.container && !is_ours(asked_by)) {
             return true;
         }
         if symbol.kind != Kind::Method {
             return false;
         }
-        let is_special = (rules.is_special)(&self.resolver, &symbol.name);
+        let is_special = (rules.is_special)(&symbol.name);
         let own = symbol.container.rsplit('.').next().unwrap_or_default();
         let is_foreign_base = |base: &&str| !is_ours(base) && !is_quiet(base);
         let mut above = self.above.get(&(language, own)).into_iter().flatten();

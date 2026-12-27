@@ -23,13 +23,25 @@ pub(crate) const RULES: Rules = Rules {
     inside: &["ipynb", "pyx"],
     grammar: |_| tree_sitter_python::LANGUAGE,
     enter,
-    manifest: None,
-    module: |resolver, at, module| Target::sure(resolver.python(at, module)),
-    is_foreign: |resolver, module, name| resolver.is_foreign_python(module, name),
+    manifests: &[],
+    module: |resolver, at, module| Target::of(resolver.python(at, module), false),
+    is_foreign: |resolver, _, module, name| resolver.is_foreign_python(module, name),
+    values: &[
+        "bytes",
+        "dict",
+        "float",
+        "frozenset",
+        "int",
+        "list",
+        "object",
+        "set",
+        "str",
+        "tuple",
+    ],
     is_folder_whole: false,
     reaches: None,
     constructors: &["__init__", "__new__", "__post_init__"],
-    is_special: |_, name| name.starts_with("__") && name.ends_with("__"),
+    is_special: |name| name.starts_with("__") && name.ends_with("__"),
     calls_from_above: true,
 };
 
@@ -150,9 +162,21 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
                 "pattern_list" | "tuple_pattern" | "as_pattern_target"
             ) || (matches!(parent, "for_statement" | "for_in_clause")
                 && reader.part == "left");
+            let is_named = reader.levels.last().and_then(|level| level.before[0]);
+            // In `case` nothing says whether `[name]`, `*name` and `x as name` ask for a value or make one.
+            if matches!(parent, "dotted_name" | "splat_pattern")
+                || is_named.is_some_and(|before| before.kind() == "as")
+            {
+                reader.local(node);
+            }
             if is_a_use(reader) && !is_bound {
                 reader.uses(node, reader.text(node), "", false);
-            } else if !reader.is_called() && parent != "keyword_argument" {
+            } else if !reader.is_called()
+                && !matches!(
+                    parent,
+                    "keyword_argument" | "function_definition" | "class_definition"
+                )
+            {
                 reader.local(node);
             }
             false

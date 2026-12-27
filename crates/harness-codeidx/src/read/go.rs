@@ -3,6 +3,7 @@
 use super::{Reader, is_word};
 use crate::facts::{GapKind, Kind, Language, Via};
 use crate::index::Package;
+use crate::names::is_self;
 use crate::rules::Rules;
 use tree_sitter::Node;
 
@@ -28,43 +29,34 @@ pub(crate) const RULES: Rules = Rules {
     inside: &["s", "tmpl", "gotmpl", "gohtml"],
     grammar: |_| tree_sitter_go::LANGUAGE,
     enter,
-    manifest: Some(("go.mod", module)),
-    module: |resolver, _, module| resolver.go(module),
-    is_foreign: |resolver, module, _| resolver.is_foreign_go(module),
+    manifests: &[("go.mod", module), ("go.work", module)],
+    module: |resolver, at, module| resolver.go(at, module),
+    is_foreign: |resolver, at, module, _| resolver.is_foreign_go(at, module),
+    values: &[],
     is_folder_whole: true,
     reaches: None,
     constructors: &[],
-    // Everything from outside can ask for a method with a large first letter. The language itself asks only for these.
-    is_special: |resolver, name| {
-        name.starts_with(char::is_uppercase)
-            && (OF_THE_LANGUAGE.split(' ').any(|own| own == name)
-                || resolver.needs_others("go.mod"))
-    },
+    // Code from outside can ask for each method with a large first letter: by an interface, by its name as a text, or for all of them.
+    is_special: |name| name.starts_with(char::is_uppercase),
     calls_from_above: false,
 };
 
-/// Methods of the interfaces that come with the language.
-const OF_THE_LANGUAGE: &str = "As At Bounds Close ColorModel Deadline Done Enabled Err Error Format GobDecode GobEncode \
-    GoString Handle Is Len Less MarshalBinary MarshalJSON MarshalText MarshalXML Open Pop Push \
-    Read ReadFrom RoundTrip Scan Seek ServeHTTP Set String Swap UnmarshalBinary UnmarshalJSON \
-    UnmarshalText Unwrap Value Write";
-
-/// The names of the module and of those that it needs. `require (`, `name version`, `)`.
+/// The name of the module, and the folders that stand in for others: `replace other v1.0.0 => ./folder`, alone or in brackets.
 fn module(text: &str) -> Package {
     let mut done = Package::default();
-    let mut is_open = false;
-    for line in text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or(line))
-    {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let name = |word: &str| word.trim_matches(['"', '`']).to_owned();
+    for line in text.lines().filter_map(|line| line.split("//").next()) {
+        let words = line.split_whitespace().filter(|word| *word != "replace");
+        let words: Vec<&str> = words.map(|word| word.trim_matches(['"', '`'])).collect();
         match words[..] {
-            ["module", own] => done.name = name(own),
-            ["require", "("] => is_open = true,
-            [")"] => is_open = false,
-            ["require", other, _] => drop(done.needs.insert(name(other), name(other))),
-            [other, _] if is_open => drop(done.needs.insert(name(other), name(other))),
+            // The brackets can stand here too, and the name in a line below.
+            ["module", own] | [own]
+                if done.name.is_empty() && own.starts_with(char::is_alphanumeric) =>
+            {
+                own.clone_into(&mut done.name);
+            }
+            [old, "=>", new] | [old, _, "=>", new] if new.starts_with('.') => {
+                done.entries.insert(old.to_owned(), new.to_owned());
+            }
             _ => {}
         }
     }
@@ -80,7 +72,8 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
         "comment" => {
             // The function has another name for the linker, or for C.
             let text = reader.text(node);
-            if text.starts_with("//go:linkname ") || text.starts_with("//export ") {
+            let marks = ["//go:linkname ", "//go:wasmexport ", "//export "];
+            if marks.iter().any(|mark| text.starts_with(mark)) {
                 reader.gap(GapKind::DynamicCall, node);
             }
             false
@@ -96,7 +89,7 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             };
             let own = reader.define(node, name, kind, container, true);
             if ["init", "main"].contains(&name) {
-                reader.facts.given.push((own, String::new()));
+                reader.facts.given.push((own, "go".to_owned()));
             }
             true
         }
@@ -115,7 +108,8 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
         "method_elem" => {
             let name = reader.field(node, "name").unwrap_or_default();
             let container = reader.container();
-            reader.define(node, name, Kind::Method, container, true);
+            let own = reader.define(node, name, Kind::Method, container.clone(), true);
+            reader.facts.given.push((own, container));
             true
         }
         "type_spec" | "type_alias" => {
@@ -160,7 +154,7 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             }
             true
         }
-        "short_var_declaration" | "range_clause" | "receive_statement" => {
+        "short_var_declaration" | "range_clause" | "receive_statement" if makes(node) => {
             names(reader, node, "left");
             true
         }
@@ -238,13 +232,16 @@ fn above<'a>(reader: &Reader<'a>, steps: usize) -> Option<Node<'a>> {
     reader.levels.iter().rev().nth(steps)?.parent
 }
 
-/// True for a name on the left side of `:=` or `range`.
+/// `:=` makes names, and `=` writes old ones.
+fn makes(node: Node<'_>) -> bool {
+    node.children(&mut node.walk())
+        .any(|part| part.kind() == ":=")
+}
+
+/// True for a name on the left side of `:=`.
 fn is_new(reader: &Reader<'_>) -> bool {
     let (list, around) = (above(reader, 0), above(reader, 1));
-    around.is_some_and(|around| {
-        ["short_var_declaration", "range_clause"].contains(&around.kind())
-            && around.child_by_field_name("left") == list
-    })
+    around.is_some_and(|around| around.child_by_field_name("left") == list && makes(around))
 }
 
 /// Keeps the names that a declaration makes. One of them can hide the value to which the method belongs.
@@ -291,26 +288,23 @@ fn selected<'a>(reader: &mut Reader<'a>, node: Node<'a>, whole: Node<'a>, is_cal
         ("operand", "field")
     };
     let before = bare(reader.field(whole, before).unwrap_or_default());
-    let is_own = !before.is_empty() && before == reader.own;
     let name = reader.field(whole, name).unwrap_or_default();
-    reader.uses(node, name, if is_own { "self" } else { before }, is_call);
+    let before = match before {
+        own if !own.is_empty() && own == reader.own => "self",
+        // Here it is a name like any other.
+        other if is_self(other) => "?",
+        other => other,
+    };
+    reader.uses(node, name, before, is_call);
 }
 
-/// `value.MethodByName("Run")`, `plugin.Lookup("Run")`, `template.Execute(…)`: here a text says what is called.
+/// `value.MethodByName("Run")`, `plugin.Lookup("Run")`: here a text says what is called. A template and `Method(0)` need no word: they find
+/// only what everybody outside can ask for.
 fn by_text<'a>(reader: &mut Reader<'a>, node: Node<'a>, callee: Node<'a>) {
-    let has = |module: &str| {
-        reader
-            .facts
-            .imports
-            .iter()
-            .any(|import| import.module.ends_with(module))
-    };
-    let name = reader.field(callee, "field").unwrap_or_default();
-    let is_open = match name {
+    let mut imports = reader.facts.imports.iter();
+    let is_open = match reader.field(callee, "field").unwrap_or_default() {
         "MethodByName" | "FieldByName" => true,
-        "Lookup" => has("plugin"),
-        "Method" => has("reflect"),
-        "Execute" | "ExecuteTemplate" => has("/template"),
+        "Lookup" => imports.any(|import| import.module == "plugin"),
         _ => return,
     };
     let first = node
@@ -318,7 +312,7 @@ fn by_text<'a>(reader: &mut Reader<'a>, node: Node<'a>, callee: Node<'a>) {
         .and_then(|all| all.named_child(0));
     let text = first.filter(|first| first.kind().ends_with("string_literal"));
     let text = text.map(|first| reader.text(first).trim_matches(['"', '`']));
-    match text.filter(|text| is_word(text) && !name.starts_with("Execute")) {
+    match text.filter(|text| is_word(text)) {
         Some(text) => reader.uses_via(Via::Name, node, text, "?", true),
         None if is_open => reader.gap(GapKind::DynamicCall, node),
         None => {}

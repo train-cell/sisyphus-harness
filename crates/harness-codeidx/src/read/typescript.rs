@@ -37,14 +37,44 @@ pub(crate) const RULES: Rules = Rules {
         }
     },
     enter,
-    manifest: Some(("package.json", npm)),
+    manifests: &[("package.json", npm)],
     module: |resolver, at, module| resolver.typescript(at, module),
-    is_foreign: |resolver, module, name| resolver.is_foreign_typescript(module, name),
+    is_foreign: |resolver, _, module, _| resolver.is_foreign_typescript(module),
+    values: &[
+        "Array",
+        "Atomics",
+        "BigInt",
+        "Buffer",
+        "Date",
+        "Error",
+        "Intl",
+        "JSON",
+        "Map",
+        "Math",
+        "Number",
+        "Object",
+        "Promise",
+        "Proxy",
+        "Reflect",
+        "RegExp",
+        "Set",
+        "String",
+        "Symbol",
+        "URL",
+        "WeakMap",
+        "console",
+        "crypto",
+        "document",
+        "localStorage",
+        "navigator",
+        "performance",
+        "process",
+    ],
     is_folder_whole: false,
     // Everything in a script that is no module.
     reaches: Some(Reach::Scripts),
     constructors: &["constructor"],
-    is_special: |_, name| {
+    is_special: |name| {
         ["toString", "valueOf", "toJSON", "then"].contains(&name) || name.starts_with('[')
     },
     calls_from_above: true,
@@ -192,7 +222,7 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             let is_of_loop = reader.parent() == "for_in_statement" && reader.part == "left";
             if is_a_use(reader) && !is_of_loop {
                 reader.uses(node, reader.text(node), "", false);
-            } else if !reader.is_called() {
+            } else if !reader.is_called() && !reader.parent().ends_with("_declaration") {
                 reader.local(node);
             }
             false

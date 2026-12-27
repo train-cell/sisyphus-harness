@@ -6,7 +6,7 @@ mod common;
 
 use common::{Case, open};
 
-const PYTHON: [Case; 25] = [
+const PYTHON: [Case; 29] = [
     (
         "run",
         "b.py",
@@ -272,6 +272,62 @@ const PYTHON: [Case; 25] = [
             (
                 "b.py",
                 "from tools import *\n\ndef x():\n    console.log()\n",
+            ),
+        ],
+    ),
+    // The type of the call has the method from above, and another type with its name has one of its own.
+    (
+        "Base.open",
+        "b.py",
+        &[
+            ("a.py", "class Vault:\n    def open(self): ...\n"),
+            ("base.py", "class Base:\n    def open(self): ...\n"),
+            (
+                "b.py",
+                "from base import Base\n\nclass Vault(Base):\n    def x(self):\n        self.open()\n",
+            ),
+        ],
+    ),
+    // `case` gives a name to a part of the value.
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x(y):\n    match y:\n        case [jobs]:\n            jobs.run()\n",
+            ),
+        ],
+    ),
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x(y):\n    match y:\n        case [1, *jobs]:\n            jobs.run()\n",
+            ),
+        ],
+    ),
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x(y):\n    match y:\n        case int() as jobs:\n            jobs.run()\n",
             ),
         ],
     ),

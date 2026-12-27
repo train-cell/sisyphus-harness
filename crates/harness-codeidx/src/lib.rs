@@ -9,7 +9,6 @@
 
 mod changes;
 mod desk;
-mod everywhere;
 mod facts;
 mod graph;
 mod index;

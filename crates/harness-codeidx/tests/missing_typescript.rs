@@ -8,7 +8,7 @@ use common::{Case, open};
 
 const PARSE: (&str, &str) = ("a.ts", "export function parse() {}\n");
 
-const TYPESCRIPT: [Case; 30] = [
+const TYPESCRIPT: [Case; 31] = [
     // The title of a group or a test is no name of the code.
     (
         "parse",
@@ -355,6 +355,19 @@ const TYPESCRIPT: [Case; 30] = [
         &[
             ("a.ts", "export class Vault { add() {} }\n"),
             ("b.ts", "export const x = () => set.add();\n"),
+        ],
+    ),
+    // The type of the call has the method from above, and another type with its name has one of its own.
+    (
+        "Base.open",
+        "b.ts",
+        &[
+            ("a.ts", "export class Vault { open() {} }\n"),
+            ("base.ts", "export class Base { open() {} }\n"),
+            (
+                "b.ts",
+                "import { Base } from \"./base\";\nclass Vault extends Base { x() { this.open(); } }\n",
+            ),
         ],
     ),
 ];
