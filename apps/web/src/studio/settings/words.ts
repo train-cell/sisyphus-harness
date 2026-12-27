@@ -272,7 +272,7 @@ export const useSettingsWords = wordsOf(
           other_computers: {
             title: "Commands on another computer",
             sends:
-              "The words of a command and the settings that you have named for that computer, encrypted. You are asked before each command. What the command does there is held back by nothing of ours.",
+              "The words of a command and the settings that you have named for that computer, encrypted. To find it, your computer asks a DNS server for its address, and that server sees its name. You are asked before each command. What the command does there is held back by nothing of ours.",
             off: "Turn the switch off, or remove the place.",
           },
           home_network: {
@@ -1226,7 +1226,7 @@ export const useSettingsWords = wordsOf(
           other_computers: {
             title: "Εντολές σε άλλον υπολογιστή",
             sends:
-              "Τα λόγια μιας εντολής και τις ρυθμίσεις που έχεις ορίσει για εκείνον τον υπολογιστή, κρυπτογραφημένα. Σε ρωτά πριν από κάθε εντολή. Ό,τι κάνει η εντολή εκεί δεν το περιορίζει τίποτα δικό μας.",
+              "Τα λόγια μιας εντολής και τις ρυθμίσεις που έχεις ορίσει για εκείνον τον υπολογιστή, κρυπτογραφημένα. Για να τον βρει, ο υπολογιστής σου ζητά τη διεύθυνσή του από έναν διακομιστή DNS, που βλέπει το όνομά του. Σε ρωτά πριν από κάθε εντολή. Ό,τι κάνει η εντολή εκεί δεν το περιορίζει τίποτα δικό μας.",
             off: "Κλείσε τον διακόπτη ή βγάλε τη θέση.",
           },
           home_network: {
