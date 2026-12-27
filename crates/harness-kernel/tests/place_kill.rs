@@ -108,7 +108,12 @@ fn running() -> (Scene, common::Client) {
     let line =
         json!({"jsonrpc": "2.0", "id": "doomed", "method": "trust.run_place", "params": run});
     client.send_raw(&line.to_string());
-    wait_for(|| (count(&scene) == 1).then_some(()));
+    // An answer before that is a refusal, and it says why.
+    wait_for(|| {
+        let answer = client.has_message().then(|| client.read_raw());
+        assert_eq!(answer, None, "the command has not begun");
+        (count(&scene) == 1).then_some(())
+    });
     assert_eq!(scene.daemon.containers().len(), 1);
     (scene, client)
 }
