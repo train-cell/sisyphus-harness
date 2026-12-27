@@ -12,7 +12,7 @@ import { call, newCommand, PhoneFailed, Unreachable } from "./api.ts";
 import { ChangeFacts, useChangeCard } from "./change.tsx";
 import { timeIn, useLive } from "./context.ts";
 import { Icon, State } from "./icons.tsx";
-import { usePolled } from "./poll.ts";
+import { usePolled, whyNotRead } from "./poll.ts";
 
 /** Past this size the details are not shown here: a part of them could be hidden, and nobody decides by what they cannot see. */
 const SHOWN_MAX = 4000;
@@ -168,7 +168,7 @@ export function Approvals() {
       ) : null}
       {failure !== undefined ? (
         <State sign="warn" role="alert">
-          {words.readFailed}
+          {whyNotRead(failure, words)}
         </State>
       ) : null}
       {phone !== null && !phone.acts ? (

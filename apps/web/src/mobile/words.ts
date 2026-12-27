@@ -127,7 +127,7 @@ export const en = {
   phoneName: "Phone",
   broughtWords:
     "The picture has brought the four words. Give the phone a name and press Pair phone.",
-  readFailed: "The server does not answer. What you see here is from before.",
+  readFailed: "The server does not answer. Whatever stands here is from before.",
   needsHttps:
     "This page is open without a secure address (https), so this phone gives it no microphone and cannot install it. Reading, writing and answering work. MOBILE.md on the computer says how to set up the certificate.",
   firstProof: "What proves the last result",
@@ -401,7 +401,7 @@ export const el: Words = {
   phoneName: "Τηλέφωνο",
   broughtWords:
     "Η εικόνα έφερε τις τέσσερις λέξεις. Δώσε ένα όνομα στο τηλέφωνο και πάτησε Σύνδεση τηλεφώνου.",
-  readFailed: "Ο διακομιστής δεν απαντά. Ό,τι βλέπεις εδώ είναι από πριν.",
+  readFailed: "Ο διακομιστής δεν απαντά. Ό,τι φαίνεται εδώ είναι από πριν.",
   needsHttps:
     "Η σελίδα άνοιξε χωρίς ασφαλή διεύθυνση (https), γι' αυτό το τηλέφωνο δεν της δίνει μικρόφωνο και δεν μπορεί να την εγκαταστήσει. Η ανάγνωση, το γράψιμο και οι απαντήσεις δουλεύουν. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
   firstProof: "Τι αποδεικνύει το τελευταίο αποτέλεσμα",

@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
-import type { PhoneStatus } from "../../../packages/bff/src/wire.ts";
+import { API_VERSION, type PhoneStatus } from "../../../packages/bff/src/wire.ts";
 import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, dataOf, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
@@ -171,6 +171,39 @@ test.describe("the status on a phone", () => {
     await phone.close();
   });
 
+  test("a refusal of the server is no broken line, and a refusal because of too many requests is waited out in silence", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await phoneIn(context, await serve(), "Refused status phone", false);
+    const refuse = (status: number, code: string) =>
+      phone.route("**/api/v1/mobile/status", (route) =>
+        // stands in: a server whose kernel is away, and one that has answered this phone too often. Both have the form of the real refusal.
+        route.fulfill({
+          status,
+          json: { v: API_VERSION, ok: false, error: { code, message: "not now", retry: "safe" } },
+        }),
+      );
+    await refuse(503, "ERR_UNAVAILABLE");
+    await phone.getByRole("button", { name: "Status" }).click();
+    await expect(block(phone, "Server")).toContainText(
+      "This could not be read right now.",
+      IN_TIME,
+    );
+    await expect(phone.locator("header .state")).toHaveText("Connected");
+    await phone.unroute("**/api/v1/mobile/status");
+    await expect(block(phone, "Server")).toContainText("It answers this phone", IN_TIME);
+    await refuse(429, "ERR_TOO_MANY");
+    const again = phone.waitForResponse(
+      (one) => one.url().endsWith("/mobile/status") && one.status() === 429,
+    );
+    await again;
+    await expect(block(phone, "Server")).toContainText("It answers this phone");
+    await expect(phone.locator("header .state")).toHaveText("Connected");
+    await phone.unrouteAll({ behavior: "ignoreErrors" });
+    await phone.close();
+  });
+
   test("the facts are the ones that the server gave, and not of another look", async ({
     context,
   }) => {
@@ -182,7 +215,7 @@ test.describe("the status on a phone", () => {
     // The line breaks: what stands there is from before, and the page says so.
     await phone.route("**/api/v1/mobile/status", (route) => route.abort("failed"));
     await expect(block(phone, "Server")).toContainText(
-      "The server does not answer. What you see here is from before.",
+      "The server does not answer. Whatever stands here is from before.",
       { timeout: 25_000 },
     );
     channel = async () => "off";

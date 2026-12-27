@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { exposed } from "../ui/text.ts";
 import { timeIn, useLive } from "./context.ts";
 import { State } from "./icons.tsx";
-import { usePolled } from "./poll.ts";
+import { usePolled, whyNotRead } from "./poll.ts";
 
 const EVERY_MS = 15_000;
 const GIGABYTE = 1_073_741_824;
@@ -25,7 +25,7 @@ export function Status() {
       <Block label={words.statusServer}>
         {failure !== undefined ? (
           <State sign="fail" role="alert">
-            {data === undefined ? words.statusFailed : words.readFailed}
+            {whyNotRead(failure, words)}
           </State>
         ) : data === undefined ? (
           <State sign="wait" role="status">

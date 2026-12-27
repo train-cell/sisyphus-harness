@@ -2,6 +2,15 @@
 import { useEffect, useState } from "react";
 import { call, isWithdrawn, PhoneFailed } from "./api.ts";
 import { useLive } from "./context.ts";
+import type { Words } from "./words.ts";
+
+/** Too many requests in one minute. The server is there and the data are too, so the page waits this long and says nothing. */
+const TOO_MANY = 429;
+const TOO_MANY_WAIT_MS = 15_000;
+
+/** Why something was not read: the server answered and could not, or nobody answered. */
+export const whyNotRead = (failure: unknown, words: Words): string =>
+  failure instanceof PhoneFailed ? words.statusFailed : words.readFailed;
 
 export interface Polled<T> {
   readonly data: T | undefined;
@@ -30,6 +39,7 @@ export function usePolled<T>(path: string | null, everyMs: number): Polled<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const look = async (): Promise<void> => {
+      let wait = everyMs;
       try {
         const data = await call<T>("GET", path, undefined, controller.signal);
         if (!alive) return;
@@ -41,11 +51,13 @@ export function usePolled<T>(path: string | null, everyMs: number): Polled<T> {
           withdrawn("signedOut");
           return;
         }
-        setState((before) => (before.path === path ? { ...before, failure } : { path, failure }));
         // A refusal is an answer: the line is there.
         reportLink(failure instanceof PhoneFailed);
+        if (failure instanceof PhoneFailed && failure.status === TOO_MANY) wait = TOO_MANY_WAIT_MS;
+        else
+          setState((before) => (before.path === path ? { ...before, failure } : { path, failure }));
       }
-      if (alive && everyMs > 0) timer = setTimeout(next, everyMs);
+      if (alive && wait > 0) timer = setTimeout(next, wait);
     };
     // A phone in a pocket reads nothing. It looks again when somebody takes it out.
     const next = (): void => {

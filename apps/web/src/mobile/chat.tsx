@@ -6,7 +6,7 @@ import { useLive } from "./context.ts";
 import { Conversation } from "./conversation.tsx";
 import type { Draft } from "./draft.ts";
 import { State } from "./icons.tsx";
-import type { Polled } from "./poll.ts";
+import { type Polled, whyNotRead } from "./poll.ts";
 import { Sessions } from "./sessions.tsx";
 
 export interface Talk {
@@ -60,7 +60,7 @@ export function Listed({ talk }: { readonly talk: Talk }) {
     <>
       {failure !== undefined ? (
         <State sign="warn" role="alert">
-          {words.readFailed}
+          {whyNotRead(failure, words)}
         </State>
       ) : null}
       {data === undefined && failure === undefined ? (

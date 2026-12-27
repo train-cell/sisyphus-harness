@@ -132,7 +132,11 @@ function Recorder({ talk }: { readonly talk: Talk }) {
     const made = recording.current;
     recording.current = null;
     press.current = null;
-    if (made === null) return;
+    if (made === null) {
+      // The second tap came while the microphone still opened: `begin` lets go of it, and nothing was recorded.
+      setPhase("idle");
+      return;
+    }
     const length = made.seconds;
     const sound = made.end();
     if (length < SHORTEST_S) {
