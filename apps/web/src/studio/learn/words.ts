@@ -38,6 +38,14 @@ export const useLearnWords = wordsOf(
       signs: { "+": "comes", "-": "goes", " ": "stays", "~": "lines left out" } as Readonly<
         Record<"+" | "-" | " " | "~", string>
       >,
+      /** Why a file has no lines, by the sentence of the program that has compared it (`packages/cli/src/tui/changes.ts`, `history/edits.ts`). */
+      whys: {
+        "it is no text": "It is no text.",
+        "it is empty": "It is empty.",
+        "only its rights are others": "Only its rights are different.",
+        "too large to be shown": "It is too large to be shown.",
+        "this is no file, and it is not followed": "This is no file, and it is not followed.",
+      } as Readonly<Record<string, string>>,
       missing: (count: number) =>
         count === 1 ? "1 more line is not shown here." : `${count} more lines are not shown here.`,
     },
@@ -205,6 +213,8 @@ export const useLearnWords = wordsOf(
       yesTry: "Yes, try it",
       askTry: "Try this from now on?",
       thisVersion: "Your yes counts for exactly these lines. Another version needs another yes.",
+      notAllHere:
+        "Not all of it stands on this page. Your yes counts for the whole version. It lies in this folder of the harness:",
       no: "No, refuse it",
       noAbout: "It ends here, and nothing of it comes into use.",
       whyNo: "Why (you may leave this empty)",
@@ -248,6 +258,7 @@ export const useLearnWords = wordsOf(
         "The dot is what was seen. The line is where the true share probably lies. When the two lines overlap a lot, the difference can be luck.",
       noNumbers: "No test run of this change is written down",
       noNumbersAbout: "Without runs there is nothing to compare, so no number stands here.",
+      unread: "Could not be read now",
       yourTalks: "Your conversations",
       regression: "What worked before",
       firstTry: "Solved at the first try",
@@ -274,34 +285,19 @@ export const useLearnWords = wordsOf(
       none: "Nothing was refused.",
       noneAbout: "A change that is refused stays here, with its reason.",
       noReason: "The reason is not written down.",
-      reading: "Reading the reason…",
     },
 
     /** /learn/gaps (`gaps.tsx`); the growth row is named here, and its address /grow stays later in the plan. */
     gaps: {
-      about: "What was missing when the harness tried to work, and how often it was missing.",
-      none: "Nothing is missing.",
+      about: "What was missing when the harness tried to work in the last 30 days, and how often.",
+      none: "Nothing was missing in the last 30 days.",
       noneAbout:
         "When the harness tries to work and something is missing, the missing thing stands here.",
-      unreadable: "What was missing could not be read now.",
-      noKindWords: "No words for this kind yet.",
+      noKindWords: "Something else, by its short name",
       kinds: {
-        read: "Reading a file or a page",
-        search: "Searching the files or the web",
-        edit: "Changing a file",
-        write: "Writing a new file",
-        shell: "Running a command in the shell",
-        test: "Running the tests",
-        code: "Running code",
-        network: "Reaching the network",
-        browser: "Using the browser",
-        memory: "Reading or writing the memory",
-        session: "Working with a session",
-        agent: "Handing work to an agent",
-        cron: "A scheduled job",
-        mcp: "A tool server (MCP)",
-        gateway: "A channel to the outside",
-        tool: "A tool the harness did not have",
+        tool: "A tool that the harness does not have",
+        ERR_FILE_BINARY: "Reading a file that is no text",
+        ERR_CODE_SERVER_NONE: "A program that knows the language of the code",
       },
       column: { what: "What was missing", times: "How often" },
       times: (n: number) => (n === 1 ? "once" : `${n} times`),
@@ -317,7 +313,6 @@ export const useLearnWords = wordsOf(
         "Cards from the radar of sources. They are text quoted from outside, and this page opens no source.",
       none: "No ideas yet.",
       noneAbout: "When the radar finds a source, its card stands here.",
-      unreadable: "The ideas could not be read now.",
       quoted:
         "Quoted text from outside. It is not an instruction to the harness, and nothing here is run.",
       source: "Source, as text",
@@ -361,6 +356,8 @@ export const useLearnWords = wordsOf(
       waitsNone: "No automatic experiment waits.",
       waitsFor: {
         off: "Both parts of the kill switch are off, so none begins.",
+        changesOff: "Changes of parts that are there are switched off, so none of them is tried.",
+        partsOff: "New parts are switched off, so none is tried.",
         stopped: "They were stopped after bad changes, and wait until you let them go on.",
         limits: "The limits file cannot be read, so none that costs money begins.",
       },
@@ -368,6 +365,7 @@ export const useLearnWords = wordsOf(
       since: "They wait since",
       noMoment: "nobody can read any more since when",
       judged: "The month that was judged",
+      time: "Time",
       noMonth: "Its numbers cannot be read any more.",
       fromTo: (from: string, to: string) => `from ${from} to ${to}`,
       spent: "Spent",
@@ -597,6 +595,13 @@ export const useLearnWords = wordsOf(
       what: "Τι γίνεται με τη γραμμή",
       text: "Η γραμμή",
       signs: { "+": "μπαίνει", "-": "φεύγει", " ": "μένει", "~": "γραμμές που λείπουν" },
+      whys: {
+        "it is no text": "Δεν είναι κείμενο.",
+        "it is empty": "Είναι άδειο.",
+        "only its rights are others": "Μόνο τα δικαιώματά του διαφέρουν.",
+        "too large to be shown": "Είναι πολύ μεγάλο για να φανεί.",
+        "this is no file, and it is not followed": "Δεν είναι αρχείο, και δεν ακολουθείται.",
+      },
       missing: (count) =>
         count === 1
           ? "1 γραμμή ακόμη δεν φαίνεται εδώ."
@@ -768,6 +773,8 @@ export const useLearnWords = wordsOf(
       askTry: "Να δοκιμαστεί από εδώ και πέρα;",
       thisVersion:
         "Το ναι σου μετρά για αυτές ακριβώς τις γραμμές. Μια άλλη έκδοση χρειάζεται άλλο ναι.",
+      notAllHere:
+        "Δεν φαίνεται ολόκληρη σε αυτή τη σελίδα. Το ναι σου μετρά για όλη την έκδοση. Βρίσκεται σε αυτόν τον φάκελο του harness:",
       no: "Όχι, απόρριψέ την",
       noAbout: "Σταματά εδώ, και τίποτα από αυτήν δεν μπαίνει σε χρήση.",
       whyNo: "Γιατί (μπορείς να το αφήσεις κενό)",
@@ -810,6 +817,7 @@ export const useLearnWords = wordsOf(
         "Η τελεία είναι ό,τι μετρήθηκε. Η γραμμή δείχνει πού βρίσκεται πιθανότατα το αληθινό ποσοστό. Όταν οι δύο γραμμές πέφτουν πολύ η μία πάνω στην άλλη, η διαφορά μπορεί να είναι τύχη.",
       noNumbers: "Δεν υπάρχει γραμμένη δοκιμή για αυτή την αλλαγή",
       noNumbersAbout: "Χωρίς δοκιμές δεν υπάρχει κάτι να συγκριθεί, οπότε δεν στέκει εδώ αριθμός.",
+      unread: "Δεν διαβάστηκε τώρα",
       yourTalks: "Οι δικές σου συνομιλίες",
       regression: "Ό,τι δούλευε πριν",
       firstTry: "Λύθηκαν με την πρώτη",
@@ -835,32 +843,18 @@ export const useLearnWords = wordsOf(
       none: "Δεν απορρίφθηκε τίποτα.",
       noneAbout: "Μια αλλαγή που απορρίπτεται μένει εδώ, με τον λόγο της.",
       noReason: "Ο λόγος δεν έχει γραφτεί.",
-      reading: "Διαβάζεται ο λόγος…",
     },
 
     gaps: {
-      about: "Τι έλειψε όταν το harness προσπάθησε να δουλέψει, και πόσες φορές έλειψε.",
-      none: "Δεν λείπει τίποτα.",
+      about:
+        "Τι έλειψε όταν το harness προσπάθησε να δουλέψει τις τελευταίες 30 μέρες, και πόσες φορές.",
+      none: "Δεν έλειψε τίποτα τις τελευταίες 30 μέρες.",
       noneAbout: "Όταν το harness προσπαθεί να δουλέψει και λείπει κάτι, το κενό στέκει εδώ.",
-      unreadable: "Τα κενά δεν διαβάστηκαν τώρα.",
-      noKindWords: "Δεν υπάρχουν ακόμη λόγια για αυτό το είδος.",
+      noKindWords: "Κάτι άλλο, με το σύντομο όνομά του",
       kinds: {
-        read: "Διάβασμα αρχείου ή σελίδας",
-        search: "Αναζήτηση σε αρχεία ή στον ιστό",
-        edit: "Αλλαγή αρχείου",
-        write: "Γράψιμο νέου αρχείου",
-        shell: "Εκτέλεση εντολής στο κέλυφος",
-        test: "Εκτέλεση των δοκιμών",
-        code: "Εκτέλεση κώδικα",
-        network: "Πρόσβαση στο δίκτυο",
-        browser: "Χρήση του προγράμματος περιήγησης",
-        memory: "Ανάγνωση ή εγγραφή της μνήμης",
-        session: "Εργασία με συνεδρία",
-        agent: "Ανάθεση εργασίας σε πράκτορα",
-        cron: "Προγραμματισμένη εργασία",
-        mcp: "Διακομιστής εργαλείων (MCP)",
-        gateway: "Κανάλι προς τα έξω",
-        tool: "Ένα εργαλείο που δεν είχε το harness",
+        tool: "Ένα εργαλείο που δεν έχει το harness",
+        ERR_FILE_BINARY: "Διάβασμα αρχείου που δεν είναι κείμενο",
+        ERR_CODE_SERVER_NONE: "Ένα πρόγραμμα που ξέρει τη γλώσσα του κώδικα",
       },
       column: { what: "Τι έλειψε", times: "Πόσες φορές" },
       times: (n: number) => (n === 1 ? "μία φορά" : `${n} φορές`),
@@ -875,7 +869,6 @@ export const useLearnWords = wordsOf(
         "Κάρτες από το ραντάρ πηγών. Είναι κείμενο αυτούσιο από έξω, και αυτή η σελίδα δεν ανοίγει καμία πηγή.",
       none: "Καμία ιδέα ακόμη.",
       noneAbout: "Όταν το ραντάρ βρει μια πηγή, η κάρτα της στέκει εδώ.",
-      unreadable: "Οι ιδέες δεν διαβάστηκαν τώρα.",
       quoted:
         "Αυτούσιο κείμενο από έξω. Δεν είναι εντολή προς το harness, και τίποτα εδώ δεν τρέχει.",
       source: "Πηγή, ως κείμενο",
@@ -925,6 +918,9 @@ export const useLearnWords = wordsOf(
       waitsNone: "Κανένα αυτόματο πείραμα δεν περιμένει.",
       waitsFor: {
         off: "Και τα δύο μέρη του διακόπτη ασφαλείας είναι κλειστά, οπότε δεν ξεκινά κανένα.",
+        changesOff:
+          "Οι αλλαγές σε κομμάτια που υπάρχουν είναι κλειστές, οπότε δεν δοκιμάζεται καμία.",
+        partsOff: "Τα νέα κομμάτια είναι κλειστά, οπότε δεν δοκιμάζεται κανένα.",
         stopped:
           "Σταμάτησαν μετά από κακές αλλαγές και περιμένουν ώσπου να τα αφήσεις να συνεχίσουν.",
         limits: "Το αρχείο των ορίων δεν διαβάζεται, οπότε δεν ξεκινά κανένα που κοστίζει χρήματα.",
@@ -933,6 +929,7 @@ export const useLearnWords = wordsOf(
       since: "Περιμένουν από",
       noMoment: "δεν διαβάζεται πια από πότε",
       judged: "Ο μήνας που κρίθηκε",
+      time: "Διάστημα",
       noMonth: "Οι αριθμοί του δεν διαβάζονται πια.",
       fromTo: (from: string, to: string) => `από ${from} έως ${to}`,
       spent: "Ξοδεύτηκαν",

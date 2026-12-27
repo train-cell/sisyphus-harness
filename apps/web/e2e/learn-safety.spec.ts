@@ -240,6 +240,33 @@ test.describe("in a small sealed checkout of its own", () => {
     await greek.close();
   });
 
+  test("a lost answer to 'turn it on' leaves the question as it was, and the same press never turns it off", async ({
+    page,
+    context,
+  }) => {
+    await stage.shop.at.owner.call("guards.set_autopromote", { enabled: false });
+    await prefers(context, { language: "en" });
+    await opens(page, web);
+    let sent = 0;
+    // stands in: a line that breaks after the kernel has done it and before its answer has come.
+    await page.route(/\/api\/v1\/autopromote$/, async (route) => {
+      if (route.request().method() !== "PUT" || ++sent > 1) return route.continue();
+      await route.fetch();
+      return route.abort();
+    });
+    const auto = part(page, "Harmless changes without your yes");
+    await auto.getByRole("button", { name: "Turn on" }).click();
+    await dialog(page).getByRole("textbox").fill("without my yes");
+    const yes = dialog(page).getByRole("button", { name: "Turn on" });
+    await yes.click();
+    await expect(dialog(page).getByRole("alert")).toContainText("nobody knows whether it was done");
+    await expect(auto).toContainText("on: harmless changes come into use without your yes");
+    await expect(dialog(page)).toContainText("Let harmless changes in without your yes?");
+    await yes.click();
+    await expect(auto.getByRole("status")).toContainText("The kernel says: it is on.");
+    expect(await status()).toMatchObject({ switched_on: true });
+  });
+
   test("a seal that breaks takes it away at once, and a yes that comes after that is refused", async ({
     page,
     context,

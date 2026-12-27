@@ -27,6 +27,8 @@ export function AutoSwitch({
   const usual = useWords();
   const words = useLearnWords().safety.auto;
   const [isOpen, setOpen] = useState(false);
+  /** How it stood when the person was asked. The question and its answer are about that, also when the switch has moved meanwhile. */
+  const [wasOn, setWasOn] = useState(switched_on);
   const [typed, setTyped] = useState("");
   const change = useChange<{ enabled: boolean }, AutoPromote>({
     method: "PUT",
@@ -35,10 +37,10 @@ export function AutoSwitch({
   });
   const { state, send, reset } = change;
   const isBusy = state.at === "sending";
-  const isSaid = switched_on || plainly(typed) === plainly(words.phrase);
+  const isSaid = wasOn || plainly(typed) === plainly(words.phrase);
   const mayTurn = switched_on || unsealed === null;
   const go = () => {
-    if (isSaid) void send({ enabled: !switched_on }).then((isDone) => isDone && setOpen(false));
+    if (isSaid) void send({ enabled: !wasOn }).then((isDone) => isDone && setOpen(false));
   };
   return (
     <div className="space-y-3">
@@ -58,6 +60,7 @@ export function AutoSwitch({
           look={switched_on ? "danger" : "usual"}
           onClick={() => {
             reset();
+            setWasOn(switched_on);
             setTyped("");
             setOpen(true);
           }}
@@ -71,14 +74,14 @@ export function AutoSwitch({
       )}
       <Dialog
         isOpen={isOpen}
-        title={switched_on ? words.askOff : words.askOn}
+        title={wasOn ? words.askOff : words.askOn}
         onClose={() => setOpen(false)}
       >
         <div className="space-y-3 text-secondary">
-          <p>{switched_on ? words.willOff : words.willOn}</p>
-          {!switched_on && <p>{words.stillYours}</p>}
+          <p>{wasOn ? words.willOff : words.willOn}</p>
+          {!wasOn && <p>{words.stillYours}</p>}
         </div>
-        {!switched_on && (
+        {!wasOn && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -97,7 +100,7 @@ export function AutoSwitch({
         <div className="flex flex-wrap gap-3">
           <Button onClick={() => setOpen(false)}>{usual.sent.no}</Button>
           <Button look="danger" isBusy={isBusy || !isSaid} onClick={go}>
-            {isBusy ? usual.sent.sending : switched_on ? words.turnOff : words.turnOn}
+            {isBusy ? usual.sent.sending : wasOn ? words.turnOff : words.turnOn}
           </Button>
         </div>
       </Dialog>

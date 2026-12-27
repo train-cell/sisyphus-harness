@@ -122,7 +122,9 @@ function Question({ one, waits, keep }: { one: AnyChange; waits: boolean; keep: 
     <ChangeLine one={one} {...(waits ? {} : { status: view.data?.standing })}>
       {!isAnswered && !isDamaged(one) && (
         <>
-          <Evidence one={one} decision={view.data?.decision ?? null} />
+          <Loaded found={view}>
+            {({ decision }) => <Evidence one={one} decision={decision} />}
+          </Loaded>
           <Loaded found={lines}>
             {({ files }) => (
               <div className="space-y-2">
@@ -136,11 +138,15 @@ function Question({ one, waits, keep }: { one: AnyChange; waits: boolean; keep: 
       <Answers yes={yes.state} no={no.state} one={one} />
       {asks && (
         <div className="flex flex-wrap items-start gap-3">
-          {isWhole && <Yes one={one} change={yes} opened={opened} />}
+          {isWhole && (
+            <Yes one={one} change={yes} opened={opened} files={lines.data?.files ?? []} />
+          )}
           <No one={one} change={no} opened={opened} />
         </div>
       )}
-      {waits && isDamaged(one) && <p className="text-secondary">{words.onlyNo}</p>}
+      {waits && (isDamaged(one) || view.data?.story.is_damaged === true) && !isAnswered && (
+        <p className="text-secondary">{words.onlyNo}</p>
+      )}
       {waits && !isDamaged(one) && !isAnswered && lines.isError && (
         <p className="text-secondary">{words.noLines}</p>
       )}
@@ -286,14 +292,16 @@ function Yes({
   one,
   change,
   opened,
+  files,
 }: {
   one: Proposal;
   change: ReturnType<typeof useChange<{ candidate_sha256: string }, RolloutStory>>;
   opened: Opened;
+  files: readonly SiteChangeFile[];
 }) {
   const words = useLearnWords().approve;
   const changeWords = useChangeWords();
-  const { candidate_sha256, candidate_id, trust_ring } = one.candidate;
+  const { artifact_id, candidate_sha256, candidate_id, trust_ring } = one.candidate;
   const isCore = trust_ring === "ring_1";
   const [ask, title, about] = isCore
     ? [words.yesVersion, words.askVersion, changeWords.mergeIt(candidate_id)]
@@ -311,7 +319,16 @@ function Yes({
         <>
           <p className="font-medium text-primary">{exposed(whatOf(one, changeWords))}</p>
           <p>{about}</p>
-          <p>{words.thisVersion}</p>
+          {files.every(isShown) ? (
+            <p>{words.thisVersion}</p>
+          ) : (
+            <div>
+              <p>{words.notAllHere}</p>
+              <code className="break-all">
+                store/artifacts/{artifact_id}/versions/{candidate_sha256}/
+              </code>
+            </div>
+          )}
           {change.state.at === "refused" && <NowAt one={one} />}
         </>
       }

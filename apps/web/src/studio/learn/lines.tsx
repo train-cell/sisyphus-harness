@@ -72,8 +72,12 @@ function OneFile({ file, of }: { file: SiteChangeFile; of: string | undefined })
         </State>
       )}
       {file.lines.length === 0 && file.why !== null && (
-        <p lang="en" className="text-sm text-secondary">
-          {exposed(file.why)}
+        <p className="text-sm text-secondary">
+          {Object.hasOwn(words.lines.whys, file.why) ? (
+            words.lines.whys[file.why]
+          ) : (
+            <span lang="en">{exposed(file.why)}</span>
+          )}
         </p>
       )}
     </div>

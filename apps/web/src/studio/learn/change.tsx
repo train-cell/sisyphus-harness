@@ -23,10 +23,18 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Part } from "../../ui/page.tsx";
 import { Fact, Facts, LinkButton, Notice, State } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
+import { useWords } from "../../words/index.ts";
 import { BeforeAfter } from "./before-after.tsx";
 import { ChangeLine, ChangeState, linesPath, OlderChanges, useChanges } from "./change-line.tsx";
 import { useChangeWords } from "./change-words.ts";
-import { comparisonsOf, isRecorded, type Tries, useRunsOf, useSides } from "./comparisons.ts";
+import {
+  type Comparison,
+  comparisonsOf,
+  isRecorded,
+  type Tries,
+  useRunsOf,
+  useSides,
+} from "./comparisons.ts";
 import { Checks, Critic, checkOf, type Decision, TOO_FEW, useNumbers } from "./evidence.tsx";
 import { LearnPage } from "./head.tsx";
 import { FileLines } from "./lines.tsx";
@@ -48,6 +56,7 @@ function One({ id }: { id: string }) {
   const part = view.data?.story.artifact_id;
   const queue = useRead<ChangeQueue>(
     part === undefined ? null : `/evolve/queue?artifact_id=${encodeURIComponent(part)}&limit=200`,
+    { every: LOOK_AGAIN_MS },
   );
   if (view.error instanceof ApiFailed && view.error.status === 404)
     return (
@@ -169,11 +178,10 @@ function Numbers({
   story: RolloutStory;
 }) {
   const words = useLearnWords().change;
-  const { runs, error } = useRunsOf(one.candidate.candidate_id, one.candidate.created_at);
+  const { runs, error, refetch } = useRunsOf(one.candidate.candidate_id, one.candidate.created_at);
   const look = story.way?.look ?? null;
-  const all = [
-    ...comparisonsOf(runs ?? []),
-    ...(look === null
+  const talks: readonly Comparison[] =
+    look === null
       ? []
       : [
           {
@@ -182,26 +190,28 @@ function Numbers({
             before: { solved: look.old.sessions - look.old.unsolved, of: look.old.sessions },
             after: { solved: look.new.sessions - look.new.unsolved, of: look.new.sessions },
           },
-        ]),
-  ];
+        ];
   return (
     <Part title={words.numbers} about={words.numbersAbout}>
-      {runs === undefined && error === null ? (
-        <Loaded found={{ data: undefined, error, refetch: async () => undefined }}>
-          {() => null}
-        </Loaded>
-      ) : all.length === 0 ? (
-        <Empty title={words.noNumbers}>
-          <p>{words.noNumbersAbout}</p>
-        </Empty>
-      ) : (
-        <div className="space-y-8">
-          {all.map((comparison) => (
-            <BeforeAfter key={comparison.name} comparison={comparison} />
-          ))}
-        </div>
-      )}
-      <Badges runs={runs ?? []} decision={decision} />
+      {/* What the person's own conversations have shown does not wait for the runs of the trial. */}
+      {talks.map((comparison) => (
+        <BeforeAfter key={comparison.name} comparison={comparison} />
+      ))}
+      <Loaded found={{ data: runs, error, refetch }}>
+        {(known) => (
+          <>
+            {known.length === 0 && talks.length === 0 && (
+              <Empty title={words.noNumbers}>
+                <p>{words.noNumbersAbout}</p>
+              </Empty>
+            )}
+            {comparisonsOf(known).map((comparison) => (
+              <BeforeAfter key={comparison.name} comparison={comparison} />
+            ))}
+            <Badges runs={known} decision={decision} />
+          </>
+        )}
+      </Loaded>
     </Part>
   );
 }
@@ -217,15 +227,18 @@ function Badges({
   const words = useLearnWords().change;
   const measures = useLearnWords().measures;
   const { checks, compare } = useLearnWords();
+  const usual = useWords();
   const format = useFormat();
   // A recording says nothing about the model, so it counts only when there is nothing else, and then its numbers say what they are.
   const real = runs.filter((run) => !isRecorded(run));
-  const sides = useSides(real.length === 0 ? runs : real);
+  const found = useSides(real.length === 0 ? runs : real);
+  const sides = typeof found === "string" ? undefined : found;
   const share = (tries: Tries | null | undefined) =>
     tries == null || tries.of === 0 ? null : format.percent(tries.solved / tries.of);
   const amount = (tokens: number | null | undefined) =>
     tokens == null ? null : format.number(Math.round(tokens));
   const both = (before: string | null, after: string | null): ReactNode => {
+    if (typeof found === "string") return found === "unread" ? words.unread : usual.loading;
     if (before === null || after === null) return measures.notMeasured;
     const said = words.fromTo(before, after);
     return real.length === 0 ? compare.recording(said) : said;

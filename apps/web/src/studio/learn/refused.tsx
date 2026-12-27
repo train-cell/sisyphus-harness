@@ -2,11 +2,9 @@
  * /learn/refused: the changes that were refused, each with its reason in the words of the terminal (plan §10.6; M7.4 R7). The reason is
  * the kernel's sentence, or the terminal's Greek for it; a sentence that nobody has put into Greek stands as it was written.
  */
-import type { CandidateView } from "@harness/bff/wire";
 import { isDamaged } from "@harness/bff/wire";
 import { idOf } from "@harness/cli/history/about";
 import { reasonText } from "@harness/cli/history/reasons";
-import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -33,7 +31,7 @@ export default function Refused(_: PageProps) {
               <ul>
                 {list.map((one) => (
                   <ChangeLine key={idOf(one)} one={one}>
-                    {isDamaged(one) ? null : <Reason id={idOf(one)} />}
+                    {isDamaged(one) ? null : <Reason reason={one.reason} />}
                   </ChangeLine>
                 ))}
               </ul>
@@ -46,25 +44,15 @@ export default function Refused(_: PageProps) {
   );
 }
 
-/** The reason of one refused change, from its story: the same words that the terminal gives under "Because". */
-function Reason({ id }: { id: string }) {
-  const words = useLearnWords();
+/** The reason of one refused change, as the list has it: the same words that the terminal gives under "Because". */
+function Reason({ reason }: { reason: string | null }) {
+  const words = useLearnWords().refused;
   const changeWords = useChangeWords();
   const language = useLayout((layout) => layout.language);
-  const { data, error } = useRead<CandidateView>(`/evolve/candidates/${encodeURIComponent(id)}`);
-  if (data === undefined)
-    return error === null ? (
-      <p className="text-sm text-secondary" role="status">
-        {words.refused.reading}
-      </p>
-    ) : (
-      <p className="text-sm text-secondary">{words.refused.noReason}</p>
-    );
-  const { reason } = data.story;
   return (
     <p className="text-sm">
       {reason === null
-        ? words.refused.noReason
+        ? words.noReason
         : exposed(`${changeWords.reason}: ${reasonText(reason, language)}`)}
     </p>
   );

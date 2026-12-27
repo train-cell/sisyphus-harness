@@ -108,6 +108,9 @@ function KillSwitch({
 }) {
   const words = useLearnWords().safety.kill;
   const own = words[field];
+  /** How it stood when the person was asked. The question and its answer are about that, also when the switch has moved meanwhile. */
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const wasOn = asked ?? isOn;
   const change = useChange<{ [name in typeof field]?: boolean }, Switches>({
     method: "PUT",
     path: "/killswitch",
@@ -125,11 +128,13 @@ function KillSwitch({
       <p className="text-secondary">{isOn ? own.onMeans : own.offMeans}</p>
       <ConsequenceButton
         change={change}
-        body={{ [field]: !isOn }}
-        look={isOn ? "danger" : "usual"}
-        title={isOn ? own.askOff : own.askOn}
-        about={<p>{isOn ? own.willOff : own.willOn}</p>}
-        yes={isOn ? words.yesOff : words.yesOn}
+        onOpen={() => setAsked(isOn)}
+        onClose={() => setAsked(null)}
+        body={{ [field]: !wasOn }}
+        look={wasOn ? "danger" : "usual"}
+        title={wasOn ? own.askOff : own.askOn}
+        about={<p>{wasOn ? own.willOff : own.willOn}</p>}
+        yes={wasOn ? words.yesOff : words.yesOn}
         done={state.at === "done" && (state.answer[field] ? words.nowOn : words.nowOff)}
       >
         {isOn ? words.turnOff : words.turnOn}

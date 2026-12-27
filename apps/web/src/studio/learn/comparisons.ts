@@ -78,10 +78,13 @@ export function useRunsOf(candidate_id: string, created_at: string | undefined) 
         oldest !== undefined &&
         Date.parse(oldest) < Date.parse(created_at)));
   useEffect(() => {
-    if (data !== undefined && created_at !== undefined && !isWhole && !isReadingMore) more();
+    // After a page that did not come nobody asks again by himself, or a server that is down would be asked without an end.
+    const mayAsk = found.error === null && !isReadingMore;
+    if (data !== undefined && created_at !== undefined && !isWhole && mayAsk) more();
   });
   return {
     error: found.error,
+    refetch: found.refetch,
     runs: isWhole ? data.filter((run) => run.candidate_id === candidate_id) : undefined,
   };
 }
@@ -109,7 +112,9 @@ export interface Side {
 }
 
 /** Both versions over all runs of the change. One run whose report says nothing makes a sum of all of them unknown. */
-export function useSides(runs: readonly ArenaRow[]): { before: Side; after: Side } | undefined {
+export function useSides(
+  runs: readonly ArenaRow[],
+): { before: Side; after: Side } | "reading" | "unread" {
   const reports = useQueries({
     queries: runs.map(({ arena_run_id }) => {
       const path = `/arena/runs/${encodeURIComponent(arena_run_id)}`;
@@ -120,7 +125,8 @@ export function useSides(runs: readonly ArenaRow[]): { before: Side; after: Side
       };
     }),
   });
-  if (reports.some(({ data, error }) => data === undefined && error === null)) return undefined;
+  if (reports.some(({ data, error }) => data === undefined && error !== null)) return "unread";
+  if (reports.some(({ data }) => data === undefined)) return "reading";
   const side = (arm: string): Side => {
     const all = runs.flatMap((run, at) =>
       armOf(run) === arm ? [totalsOf(reports[at]?.data?.report)] : [],
