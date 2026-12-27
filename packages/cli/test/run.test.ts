@@ -168,7 +168,12 @@ describe("the tools of a run", () => {
     };
     const all = await given("--mode", "accept-edits");
     expect(all).toEqual(expect.arrayContaining(["bash", "edit", "read", "write"]));
-    expect(await given("--mode", "accept-edits", "--tools", "read,bash")).toEqual(["bash", "read"]);
+    // The job tool is of the shell class: naming bash offers the jobs that bash starts, and nothing else.
+    expect(await given("--mode", "accept-edits", "--tools", "read,bash")).toEqual([
+      "bash",
+      "job",
+      "read",
+    ]);
     expect(await given("--mode", "plan", "--tools", "read,write")).toEqual(["read"]);
     const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", {})).runs;
     const { contract } = (await shop.at.system.call("run.review", { run_id })).run;
@@ -353,6 +358,25 @@ describe("in the background", () => {
     expect(existsSync(shop.inProject("x"))).toBe(true);
     // The log lies in a private folder, and the right to the run is not in it.
     expect(readFileSync(log, "utf8")).not.toMatch(/run_token|hrt_/);
+  });
+
+  it("has ended before the home of a test is removed, however long it needs after its last line", async () => {
+    const own = await Workshop.open();
+    await own.scene([says(text("Έγινε."))]);
+    // On a busy computer the end takes long, and Node.js writes the compiled code into the home after this.
+    const [slow, ended] = [join(shop.at.home, "slow.mjs"), join(shop.at.home, "ended")];
+    const waits = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)";
+    const end = `process.on("exit", () => { ${waits}; writeFileSync(${JSON.stringify(ended)}, ""); });`;
+    writeFileSync(slow, `import { writeFileSync } from "node:fs";\n${end}\n`);
+    const env = { ...own.env, NODE_OPTIONS: `--import=${slow}` };
+    const { log } = (await own.cli(["run", "Πες το", "--detach", "--json"], { env })).json() as {
+      log: string;
+    };
+    await expect.poll(() => readFileSync(log, "utf8")).toMatch(/^✓ succeeded/m);
+    expect(existsSync(ended)).toBe(false);
+    await own.close();
+    expect(existsSync(ended)).toBe(true);
+    expect(existsSync(own.at.home)).toBe(false);
   });
 
   it("leaves no run behind that waits for ever, when the program that works on it cannot begin", async () => {

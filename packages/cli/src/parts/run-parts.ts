@@ -2,7 +2,7 @@
 import type { Room } from "@harness/context";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
-import { messageOf } from "../cause.ts";
+import { codeOf, messageOf } from "../cause.ts";
 import type { RunProfile } from "../work/profile.ts";
 import type { SpentPart } from "../work/used.ts";
 import { type PartShelf, partsIn, storedParts, type UsedPart } from "./in-use.ts";
@@ -10,12 +10,15 @@ import { type Count, choose, type Learned, learnedFor, type Policy, wordsOf } fr
 import { Shadows } from "./shadow.ts";
 import { fittingSkill, memoryProgram, otherVersions } from "./skill.ts";
 import { type Measured, measuredFor } from "./switches.ts";
+import { type GrownPack, type GrownUse, isToolPack } from "./toolpacks.ts";
 
 export interface RunPartsGiven {
   readonly system: Pick<KernelClient, "call">;
   readonly appHome: string;
   /** For a trial: the folder that has the parts, in place of the store. */
   readonly folder: string | undefined;
+  /** Nothing that was learned counts, whatever is stored. */
+  readonly allOff?: true | undefined;
   readonly contract: TaskContract;
   readonly modelId: string;
   /** The switches as they are stored. */
@@ -40,10 +43,12 @@ export async function shelfFor(given: {
   readonly system: Pick<KernelClient, "call">;
   readonly appHome: string;
   readonly folder: string | undefined;
+  readonly allOff?: true | undefined;
   readonly runId: string;
   readonly note: (text: string) => void;
 }): Promise<PartShelf> {
-  const { system, appHome, folder, runId, note } = given;
+  const { system, appHome, folder, allOff, runId, note } = given;
+  if (allOff === true) return NO_PARTS;
   if (folder !== undefined) return partsIn(folder);
   return storedParts(system, appHome, runId).catch((error: unknown) => {
     // The task of the person does not wait for this. It goes on as if nothing had been learned.
@@ -159,6 +164,34 @@ export class RunParts {
     } finally {
       await desk.close();
     }
+  }
+
+  /** A tool pack counts as offered once for each run, whatever number of tools it has. */
+  offer(artifact_id: string): void {
+    if (!this.#offered.includes(artifact_id)) this.#offered.push(artifact_id);
+  }
+
+  /** The tool packs that this run may use, in the versions that the run works with. A part that cannot be read is left out, and said so. */
+  async toolPacks(): Promise<GrownPack[]> {
+    const packs: GrownPack[] = [];
+    for (const id of this.#shelf.ids) {
+      try {
+        const part = await this.#shelf.read(id);
+        if (part === null || part.sha256 === null || !isToolPack(part.files)) continue;
+        const files = [...part.files].map(([path, bytes]) => ({ path, bytes }));
+        packs.push({ artifact_id: id, sha256: part.sha256, arm: part.arm, files });
+      } catch (error) {
+        this.#given.note(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
+      }
+    }
+    return packs;
+  }
+
+  /** An answer of a grown tool went into the run: the pack counts as used, with the tokens that its answer added. */
+  async recordTool({ artifact_id, sha256, arm, text }: GrownUse): Promise<void> {
+    if (!this.#used.some(({ id, sha256: seen }) => id === artifact_id && seen === sha256))
+      this.#used.push({ id: artifact_id, sha256, arm });
+    this.#spent.push({ part_id: artifact_id, tokens: await this.#given.count(text) });
   }
 
   /** What the run works with, for its record. */

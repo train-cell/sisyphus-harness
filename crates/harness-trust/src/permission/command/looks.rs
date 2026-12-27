@@ -1,7 +1,8 @@
 //! What of a command only the project itself can say, before an automatic review may answer for it (plan §6.2): whether something is lost where
 //! it writes, and whether a file has the name that it uses for something else. `programs.rs` reads what it starts.
 
-use super::Judge;
+use super::patterns::Kept;
+use super::{Judge, Use};
 use crate::paths::{Access, CheckedPath};
 use crate::permission::engine::refused;
 use crate::permission::harmless::DEVICES;
@@ -10,7 +11,7 @@ use crate::permission::{Answerer, Decision, Started};
 use crate::rules::command::{Folders, Part, Script, Word};
 use crate::rules::{LOST, Look, Verdict, is_frozen, is_made_again, reviewed};
 use crate::text::fold;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -36,6 +37,9 @@ pub(super) struct Effects {
     /// How many scripts it starts, and how many files are in the folders that it takes with it.
     pub(super) scripts: Cell<usize>,
     carried: Cell<usize>,
+    /// How many files were looked at for its patterns, and what no pattern may mean, read once.
+    pub(super) listed: Cell<usize>,
+    pub(super) kept: OnceCell<Kept>,
 }
 
 impl Effects {
@@ -117,6 +121,12 @@ impl Judge<'_> {
                 self.clears(found);
                 Ok(())
             }),
+            Look::Names(words) => words.iter().try_for_each(|word| {
+                let decision = self.once(Use::Pattern, part, &word.text, || {
+                    self.means(part, word).err()
+                });
+                decision.map_or(Ok(()), Err)
+            }),
             Look::Rewrites(words) => words.iter().try_for_each(|word| self.rewrites(part, word)),
             Look::Folder(word) => self
                 .places_of(part, &word.text)?
@@ -196,7 +206,7 @@ impl Judge<'_> {
     }
 
     /// Where this name can be. After a `cd` that may have failed there are several places.
-    fn places_of(&self, part: &Part, name: &str) -> Result<Vec<PathBuf>, Decision> {
+    pub(super) fn places_of(&self, part: &Part, name: &str) -> Result<Vec<PathBuf>, Decision> {
         let places = self.places(part, name);
         places.ok_or_else(|| self.person("it is not clear in which folder it runs"))
     }

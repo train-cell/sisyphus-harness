@@ -5,6 +5,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { ContractTypes, EffectIntent, JsonValue } from "@harness/protocol";
 import type { ToolShape } from "../checks/arguments.ts";
+import type { JobEnd } from "../jobs/report.ts";
 import type { EffectRef } from "../kernel/run-store.ts";
 
 export type TaskContract = ContractTypes["TaskContract"];
@@ -32,10 +33,24 @@ export interface ToolPlan {
   readonly summary: string;
   /** Everything outside that the call changes. Empty for a tool that changes nothing. */
   readonly effects: readonly EffectIntent[];
+  /** It starts a job that goes on when the call has ended, so nobody sees at the end of the call what it has done. */
+  readonly background?: boolean;
 }
 
 export interface PlannedCall extends ToolCall {
   readonly plan: ToolPlan;
+}
+
+/** Numbers about the work of a call, for its trace alone (plan §15): never a word of it. What nobody knows is left out. */
+export interface WorkFacts {
+  /** True: a command behind the wall of the kernel, or a script in its own closed place. */
+  readonly sandboxed?: boolean;
+  /** Only of a program that ended by itself. */
+  readonly exitCode?: number;
+  /** The size of the whole output, before anybody made it shorter. */
+  readonly outputBytes?: number;
+  /** Where all of the output is kept, when the model did not get all of it. */
+  readonly handle?: string;
 }
 
 export interface ToolOutcome {
@@ -49,6 +64,7 @@ export interface ToolOutcome {
    * no proof that nothing happened.
    */
   readonly effect?: "done" | "none" | "unknown";
+  readonly facts?: WorkFacts;
 }
 
 export interface ToolHost {
@@ -78,14 +94,19 @@ export interface CheckRunner {
   run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult>;
 }
 
-/** What the user has written since the last question, oldest first. Each text is given out once. */
+/** What the program has to say since the last question, oldest first. Each text is given out once. The words of a person come with the inbox. */
 export type Steering = () => Promise<readonly string[]>;
 
 /** A message that waits in the record for this run. */
 export interface WaitingMessage {
   readonly id: string;
   readonly text: string;
-  /** The model has to read it before it changes anything more: calls that change something and have not begun are not run. */
+  /** The end of the job, when this message is the report of one. */
+  readonly job?: JobEnd | undefined;
+  /**
+   * A person has written it, so the model has to read it before it changes anything more: calls that change something and have not begun are
+   * not run. False for what the program says, for example how a job has ended.
+   */
   readonly holds: boolean;
 }
 

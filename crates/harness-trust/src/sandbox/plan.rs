@@ -1,16 +1,18 @@
 //! Checks the settings of a run and turns them into real paths. What asks for too much is refused here, before anything runs.
 
+use super::git;
 use super::kept::Kept;
 use super::names::{Reach, second_names};
 use super::pattern::Folded;
-use super::{Limits, SandboxSpec};
-use crate::error::{Code, Result, TrustError};
-use crate::paths::ring0_patterns;
+pub(super) use super::spec::refuse;
+use super::spec::{KEYS, is_known_variable};
+use super::{Courier, Limits, SandboxSpec};
+use crate::error::Result;
+use crate::paths::{Ring0Patterns, ring0_patterns};
 use crate::rules::Pattern;
 use crate::text::fold;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
 /// Folders of the system. No run can write there.
 pub(super) const SYSTEM: [&str; 12] = [
@@ -42,64 +44,9 @@ const PRIVATE: [&str; 12] = [
     "/usr/local/var",
     "/opt/local/var",
 ];
-/// Places in a home that hold keys and settings. Nothing opens them, not even as a tool folder.
-const KEYS: [&str; 16] = [
-    ".ssh",
-    ".aws",
-    ".gnupg",
-    ".docker",
-    ".kube",
-    ".azure",
-    ".config/gh",
-    ".config/gcloud",
-    ".config/op",
-    ".netrc",
-    ".npmrc",
-    ".pypirc",
-    ".git-credentials",
-    ".cargo/credentials.toml",
-    ".cargo/credentials",
-    "Library",
-];
-/// The variables that a caller may set. None of them loads code into a program of the system or names a secret.
-const VARIABLES: [&str; 34] = [
-    "PATH",
-    "LANG",
-    "LANGUAGE",
-    "TZ",
-    "TERM",
-    "COLORTERM",
-    "NO_COLOR",
-    "FORCE_COLOR",
-    "CLICOLOR",
-    "COLUMNS",
-    "LINES",
-    "CI",
-    "SOURCE_DATE_EPOCH",
-    "RUST_BACKTRACE",
-    "RUST_LOG",
-    "RUSTUP_HOME",
-    "RUSTUP_TOOLCHAIN",
-    "CARGO_HOME",
-    "CARGO_TARGET_DIR",
-    "CARGO_INCREMENTAL",
-    "CARGO_NET_OFFLINE",
-    "CARGO_TERM_COLOR",
-    "PYTHONDONTWRITEBYTECODE",
-    "PYTHONUNBUFFERED",
-    "PYTHONPATH",
-    "PYTHONHASHSEED",
-    "UV_OFFLINE",
-    "VIRTUAL_ENV",
-    "NODE_ENV",
-    "NPM_CONFIG_OFFLINE",
-    "GOPATH",
-    "GOCACHE",
-    "GOFLAGS",
-    "DEVELOPER_DIR",
-];
+/// Where a Mac keeps the settings of a person.
+const SETTINGS: [&str; 1] = ["Library"];
 const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-const LONGEST: Duration = Duration::from_secs(24 * 3600);
 
 /// A checked run. Every path is absolute, real and free of characters that a profile could misread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +55,8 @@ pub struct Plan {
     pub(super) folder: PathBuf,
     pub(super) project: Vec<PathBuf>,
     pub(super) tools: Vec<PathBuf>,
+    /// Parts of shared git data. Some may not be there yet.
+    pub(super) git: Vec<PathBuf>,
     pub(super) writable: Vec<PathBuf>,
     pub(super) results: Option<PathBuf>,
     pub(super) protected: Vec<PathBuf>,
@@ -126,15 +75,12 @@ pub struct Plan {
     pub(super) environment: BTreeMap<String, String>,
     pub(super) proxy_port: Option<u16>,
     pub(super) input: Vec<u8>,
+    pub(super) courier: Option<Courier>,
     pub(super) limits: Limits,
     /// Homes and other private places.
     pub(super) closed: Vec<PathBuf>,
     /// Places with keys, closed after everything else.
     pub(super) keys: Vec<PathBuf>,
-}
-
-pub(super) fn refuse(message: impl Into<String>) -> TrustError {
-    TrustError::new(Code::SandboxSpec, message)
 }
 
 /// The private places of this machine: those of the system, and the home of this user wherever it is.
@@ -250,13 +196,25 @@ impl Plan {
         }
         let keys: Vec<PathBuf> = closed
             .iter()
-            .flat_map(|home| KEYS.iter().map(move |name| home.join(name)))
+            .flat_map(|home| {
+                KEYS.iter()
+                    .chain(&SETTINGS)
+                    .map(move |name| home.join(name))
+            })
             .collect();
+        // The place itself or a folder above it would open all of it.
+        let is_private = |path: &Path| {
+            closed.iter().any(|place| place.starts_with(path)) || path == Path::new("/private/var")
+        };
+        let has_keys = |path: &Path| keys.iter().any(|place| path.starts_with(place));
+        let mut git = all(&spec.git, real_folder)?;
+        git.retain(|shared| !is_private(shared) && !has_keys(shared));
         let mut plan = Self {
             argv: spec.argv.clone(),
             folder: real_folder(&spec.folder)?,
             project: all(&spec.project, real_folder)?,
             tools: all(&spec.tools, real)?,
+            git: git.iter().flat_map(|shared| git::parts(shared)).collect(),
             writable: all(&spec.writable, real_or_new)?,
             results: spec.results.as_deref().map(real_folder).transpose()?,
             protected: all(&spec.protected, real_or_new)?,
@@ -270,9 +228,10 @@ impl Plan {
             environment: environment(spec)?,
             proxy_port: spec.proxy_port.map(std::num::NonZero::get),
             input: spec.input.clone(),
-            limits: limits(&spec.limits)?,
+            courier: spec.courier.clone(),
+            limits: spec.limits.checked()?,
             closed: closed.to_vec(),
-            keys,
+            keys: keys.clone(),
         };
         for path in &spec.unsaved {
             if plan.writable.iter().any(|root| overlaps(path, root)) {
@@ -293,18 +252,16 @@ impl Plan {
             plan.writable.push(results.clone());
         }
         for path in plan.project.iter().chain(&plan.tools).chain(&plan.writable) {
-            // The place itself or a folder above it would open all of it.
-            if closed.iter().any(|place| place.starts_with(path))
-                || path == Path::new("/private/var")
-            {
+            if is_private(path) {
                 return Err(refuse(
                     "a home or another private place cannot be opened as a whole",
                 ));
             }
-            if plan.keys.iter().any(|place| path.starts_with(place)) {
+            if has_keys(path) {
                 return Err(refuse("a place with keys cannot be opened"));
             }
         }
+        let mut with_a_folder = Vec::new();
         for path in &plan.writable.clone() {
             if SYSTEM.iter().any(|place| overlaps(path, Path::new(place))) {
                 return Err(refuse("a folder of the system cannot be writable"));
@@ -312,7 +269,9 @@ impl Plan {
             let Some(patterns) = ring0_patterns(path) else {
                 return Err(refuse("a part of Ring 0 cannot be writable"));
             };
-            plan.ring0.extend(patterns);
+            with_a_folder.extend(brought(&patterns));
+            plan.ring0.extend(patterns.list);
+            plan.ring0.extend(patterns.below);
         }
         if !plan
             .project
@@ -329,7 +288,7 @@ impl Plan {
             areas.cloned().collect(),
             plan.results.clone(),
             &plan.unwritable,
-            &brought(&plan.ring0),
+            &with_a_folder,
         )?;
         plan.pins = kept.pins()?;
         plan.protected.extend(kept.git());
@@ -391,18 +350,20 @@ impl Plan {
 
     /// Every folder that the command can read by name.
     pub(super) fn opened(&self) -> impl Iterator<Item = &PathBuf> {
-        self.project.iter().chain(&self.tools).chain(&self.writable)
+        let given = self.project.iter().chain(&self.tools).chain(&self.git);
+        given.chain(&self.writable)
     }
 }
 
-/// The patterns of Ring 0 that name one file in a folder that need not be there: `bin/harness-kernel`. In another folder that file is free,
-/// and with this one it gets its place. A name that is closed at any depth, or a folder that is closed as a whole, comes nowhere.
-fn brought(ring0: &[String]) -> Vec<Pattern> {
-    let is_one_file = |pattern: &&String| {
-        pattern.contains('/') && !pattern.starts_with("**/") && !pattern.ends_with("/**")
-    };
-    let files = ring0.iter().filter(is_one_file);
+/// The patterns of Ring 0 for a file that comes with a folder: in another one it is free, and with this one it gets its place. They are those
+/// that name one file in a folder that need not be there, like `bin/harness-kernel`, and all that lies below a place in a checkout. What the
+/// list names at every depth is not looked for. On a Mac the profile refuses such a name in the whole project, so there only a folder that was
+/// made in the temporary one of the run brings it. On Linux nothing refuses a new one.
+fn brought(ring0: &Ring0Patterns) -> Vec<Pattern> {
+    let has_a_folder = |pattern: &&String| pattern.contains('/') && !pattern.starts_with("**/");
+    let files = ring0.list.iter().filter(has_a_folder).chain(&ring0.below);
     files
+        .filter(|pattern| !pattern.ends_with("/**"))
         .map(|pattern| (anywhere(pattern), Vec::new()))
         .collect()
 }
@@ -410,22 +371,6 @@ fn brought(ring0: &[String]) -> Vec<Pattern> {
 /// A pattern of Ring 0 in a form that finds it at any depth: the top of a checkout can lie deeper than the project.
 pub(super) fn anywhere(pattern: &str) -> String {
     format!("**/{}", pattern.trim_start_matches("**/"))
-}
-
-fn limits(limits: &Limits) -> Result<Limits> {
-    let is_set = !limits.wall.is_zero()
-        && limits.wall <= LONGEST
-        && limits.grace <= LONGEST
-        && limits.output_bytes > 0
-        && limits.cpu_seconds > 0
-        && limits.file_bytes >= 1024
-        && limits.open_files >= 16
-        && limits.processes > 0;
-    if is_set {
-        Ok(limits.clone())
-    } else {
-        Err(refuse("a limit of the sandbox is missing or out of range"))
-    }
 }
 
 /// The variables of the command. The home and the temporary folder are added later, because they are made for each run.
@@ -446,10 +391,7 @@ fn environment(spec: &SandboxSpec) -> Result<BTreeMap<String, String>> {
         found.insert(format!("GIT_CONFIG_VALUE_{at}"), value.to_owned());
     }
     for (name, value) in &spec.environment {
-        if !(VARIABLES.contains(&name.as_str()) || name.starts_with("LC_"))
-            || value.contains('\0')
-            || name.contains(['=', '\0'])
-        {
+        if !is_known_variable(name) || value.contains('\0') {
             return Err(refuse(format!(
                 "the variable {name:?} is not on the list of the sandbox"
             )));

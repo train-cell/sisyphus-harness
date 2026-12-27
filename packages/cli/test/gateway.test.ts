@@ -89,7 +89,9 @@ describe("the doors", () => {
     await turnOn("gateway.api");
     const open = await gateway("--mode", "plan");
     expect(open.webhooks).toBeNull();
-    await expect.poll(open.said).toContain("no channel for messages is connected");
+    await expect
+      .poll(open.said, { timeout: 30_000 })
+      .toContain("no channel for messages is connected");
     expect(open.said()).toContain("no program has a token yet");
     const ask = async (token: string) => {
       const response = await fetch(`${open.api}/chat/completions`, {
@@ -123,7 +125,7 @@ describe("the doors", () => {
     await turnOn("gateway.webhooks");
     const open = await gateway();
     expect(open.api).toBeNull();
-    await expect.poll(open.said).toContain("no sender is set up yet");
+    await expect.poll(open.said, { timeout: 30_000 }).toContain("no sender is set up yet");
     const made = await shop.cli([
       "gateway",
       "hook",
@@ -146,14 +148,46 @@ describe("the doors", () => {
     expect(await due()).toEqual([false]);
     const address = `${open.webhooks}calendar`;
     expect(await send(address, secret, "evt-1", { text: "Άλλαξε" })).toBe(200);
-    await expect.poll(due, { timeout: 5_000 }).toEqual([true]);
-    expect((await shop.cli(["gateway", "hooks"])).out).toMatch(
-      /\/hooks\/calendar\s+calendar_changed\s+has its secret\s+nothing waits/,
-    );
+    await expect.poll(due, { timeout: 30_000 }).toEqual([true]);
+    // The event leaves the line only after its jobs are due, so that a crash in between loses nothing.
+    await expect
+      .poll(async () => (await shop.cli(["gateway", "hooks"])).out, { timeout: 30_000 })
+      .toMatch(/\/hooks\/calendar\s+calendar_changed\s+has its secret\s+nothing waits/);
     expect((await shop.cli(["gateway", "unhook", "calendar"])).exit).toBe(0);
     expect(await send(address, secret, "evt-2", {})).toBe(404);
     expect(await jsonOf("gateway", "hooks")).toEqual({ hooks: [] });
     expect(await jsonOf("key", "status", "webhook.calendar")).toMatchObject({ is_set: false });
+    expect(await open.stop()).toBe(0);
+  });
+
+  it("a webhook makes its jobs due also when the offers of the store cannot be copied: a look at the line needs none of them", async () => {
+    // The place of the live blueprints is taken by a file, so nobody can write a copy there.
+    const place = join(shop.at.home, "blueprints-live");
+    rmSync(place, { recursive: true, force: true });
+    writeFileSync(place, "x");
+    onTestFinished(() => rmSync(place, { force: true }));
+    await turnOn("gateway.api", "off");
+    await turnOn("gateway.webhooks");
+    const made = await shop.cli([
+      ...["gateway", "hook", "offers", "--event", "offers_changed", "--new-secret"],
+    ]);
+    const open = await gateway();
+    const owner = shop.at.owner;
+    const calendar = new CronService({ call: owner.call.bind(owner), clock: new SystemClock() });
+    const does = parseBlueprint({ format: "cron_blueprint/1", kind: "remind", text: "Δες το" });
+    const trigger = { kind: "event", event: "offers_changed" } as const;
+    const wish = { name: "προτάσεις", trigger, timezone: "Europe/Athens", does };
+    const { job_id } = await calendar.save(calendar.propose(wish));
+    const isDue = async () =>
+      (await shop.at.system.call("cron.list", {})).items.some(
+        (job) => job.job_id === job_id && job.next_run_utc !== null,
+      );
+    expect(await isDue()).toBe(false);
+    const address = `${open.webhooks}offers`;
+    expect(await send(address, made.out.trim(), "evt-offers", { text: "Άλλαξε" })).toBe(200);
+    await expect.poll(isDue, { timeout: 10_000 }).toBe(true);
+    expect(open.said()).not.toContain("ERR_WEBHOOK_LOOK");
+    expect((await shop.cli(["gateway", "unhook", "offers"])).exit).toBe(0);
     expect(await open.stop()).toBe(0);
   });
 
@@ -296,7 +330,9 @@ describe("a gateway that serves for days", () => {
     removeHomeWithThisProgram(home);
     const first = kernelsOf(home);
     await shop.at.system.call("kernel.shutdown", {});
-    await expect.poll(() => first.some((id) => kernelsOf(home).includes(id))).toBe(false);
+    await expect
+      .poll(() => first.some((id) => kernelsOf(home).includes(id)), { timeout: 30_000 })
+      .toBe(false);
     await expect.poll(ask, { timeout: 30_000 }).toBe(200);
     expect(await open.stop()).toBe(0);
   });

@@ -17,6 +17,10 @@ All are off in a new profile. While one is off, nothing of it is asked and nothi
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
 
+**No switch takes a change back.** `sisyphus evolve auto off` only means that nothing more comes into use without your yes. A change that is on
+trial already goes on in one of five new conversations of its project, and `sisyphus evolve` names it with the command that takes it
+back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation gets it, and those that have it keep it.
+
 ## Commands
 
 ```bash
@@ -30,10 +34,11 @@ python -m harness_evolve <command> --app-home <folder>
 | `rank` | the cases in the order of their turn, with what a change would save and cost |
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
-| `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `learned` | proposes the lessons that you have taught with your corrections and that wait. No command of the program collects corrections yet, so it finds none |
 | `radar` | reads the release pages that are due today, and keeps idea cards of their news |
 | `ideas [--lang el]` | shows the idea cards |
 | `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
+| `grow --writer FILE [WORDS]` | makes a new tool for something that is missing (below). A person types `sisyphus grow` |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 | `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
@@ -74,8 +79,9 @@ The answer has a code and a sentence.
 | Code | Meaning |
 |---|---|
 | `off` | the kill switch is on for this kind of change |
+| `learning_off`, `proposals_off` | the switch that this kind of lesson needs is off: `learning.corrections` for what you have said, `evolve.propose` for a skill from a hard task |
 | `check_input`, `explain` | a file or a right was missing. That is explained to the person, and nothing is changed for it |
-| `grow`, `learn` | a new part or a new skill would help, and those are made in another way |
+| `grow`, `learn` | a new part would help (`grow`, below), or a new skill |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
 | `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
@@ -91,6 +97,42 @@ The answer has a code and a sentence.
 The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
 
+## A new tool for what is missing
+
+```bash
+sisyphus grow --writer FILE                    # for the tool that was missing most often
+sisyphus grow --writer FILE count the lines    # for what you need, in your own words
+```
+
+`/grow` on the screen is the same command. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts
+(`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
+shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
+
+1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
+   work three times by hand and no tool is missing, a skill is enough for that, and the command says so.
+2. **It looks first.** Tools, skills, plugins (also the ones that you have turned off or that were put away), commands, switches and guides.
+   What answers the wish is named with the command that helps, and nothing is made. One word that only stands in a description is no answer.
+   When it is not what you mean, `grow --new WORDS` goes on. The commands and most switches have a Greek sentence for this look
+   (`packages/cli/src/grow/greek.ts`); one without it is found by English words only.
+3. **What it does not do.** A wish about a part of the program itself (its kernel, its guards, its ledger, its limits) is refused, and so is
+   one with something private in it, because the words go to a model. A language of code that the program does not support takes a change of the
+   program.
+4. **What the model writes, and what it does not.** It writes the program, the description of the tools and the cases. The manifest, the rights
+   and the limits are ours: one right, to run its own file in the sandbox, without a network and without files. An answer that does not fit
+   is refused and never repaired.
+5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. Ours are
+   added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
+   that nobody knows, another tool, a name with a Greek letter that looks the same, and others. The kernel runs all of them in the sandbox.
+6. **What you get** is a change that waits, and it says in words what the tool may do and what it costs. It is not in use. The trial
+   (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for them. It compares everything else
+   too, and then you decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
+
+The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
+you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
+asked a second time only when its answer was not there yet. A tool that has failed can be tried again after 24 hours, three times in all.
+
+What you have typed goes to the model and is written down nowhere: the contract only says that you have asked for a tool.
+
 ## Which switches help a model
 
 What helps one model can hurt another one, so switches belong to a model. `flags` finds out which ones help, by trying:
@@ -105,9 +147,10 @@ name of the model. The tasks are the open ones of `evals/dev`, or those of `--su
 1. Every switch is off, and each task is done three times. That shows what a task usually needs.
 2. Each switch is tried alone, in an order that nobody chooses (`--seed` gives another one). One that does nothing without another
    one is tried together with it.
-3. Then two at a time, but none that has lost tasks and none that has changed nothing.
+3. Then two at a time, but none that did harm alone and none that is known to have changed nothing.
 4. Those that helped are taken away one after the other. One stays only when it is worse without it.
-5. The set that is left is compared with what is switched on for this model now.
+5. The set that is left is compared with what is switched on for this model now. A switch that was not tried stands in the set as it
+   does now, so what is proposed is exactly what was measured.
 
 In every comparison the first set runs twice, and all of them take turns. A difference counts only when it is larger than the one
 between runs of the same set, and a saving below 5 % does not count. This is a search on a few tasks and no proof. A better set becomes one proposed
@@ -118,14 +161,17 @@ change, and the gate tries it on hundreds of tasks that nobody has seen, like ev
 | helps | a solved task needs fewer tokens, and no task was lost for it |
 | solves more tasks | but it saves nothing. Whether that is worth it, you decide |
 | no difference | not more than two runs of the same differ |
-| harms | it loses tasks, or it needs more tokens for the same |
+| harms | it loses tasks, or it needs more tokens for the same. This is a careful word: with one switch in a comparison chance alone gives it in 4 to 9 of 100 cases |
 | never changed anything | it was on, and it had nothing to do in any run. The program itself says that at the end of each run, and when one run did not say it, no switch gets this word |
 | no room in the budget | it was not tried |
-| you have decided | there is a row of yours for exactly this model. Nobody tries another setting |
+| you have decided | there is a row of yours for exactly this model. Nobody tries another setting, and nobody tries a switch that needs one which you have switched off |
 
 **The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs. It is set aside in the kernel before the first
 run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
-aside. A comparison begins only when all of it fits. A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
+aside. A comparison begins only when all of it fits, and there has to be room for the ones that must come after it: for one switch that is nine times
+all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
+Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
+task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
 more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 
@@ -169,6 +215,9 @@ you can refuse it, so that its part is free again.
   A conversation whose numbers are damaged is left out, and `doctor` names it.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
   The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
+- **The tries of a lesson** (each lesson that you teach is tried twice before you see it) stand in lines of their own, with what they have
+  used in the last 30 days. A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
+  lesson, so this is one sum for all of them.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
   When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
   computer is shown in tokens. Work whose price nobody knows says so, and does not look free.

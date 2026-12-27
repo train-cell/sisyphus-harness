@@ -4,8 +4,9 @@ import type { Plan, TestsBefore, WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
-import { limitsOf, taskOf } from "../runs.ts";
+import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
@@ -19,9 +20,13 @@ export interface Job {
   /** The entry of the session after which the run goes on, or null at its beginning. */
   readonly after: string | null;
   readonly hasServers: boolean;
+  /** False when the person has switched the snapshots off (`--no-snapshots`): then nothing before a change is kept. */
+  readonly snapshots?: boolean;
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;
+  /** The files that the person took back since the run before this one, looked at before this run changed anything. */
+  readonly undone?: readonly string[];
   /** How much is spent on the task and how widely it is checked. */
   readonly preference?: Preference;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
@@ -34,6 +39,12 @@ export interface Job {
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
+  readonly allOff?: true;
+  /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
+  readonly staysHome?: true;
+  /** For a try of a plugin: the origin of a test, which counts nothing as use. */
+  readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
 }
@@ -48,31 +59,54 @@ export interface Relayed {
 
 export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
+/** The origin of a try of a plugin: a conversation of a test, which counts nothing as use (plan §12, point 6). */
+export type TestOrigin = "test";
+
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly chosen: Chosen;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
   /** The copy of the project in which the run works. */
   readonly copy?: { readonly folder: string; readonly branch: string; readonly original: string };
+  /** Who the conversation is with. A trial has nobody at it, so it is not a conversation of the person (D47). */
+  readonly surface?: ContractTypes["Surface"];
+  /** Where the run comes from. A trial is `replay`, and nothing it does teaches anything (D47). */
+  readonly origin?: ContractTypes["OriginId"];
+  /** The ID that a new conversation has already, because an editor knew it before its first run. */
+  readonly newSessionId?: string;
 }
 
+/** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
+export const TRIAL_SURFACE = "eval";
+
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
-  const { project, chosen, mode, tree, copy } = given;
-  const sessionId =
-    tree?.sessionId ??
-    (
-      await system.call("ledger.session_create", {
-        surface: "tui",
-        mode,
-        model_profile: chosen.model.name,
-        project_id: project.ref.project_id,
-        repo_root: copy?.original ?? project.ref.root,
-        worktree_path: copy?.folder ?? null,
-        git_branch: copy?.branch ?? project.branch,
-      })
-    ).session_id;
+  const { tree, chosen, origin } = given;
+  const sessionId = tree?.sessionId ?? (await newSession(system, given));
   const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
-  return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0));
+  return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);
+}
+
+async function newSession(system: KernelClient, given: NewRun): Promise<string> {
+  const { project, chosen, mode, copy, surface = "tui", newSessionId } = given;
+  const made = system.call("ledger.session_create", {
+    ...(newSessionId === undefined ? {} : { session_id: newSessionId }),
+    surface,
+    mode,
+    model_profile: chosen.model.name,
+    project_id: project.ref.project_id,
+    repo_root: copy?.original ?? project.ref.root,
+    worktree_path: copy?.folder ?? null,
+    git_branch: copy?.branch ?? project.branch,
+  });
+  if (newSessionId === undefined) return (await made).session_id;
+  return made.then(
+    ({ session_id }) => session_id,
+    (error: unknown) => {
+      // It was made for a run that the kernel then refused, for example for want of money. It is empty, and this is its first run.
+      if (codeOf(error) === "ERR_COMMAND_CONFLICT") return newSessionId;
+      throw error;
+    },
+  );
 }
 
 /** The run and the decision who does it. The decision stands in the record before anything is asked. */
@@ -81,11 +115,18 @@ export async function submit(
   contract: TaskContract,
   decision: ContractTypes["RouteDecision"],
   parent_run_id?: string,
+  origin_id?: ContractTypes["OriginId"],
 ): Promise<RunGrant> {
   const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
-  const asked = { contract, command_id: run_id, ...above, ...originIn(process.env) };
-  const grant = await system.call("run.submit", asked);
+  // Who asks for the run knows it best. Otherwise the one that has started this program has said it.
+  const origin = origin_id === undefined ? originIn(process.env) : { origin_id };
+  const grant = await system.call("run.submit", {
+    contract,
+    command_id: run_id,
+    ...above,
+    ...origin,
+  });
   await system.call("route.record", decision);
   return grant;
 }
@@ -98,8 +139,10 @@ export interface Earlier {
   readonly scope: readonly string[];
   /** The model that it worked with. */
   readonly model: string;
-  /** It was forked from another conversation and has no run of its own yet. */
+  /** It was forked from another conversation and has no work of its own yet. */
   readonly isFork: boolean;
+  /** It has a copy of the project of its own already: the fork was made with the files of its turn. */
+  readonly hasCopy: boolean;
   /** The project itself, also when the conversation works in a copy of it. */
   readonly home: string | null;
 }
@@ -114,9 +157,10 @@ export async function earlier(
     ...(typed === null ? { project_id: projectId } : {}),
     limit: 500,
   });
+  // A trial is not a conversation of the person, so the newest one that is theirs is the one that goes on (D47).
   const like =
     typed === null
-      ? sessions.slice(0, 1)
+      ? sessions.filter(({ surface }) => surface !== TRIAL_SURFACE).slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {
@@ -133,18 +177,27 @@ export async function earlier(
     );
   }
   const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 500 });
-  const last = runs[0]?.run_id ?? (await runBefore(system, session));
+  // A rewind has no scope, no limits and no checks that a task could go on with.
+  const works = runs.filter((run) => !isRewind(run));
+  const last = works[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
   // An agent of the task may have worked in this conversation after the run that led it.
   const run = await taskOf(system, last);
-  const contract = { ...run.contract, caps: await limitsOf(system, run) };
+  // A fork with files begins with a rewind in its copy, and that copy is where its first task works.
+  const [made] = works.length === 0 ? runs : [];
+  const project =
+    made === undefined
+      ? run.contract.project
+      : (await system.call("run.get", { run_id: made.run_id })).contract.project;
+  const contract = { ...run.contract, project, caps: await limitsOf(system, run) };
   return {
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
     model: session.model_profile,
-    isFork: runs.length === 0,
+    isFork: works.length === 0,
+    hasCopy: made !== undefined,
     home: session.repo_root,
   };
 }
@@ -163,4 +216,22 @@ async function runBefore(
     at = await system.call("ledger.session_get", { session_id });
   }
   return null;
+}
+
+/**
+ * What a person has asked for in this conversation, for a run that stands below another one: it took the task over, or it does the work of
+ * the task there. Null for a run that has nobody above it, and for one in a conversation of its own, which another run has begun.
+ */
+export async function askedByPerson(
+  system: Pick<KernelClient, "call">,
+  { session_id, parent_run_id }: RunGrant["run"],
+): Promise<string | null> {
+  let goal: string | null = null;
+  for (let above = parent_run_id; above !== undefined; ) {
+    const run = await system.call("run.get", { run_id: above });
+    if (run.session_id !== session_id) return null;
+    goal = run.contract.goal;
+    above = run.parent_run_id;
+  }
+  return goal;
 }

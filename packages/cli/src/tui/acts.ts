@@ -1,4 +1,5 @@
 /** What the commands of the message line do beside the ones of the command line. */
+import { askedChange } from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
@@ -8,6 +9,7 @@ import { resume } from "../commands/resume.ts";
 import { UsageError } from "../errors.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
+import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
 import { MODE_NAMES } from "./strip.ts";
@@ -150,14 +152,19 @@ export async function watch(desk: Desk, [word]: Words): Promise<void> {
   await desk.follow(await desk.runNamed(word));
 }
 
-/** A question of any run, also of one that works in another terminal. */
+/** A question of any run, also of one that works in another terminal. A change of the harness is shown whole, and stands behind the runs. */
 export async function approve(desk: Desk, [code]: Words): Promise<void> {
   const owner = await desk.kernel.owner();
   const { questions } = await owner.call("trust.approval_list", {});
   const wanted = code?.toUpperCase();
-  const kept = questions.find(({ short_code }) => wanted === undefined || short_code === wanted);
+  const kept =
+    wanted === undefined
+      ? (questions.find(({ approval }) => askedChange(approval) === null) ?? questions[0])
+      : questions.find(({ short_code }) => short_code === wanted);
   if (kept === undefined)
     return desk.say(`no question${wanted === undefined ? "" : ` ${wanted}`} waits`);
+  const change = askedChange(kept.approval);
+  if (change !== null) return decide.approve(desk, [change]);
   const yes = await answer(desk.kernel, kept, desk.ask);
   if (yes === "over") desk.say("this question needs no answer any more");
   else if (yes === null) desk.say("nothing was decided. The question still waits");

@@ -24,6 +24,7 @@ STEMS = [
     "run",
     "artifact",
     "organ",
+    "place",
     "hook",
     "context-policy",
     "tokenizer",
@@ -138,6 +139,12 @@ SQL_ENUMS: dict[tuple[str, str], tuple[str, str]] = {
 # Section 15 also lists harness.memory.retrieve, which the SQL comment leaves out. The schema keeps
 # it, and this is the only value allowed on one side only.
 SPAN_NAME_EXTRA = {"harness.memory.retrieve"}
+# The comment in a landed migration stays as it was. Values that came later have a decision.
+LATER_VALUES = {
+    ("otel_spans", "name"): SPAN_NAME_EXTRA,
+    # D61: what the harness itself says to the model.
+    ("session_entries", "role"): {"program"},
+}
 
 
 class _Probe(Exception):
@@ -447,7 +454,7 @@ def _reader_fails(code: str, text: str, max_bytes: int | None) -> bool:
     return False
 
 
-def test_seventeen_schema_files() -> None:
+def test_the_schema_files_are_the_listed_ones() -> None:
     assert sorted(SCHEMAS) == sorted(STEMS)
 
 
@@ -581,15 +588,13 @@ def test_sql_enums_have_the_schema_values() -> None:
     assert set(found) == set(SQL_ENUMS), sorted(set(found) ^ set(SQL_ENUMS))
     for key, (stem, name) in SQL_ENUMS.items():
         sql_values = found[key]
-        extra_allowed: set[str] = set()
         if key == ("otel_spans", "name"):
             sql_values = [v if v.startswith("harness.") else f"harness.{v}" for v in sql_values]
-            extra_allowed = SPAN_NAME_EXTRA
         schema_values = DEFS[stem][name]["enum"]
         assert len(set(schema_values)) == len(schema_values), key
         assert len(set(sql_values)) == len(sql_values), key
         assert set(sql_values) <= set(schema_values), key
-        assert set(schema_values) - set(sql_values) == extra_allowed, key
+        assert set(schema_values) - set(sql_values) == LATER_VALUES.get(key, set()), key
 
 
 def test_every_schema_has_its_examples() -> None:

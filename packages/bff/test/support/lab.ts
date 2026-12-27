@@ -41,7 +41,15 @@ export class Lab {
     const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });
     const branch = async ({ session_id }: Run) =>
       (await this.at.system.call("ledger.session_get", { session_id })).git_branch ?? null;
-    return { ...NO_PORTS, openKernel, branch };
+    // stands in: the system connection that the command line gives the server, opened the way the runtime opens it.
+    const openSystem = () => KernelClient.connect({ appHome: this.at.home, as: "system" });
+    // The connection of a paired device: the kernel knows it by the token that the kernel gave the device once.
+    const openDevice = (token: string) =>
+      KernelClient.connectWith({
+        socketPath: join(this.at.home, "run", "kernel.sock"),
+        token: new Token(token),
+      });
+    return { ...NO_PORTS, openKernel, branch, openSystem, openDevice };
   }
 
   /** stands in: the command line, which begins a run for the page. The kernel takes it as a real one. */
@@ -80,13 +88,18 @@ export class Lab {
     return serve({ ports: this.ports, follow: { pauseMs: () => 50 }, ...given });
   }
 
-  async #sessionFor(runId: string, projectId: string, mode: Mode) {
+  async #sessionFor(runId: string, projectId: string, mode: Mode, sessionId?: string) {
     const folder = join(this.at.home, "..", projectId);
     mkdirSync(folder, { recursive: true });
-    const { session_id } = await this.at.system.call("ledger.session_create", {
-      ...{ surface: "studio", mode, model_profile: "replay", project_id: projectId },
-      git_branch: "δοκιμή",
-    });
+    // A run in `sessionId` when it is given: then several runs are open in one session.
+    const session_id =
+      sessionId ??
+      (
+        await this.at.system.call("ledger.session_create", {
+          ...{ surface: "studio", mode, model_profile: "replay", project_id: projectId },
+          git_branch: "δοκιμή",
+        })
+      ).session_id;
     const root = realpathSync(folder);
     const git = (...words: string[]) => execFileSync("git", ["-C", root, ...words]);
     if (!existsSync(join(root, ".git"))) {
@@ -108,8 +121,8 @@ export class Lab {
   }
 
   /** A run, and the worker that writes its events. */
-  async run(runId: string, projectId = "demo"): Promise<Worker> {
-    const { contract } = await this.#sessionFor(runId, projectId, "ask");
+  async run(runId: string, projectId = "demo", sessionId?: string): Promise<Worker> {
+    const { contract } = await this.#sessionFor(runId, projectId, "ask", sessionId);
     const grant = await this.at.system.call("run.submit", { contract });
     const client = await KernelClient.connectWith({
       socketPath: join(this.at.home, "run", "kernel.sock"),
@@ -127,7 +140,7 @@ export class Lab {
       lease_epoch,
       request: { permission: "process_exec", tool_class: "shell", command: { shell } },
     });
-    return { ...approval, short_code };
+    return { ...approval, short_code, change_id: null };
   }
 
   /** Changes the record behind the back of the kernel, as time or a broken disk would. */

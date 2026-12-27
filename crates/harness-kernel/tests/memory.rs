@@ -404,3 +404,32 @@ fn a_caller_that_works_for_one_project_gets_and_changes_nothing_of_another() {
     let repeat = claiming(&mut system, "proj-beta", "memory.reject_probation", &once);
     assert_eq!(code(&repeat), json!("ERR_NOT_FOUND"));
 }
+
+/// As for the conversations (`session_search.rs`): the secrets go out of the whole note before its passage is cut.
+#[test]
+fn the_passage_of_a_note_that_begins_in_the_middle_of_a_secret_says_nothing_of_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let (mut owner, mut system) = (owner(&home), system(&home));
+    // Made here, so that no secret stands in a file. The index sees nine words in it.
+    let own = (1..10)
+        .map(|at| format!("part{at}x"))
+        .collect::<Vec<_>>()
+        .join("-");
+    let kept = owner.call(
+        "trust.secret_set",
+        json!({"name": "provider.demo", "value": own}),
+    );
+    assert!(kept.get("error").is_none(), "{kept}");
+    let before = "άλλα λόγια πριν ".repeat(20);
+    let after = " και άλλα μετά".repeat(20);
+    let body = format!("{before}{own} δύο λέξεις βρεςεδώ{after}");
+    read_in(&mut system, &[note("key", "episodic", &body)]);
+    let hits = search(&mut system, "βρεςεδώ", true);
+    assert_eq!(ids(&hits), ["note-key"]);
+    let passage = hits[0]["passage"].as_str().expect("a passage");
+    assert!(
+        passage.starts_with("…*** δύο λέξεις βρεςεδώ και"),
+        "{passage}"
+    );
+}

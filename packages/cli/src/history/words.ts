@@ -1,6 +1,7 @@
 /** Everything that the commands about the changes of the harness say, in both languages. What stands here has at most one line of 80 columns. */
 import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { Language } from "./language.ts";
+import { LEARN_EL, LEARN_EN } from "./learn-words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
 type Kind = ContractTypes["ArtifactManifest"]["kind"];
@@ -146,6 +147,12 @@ const EN = {
   notHeld: (who: string) => `was not stopped: ${who}`,
   waiting: (count: number) => (count === 1 ? "1 waits for you" : `${count} wait for you`),
   noneOpen: "No change is on its way.",
+  onTrial: (what: string) => `On trial now: ${what}`,
+  /** The share stands in `policy/promotion.json`. */
+  someGetIt: (ended: number) =>
+    `One in five new conversations of one project gets it. Ended so far: ${ended}.`,
+  nobodyGetsIt: "No new conversation gets it now. The ones that have it keep it.",
+  onlyUndo: (id: string) => `No switch takes it back, but this does: ${run} undo ${id}`,
   lastDays: "The last 30 days",
   sinceMonth: (day: string) => `Since ${day}, the last month with trials that is over`,
   spent: "spent",
@@ -158,6 +165,8 @@ const EN = {
   even: "as much saved as spent",
   noTrials: "The harness has not tried any change of itself yet.",
   trials: "Its trials",
+  lessons: "The tries of its lessons, in the last 30 days",
+  lessonsFree: "A lesson repairs something wrong, so no month counts what its tries have spent.",
   trialHead: ["change", "spent", "saved for each task", "what"],
   noChangeCame: (part: string) => `no change came of it (${part})`,
   exempt: "* It repairs something wrong or unsafe, so it does not have to pay for itself.",
@@ -170,6 +179,7 @@ const EN = {
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
+  learn: LEARN_EN,
 };
 
 export type Words = typeof EN;
@@ -312,6 +322,11 @@ const EL: Words = {
   notHeld: (who) => `δεν είχε σταματήσει: ${who}`,
   waiting: (count) => (count === 1 ? "1 περιμένει εσένα" : `${count} περιμένουν εσένα`),
   noneOpen: "Καμία αλλαγή δεν είναι στον δρόμο.",
+  onTrial: (what) => `Δοκιμάζεται τώρα: ${what}`,
+  someGetIt: (ended) =>
+    `Την παίρνει μία στις πέντε νέες συνομιλίες ενός έργου. Τελείωσαν ως τώρα: ${ended}.`,
+  nobodyGetsIt: "Καμία νέα συνομιλία δεν την παίρνει τώρα. Όσες την έχουν την κρατούν.",
+  onlyUndo: (id) => `Κανένας διακόπτης δεν την αναιρεί, μόνο αυτό: ${run} undo ${id}`,
   lastDays: "Οι τελευταίες 30 μέρες",
   sinceMonth: (day) => `Από ${day}, τον τελευταίο μήνα με δοκιμές που έκλεισε`,
   spent: "ξόδεψε",
@@ -324,6 +339,8 @@ const EL: Words = {
   even: "όσα γλίτωσε τόσα ξόδεψε",
   noTrials: "Το πρόγραμμα δεν έχει δοκιμάσει ακόμη καμία αλλαγή στον εαυτό του.",
   trials: "Οι δοκιμές του",
+  lessons: "Οι δοκιμές των μαθημάτων του, τις τελευταίες 30 μέρες",
+  lessonsFree: "Ένα μάθημα διορθώνει κάτι λάθος, οπότε το κόστος του δεν μετρά σε κανέναν μήνα.",
   trialHead: ["αλλαγή", "ξόδεψε", "γλίτωσε ανά εργασία", "τι"],
   noChangeCame: (part) => `δεν βγήκε αλλαγή (${part})`,
   exempt: "* Διορθώνει κάτι λάθος ή επικίνδυνο, οπότε δεν χρειάζεται να βγάλει το κόστος του.",
@@ -336,6 +353,7 @@ const EL: Words = {
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",
+  learn: LEARN_EL,
 };
 
 export const wordsIn = (language: Language): Words => (language === "el" ? EL : EN);

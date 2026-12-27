@@ -65,6 +65,12 @@ describe("the reasons", () => {
     expect(reasonText(stored, "el")).toBe("άλλες εργασίες έγιναν χειρότερες");
     expect(reasonText("OWNER_UNDO", "en")).toBe("you took it back");
     expect(reasonText("OWNER_UNDO", "el")).toBe("την αναίρεσες εσύ");
+    // A new tool that nobody needs, and one that does not help: a person reads what to make of it.
+    const needless = "REJECT_NOTHING_TO_FIX: the examples go right without the change too";
+    expect(reasonText(needless, "el")).toBe("τα παραδείγματα βγαίνουν σωστά και χωρίς αυτήν");
+    expect(reasonText("REJECT_NOTHING_TO_FIX", "en")).toBe("the examples go right without it too");
+    expect(reasonText("REJECT_NOT_FIXED", "el")).toBe("τα παραδείγματά της δεν βγαίνουν σωστά");
+    expect(reasonText("REJECT_NOT_FIXED", "en")).toBe("its examples still go wrong");
     const canary = "the sessions with it were worse: CANARY_UNSOLVED, CANARY_ERRORS";
     expect(reasonText(canary, "el")).toBe(
       "οι συνομιλίες με αυτήν πήγαν χειρότερα: περισσότερες εργασίες έμειναν άλυτες, έγιναν περισσότερα λάθη",
@@ -100,6 +106,24 @@ describe("the words", () => {
     const names = [".kinds.skill", ".kinds.hook"];
     for (const [at, text] of el) if (!names.includes(at)) expect(text, at).toMatch(/[α-ωά-ώ]/i);
     for (const [at, text] of en) expect(text, at).not.toMatch(/[α-ωά-ώ]/i);
+  });
+
+  it("of learning fit into one line of 80 columns, also behind the dot of a note", () => {
+    const given = {
+      costs: [10, "60.000", "provider/a-model-of-27-b"],
+      price: ["10.00"],
+      leftOut: [120],
+      forReport: ["ERR_APPROVAL_REQUIRED"],
+      // The place is a path, which is as long as it is.
+      isAt: [""],
+    };
+    for (const language of ["en", "el"] as const)
+      for (const [name, word] of Object.entries(wordsIn(language).learn)) {
+        const values = (given as Record<string, unknown[]>)[name] ?? [];
+        const text =
+          typeof word === "string" ? word : (word as (...of: unknown[]) => string)(...values);
+        expect([...text].length, `${language} ${name}: ${text}`).toBeLessThanOrEqual(78);
+      }
   });
 
   it("have a name for every check of the gate", () => {

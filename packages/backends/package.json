@@ -1,0 +1,19 @@
+{
+  "name": "@harness/backends",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Places where a command of the model can run besides the local sandbox: a container (Docker) and another computer (SSH). Each command is asked for by the kernel first, as bash is",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*",
+    "@harness/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}

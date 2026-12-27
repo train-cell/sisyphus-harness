@@ -18,6 +18,7 @@ import type {
 import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
+import { jobTool } from "../core/job-tool.ts";
 import { CODE, CORE, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
@@ -83,6 +84,7 @@ export class RunTools implements ToolHost, ToolGate {
       writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
+      jobTool(kernel, settings.outputBytes),
     ]);
     this.shelf = new Shelf(registry, contract, settings);
     const { tool_classes } = contract;
@@ -107,10 +109,13 @@ export class RunTools implements ToolHost, ToolGate {
       throw new ToolError("ERR_TOOL_HOST", `${name} is no tool of this run`, "none");
     }
     const tool = this.#callers.get(name) ?? this.shelf.find(name);
-    const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal);
+    const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal, call.callId);
     this.#waiting.set(call.values, prepared);
-    const { summary, effects } = prepared.action;
-    return { summary: oneLine(summary, MAX_SUMMARY), effects };
+    const { summary, effects, background } = prepared.action;
+    return {
+      ...{ summary: oneLine(summary, MAX_SUMMARY), effects },
+      ...(background === true ? { background } : {}),
+    };
   }
 
   async check(call: PlannedCall, signal: AbortSignal): Promise<GateDecision> {

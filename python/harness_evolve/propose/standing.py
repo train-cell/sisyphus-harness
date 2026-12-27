@@ -70,7 +70,11 @@ class Standing:
 
     @property
     def free(self) -> tuple[str, ...]:
-        return tuple(flag for flag in sorted(TRIED) if flag not in self.own)
+        """Also not one that does nothing, because the person has switched off what it needs."""
+        off = {flag for flag, is_on in self.own.items() if not is_on}
+        return tuple(
+            flag for flag in sorted(TRIED) if flag not in self.own and off.isdisjoint(TRIED[flag])
+        )
 
     def whole(self, on: Collection[str]) -> frozenset[str]:
         """What is on in a run with these switches: the ones of the person stay."""

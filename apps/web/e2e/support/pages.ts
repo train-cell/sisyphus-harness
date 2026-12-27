@@ -1,6 +1,12 @@
 /** Pages of a real browser. A page that complains, or that talks to anybody but its server, fails its test. */
 import { AxeBuilder } from "@axe-core/playwright";
-import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 export { expect };
 
@@ -40,7 +46,12 @@ export async function signIn(page: Page, url: string, code: string): Promise<voi
   await page.goto(url);
   await page.getByRole("textbox", { name: /code|κωδικός/i }).fill(code);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /sign out|αποσύνδεση/i })).toBeVisible();
+  // On a narrow window the pages stand behind the menu.
+  await expect(
+    page
+      .getByRole("navigation", { name: /studio/i })
+      .or(page.getByRole("button", { name: /^(?:menu|μενού)$/i })),
+  ).toBeVisible();
 }
 
 /** The choices of a person who was here before. */
@@ -49,8 +60,8 @@ export async function prefers(
   { theme = "dark", language = "en" }: { theme?: string; language?: string },
 ): Promise<void> {
   await context.addInitScript(
-    // The empty page before the first one has no place to keep anything.
-    (kept) => location.protocol === "http:" && localStorage.setItem("layout", kept),
+    // The empty page before the first one has no place to keep anything, and neither has a preview.
+    (kept) => location.protocol === "http:" && self === top && localStorage.setItem("layout", kept),
     JSON.stringify({ theme, language }),
   );
 }
@@ -83,4 +94,13 @@ export async function picture(page: Page, name: string, isWhole = false): Promis
   const folder = process.env.PAGE_PICTURES;
   if (folder === undefined) return;
   await page.screenshot({ path: `${folder}/${name}.png`, fullPage: isWhole });
+}
+
+/** Presses Tab until the place has the focus, the way a person who uses only the keys gets there. Gives up after many presses. */
+export async function tabTo(page: Page, place: Locator): Promise<void> {
+  for (let presses = 0; presses < 80; presses++) {
+    if (await place.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("the keys did not reach the place");
 }

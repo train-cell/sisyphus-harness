@@ -20,6 +20,41 @@ interface StablePrefixContract {
 }
 const contract = contractCases<StablePrefixContract>("stable-prefix-50");
 
+describe("the persona in the prefix", () => {
+  it("goes after the system text and before the project files, as its own part", () => {
+    const framed = "<persona>\nBe brief.\n</persona>";
+    const prefix = buildPrefix({
+      ...source,
+      persona: framed,
+      projectFiles: [{ path: "AGENTS.md", text: "Use tabs." }],
+    });
+    const at = (piece: string) => prefix.text.indexOf(piece);
+    expect(at(framed)).toBeGreaterThan(at(source.system));
+    expect(at(framed)).toBeLessThan(at("<project_file"));
+    const kinds = prefix.parts.map(({ kind }) => kind);
+    expect(kinds.indexOf("system")).toBeLessThan(kinds.indexOf("persona"));
+    expect(kinds.indexOf("persona")).toBeLessThan(kinds.indexOf("project_file"));
+    expect(kinds.filter((kind) => kind === "persona")).toHaveLength(1);
+  });
+
+  it("without a persona, or with an empty one, the prefix is the same bytes as before", () => {
+    const before = buildPrefix({
+      ...source,
+      projectFiles: [{ path: "AGENTS.md", text: "Use tabs." }],
+    });
+    for (const persona of [undefined, ""]) {
+      const after = buildPrefix({
+        ...source,
+        ...(persona === undefined ? {} : { persona }),
+        projectFiles: [{ path: "AGENTS.md", text: "Use tabs." }],
+      });
+      expect(after.text).toBe(before.text);
+      expect(after.sha256).toBe(before.sha256);
+      expect(after.parts).toEqual(before.parts);
+    }
+  });
+});
+
 const tool = (name: string) => ({
   name,
   description: `Does ${name}`,

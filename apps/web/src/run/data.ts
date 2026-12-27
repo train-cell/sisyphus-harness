@@ -1,89 +1,14 @@
-/** What the page asks its server for. Each answer is kept under its project, its run and the place in the record that it belongs to. */
-import type { BlobPart, DiffView, OpenApprovals, RunView, SessionView } from "@harness/bff/wire";
-import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useReducer, useState } from "react";
-import { ApiFailed, get, isSignedOut, LONG_MS, token } from "./api.ts";
+/** What the view of a run asks its server for. Each answer is kept under its run and the place in the record that it belongs to. */
+import type { BlobPart, DiffView, RunView } from "@harness/bff/wire";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useReducer, useState } from "react";
+import { get, LONG_MS } from "../api/client.ts";
+import { isFinal, useOver } from "../api/session.ts";
 import { follow, type Line } from "./stream.ts";
 import { NOTHING, reduce, type Timeline } from "./timeline.ts";
 
-const TRIES = 3;
-const isFinal = (error: unknown): boolean => error instanceof ApiFailed && error.retry === "never";
-
-export function newClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        // What can be tried again is tried again. A refusal stays one.
-        retry: (count, error) => count < TRIES && !isFinal(error),
-        retryDelay: (count) => 300 * 2 ** count,
-        refetchOnWindowFocus: true,
-        staleTime: 1_000,
-      },
-    },
-  });
-}
-
-const SESSION = ["session"];
-
-/** The session, null when nobody has signed in, or undefined while the page asks. */
-export function useSession() {
-  return useQuery({
-    queryKey: SESSION,
-    queryFn: async ({ signal }): Promise<SessionView | null> => {
-      // Without the token this window could only look on, and nobody would know why.
-      if (token() === "") return null;
-      try {
-        return await get<SessionView>("/auth/session", { signal });
-      } catch (error) {
-        if (isSignedOut(error)) return null;
-        throw error;
-      }
-    },
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-}
-
-const Signed = createContext<SessionView | null>(null);
-export const SignedIn = Signed.Provider;
-export function useSigned(): SessionView {
-  const session = useContext(Signed);
-  if (session === null) throw new Error("no session");
-  return session;
-}
-
-/** Puts another session in the place of the old one. Whatever the old one has seen is thrown away with it. */
-export function useNewSession(): (session: SessionView | null) => void {
-  const client = useQueryClient();
-  return useCallback(
-    (session) => {
-      client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== SESSION[0] });
-      client.setQueryData(SESSION, session);
-    },
-    [client],
-  );
-}
-
-/** Looks whether the session is over when an answer says so. */
-export function useOver(error: unknown): void {
-  const client = useQueryClient();
-  const isOver = isSignedOut(error);
-  useEffect(() => {
-    if (isOver) void client.invalidateQueries({ queryKey: SESSION });
-  }, [client, isOver]);
-}
-
 /** While somebody is asked, the page looks again and again: an answer can also come from a terminal, or the question gets too old. */
 const LOOK_AGAIN_MS = 3_000;
-
-export function useOpenApprovals() {
-  const found = useQuery({
-    queryKey: ["approvals"],
-    queryFn: ({ signal }) => get<OpenApprovals>("/approvals", { signal }),
-    refetchInterval: LOOK_AGAIN_MS,
-  });
-  useOver(found.error);
-  return found;
-}
 
 export function useRunView(runId: string, record: number) {
   const found = useQuery({
@@ -125,6 +50,7 @@ export interface Content {
   readonly text: string;
   readonly shown: number;
   readonly total: number;
+  readonly isRedacted: boolean;
 }
 
 const HANDLE = /^evidence:\/\/([0-9a-f]{64})$/;
@@ -139,7 +65,10 @@ export function useContent(runId: string, handle: string | null, isWanted: boole
         signal,
       });
       const bytes = Uint8Array.from(atob(part.data_base64), (sign) => sign.charCodeAt(0));
-      return { text: new TextDecoder().decode(bytes), shown: bytes.length, total: part.total };
+      return {
+        text: new TextDecoder().decode(bytes),
+        ...{ shown: bytes.length, total: part.total, isRedacted: part.redacted },
+      };
     },
     enabled: isWanted && sha256 !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
@@ -160,6 +89,21 @@ export function wordsIn(message: string): string {
   } catch {
     // intentionally ignored: a message that was cut off is no JSON, and then its beginning is shown as it is
     return message;
+  }
+}
+
+/**
+ * The digest of the picture that a call of the browser has kept, or null. The line that names it is made by the harness, and what a page says
+ * stands inside of the texts of that line.
+ */
+export function pictureIn(words: string): string | null {
+  const line = words.split("\n").find((one) => one.startsWith("{"));
+  try {
+    const { picture } = JSON.parse(line ?? "null") ?? {};
+    return HANDLE.exec(typeof picture === "string" ? picture : "")?.[1] ?? null;
+  } catch {
+    // intentionally ignored: an answer in another form names no picture, and it is shown as text
+    return null;
   }
 }
 
@@ -203,28 +147,4 @@ export function useFollowed(runId: string): Followed {
   if (isNow && (marks.record !== timeline.record || marks.files !== timeline.files))
     setMarks({ record: timeline.record, files: timeline.files });
   return { timeline, line, error, ...marks, readAgain: () => setRound(round + 1) };
-}
-
-/** The time, again and again while somebody needs it. */
-export function useNow(isOn: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!isOn) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [isOn]);
-  return now;
-}
-
-const WIDE = "(min-width: 64rem)";
-export function useWide(): boolean {
-  const [isWide, setWide] = useState(() => matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = matchMedia(WIDE);
-    const onChange = () => setWide(query.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  return isWide;
 }

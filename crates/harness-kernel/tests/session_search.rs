@@ -211,6 +211,8 @@ fn nobody_without_a_token_searches_and_a_wrong_filter_is_refused() {
         ("limit", json!(0)),
         ("query", json!("…")),
         ("rules", json!({"version": 1})),
+        ("may_leave", json!("no")),
+        ("except_session_id", json!(7)),
     ] {
         let mut params = asked.clone();
         params[member] = value;
@@ -220,6 +222,55 @@ fn nobody_without_a_token_searches_and_a_wrong_filter_is_refused() {
     let roles = json!({"project_id": "proj-alpha", "query": "λέξη", "limit": 5, "roles": ["user", "steer"], "outcome": "failed"});
     let page = ok(&mut system, "ledger.session_search", roles);
     assert_eq!(page, json!({"items": [], "next_cursor": null}));
+}
+
+/// Which conversations these are, the tests of the ledger say. Here nothing of the wish is lost on its way to it.
+#[test]
+fn a_caller_that_sends_words_away_gets_nothing_that_stays_here() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = with_token(&home, "system.token");
+    for session in ["sess-1", "sess-2"] {
+        begin(&mut system, session, Some("proj-alpha"));
+        say(
+            &mut system,
+            &format!("entry-{session}"),
+            session,
+            0,
+            "user",
+            "Ο κωδικός της πόρτας",
+        );
+    }
+    let mut found = |more: Value| -> Vec<String> {
+        let mut params = json!({"project_id": "proj-alpha", "query": "κωδικός", "limit": 5});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let page = ok(&mut system, "ledger.session_search", params);
+        let hits = page["items"].as_array().unwrap().iter();
+        hits.map(|hit| hit["entry_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(found(json!({"may_leave": false})).len(), 2);
+    assert_eq!(
+        found(json!({"except_session_id": "sess-2"})),
+        ["entry-sess-1"]
+    );
+    // No run was in them, so nobody knows that their words have ever left this computer.
+    assert!(found(json!({"may_leave": true})).is_empty());
+    let mut entry =
+        json!({"entry_id": "entry-sess-1", "project_id": "proj-alpha", "may_leave": false});
+    ok(&mut system, "ledger.get_entry", entry.clone());
+    entry["may_leave"] = json!(true);
+    let hidden = system.call("ledger.get_entry", entry.clone());
+    entry["entry_id"] = json!("entry-none");
+    let missing = system.call("ledger.get_entry", entry);
+    assert_eq!(code(&hidden), "ERR_NOT_FOUND");
+    assert_eq!(
+        hidden["error"].to_string().replace("entry-sess-1", "X"),
+        missing["error"].to_string().replace("entry-none", "X")
+    );
 }
 
 #[test]
@@ -269,4 +320,53 @@ fn a_hit_without_its_text_is_still_a_place() {
         (&hit["passage"], &hit["start"], &hit["end"]),
         (&json!(""), &json!(0), &json!(0))
     );
+}
+
+/// A window that begins in the middle of a stored secret would show the rest of it, and nobody could tell any more what that is. So the
+/// secrets go out of the whole text before the window is cut.
+#[test]
+fn a_passage_that_begins_in_the_middle_of_a_secret_says_nothing_of_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = with_token(&home, "system.token");
+    let mut owner = with_token(&home, "owner.token");
+    // Made here, so that no secret stands in a file. The index sees nine words in it.
+    let own = (1..10)
+        .map(|at| format!("part{at}x"))
+        .collect::<Vec<_>>()
+        .join("-");
+    let wish = json!({"name": "provider.demo", "value": own});
+    ok(&mut owner, "trust.secret_set", wish);
+    begin(&mut system, "sess-1", Some("proj-alpha"));
+    let before = "άλλα λόγια πριν ".repeat(20);
+    let after = " και άλλα μετά".repeat(20);
+    for (at, words) in ["", "δύο λέξεις ", "και τώρα πέντε λέξεις εδώ "]
+        .iter()
+        .enumerate()
+    {
+        let body = format!("{before}{own} {words}βρεςεδώ **ναι**{after}");
+        let entry = format!("entry-{at}");
+        say(&mut system, &entry, "sess-1", 0, "user", &body);
+    }
+    let page = ok(
+        &mut system,
+        "ledger.session_search",
+        json!({"project_id": "proj-alpha", "query": "βρεςεδώ", "limit": 5}),
+    );
+    let hits = page["items"].as_array().unwrap();
+    assert_eq!(hits.len(), 3, "{page}");
+    for hit in hits {
+        let passage = hit["passage"].as_str().unwrap();
+        assert!(!passage.contains("part"), "{passage}");
+        assert!(passage.starts_with("…*** "), "{passage}");
+        assert!(passage.contains("βρεςεδώ **ναι** και"), "{passage}");
+        // The place is still the one in the text as it was written.
+        let asked = json!({"entry_id": hit["entry_id"], "project_id": "proj-alpha"});
+        let entry = ok(&mut system, "ledger.get_entry", asked);
+        let whole: Vec<char> = text_of(&mut system, &entry).chars().collect();
+        let place = |name: &str| usize::try_from(hit[name].as_u64().unwrap()).unwrap();
+        let written: String = whole[place("start")..place("end")].iter().collect();
+        assert!(written.contains("part9x "), "{written}");
+        assert!(written.contains("βρεςεδώ **ναι** και"), "{written}");
+    }
 }

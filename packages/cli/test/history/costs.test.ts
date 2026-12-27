@@ -11,6 +11,7 @@ import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { accountsText } from "../../src/history/costs.ts";
 import { cells, lookOf } from "../../src/show/look.ts";
+import { TRIAL_SURFACE } from "../../src/work/begin.ts";
 import { Changes, RULE, ruleOf } from "../support/changes.ts";
 import type { Around } from "../support/terminal.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -62,6 +63,25 @@ async function compares(
   await system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
 }
 
+/** One try of a lesson, as the program begins it: in a conversation of its own, with nothing above it (work/room.ts). */
+async function triesLesson(run_id: string, tokens: number): Promise<void> {
+  const { system } = shop.at;
+  const { session_id } = await system.call("ledger.session_create", {
+    ...{ surface: TRIAL_SURFACE, mode: "accept_edits", model_profile: "default" },
+    project_id: contractOf().project.project_id,
+  });
+  const contract = contractOf({
+    ...{ run_id, session_id, caps: { max_tokens: 10_000 } },
+    editable_scope: [],
+  });
+  await system.call("run.submit", { contract, origin_id: "replay", command_id: randomUUID() });
+  const asks = { run_id, lease_epoch: 0, attempt: 1, provider_id: "local" };
+  const wish = { ...asks, tokens_high: tokens, cost_usd_high: 0 };
+  const { entry_id } = await system.call("guards.reserve", wish);
+  const used = { outcome: "used", tokens, cost_usd: 0 } as const;
+  await system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
+}
+
 /** A terminal of a person. */
 const inColors = (columns: number) =>
   lookOf(
@@ -88,6 +108,29 @@ describe("what the harness spends on itself", () => {
     expect(await costs()).toMatchObject({ accounts: [], pause: null, since_last_costs: null });
     const none = await shop.cli(["evolve", "go-on"]);
     expect([none.exit, none.out]).toEqual([0, expect.stringContaining("It was not waiting")]);
+  });
+
+  it("shows what the tries of its lessons have used, also before any trial, and counts it in no month", async () => {
+    await triesLesson("run-lesson-before", 2_000);
+    await triesLesson("run-lesson-after", 400);
+    const seen = await shop.cli(["evolve", "costs"]);
+    expect(seen.out).toBe(
+      [
+        "The harness has not tried any change of itself yet.\n",
+        "The tries of its lessons, in the last 30 days",
+        "  spent  2,400 tokens",
+        "A lesson repairs something wrong, so no month counts what its tries have spent.\n",
+      ].join("\n"),
+    );
+    const greek = await shop.cli(["evolve", "costs"], inGreek({ columns: 48 }));
+    expect(greek.out).toContain("Οι δοκιμές των μαθημάτων του");
+    expect(greek.out).toContain("  ξόδεψε  2.400 tokens\n");
+    for (const line of greek.out.split("\n")) expect(cells(line)).toBeLessThanOrEqual(48);
+    expect(await costs()).toMatchObject({
+      ...{ accounts: [], judged_from: null, since_last_costs: null },
+      last_30_days: { spent: { tokens: 0 } },
+      lessons: { last_30_days: { tokens: 2_400 }, set_aside_tokens: 0 },
+    });
   });
 
   it("stands beside what each trial was for, also when nothing came of it", async () => {

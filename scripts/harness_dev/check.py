@@ -28,6 +28,7 @@ from harness_dev.repo import (
     has_uncommitted_changes,
 )
 from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, RESULT_FILE
+from harness_dev.rust_places import left_out_in
 from harness_dev.second_look import SecondLook, look_again
 from harness_dev.steps import (
     FAILED,
@@ -42,6 +43,7 @@ from harness_dev.steps import (
     Step,
     command,
     python,
+    replaced,
 )
 
 EVERY = {RUST, SCRIPT, PYTHON}
@@ -237,9 +239,10 @@ def main(argv: list[str] | None = None) -> int:
         step, words = look["step"], "passed" if look["passed"] else "failed again"
         print(f"second look    {step:<18}{look['file']} {words}")
     if options.full or label == NO_NETWORK:
-        same = tree_of(root) == before
-        note = "" if same else "files changed while the check ran"
-        finished["same-files"] = (Outcome(PASSED if same else FAILED, note), 0.0)
+        others = [] if tree_of(root) == before else ["files changed while the check ran"]
+        others += replaced(context)
+        note = "; ".join(others)
+        finished["same-files"] = (Outcome(FAILED if others else PASSED, note), 0.0)
         print(f"{finished['same-files'][0].status:<15}same-files  {note}")
     failed = [name for name, (outcome, _s) in finished.items() if outcome.status == FAILED]
     context.mode = label
@@ -276,6 +279,9 @@ def summary(
     )
     for name in skipped:
         print(f"skipped: {name}")
+    left_out = left_out_in(outcome.note for outcome, _seconds in finished.values())
+    if left_out:
+        print(f"left out: {'; '.join(left_out)}")
     if failed:
         print(f"failed: {', '.join(failed)}")
         return 1

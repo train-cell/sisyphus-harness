@@ -26,13 +26,16 @@ use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
 use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How long a command may run when nobody says anything else, and at most.
-const WALL_MS: u64 = 120_000;
+pub(super) const WALL_MS: u64 = 120_000;
 const LONGEST_WALL_MS: u64 = 3_600_000;
+/// The same for a job, which goes on when the turn is over: a day at most.
+const JOB_WALL_MS: u64 = 8 * 3_600_000;
+const LONGEST_JOB_WALL_MS: u64 = 24 * 3_600_000;
 /// What a person sees of a long command. The whole of it is in the record.
-const SHOWN: usize = 300;
+pub(super) const SHOWN: usize = 300;
 /// So much of the name of a project, and of a folder in it.
 const NAMED: usize = 60;
 
@@ -96,6 +99,9 @@ impl Judge {
         payload.insert("request".into(), command.request.clone());
         payload.insert("files".into(), Value::Object(files));
         payload.insert("wall_ms".into(), command.wall_ms().into());
+        if command.background {
+            payload.insert("background".into(), true.into());
+        }
         payload.insert("root".into(), contract.project.root.clone().into());
         payload.insert("folder".into(), json!(self.folder));
         payload.insert("mode".into(), json!(contract.mode));
@@ -120,7 +126,14 @@ impl Judge {
             run_id: Some(contract.run_id.clone()),
             kind: ApprovalKind::ToolExec,
             ring: decision.ring,
-            summary: summary(&contract.project.display_name, &command.request),
+            summary: {
+                let text = summary(&contract.project.display_name, &command.request);
+                if command.background {
+                    job_summary(text, command.wall_ms())
+                } else {
+                    text
+                }
+            },
             payload,
             principal: to.principal.clone(),
             grant_id: to.grant_id.clone(),
@@ -150,17 +163,23 @@ impl Judge {
         let root = self.engine.guard().root();
         let checkout = crate::base::checkout_of(root).map_err(|error| error.kind().to_string())?;
         let top = checkout.ok_or("the project has no git")?.top;
-        let mut data = git_folders(top).map_err(|error| error.message().to_owned())?;
+        let shared = git_folders(top).map_err(|error| error.message().to_owned())?;
         // The project can be a part of what git has. Git starts at its top and looks there for what it leaves out. Only the names below the
         // project come back.
-        if root != top {
-            data.push(top.to_path_buf());
-        }
-        let spec = self.engine.saved_spec(top, data);
+        let around = (root != top).then(|| top.to_path_buf());
+        let spec = self
+            .engine
+            .saved_spec(top, shared, around.into_iter().collect());
         let answer = sandbox(context).and_then(|sandbox| sandbox.run(&spec, stop));
         self.engine
             .saved(top, &answer.map_err(|error| error.message().to_owned())?)
     }
+}
+
+/// The folder with the git data of a worktree that lies outside of it, when it really belongs to this worktree. From the sandbox git reads
+/// its own parts there and nobody writes (`SandboxSpec::git`).
+pub(super) fn shared_git(root: &Path) -> Vec<PathBuf> {
+    git_folders(root).unwrap_or_default()
 }
 
 /// The sandbox of this machine. Nothing opens the folder of the kernel in it.
@@ -177,11 +196,19 @@ pub(super) struct Command {
     pub request: Value,
     #[serde(default)]
     pub wall_ms: Option<u64>,
+    /// It is a job (`jobs.start`). A yes to a command is no yes to a job, and the other way round.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
 }
 
 impl Command {
     pub fn wall_ms(&self) -> u64 {
-        self.wall_ms.unwrap_or(WALL_MS)
+        let usual = if self.background {
+            JOB_WALL_MS
+        } else {
+            WALL_MS
+        };
+        self.wall_ms.unwrap_or(usual)
     }
 
     /// The run is open and the caller holds its lease; the command has a time, and no stored secret stands in it.
@@ -190,12 +217,13 @@ impl Command {
             return Err(KernelError::stale_lease());
         }
         open_run(run)?;
-        if !(1..=LONGEST_WALL_MS).contains(&self.wall_ms()) {
-            return Err(wrong(
-                Code::SchemaRange,
-                "/wall_ms",
-                "a command has a moment to one hour",
-            ));
+        let (longest, text) = if self.background {
+            (LONGEST_JOB_WALL_MS, "a job has a moment to one day")
+        } else {
+            (LONGEST_WALL_MS, "a command has a moment to one hour")
+        };
+        if !(1..=longest).contains(&self.wall_ms()) {
+            return Err(wrong(Code::SchemaRange, "/wall_ms", text));
         }
         // The text of a command is kept with its approval and shown to people.
         if context.app.trust.reveals(&self.request)? {
@@ -281,7 +309,7 @@ pub(super) fn visible(text: &str) -> String {
 
 /// So many signs of a name as a person reads, one after the other. The name stands between quotation marks, so a mark in it gets a `\` before
 /// it: whoever names a project or makes a folder chooses the name, and the name must not look like the rest of the question.
-fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
+pub(super) fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
     let mut signs = Vec::new();
     let mut length = 0;
     for sign in name {
@@ -304,6 +332,29 @@ fn end_of_path(path: &str) -> String {
     let mut signs = as_it_fits(path.chars().rev());
     signs.reverse();
     signs.concat()
+}
+
+/// A command as one short line for a person, the way `summary` shows it. It says when it does not show all of it.
+pub(super) fn command_line(request: &Value) -> String {
+    let command = &request["command"];
+    let line = command["shell"].as_str().map_or_else(
+        || command["argv"].to_string(),
+        |text| format!("shell: {text}"),
+    );
+    let line = visible(&line);
+    let length = line.chars().count();
+    let shown: String = line.chars().take(SHOWN).collect();
+    if length > SHOWN {
+        format!("{shown} … and {} more characters", length - SHOWN)
+    } else {
+        shown
+    }
+}
+
+/// What the person reads of a job: the same line, with the time that it may take.
+fn job_summary(text: String, wall_ms: u64) -> String {
+    let hours = wall_ms.div_ceil(3_600_000);
+    text.replacen("Run in", &format!("Start a job of up to {hours} h in"), 1)
 }
 
 /// What the person reads first. It comes from the request itself and says when it does not show all of it.
@@ -466,7 +517,8 @@ pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         body: &body,
         signatures: &ask.signatures,
     };
-    let is_valid = verify_webhook(context.app.trust.secrets.open()?.as_ref(), &name, &webhook)?;
+    let store = context.app.trust.secrets.open_for(&name)?;
+    let is_valid = verify_webhook(store.as_ref(), &name, &webhook)?;
     Ok(json!({"is_valid": is_valid}))
 }
 
@@ -480,6 +532,45 @@ pub fn redact(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
 #[derive(Serialize, Deserialize)]
 struct PlainText {
     text: String,
+}
+
+/// `trust.redact_many`: everything that one answer shows, or the next part of one stream, looked at together, so that the secrets are read
+/// once and not for each text. Of the texts only those come back that had a secret, with their places. The pieces are one text that is shown
+/// while it is written: a secret that is cut between two of them comes out in neither.
+pub fn redact_many(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: ManyTexts = decode(params)?;
+    let redactor = context.app.trust.redactor()?;
+    let changed: Vec<Value> = ask
+        .texts
+        .iter()
+        .enumerate()
+        .filter_map(|(at, text)| {
+            let shown = redactor.text(text);
+            (shown != *text).then(|| json!({"at": at, "text": shown}))
+        })
+        .collect();
+    let pieces = ask
+        .pieces
+        .iter()
+        .map(|piece| (piece.text.as_str(), piece.is_awaited));
+    let (shown, settled) = redactor.pieces(pieces);
+    let pieces: Vec<Value> = shown
+        .iter()
+        .map(|piece| json!({"text": piece.text, "is_holding": piece.is_holding}))
+        .collect();
+    Ok(json!({"changed": changed, "pieces": pieces, "settled": settled}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct ManyTexts {
+    texts: Vec<String>,
+    pieces: Vec<TextPiece>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TextPiece {
+    text: String,
+    is_awaited: bool,
 }
 
 #[cfg(test)]

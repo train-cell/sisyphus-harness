@@ -28,7 +28,10 @@ python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--c
 
 `FILE` of `--arm` is one arm (`docs/guides/ARENA.md`) whose command has `{part}` in it: a folder in which the files of one version lie
 below the name of their part, for example `context.for-local-small/compaction.json`. The comparison of all live parts together starts
-the same arm, and then the folder has every part. The critic is a program as a JSON list of words, for example `["harness", "evolve", "critic", "--model", "local/large"]`.
+the same arm, and then the folder has every part. The critic is a program as a JSON list of words, for example `["sisyphus", "evolve", "critic", "--model", "local/large"]`.
+
+No part of the harness starts this command, so a person does, also for a lesson that goes into a skill. It works only while
+`evolve.propose` is on (`sisyphus flags set evolve.propose on`), and says `ERR_EVOLVE_OFF` otherwise.
 
 ## Whose word it takes
 
@@ -184,12 +187,16 @@ and B, with every line and the numbers of the open tasks. The kernel draws which
   question of this trial that counts. When that one cannot be read, nobody is asked again until somebody says yes. A critic that also
   wrote a part of the change is named as correlated.
 
+When a critic was asked and gave no answer, the answer of `prove` has a member `critic` that says why. One reason is another measurement:
+only one model at a time takes its exam on a computer, whoever starts it. Start the same `prove` again when that has ended.
+
 The critic comes before the unseen tasks. When nobody was asked, or nobody who is able enough has answered, the change waits, and its look
 at the private tasks is still there. It waits until the time of its trial is over. Until then you can
 
-- let a model be measured for this work (`harness bench model`), or name another one in the file of `--critic`, and start the same `prove`
+- let a model be measured for this work (`sisyphus bench model`), or name another one in the file of `--critic`, and start the same `prove`
   again. It goes on where it was, and no attempt is made twice;
-- say no to the change. There is no command for that yet, only the call `promotion.reject` with the key of the owner.
+- say no to the change. There is no command for that yet: `sisyphus evolve reject` takes only a change that waits for your yes, and this one is
+  still being tested. There is only the call `promotion.reject` with the key of the owner.
 
 You cannot say yes in the place of the critic. So a change that is longer than its question may be (60,000 letters with everything around
 it), or that has a file which is no text, waits until its time is over. Then it has had its trial.
@@ -202,6 +209,11 @@ it), or that has a file which is no text, waits until its time is over. Then it 
 | 2B: tools, hooks, other programs | the owner. It also needs the checks of its kind and ten things that it refuses | 1 |
 | 1: the code of the harness | the owner merges it. The same checks | 2 |
 | 0: the judge, the kernel, the policies | is never changed this way | |
+
+You give your yes at this computer. The kernel also takes it from a paired phone that may answer for you (`devices allow`), for a change that the
+gate has accepted and that asks for no new right. A new part with rights, or more rights than before (files, network, commands, secrets,
+tools), and everything of Ring 1 wait for you here. Such a phone may say no to every change that waits for you, and take back one of Ring 2.
+The page of the Studio shows a phone no line of a change, so there it can only say no ([STUDIO.md](STUDIO.md)).
 
 The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). Host code (Ring 1) has no such
 checks yet, so a change of it stays undecided until the growth of host code is built (M5.3).

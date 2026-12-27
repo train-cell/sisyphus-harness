@@ -1,6 +1,7 @@
 """`scripts/check.sh` fails on every planted problem and names the step that found it."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -119,11 +120,40 @@ def test_every_dependency_of_a_step_exists() -> None:
     assert {need for step in steps.STEPS for need in step.needs} <= set(names)
 
 
+def test_nothing_that_anybody_may_change_runs_beside_the_build_of_the_kernel() -> None:
+    """A program with all rights can change a source while the build reads it and put it back before
+    the end. The comparison of the sources sees nothing then, and the kernel is another one. So what
+    starts before the build is over starts only programs of Ring 0 and of others. The configuration
+    of the page and the tools are free: they wait."""
+    needs = {step.name: step.needs for step in steps.STEPS}
+
+    def waits(name: str) -> bool:
+        return "build-rust" in needs[name] or any(waits(need) for need in needs[name])
+
+    assert {name for name in needs if not waits(name)} == {
+        "format",
+        "codegen",
+        "licenses",
+        "private-data",
+        "stub-audit",
+        "test-doubles",
+        "public-plan",
+        "ring0-seal",
+        "lint-python",
+        "types-python",
+        "types-typescript",
+        "lint-rust",
+        "build-rust",
+        "frozen-suite",
+    }
+
+
 @pytest.mark.parametrize(
     ("name", "chunk"),
     [
         ("frozen-suite", "M0.5"),
         ("prompt-budget", "M1.5"),
+        ("build-web", "M2.7"),
         ("test-browser", "M2.7"),
         ("demo", "M0.3"),
     ],
@@ -140,6 +170,30 @@ def test_a_step_applies_for_ever_once_its_chunk_is_done(
     assert step.applies(context) is not None
     (folder / f"{chunk}.md").write_text("Status: done\n", encoding="utf-8")
     assert step.applies(context) is None
+
+
+def test_the_page_is_built_before_the_tests_that_open_it() -> None:
+    """The command `web` serves the built page, and a fresh checkout has none."""
+    by_name = {step.name: step for step in steps.STEPS}
+    names = list(by_name)
+    assert by_name["build-web"].run is steps.step_build_web
+    assert "build-web" in by_name["test-typescript"].needs
+    assert names.index("build-web") < names.index("test-typescript")
+    # The browser tests build it again, into the same folder. Nobody may read it at that time.
+    assert {"build-web", "test-typescript"} <= set(by_name["test-browser"].needs)
+
+
+def test_the_step_of_the_page_leaves_the_page_there(tmp_path: Path) -> None:
+    (tmp_path / "node_modules").symlink_to(REPO / "node_modules")
+    web = tmp_path / "apps/web"
+    web.mkdir(parents=True)
+    (web / "index.html").write_text('<script type="module" src="/main.js"></script>\n', "utf-8")
+    (web / "main.js").write_text('document.title = "Σελίδα";\n', encoding="utf-8")
+    context = steps.Context(tmp_path, "full", set(), [], tmp_path)
+    assert steps.step_build_web(context).status == steps.PASSED
+    assert "<script" in (web / "dist/index.html").read_text(encoding="utf-8")
+    (web / "main.js").write_text('import "./gone.js";\n', encoding="utf-8")
+    assert steps.step_build_web(context).status == steps.FAILED
 
 
 def test_a_frozen_suite_without_its_checksums_is_checked(tmp_path: Path) -> None:
@@ -295,6 +349,74 @@ def test_no_folder_hides_a_python_test(
     outcome = python_tests(good=GOOD, **{f"{folder}__bad": BAD})
     assert outcome.status == steps.FAILED
     assert outcome.tests[f"python/tests/{folder}/test_bad.py::test_bad"] == "failed"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_the_python_test_file_that_took_longest_last_time_begins_first(
+    python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
+) -> None:
+    def order(**files: str) -> list[str]:
+        assert python_tests(**files).status == steps.PASSED
+        # Each report is named after the place of its file in the row.
+        reports = sandbox_repo / ".cache" / "check" / "pytest"
+        count = len(list(reports.glob("*.json")))
+        texts = [(reports / f"{place}.json").read_text(encoding="utf-8") for place in range(count)]
+        found = [re.search(r"python/tests/test_(\w+)\.py", text) for text in texts]
+        return [match[1] for match in found if match]
+
+    slow = "import time\n\n\ndef test_slow():\n    time.sleep(2)\n"
+    large = f"# {'long ' * 100}\n{GOOD}"
+    # Nobody knows yet how long they take, so the size has to do.
+    assert order(slow=slow, large=large) == ["large", "slow"]
+    assert order() == ["slow", "large"]
+    # A new file may need the longest of all.
+    assert order(new=GOOD) == ["new", "slow", "large"]
+    # Only the order hangs on this file, never what runs.
+    times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
+    for broken in ("", "[1]", '{"python/tests/test_slow.py": "long"}'):
+        times.write_text(broken, encoding="utf-8")
+        assert order() == ["large", "slow", "new"], broken
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_every_python_test_file_runs_once(
+    python_tests: Callable[..., steps.Outcome], tmp_path: Path
+) -> None:
+    seen = tmp_path / "seen"
+    line = "        file.write(__name__ + chr(10))\n"
+    told = f"def test_it():\n    with open({str(seen)!r}, 'a') as file:\n{line}"
+    for _ in range(2):
+        seen.write_text("", encoding="utf-8")
+        assert python_tests(one=told, two=told, three=told).status == steps.PASSED
+        runs = seen.read_text(encoding="utf-8").split()
+        assert sorted(name.rpartition(".")[2] for name in runs) == [
+            "test_one",
+            "test_three",
+            "test_two",
+        ]
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_damaged_times_of_the_python_test_files_cost_only_the_order(
+    python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
+) -> None:
+    times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
+    name = "python/tests/test_good.py"
+    huge, deep = f'{{"{name}": 1{"0" * 400}}}', "[" * 100_000
+    # A file that is gone leaves no time behind for another one of its name.
+    gone, none = '{"python/tests/test_gone.py": 9}', f'{{"{name}": null}}'
+    for broken in (huge, deep, gone, none):
+        times.parent.mkdir(parents=True, exist_ok=True)
+        times.write_text(broken, encoding="utf-8")
+        assert python_tests(good=GOOD).status == steps.PASSED, broken[:40]
+        assert list(json.loads(times.read_text(encoding="utf-8"))) == [name]
+    # Nothing can be written there, and the tests have run all the same.
+    times.unlink()
+    times.mkdir()
+    outcome = python_tests(good=GOOD)
+    assert (outcome.status, list(outcome.tests)) == (steps.PASSED, [f"{name}::test_good"])
+    outcome = python_tests(bad="def test_bad():\n    assert False\n")
+    assert outcome.status == steps.FAILED
 
 
 @pytest.mark.usefixtures("local_tools")
@@ -484,6 +606,28 @@ def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Co
     )
     assert steps.step_test_docs_rust(rust_project).status == steps.PASSED
     assert program.stat().st_ino == before
+
+
+def test_a_program_that_does_not_build_fails_the_step(rust_project: steps.Context) -> None:
+    """`cargo check` looks at the product alone, so here only the build itself can say it."""
+    test = rust_project.root / "crates" / "prog" / "tests" / "runs.rs"
+    test.write_text("#[test]\nfn runs() {\n    gone();\n}\n", encoding="utf-8")
+    finished = check.run_steps([steps.Step("build", steps.step_build_kernel)], rust_project)
+    outcome = finished["build"][0]
+    assert outcome.status == steps.FAILED and "do not build" in outcome.note
+
+
+def test_programs_that_are_built_somewhere_else_are_no_new_programs(
+    rust_project: steps.Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tests start the kernel in one fixed place. A setting of the shell or of cargo can send
+    the new one to another, and then all of them would pass with the one of yesterday."""
+    host = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    monkeypatch.setenv("CARGO_BUILD_TARGET", host.split("host: ")[1].split()[0])
+    finished = check.run_steps([steps.Step("build", steps.step_build_kernel)], rust_project)
+    outcome = finished["build"][0]
+    assert outcome.status == steps.FAILED and "another place" in outcome.note
 
 
 def test_the_rust_tests_run_without_the_step_that_builds(rust_project: steps.Context) -> None:

@@ -7,6 +7,7 @@ mod common;
 use common::candidates::File;
 use common::desk::{Desk, Version, answer};
 use common::in_process::call;
+use harness_store::hash::sha256_hex;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::thread;
@@ -166,6 +167,58 @@ fn every_member_that_changes_is_a_question_of_rights() {
     }
 }
 
+/// The hook of the template, as a person would send a second version of it: another number, another purpose, another program and the list of files
+/// that belongs to them. It comes in the place of the old one, and one place more for its program does not.
+#[test]
+fn a_second_version_of_a_plugin_comes_in_the_place_of_the_first() {
+    let first: Value = serde_json::from_str(include_str!(
+        "../../../templates/organs/skill_hook_template/organ.json"
+    ))
+    .unwrap();
+    let program = include_str!("../../../templates/organs/skill_hook_template/entry.mjs");
+    let version = |organ: &Value, program: &str| {
+        let mut organ = organ.clone();
+        let file = json!({"path": "entry.mjs", "sha256": sha256_hex(program.as_bytes()), "bytes": program.len(), "executable": false});
+        organ["files"] = json!([file]);
+        [
+            ("entry.mjs", program.to_owned()),
+            ("organ.json", organ.to_string()),
+        ]
+    };
+    let mut second = first.clone();
+    second["version"] = json!("0.2.0");
+    second["purpose"] = json!("Πρότυπο οδηγίας, δεύτερη έκδοση");
+    let mut wider = second.clone();
+    wider["permissions"][0]["scopes"] = json!(["."]);
+    let other = format!("{program}// δεύτερη έκδοση\n");
+    let old = version(&first, program);
+    let old = old.each_ref().map(|(path, text)| (*path, text.as_str()));
+    for (organ, wanted) in [
+        (&second, None),
+        (&wider, Some("organ.json /permissions/0/scopes/0: .")),
+    ] {
+        let new = version(organ, &other);
+        let new = new.each_ref().map(|(path, text)| (*path, text.as_str()));
+        let mut desk = Desk::new();
+        let wish = desk.repair(
+            "hook.guest",
+            ("hook", "ring_2b", &old),
+            ("hook", "ring_2b", &new),
+        );
+        let Some(wanted) = wanted else {
+            let made = call(&mut desk.system, "promotion.propose", wish);
+            assert_eq!(made["candidate"]["summary"]["asks_for"], json!([]));
+            continue;
+        };
+        let error = desk.refused(&wish);
+        assert_eq!(error["data"]["code"], json!("ERR_MORE_RIGHTS"));
+        assert!(
+            error["message"].as_str().unwrap().contains(wanted),
+            "{error}"
+        );
+    }
+}
+
 /// Another spelling of a right is the same right.
 #[test]
 fn no_spelling_hides_a_right() {
@@ -308,8 +361,9 @@ fn nobody_waits_while_two_versions_are_compared() {
 /// While the versions are compared, another one can go live. Then the comparison says nothing about what is there now.
 #[test]
 fn the_live_version_is_looked_at_again_after_the_comparison() {
-    // A comparison of many lines takes long enough on most computers. On a faster one the next text is longer.
-    for lines in [60_000, 200_000, 600_000] {
+    // A comparison of many lines takes long enough on most computers. On a faster one, and when this thread waits for its turn on a busy one, the other
+    // version comes after the last look, and then the yes is right. The next text is longer. Whoever never looks again says yes to all of them.
+    for lines in [60_000, 200_000, 600_000, 600_000] {
         let mut desk = Desk::new();
         let old = desk.live("skill.n", "skill", "ring_2a", &[("SKILL.md", "a\n")]);
         let other = desk.stage("skill.n", "skill", "ring_2a", &[("SKILL.md", "b\n")]);
@@ -323,14 +377,12 @@ fn the_live_version_is_looked_at_again_after_the_comparison() {
         });
         thread::sleep(Duration::from_millis(5));
         app.store.artifacts.promote("skill.n", &other).unwrap();
-        let is_running = !asks.is_finished();
-        let code = asks.join().unwrap();
-        if is_running {
-            assert_eq!(code, json!("ERR_STALE_BASE"));
-            return;
+        match asks.join().unwrap() {
+            code if code == json!("ERR_STALE_BASE") => return,
+            code => assert_eq!(code, json!(null)),
         }
     }
-    panic!("every comparison ended before the other version was live");
+    panic!("the other version was live before the end of a comparison, and nobody saw it");
 }
 
 /// A secret that the owner has stored is found also where a word may be shown.

@@ -115,7 +115,7 @@ describe("a limit ends the run with its own reason", () => {
     const { receipt } = await run(adapter, { contract: { caps } });
     expect(receipt.state_reason).toBe("token_limit");
     expect(server.player.requests).toHaveLength(2);
-    const asked = bodies.map((body) => JSON.parse(body).max_completion_tokens as number);
+    const asked = bodies.map((body) => JSON.parse(body).max_tokens as number);
     // The second request counts the 800 tokens of the first and its own input.
     expect(asked[0]).toBeLessThanOrEqual(2_000);
     expect(asked[1]).toBeLessThan(1_200);
@@ -163,7 +163,8 @@ describe("a limit ends the run with its own reason", () => {
     expect(server.player.requests).toHaveLength(1);
     expect(wishes).toHaveLength(1);
     expect(wishes[0]?.costUsdHigh).toBeCloseTo(max_cost_usd, 4);
-    expect(wishes[0]?.costUsdHigh).toBeLessThanOrEqual(max_cost_usd);
+    // The limit is computed in floats, so the high estimate may be above it by float noise only (1e-9 is far below a cent).
+    expect(wishes[0]?.costUsdHigh).toBeLessThanOrEqual(max_cost_usd + 1e-9);
   });
 
   it("of cost: also with a price that counts only what goes in", async () => {

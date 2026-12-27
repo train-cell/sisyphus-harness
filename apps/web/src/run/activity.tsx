@@ -1,14 +1,30 @@
 /** What has happened, in its order. The page follows it only while the person is at its end, and says when it does not. */
 import type { Run } from "@harness/bff/wire";
-import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { LinedText } from "../preview/lined-text.tsx";
+import { usePreviewWords } from "../preview/words.ts";
+import { useFormat } from "../ui/format.ts";
+import { Icon, type Sign } from "../ui/icons.tsx";
+import { Redacted } from "../ui/loaded.tsx";
+import { Button, State, TONES, type Tone } from "../ui/parts.tsx";
+import { Prose } from "../ui/safe-text.tsx";
+import { oneLine } from "../ui/text.ts";
+import { useWords } from "../words/index.ts";
 import { type Followed, useContent, wordsIn } from "./data.ts";
-import { useFormat } from "./format.ts";
-import { Icon, type Sign } from "./icons.tsx";
 import { Output } from "./output.tsx";
-import { Button, State, TONES, type Tone } from "./parts.tsx";
-import { Prose } from "./safe-text.tsx";
+import { yoursOf } from "./proof.ts";
+import { sayingOf } from "./saying.ts";
 import type { Call, Checked, Item } from "./timeline.ts";
-import { useWords } from "./words/index.ts";
 
 /** So many entries come at once, when somebody asks for more of them. */
 const PART = 300;
@@ -17,10 +33,11 @@ const DRAWN = 3 * PART;
 /** Whoever is so near to the end wants to see what comes. */
 const NEAR_PX = 120;
 
-const distance = (): number => {
-  const { scrollHeight, clientHeight } = document.documentElement;
-  return scrollHeight - clientHeight - scrollY;
-};
+/** The part of the page that scrolls, for a run that stands in a pane beside others. Without one the whole page scrolls. */
+export const Scroller = createContext<HTMLElement | null>(null);
+
+const distance = ({ scrollHeight, clientHeight, scrollTop }: HTMLElement): number =>
+  scrollHeight - clientHeight - scrollTop;
 
 interface ActivityProps {
   readonly run: Run;
@@ -43,30 +60,33 @@ function useWay(length: number, isLive: boolean, isHeld: boolean, content: unkno
     setWay(next);
     setLeft({ start, seen: length });
   };
+  const pane = useContext(Scroller);
+  const box = pane ?? document.documentElement;
   const now = useRef({ way, isLive, leave });
   now.current = { way, isLive, leave };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the last entry can grow without a new one, so any new content counts
   useLayoutEffect(() => {
-    if (way === "follows" && !isHeld && distance() > 0)
-      scrollTo({ top: document.documentElement.scrollHeight });
-  }, [way, isHeld, content]);
+    if (way === "follows" && !isHeld && distance(box) > 0) box.scrollTo({ top: box.scrollHeight });
+  }, [way, isHeld, content, box]);
 
   useEffect(() => {
-    let last = scrollY;
+    let last = box.scrollTop;
     const onScroll = () => {
-      const isUp = scrollY < last;
-      last = scrollY;
+      const isUp = box.scrollTop < last;
+      last = box.scrollTop;
       const { way, isLive, leave } = now.current;
-      if (way === "follows" && isUp && distance() > NEAR_PX) leave("away");
-      if (way === "away" && isLive && !isUp && distance() < 2) {
+      if (way === "follows" && isUp && distance(box) > NEAR_PX) leave("away");
+      if (way === "away" && isLive && !isUp && distance(box) < 2) {
         setWay("follows");
         setLeft(null);
       }
     };
-    addEventListener("scroll", onScroll, { passive: true });
-    return () => removeEventListener("scroll", onScroll);
-  }, []);
+    // The page itself tells it to the window, and a part of it only to itself.
+    const teller = pane ?? window;
+    teller.addEventListener("scroll", onScroll, { passive: true });
+    return () => teller.removeEventListener("scroll", onScroll);
+  }, [box, pane]);
 
   return {
     way,
@@ -100,6 +120,7 @@ export function Activity({
   );
   const shown = items.slice(start, start + DRAWN);
   const isAtEnd = start + shown.length === items.length;
+  const yours = useMemo(() => yoursOf(run), [run]);
 
   return (
     <div>
@@ -114,15 +135,21 @@ export function Activity({
             <Prose text={run.contract.goal} most={12} />
           </Entry>
         )}
-        {shown.map((item) => (
-          <Line
-            key={item.id}
-            item={item}
-            runId={run.run_id}
-            isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
-            onAgain={readAgain}
-          />
-        ))}
+        {shown.map((item) =>
+          item.kind === "check" && yours.has(item.name) ? (
+            <Entry key={item.id} sign="ask">
+              <p className="text-secondary">{words.checks.yours}</p>
+            </Entry>
+          ) : (
+            <ActivityLine
+              key={item.id}
+              item={item}
+              runId={run.run_id}
+              isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
+              onAgain={readAgain}
+            />
+          ),
+        )}
       </ol>
       {items.length === 0 && <p className="mt-4 text-secondary">{words.activity.empty}</p>}
       <div className="sticky bottom-0 mt-4 flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-t border-subtle bg-canvas py-2 text-sm">
@@ -182,16 +209,23 @@ interface LineProps {
 }
 
 /** An entry that stays the same is not drawn again, however many come after it. */
-const Line = memo(function Line({ item, runId, isHere, onAgain }: LineProps) {
+export const ActivityLine = memo(function ActivityLine({
+  item,
+  runId,
+  isHere,
+  onAgain,
+}: LineProps) {
   const words = useWords();
   switch (item.kind) {
     case "text":
       return (
         <Entry sign="text" name={words.activity.says}>
-          {item.answer === null || item.answer === "" ? (
-            <Prose text={item.text} most={item.isOpen ? Number.POSITIVE_INFINITY : 200} />
+          {item.isOpen ? (
+            <Prose text={item.text} most={Number.POSITIVE_INFINITY} />
+          ) : item.answer === null || item.answer === "" ? (
+            <Said id={`${runId}/${item.id}`} text={item.text} />
           ) : (
-            <Kept runId={runId} handle={item.answer} />
+            <Kept runId={runId} handle={item.answer} saidAs={`${runId}/${item.id}`} />
           )}
         </Entry>
       );
@@ -240,11 +274,49 @@ const Line = memo(function Line({ item, runId, isHere, onAgain }: LineProps) {
   }
 });
 
-/** Words that are not in the events any more, or never were. The record keeps them. */
-function Kept({ runId, handle }: { runId: string; handle: string }) {
+/** What the agent has said, for example its plan. A person can comment on any line of it, as on a line of a file. */
+function Said({ id, text }: { id: string; text: string }) {
+  const words = usePreviewWords();
+  const [isLined, setLined] = useState(false);
+  if (text.trim() === "") return null;
+  return (
+    <>
+      {isLined ? (
+        <LinedText
+          name={words.answer}
+          text={text}
+          path={`answer:${id}`}
+          called={words.yours(oneLine(text, 60))}
+        />
+      ) : (
+        <Prose text={text} most={200} />
+      )}
+      <Button
+        isSmall
+        look="quiet"
+        className="-ms-2.5 mt-1"
+        aria-expanded={isLined}
+        onClick={() => setLined(!isLined)}
+      >
+        {isLined ? words.asText : words.byLine}
+      </Button>
+    </>
+  );
+}
+
+/** Words that are not in the events any more, or never were. The record keeps them. `saidAs`: the agent has said them. */
+function Kept({ runId, handle, saidAs }: { runId: string; handle: string; saidAs?: string }) {
   const words = useWords();
   const { data, error, refetch } = useContent(runId, handle, true);
-  if (data !== undefined) return <Prose text={wordsIn(data.text)} most={200} />;
+  if (data !== undefined) {
+    const text = wordsIn(data.text);
+    return (
+      <>
+        {data.isRedacted && <Redacted />}
+        {saidAs === undefined ? <Prose text={text} most={200} /> : <Said id={saidAs} text={text} />}
+      </>
+    );
+  }
   if (error === null) return <p className="text-secondary">{words.loading}</p>;
   return (
     <Button isSmall sign="again" onClick={() => void refetch()}>
@@ -280,16 +352,28 @@ function CallLine({ call, runId }: { call: Call; runId: string }) {
           {call.isInside && <span className="text-muted"> · {words.call.inside}</span>}
         </State>
       </p>
-      {call.answer !== null && <Output runId={runId} handle={call.answer} of={name} isMessage />}
+      {call.answer !== null && (
+        <Output
+          runId={runId}
+          handle={call.answer}
+          of={name}
+          isMessage
+          isBrowser={call.tool === "browser"}
+        />
+      )}
     </Entry>
   );
 }
 
 function CheckLine({ check, runId }: { check: Checked; runId: string }) {
+  const words = useWords();
+  const format = useFormat();
   return (
     <Entry sign="files">
       <CheckState check={check} />
-      {check.detail !== "" && <p className="text-sm text-secondary">{check.detail}</p>}
+      {check.detail !== "" && (
+        <p className="text-sm text-secondary">{sayingOf(check.detail, words, format)}</p>
+      )}
       {check.evidence !== null && (
         <CheckOutput runId={runId} handle={check.evidence} name={check.name} />
       )}

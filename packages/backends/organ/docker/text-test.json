@@ -1,0 +1,5 @@
+{
+  "files": ["README.md"],
+  "must_contain": ["Ring 1"],
+  "must_not_contain": ["TODO"]
+}

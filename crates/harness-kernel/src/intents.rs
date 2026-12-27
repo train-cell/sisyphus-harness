@@ -45,12 +45,12 @@ pub fn recover(home: &Home, ledger: &Ledger, store: &Store) -> io::Result<Recove
     decide(home, ledger, is_ours, |intent| judge(store, intent))
 }
 
-/// The method whose act takes long. While the kernel runs its open intent belongs to a command that runs.
-const LONG: &str = "trust.run_sandboxed";
+/// The methods whose act takes long. While the kernel runs their open intent belongs to a command that runs.
+const LONG: [&str; 3] = ["trust.run_sandboxed", "trust.run_place", "jobs.start"];
 
 /// The same for the acts of `methods::guarded::once`, while none of them runs.
 pub fn recover_guarded(home: &Home, ledger: &Ledger) -> io::Result<Recovered> {
-    let is_ours = |method: &str| !method.starts_with("store.") && method != LONG;
+    let is_ours = |method: &str| !method.starts_with("store.") && !LONG.contains(&method);
     decide(home, ledger, is_ours, |intent| {
         judge_guarded(ledger, intent)
     })
@@ -70,7 +70,7 @@ fn judge_guarded(ledger: &Ledger, intent: &OpenIntent) -> io::Result<Verdict> {
     let decision = intent.decision.as_ref();
     let member = |name: &str| decision.and_then(|decision| decision.get(name));
     match intent.key.method.as_str() {
-        LONG => {
+        method if LONG.contains(&method) => {
             let run_id = member("run_id").and_then(Value::as_str);
             let (Some(run_id), Some(before)) = (run_id, member("effects").and_then(Value::as_u64))
             else {

@@ -19,7 +19,14 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { compactionSteps, connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
+import {
+  compactionSteps,
+  connectHooks,
+  HOOKS_FLAG,
+  type HookProblem,
+  runWithHooks,
+  toolHooks,
+} from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
@@ -29,6 +36,7 @@ import {
   FlagSet,
   type History,
   KernelRunStore,
+  KernelTrace,
   type Line,
   type NewEvent,
   type Observer,
@@ -38,53 +46,71 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  ShortenWishes,
   type Steering,
   settingsOf,
   type TaskContract,
   type ToolHost,
   type Values,
+  withSnapshots,
 } from "@harness/runtime";
 import {
   type Approver,
+  byForm,
   CODE_SOURCE,
   CodeIntel,
   corePrompt,
+  type HelperDesk,
   KernelTools,
+  oncePerHost,
   problems,
   RunTools,
   type Schema,
   type SkillLine,
+  skillList,
   systemPrompt,
   type Tool,
   ToolRegistry,
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { isLoopback } from "../models/settings.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
+import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
-import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
+import { askedByPerson } from "./begin.ts";
+import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { isOn, storedFlags } from "./flags.ts";
+import { flagsFor, isOn } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
+import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
+import { OwnTools } from "./own-tools.ts";
+import { type PersonaFile, personaOf } from "./persona.ts";
+import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
-import { type Setup, setupOfRun } from "./story.ts";
+import { SCRATCH, sweepScratch } from "./scratch.ts";
+import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
+  /** False when the person has switched the snapshots off. */
+  readonly snapshots?: boolean;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -93,7 +119,10 @@ export interface WorkOptions {
   readonly own: ProjectSetup;
   /** Folders with hooks of the program and of the person. Only approved ones run. */
   readonly hookFolders: readonly string[];
-  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs" | "word">;
+  readonly asking: Pick<
+    RunApproverOptions,
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
+  >;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
   readonly observe?: Observer;
@@ -118,8 +147,27 @@ export interface WorkOptions {
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
   readonly editFormat?: ProfileSettings["edit_format"];
+  /** Whoever answers a question for this run in a run of its own. Absent for a run that does so itself. */
+  readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /** For a baseline: no switch counts and nothing that was learned, whatever is stored. */
+  readonly allOff?: true;
+  /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
+  readonly staysHome?: true;
+  /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
+  readonly origin?: "test";
+  /**
+   * The persona of the person as this run starts (`persona.ts`). Only a conversation of the person has it: a trial, an exam, a helper
+   * and a job never set it, so they get no persona.
+   */
+  readonly persona?: PersonaFile;
+}
+
+interface RunHelpers extends HelperDesk {
+  /** How often a hook has said something about a helper. */
+  readonly fired: number;
+  close(): void;
 }
 
 export interface WorkResult extends RunResult {
@@ -180,10 +228,20 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const counter = new KernelCounter(system, model.info.id);
+  // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
+  const persona =
+    options.persona === undefined
+      ? null
+      : await personaOf(options.persona, (text) => sizeOf(counter, text));
+  if (persona?.kind === "unreadable") note(persona.reason);
+  if (persona?.kind === "given" && persona.cut)
+    note(
+      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
+    );
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
-      flags: await storedFlags(system),
+      ...{ allOff: options.allOff, flags: await flagsFor(system, options) },
       count: (text) => sizeOf(counter, text),
     }),
     close,
@@ -191,6 +249,26 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  // Where the run comes from, and through which surface, is what the record says (plan §15). Closed before the system connection
+  // above, so its last spans still reach the kernel.
+  const { surface } = await system.call("ledger.session_get", { session_id: contract.session_id });
+  // The grant does not carry the origin, and the list of the session does. This run has not ended, so the ones that have cannot push it
+  // out of the list, however many they are.
+  const { runs: listed } = await system.call("run.list", {
+    ...{ session_id: contract.session_id, open: true },
+  });
+  const origin_id = listed.find((one) => one.run_id === run.run_id)?.origin_id ?? null;
+  const trace = opened.add(
+    new KernelTrace({
+      client: system,
+      runId: run.run_id,
+      epoch: run.lease_epoch,
+      sessionId: contract.session_id,
+      startedMs: Date.parse(run.created_at),
+      root: { origin_id, surface, project_id: contract.project.project_id },
+    }),
+    (one) => one.close(),
+  );
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   let reviews = 0;
   const tell = async (event: NewEvent) => {
@@ -200,7 +278,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const { reviewer, lineOf } = options;
-  const approver = reviewedBy(
+  const browser = await browserOf(
+    { appHome, contract, system, note, hasPerson: mayAllow(options.asking.sitting) },
+    (flag) => isOn(flag, model.info.id, rows),
+  );
+  const reviewed = reviewedBy(
     {
       ...{ appHome, system, run, rows, model, tell },
       ...(reviewer === undefined ? {} : { reviewer }),
@@ -208,31 +290,92 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
+  const approver = browser === null ? reviewed : oncePerHost(reviewed, browser);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
-  for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
+  const ofModel = { modelId: model.info.id, providerId: model.provider.id };
+  const onProblem = ({ hook_id, text }: HookProblem) => note(`the hook ${hook_id}: ${text}`);
+  const forHooks = {
+    ...{ appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel },
+    // The failure of a hook in a trial is none of the person's, so nobody learns from it as if it were.
+    ...(origin_id === null ? {} : { originId: origin_id }),
+  };
+  // A trial keeps no note, reads nothing of the past and starts no helper, and a hook that only watches does not hear of it (D47).
+  const isTrial = options.asking.trial === true;
+  const helpers =
+    options.helpers === undefined
+      ? null
+      : opened.add(
+          options.helpers({
+            ...{ system, tell, grant, providerId: model.provider.id },
+            guard: { ...forHooks, onProblem, approver },
+          }),
+          close,
+        );
+  const ownTools = opened.add(
+    new OwnTools({
+      ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
+      ...{ flags: isTrial ? [] : rows, system, helpers, browser },
+      watchSearch: () => {
+        const end = trace.note("harness.memory.retrieve", trace.now, {});
+        return (found) =>
+          end(
+            {
+              mode: found?.mode ?? null,
+              hits: found?.hits ?? null,
+              top_score: found?.topScore ?? null,
+              latency_ms: found?.latencyMs ?? null,
+            },
+            found === null ? "ERROR" : "OK",
+          );
+      },
+    }),
+    close,
+  );
+  for (const [source, more] of Map.groupBy(
+    [...ownTools.tools, ...(options.tools ?? [])],
+    (tool) => tool.source,
+  ))
     registry.replace(source, more);
-  const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
+  // A container or another computer is for a run that a person leads, and never for a trial (D71).
+  if (!isTrial) {
+    await addPlaceTools(registry, {
+      ...{ system, kernel, modelId: model.info.id, rows, note },
+      staysHome: options.staysHome === true,
+    });
+  }
+  // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
+  const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
+    ? grownTools({
+        system,
+        run,
+        packs: await parts.toolPacks(),
+        used: (use) => parts.recordTool(use),
+        note,
+        offered: (artifact_id) => parts.offer(artifact_id),
+      })
+    : [];
+  for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
+    registry.replace(source, more);
+  const { allOff } = options;
+  const profiled = await runProfile({ system, appHome, root, facts: model.facts, allOff, note });
   const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
-    appHome,
-    folders: [...options.hookFolders],
-    run,
-    modelId: model.info.id,
-    providerId: model.provider.id,
-    flags: rows,
+    ...forHooks,
+    guardsOnly: isTrial,
+    parentOf: (turn, callId, startedMs) => trace.parentOf(turn, callId, startedMs),
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
       if (tool === undefined) return [];
       return tool.asks(values as Values, { contract, reader: "model", signal });
     },
-    onProblem: ({ hook_id, text }) => note(`the hook ${hook_id}: ${text}`),
+    onProblem,
   });
   if (hooks !== null) opened.add(hooks, close);
 
@@ -289,6 +432,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       description,
       parameters,
     })),
+    ...(persona?.kind === "given" ? { persona: persona.text } : {}),
     projectFiles: wordsFor(options),
     memory: learned,
   });
@@ -316,12 +460,22 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
     options.observe?.(seen);
   };
-  const messages = new SessionMessages(system, contract.session_id);
+  const messages = new SessionMessages(system, contract.session_id, byForm);
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
+  await sweepScratch(system, appHome);
+  // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
+  const recorded: ToolHost =
+    options.snapshots === false
+      ? tools
+      : opened.add(
+          withSnapshots({ host: tools, store, scratch: join(appHome, SCRATCH, run.run_id) }),
+          close,
+        );
   const cached = withReadCache({
     host: withEvidence({
-      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      host:
+        filters === null ? recorded : withFilters({ host: recorded, filters, evidence, maxBytes }),
       evidence,
       flags: contextFlags,
       maxBytes,
@@ -360,6 +514,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      trace,
+      skillCatalog: skillList(skills).text,
       // What was read before is no longer in the conversation, and the same call has to bring everything again.
       onShortened: () => {
         cached.clear();
@@ -369,12 +525,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...(hooks === null
         ? {}
         : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
+      wishes: new ShortenWishes(system, contract.session_id),
     }),
     close,
   );
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
-  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
+  const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
+  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
+  const asked = await askedByPerson(system, run);
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -399,25 +558,36 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     signal,
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
-    ...(asksOthers ? { usageBelow: () => usesBelow(system, run) } : {}),
+    // Whoever was at work on the run before may have had helpers that this one has not.
+    ...(asksOthers || !isNew ? { usageBelow: () => usesBelow(system, run) } : {}),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
     },
     observe,
+    trace,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
+    ...(asked === null ? {} : { goalOfPerson: asked }),
   };
   const fired = () => ({
     ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },
+    ...ownTools.uses(),
     ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
-    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
+    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired + (helpers?.fired ?? 0) }),
   });
-  store.tellsUse(() =>
-    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
-  );
+  // A run of a test counts nothing as use: the record is not told what it used.
+  if (options.origin === undefined)
+    store.tellsUse(() =>
+      usedIn({
+        modelId: model.info.id,
+        fired: fired(),
+        parts: parts.spent,
+        offered: parts.offered,
+      }),
+    );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }
@@ -449,7 +619,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup, reviewer }: WorkOptions,
+  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -461,6 +631,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    context_window: model.info.contextWindow,
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,
@@ -469,6 +640,8 @@ function setupOf(
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
     adds,
     parts,
+    ...(allOff === undefined ? {} : { all_off: allOff }),
+    ...(staysHome === undefined ? {} : { stays_home: staysHome }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
@@ -494,7 +667,7 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 }
 
 async function startServers(
-  { setup, own, appHome, asking, note, signal }: WorkOptions,
+  { setup, own, appHome, asking, staysHome, note, signal }: WorkOptions,
   contract: TaskContract,
   judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
   opened: Opened,
@@ -505,16 +678,22 @@ async function startServers(
     ...own.servers,
     ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
   ];
-  const servers = found.map(({ settings }) => settings);
+  // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
+  const isAway = ({ settings }: (typeof found)[number]) =>
+    staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
+  for (const { settings } of found.filter(isAway))
+    note(`the server ${settings.name} is not there, ${AT_HOME}`);
+  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
-  if (asking.sitting === null && servers.some(({ kind }) => kind === "stdio"))
+  const hasPerson = mayAllow(asking.sitting);
+  if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))
     note("servers that are programs do not start, because nobody is here to allow it");
   const all = new McpServers({
     contract,
     kernel: judges.kernel,
     approver: judges.approver,
     registry: judges.registry,
-    servers: servers.filter(({ kind }) => kind !== "stdio" || asking.sitting !== null),
+    servers: servers.filter(({ kind }) => kind !== "stdio" || hasPerson),
     homes: join(appHome, "run", "servers"),
   });
   opened.add(all, (one) => one.close());
@@ -523,22 +702,6 @@ async function startServers(
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
 }
-
-/** After a tool the repository may be another one. The next request needs its state, so git is asked while the result is written down. */
-const withLook = (look: SharedLook, host: ToolHost): ToolHost => ({
-  get tools() {
-    return host.tools;
-  },
-  plan: (call, signal) => host.plan(call, signal),
-  run: (call, signal) =>
-    host.run(call, signal).finally(() => {
-      look.forget();
-      look.ahead();
-    }),
-  ...(host.probe === undefined
-    ? {}
-    : { probe: (effect, signal) => host.probe?.(effect, signal) ?? Promise.resolve("unknown") }),
-});
 
 /** Words of the harness that go to the model once, in front of everything else that is said beside the goal. */
 function once(text: string | null, steering: Steering): Steering {

@@ -6,7 +6,8 @@ const seen: string[] = [];
 registerHooks({
   load(url, context, next) {
     // Only what a test asks for: a pipe takes no more than some thousand letters at the end of a program.
-    if (/\/packages\/cli\/src\/|pi-tui/.test(url)) seen.push(url);
+    if (/\/packages\/cli\/src\/|pi-tui|agentclientprotocol|playwright-core/.test(url))
+      seen.push(url);
     return next(url, context);
   },
 });

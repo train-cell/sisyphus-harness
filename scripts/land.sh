@@ -41,6 +41,12 @@ mkdir -p "$main/.cache"
 lock="$main/.cache/land.lock"
 mkdir "$lock" 2>/dev/null || fail "another landing is running (if you are sure it is not, remove $lock)"
 trap 'rmdir "$lock"' EXIT
+# Git takes its hooks from `.githooks` of the folder in which it works (`scripts/setup.sh`). In the next
+# steps that is a folder with the files of a branch, and nothing of a branch starts before it may land.
+# A branch can also ask for `git-lfs` of the person and say in `.lfsconfig` which address that one calls.
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
+  GIT_CONFIG_KEY_1=filter.lfs.process GIT_CONFIG_VALUE_1="" \
+  GIT_CONFIG_KEY_2=filter.lfs.required GIT_CONFIG_VALUE_2=false
 
 # Cheap questions first: the check takes minutes.
 [ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main"
@@ -83,6 +89,18 @@ for chunk in "${chunks[@]}"; do
     grep -q "^$key: ." "$stage/docs/trace/$chunk.md" || fail "docs/trace/$chunk.md has no line '$key: ...'"
   done
 done
+# Once the owner has sealed Ring 0, only a commit of the owner on main changes it, and no landing does
+# (plan §6.1, §6.3). The seal, the list and the program that compares are those of main: a branch could
+# bring its own. The first question sees every change of a branch, the second one what is wrong on main.
+if git -C "$main" cat-file -e main:policy/RING0.sha256 2>/dev/null; then
+  judge=(python3.12 -I -B "$main/scripts/harness_dev/ring0.py" --root "$stage")
+  "${judge[@]}" --since main || fail "Ring 0 is sealed, and only the owner changes these files, on main"
+  "${judge[@]}" --verify || fail "Ring 0 is sealed, and main differs from its seal"
+elif [ -e "$stage/policy/RING0.sha256" ] || [ -L "$stage/policy/RING0.sha256" ]; then
+  # The kernel would take it for the word of the owner, and it can even fit.
+  fail "a branch brings a seal, and only the owner seals Ring 0, on main"
+fi
+unset GIT_CONFIG_{COUNT,KEY_0,VALUE_0,KEY_1,VALUE_1,KEY_2,VALUE_2}
 bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
   tail -20 "$main/.cache/land-setup.log" >&2
   fail "setup failed"
@@ -91,7 +109,7 @@ bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
 cd "$stage"
 bash scripts/check.sh --full || fail "the full check failed on the merged result"
 if [ -n "$is_gate" ]; then
-  bash scripts/no-network.sh bash scripts/check.sh --only test-rust,test-typescript,test-python ||
+  bash scripts/no-network.sh bash scripts/check.sh --only build-rust,build-web,test-rust,test-typescript,test-python ||
     fail "the tests without a network failed"
 fi
 commit_records() {

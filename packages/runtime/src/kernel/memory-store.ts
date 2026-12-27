@@ -148,7 +148,7 @@ export class MemoryRunStore implements RunStore {
   }
 
   #keepMessage({ content, entry }: KeptMessage): MessageNames {
-    const names = { message: this.#keep(content) };
+    const names = content === undefined ? {} : { message: this.#keep(content) };
     if (entry === undefined) return names;
     const id = `entry-${this.entries.length + 1}`;
     this.entries.push({ ...entry, id });
@@ -232,11 +232,11 @@ export class MemoryRunStore implements RunStore {
     return { openEffects: this.#open(), approvals: [] };
   }
 
-  async keep(content: string): Promise<readonly string[]> {
+  async keep(content: string | Uint8Array): Promise<readonly string[]> {
     return this.#keep(content);
   }
 
-  #keep(content: string): readonly string[] {
+  #keep(content: string | Uint8Array): readonly string[] {
     return piecesOf(content).map((piece) => {
       const digest = createHash("sha256").update(piece).digest("hex");
       this.#record.blobs.set(digest, Buffer.from(piece));
@@ -245,13 +245,17 @@ export class MemoryRunStore implements RunStore {
   }
 
   async read(handles: readonly string[]): Promise<string> {
+    return (await this.bytes(handles)).toString("utf8");
+  }
+
+  async bytes(handles: readonly string[]): Promise<Buffer> {
     const pieces = handles.map((handle) => {
       const piece = this.#record.blobs.get(digestIn(handle));
       if (piece === undefined)
         throw new RuntimeError("ERR_NOT_FOUND", "no content has this handle");
       return piece;
     });
-    return Buffer.concat(pieces).toString("utf8");
+    return Buffer.concat(pieces);
   }
 
   async receipt(): Promise<ResultReceipt | null> {

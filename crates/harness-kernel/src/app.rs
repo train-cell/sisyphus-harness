@@ -4,6 +4,7 @@ use crate::clock::{self, InSeconds};
 use crate::exam::Exams;
 use crate::guards::Guards;
 use crate::home::Home;
+use crate::jobs::Jobs;
 use crate::logs;
 use crate::maintenance::Calls;
 use crate::provider::Flights;
@@ -24,7 +25,7 @@ use rand::random;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 /// Shared by every connection of one process.
@@ -40,6 +41,8 @@ pub struct App {
     pub trust: Trust,
     /// Switches, locks, limits of the machine and away mode.
     pub guards: Guards,
+    /// The jobs that run now (`jobs.rs`).
+    pub jobs: Jobs,
     /// The programs that answer questions about the code of a run.
     pub servers: Servers,
     /// The measurements of models that go on now.
@@ -68,6 +71,13 @@ pub struct App {
 }
 
 impl App {
+    /// While somebody holds this no live version moves. The lock guards no data, so a panic in an act leaves nothing half-changed behind it.
+    pub fn hold_store(&self) -> MutexGuard<'_, ()> {
+        self.store_acts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Opens the app with the store of secrets that this build has by itself.
     pub fn open(home: Home) -> io::Result<Self> {
         Self::open_with(home, secret_place::Kind::of_this_build(), None)
@@ -140,6 +150,9 @@ impl App {
         tell_what_is_left(&troubles, &recovery);
         let mut intents = crate::intents::recover(&home, &ledger, &store)?;
         intents.add(crate::intents::recover_at_start(&home, &ledger)?);
+        // A job that was running when the kernel died ended with it: it is lost, and its session is told once.
+        let lost = harness_ledger::jobs::lose_open(&ledger)
+            .map_err(|error| io::Error::other(error.to_string()))?;
         let guards = Guards::open(home.root())
             .map_err(|error| io::Error::other(error.message().to_owned()))?;
         let place = SecretPlace::new(home.root().join("secrets"), secrets, passphrase_file);
@@ -151,6 +164,7 @@ impl App {
             store_acts: Mutex::new(()),
             trust,
             guards,
+            jobs: Jobs::default(),
             servers: Servers::default(),
             exams: Exams::default(),
             checking: Mutex::default(),
@@ -169,7 +183,7 @@ impl App {
         logs::line(
             &app.home,
             &format!(
-                "recovered journal_rows={} swept_temp_files={} finished_intents={} reverted_intents={} reviewed_intents={}",
+                "recovered journal_rows={} swept_temp_files={} finished_intents={} reverted_intents={} reviewed_intents={} lost_jobs={lost}",
                 recovery.entries.len(),
                 recovery.swept_temp_files,
                 intents.finished,

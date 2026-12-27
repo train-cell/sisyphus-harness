@@ -147,6 +147,8 @@ const OWNER: &[Who] = &[Who::Owner];
 /// Whoever speaks for a person. A program can ask a question and cannot answer it.
 const PERSON: &[Who] = &[Who::Owner, Who::Device];
 const OWNER_SYSTEM: &[Who] = &[Who::Owner, Who::System];
+/// The same, and a device that acts for the owner. The method looks whether it does.
+const OWNER_SYSTEM_DEVICE: &[Who] = &[Who::Owner, Who::System, Who::Device];
 const SYSTEM: &[Who] = &[Who::System];
 const WORKER: &[Who] = &[Who::Worker];
 const WORKER_READ: &[Who] = &[Who::Owner, Who::System, Who::Worker];
@@ -297,6 +299,26 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M8.2: a command in a container or on another computer, and the places of the owner for both (D71).
+    row("trust.run_place", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("PlaceRun"))
+        .answers(Answer::Shape("SandboxEnd"))
+        .repeats(Repeat::CommandId),
+    row("trust.place_add", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewPlace"))
+        .answers(Answer::Shape("StoredPlace"))
+        .repeats(Repeat::NotSafe(
+            "the name is taken after the first time; a command would leave a digest of the key in the log",
+        )),
+    row("trust.place_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("StoredPlaces")),
+    row("trust.place_remove", OWNER, Global, true, Registered)
+        .takes(Params::Shape("PlaceRef"))
+        .answers(Answer::Shape("PlaceRemoved"))
+        .repeats(Repeat::NotSafe(
+            "after the first time there is no place with this name, and the answer says so",
+        )),
     // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
     row("trust.run_part", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("PartQuestion"))
@@ -304,6 +326,20 @@ pub const METHODS: &[Spec] = &[
     row("trust.kill_sandbox", OWNER_SYSTEM, Run, true, Registered)
         .takes(Params::Shape("SandboxStop"))
         .answers(Answer::Shape("SandboxStopped"))
+        .repeats(Repeat::CommandId),
+    row("jobs.start", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("JobStart"))
+        .answers(Answer::Shape("JobRecord"))
+        .repeats(Repeat::CommandId),
+    row("jobs.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("JobQuery"))
+        .answers(Answer::Shape("[JobRecord]")),
+    row("jobs.read", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("JobRead"))
+        .answers(Answer::Shape("JobOutput")),
+    row("jobs.stop", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobStop"))
+        .answers(Answer::Shape("JobStopped"))
         .repeats(Repeat::CommandId),
     row(
         "trust.secret_status",
@@ -334,6 +370,16 @@ pub const METHODS: &[Spec] = &[
     row("trust.webhook_verify", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SignedWebhook"))
         .answers(Answer::Shape("WebhookAnswer")),
+    // Added to Appendix B by M7.1: everything that one answer or one part of a stream shows to a page.
+    row(
+        "trust.redact_many",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ManyTexts"))
+    .answers(Answer::Shape("ManyTextsShown")),
     // Added to Appendix B by M6.2: a text goes through here before it is cut into parts for a channel.
     row("trust.redact", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("PlainText"))
@@ -452,6 +498,9 @@ pub const METHODS: &[Spec] = &[
     row("run.get", WORKER_READ, Run, false, Registered)
         .takes(Params::Shape("RunRef"))
         .answers(Answer::Shape("Run")),
+    row("run.renew_token", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RunRenew"))
+        .answers(Answer::Shape("RunToken")),
     row("run.events", WORKER_READ, Run, false, Registered)
         .takes(Params::Shape("EventsRequest"))
         .answers(Answer::Shape("EventsReply")),
@@ -954,10 +1003,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("GoOnRequest"))
         .answers(Answer::Shape("WentOn"))
         .repeats(Repeat::CommandId),
-    row("promotion.reject", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("CandidateRejection"))
-        .answers(Answer::Shape("EndedCandidate"))
-        .repeats(Repeat::CommandId),
+    row(
+        "promotion.reject",
+        OWNER_SYSTEM_DEVICE,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("CandidateRejection"))
+    .answers(Answer::Shape("EndedCandidate"))
+    .repeats(Repeat::CommandId),
     row(
         "promotion.check_part",
         OWNER_SYSTEM,
@@ -985,6 +1040,11 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("TrialRef"))
         .answers(Answer::Shape("CriticQuestion"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by D67: the question that a device of the owner may answer.
+    row("promotion.ask_owner", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("ApprovalQuestion"))
+        .repeats(Repeat::CommandId),
     row("promotion.approve", OWNER, Global, true, Registered)
         .takes(Params::Shape("ChangeApproval"))
         .answers(Answer::Shape("RolloutStory"))
@@ -1001,10 +1061,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("CandidateRef"))
         .answers(Answer::Shape("RolloutStory"))
         .repeats(Repeat::CommandId),
-    row("promotion.roll_back", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("UndoRequest"))
-        .answers(Answer::Shape("RolloutStory"))
-        .repeats(Repeat::CommandId),
+    row(
+        "promotion.roll_back",
+        OWNER_SYSTEM_DEVICE,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("UndoRequest"))
+    .answers(Answer::Shape("RolloutStory"))
+    .repeats(Repeat::CommandId),
     row("promotion.rollout", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("CandidateRef"))
         .answers(Answer::Shape("RolloutStory")),
@@ -1154,6 +1220,7 @@ pub const SHAPES: &[Shape] = &[
             ("lease_epoch", "integer"),
             ("request", "ActionRequest"),
             ("wall_ms", "?integer"),
+            ("background", "?boolean"),
             ("life_ms", "?integer"),
             ("device_id", "?string"),
         ],
@@ -1288,6 +1355,7 @@ pub const SHAPES: &[Shape] = &[
             ("offset", "integer"),
             ("length", "integer"),
             ("data_hex", "string"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -1305,6 +1373,7 @@ pub const SHAPES: &[Shape] = &[
             ("project_id", "string"),
             ("offset", "?integer"),
             ("length", "?integer"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -1499,7 +1568,12 @@ pub const SHAPES: &[Shape] = &[
             ("since_last_costs", "MonthResult|null"),
             ("judged_from", "string|null"),
             ("pause", "EconomyPause|null"),
+            ("lessons", "LessonCosts"),
         ],
+    },
+    Shape {
+        name: "LessonCosts",
+        fields: &[("last_30_days", "Spent"), ("set_aside_tokens", "integer")],
     },
     Shape {
         name: "GoOnRequest",
@@ -1591,12 +1665,37 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NewPlace",
+        fields: &[("place", "Place"), ("key", "?string")],
+    },
+    Shape {
         name: "NoteGraph",
         fields: &[
             ("nodes", "[GraphNode]"),
             ("edges", "[GraphEdge]"),
             ("left_out", "integer"),
             ("edges_left_out", "integer"),
+        ],
+    },
+    Shape {
+        name: "PlaceRef",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRemoved",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRun",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("place", "string"),
+            ("argv", "[string]"),
+            ("folder", "?string"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
         ],
     },
     Shape {
@@ -1719,6 +1818,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "StateRef",
         fields: &[("state_id", "string")],
+    },
+    Shape {
+        name: "StoredPlace",
+        fields: &[("place", "Place"), ("public_key", "string|null")],
+    },
+    Shape {
+        name: "StoredPlaces",
+        fields: &[("places", "[StoredPlace]")],
     },
     Shape {
         name: "TraceList",
@@ -2185,6 +2292,7 @@ pub const SHAPES: &[Shape] = &[
             ("entry_id", "string"),
             ("project_id", "?string|null"),
             ("all_projects", "?boolean"),
+            ("may_leave", "?boolean"),
         ],
     },
     Shape {
@@ -2195,6 +2303,8 @@ pub const SHAPES: &[Shape] = &[
             ("query", "string"),
             ("limit", "integer"),
             ("session_id", "?string|null"),
+            ("except_session_id", "?string|null"),
+            ("may_leave", "?boolean"),
             ("roles", "?[SessionRole]|null"),
             ("git_branch", "?string|null"),
             ("since", "?string|null"),
@@ -3128,6 +3238,30 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ManyTexts",
+        fields: &[("texts", "[string]"), ("pieces", "[TextPiece]")],
+    },
+    Shape {
+        name: "ManyTextsShown",
+        fields: &[
+            ("changed", "[TextShown]"),
+            ("pieces", "[TextPieceShown]"),
+            ("settled", "integer"),
+        ],
+    },
+    Shape {
+        name: "TextPiece",
+        fields: &[("text", "string"), ("is_awaited", "boolean")],
+    },
+    Shape {
+        name: "TextPieceShown",
+        fields: &[("text", "string"), ("is_holding", "boolean")],
+    },
+    Shape {
+        name: "TextShown",
+        fields: &[("at", "integer"), ("text", "string")],
+    },
+    Shape {
         name: "PlainText",
         fields: &[("text", "string")],
     },
@@ -3422,7 +3556,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "RunPage",
-        fields: &[("runs", "[RunSummary]")],
+        fields: &[("runs", "[RunSummary]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "RunQuery",
@@ -3431,6 +3565,11 @@ pub const SHAPES: &[Shape] = &[
             ("session_id", "?string"),
             ("open", "?boolean"),
             ("origin_id", "?string"),
+            ("outcome", "?string"),
+            ("git_branch", "?string"),
+            ("since", "?string"),
+            ("until", "?string"),
+            ("cursor", "?string"),
             ("limit", "?integer"),
         ],
     },
@@ -3495,6 +3634,7 @@ pub const SHAPES: &[Shape] = &[
             ("stdout", "SandboxOutput"),
             ("stderr", "SandboxOutput"),
             ("left_behind", "integer"),
+            ("has_begun", "boolean"),
             ("duration_ms", "integer"),
             ("effect_id", "string|null"),
         ],
@@ -3506,6 +3646,82 @@ pub const SHAPES: &[Shape] = &[
             ("bytes", "integer"),
             ("is_redacted", "boolean"),
         ],
+    },
+    Shape {
+        name: "JobStart",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "JobRecord",
+        fields: &[
+            ("job_id", "string"),
+            ("run_id", "string"),
+            ("session_id", "string"),
+            ("project_id", "string"),
+            ("title", "string"),
+            ("state", "string"),
+            ("end", "JobEnd|null"),
+            ("log", "[LogPiece]"),
+            ("effect_id", "string"),
+            ("started_at", "string"),
+            ("ended_at", "string|null"),
+        ],
+    },
+    Shape {
+        name: "JobEnd",
+        fields: &[
+            ("end", "string"),
+            ("code", "integer|null"),
+            ("duration_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "LogPiece",
+        fields: &[("sha256", "string"), ("bytes", "integer")],
+    },
+    Shape {
+        name: "JobQuery",
+        fields: &[("session_id", "?string"), ("limit", "integer")],
+    },
+    Shape {
+        name: "JobRead",
+        fields: &[
+            ("job_id", "string"),
+            ("offset", "?integer"),
+            ("limit", "integer"),
+        ],
+    },
+    Shape {
+        name: "JobOutput",
+        fields: &[
+            ("job", "JobRecord"),
+            ("offset", "integer"),
+            ("total", "integer"),
+            ("data_hex", "string"),
+        ],
+    },
+    Shape {
+        name: "JobStop",
+        fields: &[("command_id", "?string"), ("job_id", "string")],
+    },
+    Shape {
+        name: "JobStopped",
+        fields: &[("job_id", "string"), ("stopped", "boolean")],
+    },
+    Shape {
+        name: "RunRenew",
+        fields: &[("run_id", "string"), ("lease_epoch", "integer")],
+    },
+    Shape {
+        name: "RunToken",
+        fields: &[("run_token", "string"), ("expires_at", "string")],
     },
     Shape {
         name: "SandboxRun",
@@ -3520,7 +3736,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "SandboxStop",
-        fields: &[("command_id", "?string"), ("run_id", "string")],
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("call_id", "?string"),
+        ],
     },
     Shape {
         name: "SandboxStopped",

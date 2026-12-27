@@ -19,12 +19,6 @@ export interface RecordedRun {
   read(handles: readonly string[]): Promise<string>;
 }
 
-/**
- * True when a message that came in during the run is from the person. The loop puts its own words there too, and so do
- * finished jobs, so without this question none of them counts as the word of a person.
- */
-export type IsOfPerson = (runId: string, seq: number) => boolean;
-
 type Payload = { readonly [name: string]: unknown };
 
 /** A round while it is read. */
@@ -34,7 +28,6 @@ type Open = { -readonly [name in keyof Round]: Round[name] } & { acts: Act[] };
 export async function roundsOf(
   { run, events, read }: RecordedRun,
   earlierGoal: string | null = null,
-  isOfPerson: IsOfPerson = () => false,
 ): Promise<Round[]> {
   const rounds: Open[] = [];
   const calls = new Map<string, { values: Payload; toolClass: string | null }>();
@@ -43,13 +36,15 @@ export async function roundsOf(
     if (!Array.isArray(handles) || handles.length === 0) return null;
     return JSON.parse(await read(handles as string[])) as Message;
   };
-  for (const { event_type, payload: given, run_seq } of events) {
+  for (const { event_type, payload: given } of events) {
     const payload = given as Payload;
     const turn = typeof payload.turn === "number" ? payload.turn : 0;
     const round = rounds.at(-1);
     if (payload.phase === "input") {
+      // What the program says itself, a failed check or the end of a job, has the role `program` and is nobody's word. In an older record it
+      // has the role `steer`, but only a message of a person had waited for the run.
       const isHeard =
-        payload.role === "user" || (payload.role === "steer" && isOfPerson(run.run_id, run_seq));
+        payload.role === "user" || (payload.role === "steer" && payload.delivers !== undefined);
       const message = isHeard ? await messageOf(payload) : null;
       if (message === null) continue;
       const text = textOf(message);
@@ -84,16 +79,25 @@ export async function roundsOf(
       if (call !== undefined) call.toolClass = String(payload.tool_class);
     } else if (event_type === "tool_result") {
       const call = calls.get(`${turn} ${payload.call_id}`);
+      // A command that nobody could allow never begins, but the model chose it, so it is an act (judge.ts `counted`).
+      const isUnasked = payload.code === "ERR_NOBODY_TO_ASK";
+      // Whoever says no to a command and then says what to use instead means the choice of that command.
+      const isRefused = payload.code === "ERR_APPROVAL_DENIED";
+      const isChosen = isUnasked || isRefused;
       // A call that never began did nothing. A refusal is a decision, and no failure to learn from.
-      if (call === undefined || call.toolClass === null) continue;
+      if (call === undefined || (call.toolClass === null && !isChosen)) continue;
       const ok = payload.ok === true;
-      if (!ok) round.failures += 1;
+      if (!ok && !isChosen) round.failures += 1;
       const code = typeof payload.code === "string" ? { code: payload.code } : {};
+      const only = isUnasked ? { unasked: true as const } : {};
+      const refused = isRefused ? { refused: true as const } : {};
       round.acts.push({
-        ...actOf(call.toolClass, call.values),
+        ...actOf(call.toolClass ?? "", call.values),
         tool: String(payload.tool),
         ok,
         ...code,
+        ...only,
+        ...refused,
         turn,
       });
     } else if (payload.phase === "check" && payload.required === true) {

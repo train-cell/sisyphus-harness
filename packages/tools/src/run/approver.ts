@@ -22,6 +22,10 @@ export interface Question {
   readonly inKernel: boolean;
   /** How long this command may take, as the kernel hears it again at the start. Without it the kernel has its own time. */
   readonly wallMs?: number;
+  /** A hook wants somebody to look at this one, whatever was answered before. */
+  readonly byHook?: true;
+  /** The command is a job: the kernel asks for the approval of a job, which no yes to a command gives. */
+  readonly background?: boolean;
 }
 
 export type Answer =
@@ -33,7 +37,10 @@ export type Answer =
        */
       readonly approvalId?: string;
     }
-  | { readonly yes: false; readonly reason: string };
+  /**
+   * `nobody`: no one who could say yes sits at the question, so the no is for want of a yes and is no decision of anybody (D47).
+   */
+  | { readonly yes: false; readonly reason: string; readonly nobody?: true };
 
 export interface Approver {
   ask(question: Question, signal: AbortSignal): Promise<Answer>;

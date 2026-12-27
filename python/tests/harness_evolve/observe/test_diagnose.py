@@ -49,6 +49,15 @@ SAY_NOTHING = {
     *("ERR_APPROVAL_DRIFT", "ERR_APPROVAL_TAMPERED"),
     # The index knows no such name. Whoever asks can have guessed it.
     "ERR_CODE_UNKNOWN",
+    # The memory is not set up here. No rule and no new part puts it there.
+    "ERR_UNAVAILABLE",
+    # The helper had no answer. Its own run has failed, and that one says why.
+    "ERR_HELPER",
+    # A note that a person has written, moved, saved or decided about meanwhile, or a vault that is
+    # full or in use.
+    *("ERR_NOTE_BUSY", "ERR_NOTE_CHANGED", "ERR_NOTE_EXISTS", "ERR_NOTE_FILE", "ERR_NOTE_GONE"),
+    *("ERR_NOTE_HEADER", "ERR_NOTE_PATH", "ERR_NOTE_TWICE", "ERR_VAULT_FULL", "ERR_LOCKED"),
+    "ERR_INVALID_TRANSITION",
 }
 # These ends leave the question open, and the steps and the answers of the run say more.
 OPEN_ENDS = {
@@ -124,6 +133,16 @@ def ends(*steps: Step, reason: str = "repeated_failure", compactions: int = 0) -
         (ends(reason="provider_overloaded"), "unknown", "provider_overloaded"),
         # Ring 0 is a protection like the others.
         (ends(step("write", "ERR_RING0")), "permission_denied", "write"),
+        # So is the one that keeps a secret, and what the person has marked, out of the notes.
+        (ends(step("note", "ERR_HAS_SECRET")), "permission_denied", "note"),
+        (ends(step("note", "ERR_NOTE_HIDDEN")), "permission_denied", "note"),
+        # The words of the model were no link and no note.
+        (ends(step("past", "ERR_LINK")), "wrong_tool", "past"),
+        (ends(step("note", "ERR_NOTE_MEMBER")), "wrong_tool", "note"),
+        # The memory was there and did not answer in time. Where there is none, nobody has failed.
+        (ends(step("recall", "ERR_TIMEOUT")), "retrieval_failure", "recall"),
+        (ends(step("recall", "ERR_UNAVAILABLE")), "unknown", None),
+        (ends(step("helper", "ERR_HELPER")), "unknown", None),
         # The person has not said yes to the program of somebody else.
         (ends(reason="external_refused"), "permission_denied", "external_refused"),
         # That program is not ours, so nothing that it does shows a weakness of ours.
@@ -218,6 +237,16 @@ def test_a_gap_is_told_once_by_its_signature() -> None:
     assert gaps_of(run) == ["code:ERR_CODE_SERVER_NONE", "tool:send_fax"]
 
 
+def test_a_greek_name_of_a_tool_that_is_there_is_no_gap_however_it_is_written() -> None:
+    run = ends(
+        step("μέτρηση_γραμμών", None),
+        step("ΜΕΤΡΗΣΗ-ΓΡΑΜΜΩΝ", "ERR_TOOL_UNKNOWN"),
+        step("μέτρηση_λέξεων", "ERR_TOOL_UNKNOWN"),
+        step("στείλε_φαξ", "ERR_TOOL_UNKNOWN"),
+    )
+    assert gaps_of(run) == ["tool:μέτρηση_λέξεων", "tool:στείλε_φαξ"]
+
+
 def test_no_code_has_two_causes() -> None:
     codes = [*(code for group in OF_A_STEP.values() for code in group), *SAY_NOTHING]
     assert len(codes) == len(set(codes))
@@ -265,6 +294,11 @@ def test_every_code_that_a_call_can_end_with_has_its_place_here() -> None:
         "crates/harness-trust/src/*.rs",
         "crates/harness-kernel/src/methods/code.rs",
         "crates/harness-kernel/src/methods/trust*.rs",
+        # What `recall`, `past` and `note` pass on from the memory program.
+        "python/harness_memory/worker.py",
+        "python/harness_memory/vault/*.py",
+        "python/harness_memory/sessions/*.py",
+        "python/harness_memory/search/*.py",
     )
     assert sorted(said - known_codes()) == []
 

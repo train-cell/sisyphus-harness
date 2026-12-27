@@ -2,6 +2,7 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
+import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
@@ -35,7 +36,7 @@ export class EventLines {
       this.#output.piece(text);
       return;
     }
-    const line = this.#lineOf(event.event_type, payload);
+    const line = this.lineOf(event);
     if (line === null) return;
     this.endText();
     this.#output.text(line);
@@ -47,7 +48,9 @@ export class EventLines {
     this.#isInText = false;
   }
 
-  #lineOf(type: RunEvent["event_type"], payload: Payload): string | null {
+  /** What a person reads of an event that is no text of the model, or null when there is nothing to say. */
+  lineOf({ event_type: type, payload: said }: RunEvent): string | null {
+    const payload = said as Payload;
     const { width, bad, warn, quiet } = this.#look;
     switch (type) {
       case "tool_start":
@@ -101,6 +104,11 @@ export class EventLines {
         const line = reviewLine(payload);
         if (line === null) return null;
         return { quiet, warn }[line.tone](hung(`· ${line.text}`, width));
+      }
+      case "job": {
+        const line = jobLine(payload, this.#look.language ?? "en");
+        if (line === null) return null;
+        return (line.tone === "warn" ? warn : quiet)(hung(`· ${line.text}`, width));
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));

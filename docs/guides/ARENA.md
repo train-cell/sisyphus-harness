@@ -48,8 +48,9 @@ because its judge, its suite or its evidence was changed. Then only a new folder
 
 The runner grades the untouched start state of one task of each language with the real grader, in
 the environment of the run. That takes about a second for each language. A tool that is missing,
-such as `node`, refuses the run now (`ERR_TOOL_MISSING`) and not after an hour, and standard error
-names the wall that stands around the judged code:
+such as `node`, refuses the run now (`ERR_TOOL_MISSING`) and not after an hour. An arm of this
+harness is asked whether it can work here (`ERR_ARM_NOT_READY`), see "This harness as an arm". And
+standard error names the wall that stands around the judged code:
 
 ```
 arena: judged code in python runs behind macos-sandbox-exec
@@ -184,8 +185,8 @@ Two warnings stand under `warnings` in the report, and the command prints them t
 | `ERR_ISOLATION_NONE` | these attempts were judged without a wall, so judged code could read the right values |
 | `ERR_ISOLATION_DIFFERS` | the attempts of the run were not all judged behind the same wall |
 
-The report stays valid, because the numbers are what was measured. A promotion (M4) must refuse such
-a run; each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
+The report stays valid, because the numbers are what was measured. The gate of a change refuses a
+run without a wall (`REJECT_NO_WALL`); each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
 
 ### Limits
 
@@ -249,25 +250,33 @@ when
 
 - it belongs to the program that this run started, or its group has the recorded start time in the
   same start of the system;
-- its environment holds the random name of the attempt folder. The judged code gets a new
-  environment from the grader, but its HOME and TMPDIR lie below ours, so the name is in there too;
+- its HOME, TMPDIR or APP_HOME holds the random name of the attempt folder. The judged code gets a
+  new environment from the grader, but its HOME and TMPDIR lie below ours, so the name is in there
+  too. The name in another variable proves nothing: your shell writes PWD and OLDPWD into every
+  program that you start from there;
 - it still has the output of our program open: only its children can have that pipe;
 - one of these started it.
 
 Reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone is every other process of yours that began
-during the attempt and stands in its folder, or that has no parent and uses a file or a program
-below that folder. It may be your own shell. When somebody still has the output of an arm and cannot
-be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of processes from
-right before the attempt, not with the clock, so setting the clock hides nothing. When the
-system does not answer these questions, that is no proof that nothing is left: the attempt is lost
-because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again.
+during the attempt and stands in its folder, or that has no parent and has a file below that folder
+open or a program from there running. It may be your own shell. When somebody still has the output of
+an arm and cannot be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of
+processes from right before the attempt, not with the clock, so setting the clock hides nothing. When
+the system gives no list of processes, or names them and hides what they have open, as some
+sandboxes do, or answers in a form that we do not know, that is no proof that nothing is left: the
+attempt is lost because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again. The runner
+asks the system by itself and starts no program for it, so it also sees a program that took every
+free place.
 
 **Not seen** is a program that leaves its parents within a quarter of a second, clears its
-environment, closes its output and goes to another folder. It can live on into the next attempt. The
-same holds for a program of macOS itself such as `/bin/sleep` that left its parents, unless it
-stands in the folder, because macOS does not show the environment of those. On Linux a start time
-comes from the clock, so a clock that is set during a run can make a process that we started look
-like another one; then it is reported and not stopped.
+environment, closes its output and goes to another folder, or to one whose path has more than 1,023
+letters. It can live on into the next attempt. The same holds for a program of macOS itself such as
+`/bin/sleep` that left its parents, unless it stands in the folder, because macOS does not show the
+environment of those. On Linux a start time comes from the clock, so a clock that is set during a
+run can make a process that we started look like another one; then it is reported and not stopped.
+Nobody looks at the libraries that a program has loaded. A lost program that goes on in a new process
+every few milliseconds is gone before anybody can ask what it has in its environment. And a sandbox
+around the runner that forbids nothing but the open files of others is not noticed.
 
 ## An arms file
 
@@ -276,7 +285,7 @@ like another one; then it is reported and not stopped.
   {"name": "script", "version": "1.0.0", "adapter": "generic",
    "command": ["python3", "/path/to/solve.py"], "stdin": "prompt",
    "usage_dialect": "openai_responses", "model_id": "model-a", "local": false},
-  {"name": "ours", "version": "0.4.0", "adapter": "ours", "model_id": "model-a"}
+  {"name": "ours", "version": "0.4.0", "adapter": "ours", "model_id": "model-a", "settings": "ours"}
 ]
 ```
 
@@ -290,6 +299,64 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 `{"final_text": "…"}` as the last line. The dialects are `anthropic_messages`, `gemini_generate`,
 `local_openai_compatible`, `ollama_native`, `openai_chat`, `openai_responses` and
 `openrouter_chat`; `harness_eval/usage/dialects.py` cites the page for each.
+
+### This harness as an arm
+
+Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement (plan
+§4 rule 6). They are the same program with the same settings. The second one runs with `--all-off`: every switch counts as off, and nothing
+that was learned counts.
+
+```json
+[
+  {"name": "ours", "version": "0.4.0", "adapter": "ours",
+   "model_id": "my-model", "local": true, "settings": "my-settings"},
+  {"name": "all-off", "version": "0.4.0", "adapter": "ours-all-off",
+   "model_id": "my-model", "local": true, "settings": "my-settings"}
+]
+```
+
+`settings` is a folder, seen from the folder of the arms file. Only these files may lie in it. They are read once at the start of the run,
+and each attempt gets a copy in an empty home of its own. Nothing of your own app home is read.
+
+| File | What it has |
+|---|---|
+| `models.json` | as in every home (docs/guides/PROVIDERS.md): one provider with one model, and no routing, so that the numbers belong to one model |
+| `limits.json`, needed for a model that costs money | as in every home: what may be spent, and without it nothing. It holds for each attempt alone, because each one has a home of its own that knows nothing of the others: a limit for a day is no limit for the run. What `live` calls the upper limit of a whole run (docs/FINAL-REPORT.md) holds while no attempt goes over the token limit of its task, and the arm stops by itself only at 1,000,000 tokens or one dollar. `{"day": {"max_cost_usd": 1}, "month": {"max_tokens": 200000}}` keeps each attempt below the limit of the tasks of `evals/dev` |
+| `flags.json`, if you want | the switches of `ours`: `{"tools.deferral": true}`. What is not named is off. A switch that works after the answer (`evolve.*`, `learning.*`) is refused, because no attempt could show it |
+
+The arm works with `--mode accept-edits`, and nobody is there to ask. So the model changes files and runs the commands of the list of
+harmless ones; a command that would ask a person is refused, and the model reads that.
+
+Before the first attempt the runner asks each of these arms, and no model is asked for that. The run is refused with `ERR_ARM_NOT_READY` when
+
+- a file of the settings is wrong, or the entry and `models.json` name different models;
+- the model works on this computer and the entry does not say `"local": true`, or the other way round. A server on this computer that hands
+  the words on to another one is not local;
+- the server of this computer does not answer, or does not have the model;
+- a server of this computer needs a key, and its address is a name: the kernel sends a key only to `127.0.0.1` or `[::1]`;
+- a far model has no price, its key is not stored, or your limits allow no request.
+
+**The key** never stands in the settings, the arms file, the journal or the record. Store it once as always (`sisyphus key set NAME`), and name
+it in `models.json`. On macOS it lies in your login keychain, which the kernel of the attempt finds; the program and the commands of the
+model do not get it. Only a release build of the kernel keeps keys there, so make one before you store the key: `source scripts/env.sh` and
+`cargo build --locked --release --workspace`. A debug build forgets every key when it ends, and then the run is refused. From then on every
+command here takes the release build, so build it again after a change of the code. On Linux the environment of an attempt has no way to the
+Secret Service, so a model with a key is refused there. That was not tried.
+
+The record of such an arm has `settings_sha256` and `program_sha256`, a digest over the program with its texts for the model, its kernel,
+what lies beside that and is started by it, and the version of Node. A run goes on only with the same ones. The program is asked again
+before each attempt and after the last one. When it has changed, the run is invalid (`ERR_ARM_CHANGED`), because its attempts would be of
+two versions. So change nothing in the checkout, and build nothing there, while a run works. When the program cannot say which one it is,
+for example because its kernel is gone, the run stops, and the same command goes on.
+
+The tokens, the turns and the errors of tools are those of the whole task, with every helper and every part that somebody else did. What the
+harness does not know stays unknown: a helper that was stopped with the task has a receipt without numbers, and then nobody knows the tokens of
+the whole task. An attempt that runs out of time is stopped before the program can say what it took, so all its numbers are unknown.
+
+To try all of it without a model, start the played one: `node evals/arena/played.ts --script FILE --log FILE`
+(`python/tests/harness_eval/arena/test_arena_ours_whole.py` shows a script).
+
+### Prices
 
 A price table:
 
@@ -338,7 +405,8 @@ models are played, so they say how the harness behaves and nothing about a model
 
 ## What an arm can still do
 
-An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.2:
+An attempt folder is not a sandbox. A program runs as you. The kernel has a sandbox for the commands of a run (M1.2),
+but the arena starts no arm in it. So an arm is not held back by the arena:
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,
   and list processes and open files. The runner keeps the paths out of its own command line and that
@@ -363,7 +431,10 @@ So a run with a foreign or an untrusted arm is a measurement, not a proof agains
 ## What counts as the judge
 
 Before each attempt, after the arm and after the grader the runner compares with the start of the
-run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
+run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`). A change ends the run as invalid, and the attempt
+that would have come next has no line, so do not edit the runner while one works, not even its
+comments. That holds for the tests of the arena too: a test that is red because of it says
+`ERR_JUDGE_CHANGED` in its output:
 
 - every file of the suite;
 - every file of the runner, the graders and the contract types, also the helpers that the grader
@@ -381,7 +452,7 @@ Not watched, so an arm that changes one of these can still change a verdict unno
 - the other tools of the grader: `node` for TypeScript tasks, `rustc` with its toolchain and the
   linker of the system for Rust tasks, and the sandbox itself (`sandbox-exec` belongs to macOS and
   cannot be changed; `bwrap` on Linux);
-- the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
+- the tool of the runner: `git`;
 - shared libraries outside of Python that it loads, for example OpenSSL;
 - compiled files (`__pycache__`), because Python writes them itself. The grader does not read them,
   and neither does the start program that stands outside of its wall. The judged Python code reads
@@ -389,9 +460,8 @@ Not watched, so an arm that changes one of these can still change a verdict unno
   its own code;
 - what happens before the first line of a run: the runner trusts what it finds then.
 
-The sandbox of M1.2 ends all of these, because an arm can then write only into its own folder.
+A sandbox around the arm would end all of these, because it could then write only into its own folder. The arena has none yet.
 
-Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
-until the product exists, and its receipt has no final text, so it cannot be graded on tasks that
-ask for an answer: that is our gap and stays an incident. No live run of a foreign program was made.
+No live run was made, neither of this harness with a real model nor of a foreign program. The arms of this harness were tried with a played
+model only.
 The runner was tested on macOS; the Linux parts were not run.

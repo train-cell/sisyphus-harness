@@ -1,5 +1,6 @@
 //! What a person is asked, and who answers.
 
+use crate::error::{Code, Result, TrustError};
 use crate::permission::{Answerer, Ring};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::eval_generated::{
@@ -11,6 +12,10 @@ use harness_protocol::contracts_generated::rpc_generated::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::ops::Deref;
+
+/// The scope of a question about a change of the harness itself (decision D67). Its kind is `worktree_merge`: something that was made and
+/// judged apart becomes the version that is used.
+pub const CHANGE: &str = "harness_change";
 
 /// The exact action, with everything that an approval binds. The caller fills it in from its own records twice: when it asks,
 /// and again right before the action.
@@ -92,6 +97,12 @@ impl Sealed {
             .and_then(|bound| bound.answered_by.as_ref())
     }
 
+    /// Whether it asks about a change of the harness. Its answer is written only together with that change.
+    #[must_use]
+    pub fn is_about_a_change(&self) -> bool {
+        self.scopes.iter().any(|scope| scope.0 == CHANGE)
+    }
+
     /// The automatic review that said yes, when no person was asked.
     #[must_use]
     pub fn review(&self) -> Option<&Review> {
@@ -171,6 +182,29 @@ impl Action {
         };
         let own = words(&self.payload);
         own.is_some() && self.run_id == record.run_id && own == words(&record.payload)
+    }
+
+    /// Whether a question asks about exactly this, with the same base.
+    #[must_use]
+    pub fn is_what_was_asked(&self, record: &ApprovalRecord) -> bool {
+        self.check_same(record).is_ok()
+    }
+
+    /// Refuses when this action is not the one that the person was asked about, or when its base has moved.
+    pub(super) fn check_same(&self, record: &ApprovalRecord) -> Result<()> {
+        if let Some(name) = self.drift(record) {
+            return Err(TrustError::new(
+                Code::ApprovalDrift,
+                format!("{name} is not what was approved; ask again"),
+            ));
+        }
+        if self.base_revision != record.base_revision {
+            return Err(TrustError::new(
+                Code::StaleBase,
+                "base_revision has moved since the approval; ask again",
+            ));
+        }
+        Ok(())
     }
 
     /// The first thing that is not as it was when the person said yes.

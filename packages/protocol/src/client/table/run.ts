@@ -4,12 +4,13 @@
  */
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { AFTER_OLD_COMMANDS, OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
+import { AFTER_OLD_COMMANDS, OWNER_SYSTEM, type Specs, WORKER, WORKER_READ } from "./shape.ts";
 import { type WaitingApprovals, waitingApprovals } from "./trust.ts";
 
 type Run = ContractTypes["Run"];
 type RunEvent = ContractTypes["RunEvent"];
 type TaskContract = ContractTypes["TaskContract"];
+type TerminalState = ContractTypes["TerminalState"];
 type ResultReceipt = ContractTypes["ResultReceipt"];
 type CancelRequest = ContractTypes["CancelRequest"];
 type EffectState = ContractTypes["EffectState"];
@@ -59,6 +60,18 @@ const runSummary = object<RunSummary>({
   updated_at: str,
 });
 
+/** A worker asks for a new token of its run. `lease_epoch` is the lease it holds. */
+export interface RunRenew {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+}
+
+/** The new token; it ends at the earlier of its own lifetime and the deadline of the run. */
+export interface RunToken {
+  readonly run_token: string;
+  readonly expires_at: string;
+}
+
 export interface RunMethods {
   "run.submit": {
     params: {
@@ -72,6 +85,7 @@ export interface RunMethods {
     result: { run: Run; run_token: string };
   };
   "run.get": { params: { run_id: string }; result: Run };
+  "run.renew_token": { params: RunRenew; result: RunToken };
   "run.events": {
     params: { run_id: string; after_seq?: number; limit?: number; follow?: boolean };
     result: {
@@ -97,9 +111,14 @@ export interface RunMethods {
       session_id?: string;
       open?: boolean;
       origin_id?: OriginId;
+      outcome?: TerminalState;
+      git_branch?: string;
+      since?: string;
+      until?: string;
+      cursor?: string;
       limit?: number;
     };
-    result: { runs: RunSummary[] };
+    result: { runs: RunSummary[]; next_cursor: string | null };
   };
   "run.receipt": {
     params: { run_id: string };
@@ -133,6 +152,14 @@ export const runSpecs: Specs<RunMethods> = {
       origin_id: optional(str),
     }),
     result: object<RunMethods["run.submit"]["result"]>({ run: contract("Run"), run_token: str }),
+  },
+  "run.renew_token": {
+    principals: WORKER,
+    writes: false,
+    repeat: "none",
+    types: { params: "RunRenew", result: "RunToken" },
+    params: object<RunRenew>({ run_id: contract("Id"), lease_epoch: int }),
+    result: object<RunToken>({ run_token: str, expires_at: str }),
   },
   "run.get": {
     principals: WORKER_READ,
@@ -205,9 +232,17 @@ export const runSpecs: Specs<RunMethods> = {
       session_id: optional(contract("Id")),
       open: optional(bool),
       origin_id: optional(contract("OriginId")),
+      outcome: optional(contract("TerminalState")),
+      git_branch: optional(str),
+      since: optional(str),
+      until: optional(str),
+      cursor: optional(str),
       limit: optional(int),
     }),
-    result: object<RunMethods["run.list"]["result"]>({ runs: list(runSummary) }),
+    result: object<RunMethods["run.list"]["result"]>({
+      runs: list(runSummary),
+      next_cursor: nullable(str),
+    }),
   },
   "run.receipt": {
     principals: WORKER_READ,

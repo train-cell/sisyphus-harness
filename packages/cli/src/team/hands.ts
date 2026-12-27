@@ -17,10 +17,11 @@ import {
 import { codeOf, messageOf } from "../cause.ts";
 import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
-import { followerOf } from "../runs.ts";
+import { ABOVE_ENDED, followerOf } from "../runs.ts";
 import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
+import type { Caps } from "../work/budget.ts";
 import { checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
@@ -38,7 +39,16 @@ type Receipt = ContractTypes["ResultReceipt"];
 /** What every agent gets as the run that leads the task has it. */
 export type Around = Pick<
   WorkOptions,
-  "appHome" | "own" | "hookFolders" | "asking" | "note" | "preference" | "reviewer" | "parts"
+  | "appHome"
+  | "own"
+  | "hookFolders"
+  | "asking"
+  | "note"
+  | "preference"
+  | "reviewer"
+  | "parts"
+  | "allOff"
+  | "staysHome"
 >;
 
 export interface HandsOptions {
@@ -54,6 +64,8 @@ export interface HandsOptions {
   readonly route?: Job["route"];
   /** No agent works longer than this. Null without a limit. */
   readonly until: number | null;
+  /** Less than the run that leads the task has, for each agent. */
+  readonly caps?: Partial<Caps>;
   readonly guard: Pick<HelperGuard, "start" | "stop">;
   readonly rooms: Pick<Rooms, "at">;
   /** The last entry of the conversation before the task, or null when the task has begun it. */
@@ -64,7 +76,7 @@ export interface HandsOptions {
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
 export const LEAD_STOPPED = "lead_stopped";
-const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, "above_ended"]);
+const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, ABOVE_ENDED]);
 const SHORTEST_MS = 1_000;
 
 export class KernelHands implements Hands {
@@ -209,7 +221,7 @@ export class KernelHands implements Hands {
       checks: checksFor(own, done, null),
       // Tokens and money are held by the kernel for all agents of the task together. The turns are for each one.
       caps: {
-        ...caps,
+        ...{ ...caps, ...this.#options.caps },
         ...(until === null ? {} : { max_wall_ms: Math.max(SHORTEST_MS, until - Date.now()) }),
       },
       hasServers: !isPlan,
@@ -217,7 +229,10 @@ export class KernelHands implements Hands {
     return {
       ...contract,
       mode: modeFor(scope, mode),
-      tool_classes: contract.tool_classes.filter((one) => tool_classes.includes(one)),
+      // An agent asks no other agent.
+      tool_classes: contract.tool_classes.filter(
+        (one) => one !== "agent" && tool_classes.includes(one),
+      ),
       ...(deadline_utc === undefined ? {} : { deadline_utc }),
     };
   }
@@ -230,7 +245,7 @@ export class KernelHands implements Hands {
       ...{ system, appHome: around.appHome, file: await readModels(around.appHome) },
       ...{ root: folder, goal, changes: false, places: [], caps, named, signal },
       ...{ preference: around.preference ?? "balanced", localOnly: privacy.local_only },
-      ...{ wordBytes: 0, note: () => undefined },
+      ...{ allOff: around.allOff, wordBytes: 0, note: () => undefined },
     });
     mustBeUsable(chosen.model);
     // A plan or a review has no check, so it says nothing about the work of this model.
@@ -285,7 +300,8 @@ export class KernelHands implements Hands {
     signal: AbortSignal,
   ): Promise<WorkResult> {
     const { around, system, rooms, tell } = this.#options;
-    const { appHome, own, hookFolders, preference, note, reviewer, parts } = around;
+    const { appHome, own, hookFolders, preference, note, reviewer, parts, allOff, staysHome } =
+      around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
     const stop = new AbortController();
@@ -298,6 +314,8 @@ export class KernelHands implements Hands {
         ...(preference === undefined ? {} : { preference }),
         ...(reviewer === undefined ? {} : { reviewer }),
         ...(parts === undefined ? {} : { parts }),
+        ...(allOff === undefined ? {} : { allOff }),
+        ...(staysHome === undefined ? {} : { staysHome }),
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },

@@ -16,7 +16,7 @@ use harness_trust::sandbox::Stop;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// A reading of the machine is good for this long, so that many questions at once cost one.
@@ -43,6 +43,34 @@ struct Running {
     opened: Vec<PathBuf>,
     /// The effect that it is for its run, once that is written down.
     effect_id: Option<String>,
+    /// The real folder of its project, and what it does there.
+    works: Option<(PathBuf, Hand)>,
+}
+
+/// What a command does in its project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Reads,
+    Changes,
+    /// A container that only reads.
+    Container,
+    ContainerThatChanges,
+}
+
+impl Hand {
+    const fn is_container(self) -> bool {
+        matches!(self, Self::Container | Self::ContainerThatChanges)
+    }
+
+    const fn changes(self) -> bool {
+        matches!(self, Self::Changes | Self::ContainerThatChanges)
+    }
+
+    /// Docker opens each place of the project by its name, some time after the kernel has looked at it. Whoever can change the project could
+    /// lead that name to a folder outside meanwhile.
+    const fn disturbs(self, other: Self) -> bool {
+        self.is_container() && other.changes() || other.is_container() && self.changes()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -91,7 +119,8 @@ pub struct Guards {
     last_reading: Mutex<Option<(Instant, Reading)>>,
     begin: Instant,
     looked: Mutex<Instant>,
-    commands: Mutex<Commands>,
+    /// Shared with each `Entry`, so that a job can keep its command in the list after the request that began it has ended.
+    commands: Arc<Mutex<Commands>>,
     unwritten: Mutex<Unwritten>,
     /// The places for the commands in the sandbox (`room.rs`).
     pub places: Places,
@@ -121,33 +150,57 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A command in the sandbox. It leaves the list when this value ends.
+/// A command in the sandbox. It leaves the list when this value ends. A job keeps it until its own end, so it may move to a thread.
 #[derive(Debug)]
-pub struct Entry<'a> {
-    guards: &'a Guards,
+pub struct Entry {
+    commands: Arc<Mutex<Commands>>,
     number: u64,
     pub stop: Stop,
 }
 
-impl Entry<'_> {
+impl Entry {
     /// Says what the command has open from now on until it has ended. See [`Guards::has_open`].
     pub fn opens(&self, folders: Vec<PathBuf>) {
-        if let Some(running) = locked(&self.guards.commands).running.get_mut(&self.number) {
+        if let Some(running) = locked(&self.commands).running.get_mut(&self.number) {
             running.opened = folders;
         }
     }
 
+    /// Says what the command does in the folder of its project from now on until it has ended. A container and a command that can change the
+    /// same folder do not work at the same time, so the second one is told to come again.
+    pub fn works_in(&self, folder: &Path, hand: Hand) -> Result<(), KernelError> {
+        let mut commands = locked(&self.commands);
+        let is_disturbed = commands.running.iter().any(|(number, other)| {
+            let works = other.works.as_ref();
+            *number != self.number
+                && works.is_some_and(|(place, theirs)| {
+                    hand.disturbs(*theirs) && crate::places::overlap(folder, place)
+                })
+        });
+        if is_disturbed {
+            return Err(KernelError::paused(if hand.is_container() {
+                "a command that can change this project still runs, so no container starts here; ask again when it has ended"
+            } else {
+                "a container works in this project, so no command that can change it starts; ask again when it has ended"
+            }));
+        }
+        if let Some(running) = commands.running.get_mut(&self.number) {
+            running.works = Some((folder.to_path_buf(), hand));
+        }
+        Ok(())
+    }
+
     /// Says which effect the command is. See [`Guards::effects_running`].
     pub fn is_effect(&self, effect_id: &str) {
-        if let Some(running) = locked(&self.guards.commands).running.get_mut(&self.number) {
+        if let Some(running) = locked(&self.commands).running.get_mut(&self.number) {
             running.effect_id = Some(effect_id.to_owned());
         }
     }
 }
 
-impl Drop for Entry<'_> {
+impl Drop for Entry {
     fn drop(&mut self) {
-        locked(&self.guards.commands).running.remove(&self.number);
+        locked(&self.commands).running.remove(&self.number);
     }
 }
 
@@ -167,7 +220,7 @@ impl Guards {
             last_reading: Mutex::new(None),
             begin: Instant::now(),
             looked: Mutex::new(Instant::now()),
-            commands: Mutex::default(),
+            commands: Arc::default(),
             unwritten: Mutex::default(),
             places: Places::default(),
         })
@@ -312,7 +365,7 @@ impl Guards {
         run_id: &str,
         lease_epoch: i64,
         call: &str,
-    ) -> Result<Option<Entry<'_>>, KernelError> {
+    ) -> Result<Option<Entry>, KernelError> {
         let commands = locked(&self.commands);
         let has_ended = commands
             .ended
@@ -325,12 +378,7 @@ impl Guards {
     }
 
     /// Puts a command in the list of those that run. An equal call that still runs, or a kernel that stops, refuses it.
-    pub fn enter(
-        &self,
-        run_id: &str,
-        lease_epoch: i64,
-        call: &str,
-    ) -> Result<Entry<'_>, KernelError> {
+    pub fn enter(&self, run_id: &str, lease_epoch: i64, call: &str) -> Result<Entry, KernelError> {
         self.enter_in(locked(&self.commands), run_id, lease_epoch, call)
     }
 
@@ -340,7 +388,7 @@ impl Guards {
         run_id: &str,
         lease_epoch: i64,
         call: &str,
-    ) -> Result<Entry<'_>, KernelError> {
+    ) -> Result<Entry, KernelError> {
         if commands.is_closed {
             return Err(KernelError::paused("the kernel stops"));
         }
@@ -360,10 +408,11 @@ impl Guards {
             stop: stop.clone(),
             opened: Vec::new(),
             effect_id: None,
+            works: None,
         };
         commands.running.insert(number, running);
         Ok(Entry {
-            guards: self,
+            commands: Arc::clone(&self.commands),
             number,
             stop,
         })
@@ -429,6 +478,25 @@ impl Guards {
         for running in commands.running.values().filter(|one| one.run_id == run_id) {
             running.stop.now();
             asked += 1;
+        }
+        asked
+    }
+
+    /// Asks one command of a run to end, the one that was started with this command ID. The run goes on, and so do its other
+    /// commands, so the stop counter of the run does not move. The answer says how many were asked (0 or 1, or more when a
+    /// command ID was used by more than one principal).
+    pub fn stop_command(&self, run_id: &str, command_id: &str) -> usize {
+        let commands = locked(&self.commands);
+        let mut asked = 0;
+        for running in commands.running.values().filter(|one| one.run_id == run_id) {
+            if running
+                .call
+                .rsplit_once('/')
+                .is_some_and(|(_, id)| id == command_id)
+            {
+                running.stop.now();
+                asked += 1;
+            }
         }
         asked
     }

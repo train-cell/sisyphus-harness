@@ -1,8 +1,8 @@
 # The page in the browser (`sisyphus web`)
 
-One page on this computer that follows a run, shows what it changed and what proves it, and takes your yes or no. Built in M2.7 (plan
-Appendix C, Appendix D, H13, H14 P1). The server is `packages/bff`, the page is `apps/web`, and the command is
-`packages/cli/src/commands/web.ts`.
+The Studio: the pages on this computer in which you begin a task, follow it, see what it changed and what proves it, and take your decisions.
+The view of one run was built in M2.7, the frame around it, the panes, the previews and the comments in M7.2 (plan §14, Appendix C, Appendix D,
+H13, H15). The server is `packages/bff`, the page is `apps/web`, and the command is `packages/cli/src/commands/web.ts`.
 
 ## Open it
 
@@ -18,11 +18,60 @@ next one. A session lasts twelve hours, or until you sign out or stop the comman
 Without `-C` the page sees every run of this computer and begins new ones in the project of the folder that you are in. With `-C` it sees
 only that project: another run looks the same as one that does not exist.
 
+## Where things stand
+
+The pages stand at the side, in the areas Work, Review, History, Learn and Settings. On a narrow window they are behind the menu. `Alt+1` to
+`Alt+5` open an area, and `Ctrl+K` (`⌘K` on a Mac) finds a page, a run or a command of the terminal by its Greek or its English name. A command
+that has a page opens it, and the line of any other one is copied, so that you can run it yourself. Each part of the frame can be used with the
+keyboard alone.
+
+| Page | What it is for |
+|---|---|
+| Overview (`/`) | The project and its branch, what a run may do, what works or waits, the proof of the last result, and a new task |
+| A run (`/runs/ID`) | Its activity, changes, checks and details, the questions it asks, and a word to it while it works |
+| Side by side (`/work/split`) | One to four runs in panes |
+| Files (`/work/files`) | The files of the project, or of the folder in which a run works (`/work/files/ID`). Only reading |
+| Review (`/review`) | Everything that waits for your decision, the larger consequence first, then what ends first |
+| History (`/history`) | Every run, by project, branch, end, time and words |
+| The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
+| The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
+
+The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
+each one is told in both languages. The pages about what the harness has learned and changed come with M7.4.
+
+**Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
+writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
+buttons. Which runs stand there is kept in this browser and nowhere else.
+
+**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. So can the picture that the
+[browser of a run](BROWSER.md) has kept of a web page: open the answer of its call. See
+[below](#what-a-preview-cannot-do) for what they cannot do.
+
+**Comments.** Press the number of a line, in a change, in a file, in the source of a preview or in an answer of the agent (its plan, for example:
+"Comment on its lines"), and write what should happen there. With the keyboard: `Tab` reaches the numbers, the arrows go from line to line, `Enter`
+opens the field and `Ctrl+Enter` keeps the comment. While you write, the lines stay as they are, also when the file changes. The comments wait in
+this window until you send them. Then they are one instruction with the file, the line, the line itself and your words. Signs that nobody sees are
+written out in it (`⟨U+200B⟩`), so a file cannot say anything in your name. A run at work gets it after the step that it does, an ended one goes on with a new run in the same
+session, and comments on the files of the project become the goal of a new task.
+
+**What you can do with an old run.** Look at it, and nothing runs. Replay its recording: the page shows again what the run said and did, from the
+record, and sends nothing. Fork from a turn: a new conversation gets the words up to there, or the words and the files of that turn in a copy of the
+project. The page says before the button what the fork will not have. Run again: a new run with the same goal, after a question that names the mode,
+the model, the first run's time and tokens, and what is not taken over.
+
+**What a run used.** The turns of a run come with its receipt: useful work, planning, retries, checks and learning apart from each other, the context
+that a server read again, the time to the first word, and which model was chosen and why. What nobody measured is called "not measured".
+`sisyphus costs --run ID` has the same numbers.
+
+**This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
+what background work waits for. It asks only while it is open.
+
 ## What it can do
 
 - Begin a run in the four modes, open a run by its ID, and see which runs wait for an answer.
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
 - Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
+- Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is
   shown as uncertain, never as done or refused, and can be sent again without doing it twice.
 - Read the changes since the commit of the run, with the files that the run wrote apart from those of anybody else, the checks with their
@@ -31,22 +80,58 @@ only that project: another run looks the same as one that does not exist.
   things stand. Nothing is shown as decided before the kernel has said so. The yes begins to work one second after a question has come, and
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
 - Stop a run, after a second question.
+- Give back what came too late. Words that a person sent to a run, and that the run had no time to read, stand on its page when it has ended.
+  A new run in the same session can begin with them, or they are left. Nothing is lost silently, and nothing begins by itself. Words in which
+  a stored secret was hidden begin no run: write them again without it.
+- Say of an end only what is so. "Done, and the checks passed" stands there when a program has run every check. A run without one says "Done",
+  and names what only you can say.
 
 What it cannot do yet:
 
 - **A question about a file** (mode `ask`, tools `edit` and `write`) is answered only in the terminal where the run was started. Its lines
   are not in the record of the kernel, so the page can say that it waits, and nothing more.
-- Everything else of Appendix C answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/routes/catalog.ts`; it gets
-  shorter with M7.1.
+- What the program itself cannot do yet answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/table.ts`, and
+  [API.md](API.md) shows it with the reasons.
+
+## A phone
+
+```bash
+sisyphus web --home-lan ADDRESS --cert FILE --key FILE    # also an HTTPS way in for phones, at an address of your home network
+sisyphus devices                                          # the paired phones, and whether one may answer for you
+sisyphus devices allow ID                                 # or: disallow ID, remove ID
+```
+
+You ask for the invitation in a session at this computer: four words, good for one phone and for two minutes. They end when you sign out.
+The phone types them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.
+
+- A phone reads the rows that [API.md](API.md) marks as mobile, and no others. It never gets the switches of this computer, the keys, the
+  persona or the list of the devices.
+- **It answers no question for you unless you say so**, at the invitation or later with `devices allow`. Until then it does not see the
+  questions that are addressed to you. The stream of a run still tells it that a question waits, what the run asks for and the short code. The
+  code is for the terminal of this computer: the phone cannot answer with it.
+- **A change of the harness** can be such a question too. The page shows a phone no line of a change, so it takes the phone's no, and you say yes
+  at this computer. A change that asks for new rights, for example the network or a command, never comes to a phone.
+- When you withdraw it, here or in the terminal, its next request is refused, and a stream that is open ends within some seconds.
+
+## Stored secrets
+
+The server takes every stored secret out of what it sends, and `***` stands in its place: in answers, streams, files and messages of
+errors. It asks the kernel each time. When the kernel does not answer, no text is shown.
+
+A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409), and the file stays as it is: change it at
+your computer, or write that part anew. A secret is found also with escapes, in hexadecimal and in
+base64. One that a program has turned around or encrypted is not, and seven letters of a secret or fewer stay as they are. In the changes of a
+run each line is looked at alone, so a secret in base64 or hexadecimal that goes on over several lines is hidden there only in its first line.
 
 ## How it is closed to others
 
-The server listens on `127.0.0.1` and has no setting for another address. Before anything reads a request, `src/guard.ts` compares the
+The page is served on `127.0.0.1` and at no other address. With `--home-lan` there is a second way in, for phones alone. Before anything reads a request, `src/guard.ts` compares the
 host, the origin and the port letter by letter. `localhost`, a name that points here, a page of another port and a proxy are refused.
 Then comes the session with its token, then the project of the run, and at the end the kernel, which decides.
 
-- The code stands in the terminal only: not in the address, in no log and not in the JSON of the command. Without a terminal it is shown
-  only with `--print-code`.
+- The code stands in the terminal only: in no log, and in the JSON of the command only with `--print-code`, for a program that opens the page
+  itself, such as the desktop app. Such a program puts it behind the `#` of the address, which no server gets, and the page takes it out
+  before its first request.
 - The key of the session is a cookie that no script can read. Cookies know no ports, so the browser also shows it to another program that
   listens on `127.0.0.1` and that you open there. For that reason every request also needs a token. It is given once, when you sign in, and
   is kept only for this port. The cookie alone can read nothing, change nothing and approve nothing.
@@ -55,6 +140,146 @@ Then comes the session with its token, then the project of the run, and at the e
   usual one, because a command runs with them; the list is `UNSEEN` in `packages/tools/src/text.ts`, and the questions of the terminal use
   it too. In the lines of a changed file pictures and languages keep the joiners that they need. A web address becomes a link only when it leads to a public name.
 - Whoever can start programs under your name on this computer can also ask the kernel directly. The page does not protect against them.
+
+## What a preview cannot do
+
+A preview shows what a model, a tool or a file has written, so it may want anything. It is drawn in a frame that is closed four times:
+
+1. What is shown is a picture of the content and not the content: the program of the frame builds the page anew out of a list of allowed parts
+   (`src/preview/frame/clean.ts`). There is no script in it, no form, no frame and no address that loads something. Links are only text.
+2. The server gives the frame a document of its own with `sandbox allow-scripts`, so it has no origin: no cookies, no storage, and no way to the
+   page around it or to a question that waits.
+3. The policy of that document loads nothing from anywhere, and only the program with the word of this one answer runs.
+4. `Connection-Allowlist: ()` forbids every connection, also the calls between two browsers that no policy knows. A browser that does not know this
+   header yet has no such calls in the document instead.
+
+The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above 200,000 signs and a file that cannot be
+drawn stand there as text. The tests send many hostile pages through it (`e2e/support/hostile.ts`), and a server beside them listens for
+anything that gets out. Every page is tried twice: without the walls it must get out, or it would prove nothing.
+
+A text can also keep the browser busy for ever, with a page of a few lines. `Document-Isolation-Policy` gives each preview a process of its own in
+Chrome, Edge and Brave, so the page around it and the next preview go on. Safari and Firefox do not know this word: there such a text stops its
+window until you close it, and the other windows go on. The page says that the preview is being drawn for as long as it is not there, and
+"Show as text" always works beside it.
+
+What we have not tried: previews in browsers other than Chromium. What stands here about Safari and Firefox comes from the same Chromium without
+the word, where the window stopped.
+
+## Memory and settings (Μνήμη και ρυθμίσεις)
+
+The settings are under `/settings`, and the notes that the harness keeps about a project are under `/learn/memory`. Each page has up to four
+lines here: what it does, its default, its cost and the way back. A line with nothing to say is left out.
+
+Οι ρυθμίσεις είναι κάτω από το `/settings`, και οι σημειώσεις που κρατά το harness για ένα έργο κάτω από το `/learn/memory`. Κάθε σελίδα έχει
+εδώ ως τέσσερις γραμμές: τι κάνει, τι ισχύει στην αρχή, τι κοστίζει και πώς γυρίζεις πίσω. Όποια δεν έχει κάτι να πει, λείπει.
+
+### Settings (Ρυθμίσεις) — `/settings`
+- **What it does** (Τι κάνει): Three switches: evolution, growth and automatic promotion. It also shows away mode, what waits for your yes, and what is missing here. The switch for growth is here already, and the growing itself is not built yet. — Τρεις διακόπτες: εξέλιξη, ανάπτυξη και αυτόματη προαγωγή. Δείχνει και τη λειτουργία απουσίας, τι περιμένει το ναι σου και τι λείπει εδώ. Ο διακόπτης της ανάπτυξης υπάρχει ήδη, αλλά η ίδια η ανάπτυξη δεν έχει φτιαχτεί ακόμη.
+- **Default** (Προεπιλογή): All three are off. A settings file that is missing or broken counts as off. — Και οι τρεις είναι κλειστοί. Αν το αρχείο της ρύθμισης λείπει ή έχει χαλάσει, μετρούν ως κλειστοί.
+- **Cost** (Κόστος): Not measured yet for evolution and growth. The switch of automatic promotion spends nothing by itself. — Για την εξέλιξη και την ανάπτυξη δεν έχει μετρηθεί ακόμη. Ο διακόπτης της αυτόματης προαγωγής δεν ξοδεύει τίποτα μόνος του.
+- **Way back** (Πώς γυρίζει πίσω): Switch it off again here. Away mode is only shown: there is no button and no command for it yet. — Κλείσε τον διακόπτη ξανά εδώ. Η λειτουργία απουσίας μόνο φαίνεται: δεν υπάρχει ακόμη κουμπί ή εντολή γι' αυτήν.
+
+### Models and keys (Μοντέλα και κλειδιά) — `/settings/models`
+- **What it does** (Τι κάνει): Shows the models and their providers, changes the default model, and saves or removes the key of a provider. A key is never shown again. — Δείχνει τα μοντέλα και τους παρόχους τους, αλλάζει το προεπιλεγμένο μοντέλο, και αποθηκεύει ή σβήνει το κλειδί ενός παρόχου. Ένα κλειδί δεν φαίνεται ποτέ ξανά.
+- **Default** (Προεπιλογή): The default model is the one of a run that names none. Without a default, each run has to name its model. — Το προεπιλεγμένο μοντέλο είναι για όποια εκτέλεση δεν λέει μοντέλο. Αν δεν έχεις διαλέξει κανένα, κάθε εκτέλεση πρέπει να λέει το δικό της.
+- **Cost** (Κόστος): A measurement of a model sends real requests, so with a paid model it costs money. The page starts none: it shows the command for the terminal. — Η μέτρηση ενός μοντέλου στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Η σελίδα δεν ξεκινά καμία: δείχνει την εντολή για το τερματικό.
+- **Way back** (Πώς γυρίζει πίσω): Make the model from before the default again. After a key is removed, its provider cannot be used until you save a new one. — Κάνε ξανά προεπιλογή το προηγούμενο μοντέλο. Αν σβήσεις ένα κλειδί, ο πάροχός του δεν χρησιμοποιείται ώσπου να αποθηκεύσεις άλλο.
+
+### Profiles (Προφίλ) — `/settings/profiles`
+- **What it does** (Τι κάνει): Shows the profile of each model: how the harness works best with it, and which run has proved that. — Δείχνει το προφίλ κάθε μοντέλου: πώς δουλεύει καλύτερα το harness μαζί του, και ποια εκτέλεση το απέδειξε.
+- **Default** (Προεπιλογή): There is no profile until you measure a model. Until then the model works with careful settings. A profile counts as verified only when a run has proved it. — Δεν υπάρχει προφίλ ώσπου να μετρήσεις ένα μοντέλο. Ως τότε το μοντέλο δουλεύει με προσεκτικές ρυθμίσεις. Ένα προφίλ μετρά ως επαληθευμένο μόνο όταν το έχει αποδείξει μια εκτέλεση.
+- **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only reads. — Τίποτα: η σελίδα μόνο διαβάζει.
+
+### Logs (Καταγραφές) — `/settings/logs`
+- **What it does** (Τι κάνει): Shows the newest runs: when each one ended, how long it took, and how many of its steps failed. The text of a run is never kept here. — Δείχνει τις τελευταίες εκτελέσεις: πότε τελείωσε καθεμία, πόσο κράτησε και πόσα βήματά της απέτυχαν. Το κείμενο μιας εκτέλεσης δεν κρατιέται ποτέ εδώ.
+- **Default** (Προεπιλογή): A step leaves a trace only while the hooks are on, and in a new profile they are off. So the page is empty at first. — Ένα βήμα αφήνει καταγραφή μόνο όσο οι έλεγχοι (hooks) είναι ανοιχτοί, και σε νέο προφίλ είναι κλειστοί. Γι' αυτό στην αρχή η σελίδα είναι άδεια.
+- **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only reads. — Τίποτα: η σελίδα μόνο διαβάζει.
+
+### Privacy (Απόρρητο) — `/settings/privacy`
+- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, and the tool servers. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, και ποιοι είναι οι διακομιστές εργαλείων.
+- **Default** (Προεπιλογή): A new profile sends nothing on its own. — Ένα νέο προφίλ δεν στέλνει τίποτα από μόνο του.
+- **Way back** (Πώς γυρίζει πίσω): The page changes nothing. Each row says how that part is switched off. — Η σελίδα δεν αλλάζει τίποτα. Κάθε γραμμή λέει πώς κλείνει εκείνο το μέρος.
+
+### Limits (Όρια) — `/settings/limits`
+- **What it does** (Τι κάνει): Shows how much may work at once on this computer, how much away mode may spend, and your limits in tokens and in money, with what is used and what is left. It changes none of them. — Δείχνει πόσα μπορούν να δουλεύουν μαζί σε αυτόν τον υπολογιστή, πόσα μπορεί να ξοδέψει η λειτουργία απουσίας, και τα όριά σου σε tokens και σε χρήματα, με όσα ξοδεύτηκαν και όσα μένουν. Δεν αλλάζει κανένα.
+- **Default** (Προεπιλογή): Without a limit in `config/limits.json`, nothing that costs money is allowed. — Χωρίς όριο στο `config/limits.json`, δεν επιτρέπεται τίποτα που κοστίζει χρήματα.
+- **Way back** (Πώς γυρίζει πίσω): Repair the file, or write it again. While it cannot be read, no call is allowed. It is read for each call, so a change counts at once. — Διόρθωσε το αρχείο ή γράψε το ξανά. Όσο δεν διαβάζεται, δεν επιτρέπεται καμία κλήση. Διαβάζεται σε κάθε κλήση, οπότε μια αλλαγή μετρά αμέσως.
+
+### Files (Αρχεία) — `/settings/files`
+- **What it does** (Τι κάνει): Shows what the harness keeps in its own folder, how large each part is, and what you may delete by hand. The files of the project are on their own page, `/work/files`. — Δείχνει τι κρατά το harness στον δικό του φάκελο, πόσο χώρο πιάνει κάθε μέρος, και τι μπορείς να σβήσεις εσύ. Τα αρχεία του έργου έχουν δική τους σελίδα, `/work/files`.
+- **Default** (Προεπιλογή): Each part says one of three things: do not delete it, delete only the older copies and never the newest, or delete it only while the harness is stopped. — Κάθε μέρος λέει ένα από τα τρία: μην το σβήσεις, σβήσε μόνο τα παλιότερα αντίγραφα και ποτέ το τελευταίο, ή σβήσε το μόνο όσο το harness είναι σταματημένο.
+- **Cost** (Κόστος): The count takes two seconds at the most. A size that is not complete says “at least”. — Η μέτρηση κρατά το πολύ δύο δευτερόλεπτα. Όποιο μέγεθος δεν είναι ολόκληρο λέει «τουλάχιστον».
+- **Way back** (Πώς γυρίζει πίσω): The page deletes nothing. What you delete by hand does not come back. — Η σελίδα δεν σβήνει τίποτα. Ό,τι σβήσεις εσύ με το χέρι δεν γυρίζει πίσω.
+
+### Context and tokenizer (Πλαίσιο και μετρητής) — `/settings/context`
+- **What it does** (Τι κάνει): Shows how much text each model can hold, how much it writes at the most, when a long conversation is made shorter, and whether the tokens are counted exactly or estimated. — Δείχνει πόσο κείμενο χωράει σε κάθε μοντέλο, πόσο γράφει το πολύ, πότε μια μεγάλη συνομιλία γίνεται πιο σύντομη, και αν τα tokens μετριούνται ακριβώς ή με εκτίμηση.
+- **Default** (Προεπιλογή): The first of these that is there counts: your setting, the setting of the project, what the harness has learned, the profile of the model, the default. — Ισχύει το πρώτο που υπάρχει: η δική σου ρύθμιση, η ρύθμιση του έργου, όσα έμαθε το harness, το προφίλ του μοντέλου, η γενική ρύθμιση.
+- **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only shows the numbers. — Τίποτα: η σελίδα μόνο δείχνει τους αριθμούς.
+
+### Hooks (Έλεγχοι (hooks)) — `/settings/hooks`
+- **What it does** (Τι κάνει): Shows the small programs that look at each step of a run, and the state of each one: not approved, approved, stopped, or broken. — Δείχνει τα μικρά προγράμματα που κοιτούν κάθε βήμα μιας εκτέλεσης, και σε τι κατάσταση είναι το καθένα: δεν έχεις πει ναι, έχεις πει ναι, σταμάτησε, ή είναι χαλασμένο.
+- **Default** (Προεπιλογή): Off. No hook runs until you have approved it. — Κλειστοί. Κανένας δεν τρέχει χωρίς το ναι σου.
+- **Cost** (Κόστος): Each hook makes its steps a little slower. How much is not measured yet. — Κάθε έλεγχος κάνει τα βήματά του λίγο πιο αργά. Δεν έχει μετρηθεί ακόμη πόσο.
+- **Way back** (Πώς γυρίζει πίσω): The page only shows them. You approve them and switch them on and off in the terminal, and the page shows the command. — Η σελίδα μόνο τους δείχνει. Λες ναι, και τους ανοίγεις ή τους κλείνεις, από το τερματικό. Η σελίδα δείχνει την εντολή.
+
+### Skills (Δεξιότητες) — `/settings/skills`
+- **What it does** (Τι κάνει): Shows the skills, which are texts of instructions for one kind of work. You keep a skill, let it go, put it away or bring it back. — Δείχνει τις δεξιότητες, δηλαδή κείμενα με οδηγίες για ένα είδος δουλειάς. Από εδώ κρατάς μια δεξιότητα, σταματάς να την κρατάς, τη βάζεις στην άκρη ή τη φέρνεις πίσω.
+- **Default** (Προεπιλογή): The model sees a short list of the names and reads a skill only when it needs it. — Το μοντέλο βλέπει μια μικρή λίστα με τα ονόματα, και διαβάζει μια δεξιότητα μόνο όταν τη χρειάζεται.
+- **Cost** (Κόστος): The list takes a few tokens in each prompt, and the page says how many. — Η λίστα πιάνει λίγα tokens σε κάθε αίτημα, και η σελίδα λέει πόσα.
+- **Way back** (Πώς γυρίζει πίσω): Bring the skill back here. It counts again from the next run. — Φέρε τη δεξιότητα πίσω από εδώ. Μετρά ξανά από την επόμενη εκτέλεση.
+
+### Diagnosis (Διάγνωση) — `/settings/diagnosis`
+- **What it does** (Τι κάνει): Shows what this computer has and what it lacks, and what to do about it. It is the same as `sisyphus doctor`. — Δείχνει τι έχει και τι λείπει από αυτόν τον υπολογιστή, και τι να κάνεις. Είναι το ίδιο με το `sisyphus doctor`.
+- **Way back** (Πώς γυρίζει πίσω): Nothing to take back: it changes nothing, sends no key and starts no model. — Τίποτα: δεν αλλάζει τίποτα, δεν στέλνει κλειδί και δεν ξεκινά μοντέλο.
+
+### Tool servers (Διακομιστές εργαλείων) — `/settings/tools`
+- **What it does** (Τι κάνει): Shows the programs and addresses that give the harness more tools: those of your own file and those of the project. It adds one to your own file, and removes one from it. — Δείχνει τα προγράμματα και τις διευθύνσεις που δίνουν στο harness περισσότερα εργαλεία: όσα είναι στο δικό σου αρχείο και όσα είναι στο έργο. Προσθέτει έναν διακομιστή στο δικό σου αρχείο, ή τον σβήνει από εκεί.
+- **Default** (Προεπιλογή): There is none, and the harness has its own tools. None starts by itself: a run asks you first. — Δεν υπάρχει κανένας, και το harness έχει τα δικά του εργαλεία. Κανένας δεν ξεκινά μόνος του: μια εκτέλεση σε ρωτά πρώτα.
+- **Way back** (Πώς γυρίζει πίσω): Remove it here. It goes out of your own file, for every project. A server of the project's file stays. — Σβήσε τον από εδώ. Φεύγει από το δικό σου αρχείο, για κάθε έργο. Ό,τι είναι σε αρχείο του έργου μένει.
+
+### Scheduled jobs (Προγραμματισμένες δουλειές) — `/settings/jobs`
+- **What it does** (Τι κάνει): Shows the jobs with their state and their next moments. You pause a job, resume it, ask for one run now, or make a new job. A new job is saved only after you have seen its next moments and said yes. — Δείχνει τις δουλειές, την κατάστασή τους και τις επόμενες φορές τους. Σταματάς μια δουλειά για λίγο, τη συνεχίζεις, ζητάς μία εκτέλεση τώρα, ή φτιάχνεις νέα. Μια νέα αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι.
+- **Default** (Προεπιλογή): No program starts the jobs yet, so what you save here waits. A new job says a text, and asks no model. — Κανένα πρόγραμμα δεν ξεκινά ακόμη τις δουλειές, οπότε όσα αποθηκεύεις εδώ περιμένουν. Μια νέα δουλειά λέει ένα κείμενο, και δεν ρωτά κανένα μοντέλο.
+- **Way back** (Πώς γυρίζει πίσω): Pause the job. When you resume it, the schedule goes on from then, and what came during the pause does not run. A job cannot be deleted here. — Σταμάτησέ την για λίγο. Όταν τη συνεχίσεις, οι ώρες της μετρούν από τότε, και ό,τι ήρθε στο μεταξύ δεν τρέχει. Από εδώ δεν σβήνεται καμία δουλειά.
+
+### Channels and webhooks (Κανάλια και webhooks) — `/settings/channels`
+- **What it does** (Τι κάνει): Shows the phones that are connected and the webhooks. You connect or disconnect a phone, and add a webhook or take it away. WhatsApp is not part of this version. — Δείχνει τα συνδεδεμένα τηλέφωνα και τα webhooks. Συνδέεις ή αποσυνδέεις ένα τηλέφωνο, και προσθέτεις ή αφαιρείς ένα webhook. Το WhatsApp δεν υπάρχει σε αυτή την έκδοση.
+- **Default** (Προεπιλογή): A connected phone only reads. You choose whether it may also answer for you. — Ένα συνδεδεμένο τηλέφωνο μόνο διαβάζει. Εσύ διαλέγεις αν μπορεί και να απαντά για σένα.
+- **Way back** (Πώς γυρίζει πίσω): Disconnect the phone, and it sees nothing more. Take the webhook away, and messages to its address are refused and its secret is deleted. You can add both again. — Αποσύνδεσε το τηλέφωνο, και δεν βλέπει πια τίποτα. Αφαίρεσε το webhook, και όσα μηνύματα έρχονται στη διεύθυνσή του δεν γίνονται δεκτά, και το μυστικό του σβήνεται. Μπορείς να τα προσθέσεις ξανά.
+
+### Voice (Φωνή) — `/settings/voice`
+- **What it does** (Τι κάνει): Shows the programs that turn a voice note into text and those that speak an answer, and what is missing for each. It opens no microphone and plays no sound. You cannot hear a test sentence from here yet. — Δείχνει τα προγράμματα που κάνουν κείμενο ό,τι λες και όσα διαβάζουν δυνατά μια απάντηση, και τι λείπει στο καθένα. Δεν ανοίγει το μικρόφωνο και δεν παίζει ήχο. Δεν μπορείς ακόμη να ακούσεις μια δοκιμή από εδώ.
+- **Default** (Προεπιλογή): No program understands voice notes until you name one in `config/voice.json`. Answers are spoken by the voice of the system. — Κανένα πρόγραμμα δεν ακούει ώσπου να γράψεις ένα στο `config/voice.json`. Τις απαντήσεις τις διαβάζει η φωνή του συστήματος.
+- **Way back** (Πώς γυρίζει πίσω): The page changes nothing. The programs are named in `config/voice.json`, in the folder of the harness. — Η σελίδα δεν αλλάζει τίποτα. Τα προγράμματα γράφονται στο `config/voice.json`, στον φάκελο του harness.
+
+### Persona (Περσόνα) — `/settings/persona`
+- **What it does** (Τι κάνει): Keeps your text on how the harness should speak to you. It is a wish and gives no right: the rules, the permissions and the tools stay the same. A run reads it once, when it starts. Scheduled jobs, helpers and tests do not get it. — Κρατά το κείμενό σου για το πώς θέλεις να σου μιλά το harness. Δεν δίνει κανένα δικαίωμα: οι κανόνες, οι άδειες και τα εργαλεία μένουν ίδια. Μια εκτέλεση το διαβάζει μία φορά, όταν αρχίζει. Οι προγραμματισμένες δουλειές, οι βοηθοί και οι δοκιμές δεν το παίρνουν.
+- **Default** (Προεπιλογή): There is none, and the harness speaks as always. — Δεν υπάρχει καμία, και το harness μιλά όπως πάντα.
+- **Cost** (Κόστος): It goes with every request of a run, so its tokens count each time. The most is 1,000 tokens. Without a tokenizer for your model the count is an estimate on the safe side: about 400 words in English or 140 in Greek always fit. — Πηγαίνει με κάθε αίτημα μιας εκτέλεσης, οπότε τα tokens της μετρούν κάθε φορά. Το πολύ είναι 1.000 tokens. Αν δεν υπάρχει tokenizer για το μοντέλο σου, το μέτρημα είναι μια προσεκτική εκτίμηση: περίπου 140 λέξεις στα ελληνικά ή 400 στα αγγλικά χωράνε πάντα.
+- **Way back** (Πώς γυρίζει πίσω): Go back to the version before with one button. The change counts from the next run. — Γύρνα στην προηγούμενη έκδοση με ένα κουμπί. Η αλλαγή μετρά από την επόμενη εκτέλεση.
+
+### Memory (Μνήμη) — `/learn/memory`
+- **What it does** (Τι κάνει): Searches the notes of this project. You read a note and see where it came from, correct it or forget it. You can also build the index again. — Ψάχνει στις σημειώσεις αυτού του έργου. Διαβάζεις μια σημείωση και βλέπεις από πού ήρθε, τη διορθώνεις ή την ξεχνάς. Μπορείς και να ξαναφτιάξεις τον κατάλογο.
+- **Default** (Προεπιλογή): The search is by words. A search by meaning works only when you have set it up. If it is not there, the words are searched, and the page says so. — Η αναζήτηση γίνεται με λέξεις. Με νόημα γίνεται μόνο αν την έχεις ρυθμίσει. Αν δεν υπάρχει, ψάχνονται οι λέξεις, και η σελίδα το λέει.
+- **Cost** (Κόστος): A search by meaning sends the texts of the notes and your question to the server that you have set up for it. — Η αναζήτηση με νόημα στέλνει τα κείμενα των σημειώσεων και την ερώτησή σου στον διακομιστή που έχεις ορίσει για αυτήν.
+- **Way back** (Πώς γυρίζει πίσω): A correction becomes a new note, and the old one ends when the new one is in force. A note that you forget is gone from every answer at once, and it does not come back. Copies of the ledger can still have it, and notes that were made from it can repeat it: the page says how many. — Μια διόρθωση γίνεται νέα σημείωση, και η παλιά παύει να ισχύει μόλις ισχύσει η νέα. Μια σημείωση που ξεχνάς φεύγει αμέσως από κάθε απάντηση, και δεν γυρίζει πίσω. Μπορεί να υπάρχει ακόμη σε αντίγραφα του ledger, και να τη λένε σημειώσεις που βγήκαν από αυτήν: η σελίδα λέει πόσες.
+
+### Inbox (Εισερχόμενα) — `/learn/memory/inbox`
+- **What it does** (Τι κάνει): Shows the notes that wait for your yes. You read each one and say yes, or no with a reason. — Δείχνει τις σημειώσεις που περιμένουν το ναι σου. Διαβάζεις καθεμία και λες ναι, ή όχι με έναν λόγο.
+- **Default** (Προεπιλογή): A note that waits is used in no answer. — Όσο μια σημείωση περιμένει, δεν χρησιμοποιείται σε καμία απάντηση.
+- **Way back** (Πώς γυρίζει πίσω): A note with a no is kept with your reason. A note with a yes can be corrected or forgotten on the memory page. — Μια σημείωση με όχι κρατιέται μαζί με τον λόγο σου. Μια σημείωση με ναι τη διορθώνεις ή την ξεχνάς στη σελίδα της μνήμης.
+
+### Map (Χάρτης) — `/learn/memory/map`
+- **What it does** (Τι κάνει): Draws the notes of this project as points with their links. The table under it says the same in words. — Σχεδιάζει τις σημειώσεις αυτού του έργου ως σημεία, με τις συνδέσεις τους. Ο πίνακας από κάτω λέει το ίδιο με λέξεις.
+- **Default** (Προεπιλογή): It shows 2,000 notes at the most: the pinned ones first, then the newest. The page says when there are more. — Δείχνει το πολύ 2.000 σημειώσεις: πρώτα όσες μένουν πάντα, μετά τις πιο νέες. Αν υπάρχουν κι άλλες, η σελίδα το λέει.
+- **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the map only reads. — Τίποτα: ο χάρτης μόνο διαβάζει.
+
+## Add a page
+
+Each area has a file `src/studio/<area>/pages.ts` that lists its pages. An interface plugin is the same in a folder of its own,
+`src/organs/<ID>/pages.ts`, and its pages stand below `/organs/<ID>`. It is code inside of the page, so it is Ring 1: a person reads and merges it.
+`e2e/fixtures/organs/weather` is a small whole one, and `e2e/organs.spec.ts` builds the page with it. Use the controls of `src/ui`, the reads of
+`src/api` and the words of both languages; a page that fails shows its failure in its own place, and the others go on.
 
 ## Work on it
 
@@ -69,4 +294,5 @@ PAGE_PICTURES=/some/folder pnpm exec playwright test -c apps/web/playwright.conf
 their own and answer as a recorded model, so they need no network. `scripts/check.sh --full` runs them as the step `test-browser`.
 
 The messages between both sides are the types in `packages/bff/src/wire.ts`. The page has three places for what it knows: TanStack Query
-for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and a small store for theme, language and tab.
+for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and small stores for what only this browser knows: the look (`src/ui/layout.ts`), the panes (`src/studio/work/split-store.ts`), the comments
+that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`).

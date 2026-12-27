@@ -61,6 +61,14 @@ describe("the step that made the difference", () => {
     ["one failure is ordinary work", round(HARD.slice(1))],
     ["it did not work in the end", round(HARD, { ended: "failed" })],
     ["no check said that it works", round(HARD, { checked: false })],
+    [
+      "the person said no to it, which is no failure",
+      round([
+        { ...broke("make all"), refused: true },
+        { ...broke("make all"), refused: true },
+        ...HARD.slice(2),
+      ]),
+    ],
     ["nothing new was done", round([broke("make"), broke("make"), ran("make")])],
     ["it was done before already", round([ran("make gen"), ...HARD])],
     [

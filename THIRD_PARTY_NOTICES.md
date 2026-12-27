@@ -49,4 +49,7 @@ SOFTWARE.
 
 | Files | Origin | License |
 |---|---|---|
+| `apps/desktop/src-tauri/icons/*.png` | made for this project | MIT |
+| `docs/assets/banner.svg` | made for this project | MIT |
+| `docs/assets/social-preview.png` | made for this project | MIT |
 | `evals/experiments/*.csv` | made for this project | MIT |

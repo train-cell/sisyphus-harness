@@ -51,7 +51,9 @@ const sha256 = (text: string) => createHash("sha256").update(text, "utf8").diges
 function roleOf(message: ContextMessage): MessageRef["role"] {
   if (readStateMessage(message) !== null) return "summary";
   if (message.role === "toolResult") return "tool";
-  return message.role === "assistant" ? "assistant" : "user";
+  if (message.role === "assistant") return "assistant";
+  // Only the mark counts and not the frame of a note: a turn from before the mark can be saved again, and has to be the same then.
+  return message.by ?? "user";
 }
 
 export class KernelSnapshots implements SnapshotStore {
@@ -81,8 +83,8 @@ export class KernelSnapshots implements SnapshotStore {
   async save(input: SnapshotInput): Promise<void> {
     const { conversation, pinned } = input;
     const project = pinned.project_id;
-    // The prefix has position 0. The contract has no role for it, and "steer" is the one for words of the host.
-    const manifest = await this.#refs(project, 0, "steer", conversation.prefix);
+    // The prefix has position 0. It is what the program says before anybody else.
+    const manifest = await this.#refs(project, 0, "program", conversation.prefix);
     for (const [at, message] of conversation.messages.entries()) {
       manifest.push(...(await this.#refs(project, at + 1, roleOf(message), message)));
     }
@@ -107,6 +109,30 @@ export class KernelSnapshots implements SnapshotStore {
         "ERR_TURN_TAKEN",
         `turn ${input.turnIndex} has another context already`,
       );
+    }
+  }
+
+  /**
+   * Whether the request of a kept turn began in another way than this conversation does, so that a provider reads all of it again. Null
+   * when nobody can say, because that turn was not kept.
+   */
+  async beganOtherwise(
+    { sessionId, prefix }: Conversation,
+    turnIndex: number,
+  ): Promise<boolean | null> {
+    if (turnIndex < 1) return null;
+    try {
+      const { messages_manifest } = await this.#kernel.call("ledger.get_turn_snapshots", {
+        session_id: sessionId,
+        turn_index: turnIndex,
+      });
+      const before = (messages_manifest as unknown as MessageRef[]).find(
+        ({ position }) => position === 0,
+      );
+      return before === undefined ? null : before.content_sha256 !== sha256(JSON.stringify(prefix));
+    } catch {
+      // intentionally ignored: only the trace asks, and "nobody knows" is an answer there. The run goes on without it.
+      return null;
     }
   }
 

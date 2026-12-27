@@ -4,7 +4,8 @@ A process is ours only when one of these holds:
 
 - it was seen as a child of the program that this run started, and it still has its start time;
 - it is in the group whose first process has the recorded start time, in the same system boot;
-- its environment holds the random name of the attempt folder, which only our programs get;
+- a variable that we give our programs, such as its HOME, holds the random name of the attempt
+  folder;
 - it began during the attempt and still has the output of our program open.
 
 Everything else is reported and left alone, also when its current folder is the attempt folder:
@@ -22,12 +23,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness_eval.arena import processes
+from harness_eval.arena.bare_table import is_in_environment, open_names
 from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.processes import (
     Identity,
     Process,
     Table,
-    ask,
     boot_id,
     describe,
     process_table,
@@ -44,35 +45,6 @@ NOT_PROVEN = (
 SYSTEM_PROGRAMS = "/System/"
 
 
-def _with_mark_in_environment(pids: Collection[int], mark: str) -> set[int]:
-    """The processes whose environment holds the mark. Nothing of an environment is kept."""
-    if processes.PROC.is_dir():
-        found: set[int] = set()
-        for pid in pids:
-            try:
-                raw = (processes.PROC / str(pid) / "environ").read_bytes()
-            except OSError:
-                # intentionally ignored: it ended or belongs to another user, so nothing is proven
-                continue
-            if mark.encode() in raw:
-                found.add(pid)
-        return found
-    if not pids:
-        return set()
-    # One look at all of them says which ones are worth a closer one. Each look starts a program.
-    listing = ask(["ps", "-Eww", "-o", "pid=,command=", "-p", ",".join(map(str, pids))])
-    lines = [line.split(maxsplit=1)[0] for line in listing.split("\n") if mark in line]
-    return {int(pid) for pid in lines if pid.isdigit() and _shows_mark(int(pid), mark)}
-
-
-def _shows_mark(pid: int, mark: str) -> bool:
-    """The arguments come first and could name the folder too, for example in `ls <folder>` of a
-    person. Only what stands after them is the environment."""
-    arguments = ask(["ps", "-ww", "-o", "command=", "-p", str(pid)]).rstrip()
-    whole = ask(["ps", "-Eww", "-o", "command=", "-p", str(pid)])
-    return whole.startswith(arguments) and mark in whole.removeprefix(arguments)
-
-
 @dataclass
 class _Touching:
     """`standing`: the current folder is below the attempt folder. `using`: the program file or
@@ -82,51 +54,23 @@ class _Touching:
     using: set[int] = field(default_factory=set)
     holding: set[int] = field(default_factory=set)
 
-    def add(self, pid: int, kind: str, name: str, mark: str, pipes: Collection[str]) -> None:
-        if name in pipes:
-            self.holding.add(pid)
-        elif mark in name:
-            (self.standing if kind == "cwd" else self.using).add(pid)
-
 
 def _touching(pids: Collection[int], mark: str, pipes: Collection[int]) -> _Touching:
     """What these processes have open."""
     found = _Touching()
-    if processes.PROC.is_dir():
-        names = {f"pipe:[{number}]" for number in pipes}
-        for pid in pids:
-            place = processes.PROC / str(pid)
-            for link in (place / "cwd", place / "exe", *_listed(place / "fd")):
-                try:
-                    found.add(pid, link.name, link.readlink().as_posix(), mark, names)
-                except OSError:
-                    # intentionally ignored: it ended or belongs to another user
-                    continue
-        return found
-    if not pids:
-        return found
-    # `-nP`: no question to the network about an address or a port.
-    listing = ask(["lsof", "-nPw", "-a", "-p", ",".join(map(str, pids)), "-Fpfn"])
-    names = {f"->0x{number:x}" for number in pipes}
-    pid, kind, program = 0, "", ""
-    for line in listing.split("\n"):
-        what, value = line[:1], line[1:]
-        if what == "p" and value.isdigit():
-            pid, program = int(value), ""
-        elif what == "f":
-            kind = value
-        elif what == "n":
-            program = program or (value if kind == "txt" else "")
-            if kind == "cwd" or not program.startswith(SYSTEM_PROGRAMS):
-                found.add(pid, kind, value, mark, names)
+    ours = {("pipe", str(number)) for number in pipes}
+    for pid in pids:
+        names = set(open_names(processes.PROC, pid))
+        if names & ours:
+            found.holding.add(pid)
+        marked = {kind for kind, name in names if kind != "pipe" and mark in name}
+        if "cwd" in marked:
+            found.standing.add(pid)
+        elif marked and not any(
+            kind == "program" and name.startswith(SYSTEM_PROGRAMS) for kind, name in names
+        ):
+            found.using.add(pid)
     return found
-
-
-def _listed(folder: Path) -> list[Path]:
-    try:
-        return list(folder.iterdir())
-    except OSError:
-        return []
 
 
 @dataclass(frozen=True)
@@ -153,14 +97,11 @@ def find_marked(
     ]
     everyone = [process.pid for process in new]
     orphans = {item.pid for item in new if item.parent <= 1 or item.parent not in table}
-    touching = _touching(everyone, mark, pipes)
     if processes.PROC.is_dir():
         # A lost child does not always go to process 1 here: a session has its own caretaker.
-        proven = _with_mark_in_environment(everyone, mark)
         orphans = set(everyone)
-    else:
-        # Only a lost child can have left our tree unseen.
-        proven = _with_mark_in_environment(orphans | touching.standing | touching.using, mark)
+    touching = _touching(everyone, mark, pipes)
+    proven = {pid for pid in everyone if is_in_environment(processes.PROC, pid, mark)}
     ours = proven | touching.holding
     suspected = (touching.standing | (touching.using & orphans)) - ours
     return Marked(
@@ -200,26 +141,12 @@ def _has_one_name(path: str) -> bool:
 
 
 def _program_files(pids: Collection[int]) -> dict[int, str]:
-    if processes.PROC.is_dir():
-        found: dict[int, str] = {}
-        for pid in pids:
-            try:
-                found[pid] = (processes.PROC / str(pid) / "exe").readlink().as_posix()
-            except OSError:
-                # intentionally ignored: it ended or belongs to another user, so nothing is proven
-                continue
-        return found
-    if not pids:
-        return {}
-    listing = ask(["lsof", "-nPw", "-a", "-d", "txt", "-p", ",".join(map(str, pids)), "-Fpn"])
-    pid, first = 0, dict[int, str]()
-    for line in listing.split("\n"):
-        if line[:1] == "p" and line[1:].isdigit():
-            pid = int(line[1:])
-        elif line[:1] == "n":
-            # The program comes first, and after it the libraries that it has loaded.
-            first.setdefault(pid, line[1:])
-    return first
+    """The program of each. One that has ended or belongs to another user proves nothing."""
+    asked = ((pid, open_names(processes.PROC, pid)) for pid in pids)
+    named = (
+        (pid, next((name for kind, name in one if kind == "program"), "")) for pid, one in asked
+    )
+    return {pid: name for pid, name in named if name}
 
 
 def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Process]]:

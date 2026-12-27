@@ -5,7 +5,7 @@
 import type { TaskContract } from "@harness/runtime";
 import type { KernelAccess } from "../kernel/access.ts";
 import { visible } from "../text.ts";
-import type { ActionRequest } from "../tool.ts";
+import { type ActionRequest, COMMANDS } from "../tool.ts";
 import type { Approver, PermissionAnswer } from "./approver.ts";
 
 export type Decision =
@@ -32,6 +32,7 @@ export interface OpenQuestion {
   readonly answer: PermissionAnswer | null;
   readonly hookAsk: string | null;
   readonly wallMs?: number | undefined;
+  readonly background?: boolean | undefined;
 }
 
 /**
@@ -40,7 +41,7 @@ export interface OpenQuestion {
  */
 export async function askSomebody(
   { contract, approver }: Omit<Judges, "kernel">,
-  { tool, summary, request, answer, hookAsk, wallMs }: OpenQuestion,
+  { tool, summary, request, answer, hookAsk, wallMs, background }: OpenQuestion,
   inKernel: boolean,
   signal: AbortSignal,
   whom?: "person",
@@ -51,7 +52,7 @@ export async function askSomebody(
   }
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
-  const isCommand = inKernel && request?.permission === "process_exec";
+  const isCommand = inKernel && request !== null && COMMANDS.includes(request.permission);
   const given = await approver.ask(
     {
       contract,
@@ -63,10 +64,16 @@ export async function askSomebody(
       ring,
       inKernel: isCommand,
       ...(wallMs === undefined ? {} : { wallMs }),
+      ...(background === true ? { background: true } : {}),
+      ...(hookAsk === null ? {} : { byHook: true as const }),
     },
     signal,
   );
-  if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);
+  // Nobody was there to say yes: the record shows it, so a trial counts the command as chosen (D47).
+  if (!given.yes) {
+    const code = given.nobody === true ? "ERR_NOBODY_TO_ASK" : "ERR_APPROVAL_DENIED";
+    return no(code, `it was not allowed: ${given.reason}`);
+  }
   if (!isCommand && (request === null || answeredBy !== "person")) return { allow: true };
   // What only a person may allow has to be in the kernel: a yes that this process claims is no yes of a person.
   if (given.approvalId === undefined || !isCommand) {

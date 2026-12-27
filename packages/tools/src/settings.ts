@@ -26,6 +26,32 @@ export const TOOL_FLAGS = {
 
 export type ToolFlag = keyof typeof TOOL_FLAGS;
 
+/** The tools of the harness itself beyond the six (plan §7.2 "Deferred tools"). Each one is there only when its flag is on. */
+export const OWN_TOOL_FLAGS = {
+  recall: {
+    flag_id: "tools.recall",
+    what: "Gives the model the tool `recall`: it searches the notes of the project, and never a private one or one that waits for your yes",
+  },
+  past: {
+    flag_id: "tools.past",
+    what: "Gives the model the tool `past`: it searches earlier conversations about the project. What was said to a model on this computer goes to no other computer",
+  },
+  note: {
+    flag_id: "tools.note",
+    what: "Gives the model the tool `note`: it keeps a note for the project. A fact, a way to do something and a correction wait for your yes",
+  },
+  browser: {
+    flag_id: "browser.enabled",
+    what: "Gives the model the tool `browser` while you sit at the terminal: it opens web pages without a window, reads them and keeps pictures. You are asked about each host. A plan, a helper and a run in the background never have it",
+  },
+  helper: {
+    flag_id: "tools.helper",
+    what: "Gives the model the tool `helper`: another agent reads the project and answers one question. It changes nothing, and the run that asks pays for it, at most a quarter of what it has left",
+  },
+} as const;
+
+export type OwnTool = keyof typeof OWN_TOOL_FLAGS;
+
 export interface ToolSettings {
   readonly codeMode: boolean;
   readonly deferral: boolean;

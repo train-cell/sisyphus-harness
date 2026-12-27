@@ -1,6 +1,7 @@
 /** Colors and widths of one terminal. State is always a word or a sign too, never a color alone. */
 import type { Writable } from "node:stream";
 import { oneLine } from "@harness/tools/text";
+import { type Language, languageOf } from "../history/language.ts";
 import type { Io } from "../io.ts";
 
 type Paint = (text: string) => string;
@@ -8,6 +9,8 @@ type Paint = (text: string) => string;
 export interface Look {
   /** Columns. Output that is no terminal has 80. */
   readonly width: number;
+  /** The words of the person: Greek or English (`languageOf`). Absent: English. */
+  readonly language?: Language;
   readonly strong: Paint;
   readonly quiet: Paint;
   readonly good: Paint;
@@ -29,10 +32,20 @@ export function lookOf(io: Io, isPlain: boolean): Look {
   const { NO_COLOR, TERM } = io.env;
   const hasColors = out.isTTY === true && !isPlain && !NO_COLOR && TERM !== "dumb";
   if (!hasColors) {
-    return { width, strong: asIs, quiet: asIs, good: asIs, bad: asIs, warn: asIs, amber: asIs };
+    return {
+      width,
+      language: languageOf(io.env),
+      strong: asIs,
+      quiet: asIs,
+      good: asIs,
+      bad: asIs,
+      warn: asIs,
+      amber: asIs,
+    };
   }
   return {
     width,
+    language: languageOf(io.env),
     strong: painted("1", "22"),
     quiet: painted("2", "22"),
     good: painted("32", "39"),

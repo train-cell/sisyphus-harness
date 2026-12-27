@@ -240,8 +240,8 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
     assert [t for t in line["incidents"] if t.startswith("ERR_JUDGED_WORK") and words in t]
 
 
-# It takes every process that it can get. Here that are 60 and not all of this computer: the system
-# lets the run have no more, and refuses the next one in the same way.
+# It takes every process that it can get. Here that are some hundred and not all of this computer:
+# the system lets the run have no more, and refuses the next one in the same way.
 TAKE_ALL = (
     "import os, time\ntime.sleep(0.6)\nwhile True:\n    try:\n        if os.fork() == 0:\n"
     "            time.sleep(60)\n            os._exit(0)\n    except BlockingIOError:\n"
@@ -260,7 +260,7 @@ def test_judged_code_that_takes_every_process_is_a_failed_answer(
     bench = Bench(tmp_path)
     code = READ + f"pathlib.Path({CODE_FILE!r}).write_text({TAKE_ALL!r})\n" if begun else GOOD
 
-    with few_processes(60):
+    with few_processes():
         summary = bench.run(arm("greedy", code))
 
     assert (bench.ends()[0]["verdict"], summary.valid) == found
@@ -514,20 +514,16 @@ def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: 
 
 
 @pytest.mark.parametrize(
-    ("has_place", "found"), [(True, ("failed", "failed")), (False, ("crashed", None))]
+    ("adapter", "silent"),
+    [
+        ("codex", json.dumps({"type": "turn.completed", "usage": {}})),
+        ("ours", our_receipt(answer=None)),
+    ],
 )
-def test_an_arm_that_says_nothing_failed_unless_its_output_has_no_place_for_words(
-    tmp_path: Path, has_place: bool, found: tuple[str, str | None]
-) -> None:
+def test_an_arm_that_says_nothing_failed(tmp_path: Path, adapter: str, silent: str) -> None:
     bench = Bench(tmp_path, "limit-one", question=True)
-    # One of them has events for what it says, and there is none. The receipt of ours has no place.
-    silent = json.dumps({"type": "turn.completed", "usage": {}}) if has_place else our_receipt()
 
-    bench.run(
-        bench.agent("codex" if has_place else "ours", f"print({silent!r})"),
-        env=bench.env,
-        live=("one",),
-    )
+    bench.run(bench.agent(adapter, f"print({silent!r})"), env=bench.env, live=("one",))
 
-    assert verdicts(bench) == [found]
-    assert ("ERR_GRADER: the task asks for an answer" in bench.incidents()) is not has_place
+    assert verdicts(bench) == [("failed", "failed")]
+    assert "ERR_GRADER" not in bench.incidents()

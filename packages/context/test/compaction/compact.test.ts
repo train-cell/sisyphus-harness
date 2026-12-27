@@ -170,6 +170,29 @@ describe("a compaction", () => {
     expect(parts.get("Τι σημείωσε το πρόγραμμα, όχι ο χρήστης")).toContain("τα κλειδιά");
   });
 
+  it("calls neither a failed check nor the end of a job words of the person", async () => {
+    // As the loop puts them into the conversation: no provider knows another role for them.
+    const says = (text: string) => ({ ...user(text), by: "program" as const });
+    const typed = "The work is not done yet. Πες το και στην Άννα.";
+    const at = await scene();
+    const conversation = at.talk([
+      says("The work is not done yet. These checks failed:\n- npm test: 3 failed"),
+      says("<job>\nThe background job job-1 ended with exit code 1.\n</job>"),
+      user(typed),
+      ...work(),
+    ]);
+    const { summary } = stateOf(
+      done(await compact(at.input({ conversation, keepTokens: 0 }), at.ports())),
+    );
+    const parts = new Map(summary.split(/^## /m).map((part) => [part.split("\n")[0], part]));
+    const said = parts.get("Τι είπε ο χρήστης");
+    expect(said).toContain(typed);
+    expect(said).not.toMatch(/These checks failed|background job/);
+    const noted = parts.get("Τι σημείωσε το πρόγραμμα, όχι ο χρήστης");
+    expect(noted).toContain("npm test: 3 failed");
+    expect(noted).toContain("job-1 ended with exit code 1");
+  });
+
   it("does not call a failure open that was repaired in the messages that stay", async () => {
     // The cut lies between the failed check and the one that worked.
     const at = await scene();

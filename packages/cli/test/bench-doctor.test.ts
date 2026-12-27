@@ -67,7 +67,11 @@ describe("what the doctor says about the measurement", () => {
     ["last month", 30 * DAY, "30 days ago"],
   ])("measured %s", (_name, age, words) => {
     const said = measuredText(answer(age));
-    expect(said).toEqual({ state: "ok", says: expect.stringContaining(words) });
+    expect(said).toEqual({
+      state: "ok",
+      key: "measured.ok",
+      says: expect.stringContaining(words),
+    });
     expect(said.says).toContain(KEPT);
   });
 

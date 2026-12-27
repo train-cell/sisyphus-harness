@@ -14,7 +14,7 @@ struct Flag {
     enabled: bool,
 }
 
-/// Who asks, as the connection has proved it.
+/// Who asks. The caller of this crate has to know it from the connection: nothing here can look at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Asker {
     pub kind: PrincipalKind,

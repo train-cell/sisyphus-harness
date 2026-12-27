@@ -16,6 +16,8 @@ export interface Last {
   readonly model: string;
   /** What the conversation may change. */
   readonly scope: readonly string[];
+  /** The conversation has a copy of the project already, whatever the mode of its last task was. */
+  readonly hasCopy?: boolean;
 }
 
 const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTIONS } as const;

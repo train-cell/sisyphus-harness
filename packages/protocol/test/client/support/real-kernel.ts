@@ -3,7 +3,7 @@
  * kernel can show. Setup calls (sessions) go through a plain socket, not through the client under test.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { tmpdir, totalmem } from "node:os";
@@ -114,12 +114,15 @@ export function probeWord(appHome: string, input: string): void {
   if (done.status !== 0) throw new Error(done.stderr);
 }
 
+/** A program of the test may write its last file, such as the code that Node keeps, in the moment in which its home goes. */
+const REMOVE = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 } as const;
+
 /** Removes a home that this process made. Its kernel has ended: a living one still writes into it. */
 export async function removeHome(home: string): Promise<void> {
   const base = made.find((one) => home.startsWith(`${one}/`));
   if (base === undefined) return;
   made.splice(made.indexOf(base), 1);
-  await rm(base, { recursive: true, force: true });
+  await rm(base, REMOVE);
 }
 
 /**
@@ -129,7 +132,7 @@ export async function removeHome(home: string): Promise<void> {
 export async function removeHomes(): Promise<void> {
   const alive = made.filter((base) => kernelsOf(base).length > 0);
   if (alive.length > 0) throw new Error(`a kernel still writes into ${alive.join(" and ")}`);
-  for (const base of made.splice(0)) await rm(base, { recursive: true, force: true });
+  for (const base of made.splice(0)) await rm(base, REMOVE);
 }
 
 export interface RunningKernel {
@@ -149,6 +152,8 @@ const KERNEL_WAIT_MS = 60_000;
  * The kernel is started with `--stop-when-stdin-closes` and its standard input is a pipe that this program holds. The
  * kernel stops when the pipe closes, which happens when this program exits, however it dies (a killed process runs no
  * exit handler, but the system closes its pipes). So no kernel outlives the test program that started it.
+ *
+ * What the kernel says goes into a file beside its home, so a start that fails tells why.
  */
 export async function startKernel(
   appHome: string,
@@ -163,7 +168,10 @@ export async function startKernel(
     ? ["--secret-store", "vault", "--vault-passphrase-file", passphrase]
     : [];
   const words = ["--app-home", appHome, "--stop-when-stdin-closes", ...vault];
-  const child = spawn(program, words, { env, stdio: ["pipe", "ignore", "ignore"] });
+  const said = `${appHome}-said`;
+  const mouth = openSync(said, "w", 0o600);
+  const child = spawn(program, words, { env, stdio: ["pipe", "ignore", mouth] });
+  closeSync(mouth);
   const exited = new Promise<number | null>((resolveExit) => {
     child.once("exit", (code) => {
       resolveExit(code);
@@ -174,7 +182,7 @@ export async function startKernel(
   for (;;) {
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(
-        `the kernel stopped at start with code ${child.exitCode ?? child.signalCode}`,
+        `the kernel stopped at start with code ${child.exitCode ?? child.signalCode}: ${readFileSync(said, "utf8").slice(-1_000)}`,
       );
     }
     if (existsSync(socket) && (await accepts(socket))) break;

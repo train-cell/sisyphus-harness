@@ -10,11 +10,43 @@ paths = [
   "crates/harness-trust/**",
   "crates/harness-guards/**",
   "crates/harness-kernel/**",
+  # The kernel counts tokens and folds words of a search with it, so its code runs inside of the kernel.
+  "crates/harness-tokenizer/**",
+  # A build of the whole checkout builds the other crates beside the kernel. A library then has every
+  # feature that any manifest asks for, a build script runs with all rights of the person, and the
+  # program that is finished last gets the name. The rest of those crates is free.
+  "crates/Cargo.toml",
+  "crates/*/Cargo.toml",
+  "crates/*/build.rs",
+  "crates/*/src/bin/harness-kernel.rs",
+  "crates/*/src/bin/harness-kernel/**",
+  # The same of the programs of an app. They have a workspace and a lock file of their own, and all of
+  # them are built into the folder of the kernel, after it.
+  "apps/**/Cargo.toml",
+  "apps/**/Cargo.lock",
+  "apps/**/build.rs",
+  "apps/**/src/bin/harness-kernel.rs",
+  "apps/**/src/bin/harness-kernel/**",
+  # The settings of the window library. Its build script copies every file that they name into that
+  # folder, to the place that they name: over the kernel, or over what cargo makes the kernel from.
+  "apps/**/tauri*.conf.json*",
+  "apps/**/Tauri*.toml",
+  # The standard rules about commands and paths. `crates/harness-trust` compiles them into the kernel.
+  "defaults/permissions/**",
   "schemas/**",
   "python/harness_protocol/**",
   "python/harness_eval/**",
   "packages/protocol/**",
   "evals/frozen/**",
+  # The gate asks whether a change loses one of the open tasks, and it asks these too. Everybody reads
+  # them. Whoever may write them decides what counts as a loss.
+  "evals/dev/tasks/**",
+  # What makes the private and the sealed tasks.
+  "evals/generator/**",
+  # What the tests of the store and of the rules compare with: the ring of each kind, and the commands
+  # with the answer that each one has to get.
+  "evals/contracts/rings.json",
+  "evals/contracts/review/**",
   "policy/**",
   ".github/**",
   ".githooks/**",
@@ -27,6 +59,12 @@ paths = [
   # The rest of the build folder is free, so that a run can build.
   ".venv/**",
   ".cache/target/*/harness-kernel",
+  # What came from the network, for this checkout and its worktrees. The next build and the next install
+  # take it from here. Cargo and uv do not look at its digests again, pnpm keeps them in the same folder,
+  # and cargo reads its settings here. A build only reads these.
+  ".cache/cargo/**",
+  ".cache/uv/**",
+  ".cache/pnpm-store/**",
   # The program of the person takes its kernel from these places too, the first one that is there
   # (`packages/cli/src/kernel.ts`). In a checkout nobody has them, so whoever puts one there is started.
   "bin/harness-kernel",
@@ -34,6 +72,11 @@ paths = [
   # The kit for plugins (decisions D50 and D55). The kernel starts it with all rights of the person, and
   # its report says whether a grown part may go live. It loads nothing that is not on this list.
   "packages/organ-sdk/**",
+  # What vitest loads before each test file, so also before the tests of the kit and of the kernel
+  # client. Whoever writes it can make them all say yes, like a `conftest.py` in Python.
+  "packages/testkit/package.json",
+  "packages/testkit/src/errors.ts",
+  "packages/testkit/src/egress/**",
   # The real files of all packages. The kit and the kernel client load zod from here, and the checks of
   # a person load vitest, tsc and biome.
   "node_modules/**",
@@ -46,7 +89,6 @@ paths = [
   "package.json",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
-  "pyproject.toml",
   "uv.lock",
   "tsconfig.base.json",
   "tsconfig.json",
@@ -55,9 +97,14 @@ paths = [
   ".gitattributes",
   ".npmrc",
   # Files that do not exist today but would override the settings above: another build, other
-  # lint rules, fewer tests. `**/` means: in every folder, the top one included.
+  # lint rules, fewer tests. `**/` means: in every folder, the top one included. Pytest and ruff take
+  # the `pyproject.toml` that is nearest to a file.
+  "**/pyproject.toml",
   "**/.cargo/**",
   "**/conftest.py",
+  # Python in its own form. Git ignores such a file, so nobody sees it, and one with the name of a
+  # library is loaded in its place: by pytest out of `python`, by `python -m` out of the top folder.
+  "**/*.pyc",
   "**/pytest.ini",
   "**/.pytest.ini",
   "**/pytest.toml",

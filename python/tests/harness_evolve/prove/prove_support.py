@@ -10,11 +10,12 @@ import subprocess
 import sys
 import textwrap
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.gate.policy import Policy
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.graders.authoring import write_task
 from harness_evolve.observe.cases import Case
@@ -37,6 +38,10 @@ SETTING = f"context.for-{of_model('small')}"
 LONG_S = 10 * PATIENCE_S
 # What each of the two tasks used in which the weakness was seen.
 SEEN = 3_239
+RULES = load_policy()
+# The rules ask for 125 pairs, so three open tasks would have 42 turns each: 378 attempts. With this
+# they have three. `test_prover_whole.py` has a trial of the full size.
+THREE_TURNS = replace(RULES, regression=replace(RULES.regression, pairs=9))
 # What is proposed for the weakness.
 Change = Callable[[Desk, Case, Reproduction], Proposal | NoProposal]
 
@@ -85,6 +90,7 @@ class Bench:
             "below": "**/tasks/*",
             "cured_from": 0.9,
             "only_old": [],
+            "knows_abilities": False,
             "work": 1.0,
             "work_of_old": 1.0,
         }
@@ -97,9 +103,10 @@ class Bench:
         name = f"sealed-{self.candidate_id}"
         tasks_at(batches / name / "evals" / "sealed", "sealed", sealed)
 
-    def prover(self, critic: Critic | None = None) -> Prover:
+    def prover(self, critic: Critic | None = None, policy: Policy | None = None) -> Prover:
+        """`policy` says how large a trial the engine makes. The gate keeps its own rules."""
         desk = self.desk
-        tasks = Tasks(desk.home, load_policy(), self.open_suites)
+        tasks = Tasks(desk.home, policy or RULES, self.open_suites)
         return Prover(desk.system, desk.home, desk.clock, Tried(self.arm()), critic, tasks=tasks)
 
     def candidate(self) -> Json:
@@ -114,13 +121,14 @@ class Bench:
 # The client is the real one. It only knows the call at which the system kills its process.
 TRIES = """
     import json, os, signal, sys
+    from dataclasses import replace
     from pathlib import Path
     from harness_eval.gate.policy import load
     from harness_evolve.clock import SystemClock
     from harness_evolve.prove import Prover, Tasks, Tried
     from harness_protocol.client import KernelClient
 
-    home, name, arm, suites, method, when, times = sys.argv[1:]
+    home, name, arm, suites, method, when, times, pairs = sys.argv[1:]
     left = int(times)
 
     class Line(KernelClient):
@@ -135,23 +143,28 @@ TRIES = """
                 os.kill(os.getpid(), signal.SIGKILL)
             return answer
 
-    tasks = Tasks(Path(home), load(), tuple(map(Path, json.loads(suites))))
+    rules = load()
+    rules = replace(rules, regression=replace(rules.regression, pairs=int(pairs)))
+    tasks = Tasks(Path(home), rules, tuple(map(Path, json.loads(suites))))
     with Line.connect(Path(home), "system") as system:
         said = Prover(system, Path(home), SystemClock(), Tried(json.loads(arm)), tasks=tasks)
         print(json.dumps(said.prove(name)))
 """
 
 
-def another(bench: Bench, method: str = "", when: str = "", times: int = 0) -> list[str]:
+def another(
+    bench: Bench, method: str = "", when: str = "", times: int = 0, policy: Policy = RULES
+) -> list[str]:
     """A process of its own that tries the change, and dies at this call when there is one."""
     given = (str(bench.desk.home), bench.candidate_id, json.dumps(bench.arm()))
     call = (json.dumps([*map(str, bench.open_suites)]), method, when, str(times))
-    return [sys.executable, "-c", textwrap.dedent(TRIES), *given, *call]
+    size = str(policy.regression.pairs)
+    return [sys.executable, "-c", textwrap.dedent(TRIES), *given, *call, size]
 
 
-def killed(bench: Bench, method: str, when: str, times: int = 1) -> None:
+def killed(bench: Bench, method: str, when: str, times: int = 1, policy: Policy = RULES) -> None:
     done = subprocess.run(
-        another(bench, method, when, times),
+        another(bench, method, when, times, policy),
         cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=LONG_S,
     )  # fmt: skip
     assert done.returncode == -signal.SIGKILL, done.stderr

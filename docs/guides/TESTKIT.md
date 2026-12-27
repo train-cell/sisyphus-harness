@@ -45,8 +45,9 @@ refuses anything unknown, and returns the typed value. The format version must b
 - `price` is optional. Without it, a cost is reported as unknown (`null`), never as zero. It is also
   unknown when one turn did not report its tokens, and for cache writes, which the table does not price.
 - `when` is optional. `turn` is the request number, `last_role` is `user`, `assistant` or `tool`,
-  and `contains` is text that the last message holds or that any tool result holds. Greek text fits in
-  both Unicode forms (NFC and NFD).
+  and `contains` is text that the last message holds or that any tool result holds. `system_contains` is
+  text that the system prompt holds, where a run writes what it has learned. Greek text fits in both
+  Unicode forms (NFC and NFD).
 - `chunks`: `text`, `thinking`, `tool_call` (an id and a name), `tool_args` (raw argument text in
   pieces, which may be cut inside a string). Each may carry `delay_ms`. Tool arguments must follow
   their tool call directly.
@@ -176,7 +177,8 @@ A fault point is a named place in a program. Nothing happens unless the environm
 4. Otherwise continue. With the variable unset, the points cost nothing.
 
 The kernel can also wait at a point: `HARNESS_HOLD=<name>:<file>` writes `<file>.here` and goes on when `<file>` is there, a
-minute later at most. A test of what happens between two steps needs no luck with the time then. Only debug builds do it.
+minute later at most. A `;` stands between two such points. A test of what happens between two steps needs no luck with the time
+then. Only debug builds do it.
 
 Tests: `packages/testkit/test/faults.test.ts` runs a Python program and a Rust program that follow
 this protocol.

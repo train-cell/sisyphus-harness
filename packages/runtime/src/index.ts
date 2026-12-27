@@ -11,6 +11,9 @@ export {
   type RuntimeFlag,
 } from "./flags/registry.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
+export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
+export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
+export { JOIN_TURN, JoinLog } from "./interaction/join-log.ts";
 export {
   MAX_MESSAGE_CHARS,
   type Sent,
@@ -18,10 +21,33 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export {
+  type Action,
+  type Applying,
+  applyRewind,
+  copyFiles,
+  type Done,
+  dropParts,
+  logOf,
+  type Note,
+  type Plan,
+  planRewind,
+  type RunRecord,
+  type Target,
+} from "./interaction/rewind.ts";
+export { isRewindRun, rewindContract } from "./interaction/rewind-run.ts";
+export { ShortenWishes } from "./interaction/shorten.ts";
+export {
+  keptOf,
+  type SnapshotHost,
+  type SnapshotOptions,
+  withSnapshots,
+} from "./interaction/snapshots.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
-export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";
+export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
   EffectRef,
@@ -31,7 +57,7 @@ export type {
   ResultReceipt,
   RunStore,
 } from "./kernel/run-store.ts";
-export { textFor } from "./learning/draft.ts";
+export { type Artifact, textFor } from "./learning/draft.ts";
 export {
   LEARNING_FLAGS,
   type LearningFlag,
@@ -40,14 +66,20 @@ export {
 export type { Redact } from "./learning/guard.ts";
 export type { Act, Round } from "./learning/history.ts";
 export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
-export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export {
+  type Conversation,
+  Learner,
+  type LearnerDeps,
+  type LessonToTry,
+} from "./learning/learner.ts";
+export { lessonLock, locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
-export type { OwnFile } from "./learning/place.ts";
-export type { IsOfPerson } from "./learning/record.ts";
+export { recordedInKernel, roundsOf } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,
   type Manifest,
+  type OwnFile,
   RULE_FILE,
   RULE_PREFIX,
   SKILL_FILE,
@@ -93,7 +125,9 @@ export type {
   ToolPlan,
   ToolSpec,
   WaitingMessage,
+  WorkFacts,
 } from "./loop/ports.ts";
+export { receiptOf } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
@@ -104,11 +138,17 @@ export {
   openAiCompatible,
 } from "./providers/adapter.ts";
 export {
+  CONFORMANCE_CHECKS,
+  type ConformanceFinding,
+  conformanceOf,
+} from "./providers/conformance.ts";
+export {
   type Credential,
   type CredentialBroker,
   type CredentialRequest,
   Secret,
 } from "./providers/credentials.ts";
+export type { Carrier } from "./providers/transport.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,
@@ -141,3 +181,31 @@ export {
   type ShowOnceDeps,
 } from "./record/show-once.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";
+export { languageMix } from "./trace/attributes.ts";
+export { toolSpanId, turnSpanId } from "./trace/ids.ts";
+export { KernelTrace, type KernelTraceOptions } from "./trace/kernel.ts";
+export {
+  type Measured,
+  metricsOf,
+  metricsOfRuns,
+  type RunsMetrics,
+  type SpanRow,
+  type TraceMetrics,
+} from "./trace/metrics.ts";
+export {
+  DUTIES,
+  type Duty,
+  type Share,
+  type Split,
+  type SplitRun,
+  type SplitSpan,
+  splitOf,
+} from "./trace/split.ts";
+export type {
+  EndSpan,
+  RunTrace,
+  SpanAttributes,
+  SpanName,
+  SpanStatus,
+  SpanValue,
+} from "./trace/trace.ts";

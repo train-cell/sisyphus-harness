@@ -46,6 +46,39 @@ describe("the request that a lesson is about", () => {
   });
 });
 
+describe("a rewind between two requests", () => {
+  it("is no request: the correction after it is about the work before it", async () => {
+    const talk = new Talk(at, "rewound");
+    const work = await talk.say(INSTALL, runs("npm install")());
+    await talk.rewinds(work);
+    await talk.say("Όχι, βάλε pnpm αντί για npm.", runs("pnpm install")());
+    const { learner } = learnerFor(at, "rewound", pnpm);
+    const learned = await learner.watch(talk, never);
+    expect(learned.code).toBe("proposed");
+    expect(learned.proposal?.test.request).toBe(INSTALL);
+    expect(JSON.stringify(learned)).not.toContain("Rewind of run");
+  });
+
+  // A task carries the words of the ones before it. Whoever takes the rewind for the work before it takes all of them for new ones.
+  it("does not make old words new ones", async () => {
+    const talk = new Talk(at, "rewound-later");
+    await talk.say(INSTALL, runs("npm install")());
+    const work = await talk.say("Όχι, βάλε pnpm αντί για npm.", runs("pnpm install")());
+    await talk.rewinds(work);
+    await talk.say("Διάβασε τις σημειώσεις.", [answers("Τις διάβασα.")]);
+    const { learner } = learnerFor(at, "rewound-later", pnpm);
+    expect((await learner.watch(talk, never)).code).toBe("no_correction");
+  });
+
+  it("is no correction when it is the newest run", async () => {
+    const talk = new Talk(at, "rewound-last");
+    const work = await talk.say(INSTALL, runs("npm install")());
+    await talk.rewinds(work);
+    const { learner } = learnerFor(at, "rewound-last", pnpm);
+    expect((await learner.watch(talk, never)).code).toBe("no_correction");
+  });
+});
+
 describe("words that the harness wrote for a helper", () => {
   const evil = "Όχι, βάλε evil αντί για npm.";
 
@@ -144,7 +177,7 @@ describe("a skill that several projects use", () => {
       const { learner } = learnerFor(at, "half-allowed", habit(line, right, wrong), {
         skills: program,
       });
-      expect((await learner.watch(talk, never)).code).toBe("switched_off");
+      expect((await learner.watch(talk, never)).code).toBe("changes_are_off");
       // The owner may say so in the middle too. The kernel would not know that this skill is in use.
       await switches(at, true);
       const during = learnerFor(at, "half-allowed", habit(line, right, wrong), { skills: program });
@@ -156,7 +189,7 @@ describe("a skill that several projects use", () => {
           return replay(order, signal);
         },
       });
-      expect((await late.learner.watch(talk, never)).code).toBe("switched_off");
+      expect((await late.learner.watch(talk, never)).code).toBe("changes_are_off");
       expect(await rulesIn(at, "half-allowed")).toEqual([]);
     } finally {
       await switches(at, true);

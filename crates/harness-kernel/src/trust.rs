@@ -1,6 +1,7 @@
 //! The rows behind `harness-trust` (M1.2): its approvals and its devices live in the ledger. The key of the seal comes from the
 //! store of secrets when it is needed first.
 
+use crate::change_answers;
 use crate::errors::KernelError;
 use crate::secret_place::SecretPlace;
 use harness_ledger::effects::NewEffect;
@@ -9,13 +10,13 @@ use harness_protocol::contracts_generated::rpc_generated::{
     Id, Principal, PrincipalKind, Sha256, UtcTime,
 };
 use harness_trust::approvals::{
-    ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect, Rows,
-    Sealed,
+    ApprovalKey, ApprovalStore, Approvals, CHANGE, Decider, Device, DeviceStore, Devices, Effect,
+    Rows, Sealed,
 };
 use harness_trust::permission::Answerer;
 use harness_trust::redact::Redactor;
 use harness_trust::rules::RuleSet;
-use harness_trust::secrets::redactor;
+use harness_trust::secrets::{of_git, redactor, redactor_with};
 use harness_trust::{Code, Result, TrustError};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -143,6 +144,9 @@ impl ApprovalStore for InLedger {
         let Some(effect) = effect else {
             return sealed_approvals::swap(&self.0, &from, &to, None).map_err(kept);
         };
+        if to.record.scopes.iter().any(|scope| scope.0 == CHANGE) {
+            return change_answers::write(&self.0, &from, &to, effect).map_err(kept);
+        }
         let lease_epoch = effect.value["lease_epoch"].as_i64().ok_or_else(|| {
             TrustError::new(Code::Internal, "the use of an approval names no lease")
         })?;
@@ -343,6 +347,15 @@ impl Trust {
             return Ok(Redactor::new(&[]));
         }
         redactor(self.secrets.open()?.as_ref(), &names)
+    }
+
+    /// The same for a command of this project: also the tokens and passwords in the settings of its git, which the command can read.
+    pub fn redactor_of(&self, root: &Path) -> Result<Redactor> {
+        let (names, more) = (self.secrets.stored()?, of_git(root));
+        if names.is_empty() {
+            return Ok(Redactor::new(&more));
+        }
+        redactor_with(self.secrets.open()?.as_ref(), &names, more)
     }
 
     /// True when a stored secret stands in a text of this value.

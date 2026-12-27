@@ -16,6 +16,7 @@ import { parallel } from "./modes/parallel.ts";
 import { planned } from "./modes/planned.ts";
 import { scripted } from "./modes/scripted.ts";
 import type { Changes } from "./stage/changes.ts";
+import type { JoinJournal } from "./stage/journal.ts";
 import type { Stage } from "./stage/stage.ts";
 import type { WayChoice } from "./way.ts";
 
@@ -36,6 +37,8 @@ export interface Orchestration extends Omit<LeadDeps, "checks" | "isInCopy"> {
   readonly hands: (at: Pick<Leading, "until">) => Hands;
   /** Where the parts come together. The project of the contract is its folder. A task without parts has none. */
   readonly stage: Stage | null;
+  /** Writes the joins of the parts into the record of the task, so that a rewind can take them back. */
+  readonly journal?: JoinJournal;
   readonly changes: () => Promise<Changes | null>;
   readonly width: number;
   readonly note: (text: string) => void;

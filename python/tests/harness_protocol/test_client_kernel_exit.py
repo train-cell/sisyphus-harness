@@ -13,7 +13,13 @@ import sys
 import time
 from pathlib import Path
 
-from tests.harness_protocol.client_support import make_home, prepare_tokens, remove_homes
+import pytest
+from tests.harness_protocol.client_support import (
+    make_home,
+    prepare_tokens,
+    remove_homes,
+    start_kernel,
+)
 
 PYTHON_ROOT = Path(__file__).resolve().parents[2]
 
@@ -87,4 +93,14 @@ def test_a_kernel_a_program_starts_is_killed_when_the_program_is_killed_with_sig
         if process is not None and process.poll() is None:
             process.kill()
             process.wait()
+        remove_homes()
+
+
+def test_a_kernel_that_cannot_start_tells_why() -> None:
+    home = make_home()
+    try:
+        (home / "run").write_text("a file where the kernel needs a folder", encoding="utf-8")
+        with pytest.raises(RuntimeError, match=r"with code 3: harness-kernel: .+"):
+            start_kernel(home)
+    finally:
         remove_homes()

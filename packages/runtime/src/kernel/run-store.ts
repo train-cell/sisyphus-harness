@@ -39,8 +39,8 @@ export function followsIn(event: RunEvent): Follows | null {
 }
 
 export interface KeptMessage {
-  /** The exact message, of any length. The payload gets its handles as `message`. */
-  readonly content: string;
+  /** The exact message, of any length. The payload gets its handles as `message`. Without it no model gets the message (`delivers`). */
+  readonly content?: string;
   /** What the session gets. The payload gets its ID as `entry_id`. */
   readonly entry?: Entry;
   /**
@@ -138,8 +138,10 @@ export interface RunStore {
   settleCharge(chargeId: string, end: AttemptEnd): Promise<void>;
   account(): Promise<RunAccount>;
   /** Keeps content of any length and returns its handles, in order. */
-  keep(content: string): Promise<readonly string[]>;
+  keep(content: string | Uint8Array): Promise<readonly string[]>;
   read(handles: readonly string[]): Promise<string>;
+  /** As `read`, for content that need not be text. */
+  bytes(handles: readonly string[]): Promise<Buffer>;
   /** The receipt of the run when it has ended, by whomever. */
   receipt(): Promise<ResultReceipt | null>;
   /** Ends the run. Returns the receipt that stands: when the run had ended before, that is the earlier one. */
@@ -151,8 +153,8 @@ export interface RunStore {
 export const PIECE_BYTES = 1 << 20;
 
 /** The content in pieces of bytes. A letter may be cut, so the pieces are joined before they become text again. */
-export function piecesOf(content: string): Buffer[] {
-  const bytes = Buffer.from(content, "utf8");
+export function piecesOf(content: string | Uint8Array): Buffer[] {
+  const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
   if (bytes.length === 0) return [bytes];
   const pieces: Buffer[] = [];
   for (let at = 0; at < bytes.length; at += PIECE_BYTES) {

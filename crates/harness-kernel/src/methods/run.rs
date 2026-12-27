@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::room;
-use crate::session::{MAX_LINE, Principal};
+use crate::session::{MAX_LINE, Principal, ledger_now};
 use crate::tokens::RunClaims;
 use harness_ledger::Space;
 use harness_ledger::effects;
@@ -181,7 +181,7 @@ fn claims_of(record: &RunRecord) -> Result<RunClaims, KernelError> {
     })
 }
 
-fn unix_of(text: &str) -> Result<i64, KernelError> {
+pub(super) fn unix_of(text: &str) -> Result<i64, KernelError> {
     OffsetDateTime::parse(text, &Rfc3339)
         .map(|at| at.unix_timestamp())
         .map_err(|_| KernelError::internal())
@@ -197,6 +197,51 @@ const MAX_EVENTS: u64 = 500;
 const DEFAULT_EVENTS: u32 = 100;
 /// How many runs a list has when nobody says how many.
 const DEFAULT_RUNS: u32 = 50;
+
+/// What a worker asks for: a new token for its own run and lease.
+#[derive(Debug, Serialize, Deserialize)]
+struct RenewAsk {
+    run_id: String,
+    lease_epoch: i64,
+}
+
+/// `run.renew_token {run_id, lease_epoch}`: a new token for the same run, contract, scope and lease. Only the worker that holds the lease
+/// of an open run gets one, and it never lasts longer than the deadline of the run; the token it replaces ends by its own time.
+pub fn renew_token(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "lease_epoch"])?;
+    let ask: RenewAsk = super::decode(params)?;
+    let Principal::Worker(held) = context.principal else {
+        return Err(KernelError::denied());
+    };
+    if held.lease_epoch != ask.lease_epoch {
+        return Err(KernelError::stale_lease());
+    }
+    let record = runs::get(&context.app.ledger, &ask.run_id).map_err(KernelError::from)?;
+    if record.lease_epoch != ask.lease_epoch {
+        return Err(KernelError::stale_lease());
+    }
+    super::trust::open_run(&record)?;
+    let now = ledger_now(context.app);
+    let longest = now.saturating_add(DEFAULT_TOKEN_LIFETIME);
+    let deadline = match record.deadline_utc.as_deref() {
+        Some(deadline) => unix_of(deadline)?,
+        None => longest,
+    };
+    let expires_at = longest.min(deadline);
+    if expires_at <= now {
+        return Err(KernelError::unauthenticated(
+            "the run has reached its deadline",
+        ));
+    }
+    let mut claims = claims_of(&record)?;
+    claims.expires_at = expires_at;
+    let token = context.app.runs.mint(&claims);
+    let until = OffsetDateTime::from_unix_timestamp(expires_at)
+        .map_err(|_| KernelError::internal())?
+        .format(&Rfc3339)
+        .map_err(|_| KernelError::internal())?;
+    Ok(json!({"run_token": token, "expires_at": until}))
+}
 
 /// `run.cancel`: parameters are a `CancelRequest`. Ends the run as cancelled, once; a repeat with the same
 /// content answers the same run.
@@ -308,8 +353,8 @@ pub fn list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError>
         ..query
     };
     let found =
-        runs::list(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
-    Ok(json!({"runs": to_value(&found)?}))
+        runs::page(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
+    Ok(json!({"runs": to_value(&found.runs)?, "next_cursor": found.next_cursor}))
 }
 
 /// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.

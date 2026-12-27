@@ -5,10 +5,10 @@ mod common;
 
 use common::fresh;
 use common::talks::{begin, no_text, question};
-use harness_ledger::entry_search::{Scope, search};
+use harness_ledger::entry_search::{EntrySearch, Scope, search};
 use harness_ledger::question::words;
 use harness_ledger::search_text::{body_text, exact_terms};
-use harness_ledger::{entries, sessions};
+use harness_ledger::{entries, runs, sessions};
 use nix::time::{ClockId, clock_gettime};
 use rusqlite::params;
 use std::time::Duration;
@@ -106,4 +106,67 @@ fn a_hundred_thousand_entries_are_searched_in_time() {
     let found = common::talks::find(&ledger, &fork.session_id, query);
     assert_eq!(found.len(), 1, "a copied turn is found in the fork");
     assert_eq!(entries::get(&ledger, &found[0]).unwrap().turn_index, 199);
+}
+
+/// Whether a conversation may leave is asked of its runs, and a run has very many events. Most are pieces of an answer, which say nothing
+/// about it.
+#[test]
+fn what_may_leave_is_told_in_time_from_very_many_events() {
+    const TALKS: usize = 100;
+    const EVENTS: i64 = 2_000;
+    let (home, ledger) = fresh();
+    for talk in 0..TALKS {
+        let (run, session) = (format!("run-{talk}"), format!("session-{talk}"));
+        begin(&ledger, &session, "project-one");
+        let said = format!("ο κωδικός της πόρτας {talk}");
+        common::talks::say(&ledger, &session, 1, "assistant", &said);
+        let mut contract = common::contract(&run, &session, "κάτι", &[("tests", true)]);
+        contract.privacy.local_only = false;
+        let request = runs::SubmitRun {
+            key: common::runs::key(&format!("submit-{talk}")),
+            contract,
+            parent_run_id: None,
+        };
+        runs::submit(&ledger, request).unwrap();
+    }
+    // Written straight into the table, as `runs::append_event` writes them, because this test is about reading.
+    let mut raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let tx = raw.transaction().unwrap();
+    for seq in 1..=EVENTS {
+        // Every tenth one is about the run itself.
+        let (kind, payload) = match seq {
+            1 => (
+                "status",
+                r#"{"payload":{"phase":"setup","is_local":false}}"#,
+            ),
+            _ if seq % 10 == 0 => ("status", r#"{"payload":{"phase":"request","turn":3}}"#),
+            _ => (
+                "token_delta",
+                r#"{"payload":{"text":"και λίγα λόγια ακόμη"}}"#,
+            ),
+        };
+        for talk in 0..TALKS {
+            tx.prepare_cached(
+                "INSERT INTO stream_events (session_id, run_id, run_seq, ts_utc, event_type, payload_json)
+                 VALUES (?1, ?2, ?3, '2026-12-23T18:00:00.000Z', ?4, ?5)",
+            )
+            .unwrap()
+            .execute(params![format!("session-{talk}"), format!("run-{talk}"), seq, kind, payload])
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let words = words("κωδικός");
+    let asked = EntrySearch {
+        may_leave: true,
+        ..question(Scope::Project("project-one"), "κωδικός", &words)
+    };
+    let (page, time) = worked(|| search(&ledger, &asked, no_text).unwrap());
+    println!(
+        "{} hits among {} events: {time:?}",
+        page.items.len(),
+        TALKS as i64 * EVENTS
+    );
+    assert_eq!(page.items.len(), 10);
+    assert!(time < Duration::from_millis(1_500), "it took {time:?}");
 }

@@ -104,6 +104,51 @@ fn a_device_acts_for_the_owner_only_after_the_owner_said_so() {
     assert!(given[0]["used_at"].is_string(), "{shown}");
 }
 
+/// A server shows a phone the questions that name it. A question that was asked before the owner took the right back named the phone, and it
+/// would go on showing the command and its files for as long as it waits.
+#[test]
+fn a_question_names_only_the_devices_that_may_answer_it_now() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    std::fs::write(root.join("a"), "καλημέρα\n").unwrap();
+    let lease = run_in(&mut system, RUN, &root, "worktree");
+    let (phone, token) = marked(&home, GREEK);
+    let (tablet, _) = marked(&home, "Tablet");
+    let question = ok(
+        &mut system,
+        "trust.approval_create",
+        wish("cmd-1", lease, "cp a b"),
+    );
+    let mut named = || {
+        let open = ok(&mut home.owner(), "trust.approval_list", json!({}));
+        let of_run = review(&mut system);
+        let (one, other) = (&open["questions"][0], &of_run["questions"][0]);
+        assert_eq!(one, other);
+        assert_eq!(one["approval"], question["approval"]);
+        let mut ids: Vec<String> = serde_json::from_value(one["owner_devices"].clone()).unwrap();
+        ids.sort();
+        ids
+    };
+    let both = {
+        let mut ids = vec![phone.clone(), tablet.clone()];
+        ids.sort();
+        ids
+    };
+    assert_eq!(named(), both);
+    mark(&home, &phone, false);
+    assert_eq!(named(), [tablet]);
+    let mut connection = connect(&home, &token);
+    let answer = answer_of(&phone, &question);
+    assert_eq!(resolve(&mut connection, answer.clone()), "ERR_DENIED");
+    // With the right given back, it is asked again, and its answer counts.
+    mark(&home, &phone, true);
+    assert_eq!(named(), both);
+    let yes = ok(&mut connection, "trust.approval_resolve", answer);
+    assert_eq!(yes["status"], json!("approved"));
+}
+
 #[test]
 fn only_the_owner_gives_the_mark_and_only_on_a_connection_of_the_owner() {
     let home = Home::new();
@@ -169,15 +214,17 @@ fn only_the_owner_gives_the_mark_and_only_on_a_connection_of_the_owner() {
 }
 
 /// Secrets, pairing, the mark, the switches, a promotion: none of these is a question that somebody could answer, and a device that acts for
-/// the owner cannot call them. It can do the three things that every device can.
+/// the owner cannot call them. It can do the three things that every device can, and it can refuse a change of the harness or take one back
+/// (D67). A device without the mark cannot do these two either.
 #[test]
-fn a_device_with_the_mark_can_call_nothing_new() {
+fn a_device_with_the_mark_can_call_only_two_methods_more() {
     let home = Home::new();
     let _kernel = start_calm(&home);
     let (_, token) = marked(&home, GREEK);
     let mut device = connect(&home, &token);
     let before = state(&home);
     let own = ["kernel.ping", "kernel.version", "trust.approval_resolve"];
+    let with_the_mark = ["promotion.reject", "promotion.roll_back"];
     let there: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.state, State::Registered))
@@ -200,10 +247,24 @@ fn a_device_with_the_mark_can_call_nothing_new() {
     let not_own = |method: &&&str| !own.contains(method) && **method != "kernel.handshake";
     for method in there.iter().filter(not_own) {
         let code = refused(&mut device, method, json!({}));
-        assert_eq!(code, "ERR_DENIED", "{method}");
+        if with_the_mark.contains(method) {
+            assert_eq!(code, "ERR_SCHEMA_TYPE", "{method}");
+        } else {
+            assert_eq!(code, "ERR_DENIED", "{method}");
+        }
     }
     ok(&mut device, "kernel.ping", json!({}));
     assert_unchanged(&home, &before);
+    let (_, token) = pair(&home, "tablet");
+    let mut unmarked = connect(&home, &token);
+    for method in with_the_mark {
+        let change = json!({"candidate_id": "cand-1", "reason": "no"});
+        assert_eq!(
+            refused(&mut unmarked, method, change),
+            "ERR_DENIED",
+            "{method}"
+        );
+    }
 }
 
 /// Ring 3 is a question, and it is one for the owner alone.

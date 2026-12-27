@@ -137,6 +137,32 @@ fn a_webhook_is_judged_here_and_its_secret_stays_here() {
     assert!(is_valid(&mut system, webhook("webhook.ci", body, &by_new)));
 }
 
+/// The store of the system is one for all homes of a person. A secret that another home has stored works here too, so from its first use on
+/// it is taken out of every text.
+#[test]
+fn a_secret_that_another_home_has_stored_is_taken_out_of_texts_when_a_webhook_was_judged_by_it() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let (mut owner, mut system) = (home.owner(), home.system());
+    let secret = shown(&key(1));
+    let given = json!({"name": "webhook.ci", "value": secret});
+    ok(&mut owner, "trust.secret_set", given);
+    // As it is in a home that has never stored it.
+    std::fs::remove_file(home.path().join("secrets/names.json")).unwrap();
+    let text = format!("κλειδί: {secret}");
+    let mut redacted = || {
+        let told = ok(&mut system, "trust.redact", json!({"text": text}));
+        told["text"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(redacted(), text);
+
+    let body = "{\"θέμα\": \"τέλος\"}".as_bytes();
+    let good = signature(&key(1), "msg_1", body);
+    let ask = webhook("webhook.ci", body, &good);
+    assert!(is_valid(&mut home.system(), ask));
+    assert_eq!(redacted(), "κλειδί: ***");
+}
+
 #[test]
 fn the_paired_devices_are_listed_until_they_are_taken_back() {
     let home = Home::new();

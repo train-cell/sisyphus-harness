@@ -37,6 +37,8 @@ export interface Action {
   readonly effects: readonly EffectIntent[];
   /** How long the command of its request may take. A yes of a person is for a command with this time and no other. */
   readonly wallMs?: number;
+  /** A command that goes on after its turn, as a job. Its yes is a yes of its own, which the kernel keeps apart. */
+  readonly background?: boolean;
   run(context: ActContext): Promise<Outcome>;
 }
 
@@ -60,11 +62,23 @@ export interface InsideOptions {
   readonly signal?: AbortSignal;
 }
 
+/** What the kernel starts itself: a command in the sandbox, in a container and on another computer. */
+export const COMMANDS: readonly ActionRequest["permission"][] = [
+  "process_exec",
+  "container_run",
+  "remote_shell",
+];
+
 export interface Tool extends ToolSpec {
   /** Who made it: `core`, or for example `mcp:github`. */
   readonly source: string;
   /** For the list of tools that are not loaded. Without it the first sentence of the description is used. */
   readonly line?: string;
+  /**
+   * Only `tool_search` finds it: the list of the tools that are not loaded leaves it out. So what a model reads at the beginning is the same
+   * with this tool and without it.
+   */
+  readonly isUnlisted?: boolean;
   readonly limits?: Partial<ToolLimits>;
   /** What the call needs, before anything is read or changed. An empty list is refused, but for the two tools without rights. */
   asks(values: Values, context: CallContext): Promise<readonly ActionRequest[]>;

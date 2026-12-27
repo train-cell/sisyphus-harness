@@ -13,34 +13,54 @@ scripts/bench_local.sh --tui    # the terminal interface: until it is there, and
 
 ## Measured
 
-Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. 2026-12-23, at ba7ce16. All of these are from a computer that was
-building other things at the same time (load average 10 and 32, with 18 cores). A third one, taken while the load rose from 11 to 33, was
-worse than both: 208 and 339 ms for a turn. A measurement on a quiet computer belongs to build gate M1.
+Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M4 on 2026-12-26 at 16:22, at 755f19f2, with a load
+average of 4 to 5 on 18 cores: builds and tests of other work went on, but few. Under heavy load everything is slower: at 32, on 2026-12-23, a
+start took 422 to 791 ms and a turn 89 to 210 ms.
 
-| Part | Budget | Load 10: p50, p95 | Load 32: p50, p95 | |
-|---|---|---|---|---|
-| Start of a command that asks nobody | 500 ms | 261, 351 ms | 422, 791 ms | kept, missed under heavy load |
-| Start of a command that asks the kernel | 500 ms | 275, 363 ms | 405, 650 ms | kept, missed under heavy load |
-| Permission check in the kernel | 5 ms | 0.2, 0.3 ms | 0.6, 1.4 ms | kept |
-| Overhead of a turn | 50 ms | 51, 79 ms | 89, 210 ms | **missed** |
-| Python programs in a plain session | none | none | none | kept |
+| Part | Budget | 2026-12-26, load 4: p50, p95 | |
+|---|---|---|---|
+| Start of a command that asks nobody | 500 ms | 108, 164 ms | kept |
+| Start of a command that asks the kernel | 500 ms | 203, 371 ms | kept |
+| Permission check in the kernel | 5 ms | 0.3, 0.7 ms | kept |
+| Overhead of a turn | 50 ms | 58, 91 ms | **missed** |
+| Python programs in a plain session | none | none | kept |
+
+Two minutes later everything was measured once more, at a load of 9: 131 and 226 ms, 252 and 552 ms, 0.6 and 1.3 ms, and 94 and 137 ms for a turn.
+So at that load the start of a command that asks the kernel misses its budget too. For build gate M1, on the same morning at a load of 10 to 14, the
+starts took 125 and 196 ms, and 221 and 419 ms, and a turn 63 and 83 ms.
 
 Both starts are measured while the kernel runs already and its files are in the memory of the computer. Not measured yet: the first command
 after a restart, which starts the kernel too.
 
+A start took 392 ms (p50) for a command that asks nobody and 423 ms for one that asks the kernel, on the same morning at a load of 8, before
+three things made it faster. An empty program of Node takes 38 ms.
+
+- Only the file of the command that was asked for is loaded (`packages/cli/src/find.ts`). Before, every start loaded all 82 commands.
+- The clients of the providers are loaded with the first request to a model. They have 350 files.
+- The compiled code is kept between two starts in `$APP_HOME/cache/code` (`packages/cli/src/code-cache.ts`), in a home that has begun and
+  that nobody else can write to. `NODE_DISABLE_COMPILE_CACHE=1` switches it off. The first start after an update fills it again: that is
+  the 419 ms above.
+
+`--help` alone, which shows all commands, still loads all of them: 385 ms without the cache and 235 ms with it.
+
 ## The terminal interface
 
-The same computer, 2026-12-24, in a pseudo terminal of 80 columns with the picture and a kernel that runs already. The clock
-begins when the program is started or a key is written, and stops when the terminal has got the picture that shows it.
+The same computer in a pseudo terminal of 80 columns, with the picture and a kernel that runs already. The clock begins when the program is
+started or a key is written, and stops when the terminal has got the picture that shows it.
 
-| Part | Budget | Load 6: p50, p95 | Load 12 to 17: p50, p95 | |
-|---|---|---|---|---|
-| Terminal ready for input, a new program | 500 ms | 283, 304 ms | 365, 391 ms | kept |
-| The first screen with what the kernel says | 500 ms | 329, 351 ms | 423, 449 ms | kept |
-| A letter in the line, also while an answer streams | 200 ms | 3, 5 ms | 3, 4 ms | kept |
-| Enter: the task is taken | 200 ms | 3, 7 ms | 3, 4 ms | kept |
-| Esc: the task is asked to stop | 200 ms | 13, 15 ms | 15, 17 ms | kept |
-| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 107, 118 ms | 106, 107 ms | kept |
+| Part | Budget | 2026-12-26, load 4: p50, p95 | |
+|---|---|---|---|
+| Terminal ready for input, a new program | 500 ms | 287, 372 ms | kept |
+| The first screen with what the kernel says | 500 ms | 357, 459 ms | kept |
+| A letter in the line, also while an answer streams | 200 ms | 1, 2 ms | kept |
+| Enter: the task is taken | 200 ms | 1, 3 ms | kept |
+| Esc: the task is asked to stop | 200 ms | 12, 14 ms | kept |
+| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 105, 106 ms | kept |
+
+At a load of 9 the first screen took 414 and 446 ms. On the same morning, at a load of 10 to 14, it took 347 and 503 ms, and once 384 and 548 ms: above
+the budget. So it is kept with little room.
+
+It begins like every command, so what is said above about the start holds for it too. The same morning, before the start was made faster, the terminal was ready after 528 ms (p50) and its first screen after 613 ms.
 
 Not measured: the first start after the computer was switched on, when no file is in memory yet, and a first screen that has to start the
 kernel. The line for words does not wait for the kernel.
@@ -59,18 +79,58 @@ the answer is on its way, also when the server is slow, is checked in `apps/web/
 
 ## Where the time of a turn goes
 
-One turn that reads a file, 44 ms from one request to the next at load 11:
+One turn that reads a file, 91 ms from one request to the next in the turn that was looked at, at load 8 on 2026-12-26. The numbers are for a
+turn on average:
 
 | Step | Times | ms in all |
 |---|---|---|
-| Events that must be on the disk before the run goes on | 4 | 23 |
-| Two programs of git: is a filter set, and what has changed. They run while the result of the tool is written | 2 | 19 |
-| The snapshot of the turn | 1 | 6 |
-| Permission checks, counting of tokens, waiting messages, the tool | 7 | 1 |
+| Events that must be on the disk before the run goes on | 4 | 33 |
+| Two programs of git: is a filter set, and what has changed. They run while the result of the tool is written | 2 | 25 |
+| The place of the request in the limits of the owner, taken before it and settled after it | 2 | 11 |
+| The snapshot of the turn | 1 | 8 |
+| Permission checks, counting of tokens, waiting messages, the tool | 11 | 3 |
 
 What was changed on 2026-12-23: a turn asked git three times for the same state and now asks once, and each message is kept once. Before
 that a turn took 176 ms (p50) at load 25.
 
-What could still be saved, and is not done: the four events are four writes to the disk. Two of them could share one, if a crash
-between them is still told apart. The settings of git are read before each look, because a file of the project can name a program that
+What was changed on 2026-12-26, after the tables on this page were made: an event that only tells what has happened does not wait for the drive by
+itself (docs/DECISIONS.md, D70), and git is asked while the tool reads. Both versions were measured in turn, twice each, within five minutes:
+
+| | Load | Before: p50, p95 | After: p50, p95 |
+|---|---|---|---|
+| Overhead of a turn that reads | 4 to 9 | 58, 91 ms | 53, 73 ms |
+| The same once more | 9 to 10 | 94, 137 ms | 52, 71 ms |
+
+So the budget of 50 ms is still **missed**, by 2 to 3 ms in the middle and by 21 to 23 ms at p95. The four events take about 21 ms of a turn now
+instead of 29, and the time of git runs beside them. This is a turn that reads. A turn that changes files was not measured again: what it announces
+before the change waits for the drive as before.
+
+The trace of the run (its spans, which the kernel keeps for the waterfall) costs about 3 ms of a turn: 77.3 ms with it and 75.2 ms without it, the
+middle of 16 pairs of runs with 55 turns each, at a load of 11 on 2026-12-26. The pairs differ by 6 ms among themselves, so it may be nothing
+and may be 6 ms.
+
+What could still be saved, and is not done: the snapshot of the turn and the place in the limits are two waits for the drive one after the other,
+and could share one. The settings of git are read before each look, because a file of the project can name a program that
 git would start.
+
+## The copies of files before a change
+
+A change that names its files (an `edit` or a `write`) looks at those files only, before and after the change. A command (`bash`)
+looks at the whole project: every file that git does not ignore (or, in a folder without git, every file but `node_modules`) is
+looked at, and a file is read again only when its inode, size, mtime or ctime have changed. Copies go to a private folder that is
+removed when the call ends. Measured in a project of 5,000 files in 50 folders, on this computer, with the snapshot layer alone
+(`packages/runtime/test/interaction/snapshots.test.ts` takes the look of the whole project; the times below were taken with a
+temporary test that ran the same host, then deleted): an edit of one named file takes 6 ms the first time and 2 ms the next; a
+command takes 1,762 ms the first time (it copies and hashes the project) and 92 ms the next one. The first look is the cost of the
+copies; the next ones are the cost of the stat calls. `--no-snapshots` on `run` takes the layer away, and rewind then cannot bring
+the files back. The record keeps only what changed, as content of the run's own record.
+
+In a project of 19,602 files in 200 folders (3 KB each, the most that is looked at is 20,000) the first look takes 2.3 s and the next one
+0.12 s, and the copies take 97 MiB of the disk until the run ends. The copies of a run whose program was killed go when that run has ended
+and another one begins.
+
+A rewind of 5,000 files waits for the disk once for each file that comes back, so that no file is half there after a power cut. Measured
+on 2026-12-26 at load 11 to 15: bringing them back took 70 s one after the other, and the whole test (a change of 5,000 files, its rewind
+and the rewind of that) 80 s. Now eight files wait together, what the harness has kept already is not kept again, and the same content
+goes to the kernel once an hour: the whole test takes 34 s. Each other content is still one write of the kernel with a wait for the disk.
+A method of the kernel that takes many at once would save most of that, and is not there.

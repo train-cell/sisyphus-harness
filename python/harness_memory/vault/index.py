@@ -65,6 +65,15 @@ class Index:
             raise
         return header
 
+    def with_secrets(self, texts: list[str]) -> set[int]:
+        """The places of the texts in which a stored secret of the owner stands."""
+        found: set[int] = set()
+        for batch in _batches({"at": at, "text": text} for at, text in enumerate(texts)):
+            asked = {"texts": [one["text"] for one in batch], "pieces": []}
+            answer = self._system.call("trust.redact_many", asked)
+            found |= {batch[one["at"]]["at"] for one in answer["changed"]}
+        return found
+
     def waiting(self, project: str) -> list[Json]:
         """Every note of the project that waits for a decision."""
         notes: list[Json] = []

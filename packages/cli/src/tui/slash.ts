@@ -10,10 +10,13 @@ import { flags } from "../commands/flags.ts";
 import { history, sessions } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { explain, inspect } from "../commands/inspect.ts";
+import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
+import { modelsAdd } from "../commands/models-add.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { COMMANDS } from "../commands.ts";
+import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
@@ -41,6 +44,13 @@ const page = (from: Command, name = from.name): Slash => ({
   summary: from.summary,
   from,
   run: (desk, words) => acts.page(desk, from, words, name),
+});
+const pageOfLearning = (from: Command): Slash => ({
+  ...page(from),
+  run: (desk, words) => {
+    desk.stopLearning();
+    return acts.page(desk, from, words, from.name);
+  },
 });
 const pageOfRun = (from: Command): Slash => ({
   ...page(from),
@@ -195,9 +205,23 @@ export const SLASH: readonly Slash[] = [
   pageOfRun(cancel),
   page(models),
   page(modelsFind),
+  page(modelsAdd),
   page(modelsUse),
   page(hooks),
   page(flags),
+  page(grow),
+  pageOfLearning(learn),
+  pageOfLearning(learnOn),
+  pageOfLearning(learnOff),
+  {
+    name: "learn yes",
+    takes: "ARTIFACT DIGEST",
+    summary: learnYes.summary,
+    run: (desk, words) => {
+      desk.stopLearning();
+      return decide.approveLesson(desk, words);
+    },
+  },
   page(sandbox),
   page(doctor),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },

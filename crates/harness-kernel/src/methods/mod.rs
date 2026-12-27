@@ -13,12 +13,15 @@ pub mod goods;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
+pub mod jobs;
 pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
 pub mod outbox;
 mod part_run;
+mod place_list;
+mod place_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -245,6 +248,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
         "promotion.ask_critic" => Some(gate::ask_critic),
+        "promotion.ask_owner" => Some(rollout::ask_owner),
         "promotion.approve" => Some(rollout::approve),
         "promotion.start_shadow" => Some(rollout::start_shadow),
         "promotion.start_canary" => Some(rollout::start_canary),
@@ -327,11 +331,21 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.check_ring0_path" => Some(trust::check_ring0_path),
         "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
         "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.run_place" => Some(place_run::run_place),
+        "trust.place_add" => Some(place_list::place_add),
+        "trust.place_list" => Some(place_list::place_list),
+        "trust.place_remove" => Some(place_list::place_remove),
+        "run.renew_token" => Some(run::renew_token),
+        "jobs.start" => Some(jobs::start),
+        "jobs.list" => Some(jobs::list),
+        "jobs.read" => Some(jobs::read),
+        "jobs.stop" => Some(jobs::stop),
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
         "trust.redact" => Some(trust::redact),
+        "trust.redact_many" => Some(trust::redact_many),
         "trust.run_part" => Some(part_run::run_part),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),

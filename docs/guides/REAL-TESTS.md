@@ -36,7 +36,7 @@ It reads the text of a test and starts nothing. It finds:
 - mocks of vitest, of `node:test` and of `unittest.mock`, also under another name or taken out of `vi`;
 - what is written over: a method of a real object, also of one that a fixture or a helper has made, a name
   in a module, a table of ours, `sys.modules`, a `Proxy`, `Object.defineProperty`, `setattr` with and
-  without `monkeypatch`;
+  without `monkeypatch`, `vars(module).update(…)`, and a helper that writes into whatever its caller gives it;
 - an object, a class or a function with a type of ours, by a cast, a return type, a type of its own that is
   made from ours, a subclass, or a trait of ours in Rust;
 - one that goes by the name of a part (`gate`, `store`, `hooks` …), and one that has the same functions as an
@@ -67,7 +67,8 @@ these by hand:
 
 ## When a test fails only sometimes
 
-`scripts/check.sh` runs about 9,000 tests at once. A test that asks how long something takes can be too
+`scripts/check.sh` runs all tests at once: 16,619 in the last full check (M8.4 in
+`docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
 slow on a busy computer, and that says nothing about the code. So a test file that fails there runs
 once more, alone, when everything else has ended (D53). It counts as passed only when every test of the
 file is there again and passes; only one that was skipped at first may be skipped again. A hook that
@@ -84,11 +85,12 @@ of a limit in the test that is too small. Find out which one, and repair that.
 
 ## Counts
 
-Before is commit `d2bd6f7d`, read with the same scanner. Nothing had a reason then, and "watches" did
+Before is commit `c6ea2608`, read with the same scanner. Nothing had a reason then, and "watches" did
 not exist. What is left of `ours` is a fault, a person who answers at the screen, a model that writes, or
 a helper that begins the real thing in another way than the program does. One place replaces a whole part
 of ours: the desk in the tests of the screen and of the plain lines, which need a clock that the test
 moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" has no reason yet (`LATER`).
+"Now" is the output of `scripts/find_doubles.py --list` on 2026-12-25; "–" means that the folder was not there before.
 
 | | before: limit | outside | ours | now: limit | watches | outside | ours, with its reason | open |
 |---|---|---|---|---|---|---|---|---|
@@ -99,6 +101,7 @@ moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" 
 | `packages/cli` | 0 | 2 | 27 | 0 | 5 | 1 | 12 | 0 |
 | `packages/context` | 0 | 0 | 32 | 0 | 8 | 0 | 9 | 0 |
 | `packages/cron` | 0 | 0 | 13 | 0 | 1 | 0 | 8 | 0 |
+| `packages/gateways` | – | – | – | 0 | 0 | 0 | 2 | 0 |
 | `packages/hooks` | 0 | 1 | 17 | 0 | 3 | 0 | 3 | 0 |
 | `packages/mcp` | 0 | 1 | 8 | 0 | 0 | 1 | 8 | 0 |
 | `packages/orchestrator` | 0 | 2 | 11 | 0 | 2 | 0 | 0 | 0 |
@@ -107,15 +110,17 @@ moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" 
 | `packages/runtime` | 0 | 4 | 89 | 0 | 45 | 1 | 39 | 11 |
 | `packages/testkit` | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
 | `packages/tools` | 0 | 0 | 32 | 0 | 8 | 0 | 19 | 0 |
-| `python/tests/harness_eval` | 20 | 18 | 88 | 26 | 2 | 16 | 34 | 0 |
-| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 4 | 0 |
+| `python/tests/harness_eval` | 20 | 18 | 88 | 27 | 1 | 15 | 34 | 0 |
+| `python/tests/harness_evolve` | – | – | – | 0 | 0 | 0 | 1 | 0 |
+| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 5 | 0 |
 | `python/tests/harness_protocol` | 0 | 1 | 2 | 0 | 0 | 0 | 3 | 0 |
 | `python/tests/harness_voice` | 3 | 4 | 5 | 3 | 0 | 4 | 4 | 0 |
 | `scripts/tests` | 1 | 4 | 13 | 1 | 0 | 4 | 4 | 0 |
-| all | 29 | 38 | 383 | 35 | 85 | 28 | 169 | 11 |
+| all | 29 | 38 | 383 | 36 | 84 | 27 | 173 | 11 |
 
 Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
-it, by itself or through another helper. Not every one has to use it, so this is an upper limit:
+it, by itself or through another helper. Not every one has to use it, so this is an upper limit. "Now" was counted on 2026-12-24;
+some packages have more test files today:
 
 | | before | now |
 |---|---|---|
@@ -145,7 +150,8 @@ that nothing needs any more makes the step red, so the list can only get shorter
   memory program are real there. The folder in which a request is played again, and the commands in
   it, are not: they do not go through the sandbox of the kernel. The product has no such folder yet
   (`ReplayPlace` has no implementation), so M3.3-R8 and M3.3-R9 are shown only with the stand-in.
-- `python/tests/harness_eval/ability/` and `packages/cli/test/bench-model*` (M4.2): that chunk was
-  being changed when this guide was written.
 - The switch for automatic changes (M3.4-R10). It needs a sealed Ring 0, and only a person can seal
   it. One answer of the real kernel is changed there.
+- Every provider on the internet, and every model server of a person (M8.3-R7). Seven kinds of servers are played as their own pages and
+  sources describe them (`packages/runtime/test/support/played-servers.ts`). A real request costs money, or needs a server that is not ours.
+  `models check` asks a real server on this computer, and [PROVIDERS.md](PROVIDERS.md) says how to try one on the internet.

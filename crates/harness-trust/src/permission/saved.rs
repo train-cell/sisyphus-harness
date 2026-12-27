@@ -262,13 +262,20 @@ impl Decision {
 }
 
 impl Engine {
-    /// The question to git, for the sandbox. `top` is the folder with the `.git`, and `data` is what git needs of it outside of the project.
+    /// The question to git, for the sandbox. `top` is the folder with the `.git`, `shared` its data that lies elsewhere (`git_folders`), and
+    /// `around` what git needs of the checkout outside of the project.
     #[must_use]
-    pub fn saved_spec(&self, top: &Path, data: Vec<PathBuf>) -> SandboxSpec {
+    pub fn saved_spec(
+        &self,
+        top: &Path,
+        shared: Vec<PathBuf>,
+        around: Vec<PathBuf>,
+    ) -> SandboxSpec {
         let top = top.to_string_lossy().into_owned();
         let argv = ["/bin/sh", "-c", QUESTION, "sh", &top].map(str::to_owned);
         let mut spec = self.reader_spec(argv.to_vec(), ".");
-        spec.tools = data;
+        spec.git = shared;
+        spec.tools = around;
         spec.limits.wall = LONGEST;
         spec.limits.output_bytes = MOST_OUTPUT;
         spec

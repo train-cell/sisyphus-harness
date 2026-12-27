@@ -68,6 +68,10 @@ without it.
   looks like a member, while without `canary` everybody would; then the rest; `held` and `maker` at the very end. An empty folder with such a name
   goes too when it is private and older than a minute. Before, the system chose the order. Then sometimes only the file `held` was left, and that
   folder stayed until macOS cleared its temporary files.
+- **What an older version had begun to remove goes too, when it says whose it is.** That version took `member` away first, after its last look, and
+  the rest in any order. So a folder with a pipe and without `member` is over. It goes when it is private, its file `maker` is older than a day, and
+  nobody holds `maker` or `held`. One without `maker` stays: it has no lock that could be asked, and in the first version a command could
+  outlive its kernel. macOS clears what nobody has used for three days.
 - **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
   already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
   And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of
@@ -135,6 +139,16 @@ without it.
 - A command cannot make a folder `.github`, `.vscode`, `.cargo`, `.docker` or `.kube` in a project that has none, because such a folder can also
   arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)
   is a question of Ring 2B, and its yes opens the way too.
+- In a worktree a command reads the shared git data beside the main checkout, and only what git reads for an answer: `HEAD`, `config`,
+  `config.worktree`, `packed-refs`, `refs`, `reftable`, `objects`, `info`, `logs`, `shallow` and `worktrees`. The rest of that folder stays closed: a `.env`, a file
+  with keys, the hooks, the data of submodules, and in a bare repository the other worktrees with their files. A link there opens nothing.
+- Git does not work without its `config`, and people keep tokens in it. In the output of a command and of a job, in the answer of a grown
+  part and in what a language server says, the password of an address, a long word before its `:` or `@`, the words of an `extraheader` or
+  of an `Authorization:` in an alias, and the value of a setting or of a `name=value` named like a token or a password are taken out like a
+  stored secret, also from the settings of a submodule. A word of fewer than eight letters, and one that a program changes first, is not
+  found, and neither is one in a file that `include.path` names.
+- An `include.path` in the shared settings that leads to a file which the sandbox keeps closed ends every git command of a worktree with
+  `unable to access`. The sandbox opens no file because a setting names it.
 - What git has in its history can be read by a command that prints it (`git log -p`), also a key that was committed once. The judge refuses such a
   file only when the command names it (`git show HEAD:id_rsa`).
 - macOS lets every sandboxed program make shared memory, semaphores and message queues of System V, also when the profile refuses `ipc-sysv*`

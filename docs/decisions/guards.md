@@ -78,6 +78,21 @@ share a lock. The end of the connection ends all of them.
   two surfaces answer at once.
 - **For the owner alone**, whatever the mark says: actions of Ring 0 and Ring 3 and actions outside this computer have an empty list. Automatic
   promotion, secrets, the pairing and the mark are methods that a device cannot call.
+- **A change of the harness** (D67) is a question like the others, with the scope `harness_change` and no run. It binds the change, its base, the
+  word of the gate and the critic. A yes is used in the moment in which it is given, in one transaction with the change, so there is never an
+  answer without what it does. What has moved since the question ends it: `ERR_APPROVAL_DRIFT`, `ERR_STALE_BASE`, or
+  `ERR_INVALID_TRANSITION` when somebody has decided it elsewhere. A switch that is off refuses the yes and leaves the question open; a no always
+  works, also on a full disk. Whether it is a change of the core says the word of the gate, which has the mark of the kernel, and not only the
+  ring in a row. A device with the mark may also call `promotion.reject`, for a change that waits for the owner, also one of the core, and
+  `promotion.roll_back`, for one that waits for the owner, is on its way into use or is in use, and never for one of the core. A change that is
+  still tested, and a lesson that waits for its yes, end at the computer. A device never lets edited files go. The mark is looked at in the
+  moment in which the call acts, under the lock that takes a mark back, so a call that has waited does nothing any more.
+- **New rights are decided at the computer** (D67). A change that asks for a right which the live version does not have is no question for a
+  device: `promotion.ask_owner` answers `ERR_ASKS_FOR_RIGHTS`, and so does the yes of a device to a question that an older kernel has made. Its
+  no and its undo work, and the owner says yes in the Studio or with `evolve approve`. The kernel compares the files of both versions each time
+  (`rights.rs`): tools, network, files, commands, secrets and the programs that a part starts. A setting of which it does not know that it is
+  harmless counts too. No word of the engine and no row does. What a program does with the rights that it has already is not measured here: the
+  gate, the checks of its kind and whoever reads the change look at that.
 - An answer of a device is looked at again when it is used: a device that has lost its mark, or was removed, has given nothing.
 - The system asks (`trust.approval_create`) and cannot answer. An answer (`trust.approval_resolve`) comes over a connection of the owner or
   of that device, and the principal of the connection counts, not a member of the request.
@@ -114,7 +129,7 @@ tried and its warden is ready. So a command that the sandbox refuses costs no ap
 warden, so nothing is checked twice. A stop ends each of these waits. After a crash the command is never run again by itself: without
 an effect the intent is removed; with one the effect is `unknown`, the run waits for a person, and a repeat answers `ERR_NEEDS_REVIEW`.
 
-Output goes to the store after the stored secrets were taken out of it. The answer has only digests and lengths. A command with a stored
+Output goes to the store after the stored secrets and those in the settings of git were taken out of it. The answer has only digests and lengths. A command with a stored
 secret in its text is refused, because the text is kept with its approval and shown to people.
 
 **A command does not outlive its kernel**, also when the kernel is killed with SIGKILL. On Linux `bwrap --die-with-parent` does that. macOS has no

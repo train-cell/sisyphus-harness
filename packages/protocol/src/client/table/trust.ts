@@ -19,6 +19,7 @@ type ApprovalDecision = ContractTypes["ApprovalDecision"];
 type ApprovalRecord = ContractTypes["ApprovalRecord"];
 type ApprovalStatus = ContractTypes["ApprovalStatus"];
 type PermissionName = ContractTypes["PermissionName"];
+type Place = ContractTypes["Place"];
 type ToolClass = ContractTypes["ToolClass"];
 
 export interface CommandText {
@@ -40,7 +41,7 @@ export interface ActionRequest {
   readonly target?: string;
 }
 
-const actionRequest = object<ActionRequest>({
+export const actionRequest = object<ActionRequest>({
   permission: contract("PermissionName"),
   tool_class: contract("ToolClass"),
   paths: optional(list(str)),
@@ -54,6 +55,8 @@ export interface ApprovalAsk {
   readonly lease_epoch: number;
   readonly request: ActionRequest;
   readonly wall_ms?: number;
+  /** A question about a job (M1.8): its yes is a yes to a job, and to no command. */
+  readonly background?: boolean;
   readonly life_ms?: number;
   readonly device_id?: string;
 }
@@ -63,6 +66,7 @@ const approvalAsk = object<ApprovalAsk>({
   lease_epoch: int,
   request: actionRequest,
   wall_ms: optional(int),
+  background: optional(bool),
   life_ms: optional(int),
   device_id: optional(contract("Id")),
 });
@@ -73,7 +77,17 @@ export interface ApprovalQuestion {
   readonly owner_devices: string[];
 }
 
-const approvalQuestion = object<ApprovalQuestion>({
+/** The word in the scopes of a question that is about a change of the harness itself (D67). */
+const CHANGE = "harness_change";
+
+/** The change of the harness that a question is about, or null when it is about something else. Such a question belongs to no run. */
+export function askedChange({ scopes, payload }: ApprovalRecord): string | null {
+  if (!scopes.some((scope) => scope === CHANGE)) return null;
+  const { change } = payload as { change?: { candidate_id?: unknown } };
+  return typeof change?.candidate_id === "string" ? change.candidate_id : null;
+}
+
+export const approvalQuestion = object<ApprovalQuestion>({
   approval: contract("ApprovalRecord"),
   short_code: str,
   owner_devices: list(str),
@@ -339,10 +353,13 @@ const deviceProof = object<DeviceProof>({
 
 export interface SandboxStop {
   readonly run_id: string;
+  /** The command of the run to stop (its `call_id`); absent: the whole run. */
+  readonly call_id?: string;
 }
 
 const sandboxStop = object<SandboxStop>({
   run_id: contract("Id"),
+  call_id: optional(contract("Id")),
 });
 
 export interface SandboxStopped {
@@ -389,6 +406,8 @@ export interface SandboxEnd {
   readonly stdout: SandboxOutput;
   readonly stderr: SandboxOutput;
   readonly left_behind: number;
+  /** False when it is sure that nothing of the command has run. `stderr` says why, in words of the kernel and not of the command. */
+  readonly has_begun: boolean;
   readonly duration_ms: number;
   readonly effect_id: string | null;
 }
@@ -399,9 +418,65 @@ const sandboxEnd = object<SandboxEnd>({
   stdout: sandboxOutput,
   stderr: sandboxOutput,
   left_behind: int,
+  has_begun: bool,
   duration_ms: int,
   effect_id: nullable(str),
 });
+
+/** A command in a place of the owner (D71). It names the place, and never what the place may do. */
+export interface PlaceRun {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly place: string;
+  readonly argv: string[];
+  /** Below the folder of the place. */
+  readonly folder?: string;
+  readonly wall_ms?: number;
+  readonly approval_id?: string;
+}
+
+const placeRun = object<PlaceRun>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  place: contract("PlaceName"),
+  argv: list(str),
+  folder: optional(str),
+  wall_ms: optional(int),
+  approval_id: optional(contract("Id")),
+});
+
+export interface NewPlace {
+  readonly place: Place;
+  /** The text of a key that the owner has made for this place. Without it the kernel makes one. */
+  readonly key?: string;
+}
+
+const newPlace = object<NewPlace>({ place: contract("Place"), key: optional(str) });
+
+export interface StoredPlace {
+  readonly place: Place;
+  /** For the list of allowed keys on the other computer. A container has none. */
+  readonly public_key: string | null;
+}
+
+const storedPlace = object<StoredPlace>({ place: contract("Place"), public_key: nullable(str) });
+
+export interface StoredPlaces {
+  readonly places: StoredPlace[];
+}
+
+const storedPlaces = object<StoredPlaces>({ places: list(storedPlace) });
+
+export interface PlaceRef {
+  readonly name: string;
+}
+
+export interface PlaceRemoved {
+  readonly name: string;
+}
+
+const placeRef = object<PlaceRef>({ name: contract("PlaceName") });
+const placeRemoved = object<PlaceRemoved>({ name: contract("PlaceName") });
 
 /** What a run asks a tool that the harness has grown. `sha256` is the version with which the run works. */
 export interface PartQuestion {
@@ -526,6 +601,42 @@ export interface PlainText {
 
 const plainText = object<PlainText>({ text: str });
 
+/** A piece of a text that is shown while it is written. `is_awaited`: nobody waits for the next piece, so what is held goes out now. */
+export interface TextPiece {
+  readonly text: string;
+  readonly is_awaited: boolean;
+}
+
+/** Everything that one answer or one part of a stream shows. The pieces are one text, in their order. */
+export interface ManyTexts {
+  readonly texts: readonly string[];
+  readonly pieces: readonly TextPiece[];
+}
+
+const manyTexts = object<ManyTexts>({
+  texts: list(str),
+  pieces: list(object<TextPiece>({ text: str, is_awaited: bool })),
+});
+
+/** `is_holding`: the end of the piece could begin a secret, so it is not in the text yet. */
+export interface TextPieceShown {
+  readonly text: string;
+  readonly is_holding: boolean;
+}
+
+/** `changed` has only the texts that had a secret, with their places. The text after the first `settled` pieces does not depend on them. */
+export interface ManyTextsShown {
+  readonly changed: readonly { readonly at: number; readonly text: string }[];
+  readonly pieces: readonly TextPieceShown[];
+  readonly settled: number;
+}
+
+const manyTextsShown = object<ManyTextsShown>({
+  changed: list(object<ManyTextsShown["changed"][number]>({ at: int, text: str })),
+  pieces: list(object<TextPieceShown>({ text: str, is_holding: bool })),
+  settled: int,
+});
+
 export interface PairedDevices {
   readonly devices: PairedDevice[];
 }
@@ -545,15 +656,21 @@ export interface TrustMethods {
   "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
   "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
+  "trust.place_add": { params: NewPlace; result: StoredPlace };
+  "trust.place_list": { params: NoParams; result: StoredPlaces };
+  "trust.place_remove": { params: PlaceRef; result: PlaceRemoved };
   "trust.review_allow": { params: ReviewYes; result: GivenAnswer };
   /** The program of a part in use answers one question of this run. It changes nothing. */
   "trust.run_part": { params: PartQuestion; result: PartAnswer };
+  /** A command in a container or on another computer. A person says yes to every single one. */
+  "trust.run_place": { params: PlaceRun; result: SandboxEnd };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
   "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
   "trust.redact": { params: PlainText; result: PlainText };
+  "trust.redact_many": { params: ManyTexts; result: ManyTextsShown };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -654,6 +771,38 @@ export const trustSpecs: Specs<TrustMethods> = {
     params: partQuestion,
     result: partAnswer,
   },
+  "trust.place_add": {
+    principals: OWNER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "NewPlace", result: "StoredPlace" },
+    params: newPlace,
+    result: storedPlace,
+  },
+  "trust.place_list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "StoredPlaces" },
+    params: object<NoParams>({}),
+    result: storedPlaces,
+  },
+  "trust.place_remove": {
+    principals: OWNER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "PlaceRef", result: "PlaceRemoved" },
+    params: placeRef,
+    result: placeRemoved,
+  },
+  "trust.run_place": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "PlaceRun", result: "SandboxEnd" },
+    params: placeRun,
+    result: sandboxEnd,
+  },
   "trust.run_sandboxed": {
     principals: SYSTEM,
     writes: true,
@@ -701,5 +850,13 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "PlainText", result: "PlainText" },
     params: plainText,
     result: plainText,
+  },
+  "trust.redact_many": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ManyTexts", result: "ManyTextsShown" },
+    params: manyTexts,
+    result: manyTextsShown,
   },
 };

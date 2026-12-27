@@ -7,7 +7,7 @@ mod common;
 use common::{START_MS, fresh_clocked, open_at, runs as run_help, seed_session_on};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::sealed_approvals::{self as sealed, Row, Use};
-use harness_ledger::{Ledger, approvals, runs};
+use harness_ledger::{Ledger, LedgerError, Space, approvals, runs};
 use harness_protocol::contracts_generated::eval_generated::ApprovalStatus;
 use harness_protocol::contracts_generated::run_generated::EffectState;
 use rusqlite::Connection;
@@ -269,6 +269,34 @@ fn a_use_and_its_effect_are_one_step() {
     assert!(!sealed::swap(&ledger, &yes, &spent, Some(&with(0))).unwrap());
     assert_eq!(run_help::count(&home, "effects"), 1);
     assert!(sealed::open(&ledger).unwrap().good.is_empty());
+}
+
+/// The answer to a change of the harness (D67): both stand, or none of them.
+#[test]
+fn an_answer_and_what_is_written_with_it_are_one_step() {
+    let (home, ledger, _clock) = world();
+    let one = record("apr-one", None);
+    sealed::insert(&ledger, &one).unwrap();
+    let yes = used(&one);
+    let note = |tx: &harness_ledger::Transaction<'_>| -> harness_ledger::Result<()> {
+        tx.execute("UPDATE sessions SET git_branch = 'με-την-απάντηση'", [])?;
+        Ok(())
+    };
+    let written = || run_help::count(&home, "sessions WHERE git_branch = 'με-την-απάντηση'");
+    let refused = sealed::swap_with(&ledger, Space::Normal, &one, &yes, |tx| {
+        note(tx)?;
+        Err(LedgerError::StaleBase)
+    });
+    assert_eq!(refused.unwrap_err().code(), "ERR_STALE_BASE");
+    assert_eq!(sealed::load(&ledger, "apr-one").unwrap().unwrap().row, one);
+    assert_eq!(written(), 0);
+    // Whoever saw another state writes neither of the two.
+    assert!(!sealed::swap_with(&ledger, Space::Normal, &yes, &yes, note).unwrap());
+    assert_eq!(written(), 0);
+
+    assert!(sealed::swap_with(&ledger, Space::Normal, &one, &yes, note).unwrap());
+    assert_eq!(sealed::load(&ledger, "apr-one").unwrap().unwrap().row, yes);
+    assert_eq!(written(), 1);
 }
 
 #[test]

@@ -119,8 +119,8 @@ class Memory:
         self._retriever = Retriever(self._vault, self._vectors, embedder)
         operations: list[Callable[..., Any]] = [
             self.search, self.still_there, self.learn,
-            self.remember, self.correct,
-            self.waiting, self.inspect, self.problems, self.rebuild,
+            self.remember, self.correct, self.name_of,
+            self.waiting, self.inspect, self.inspect_at, self.problems, self.rebuild,
             self.confirm, self.reject, self.forget, self.adopt,
             self.search_sessions, self.search_everywhere, self.open_turn,
             *desk.Desk(app_home, skills, self._vault, system, owner).operations,
@@ -166,7 +166,10 @@ class Memory:
         return operation(**given)
 
     def search(self, project: str, query: str, mode: str = "auto", limit: int = 8) -> Json:
-        return asdict(self._retriever.search(project, query, mode=mode, limit=limit))
+        answer = self._retriever.search(project, query, mode=mode, limit=limit)
+        # A hit does not say who has written it, and a model has to know whether a person did.
+        origins = self._vault.origins([hit["note_id"] for hit in answer.hits])
+        return asdict(answer) | {"origins": origins}
 
     def still_there(self, project: str, notes: list[str]) -> list[str]:
         return self._retriever.still_there(project, notes)
@@ -180,11 +183,17 @@ class Memory:
     def correct(self, note: str, claim: Json, session: str = "") -> Json:
         return asdict(self._vault.correct(note, _claim(claim), session=session))
 
+    def name_of(self, claim: Json, corrects: str = "") -> str:
+        return self._vault.name_of(_claim(claim), corrects)
+
     def waiting(self, project: str) -> list[Json]:
         return [asdict(seen) for seen in self._vault.waiting(project)]
 
     def inspect(self, note: str) -> Json:
         return asdict(self._vault.inspect(note))
+
+    def inspect_at(self, project: str, rel_path: str) -> Json:
+        return asdict(self._vault.inspect_at(project, rel_path))
 
     def problems(self) -> list[Json]:
         return [asdict(problem) for problem in self._vault.problems()]
@@ -219,8 +228,13 @@ class Memory:
         outcome: str = "",
         limit: int = 10,
         cursor: str = "",
+        except_session: str = "",
+        may_leave: bool = False,
     ) -> Json:
-        asked = Question(query, session, tuple(roles), branch, since, until, outcome, limit, cursor)
+        asked = Question(
+            query, session, tuple(roles), branch, since, until, outcome, limit, cursor,
+            except_session, may_leave,
+        )  # fmt: skip
         return asdict(self._sessions.search(project, asked))
 
     def search_everywhere(
@@ -239,8 +253,8 @@ class Memory:
         )  # fmt: skip
         return asdict(self._sessions.search_everywhere(asked))
 
-    def open_turn(self, project: str, link: str) -> Json:
-        return asdict(self._sessions.open(project, link))
+    def open_turn(self, project: str, link: str, may_leave: bool = False) -> Json:
+        return asdict(self._sessions.open(project, link, may_leave=may_leave))
 
 
 def lines(source: int, idle_seconds: float) -> Iterator[bytes | None]:

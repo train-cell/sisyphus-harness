@@ -1,6 +1,12 @@
 /** Finds a run by what a person has typed: its ID, the beginning of it, or `last`. */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractTypes, KernelClient, RunSummary } from "@harness/protocol";
+import type {
+  ContractTypes,
+  KernelClient,
+  MethodParams,
+  MethodResults,
+  RunSummary,
+} from "@harness/protocol";
 import { UsageError } from "./errors.ts";
 
 type Run = ContractTypes["Run"];
@@ -11,11 +17,30 @@ const SHORTEST = 4;
 const MOST = 500;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
-export async function findRun(kernel: KernelClient, typed: string): Promise<string> {
+/** A rewind is a run of its own, and the kernel does not say what a run is for. So its goal says it. */
+const REWIND = "Rewind of run ";
+export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
+export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
+
+const HAS_ENDED: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "budget_exhausted",
+]);
+
+export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
+
+/** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
+export async function findRun(
+  kernel: KernelClient,
+  typed: string,
+  wanted: (run: RunSummary) => boolean = (run) => !isRewind(run),
+): Promise<string> {
   if (typed === "last") {
     // Work of the harness itself is not what a person means, however much of it came after.
-    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: 1 });
-    const [own] = runs;
+    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: MOST });
+    const own = runs.find(wanted);
     if (own === undefined) throw new UsageError("there is no run yet");
     return (await taskOf(kernel, own.run_id)).run_id;
   }
@@ -32,6 +57,14 @@ export async function findRun(kernel: KernelClient, typed: string): Promise<stri
   }
   // A run that is older than the list is found by its whole ID. The kernel says so when there is none.
   return only?.run_id ?? (await kernel.call("run.get", { run_id: typed })).run_id;
+}
+
+/** The newest runs in which the harness has tried a lesson for itself. They are no task of the person, and what they used is of no task. */
+export async function lessonTries(
+  kernel: Pick<KernelClient, "call">,
+): Promise<ReadonlySet<string>> {
+  const { runs } = await kernel.call("run.list", { origin_id: "replay", limit: MOST });
+  return new Set(runs.map(({ run_id }) => run_id));
 }
 
 /** The run that took a task over when this one had failed. A helper of a run begins while the run works, and is none. */
@@ -121,6 +154,71 @@ export async function usesBelow(
   return [...counted.values()].flatMap((receipt) => receipt?.usage ?? []);
 }
 
+/** A run that did something for a task, with its receipt. */
+export interface TaskRun {
+  readonly run_id: string;
+  readonly receipt: Receipt | null;
+  /** The receipt of the run that leads it has counted what it used (`usesBelow`). */
+  readonly isInReceiptAbove: boolean;
+}
+
+interface Placed extends TaskRun {
+  /** The run for which this one did a part, or null. Whoever takes the work of an agent over works for the same one (`leaderOf`). */
+  readonly leader: Placed | null;
+}
+
+/** The end that the kernel gives a run when the one above it has ended. Then that one has counted nothing of it. */
+export const ABOVE_ENDED = "above_ended";
+
+/** A receipt counts the runs that had ended when it was written. */
+function hasCounted(leader: Placed | null, own: Receipt | null): boolean {
+  const all = leader?.receipt ?? null;
+  if (all === null || own === null || own.state_reason === ABOVE_ENDED) return false;
+  return own.finished_utc <= all.finished_utc;
+}
+
+/** Everybody who did something for the task of a run, the first one first: whoever took it over, every agent, and who looked at it later. */
+export async function runsOfTask(
+  kernel: Pick<KernelClient, "call">,
+  run_id: string,
+): Promise<readonly TaskRun[]> {
+  const first = await firstOf(kernel, await kernel.call("run.get", { run_id }));
+  const { project_id } = first.contract.project;
+  const since = { project_id, since: first.created_at, limit: MOST };
+  const found = new Map<string, Placed>();
+  found.set(first.run_id, {
+    ...{ run_id: first.run_id, receipt: first.receipt ?? null },
+    ...{ isInReceiptAbove: false, leader: null },
+  });
+  for (const { run_id, parent_run_id, created_at } of await everyRun(kernel, since)) {
+    const above = parent_run_id === null ? undefined : found.get(parent_run_id);
+    if (above === undefined) continue;
+    const receipt = (await kernel.call("run.receipt", { run_id })).receipt ?? null;
+    const ended = above.receipt?.finished_utc;
+    const leader = ended === undefined || created_at < ended ? above : above.leader;
+    found.set(run_id, { run_id, receipt, leader, isInReceiptAbove: hasCounted(leader, receipt) });
+  }
+  return [...found.values()];
+}
+
+/** The oldest first, however many they are. */
+export async function everyRun(
+  kernel: Pick<KernelClient, "call">,
+  wanted: MethodParams["run.list"],
+): Promise<readonly RunSummary[]> {
+  const all: RunSummary[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: MethodResults["run.list"] = await kernel.call("run.list", {
+      ...wanted,
+      ...(cursor === null ? {} : { cursor }),
+    });
+    all.push(...page.runs);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return all.reverse();
+}
+
 /** The next run begins a moment after the first one has ended, and only when there was somebody else to ask. */
 export async function takenOver(
   kernel: Pick<KernelClient, "call">,
@@ -143,3 +241,17 @@ const STEP_MS = 250;
 /** Enough of the ID to type. The kernel's own IDs begin with the same word. */
 export const shortId = (run: Pick<RunSummary, "run_id">): string =>
   run.run_id.replace(/^run-(?=[0-9a-f]{12})/, "").slice(0, 12);
+
+/** The events of a run until now, or until one of them. */
+export async function* eventsOf(
+  system: Pick<KernelClient, "call">,
+  run_id: string,
+  last = Number.POSITIVE_INFINITY,
+): AsyncGenerator<ContractTypes["RunEvent"]> {
+  for (let after_seq = 0; after_seq < last; ) {
+    const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
+    for (const event of page.events) if (event.run_seq <= last) yield event;
+    after_seq = page.last_seq;
+    if (page.events.length === 0 || after_seq >= page.head_seq) return;
+  }
+}

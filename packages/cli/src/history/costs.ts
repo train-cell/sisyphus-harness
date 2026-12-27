@@ -1,7 +1,8 @@
 /** What the trials of the harness have cost and what came of them (plan §10.5, H8). Tokens, dollars and minutes stand side by side. */
+import type { AnyChange } from "@harness/bff/wire";
 import type { EvolutionAccounts, MonthResult, Spent } from "@harness/protocol";
 import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
-import { type AnyChange, idOf, shortChange, whatOf } from "./changes.ts";
+import { idOf, shortChange, whatOf } from "./changes.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -20,8 +21,10 @@ export function accountsText(
   look: Look,
 ): string {
   const words = wordsIn(language);
-  if (told.accounts.length === 0) return words.noTrials;
   const numbers = new Numbers(language, words);
+  const lessons = lessonsText(told, numbers, look);
+  if (told.accounts.length === 0)
+    return [wrapped(words.noTrials, look.width), ...lessons].join("\n\n");
   const { last_30_days, since_last_costs, accounts, judged_from, pause } = told;
   const minutes = accounts.reduce((sum, one) => sum + one.reading_minutes, 0);
   const isEarly = pause === null && judged_from !== null && Date.parse(judged_from) > Date.now();
@@ -47,7 +50,22 @@ export function accountsText(
       ...(accounts.some((one) => one.exempt_reason !== null) ? [quiet(words.exempt)] : []),
       ...(minutes > 0 ? [quiet(words.estimated(numbers.of(minutes)))] : []),
     ].join("\n"),
+    ...lessons,
   ].join("\n\n");
+}
+
+/** Beside the months and in none of them. Nothing, when no lesson was tried. */
+function lessonsText({ lessons }: EvolutionAccounts, numbers: Numbers, look: Look): string[] {
+  const { words } = numbers;
+  const { last_30_days: used } = lessons;
+  if (used.tokens === 0 && used.cost_usd === 0 && used.is_cost_known) return [];
+  return [
+    [
+      look.strong(wrapped(words.lessons, look.width)),
+      facts([[words.spent, numbers.both(used)]], look.width - 2).replaceAll(/^/gm, "  "),
+      look.quiet(wrapped(words.lessonsFree, look.width)),
+    ].join("\n"),
+  ];
 }
 
 export const pauseText = (words: Words, look: Look): string =>

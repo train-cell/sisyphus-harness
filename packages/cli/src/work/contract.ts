@@ -79,6 +79,8 @@ export interface ContractParts {
   /** Paths below the project that may change. All of it when nobody has said less. */
   readonly scope?: readonly string[];
   readonly hasServers?: boolean;
+  /** The switch of the browser is on, and this is a run of a person. A plan never has it. */
+  readonly hasBrowser?: boolean;
   /** Only tools of these kinds. Absent: all that the mode allows. */
   readonly kinds?: readonly Kind[] | undefined;
 }
@@ -93,9 +95,12 @@ export function contractOf(parts: ContractParts): TaskContract {
     "read",
     "search",
     "session",
+    "memory",
     "shell",
     "code",
+    "agent",
     ...(changes ? (["edit", "write", "test"] as const) : []),
+    ...(changes && parts.hasBrowser === true ? (["browser"] as const) : []),
     ...(parts.hasServers === true ? (["mcp"] as const) : []),
   ];
   return {

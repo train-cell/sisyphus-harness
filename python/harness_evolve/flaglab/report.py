@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,6 +102,7 @@ class Report:
             ],
             "pairs_not_tried": found.pairs_left,
             "kept": None if found.kept is None else sorted(found.kept),
+            "each_one_needed": None if found.kept is None else not found.is_unchecked,
             "against_now": None if found.last is None else found.last.word,
             "ended_early": self.ended_early or None,
             "attempts": self.attempts,
@@ -142,6 +144,13 @@ class Report:
                     f"{self.found.pairs_left} ζευγάρια δεν δοκιμάστηκαν, δεν χωρούσαν στο όριο.",
                 )
             )
+        if self.found.is_unchecked:
+            lines.append(
+                told(
+                    "The budget had no room to see whether every switch of the set is needed.",
+                    "Το όριο δεν έφτασε για να φανεί αν χρειάζεται κάθε διακόπτης του συνόλου.",
+                )
+            )
         if self.silent:
             lines.append(
                 told(
@@ -176,12 +185,12 @@ class Report:
         last = self.found.last
         if self.candidate_id is not None or last is None or last.word not in (HELPS, SOLVES_MORE):
             return []
-        differ = sorted(last.on ^ self.standing.now)
+        differ, model = sorted(last.on ^ self.standing.now), shlex.quote(self.model_id)
         said = say(("You can set it yourself:", "Μπορείς να το ορίσεις εσύ:"), language)
         return [
             said,
             *(
-                f"  flags set {flag} {'on' if flag in last.on else 'off'} --model {self.model_id}"
+                f"  flags set {flag} {'on' if flag in last.on else 'off'} --model {model}"
                 for flag in differ
             ),
         ]
@@ -230,13 +239,21 @@ def why_none(report: Report, language: str) -> str:
         )
     elif found.kept == report.standing.now - _fixed(report.standing):
         text = (
-            "What is switched on now is what was measured as best, so nothing changes.",
-            "Ό,τι είναι ανοιχτό τώρα είναι και το καλύτερο που μετρήθηκε. Δεν αλλάζει τίποτα.",
+            "Nothing that was tried is better than what is switched on now, so nothing changes.",
+            "Τίποτα από όσα δοκιμάστηκαν δεν είναι καλύτερο από ό,τι είναι ανοιχτό τώρα. Δεν "
+            "αλλάζει τίποτα.",
         )
     elif found.last is None:
         text = (
             "There was no room left to compare the set with what is switched on now.",
             "Δεν έμεινε χώρος για να συγκριθεί το σύνολο με ό,τι είναι ανοιχτό τώρα.",
+        )
+    elif found.last.word == HELPS:
+        text = (
+            "The set is better in these runs, but too few tasks are solved to say how much it "
+            "saves at least. So nothing is proposed.",
+            "Το σύνολο είναι καλύτερο σε αυτές τις εκτελέσεις, αλλά λύνονται πολύ λίγες εργασίες "
+            "για να φανεί πόσα γλιτώνει τουλάχιστον. Γι' αυτό δεν προτείνεται τίποτα.",
         )
     elif found.last.word == SOLVES_MORE:
         text = (

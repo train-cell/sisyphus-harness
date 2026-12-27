@@ -306,6 +306,66 @@ fn a_name_that_a_model_made_up_has_to_look_like_a_name() {
     );
 }
 
+/// A model that works in Greek names the tool that it misses in Greek. That is as much a name as `send_fax`, and a missing ability is known by it.
+#[test]
+fn a_greek_name_of_a_missing_tool_is_a_name_too() {
+    let desk = Desk::new();
+    desk.begin("run-a", TALK, "α", None);
+    let hostile = [
+        "ο αριθμός μου",
+        "αριθμός_6900000000",
+        "έγγραφα/φόροι.pdf",
+        // A word is in one alphabet: the first has a Greek alpha, and the second a Cyrillic a.
+        "re\u{3b1}d",
+        "send_f\u{430}x",
+        &"χ".repeat(25),
+        &["λέξη"; 14].join("_"),
+        "__",
+    ];
+    // The third is the first one, with its accents as letters of their own. The last two are as long as a word and a name may be: what
+    // counts is letters, and a Greek one has two bytes.
+    let (longest_word, twenty) = ("χ".repeat(24), "λ".repeat(20));
+    let longest = [&*twenty, &twenty, &twenty, "φ"].join("_");
+    assert_eq!(longest.chars().count(), 64);
+    let names = [
+        "στείλε_φαξ",
+        "Μέτρησε-Γραμμές2",
+        "στει\u{301}λε_φαξ",
+        "ἀριθμὸς_pdf",
+        &longest_word,
+        &longest,
+    ];
+    for (turn, name) in (1..).zip(hostile.iter().chain(&names)) {
+        let refused = json!({
+            "turn": turn, "call": 0, "call_id": "c", "tool": name, "ok": false, "code": "ERR_TOOL_UNKNOWN",
+            "call_key": hash_of(name), "failure_key": hash_of(name)
+        });
+        desk.event("run-a", RunEventType::ToolResult, refused);
+    }
+    // A code is written by a program, and always in capital letters without accents.
+    desk.call("run-a", 50, ("code", "code"), "α", Some("ERR_ΚΩΔΙΚΟΣ"));
+    desk.end("run-a", "failed", Some("repeated_failure"));
+    let told: Vec<(String, Option<String>, i64)> = desk
+        .only()
+        .steps
+        .into_iter()
+        .map(|step| (step.tool, step.code, step.times))
+        .collect();
+    let unknown = |tool: &str, times| (tool.into(), Some("ERR_TOOL_UNKNOWN".into()), times);
+    assert_eq!(
+        told,
+        [
+            ("code".into(), Some("other".into()), 1),
+            unknown("other", 8),
+            unknown("Μέτρησε-Γραμμές2", 1),
+            unknown(&longest, 1),
+            unknown("στείλε_φαξ", 2),
+            unknown(&longest_word, 1),
+            unknown("ἀριθμὸς_pdf", 1),
+        ]
+    );
+}
+
 #[test]
 fn a_page_goes_on_where_the_findings_of_the_one_before_it_were_kept() {
     let desk = Desk::new();
@@ -665,6 +725,38 @@ fn a_follow_up_is_a_request_of_its_own() {
     let page = desk.unread();
     assert!(page.runs.iter().all(|run| run.same_request_as.is_none()));
     assert_eq!(page.runs.last().unwrap().task_id, "run-d");
+}
+
+/// Nobody has asked for `Rewind of run …` with words. What is said after it is still no follow-up of it, when nothing was said before.
+#[test]
+fn a_rewind_is_no_request_and_no_words_come_from_it() {
+    let desk = Desk::new();
+    for talk in ["talk-two", "talk-three", "talk-four"] {
+        desk.session(talk, Surface::Tui);
+    }
+    // A copy of a conversation with the files of an earlier turn begins with a rewind.
+    desk.rewound("back-a", "talk-two", "run-x");
+    desk.rewound("back-b", "talk-three", "run-x");
+    desk.done("run-a", "talk-two", "Φτιάξε την αναφορά");
+    desk.done("run-b", "talk-four", "Φτιάξε την αναφορά");
+    // A person can write the same words. That is a request.
+    desk.done("run-c", TALK, "Rewind of run run-x");
+    let page = desk.unread();
+    let same: Vec<_> = page
+        .runs
+        .iter()
+        .map(|run| (run.run_id.as_str(), run.same_request_as.as_deref()))
+        .collect();
+    assert_eq!(
+        same,
+        [
+            ("back-a", None),
+            ("back-b", None),
+            ("run-a", None),
+            ("run-b", Some("run-a")),
+            ("run-c", None),
+        ]
+    );
 }
 
 #[test]

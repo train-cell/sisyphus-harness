@@ -20,6 +20,10 @@ const flag = async (id: string) => (await flags()).find(({ flag_id }) => flag_id
 it("lists every flag of the program, all off", async () => {
   const listed = await flags();
   expect(listed.map(({ flag_id }) => flag_id)).toEqual([
+    "acp.enabled",
+    "backend.docker",
+    "backend.ssh",
+    "browser.enabled",
     "context.background_compaction",
     "context.compaction",
     "context.evidence_lines",
@@ -35,6 +39,8 @@ it("lists every flag of the program, all off", async () => {
     "gateway.api",
     "gateway.webhooks",
     "hooks.enabled",
+    "learning.corrections",
+    "learning.experience",
     "orchestration.critic",
     "orchestration.external",
     "orchestration.parallel",
@@ -47,6 +53,11 @@ it("lists every flag of the program, all off", async () => {
     "skills.fitting",
     "tools.code_mode",
     "tools.deferral",
+    "tools.grown",
+    "tools.helper",
+    "tools.note",
+    "tools.past",
+    "tools.recall",
     "tools.shortlist",
     "trust.auto_review",
   ]);

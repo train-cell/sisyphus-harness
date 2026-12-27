@@ -2,7 +2,15 @@
  * `eval pilot` plays the real scenarios of the plan (§11.5): the kernel, the store, the engine and the program are the real ones.
  * stands in: the played model of the scenarios, for a real one, which would cost money.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -47,7 +55,7 @@ const LONG = { timeout: 600_000 };
 describe("eval pilot", () => {
   it("shows what a change of a skill does, for a person and for a program", LONG, async () => {
     const said = await pilot("a1", "--out", "τα αποτελέσματα");
-    expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+    expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
     // What it is doing is told while it works, and not in the result.
     expect(said.err).toContain("skills: change 1 passes");
     expect(said.err).not.toContain("pilot: ");
@@ -72,15 +80,23 @@ describe("eval pilot", () => {
       scenarios: [{ id: "a1", ok: true, changes: [{ passes: true }, { passes: false }] }],
       stories: [],
     });
+
+    // One that did not end as it has to is a result, and the exit code of the command says so.
+    const place = join(folder, "τα αποτελέσματα", "results", "a1.json");
+    const kept = JSON.parse(readFileSync(place, "utf8"));
+    kept.changes[0].passes = false;
+    writeFileSync(place, JSON.stringify(kept));
+    const wrong = await pilot("a1", "--out", "τα αποτελέσματα");
+    expect([wrong.exit, wrong.out.startsWith("✗ A1")]).toEqual([1, true]);
   });
 
   it("shows what is refused, and that no gate has spoken without the trials", LONG, async () => {
     const said = await pilot("a4", "--quick");
-    expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+    expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
     const text = said.out.replace(/\s+/g, " ");
     for (const line of [
       "✓ A4",
-      "✓ a change that the gate has refused gets into use by no call",
+      "✓ a change that was refused gets into use by no call",
       "✓ after a change is taken back, every byte is the one of before",
       "✓ what a person has edited by hand is not written over",
       "✓ a run that belongs to a trial gets no trial of its own",
@@ -102,7 +118,7 @@ describe("eval pilot", () => {
     LONG,
     async () => {
       const said = await pilot("a2", "--quick", "--json");
-      expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+      expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
       const { out, scenarios } = said.json() as {
         out: string;
         scenarios: Record<"with_rules" | "without_rules", Played>[];

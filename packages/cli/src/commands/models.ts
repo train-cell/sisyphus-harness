@@ -22,6 +22,7 @@ export const models: Command = {
   options: {},
   summary: "the models that are set up, and the one that works",
   help: `The settings are in config/models.json of the app folder. Look for model servers: ${BRAND.command} models find
+Set up a model that is not on this computer: ${BRAND.command} models add PROVIDER MODEL --price IN,CACHED,OUT
 The level of a model says which changes of the harness it may propose: ${BRAND.command} bench model PROVIDER/MODEL`,
   async run({ io, output, kernel, look }) {
     const settings = await readModels(kernel.appHome);
@@ -46,7 +47,7 @@ No key is sent, no model is loaded, and none is chosen: ${BRAND.command} models 
     const servers = await askPorts(asked, io.interrupted);
     if (servers.length === 0)
       throw new NotAvailable(`no model server answers on port ${asked.join(", ")}`);
-    const settings = await changeModels(kernel.appHome, (before) => withServers(before, servers));
+    const settings = await changeModels(kernel, (before) => withServers(before, servers));
     const levels = await levelsOf(settings, kernel, io.interrupted);
     output.result({ servers, settings }, () => settingsText(settings, levels, look));
     return EXIT.success;
@@ -61,7 +62,7 @@ export const modelsUse: Command = {
   help: "A run that works keeps the model it began with.",
   async run({ given, output, kernel }) {
     const [name = ""] = given.places;
-    const settings = await changeModels(kernel.appHome, (before) => {
+    const settings = await changeModels(kernel, (before) => {
       if (findModel(before.providers, name) !== null) return { ...before, default: name };
       const all = before.providers.flatMap((one) => namesOf(one));
       const near = all.filter((one) => one.toLowerCase().includes(name.toLowerCase())).slice(0, 5);

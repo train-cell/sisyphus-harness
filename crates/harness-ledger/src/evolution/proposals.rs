@@ -345,6 +345,15 @@ fn ended(candidate_id: &str, status: CandidateStatus, reason: &str) -> Ended {
     }
 }
 
+/// The run in which a change was made.
+pub fn run_of(connection: &Connection, candidate_id: &str) -> Result<String> {
+    let sql = "SELECT t.run_id FROM evolution_candidates c JOIN trials t USING (trial_id) WHERE c.candidate_id = ?1";
+    let found = connection.query_row(sql, [candidate_id], |row| row.get(0));
+    found
+        .optional()?
+        .ok_or_else(|| LedgerError::NotFound(format!("the trial of {candidate_id}")))
+}
+
 /// Reads one proposal.
 pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Proposal> {
     ledger.read(|connection| load(connection, candidate_id))

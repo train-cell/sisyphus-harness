@@ -44,7 +44,7 @@ class Desk:
         self._words = Words(system)
         self._system = system
         self._read: dict[str, tuple[float, Catalog, Chooser]] = {}
-        self._versions: dict[str, str] = {}
+        self._versions: tuple[dict[str, str], str] = ({}, "")
 
     @property
     def operations(self) -> list[Callable[..., Json]]:
@@ -54,22 +54,27 @@ class Desk:
             self.review_skills, self.consolidate,
         ]  # fmt: skip
 
-    def _now(self, project_root: str, versions: Json | None = None) -> tuple[Catalog, Chooser]:
+    def _now(
+        self, project_root: str, versions: Json | None = None, parts: str = ""
+    ) -> tuple[Catalog, Chooser]:
         """The skills as they are now, or were a moment ago. `versions` names skills of which a
-        session has another version than the live one, each with its digest or "" for none."""
+        session has another version than the live one, each with its digest or "" for none. The
+        versions of a trial are in the folder `parts` and in no store."""
         others = versions_in(versions or {})
-        if others != self._versions:
+        if (others, parts) != self._versions:
             self._read.clear()
-            self._versions = others
+            self._versions = (others, parts)
         read = self._read.get(project_root)
         if read is not None and time.monotonic() - read[0] < FRESH_SECONDS:
             return read[1], read[2]
         root = Path(project_root) if project_root else None
         if root is not None and not root.is_absolute():
             raise MemoryFailure("ERR_SCHEMA_PATTERN", "project_root is a whole path")
-        catalog = Catalog(
-            self._sources.read(root, others), self._curator.accounts(), self._curator.put_away()
-        )
+        folder = Path(parts) if parts else None
+        if folder is not None and not folder.is_absolute():
+            raise MemoryFailure("ERR_SCHEMA_PATTERN", "parts is a whole path")
+        shelf = self._sources.read(root, others, folder)
+        catalog = Catalog(shelf, self._curator.accounts(), self._curator.put_away())
         chooser = Chooser(catalog, self._words)
         # One project at a time is enough: another one is read when somebody asks for it.
         self._read = {project_root: (time.monotonic(), catalog, chooser)}
@@ -88,17 +93,19 @@ class Desk:
                 {
                     "skill": skill.id, "name": skill.name, "description": skill.description,
                     "source": skill.source, "only_by_name": skill.only_by_name,
-                    "asks_for": list(skill.asks_for),
+                    "asks_for": list(skill.asks_for), **catalog.standing(skill),
                 }
                 for skill in catalog.skills
             ],
+            # A person can bring these back.
+            "away": [one for one in catalog.away() if SKILL_ID.fullmatch(one)],
             "problems": [asdict(problem) for problem in catalog.problems],
         }  # fmt: skip
 
     def choose_skill(
-        self, request: str, project_root: str = "", versions: Json | None = None
+        self, request: str, project_root: str = "", versions: Json | None = None, parts: str = ""
     ) -> Json:
-        return asdict(self._now(project_root, versions)[1].choose(request))
+        return asdict(self._now(project_root, versions, parts)[1].choose(request))
 
     def open_skill(
         self,
@@ -107,9 +114,10 @@ class Desk:
         asked_by_person: bool = False,
         model_id: str = "",
         versions: Json | None = None,
+        parts: str = "",
     ) -> Json:
         """The text of a skill, when it is used. What the skill asks for gives it no right."""
-        found = self._now(project_root, versions)[0].find(skill)
+        found = self._now(project_root, versions, parts)[0].find(skill)
         if found.only_by_name and not asked_by_person:
             raise MemoryFailure("ERR_DENIED", f"only a person calls {found.name}")
         return {

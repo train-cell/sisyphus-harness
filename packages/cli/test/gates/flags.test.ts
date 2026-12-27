@@ -10,6 +10,9 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
+import { ACP_FLAG } from "@harness/acp/flag";
+import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
+import { NOTHING_ALLOWED } from "@harness/browser";
 import { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "@harness/context";
 import { isOn as doorIsOpen, GATEWAY_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG, hooksAreOn } from "@harness/hooks";
@@ -23,11 +26,13 @@ import {
   type RuntimeFlag,
   screenMayBeRecorded,
 } from "@harness/runtime";
-import { TOOL_FLAGS, toolSettings } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VoiceFlags } from "../../../voice/src/flags.ts";
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
+import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
+import { RunBrowser } from "../../src/work/browser.ts";
 import {
   EVOLVE_FLAGS,
   type FeatureFlag,
@@ -35,6 +40,7 @@ import {
   KNOWN_FLAGS,
   storedFlags,
 } from "../../src/work/flags.ts";
+import { OwnTools } from "../../src/work/own-tools.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -57,14 +63,6 @@ type Rows = readonly FeatureFlag[];
  */
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
-    "learning.corrections": {
-      sign: /\bnew Learner\(/,
-      read: (rows) => learningIsOn("corrections", MODEL, rows),
-    },
-    "learning.experience": {
-      sign: /\bnew Learner\(/,
-      read: (rows) => learningIsOn("experience", MODEL, rows),
-    },
     "record.screen": { sign: /\bRecordings\b/, read: screenMayBeRecorded },
     "voice.hear": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("hear") },
     "voice.speak": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("speak") },
@@ -152,6 +150,21 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ...readersOf(TOOL_FLAGS, (name) =>
     fromRows((rows) => toolSettings(MODEL, rows)[TOOL_FIELDS[name]]),
   ),
+  ...readersOf(OWN_TOOL_FLAGS, (name) =>
+    fromRows((flags) =>
+      new OwnTools({
+        appHome: shop.at.home,
+        ...{ modelId: MODEL, isLocal: true, flags },
+        system: shop.at.system,
+        // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
+        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+        browser: new RunBrowser({
+          ...{ folder: shop.at.home, allowed: NOTHING_ALLOWED, system: shop.at.system },
+          projectId: "none",
+        }),
+      }).tools.some((tool) => tool.name === name),
+    ),
+  ),
   ...readersOf(ORCHESTRATION_FLAGS, (name) =>
     fromRows((rows) => wayIsOn(ORCHESTRATION_FLAGS[name], MODEL, rows)),
   ),
@@ -163,10 +176,16 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ),
   // The doors ask the kernel themselves, once for each request.
   ...readersOf(GATEWAY_FLAGS, (name) => () => doorIsOpen(shop.at.system, GATEWAY_FLAGS[name])),
+  [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
+  ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
+  [DOCKER_FLAG.flag_id, fromRows((rows) => isOn(DOCKER_FLAG.flag_id, MODEL, rows))],
+  [SSH_FLAG.flag_id, fromRows((rows) => isOn(SSH_FLAG.flag_id, MODEL, rows))],
   [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
+  [TOOLPACKS_FLAG.flag_id, fromRows((rows) => isOn(TOOLPACKS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 
