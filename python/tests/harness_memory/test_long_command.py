@@ -4,6 +4,7 @@ leaves behind."""
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,23 @@ from pathlib import Path
 import pytest
 
 LIMIT_S = 60.0
+# Hears the interrupt and goes on. The time that is left to it is a short one here.
+DEAF = """
+import sys, time
+from harness_memory import long_command
+
+long_command.LAST_S = 1.0
+
+def main(given):
+    print("begun", flush=True)
+    while True:
+        try:
+            time.sleep(60)
+        except KeyboardInterrupt:
+            print("told to end", flush=True)
+
+long_command.begin("tied_program", ("long",), main)
+"""
 # `long` is a command that lets others work, so its arguments go through a pipe and the program
 # starts itself again. The input has to survive that.
 PROGRAM = """
@@ -30,8 +48,8 @@ begin("tied_program", ("long",), main)
 """
 
 
-def _start(folder: Path, *words: str) -> subprocess.Popen[str]:
-    (folder / "tied_program.py").write_text(PROGRAM, encoding="utf-8")
+def _start(folder: Path, *words: str, text: str = PROGRAM) -> subprocess.Popen[str]:
+    (folder / "tied_program.py").write_text(text, encoding="utf-8")
     return subprocess.Popen(
         [sys.executable, "-m", "tied_program", *words],
         cwd=folder,
@@ -65,3 +83,18 @@ def test_a_command_that_is_not_tied_does_not_look_at_its_input(tmp_path: Path) -
     finally:
         program.kill()
     assert (program.returncode, said) == (0, "begun long\n")
+
+
+def test_a_tied_command_that_does_not_listen_ends_too_because_nobody_is_left_to_kill_it(
+    tmp_path: Path,
+) -> None:
+    with _start(tmp_path, "short", "--stop-when-stdin-closes", text=DEAF) as program:
+        assert program.stdout is not None
+        assert program.stdin is not None
+        try:
+            assert program.stdout.readline() == "begun\n"
+            program.stdin.close()
+            assert program.stdout.readline() == "told to end\n"
+            assert program.wait(20) == -signal.SIGKILL
+        finally:
+            program.kill()
