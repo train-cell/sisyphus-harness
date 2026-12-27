@@ -39,7 +39,7 @@ def section(found: Json, played: str) -> str:
             one["title"],
             _end(one["wanted"]),
             _end(one["got"]),
-            markdown.amount(sum(sum(ends.values()) for ends in one.get("attempts", {}).values())),
+            markdown.amount(sum(sum(ends.values()) for ends in one["attempts"].values())),
             one["reason"] or "",
         )
         for one in packs
@@ -53,7 +53,7 @@ def section(found: Json, played: str) -> str:
         parts.append("**Not as the plan wants it:**\n\n" + markdown.bullets(faults))
     for one in packs:
         parts.append(_pack(one))
-        if found["tests"] is not None and one["got"]["end"] != NOT_MADE and one is packs[0]:
+        if found["tests"] is not None and one["got"]["status"] != NOT_MADE and one is packs[0]:
             parts.append(_tests(found["tests"]))
     return "\n\n".join([*parts, NOT_SHOWN])
 
@@ -63,7 +63,7 @@ def _pack(one: Json) -> str:
         f"the model asked for `{one['tool']}` in {one['tasks']} tasks, and it was not there",
         f"what `grow` said first: {next(iter(one['steps']), 'nothing')}",
     ]
-    if one["got"]["end"] == NOT_MADE:
+    if one["got"]["status"] == NOT_MADE:
         lines.append(f"nothing was made, and the kernel knows no change: {one['reason']}")
         return "\n\n".join([f"### {one['title']}", one["about"], markdown.bullets(lines)])
     kit, bill = one["kit"], one["bill"]
@@ -173,4 +173,4 @@ def _then(then: Json | None) -> str:
 
 def _end(end: Json) -> str:
     code = f" (`{end['code']}`)" if end["code"] else ""
-    return f"{str(end['end']).replace('_', ' ')}{code}"
+    return f"{str(end['status']).replace('_', ' ')}{code}"

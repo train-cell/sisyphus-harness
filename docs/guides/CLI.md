@@ -1099,14 +1099,16 @@ How the harness changes itself can be played as well, from the first failure of 
 ```bash
 sisyphus eval pilot a1
 sisyphus eval pilot a4 --quick
+sisyphus eval pilot g1 --quick
 sisyphus eval pilot all --out ~/pilot --json
 ```
 
 `a1` looks at the choice of skills before and after a change. `a2` says short words, names two projects with the same name, and shortens
 a long conversation again and again. `a4` asks for everything that is forbidden: a refused change in use, a trial inside a trial, a file
-of yours written over. `e6` plays five changes: one that helps, one that turns bad in real work and goes back without help, one that
+of yours written over. `g1` plays a tool that is missing again and again: one pack for it comes to the question whether you want it, and
+three wrong ones are stopped before that, for too few tests, too many rights, and a protected task that gets worse. `e6` plays five changes: one that helps, one that turns bad in real work and goes back without help, one that
 changes nothing, one that breaks other tasks, and one that loses a single protected task. Each of them has a whole trial of up to two
-thousand attempts, so `e6` and `all` take some hours. `--quick` leaves the trials out. The folder of the results has to be outside of the
+thousand attempts, so `g1`, `e6` and `all` take some hours. `--quick` leaves the trials out. The folder of the results has to be outside of the
 project, and the same command with the same `--out` goes on after a stop. It ends with 1 when something did not end as the plan wants it.
 The models are played here too. The last results are in `docs/PILOT.md`.
 

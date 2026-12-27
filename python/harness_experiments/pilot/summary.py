@@ -175,13 +175,15 @@ def whole(found: Mapping[str, Json]) -> Json:
     if not found:
         raise ExperimentError("ERR_PILOT_RECORD", "this folder has no result")
     parts = {name: value for name, value in found.items() if name in SUITE_A}
-    stories = [value for name, value in found.items() if name not in SUITE_A]
+    stories = [value for name, value in found.items() if name not in (*SUITE_A, G1)]
+    growth = found.get(G1)
     seen = {name: is_right(name, value) for name, value in found.items()}
     return {
         "ok": all(seen.values()),
         "quick": any(one["quick"] for one in found.values()),
         "scenarios": [{"id": name, "ok": seen[name], **value} for name, value in parts.items()],
         "stories": stories,
+        "growth": None if growth is None else {**growth, "faults": faults_in(growth)},
     }
 
 

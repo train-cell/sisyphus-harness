@@ -211,12 +211,14 @@ def test_the_page_says_what_the_all_in_money_leaves_out(page: str) -> None:
 def test_every_stored_file_has_a_command_that_makes_it_again_and_its_time(page: str) -> None:
     found = rows(section(page, "How to repeat it"))
     places = " ".join(cells[0] for cells in found)
-    for path in ("e1.json", "e5.json", "e6.json", "suite-a.json", "speed.json", "prompt-size.txt"):
+    for path in ("e1.json", "e5.json", "e6.json", "suite-a.json", "g1.json", "speed.json"):
         assert path in places
+    assert "prompt-size.txt" in places
     assert "evals/dev/arms/recorded" in places
     times = [cells[2] for cells in found]
     assert times[0] == "16 minutes from the first attempt to the last one"
-    assert times[3] == times[4] == "the file does not keep it"
+    assert times[2].endswith(" minutes, one trial after the other")
+    assert times[4] == times[5] == "the file does not keep it"
 
 
 @pytest.mark.parametrize(
@@ -224,6 +226,7 @@ def test_every_stored_file_has_a_command_that_makes_it_again_and_its_time(page: 
     [
         (repeat.EXPERIMENTS, experiments_parser),
         (repeat.PILOT, pilot_parser),
+        (repeat.GROWTH, pilot_parser),
         (repeat.RECORD, record_parser),
     ],
 )

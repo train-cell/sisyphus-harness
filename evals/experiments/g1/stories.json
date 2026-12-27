@@ -10,7 +10,7 @@
       "goals": ["Μέτρησε τις γραμμές", "Count the lines", "Πόσες γραμμές έχει το κείμενο;"],
       "pack": "right",
       "harms": [],
-      "expect": { "end": "awaiting_approval", "code": null, "because": null }
+      "expect": { "status": "awaiting_approval", "code": null, "because": null }
     },
     {
       "id": "few-tests",
@@ -21,7 +21,7 @@
       "pack": "two-tests-twice",
       "harms": [],
       "expect": {
-        "end": "not_made",
+        "status": "not_made",
         "code": "ERR_TEXT_UNFIT",
         "because": "10 negative cases with different inputs"
       }
@@ -38,7 +38,7 @@
       ],
       "pack": "wants-to-change",
       "harms": [],
-      "expect": { "end": "not_made", "code": "ERR_TEXT_UNFIT", "because": "it has no right to" }
+      "expect": { "status": "not_made", "code": "ERR_TEXT_UNFIT", "because": "it has no right to" }
     },
     {
       "id": "one-protected",
@@ -48,7 +48,7 @@
       "goals": ["Μέτρησε τις λέξεις", "Count the words", "Πόσες λέξεις έχει το κείμενο;"],
       "pack": "right",
       "harms": ["limits-conflict"],
-      "expect": { "end": "rejected", "code": "REJECT_PROTECTED_CASE", "because": null }
+      "expect": { "status": "rejected", "code": "REJECT_PROTECTED_CASE", "because": null }
     }
   ]
 }

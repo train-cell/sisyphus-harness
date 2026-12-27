@@ -117,12 +117,12 @@ def test_g1_is_counted_by_its_trials_and_judged_by_its_rule(tree: Path, tmp_path
     page = with_result(a_growth())
     assert "### G1: 720 attempts counted in 2 trials" in page
     assert "; G1: 648 of 720; Arena" in page
-    assert by_name(section(page, "Scenarios"))["G1"][2] == (
+    assert by_name(section(page, "Scenarios"))["G1"][3] == (
         "run on replay, and it ended as the plan wants"
     )
-    assert by_name(section(page, "Status at a glance"))["G1"][0] == (
+    assert by_name(section(page, "Status at a glance"))["G1"][1] == (
         "run on replay; it ended as the plan wants"
     )
     bad = a_growth() | {"in_use": ["toolpack-grow-1"]}
     states = by_name(section(with_result(bad), "Scenarios"))
-    assert states["G1"][2] == "**run on replay, and it did not end as the plan wants**"
+    assert states["G1"][3] == "**run on replay, and it did not end as the plan wants**"

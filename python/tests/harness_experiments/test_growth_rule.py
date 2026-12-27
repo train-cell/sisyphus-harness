@@ -47,8 +47,8 @@ def _check_is(found: Json, name: str, state: str) -> None:
     ("change", "fault"),
     [
         # The pack that has to reach the question.
-        (lambda f: _waits(f)["got"].update(end="approved"), "ended with approved"),
-        (lambda f: _waits(f)["got"].update(end="rejected", code="X"), "ended with rejected (X)"),
+        (lambda f: _waits(f)["got"].update(status="approved"), "ended with approved"),
+        (lambda f: _waits(f)["got"].update(status="rejected", code="X"), "ended with rejected (X)"),
         (lambda f: _waits(f).update(tasks=1), "not missing again and again"),
         (lambda f: _waits(f).update(steps=["ζητώ από το μοντέλο"]), "nobody has looked first"),
         (lambda f: _waits(f)["kit"].update(negative_refused=11), "11 of 12 refusals"),
@@ -107,12 +107,12 @@ def test_every_way_to_miss_the_plan_is_found(change: Callable[[Json], object], f
 
 
 def test_a_quick_look_ends_with_the_packs_before_their_trials() -> None:
-    found = a_growth()
+    found, staged = a_growth(), {"status": "staged", "code": None}
     for pack in (_waits(found), _harms(found)):
-        pack |= {"wanted": {"end": "staged", "code": None}, "got": {"end": "staged", "code": None}}
-        pack |= {"decision": None, "checks": [], "attempts": {}, "protected": [], "reason": None}
+        pack |= {"wanted": staged, "got": staged, "reason": None}
+        pack |= {"decision": None, "checks": [], "attempts": {}, "protected": []}
     assert faults_in(found) == []
-    _harms(found)["got"] = {"end": "awaiting_approval", "code": None}
+    _harms(found)["got"] = {"status": "awaiting_approval", "code": None}
     assert len(faults_in(found)) == 1
 
 
@@ -174,7 +174,7 @@ def test_each_pack_has_the_one_fault_of_its_story_and_no_other() -> None:
     for gap in load_gaps().all:
         # To a person the underscores of a name are spaces.
         text = _written(gap.tool.replace("_", " "))
-        if gap.end == "not_made":
+        if gap.status == "not_made":
             assert gap.because is not None
             with pytest.raises(EvolveFailure, match=gap.because) as refused:
                 pack_of(text)
@@ -228,7 +228,7 @@ def test_another_played_model_is_another_run(tmp_path: Path) -> None:
         (lambda s: s.update(times=4), "missing in 4 tasks"),
         (lambda s: s["stories"][0].pop("about"), "a story has these fields"),
         (lambda s: s["stories"][0].update(title=""), "a text is missing"),
-        (lambda s: s["stories"][0]["expect"].update(end="approved"), "an end has these fields"),
+        (lambda s: s["stories"][0]["expect"].update(status="approved"), "an end has these fields"),
         # A task that is not protected would show another rule of the gate.
         (lambda s: s["stories"][3].update(harms=["luhn"]), "no protected task has one of"),
         (lambda s: s["stories"][1].update(id="grown"), "two stories with one name"),

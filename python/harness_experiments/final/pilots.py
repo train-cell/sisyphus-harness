@@ -64,7 +64,7 @@ class Pilot:
         """The stories with a trial of their own, so that no attempt is counted twice. In G1 these
         are packs, and not every pack comes as far as a trial."""
         if self.id == G1:
-            return {pack["id"]: pack for pack in self.parts[G1]["packs"] if pack.get("attempts")}
+            return {pack["id"]: pack for pack in self.parts[G1]["packs"] if pack["attempts"]}
         return {name: part for name, part in self.parts.items() if name not in self.trial_of}
 
 

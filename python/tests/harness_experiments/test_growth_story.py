@@ -70,7 +70,7 @@ def _is_as_the_plan_wants_it(found: Json) -> None:
     looked, asking = words.LOOKED[1], words.ASKING[1].split("{", 1)[0]
     assert grown["steps"][0].startswith(looked) and grown["steps"][1].startswith(asking)
     assert grown["tasks"] == 3
-    assert grown["got"] == harmed["got"] == {"end": "staged", "code": None}
+    assert grown["got"] == harmed["got"] == {"status": "staged", "code": None}
     assert (few["got"], rights["got"]) == (few["wanted"], rights["wanted"])
     assert grown["rights"] == RIGHTS
     cases = found["tests"]["cases"]

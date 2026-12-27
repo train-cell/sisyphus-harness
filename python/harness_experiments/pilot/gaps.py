@@ -22,7 +22,7 @@ FOLDER: Final = ROOT / "evals" / "experiments" / "g1"
 FILE: Final = "stories.json"
 FORMAT: Final = "growth-stories/1"
 OF_A_GAP: Final = frozenset({"id", "title", "about", "tool", "goals", "pack", "harms", "expect"})
-OF_AN_END: Final = frozenset({"end", "code", "because"})
+OF_AN_END: Final = frozenset({"status", "code", "because"})
 # How a pack can end. `not_made`: the kernel never hears of it.
 ENDS: Final = frozenset({"awaiting_approval", "not_made", "rejected"})
 # The played models: who writes the packs, who solves the tasks, who looks for a reason against a
@@ -52,7 +52,7 @@ class Gap:
     pack: str
     # Families of protected tasks that go wrong as soon as the pack is there.
     harms: tuple[str, ...]
-    end: str
+    status: str
     code: str | None
     # Words that have to stand in the reason, where one code has several reasons.
     because: str | None
@@ -88,7 +88,7 @@ def _gap(value: Any, times: Any) -> Gap:
     if not isinstance(value, dict) or set(value) != OF_A_GAP:
         raise _wrong(f"a story has these fields: {', '.join(sorted(OF_A_GAP))}")
     name, expect = value["id"], value["expect"]
-    if not isinstance(expect, dict) or set(expect) != OF_AN_END or expect["end"] not in ENDS:
+    if not isinstance(expect, dict) or set(expect) != OF_AN_END or expect["status"] not in ENDS:
         raise _wrong(f"{name}: an end has these fields: {', '.join(sorted(OF_AN_END))}")
     if not _are_words(value["goals"]) or len(value["goals"]) != times:
         raise _wrong(f"{name}: the tool is missing in {times} tasks, each with words of its own")

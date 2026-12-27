@@ -39,13 +39,15 @@ def of_growth(gaps: Gaps, end: Json, folder: Path) -> Json:
         "changes": len(end["changes"]),
         "in_use": end["in_use"],
     }
+    for pack in found["packs"]:
+        pack["ok"] = not [*_faults_of(pack)]
     return {**found, "ok": not faults_in(found)}
 
 
 def _pack(gap: Gap, end: Json, steps: Mapping[str, Any], folder: Path, *, is_quick: bool) -> Json:
     grown = steps[f"{gap.id}-grow"]
     said = grown["said"]
-    wanted = {"end": gap.end, "code": gap.code}
+    wanted = {"status": gap.status, "code": gap.code}
     pack: Json = {
         "id": gap.id,
         "title": gap.title,
@@ -57,9 +59,10 @@ def _pack(gap: Gap, end: Json, steps: Mapping[str, Any], folder: Path, *, is_qui
         "because": gap.because,
     }
     if gap.id not in end["packs"]:
-        return {**pack, "got": {"end": NOT_MADE, "code": said["code"]}, "reason": said["why"]}
+        got = {"status": NOT_MADE, "code": said["code"]}
+        return {**pack, "got": got, "reason": said["why"], "attempts": {}}
     if is_quick:
-        pack["wanted"] = {"end": STAGED, "code": None}
+        pack["wanted"] = {"status": STAGED, "code": None}
     seen = end["packs"][gap.id]
     shown = seen["shown"]
     decision, proposal = shown["decision"], shown["proposal"]
@@ -75,7 +78,7 @@ def _pack(gap: Gap, end: Json, steps: Mapping[str, Any], folder: Path, *, is_qui
     return {
         **pack,
         "got": {
-            "end": proposal["candidate"]["status"],
+            "status": proposal["candidate"]["status"],
             "code": None if no is None else no["code"],
         },
         "reason": None if no is None else no["text"],
@@ -141,14 +144,14 @@ def faults_in(found: Json) -> list[str]:
     faults = []
     for pack in found["packs"]:
         faults += [f"{pack['title']}: {fault}" for fault in _faults_of(pack)]
-    waiting = [pack for pack in found["packs"] if pack["wanted"]["end"] in (WAITS, STAGED)]
+    waiting = [pack for pack in found["packs"] if pack["wanted"]["status"] in (WAITS, STAGED)]
     if not waiting:
         faults.append("no pack was to go the whole way")
-    if waiting and waiting[0]["got"]["end"] != NOT_MADE:
+    if waiting and waiting[0]["got"]["status"] != NOT_MADE:
         faults += _faults_of_tests(found["tests"], waiting[0]["kit"])
-    if not any(pack["wanted"]["end"] not in (WAITS, STAGED) for pack in found["packs"]):
+    if not any(pack["wanted"]["status"] not in (WAITS, STAGED) for pack in found["packs"]):
         faults.append("nothing was refused")
-    made = sum(pack["got"]["end"] != NOT_MADE for pack in found["packs"])
+    made = sum(pack["got"]["status"] != NOT_MADE for pack in found["packs"])
     if found["changes"] != made:
         faults.append(f"the kernel knows {found['changes']} changes, and {made} were made")
     if found["in_use"]:
@@ -166,7 +169,7 @@ def _faults_of(pack: Json) -> Iterator[str]:
         yield "the tool was not missing again and again"
     if not pack["steps"] or not pack["steps"][0].startswith(LOOKED):
         yield "nobody has looked first for something that does it already"
-    if got["end"] == NOT_MADE:
+    if got["status"] == NOT_MADE:
         return
     kit = pack["kit"]
     if not NEEDED <= kit["negative_total"] == kit["negative_refused"]:
@@ -177,12 +180,12 @@ def _faults_of(pack: Json) -> Iterator[str]:
         yield f"it may do more than start its own program: {json.dumps(pack['rights'])}"
     if pack["new_run"]["is_offered"] or pack["new_run"]["is_answered"]:
         yield "a new task of the person had it"
-    if wanted["end"] == STAGED:
+    if wanted["status"] == STAGED:
         return
     worse = worse_in(pack)
     if not pack["protected"]:
         yield "no protected task was tried"
-    if wanted["end"] == WAITS:
+    if wanted["status"] == WAITS:
         left = [one["check"] for one in pack["checks"] if one["state"] != "passed"]
         if pack["decision"] != "accept" or left or not pack["checks"]:
             yield f"the gate has not said yes to all of it: {', '.join(left) or pack['decision']}"
@@ -209,5 +212,5 @@ def _faults_of_tests(tests: Json | None, kit: Json) -> Iterator[str]:
 
 
 def _end(end: Json) -> str:
-    word = str(end["end"]).replace("_", " ")
+    word = str(end["status"]).replace("_", " ")
     return f"{word} ({end['code']})" if end["code"] else word

@@ -53,7 +53,7 @@ def _case(number: int) -> Json:
 def a_growth() -> Json:
     packs = []
     for gap in load_gaps().all:
-        end = {"end": gap.end, "code": gap.code}
+        end = {"status": gap.status, "code": gap.code}
         pack: Json = {
             **{name: getattr(gap, name) for name in ("id", "title", "about", "tool", "because")},
             "tasks": 3,
@@ -61,10 +61,10 @@ def a_growth() -> Json:
             "wanted": end,
             "got": dict(end),
         }
-        if gap.end == "not_made":
-            pack["reason"] = f"wanted are {gap.because}"
+        if gap.status == "not_made":
+            pack |= {"reason": f"wanted are {gap.because}", "attempts": {}}
         else:
-            pack |= _made(harmed=gap.end == "rejected")
+            pack |= _made(harmed=gap.status == "rejected")
         packs.append(pack)
     return {
         "id": "g1",
