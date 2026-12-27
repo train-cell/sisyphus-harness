@@ -327,8 +327,11 @@ test.describe("the phone when something is missing", () => {
           if (one.approval_id === approval_id) Object.assign(one, other);
         await route.fulfill({ response: answer, json: body });
       });
-      // The page can have looked by itself already, and has taken the button away then.
-      await yes.click({ timeout: 2_000 }).catch(() => undefined);
+      // The page can have looked by itself already, and has taken the button away then. So it is looked for and pressed in one step.
+      await phone.evaluate(() => {
+        const all = [...document.querySelectorAll("button")];
+        all.find((one) => one.textContent === "Yes, approve")?.click();
+      });
       await expect(
         phone.getByRole("status").filter({ hasText: "changed or was answered somewhere else" }),
       ).toBeVisible(IN_TIME);
@@ -430,7 +433,7 @@ test.describe("the phone when something is missing", () => {
         }
       }
     }
-    await worker.ends().catch(() => undefined);
+    await worker.ends();
     worker.leaves();
     await phone.close();
   });
