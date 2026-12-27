@@ -345,6 +345,9 @@ describe("models check", () => {
     // The ninth is about a name that no model has, and such a name never leaves the kernel.
     expect(said.out.match(/^✓ /gm), said.out).toHaveLength(8);
     expect(said.out).toContain("· the kernel sends only the names that you have set up");
+    // Such a server can pass the words on to somebody who takes money, and only the person knows that.
+    expect(said.err).toContain("models add near");
+    expect(said.err).toContain("--price");
     expect(server.bodies.every((sent) => sent.model === MODEL_ID)).toBe(true);
     expect(said.out).toContain(`near/${MODEL_ID} can work here`);
     expect(server.bodies.length).toBeGreaterThan(6);
