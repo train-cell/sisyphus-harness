@@ -111,8 +111,11 @@ test("the replay shows what the run said and did, and sends nothing that changes
   await expect(main.getByText("The recording has ended.")).toBeVisible();
   const recording = main.getByRole("region", { name: "What the recording shows" });
   await expect(recording.getByText("Έγραψα δύο αρχεία.")).toBeVisible();
-  // In the order of the run, in the words of its tools.
-  const said = await recording.innerText();
+  // In the order of the run, in the words of its tools. `innerText` leaves out what the page has not painted yet, because it is outside of
+  // the window (`on-demand` in the theme), so each step is looked for as such, and the order is the one of the document.
+  for (const step of ["write β.txt", "write γ.txt"])
+    await expect(recording.getByText(step, { exact: true }).first()).toBeVisible();
+  const said = (await recording.textContent()) ?? "";
   expect(said.indexOf("β.txt")).toBeGreaterThan(-1);
   expect(said.indexOf("γ.txt")).toBeGreaterThan(said.indexOf("β.txt"));
   expect(said.indexOf("Έγραψα δύο αρχεία.")).toBeGreaterThan(said.indexOf("γ.txt"));

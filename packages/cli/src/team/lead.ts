@@ -62,7 +62,7 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, own, hookFolders, preference, parts, allOff, history } = work;
+  const { appHome, own, hookFolders, preference, parts, allOff, staysHome, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal } = work;
@@ -135,6 +135,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
           ...(preference === undefined ? {} : { preference }),
           ...(parts === undefined ? {} : { parts }),
           ...(allOff === undefined ? {} : { allOff }),
+          ...(staysHome === undefined ? {} : { staysHome }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
         talk: history?.entry ?? null,
@@ -175,7 +176,7 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
 }
 
 function setupOf(
-  { model, own, setup, reviewer, allOff }: WorkOptions,
+  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
   planner: string,
 ): JsonRecord {
   const said: Setup = {
@@ -185,6 +186,7 @@ function setupOf(
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),
+    ...(staysHome === undefined ? {} : { stays_home: staysHome }),
   };
   return { ...said };
 }

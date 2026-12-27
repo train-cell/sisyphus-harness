@@ -19,6 +19,8 @@ const NUMBERS: RecordedNumbers = {
     ],
     newest: null,
   },
+  last_calls: [],
+  queue_depth: 2,
   ram_pressure: 0.37,
 };
 
@@ -59,7 +61,9 @@ describe("the text of the numbers", () => {
       // A change moves from one place to the next, so what stands in one of them can fall.
       harness_evolution_candidates_total: "gauge",
       harness_host_ram_pressure_ratio: "gauge",
+      harness_inference_queue_depth: "gauge",
     });
+    expect(values.get("harness_inference_queue_depth")).toBe(2);
     expect(values.get("harness_turns_total")).toBe(12);
     expect(values.get("harness_llm_ttft_seconds_sum")).toBe(3.5);
     expect(values.get("harness_llm_decode_tps_count")).toBe(10);
@@ -86,7 +90,15 @@ describe("the text of the numbers", () => {
 
   it("writes nothing for a number that nobody measured", () => {
     const nothing = {
-      ...{ turns: null, ttft: null, tps: null, mape: null, recall: null, ram_pressure: null },
+      ...{
+        turns: null,
+        ttft: null,
+        tps: null,
+        mape: null,
+        recall: null,
+        ram_pressure: null,
+        queue_depth: null,
+      },
       changes: { items: [], newest: null },
     };
     const { kinds } = readAs(new Metrics().render(0, { ...NUMBERS, ...nothing }));

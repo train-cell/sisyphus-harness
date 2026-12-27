@@ -29,6 +29,7 @@ export {
 export { chooseProfile, type Known, type ProfileChoice } from "./profiles/choose.ts";
 export { type ModelFacts, type ModelPlace, readFacts } from "./profiles/facts.ts";
 export { type ProfileFiles, profileIn, readProfiles } from "./profiles/files.ts";
+export { type LoadedModel, type LoadedOn, loadedOn } from "./profiles/loaded.ts";
 export { type ModelStamp, type SwapNotice, stampOf, swapNotice } from "./profiles/swap.ts";
 export {
   type FirstFailure,

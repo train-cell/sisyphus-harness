@@ -77,6 +77,73 @@ describe("anchors", () => {
     expect([intel.edits, read(root, "a.txt")]).toEqual([[], TEXT]);
   });
 
+  // The calls that a model of 35 billion parameters made on 2026-12-27, before it found the form.
+  it("say what was expected when a model gives the text of a line for them", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, intel, root } = at;
+    const [one = "", two = ""] = await marksOf(at);
+    const now = digest(TEXT);
+    const told = async (values: object) => {
+      const { code, text } = await call("edit", { path: "a.txt", ...values });
+      return [code, text] as const;
+    };
+    const noText = await told({ digest: now, edits: [{ from: "ένα", to: "νέα" }] });
+    expect(noText[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(noText[1]).toContain("edits[0].text");
+    expect(noText[1]).toContain(
+      "the new lines go into text. to is the anchor of the last old line",
+    );
+    const noDigest = await told({ edits: [{ from: one, text: "νέα" }] });
+    expect(noDigest[0]).toBe("ERR_EDIT_INVALID");
+    expect(noDigest[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    // Lines of the file in the place of the digest: the file is as it was, so reading it again would help nobody.
+    const lines = await told({
+      digest: `${one}|ένα\n${two}|δύο`,
+      edits: [{ from: one, text: "x" }],
+    });
+    expect(lines[0]).toBe("ERR_EDIT_INVALID");
+    expect(lines[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    for (const edit of [
+      { from: "ένα", text: "νέα" },
+      { from: one, to: "δύο και κάτι", text: "νέα" },
+      { after: "if len(argv) < 2:", text: "νέα" },
+    ]) {
+      const [code, text] = await told({ digest: now, edits: [edit] });
+      expect([edit, code]).toEqual([edit, "ERR_EDIT_INVALID"]);
+      expect(text).toContain("the signs before | in what read gave");
+      expect(text).toContain("old");
+      expect(text).not.toMatch(/ένα|δύο|argv/);
+    }
+    expect([intel.edits, read(root, "a.txt")]).toEqual([[], TEXT]);
+    // What fits is not explained.
+    const right = await told({ digest: now, edits: [{ from: one, text: "νέα" }] });
+    expect(right[1]).toContain("a.txt is changed");
+  });
+
+  // That model gave the old text and no digest in one run after the other, and lost a turn each time.
+  it("are not needed for old text that stands in the file once, and neither is the digest", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, root } = at;
+    const [one = ""] = await marksOf(at);
+    const edit = (...edits: object[]) => call("edit", { path: "a.txt", edits });
+    const both = await edit({ old: "δύο\n", text: "2\n" }, { old: "τέσσ", text: "ΤΕΣΣ" });
+    expect(both.text).toContain("a.txt is changed");
+    const now = "ένα\n2\nτρία\nΤΕΣΣερα\n";
+    expect(read(root, "a.txt")).toBe(now);
+    // Text that is not there, or twice, says nothing about the place.
+    for (const old of ["δύο", "α\n", ""])
+      expect([old, (await edit({ old, text: "x" })).ok]).toEqual([old, false]);
+    // An anchor and a number of a line hold for one content only.
+    for (const other of [{ from: one }, { after: one }, { after: "start" }, { from: "#1" }]) {
+      const mixed = await edit({ old: "ένα", text: "1" }, { ...other, text: "x" });
+      expect([other, mixed.code]).toEqual([other, "ERR_EDIT_INVALID"]);
+      expect(mixed.text).toContain("digest is the 12 signs");
+    }
+    const stale = { path: "a.txt", digest: digest(TEXT), edits: [{ old: "ένα", text: "1" }] };
+    expect((await call("edit", stale)).code).toBe("ERR_STALE_BASE");
+    expect(read(root, "a.txt")).toBe(now);
+  });
+
   it("become line numbers while the program is gone, and edits go on", async () => {
     const at = await edited("anchored", TEXT, { canLose: true });
     const { call, root, losesCodeProgram } = at;

@@ -9,7 +9,7 @@ import { access, link, open, readdir, rename, unlink } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { systemCodeOf, ToolError } from "../errors.ts";
 import { type HeldFolder, holdFolder } from "./held-folder.ts";
-import type { Place } from "./place.ts";
+import { moved, type Place } from "./place.ts";
 import { digestOf, sha256Of } from "./text-file.ts";
 
 export interface NewVersion {
@@ -162,6 +162,8 @@ export function stale(place: Place): ToolError {
 
 function unwritable(place: Place, error: unknown): ToolError {
   const code = systemCodeOf(error);
+  // The folder was a link at this moment, and no link is followed.
+  if (code === "ELOOP") return moved();
   const why = code === "" ? "" : ` The system says ${code}.`;
   return new ToolError("ERR_FILE_UNWRITABLE", `${place.relative} was not written.${why}`, "none");
 }

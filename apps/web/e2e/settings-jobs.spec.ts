@@ -93,8 +93,9 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await settled(page);
     await expect(page.getByRole("heading", { level: 1, name: "Scheduled jobs" })).toBeVisible();
     await expect(page.getByText("No scheduled job yet.")).toBeVisible();
-    // No command runs the scheduler yet, so the page must not let a person wait for a job.
-    await expect(page.getByText("Nothing starts by itself yet")).toBeVisible();
+    // The lasting program of this home does not run, so the page must not let a person wait for a job.
+    await expect(page.getByText("Nothing starts by itself now")).toBeVisible();
+    await expect(page.getByText(/ daemon start$/).first()).toBeVisible();
     await expect(page.getByText(/^A job is work with a time: /)).toBeVisible();
     await expect(
       page.getByText(

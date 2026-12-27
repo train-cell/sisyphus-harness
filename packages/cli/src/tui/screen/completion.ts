@@ -1,4 +1,6 @@
-/** What Tab offers: the commands with what comes after them, and files of the project. */
+/** What Tab offers: the commands with what comes after them, files of the project, and after `@` what can go along with the words. */
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { type AutocompleteItem, CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { asSigns } from "../signs.ts";
 import type { Completion } from "../slash.ts";
@@ -12,14 +14,58 @@ const TAKES: Readonly<Record<string, readonly string[]>> = {
 
 /** What Tab offers goes into the line as it is, and the line would hand it on to the terminal. So a name that would act there is left out. */
 class SafeNames extends CombinedAutocompleteProvider {
+  readonly #root: string;
+
+  constructor(
+    commands: ConstructorParameters<typeof CombinedAutocompleteProvider>[0],
+    root: string,
+  ) {
+    super(commands, root, null);
+    this.#root = root;
+  }
+
   override async getSuggestions(
     ...asked: Parameters<CombinedAutocompleteProvider["getSuggestions"]>
   ): ReturnType<CombinedAutocompleteProvider["getSuggestions"]> {
-    const found = await super.getSuggestions(...asked);
+    const [lines, line, column] = asked;
+    const typed = AT.exec((lines[line] ?? "").slice(0, column))?.[1];
+    const found =
+      typed === undefined
+        ? await super.getSuggestions(...asked)
+        : { items: await namesAfter(typed, this.#root), prefix: typed };
     if (found === null) return null;
     const items = found.items.filter(({ value }) => asSigns(value) === value);
     return items.length === 0 ? null : { ...found, items };
   }
+}
+
+/** A word that begins with `@`, up to the cursor. A name in quotes can have a blank. */
+const AT = /(?:^|[\s(])(@(?:"[^"]*|[^\s"]*))$/u;
+const MOST_NAMES = 50;
+
+/** The names of the project that go on with what was typed, one folder at a time. Nothing when it is a whole name already: then Enter sends. */
+async function namesAfter(typed: string, root: string): Promise<AutocompleteItem[]> {
+  const isQuoted = typed.startsWith('@"');
+  const path = typed.slice(isQuoted ? 2 : 1).normalize("NFC");
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
+  const begins = path.slice(folder.length);
+  if (path.startsWith("/") || path.startsWith("~") || folder.split("/").includes("..")) return [];
+  const entries = await readdir(join(root, folder), { withFileTypes: true }).catch(() => []);
+  const names = [
+    ...entries
+      .filter(({ name }) => name !== ".git" && (begins.startsWith(".") || !name.startsWith(".")))
+      .map((entry) => `${entry.name.normalize("NFC")}${entry.isDirectory() ? "/" : ""}`),
+    ...(folder === "" ? ["diff", "staged"] : []),
+  ].filter((name) => name.toLowerCase().startsWith(begins.toLowerCase()));
+  if (names.includes(begins)) return [];
+  return [...new Set(names)]
+    .sort((a, b) => (a < b ? -1 : 1))
+    .slice(0, MOST_NAMES)
+    .map((name) => {
+      const whole = `${folder}${name}`;
+      const value = isQuoted || /\s/u.test(whole) ? `@"${whole}"` : `@${whole}`;
+      return { value, label: name };
+    });
 }
 
 export function completionFor(
@@ -49,7 +95,7 @@ export function completionFor(
       },
     };
   });
-  return new SafeNames(commands, root, null);
+  return new SafeNames(commands, root);
 }
 
 const itemOf = (value: string, description?: string): AutocompleteItem => ({

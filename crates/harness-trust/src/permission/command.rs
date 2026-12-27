@@ -1,6 +1,6 @@
 //! A command: every program in it, the files of its redirections, the places that its arguments name, and what it deletes.
 
-use super::engine::{by_hit, refused, strictest};
+use super::engine::{EVERY, by_hit, outside_job, refused, strictest};
 use super::harmless::DEVICES;
 use super::{CommandLine, Decision, Engine, Request, Ring};
 use crate::error::Code;
@@ -10,6 +10,7 @@ use crate::rules::{
     DELETERS, Hit, LOST, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule,
     unreadable,
 };
+use harness_protocol::contracts_generated::organ_generated::PermissionName;
 use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -272,6 +273,14 @@ impl Judge<'_> {
                 "core:manifest",
                 "the manifest of the organ does not name this program",
             );
+        }
+        let is_named = |names: &[String]| {
+            names
+                .iter()
+                .any(|name| name == EVERY || *name == first.text)
+        };
+        if !self.engine.job_has(PermissionName::ProcessExec, is_named) {
+            return outside_job("the scheduled job of this run does not name this program");
         }
         let hit = self.hit(part);
         let reads_only = hit.as_ref().is_some_and(|hit| hit.reads_only);

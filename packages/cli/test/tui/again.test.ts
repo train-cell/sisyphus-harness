@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { down, many } from "../support/two-models.ts";
-import { Workshop } from "../support/workshop.ts";
+import { bash, Workshop } from "../support/workshop.ts";
 import { Opened, Pauses, until } from "./support/desk.ts";
 
 let shop: Workshop;
@@ -47,7 +47,7 @@ describe("/again EVERY WORDS", () => {
     pauses.fire();
     await until(() => receipts(one.lines).length === 2);
     expect(goals(one.lines)).toEqual(["goal: Πες κάτι", "goal: Πες κάτι"]);
-    expect(pauses.pending).toBe(1);
+    await until(() => pauses.pending === 1);
   });
 
   it("is armed only when a task has ended: during a task there is no pause to fire", async () => {
@@ -100,15 +100,74 @@ describe("/again EVERY WORDS", () => {
     expect(goals(one.lines)).toEqual(["goal: Πες κάτι"]);
   });
 
+  it("ends with the task that the person stops, and with a stop between two of them", async () => {
+    const { one, pauses } = await opened([says(text("Ένα.")), bash("touch x"), says(text("Δύο."))]);
+    await one.desk.submit("/again 1m Πες κάτι");
+    pauses.fire();
+    await one.asks();
+    expect(one.desk.stop()).toBe("stops");
+    await until(() => one.desk.again === null);
+    expect(pauses.pending).toBe(0);
+    expect(one.lines.join("\n")).toContain("/again stops: the task was stopped");
+    await until(() => one.desk.task === null);
+    await one.desk.submit("/again 1m Πες άλλο");
+    expect(pauses.pending).toBe(1);
+    expect(one.desk.stop()).toBe("stops");
+    expect([pauses.pending, one.desk.again]).toEqual([0, null]);
+    expect(one.lines.at(-1)).toContain("/again stops: you have stopped it");
+    // Nothing is left that a stop could end, so the next one leaves.
+    expect(one.desk.stop()).toBe("nothing");
+  });
+
+  it("ends when the money of the day is used up, and says so after the first time", async () => {
+    shop.limits({ day: { max_tokens: 10 } });
+    try {
+      const { one, pauses } = await opened([says(text("Ένα."))]);
+      await one.desk.submit("/again 1m Πες κάτι");
+      expect([pauses.pending, one.desk.again]).toEqual([0, null]);
+      expect(one.lines.join("\n")).toContain("/again stops: the money or the tokens");
+    } finally {
+      shop.limits({});
+    }
+  });
+
+  it("does not count the failure of another goal of the person", async () => {
+    const { one, pauses } = await opened([says(text("Ένα.")), ...many(down(), 9)]);
+    await one.desk.submit("/again 1m Πες κάτι");
+    for (const words of ["Άλλο", "Κι άλλο", "Και τρίτο"]) await one.desk.submit(words);
+    expect(receipts(one.lines).slice(1)).toEqual(Array(3).fill("receipt: failed"));
+    expect([pauses.pending, one.desk.again?.words]).toEqual([1, "Πες κάτι"]);
+  });
+
+  it("says how long it is until the next one, and nothing of it while a task works", async () => {
+    let now = 1_000_000;
+    await shop.scene([says(text("Ένα."))]);
+    const pauses = new Pauses();
+    const one = new Opened(shop, { pauses, clock: () => now });
+    open.push(one);
+    await one.desk.open(undefined);
+    const working = one.desk.submit("/again 10m Πες κάτι");
+    await until(() => one.desk.again !== null);
+    expect(one.desk.again?.leftMs).toBeNull();
+    await working;
+    expect(one.desk.again?.leftMs).toBe(600_000);
+    now += 599_500;
+    expect(one.desk.again?.leftMs).toBe(500);
+    now += 9_000;
+    expect(one.desk.again?.leftMs).toBe(0);
+  });
+
   it("ends after three failures in a row, and says so", async () => {
     // A run that the provider refuses takes three answers of it: one request and its two repeats.
     const { one, pauses } = await opened(many(down(), 9));
     await one.desk.submit("/again 1m Πες κάτι");
     for (let round = 0; round < 2; round += 1) {
+      await until(() => pauses.pending === 1);
       pauses.fire();
       await until(() => receipts(one.lines).length === round + 2);
     }
     expect(receipts(one.lines)).toEqual(["receipt: failed", "receipt: failed", "receipt: failed"]);
+    await until(() => one.desk.again === null);
     expect(pauses.pending).toBe(0);
     expect(one.lines.join("\n")).toContain("three times in a row");
   });

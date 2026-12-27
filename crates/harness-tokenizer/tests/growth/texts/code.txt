@@ -1,0 +1,2282 @@
+# What a model without a measured profile gets (`packages/router/src/profiles/careful.ts`). The
+# kernel shows the same file to the critic.
+_CAREFUL_FILE: Final = DEFAULTS.parent / "policies" / "compaction.json"
+CAREFUL: Final[Json] = json.loads(_CAREFUL_FILE.read_text(encoding="utf-8"))
+
+/** What a program says about itself. Everything else that it says is an event. */
+const REFUSALS: { readonly [code: string]: string } = {
+  ERR_RECORD_PERMISSION:
+    "macOS does not let this program see other windows. Allow it in System Settings, Privacy & Security, Accessibility, and start again",
+};
+
+#[derive(Serialize, Deserialize)]
+struct SearchRequest {
+    project_id: Option<String>,
+    /// The choice to look into every project. Then `project_id` stays empty.
+    #[serde(default)]
+    all_projects: bool,
+    query: String,
+    limit: u32,
+    session_id: Option<String>,
+    except_session_id: Option<String>,
+    /// Only what may go to a model on another computer.
+    #[serde(default)]
+    may_leave: bool,
+    roles: Option<Vec<SessionRole>>,
+    git_branch: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
+    outcome: Option<TerminalState>,
+    cursor: Option<String>,
+    rules: Option<Value>,
+}
+
+OWNER: Final = "evolve"
+# How many days the comparison may take, as the kernel shows the limits of the owner.
+MAX_DAYS: Final = "/trials/max_days"
+# The kernel admits no trial of the engine at this moment, whatever the change is.
+_NOT_NOW: Final = frozenset(
+    {
+        "ERR_TRIAL_LIMIT",
+        "ERR_COOLDOWN",
+        "ERR_PAUSED",
+        "ERR_MONTH_NEGATIVE",
+        "ERR_CHANGE_BRAKE",
+    }
+)
+# With less time than this a trial that somebody has left is not worth going on with. A trial that
+# is short from the beginning needs half of its time.
+ENOUGH_TIME: Final = timedelta(days=1)
+
+fn surface_of(connection: &Connection, run_id: &str) -> Result<Surface> {
+    let surface: String = connection.query_row(
+        "SELECT s.surface FROM runs r JOIN sessions s USING (session_id) WHERE r.run_id = ?1",
+        [run_id],
+        |row| row.get(0),
+    )?;
+    enum_of(&surface)
+}
+
+def _is_with(folder: Path, model_id: str | None) -> bool:
+    """An arm names its model with the provider in front of it, and a case does not."""
+    try:
+        arms = json.loads((folder / "arms.json").read_text(encoding="utf-8"))
+        names = {str(one["model_id"]) for one in arms}
+    except (ValueError, KeyError, TypeError):
+        # intentionally ignored: a file that somebody has damaged says nothing about the costs.
+        return False
+    if not names or model_id is None:
+        return False
+    return all(name == model_id or name.endswith(f"/{model_id}") for name in names)
+
+/** The old texts that one question can carry. */
+function thatFit(texts: readonly { readonly path: string; readonly text: string }[]) {
+  let room = MOST_OLD_BYTES;
+  return texts.filter(({ path, text }) => {
+    if (Buffer.byteLength(text) > MOST_BYTES) return false;
+    const bytes = Buffer.byteLength(JSON.stringify({ path, text }));
+    if (bytes > room) return false;
+    room -= bytes;
+    return true;
+  });
+}
+
+    def times(self, number: int) -> Amount:
+        return Amount(
+            None if self.dollars is None else self.dollars.times(number),
+            None if self.tokens is None else self.tokens.times(number),
+            None if self.minutes is None else self.minutes.times(number),
+        )
+
+  /** Shorter texts first, because the link of a text goes to a shorter one. */
+  #link(): void {
+    const queue = [...this.#node(0).next.values()];
+    for (const at of queue) {
+      const { next, fail } = this.#node(at);
+      const { ends, shorter } = this.#node(fail);
+      this.#node(at).shorter = ends.length > 0 ? fail : shorter;
+      for (const [letter, to] of next) {
+        this.#node(to).fail = this.step(fail, letter);
+        queue.push(to);
+      }
+    }
+  }
+}
+
+    def search_everywhere(self, question: Question) -> Page:
+        """The places of every project. Only a person who is there may ask for that."""
+        if self._owner is None:
+            raise MemoryFailure("ERR_APPROVAL_REQUIRED", "only a person looks into every project")
+        return self._ask(self._owner, {"all_projects": True}, question)
+
+TOKENS: Final = 3_000
+# So many words and signs in a row that the teacher wrote are a copy and no coincidence.
+ROW: Final = 12
+# A shorter answer (`4`, `yes`) also stands in texts that do not give it away.
+ANSWER_LETTERS: Final = 8
+_WORD: Final = re.compile(r"\w+|[^\w\s]")
+# From here on a sign has three bytes or more: the many accents of old Greek, Chinese, pictures.
+_THREE_BYTES: Final = "\u0800"
+
+  /** A failure of the record itself. It wins over every other reason, because no receipt can be written. */
+  broken(error: unknown): void {
+    if (this.#stop?.kind !== "broken") this.#stop = { kind: "broken", error };
+    this.#controller.abort();
+  }
+
+/**
+ * Which tools a run has, and which of them the model was shown (plan §7.2). The direct ones are fixed when the run begins,
+ * because they are part of the prefix. Everything else is on the shelf: it can be found, loaded and called, and nothing of
+ * that touches the prefix.
+ */
+import type { TaskContract } from "@harness/runtime";
+import { CORE, CORE_TOOLS } from "../core/names.ts";
+import { ToolError } from "../errors.ts";
+import { search, type ToolRegistry, unknownTool } from "../registry.ts";
+import type { ToolSettings } from "../settings.ts";
+import type { Tool } from "../tool.ts";
+
+/**
+ * The flags of this package (plan 5.4, 4 rule 6). Everything that a session can do without has one, and each is off until a
+ * measured benefit is proven. With all of them off a session is the plain baseline: the context grows, the runtime cuts
+ * the middle out of long outputs, and a full window is an error with choices.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import { ContextError } from "./errors.ts";
+
+export interface Probation {
+  /**
+   * The text as it would be stored. What corrections have added to a skill since it was shown stays in it, and the person has
+   * to see that before the yes.
+   */
+  whole(draft: Draft, text: string): Promise<string>;
+  /** Stores this very text, or throws when it is not the whole one any more. */
+  stage(draft: Draft, text: string, bare: string): Promise<Candidate>;
+}
+
+/** What there is of one artifact. At least one of the two is there. */
+export interface Shelved {
+  readonly live: Version | null;
+  /** Newer than the live one, and not yet decided. */
+  readonly waiting: Version | null;
+  /** The highest number that the store has, also of a version that the person did not want. The next one comes after it. */
+  readonly highest?: string;
+  /** The text that is in place, when a person has written over it by hand. Then it is theirs, like a file of their own. */
+  readonly edited?: OwnFile;
+}
+
+/** The handoff of a compaction in the kernel: one for each session and epoch, whoever writes it and how often (plan H6, A). */
+import type { JsonValue, KernelClient } from "@harness/protocol";
+import { codeOf } from "../errors.ts";
+import type { PinnedState } from "../state.ts";
+
+/// `route.record`: keeps a decision, once for each step of a run.
+pub fn record(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    harness_protocol::validate("RouteDecision", params)
+        .map_err(|error| KernelError::params(&error))?;
+    write(
+        context,
+        "route.record",
+        params,
+        |ledger, tx, decision: Value| {
+            check_places(context, &decision)?;
+            let recorded = routes::record_in(ledger, tx, &decision)?;
+            serde_json::to_value(recorded).map_err(|error| LedgerError::Internal(error.to_string()))
+        },
+    )
+}
+
+/**
+ * Feature flags as data (plan 5.4, H2 `feature-flag`). Every behavior of this package that a run can do without has one
+ * entry here, and its default is off until a measured benefit is proven. With every flag off the runtime is the plain
+ * single-worker baseline, `ours-all-off`.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import { RuntimeError } from "../errors.ts";
+
+/// Every decision of this build carries its answer, so a decision without one is reviewed: it was written by another
+/// build or edited by hand, and its answer is not known.
+fn finish(answer: Option<Value>) -> Verdict {
+    match answer {
+        Some(answer) => Verdict::Finish(answer),
+        None => Verdict::Review("the decision holds no answer"),
+    }
+}
+
+/** Reads how long a provider asks to wait: `retry-after-ms`, or `retry-after` as seconds or as a date (RFC 9110). */
+export function retryAfterMs(
+  headers: Readonly<Record<string, string>>,
+  nowMs: number,
+): number | null {
+  const byName = new Map(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
+  const exact = number(byName.get("retry-after-ms"));
+  if (exact !== null) return Math.ceil(exact);
+  const text = byName.get("retry-after");
+  const seconds = number(text);
+  if (seconds !== null) return Math.ceil(seconds * 1000);
+  // Only the form of HTTP. `Date.parse` alone would read "-5" as a day of the year 2001.
+  const date = /^[A-Z][a-z]{2,8}, .* GMT$/.test(text ?? "") ? Date.parse(text ?? "") : Number.NaN;
+  return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
+}
+
+const typescript = (id: string): Language => ({ server: "typescript", id });
+const KNOWN: { readonly [ending: string]: Language } = {
+  ".ts": typescript("typescript"),
+  ".mts": typescript("typescript"),
+  ".cts": typescript("typescript"),
+  ".tsx": typescript("typescriptreact"),
+  ".js": typescript("javascript"),
+  ".mjs": typescript("javascript"),
+  ".cjs": typescript("javascript"),
+  ".jsx": typescript("javascriptreact"),
+  ".py": { server: "python", id: "python" },
+  ".pyi": { server: "python", id: "python" },
+  ".rs": { server: "rust", id: "rust" },
+  ".c": { server: "cpp", id: "c" },
+  ".h": { server: "cpp", id: "c" },
+  ".cc": { server: "cpp", id: "cpp" },
+  ".cpp": { server: "cpp", id: "cpp" },
+  ".hpp": { server: "cpp", id: "cpp" },
+  ".rb": { server: "ruby", id: "ruby" },
+  ".kt": { server: "kotlin", id: "kotlin" },
+  ".sh": { server: "shell", id: "shellscript" },
+};
+
+/// The real folder behind a name, or nothing when none is there.
+fn folder_of(named: &Path, closed: &Closed) -> Result<Option<String>, KernelError> {
+    // A relative name would mean another folder wherever the kernel was started, and a `..` says that the owner means another place than
+    // the one that a reader sees.
+    if !named.is_absolute() || named.components().any(|part| part == Component::ParentDir) {
+        return Err(invalid("a folder starts at the root and has no `..`"));
+    }
+    let Some(place) = closed.folder(named).map_err(invalid)? else {
+        return Ok(None);
+    };
+    let text = place.into_os_string().into_string();
+    text.map(Some)
+        .map_err(|_| invalid("the name of a folder is no text"))
+}
+
+use crate::app::App;
+use crate::errors::KernelError;
+use crate::session::{Claims, Principal};
+use harness_ledger::commands::{Begun, CommandKey};
+use harness_ledger::{Ledger, Space};
+use harness_protocol::error::{Code, ContractError};
+use harness_protocol::validate;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use std::sync::{Arc, PoisonError};
+
+export interface AttemptFailure {
+  /** Null: a repeat would fail the same way. */
+  readonly kind: FailureClass | null;
+  /** A state reason of the run, when this failure ends it. */
+  readonly reason: string;
+  readonly status: number | null;
+  readonly retryAfterMs: number | null;
+}
+
+  #body(first: Piece): ReadableStream<Uint8Array> {
+    let piece: Piece | null = first;
+    return new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        try {
+          for (;;) {
+            const now: Piece = piece ?? (await this.#next());
+            piece = null;
+            if (now.data_base64 !== "") controller.enqueue(Buffer.from(now.data_base64, "base64"));
+            if (now.has_ended) {
+              this.close();
+              controller.close();
+              return;
+            }
+            if (now.data_base64 !== "") return;
+          }
+        } catch (error) {
+          this.close();
+          controller.error(
+            this.#signal?.aborted
+              ? this.#signal.reason
+              : failureOf(codeOf(error), messageOf(error)),
+          );
+        }
+      },
+      cancel: () => this.#stop(),
+    });
+  }
+
+/** The tokens of each message, as upper bounds. */
+export async function sizesOf(
+  messages: readonly ContextMessage[],
+  counter: TokenCounter,
+): Promise<number[]> {
+  const sizes: number[] = [];
+  for (const message of messages) {
+    const counted = await counter.count(textOf(message));
+    if (!counted.available) {
+      throw new ContextError(
+        "ERR_COUNT_UNAVAILABLE",
+        `the messages cannot be counted: ${counted.reason}`,
+      );
+    }
+    sizes.push(counted.count.upper_bound + AROUND);
+  }
+  return sizes;
+}
+
+/// A command that nothing refuses any more.
+pub(super) struct Ready {
+    pub project: String,
+    pub root: String,
+    /// It may change something in the project.
+    pub can_write: bool,
+    pub redactor: Redactor,
+    /// The approval, and the action as it is now.
+    pub approval: Option<(Id, Action)>,
+}
+
+  /** Removes everything that has had its 24 hours. */
+  async sweep(): Promise<void> {
+    for (const id of await this.#ids()) {
+      try {
+        if (this.#isOver(await this.#endOf(id))) await this.remove(id);
+      } catch (error) {
+        // One that cannot be removed keeps no other one alive.
+        this.#onProblem(error);
+      }
+    }
+  }
+
+/** Runs the body of an async function. The answer comes when the machine has ended. It throws only when the machine itself is broken. */
+export async function runInSandbox(
+  script: string,
+  tools: CodemodeTool[],
+  limits: ScriptLimits,
+  signal: AbortSignal,
+): Promise<CodemodeResult> {
+  const ends: Promise<void>[] = [];
+  const sandbox = new CodemodeSandbox({
+    tools,
+    timeoutMs: Math.min(MOST_MS, limits.timeoutMs),
+    memoryLimitBytes: limits.memoryBytes,
+    onWorkerStarted: (exited) => ends.push(exited),
+  });
+  try {
+    return await sandbox.execute(script, { signal });
+  } finally {
+    await sandbox.close();
+    // The machine is told to stop. The answer waits until it has.
+    await Promise.race([Promise.all(ends), pause(WORKER_END_MS, undefined, { ref: false })]);
+  }
+}
+
+/// Why two notes belong together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeKind {
+    /// The first one was made from the second one.
+    MadeFrom,
+    /// The first one corrects the second one.
+    Corrects,
+    /// Both answer the same question, and nobody has said which one is right.
+    SameQuestion,
+}
+
+impl Reason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Foreground => "foreground",
+            Self::Memory => "memory",
+            Self::MemoryUnknown => "memory_unknown",
+            Self::Load => "load",
+            Self::LoadUnknown => "load_unknown",
+            Self::Gpu => "gpu",
+            Self::Battery => "battery",
+            Self::BatteryUnknown => "battery_unknown",
+            Self::Heat => "heat",
+        }
+    }
+}
+
+  #begin(
+    name: SpanName,
+    turn: number,
+    parent: string | null,
+    id: string,
+    attributes: SpanAttributes,
+    startedMs?: number,
+  ): EndSpan {
+    const started = startedMs ?? this.#clock.now();
+    let ended = false;
+    return (given = {}, status: SpanStatus = "OK") => {
+      if (ended) return;
+      ended = true;
+      const finished = this.#clock.now();
+      const row: NewSpan = {
+        span_id: id,
+        trace_id: this.#runId,
+        parent_span_id: parent,
+        session_id: this.#sessionId,
+        turn_index: turn,
+        name,
+        start_ns: this.#ns(started),
+        end_ns: this.#ns(Math.max(started, finished)),
+        status,
+        // The lease of the worker is on every row, so a row says which worker wrote it.
+        attributes: { lease_epoch: this.#epoch, turn_index: turn, ...attributes, ...given },
+        events: [],
+      };
+      if (name === NAME_OF_TURN) this.#hold(row);
+      else this.#enqueue(row);
+    };
+  }
+
+export interface ToolHooks {
+  /**
+   * All `PreToolUse` hooks, joined into one answer. An error counts as a refusal. The call id names the call that the hooks
+   * belong to, so that their spans hang below it (plan §15).
+   */
+  before(input: HookInput, signal: AbortSignal, callId?: string): Promise<HookDecision>;
+  /** The `PostToolUse` hooks. They only look: an error is written down and changes nothing. */
+  after?(input: HookInput, outcome: Outcome, signal: AbortSignal, callId?: string): Promise<void>;
+}
+
+/** Runs every check, one after the other, because two of them may use the same files. */
+export async function runChecks(
+  checks: readonly AcceptanceCheck[],
+  runner: CheckRunner | undefined,
+  journal: Journal,
+  signal: AbortSignal,
+  grace: Grace,
+): Promise<CheckResult[]> {
+  const results: CheckResult[] = [];
+  for (const check of checks) {
+    if (signal.aborted) break;
+    const result = await decide(check, runner, signal, grace);
+    results.push(result);
+    await journal.event({
+      type: "status",
+      payload: { phase: "check", required: check.required, ...result },
+    });
+  }
+  return results;
+}
+
+/**
+ * `Canberra, not Sydney` is the right answer to one question and no way to work. As a rule it would only repeat that answer,
+ * and a test with the same question would let every such rule pass.
+ */
+const isContent = (expects: readonly Expectation[], { acts }: Round): boolean =>
+  expects.some((item) => item.kind === "uses" && !item.places.includes("command")) &&
+  acts.every((act) => act.kind !== "write" || PROSE.test(act.target));
+
+    def _text(self, skills: list[Skill], number: int) -> str:
+        left = len(self.named()) - number
+        more = f"- {left} more: look for them by words.\n" if left else ""
+        return HEAD + "".join(_line(skill) for skill in skills[:number]) + more
+
+use crate::blobs;
+use crate::clock::utc_input;
+use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
+use crate::error::{LedgerError, Result};
+use crate::ledger::{Ledger, Space};
+use rusqlite::Transaction;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/** The equal lines around a sure pair belong together too. */
+function spread(
+  old: readonly string[],
+  now: readonly string[],
+  places: Map<number, number>,
+  taken: Set<number>,
+  [from, to]: Pair,
+): void {
+  for (const step of [1, -1]) {
+    for (let at = step === 1 ? 0 : -1; ; at += step) {
+      const [a, b] = [from + at, to + at];
+      if (old[a] === undefined || old[a] !== now[b] || places.has(a) || taken.has(b)) break;
+      places.set(a, b);
+      taken.add(b);
+    }
+  }
+}
+
+/// Bytes that unprivileged users may still write on the file system of `folder`.
+pub fn available_bytes(folder: &Path) -> Result<u64> {
+    let stats = nix::sys::statvfs::statvfs(folder)
+        .map_err(|error| LedgerError::Internal(format!("cannot read the free space: {error}")))?;
+    let blocks = u64::from(stats.blocks_available());
+    Ok(blocks.saturating_mul(stats.fragment_size()))
+}
+
+  async #send(key: string, payload: JsonValue): Promise<OutboxRecord> {
+    const { outbox } = await this.#kernel.call("ledger.outbox_enqueue", {
+      target: targetOf(this.sessionId),
+      key: `session/${this.sessionId}/${key}`,
+      payload,
+      next_retry_utc: new Date().toISOString(),
+    });
+    return outbox;
+  }
+}
+
+use harness_tokenizer::count::{Counted, Found, Here, ReadError, Reader, SearchError};
+use harness_tokenizer::filters::Filtered;
+use harness_trust::sandbox::only_streams;
+use nix::sys::resource::{UsageWho, getrusage};
+use nix::sys::time::TimeValLike;
+use nix::unistd::{Pid, getppid};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
+
+/** One learner after the other, also when they are in different programs: a lock in the kernel around one piece of work. */
+import { randomUUID } from "node:crypto";
+import type { KernelClient } from "@harness/protocol";
+import { codeOf } from "../errors.ts";
+
+    /// True when the lease has no open connection, and had no sign of life for `GRACE`.
+    pub fn lost(&self, run_id: &str, epoch: i64, now: Instant) -> bool {
+        self.lock()
+            .get(&(run_id.to_owned(), epoch))
+            .is_none_or(|life| !life.lives(now))
+    }
+
+/// Failed changes, one after the other.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InARow {
+    /// Of one model. It has level 0 then.
+    pub model: u32,
+    /// Of anybody. All changes wait for the owner then.
+    pub all: u32,
+}
+
+#[test]
+fn the_list_knows_which_effect_of_which_run_a_command_is() {
+    let home = tempfile::tempdir().unwrap();
+    let guards = Guards::open(home.path()).unwrap();
+    let entry = guards.enter("run-1", 1, "worker/cmd-1").unwrap();
+    assert!(guards.effects_running("run-1").is_empty());
+    entry.is_effect("effect-1");
+    assert_eq!(guards.effects_running("run-1"), ["effect-1"]);
+    // Another run hears nothing about it.
+    assert!(guards.effects_running("run-2").is_empty());
+    drop(entry);
+    assert!(guards.effects_running("run-1").is_empty());
+}
+
+export const FIELD_KINDS = ["text", "number", "date", "password", "payment", "unknown"] as const;
+export type FieldKind = (typeof FIELD_KINDS)[number];
+export const FILE_ACTIONS = ["open", "save", "create", "rename", "move", "copy", "delete"] as const;
+export type FileAction = (typeof FILE_ACTIONS)[number];
+export const LANGUAGES = ["en", "el"] as const;
+export type Language = (typeof LANGUAGES)[number];
+
+    def began(self, header: Mapping[str, Any]) -> None:
+        """The kernel knows of a run before its first attempt, so nobody can keep one back."""
+        for run in arena_runs(header, [], {}, None):
+            wish: Json = {"command_id": f"{run['arena_run_id']}.begin", **run}
+            self._system.call("arena.record_run", wish)
+
+    #[test]
+    fn a_file_with_tables_but_no_record_is_damaged() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute("CREATE TABLE stray (z INTEGER)", [])
+            .unwrap();
+        let error = run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap_err();
+        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+    }
+
+/// Ends what is left of the changes that have ended, and ends a change whose switch has left its part without a whole version. Who asks for
+/// something else does not wait for the store: the next one who comes by does it then.
+pub fn tidy(app: &App) {
+    match app.store_acts.try_lock() {
+        Ok(_one_at_a_time) => tidy_held(app),
+        Err(TryLockError::Poisoned(_one_at_a_time)) => tidy_held(app),
+        Err(TryLockError::WouldBlock) => {}
+    }
+}
+
+//! The way out to a provider: HTTP/1.1 over TLS, to exactly the address that the broker has checked. The certificate of the host is
+//! checked against the roots that the system keeps, no redirect is followed, no proxy or key comes from the environment, and a
+//! request can be stopped at any moment.
+
+fn write(home: &Path, passphrase: &Path, said: &str) -> Result<(), Box<dyn Error>> {
+    let secret = Secret::new(std::fs::read(passphrase)?)?;
+    // The least that a vault may cost: a test opens one often.
+    let vault = VaultStore::open_with(&home.join("secrets/vault.enc"), &secret, Cost::LOWEST)?;
+    let approvals = Approvals::new(
+        Arc::new(MemoryApprovals::default()),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&vault)?,
+    );
+    if said.trim().is_empty() {
+        return Ok(());
+    }
+    let said: Value = serde_json::from_str(said)?;
+    let place = home.join("state/ledger.sqlite");
+    let ledger = Ledger::open(&place, Arc::new(SystemClock), Arc::new(RandomIds))?;
+    ledger.write(|tx| word::write_in(&ledger, tx, &approvals, &said, false))?;
+    Ok(())
+}
+
+impl Worker {
+    /// The effects of commands that still run, or the refusal of a run whose worker lives.
+    pub(super) fn running(self) -> Result<Vec<String>> {
+        match self {
+            Self::Alive => Err(LedgerError::WorkerAlive),
+            Self::Lost(running) => Ok(running),
+        }
+    }
+}
+
+fn ended(connection: &Connection) -> Result<Vec<Ended>> {
+    let mut statement = connection.prepare_cached(ENDED)?;
+    let found = statement.query_map([LOOKED_AT], |row| {
+        let (begin, end): (Option<String>, Option<String>) = (row.get(11)?, row.get(12)?);
+        Ok(Ended {
+            run_id: row.get(0)?,
+            is_below: row.get(1)?,
+            group: Group {
+                provider_id: row.get(2)?,
+                model_id: row.get(3)?,
+                model_revision: row.get(4)?,
+                policy: row.get(5)?,
+                task_class: row.get(6)?,
+                language: row.get(7)?,
+                project_type: row.get(8)?,
+            },
+            has_succeeded: row.get(9)?,
+            has_a_passed_check: row.get(10)?,
+            times: begin.zip(end),
+            asked: row.get(13)?,
+        })
+    })?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
+  /** A refusal of the kernel before the command began has done nothing. The record of the kernel says which one it was. */
+  async #fate(error: unknown, before: number | null): Promise<"none" | "unknown"> {
+    if (!(error instanceof KernelError) || error.outcome === "unknown_outcome") return "unknown";
+    if (error.outcome === "not_sent") return "none";
+    const now = await this.#openCommands();
+    return now === null || before === null || now > before ? "unknown" : "none";
+  }
+
+export class OutputFilters {
+  readonly #options: OutputFiltersOptions;
+  /** By the handle of the whole output. */
+  readonly #shown = new Map<string, Shown>();
+  readonly #asked = new Map<string, { times: number; readonly handles: Set<string> }>();
+  #failures = 0;
+
+use crate::app::App;
+use crate::errors::{KernelError, short};
+use crate::rollout::{Way, wrong_step};
+use crate::trust::{OWNER, call, system};
+use harness_ledger::evolution::candidates::{self, CandidateStatus as Status};
+use harness_ledger::evolution::{gate as kept, proposals, rollout};
+use harness_ledger::runs::HOME_PROJECT;
+use harness_ledger::sealed_approvals::{self, Row};
+use harness_ledger::{Ledger, LedgerError, Space, runs};
+use harness_protocol::contracts_generated::eval_generated::{
+    ApprovalDecision, ApprovalKind, ApprovalRecord, ApprovalScope,
+};
+use harness_protocol::contracts_generated::rpc_generated::{Id, PrincipalKind, SemVer, Sha256};
+use harness_trust::approvals::{
+    Action, Answered, Approvals, CHANGE, Decider, Effect, Question, Sealed,
+};
+use harness_trust::permission::Ring;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, json};
+use std::time::Duration;
+
+//! Economics of a candidate: what its trial costs, what it is expected to save and what it has saved over 30 days, in dollars, in tokens
+//! and in minutes of a person. The three stand side by side: they are never added and never converted. A change on which nobody decides
+//! needs either an exempt reason (safety or correctness) or an expected saving that is more than the cost (plan §10.5, H10 "Rank"). What it
+//! has really saved is measured later, and stands beside it.
+
+fn of_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceRecord> {
+    Ok(DeviceRecord {
+        device_id: row.get(0)?,
+        device_name: row.get(1)?,
+        token_sha256: row.get(2)?,
+        paired_at_utc: row.get(3)?,
+        last_seen_utc: row.get(4)?,
+        revoked_at_utc: row.get(5)?,
+        owner_mark: row.get(6)?,
+    })
+}
+
+/**
+ * A run that asks no model itself (plan §8.3). A program leads it, and runs below it do the work. For everybody else it is a run like any
+ * other: it has a goal, a time, checks that decide, a receipt, and a conversation with which somebody can go on.
+ */
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { type ContractTypes, canonicalJson, decode } from "@harness/protocol";
+import { type Clock, systemClock } from "../clock.ts";
+import { codeOf, RuntimeError } from "../errors.ts";
+import type {
+  Interruption,
+  NewEvent,
+  ResultReceipt,
+  RunEvent,
+  RunStore,
+  WrittenEvent,
+} from "../kernel/run-store.ts";
+import { RunControl } from "./control.ts";
+import { Journal, type Observer } from "./journal.ts";
+import type { CheckResult, CheckRunner, TaskContract } from "./ports.ts";
+import { receiptOf } from "./receipt.ts";
+import type { RunResult } from "./run-task.ts";
+import { DEFAULT_SETTINGS } from "./settings.ts";
+import { endOfTime, NO_USE, timeForChecks, type Usage } from "./spend.ts";
+import { repairText, runChecks, verdict } from "./verify.ts";
+
+const fn row(
+    name: &'static str,
+    who: &'static [Who],
+    scope: Scope,
+    writes: bool,
+    state: State,
+) -> Spec {
+    Spec {
+        name,
+        who,
+        scope,
+        writes,
+        state,
+        repeat: Repeat::Read,
+        params: Params::Unset,
+        answer: Answer::Unset,
+    }
+}
+
+/** The best matches for some words among these tools, the best first. Accents and capitals do not count. */
+export function search(tools: readonly Tool[], words: string, limit: number): Tool[] {
+  const catalog = tools.map((tool) => ({
+    name: tool.name,
+    description: folded(`${tool.line ?? ""} ${tool.description}`),
+    inputSchema: tool.parameters as { [key: string]: unknown },
+  }));
+  const found = searchCatalog({ tools: catalog, namespaces: [] }, folded(words), limit);
+  return found.flatMap((hit) => tools.find((tool) => tool.name === hit.name) ?? []);
+}
+
+/// The rows that a question found. One that is no record any more does not keep anybody from the others.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rows {
+    pub good: Vec<Row>,
+    /// The IDs of the others.
+    pub unreadable: Vec<String>,
+}
+
+/// Pins an organ, or lets it go. A pinned one that was archived stays archived until somebody restores it.
+pub fn pin_in(tx: &Transaction<'_>, organ_id: &str, pinned: bool) -> Result<OrganMetrics> {
+    tx.execute(
+        "UPDATE organ_metrics SET pinned = ?2 WHERE organ_id = ?1",
+        params![organ_id, i64::from(pinned)],
+    )?;
+    load(tx, organ_id)
+}
+
+    def remember(self, claim: Claim, *, session: str = "") -> Remembered:
+        """Keeps a claim. One that is there already gets the session as another observation, when a
+        person has said it there. A model that repeats it has observed nothing."""
+        with self.fresh():
+            known = self._same(claim)
+            is_new = known is None
+            if known is None:
+                known = self._write(claim, session)
+            elif session and claim.origin == _PERSON:
+                self._observe(known, session)
+            return self._settled(known.note_id, is_new=is_new)
+
+/** The stable code of any error of this project (runtime, kernel client, contracts), else a general one. */
+export function codeOf(error: unknown, fallback = "ERR_INTERNAL"): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.startsWith("ERR_") ? code : fallback;
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Status {
+    pub is_on: bool,
+    pub since_ms: Option<i64>,
+    pub until_ms: Option<i64>,
+    pub may_run: Vec<Work>,
+    pub limit: Cap,
+    pub reason: Option<String>,
+    /// True while the program that stops the machine from sleeping runs.
+    pub keeps_awake: bool,
+    /// How the last away mode of this kernel ended.
+    pub ended: Option<Ended>,
+}
+
+//! `promotion.check_part`, `promotion.evaluate`, `promotion.decision`, `promotion.ask_critic`, `arena.look` and `profiles.verify`: whether a change may go on
+//! (plan §8.1, §10.3, §11.4, H11). Each names what it is about. None of them takes a verdict.
+
+def rows_of(system: KernelClient) -> list[Json]:
+    rows: list[Json] = []
+    cursor = None
+    while True:
+        page = system.call("flags.list", {"cursor": cursor})
+        rows += page["items"]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return rows
+
+const FORMS: readonly [string, RegExp][] = [
+  [
+    "private key",
+    /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g,
+  ],
+  ["key", /\bsk-(?:ant-|proj-|or-|svcacct-)?[A-Za-z0-9_-]{20,}/g],
+  ["key", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/g],
+  ["key", /\bgithub_pat_[A-Za-z0-9_]{40,}/g],
+  ["key", /\bglpat-[A-Za-z0-9_-]{20,}/g],
+  ["key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+  ["key", /\bAIza[A-Za-z0-9_-]{35}/g],
+  ["key", /\bxox[abeoprs]-[A-Za-z0-9-]{10,}/g],
+  ["key", /\bhf_[A-Za-z0-9]{30,}\b/g],
+  ["key", /\bnpm_[A-Za-z0-9]{36}\b/g],
+  ["token", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}/g],
+];
+/** The word before a value says that the value is a secret. The word stays, so that the text still makes sense. */
+const BEARER = /\b(Bearer|Basic)(\s+)[A-Za-z0-9+/_.~=-]{16,}/g;
+
+/// Reads a protocol enum back from its stored text. A text that the build does not know is a
+/// damaged or newer record, never a default.
+pub fn enum_of<T: DeserializeOwned>(text: &str) -> Result<T> {
+    serde_json::from_value(Value::String(text.to_owned()))
+        .map_err(|_| LedgerError::Corrupt(format!("stored value {text:?} is not known")))
+}
+
+  /** Only the first one that waits may begin, so a change is not passed by the reads after it. */
+  #next(): void {
+    for (let first = this.#waiting[0]; first !== undefined; first = this.#waiting[0]) {
+      const free = first.change ? this.#reading === 0 : this.#reading < this.#width;
+      if (this.#changing || !free) return;
+      this.#waiting.shift();
+      if (first.change) this.#changing = true;
+      else this.#reading += 1;
+      first.go();
+    }
+  }
+}
+
+  /** A file that another part has changed too is a mixture now. It is announced once more, as what it is. */
+  async #arrived(callId: string, was: readonly Announced[]): Promise<void> {
+    const others: Announced[] = [];
+    for (const one of was) {
+      const after_sha256 = await digestIn(this.#root, one.path);
+      if (after_sha256 !== one.after_sha256) others.push({ ...one, after_sha256 });
+    }
+    if (others.length > 0) await this.#announce(callId, others);
+  }
+
+use crate::ability::{Policy, lowest_in};
+use crate::app::App;
+use crate::errors::{KernelError, short};
+use crate::methods::promotion::organ_kind;
+use crate::rollout::needed_level;
+use harness_guards::killswitch::Part;
+use harness_ledger::evolution::candidates::{Mode, TrustRing};
+use harness_ledger::evolution::proposals::Author;
+use harness_ledger::{LedgerError, Transaction};
+use harness_protocol::contracts_generated::artifact_generated::{
+    ArtifactKind, ArtifactManifest, TrustRing as StoredRing,
+};
+use harness_store::{Change, stricter};
+use harness_trust::paths::Ring0List;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+from harness_memory.curator.catalog import Catalog, Listing
+from harness_memory.curator.choose import Choice, Chooser
+from harness_memory.curator.consolidate import Consolidation, Consolidator
+from harness_memory.curator.curator import Curator, Review
+from harness_memory.curator.shelf import Shelf, Sources
+from harness_memory.curator.skill import Skill
+from harness_memory.curator.tokens import Tokens
+from harness_memory.curator.words import Words
+
+    def open(self, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
+        root = Path(self.root)
+        root.mkdir(mode=0o700, exist_ok=True)
+        root.chmod(0o700)
+        Path(self.attempts).mkdir(mode=0o700, exist_ok=True)
+        for place, files in ((self.old, old), (self.new, new)):
+            lay(Path(place), files)
+        self.check(old, new)
+        # Who knows a name can go through. Nobody can ask which names there are.
+        root.chmod(0o100)
+
+def moment_of(name: str, text: str, *, is_end: bool = False) -> datetime:
+    """The moment that a member names. A bare day starts at its first second in UTC, and as an end
+    it still belongs to the time: the end is the start of the next day."""
+    try:
+        if _DAY.match(text):
+            day = datetime.combine(date.fromisoformat(text), datetime.min.time(), UTC)
+            return day + timedelta(days=1) if is_end else day
+        moment = datetime.fromisoformat(text)
+        if moment.tzinfo is None:
+            raise ValueError
+        return moment.astimezone(UTC)
+    except (ValueError, OverflowError):
+        raise MemoryFailure(
+            "ERR_NOTE_MEMBER",
+            f"{name} is a day (2026-12-31) or a moment with its zone (…T10:00:00Z)",
+        ) from None
+
+  /** What a change would cost now. `sentTokens` is an upper bound of what the provider has read so far. */
+  propose(next: Partial<Setup>, sentTokens: number): ChangePlan {
+    const plan = planChange(this.#setup, next, this.#messages.length === 0 ? 0 : sentTokens);
+    this.#plans.add(plan);
+    return plan;
+  }
+
+/// Keeps what is live now as good.
+pub fn keep_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    why: Why,
+    items: &Items,
+    experiment_id: Option<&str>,
+) -> Result<GoodState> {
+    let state_id = ledger.new_id("good");
+    let items = json!(items);
+    tx.execute(
+        "INSERT INTO good_states (state_id, why, items_json, items_sha256, through, experiment_id, made_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            state_id,
+            why.word(),
+            canonical(&items),
+            digest(&items),
+            brake::newest_end(tx)?,
+            experiment_id,
+            ledger.now()
+        ],
+    )?;
+    load_on(tx, &state_id)
+}
+
+def parse_xml(body: bytes, base: str) -> Parsed:
+    """The items of an Atom or RSS 2.0 document. `base` is the address of the feed."""
+    check_size(body)
+    root = _tree(text_of(body))
+    if root.tag == ATOM + "feed":
+        return _collect(root.findall(ATOM + "entry"), _atom_item)
+    if root.tag == "rss" and root.find("./channel") is not None:
+        return _collect(root.findall("./channel/item"), _rss_item)
+    raise refuse("ERR_FEED_SHAPE", "the document is neither an Atom nor an RSS 2.0 feed")
+
+async function askNow(
+  judges: Judges,
+  { tool, summary, request }: About,
+  answer: PermissionAnswer,
+  signal: AbortSignal,
+  answeredBy?: "person",
+): Promise<Decision> {
+  const question = { tool, summary, request, answer, hookAsk: null };
+  const decision = await askSomebody(judges, question, false, signal, answeredBy);
+  if (!decision.allow) return decision;
+  return (await rulesChanged(judges.kernel, [request], [question], signal)) ?? decision;
+}
+
+/// What the machine says, and whether work that nobody waits for may begin.
+pub fn machine(context: &Context<'_>) -> Result<Value, KernelError> {
+    let app = context.app;
+    let reading = app.guards.reading();
+    let foreground = Guards::foreground(&app.ledger)?;
+    let (power, percent) = match reading.battery {
+        Battery::None => ("none", None),
+        Battery::Mains { percent } => ("mains", percent),
+        Battery::Battery { percent } => ("battery", Some(percent)),
+        Battery::Unknown => ("unknown", None),
+    };
+    Ok(json!({
+        "memory": reading.memory,
+        "memory_free_percent": reading.memory_free_percent,
+        "memory_total_bytes": reading.memory_total_bytes,
+        "load_per_core": reading.load_per_core,
+        "gpu_busy_percent": reading.gpu_busy_percent,
+        "power": power,
+        "battery_percent": percent,
+        "heat": reading.heat,
+        "foreground_runs": foreground,
+        "background_waits_for": pressure::reasons(&reading, foreground),
+        "away": status(context),
+    }))
+}
+
+/// Every file below the folder in the order of its name. A link is no part of the kit.
+fn files_of(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let (mut open, mut files) = (vec![folder.to_owned()], Vec::new());
+    while let Some(folder) = open.pop() {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                open.push(entry.path());
+            } else if kind.is_file() {
+                files.push(entry.path());
+            } else {
+                return Err(io::Error::from(io::ErrorKind::InvalidInput));
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+    fn drop_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError> {
+        let (kind, id) = reference_parts(reference)?;
+        blobs::remove_ref(&self.ledger, sha256, &kind, &id)
+            .map(|_| ())
+            .map_err(from_ledger)
+    }
+
+export interface RunSettings {
+  readonly maxOutputTokens: number;
+  /** What the model reads of one tool result. The rest stays behind a handle. */
+  readonly maxToolOutputBytes: number;
+  /** Calls that run at the same time, when none of them changes anything. */
+  readonly parallelism: number;
+  readonly retry: RetryRule;
+  readonly sharedRetries: number;
+  readonly patience: Patience;
+  /** How long a tool, a gate or a check may still take after the run was stopped. */
+  readonly graceMs: number;
+  /** Answers in a row that may be refused, each for another reason, before the run gives up. */
+  readonly maxRefusedAnswers: number;
+  /** Answers that a reader (`StreamWatch`) may stop in one run. After that it reads along no more. */
+  readonly maxStoppedAnswers: number;
+}
+
+/// How long a start waits, when another instance holds the lock, for the lock to be freed or for the holder to answer.
+const HOLDER_WAIT: Duration = Duration::from_secs(5);
+/// The pause between two rounds of trying the lock and the socket.
+const ROUND: Duration = Duration::from_millis(50);
+
+  private constructor(options: CodeIntelOptions, code: KernelCode, contract: TaskContract) {
+    const { kernel, patienceMs } = options;
+    this.#code = code;
+    this.#servers = new LanguageServers(code, contract.project.root);
+    const servers = this.#servers;
+    const patience = patienceMs === undefined ? {} : { patienceMs };
+    this.watch = new DiagnosticsWatch({ contract, kernel, code, servers, ...patience });
+    this.tools = codeTools({ kernel, code, servers, watch: this.watch });
+  }
+
+/** A member of a value of unknown form, or undefined. */
+export function member(value: JsonValue | undefined, ...names: string[]): JsonValue | undefined {
+  let at = value;
+  for (const name of names) {
+    if (typeof at !== "object" || at === null || Array.isArray(at)) return undefined;
+    at = Object.hasOwn(at, name) ? at[name] : undefined;
+  }
+  return at;
+}
+
+from harness_memory.curator import alike
+from harness_memory.curator.catalog import Catalog
+from harness_memory.curator.choose import Chooser
+from harness_memory.curator.jobs import Jobs, of_jobs
+from harness_memory.curator.shelf import INSTALLED, Problem, Shelf, Sources, pages
+from harness_memory.curator.skill import Skill
+from harness_memory.curator.words import Words
+from harness_memory.errors import MemoryFailure
+from harness_memory.vault.index import Caller, Json
+from harness_memory.vault.times import text_of
+
+/// `promotion.approve`: the yes of the owner, to this version and to what the gate has said about it.
+pub fn approve(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    step(
+        context,
+        "promotion.approve",
+        params,
+        |ask: &ApproveRequest| {
+            Way::of(context.app, &ask.candidate_id)?.approve(&ask.candidate_sha256)?;
+            Ok(ask.candidate_id.clone())
+        },
+    )
+}
+
+A student can go up from its work folder and from the folder of the skill. If those stood in the
+folder of the round, it would come to the work of the runs before it, which holds solved examples,
+and the arm without the skill would come to the skill. So they stand in the temporary folder of the
+system, below one folder that nobody can list, under names that nobody can guess.
+
+export interface BackgroundOptions {
+  readonly writer: SummaryWriter;
+  readonly limitMs?: number;
+  readonly patienceMs?: number;
+  readonly note?: (text: string) => void;
+  /** Called when a compaction begins, in the background or because the window is full. */
+  readonly onStart?: () => void;
+}
+
+fn steps(path: &Path) -> VecDeque<Step> {
+    let step = |part| match part {
+        Component::RootDir => Some(Step::Top),
+        Component::ParentDir => Some(Step::Up),
+        Component::Normal(name) => Some(Step::Name(OsString::from(name))),
+        Component::CurDir | Component::Prefix(_) => None,
+    };
+    path.components().filter_map(step).collect()
+}
+
+/**
+ * Finds the files whose change a person took back: the harness had changed a file, and now its content is the one from
+ * before. The person needs no command of ours for it, an editor or git does it too.
+ */
+import { createHash } from "node:crypto";
+import { open, realpath } from "node:fs/promises";
+import { join, sep } from "node:path";
+import type { KernelClient } from "@harness/protocol";
+import type { Act } from "./history.ts";
+import { names } from "./judge.ts";
+
+export function weightOf(body: Body): Weight {
+  const wire = JSON.stringify(body);
+  const tools = Array.isArray(body.tools) ? body.tools.length : 0;
+  const hasFormat = FORMATS.some((name) => body[name] !== undefined);
+  return {
+    tokens: estimateTokens(Buffer.byteLength(wire)),
+    mostInputTokens: mostInputTokens(longestText(wire), tools, hasFormat),
+  };
+}
+
+export interface TextFile {
+  readonly place: Place;
+  /** The content without the mark of the byte order. */
+  readonly text: string;
+  readonly sha256: string;
+  /** The rights of the file, which a new version keeps. */
+  readonly mode: number;
+  readonly hasMark: boolean;
+  /** The end of most lines. */
+  readonly lineEnd: "\n" | "\r\n";
+}
+
+/** A request for somebody who has the key and the address: a path below the address, and the body as text. */
+export interface Carried {
+  readonly path: string;
+  /** Null for a list of models. */
+  readonly body: string | null;
+  /** The name of the reservation that pays for it. */
+  readonly chargeId: string;
+  readonly signal: AbortSignal | undefined;
+}
+
+/**
+ * Closes effects that are known not to have happened: the tool was never called, or it says itself that it did nothing.
+ * There is no state for that in the record, so they take the way of every effect that turned out in another way.
+ */
+export async function closeUndone(looker: Looker, effectIds: readonly string[]): Promise<void> {
+  if (effectIds.length === 0) return;
+  for (const id of effectIds) await looker.store.settle(id, "unknown");
+  for (const id of effectIds) await looker.store.reconcile(id);
+  await reconciled(
+    looker,
+    effectIds.map((effect_id) => ({ effect_id, seen: "not_applied" })),
+  );
+}
+
+  async #walk(top: string): Promise<string[] | null> {
+    const paths: string[] = [];
+    const folders = [top];
+    for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+      const entries = await readdir(join(this.#root, folder), { withFileTypes: true }).catch(
+        () => [], // intentionally ignored: a folder that may not be read has no files that a command of this user could change
+      );
+      for (const entry of entries) {
+        const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+        if (!entry.isDirectory()) paths.push(path);
+        else if (!NOT_WALKED.has(entry.name)) folders.push(path);
+      }
+      if (paths.length > this.#maxFiles) return null;
+    }
+    return paths;
+  }
+}
+
+/**
+ * Counts for the context (plan H6). The kernel counts, with the tokenizer of the model when it is here. A count always
+ * says whether it is exact or estimated, and when nobody can count, that is an answer too and not a number.
+ */
+import type { ContractTypes, KernelClient, TokenizerReport } from "@harness/protocol";
+import { codeOf } from "../errors.ts";
+
+export interface Edited {
+  readonly text: string;
+  /** The new lines and their neighbours, as `read` would show them then. */
+  readonly near: readonly ShownLine[];
+  /** What was done in another way than it was asked for. */
+  readonly remarks?: readonly string[];
+}
+
+/** What a call began with: the files that it names, or the whole project. Null: too many files. "job": it goes on after its end. */
+type Before =
+  | "job"
+  | { readonly named: ReadonlyMap<string, MaybeFile> }
+  | { readonly tree: Tree | null; readonly work: WorkTree };
+
+    def _by_description(self, said: list[Word]) -> list[_Fit]:
+        texts = {word.text for word in _content(said)}
+        fits = []
+        for skill, described in self._described:
+            common = {word.text for word in described if word.forms & texts}
+            forms = frozenset().union(*(word.forms for word in described))
+            is_all = len(texts) == SHORT_REQUEST and texts <= forms
+            if is_all or len(common) >= WORDS_OF_A_DESCRIPTION:
+                fits.append(_Fit(skill, len(common), " ".join(sorted(common))))
+        return sorted(fits, key=lambda fit: (-fit.words, fit.skill.id))
+
+    /// Longer than all limits that the judges have for the programs which they start, so that they end those themselves.
+    const fn limit(self) -> Duration {
+        Duration::from_secs(match self {
+            Self::Check | Self::Grade => 900,
+            Self::Suite | Self::Exercise => 120,
+        })
+    }
+}
+
+fn trials_on(connection: &Connection) -> Result<Vec<Trial>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT t.run_id, c.candidate_id, e.exempt_reason IS NOT NULL
+         FROM trials t LEFT JOIN evolution_candidates c USING (trial_id) LEFT JOIN evolution_economics e USING (candidate_id)",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(Trial {
+            // Without its name a trial has no bill, and the month counts its runs by what they say themselves.
+            run_id: stored::text(row, 0).unwrap_or_default(),
+            change: row.get(1)?,
+            is_exempt: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The switch and the seal at one moment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Status {
+    /// What the owner chose.
+    pub switched_on: bool,
+    /// Something may be promoted now: switched on, and Ring 0 is sealed.
+    pub may_promote: bool,
+    /// Why the seal does not hold.
+    pub unsealed: Option<String>,
+    /// Why the file does not count. The switch is off then.
+    pub fault: Option<Fault>,
+}
+
+/// Something that was stored and does not read any more.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Damage {
+    /// The harness still waits, and only nobody can say since when or because of which month.
+    Pause,
+    /// A request has a number of tokens that is none. In a session of a canary it is one of this change, and the session is left out. In a trial
+    /// it counts as nothing.
+    Tokens {
+        artifact_id: Option<String>,
+        candidate_id: Option<String>,
+    },
+}
+
+def _costs(folder: Path, attempts: Iterable[Attempt | None]) -> list[float | None]:
+    """A model on this computer costs nothing."""
+    arms = folder / "arms.json"
+    is_free = arms.is_file() and all(
+        one.get("local") is True for one in json.loads(arms.read_text(encoding="utf-8"))
+    )
+    if is_free:
+        return []
+    return [None if one is None else one.record.usage.cost_usd for one in attempts]
+
+  /** The same key again is the same wish, also after it came true. */
+  async ask(key: string): Promise<void> {
+    await this.#kernel.call("ledger.outbox_enqueue", {
+      target: this.#target,
+      key: `${this.#target}/${key}`,
+      payload: {},
+      next_retry_utc: new Date().toISOString(),
+    });
+  }
+
+/**
+ * Token counts as each dialect reports them, read into one shape (plan 8.5, H8). A count that the provider does not
+ * report stays null. It never becomes zero, because an unknown cost is not a free one.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import type { Price } from "./types.ts";
+
+/// The filters in the form that the statement takes. A missing filter is `NULL`, which takes nothing out.
+struct Bound {
+    project: Option<String>,
+    session: Option<String>,
+    open: Option<bool>,
+    origin: Option<String>,
+    outcome: Option<String>,
+    branch: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
+    after: Option<i64>,
+}
+
+/// One page of records: their keys from one query, and each of them read by the module that owns it.
+pub(crate) fn page_of<T>(
+    ledger: &Ledger,
+    sql: &str,
+    after: Option<&str>,
+    limit: u32,
+    read: impl Fn(&Connection, &str) -> Result<T>,
+) -> Result<Page<T>> {
+    let limit = check_limit(limit)?;
+    let (keys, next_cursor) = split(keys_after(ledger, sql, after, limit)?, limit);
+    let items = ledger.read(|connection| keys.iter().map(|id| read(connection, id)).collect())?;
+    Ok(Page { items, next_cursor })
+}
+
+    seen: list[Seen] = field(default_factory=list)
+    tried: list[str] = field(default_factory=list)
+    # There was no room for these any more.
+    not_tried: list[str] = field(default_factory=list)
+    pairs_left: int = 0
+    # The set that is left, when the search came so far, and what it is against the one of now.
+    kept: frozenset[str] | None = None
+    last: Seen | None = None
+    # There was no room to see for each switch of the set whether it is needed.
+    is_unchecked: bool = False
+
+/**
+ * The lists that the model sees from the beginning (plan §7.2): deferred tools and skills, each with its name and one line.
+ * They are part of the prefix, so they are made once, in a fixed order, and within a limit.
+ */
+import { lineOf } from "../core/tool-search.ts";
+import { firstSentence, oneLine } from "../text.ts";
+import type { Tool } from "../tool.ts";
+import { estimate } from "./estimate.ts";
+
+/** Whether a message with the role `user` is of the program: a note in its frame, a failed check, the end of a job. */
+export const isOfProgram = (message: ContextMessage): boolean =>
+  message.role === "user" && (message.by === "program" || isNotice(message));
+
+/// `kernel.health`: the kernel answers, with its instance, how many clients are connected, and what it could not do as it should.
+pub fn health(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &[])?;
+    let mut troubles = context.app.troubles.all();
+    troubles.extend(damaged(&context.app.ledger));
+    Ok(json!({
+        "status": if context.app.stopping() { "stopping" } else { "ok" },
+        "instance_id": context.app.instance_id,
+        "server_version": env!("CARGO_PKG_VERSION"),
+        "clients": context.app.clients.load(Ordering::SeqCst),
+        "troubles": troubles,
+    }))
+}
+
+  /** Says what came of it, and notes it. */
+  async #ended(
+    code: LearnedCode,
+    of: { way: Way; language: Language; taught: Source | null; reason?: string | null },
+    more: Partial<Learned> = {},
+  ): Promise<Learned> {
+    const { system, project, model } = this.#deps;
+    const source = of.taught === null ? null : linkOf(of.taught);
+    const learned = this.#told(code, of.way, of.language, {
+      reason: of.reason ?? null,
+      source,
+      ...more,
+    });
+    try {
+      await note(system, learned, {
+        session_id: of.taught?.session ?? "",
+        project_id: project.project_id,
+        ...model,
+      });
+    } catch (error) {
+      if (learned.proposal === null) throw error;
+      // The candidate is in the store and waits for a yes. Nobody could give it who does not hear of it.
+      return { ...learned, error: codeOf(error) };
+    }
+    return learned;
+  }
+}
+
+/// `get`, on a connection that the caller holds.
+pub(super) fn get_on(connection: &Connection, candidate_id: &str) -> Result<ChangeContract> {
+    let mode = candidates::load(connection, candidate_id)?.mode;
+    let row = connection.query_row(
+        "SELECT weakness, coalesce(change_text, ''), expected_fixes_json, expected_risks_json, expected_cost_delta,
+                expected_time_delta, undo_json, result_json FROM change_contracts WHERE candidate_id = ?1",
+        [candidate_id],
+        |row| Ok(read(row, candidate_id, mode)),
+    );
+    row.optional()?
+        .unwrap_or_else(|| Err(LedgerError::NotFound(format!("contract of {candidate_id}"))))
+}
+
+/** Google signs a call beside it: `extra_content.google.thought_signature`. */
+function signatureOf(piece: Fields): string | undefined {
+  const signature = text(fields(fields(piece.extra_content)?.google)?.thought_signature);
+  return signature === "" ? undefined : signature;
+}
+
+/**
+ * The order of the calls of one answer (plan 7.1 step 4, H4 step 4): calls that only read run side by side, and every
+ * change has its own place. A read sees all changes that the model wrote before it, and a change waits for everything
+ * before it.
+ */
+export class CallOrder {
+  readonly #changes: readonly boolean[];
+  readonly #finished: Promise<void>[];
+  readonly #finish: (() => void)[] = [];
+  readonly #waiting: (() => void)[] = [];
+  #free: number;
+
+    #[test]
+    fn a_daily_cleanup_is_due_when_a_day_has_passed_and_nobody_has_asked_anything_for_a_while() {
+        let calls = Calls::new(Instant::now());
+        let start = Instant::now();
+        let schedule = Schedule::new(Rhythm::DAILY, start);
+        let due = |now| schedule.due(&calls, || false, now);
+        assert!(!due(start + DAY - SECOND), "not a day yet");
+        assert!(due(start + DAY), "a day, and nobody asks");
+        let call = calls.begin();
+        assert!(!due(start + DAY), "somebody is being answered");
+        drop(call);
+        assert!(due(start + DAY), "and has their answer for long");
+    }
+
+/// Refuses a real place that is, holds or lies in the app home, and one that is or holds the folder for temporary files.
+fn check_apart(app: &App, place: &Path) -> Result<(), KernelError> {
+    if overlap(place, &real_or_new(app.home.root())) {
+        return Err(TrustError::new(
+            Code::PathProtected,
+            "the app home, a part of it or a folder around it is no project",
+        )
+        .into());
+    }
+    // The kernel lays the files of a plugin there while it judges them, and starts a kernel for them with tokens of its own (`Place`).
+    if lies_in(&real_or_new(&std::env::temp_dir()), place) {
+        return Err(TrustError::new(
+            Code::PathProtected,
+            "the folder for the temporary files of the kernel, or a folder around it, is no project; use a folder in it, or start the \
+             kernel with another TMPDIR",
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// A name with `token` in it is a credential when it could hold one: a count (`prompt_tokens`, plan §15), a yes or no,
+/// an unknown value or the name of a tokenizer cannot.
+fn names_a_credential(name: &str, value: &Value) -> bool {
+    let plain: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let token = plain.replace("tokenizer", "").contains("token");
+    let harmless = value.is_number() || value.is_boolean() || value.is_null();
+    ALWAYS.iter().any(|part| plain.contains(part)) || (token && !harmless)
+}
+
+/** Whether something is written onto the mark that stands from `start` to `end`. */
+const touched = (text: string, start: number, end: number): readonly [boolean, boolean] => [
+  BEFORE.test(text.slice(Math.max(0, start - 2), start)),
+  AFTER.test(text.slice(end, end + 2)),
+];
+
+    def of(self, trial: Path, candidate_id: str, case_id: str, benefit: str) -> Roots:
+        """The folders for each stage. Asked again for the same trial it gives the same ones."""
+        kept = trial / BATCHES
+        if not kept.is_file():
+            names = {PRIVATE: self._private(), SEALED: sealed_name(candidate_id)}
+            keep(kept, names)
+        names = json.loads(kept.read_text(encoding="utf-8"))
+        counts = numbers_for(self.policy, 0)
+        roots: dict[str, tuple[Path, ...]] = {
+            split: (batch_of(self.app_home, split, names[split], counts[split]),)
+            for split in (PRIVATE, SEALED)
+        }
+        roots[REGRESSION] = self.open_suites
+        if benefit == FIX:
+            roots[REPAIR] = (self._examples(trial, case_id),)
+        return roots
+
+/** `about` is the round that went wrong. */
+export function testOf(request: string, expects: readonly Expectation[], about: Round): LessonTest {
+  // What the person has refused was work too, so an answer in words alone is none.
+  const acts = about.acts.map((act) => (act.refused === true ? { ...act, ok: true } : act));
+  const needs_work = didWork({ ...about, acts });
+  const test_id = `lesson-${canonicalSha256({ request, needs_work, expects }).slice(0, 16)}`;
+  return { test_id, request, needs_work, expects };
+}
+
+/** The rules that this session has got so far, also those from before a compaction. */
+export function rulesIn(messages: readonly ContextMessage[]): AddedRule[] {
+  // In a request the prompt stands in front of the state.
+  const first = messages.find(({ role }) => role !== "system");
+  const { active_constraints: held } = heldFields(readStateMessage(first));
+  const added = (Array.isArray(held) ? held : []).flatMap((line): AddedRule[] => {
+    const name = typeof line === "string" ? LINE.exec(line)?.[1] : undefined;
+    return name === undefined ? [] : [{ name, line }];
+  });
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const text = textOf(message);
+    if (!text.startsWith("<rule ")) continue;
+    const [, name, from, inside] = MESSAGE.exec(text) ?? [];
+    if (name === undefined || added.some((rule) => rule.name === name)) continue;
+    const rights = from === "project" ? ", gives no rights" : "";
+    added.push({ name, line: `Rule ${name} (from the ${from}${rights}): ${inside}` });
+  }
+  return added;
+}
+
+//! The shape of what the kernel sends (decision 0002, "Contracts"). Before an answer or a notification leaves, the
+//! optional members that are null are left out, as the schemas say they are absent. In builds with debug
+//! assertions the result is also checked against the type that the method table names: a member that does not fit
+//! is `ERR_INTERNAL` with the method and the path of the member, so that a wrong answer never reaches a client
+//! unnoticed in a test. Release builds only leave out the absent members.
+
+use crate::error::{Code, GuardError, Result};
+use crate::killswitch::{KillSwitch, Part};
+use crate::limits::Trials;
+use harness_ledger::trials::{self, History, NewTrial, TrialRecord};
+use harness_ledger::{Ledger, LedgerError, Transaction, runs};
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+
+/** The folder of this path, which has to be a real one: no part of it is a link. With `make` the missing ones are made. */
+export async function holdFolder(path: string, make = false): Promise<HeldFolder> {
+  if (!make) return await holdReal(path);
+  const missing: string[] = [];
+  let head = path;
+  while (!(await isThere(head))) {
+    missing.unshift(basename(head));
+    head = dirname(head);
+  }
+  let folder = await holdReal(head);
+  for (const name of missing) {
+    const above = folder;
+    try {
+      await mkdir(above.pathOf(name)).catch((error: unknown) => {
+        if (systemCodeOf(error) !== "EEXIST") throw error;
+      });
+      folder = await openFolder(above.pathOf(name));
+    } finally {
+      await above.close();
+    }
+  }
+  // Somebody can have moved one of them on the way down. Then this is not the place that was judged.
+  return await ifStillAt(path, folder);
+}
+
+impl App {
+    /// While somebody holds this no live version moves. The lock guards no data, so a panic in an act leaves nothing half-changed behind it.
+    pub fn hold_store(&self) -> MutexGuard<'_, ()> {
+        self.store_acts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+/// How each kind of exercise went, in the order in which they were handed out.
+fn results_of(attempts: &[Attempt]) -> Vec<Value> {
+    let mut counted: Vec<(&str, u32, u32)> = Vec::new();
+    for attempt in attempts {
+        let passed = u32::from(attempt.why.is_none());
+        match counted
+            .iter_mut()
+            .find(|(name, ..)| *name == attempt.family)
+        {
+            Some((_, attempts, sum)) => {
+                *attempts += 1;
+                *sum += passed;
+            }
+            None => counted.push((&attempt.family, 1, passed)),
+        }
+    }
+    let told = |(name, attempts, passed)| {
+        json!({"task_family": name, "attempts": attempts, "passed": passed,
+               "lower_bound": lower_bound(passed, attempts)})
+    };
+    counted.into_iter().map(told).collect()
+}
+
+/// Nothing limits the runs of a job to its permissions yet, and every answer about a job says so. Whoever applies them changes this
+/// (`docs/trace/M6.1.md` names the chunk). Until then a run may do what its task contract allows.
+pub const PERMISSIONS_APPLIED: bool = false;
+
+def licence_of(item: Item, of_project: str) -> str:
+    """The licence of the card. `of_project` is what the list of the feeds has noted from the files
+    of the project. The words of the item can only take a licence away, and never give one."""
+    is_other = any(_name_of(statement) != of_project for statement in item.statements)
+    return UNKNOWN if is_other or of_project not in _KNOWN else of_project
+
+The check and the connection both use the parts from here. Two programs that take an address apart
+in two ways can disagree about its host, and then the check looks at one host and the connection
+goes to another. So the form is narrow: printable ASCII, no name of a user, no backslash, and only
+the usual port of the scheme.
+"""
+
+# The largest feed of the list had 1.76 MB on 2026-12-24, and it grows with every release.
+MAX_BODY_BYTES: Final = 8 * 1024 * 1024
+# The newest entries stand first in every feed of the list.
+MAX_ITEMS: Final = 200
+# So many cards come out of one feed at most: a person has to be able to read them.
+MAX_CARDS: Final = 5
+# So much of the text of one item is read. A card shows far less.
+MAX_TEXT_CHARS: Final = 20_000
+MAX_TITLE_CHARS: Final = 120
+MAX_SUMMARY_CHARS: Final = 600
+MAX_VERSION_CHARS: Final = 40
+MAX_DEPTH: Final = 100
+MAX_REDIRECTS: Final = 2
+# For one feed, with all its redirects.
+READ_DEADLINE_S: Final = 30.0
+
+export class KernelSnapshots implements SnapshotStore {
+  readonly #kernel: Pick<KernelClient, "call">;
+  readonly #evidence: EvidenceStore;
+  readonly #hooks: HooksOfTurn;
+  /** Handles of what was kept before, by project and digest. A message is sent to the kernel once. */
+  readonly #kept = new Map<string, readonly string[]>();
+  readonly #isKept: (handle: string) => boolean;
+
+  async choose(
+    request: string,
+    projectRoot: string,
+    versions: SkillVersions = {},
+    parts = "",
+  ): Promise<string | null> {
+    const asked = { request, project_root: projectRoot, versions, parts };
+    const answer = (await this.ask("choose_skill", asked)) as { skill?: unknown };
+    if (typeof answer?.skill !== "string") throw strange("choose_skill");
+    return answer.skill === "" ? null : answer.skill;
+  }
+
+def date_in(line: str) -> str | None:
+    """The first date that stands in a line."""
+    for form in (_ISO, _WORDS):
+        found = form.search(line)
+        if found is not None and parse_when(found.group()) is not None:
+            return found.group()
+    return None
+
+export class SessionTree {
+  readonly sessionId: string;
+  /** Every entry of every branch, in the order in which they were written. */
+  readonly nodes: readonly EntryNode[];
+  /** Runs that have not ended. */
+  readonly openRuns: readonly string[];
+  readonly #byId: ReadonlyMap<string, EntryNode>;
+  readonly #children: ReadonlyMap<string | null, readonly EntryNode[]>;
+
+    /// A number of the kernel, of 4 or of 8 bytes.
+    pub(super) fn number(name: &CStr) -> Option<u64> {
+        let mut bytes = [0_u8; 8];
+        let mut length = bytes.len();
+        let done = unsafe {
+            sysctlbyname(
+                name.as_ptr(),
+                bytes.as_mut_ptr().cast(),
+                &raw mut length,
+                ptr::null(),
+                0,
+            )
+        };
+        match (done, length) {
+            (0, 4) => {
+                let half = [bytes[0], bytes[1], bytes[2], bytes[3]];
+                u64::try_from(i32::from_ne_bytes(half)).ok()
+            }
+            (0, 8) => Some(u64::from_ne_bytes(bytes)),
+            _ => None,
+        }
+    }
+
+  /** Every attempt is a command of its own, so that of two surfaces only one gets the token, and with it the work. */
+  async #begin(contract: TaskContract): Promise<Omit<NextTask, "message">> {
+    try {
+      return { contract, grant: await this.#kernel.call("run.submit", { contract }) };
+    } catch (error) {
+      const other =
+        codeOf(error) === "ERR_COMMAND_CONFLICT" ? await this.#find(contract.run_id) : null;
+      if (other === null) throw error;
+      return { contract: other.contract, grant: null };
+    }
+  }
+
+/// The oldest runs that have ended and that nobody has looked at.
+pub fn unread(ledger: &Ledger, limit: u32) -> Result<Unread> {
+    ledger.read(|connection| {
+        let after = place(connection)?;
+        let mut ends = ends(connection, after, None, limit.clamp(1, MOST_RUNS))?;
+        ends.truncate(that_fit(&ends));
+        let through = ends.last().map_or(after, |end| end.seq);
+        let runs = read(connection, &ends)?.into_iter().map(|(run, _)| run);
+        Ok(Unread {
+            after,
+            runs: runs.collect(),
+            through,
+        })
+    })
+}
+
+/// The stored handoff.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandoffRecord {
+    /// The handoff.
+    pub handoff_id: String,
+    /// The content, as it was written.
+    pub content: NewHandoff,
+    /// When it was written.
+    pub created_at: String,
+}
+
+/// The first column that a CHECK expression names. Keywords and function names are skipped, so that
+/// `length(summary) <= 500` names `summary`.
+fn first_column_in(expression: &str) -> Option<String> {
+    const WORDS: [&str; 12] = [
+        "NOT", "AND", "OR", "IS", "NULL", "IN", "LIKE", "GLOB", "BETWEEN", "CASE", "TRUE", "FALSE",
+    ];
+    let mut rest = expression;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        let tail = &rest[start..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(tail.len());
+        let word = &tail[..end];
+        let after = tail[end..].trim_start();
+        if !WORDS.contains(&word.to_ascii_uppercase().as_str()) && !after.starts_with('(') {
+            return Some(word.to_owned());
+        }
+        rest = &tail[end..];
+    }
+    None
+}
+
+/**
+ * Shows what the beginning of every request costs. With `--check` it fails when a limit is passed (plan §7.2, rule 3 of §4:
+ * "enforced in CI").
+ *
+ *   node packages/tools/src/prompt-budget-cli.ts [--check]
+ */
+import { fileURLToPath } from "node:url";
+import { CORE_TOKENS, measure } from "./prompt/budget.ts";
+import { DEFERRED_TOKENS, SKILL_TOKENS } from "./prompt/lists.ts";
+import { skillsIn } from "./prompt/skill-files.ts";
+
+/// The candidate, as long as a check can still tell the gate something. Once the gate has accepted it, its word stands on the receipt of
+/// that moment.
+pub fn waiting_on(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+    let proposal = open_on(connection, candidate_id)?;
+    if latest_on(connection, candidate_id)?.is_some_and(|word| word["decision"] == "accept") {
+        return Err(LedgerError::Refused {
+            code: "ERR_GATE_HAS_ACCEPTED",
+            rpc: -32002,
+            message: "the gate has accepted this version, so it is not checked again".into(),
+        });
+    }
+    Ok(proposal)
+}
+
+/** `reference` is the turn or the recording that taught it. */
+export function manifestOf(draft: ToStore, reference: string, ring: Manifest["ring"]): Manifest {
+  const files = [...draft.files]
+    .map(([path, bytes]) => ({
+      path,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      bytes: bytes.length,
+      executable: false,
+    }))
+    .sort((a, b) => compareCodePoints(a.path, b.path));
+  const { live } = draft;
+  return {
+    artifact_id: draft.artifact_id,
+    kind: draft.kind,
+    ring,
+    version: draft.version,
+    sha256: canonicalSha256(files),
+    // The harness wrote it, also when a person taught it. So the switches of the owner count.
+    origin: { kind: "harness", reference },
+    ...(live === null ? {} : { previous_version: live.version, previous_sha256: live.sha256 }),
+    files,
+  };
+}
+
+pub use crate::question::{ScoreParts, Word, words};
+pub use decide::{By, approve, approve_in, reject, reject_in, still_in_force};
+pub use graph::{EdgeKind, GraphEdge, GraphNode, MOST_NODES, NoteGraph, graph};
+pub use index::{
+    IndexSync, NoteStamp, RefusedNote, SyncRequest, after_sync, index_sync, index_sync_in, upsert,
+    upsert_in,
+};
+pub use search::{MemoryHit, Search, search, search_shown};
+
+The tokens of some attempts nobody could count, for example of one that has crashed. For a saving
+they count against the set: as much as they may be there, and as usual on the other side. To call a
+set dearer they count as much as they may be on both sides, because with two measures chance alone
+would do it: with one attempt in twenty uncounted that was every third set that changes nothing.
+"""
+
+    /// Goes along the names up to the first place, or to the end of them.
+    fn along(&self, parts: &[String]) -> Option<&Self> {
+        let mut at = self;
+        for part in parts {
+            if at.is_place {
+                break;
+            }
+            at = at.below.get(part)?;
+        }
+        Some(at)
+    }
+
+fn write_row(
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    decided_by: DecidedBy,
+    decision_sha256: Option<&str>,
+    level: i64,
+) -> Result<()> {
+    // A change that was undecided and was accepted later begins anew.
+    tx.execute(
+        "INSERT OR REPLACE INTO rollouts (candidate_id, decided_by, decision_sha256, level) VALUES (?1, ?2, ?3, ?4)",
+        params![candidate_id, decided_by.word(), decision_sha256, level],
+    )?;
+    Ok(())
+}
+
+use super::{Context, command_key, decode, only_keys, write, write_with};
+use crate::ability::Policy;
+use crate::app::App;
+use crate::errors::KernelError;
+use crate::rollout::{live_items, readable_items, when};
+use crate::{gate, goods as back};
+use harness_ledger::evolution::brake;
+use harness_ledger::evolution::goods::{
+    self, Compared, GoodState, Items, Reason, Verdict, Why, digest_of,
+};
+use harness_ledger::{LedgerError, Space};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::PoisonError;
+
+/** Where a name is in what was done. The answer counts only when the name is nowhere else: it tells about the work. */
+export function placesOf(term: string, done: Done, but: string | null = null): Place[] {
+  const found = PLACES.filter((place) =>
+    textsIn(done, place).some((text) => names(text, term, but)),
+  );
+  const inWork = found.filter((place) => place !== "answer");
+  return inWork.length > 0 ? inWork : found;
+}
+
+/** The result of the work. After `signal` it has `graceMs` to end; then this throws `ERR_NOT_STOPPED`. */
+export async function withGrace<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+  { clock, graceMs }: Grace,
+): Promise<T> {
+  const late = Promise.withResolvers<never>();
+  let stopTimer: (() => void) | undefined;
+  const onAbort = () => {
+    stopTimer = clock.after(graceMs, () => {
+      const text = "It did not stop in time after the run ended.";
+      late.reject(new RuntimeError(NOT_STOPPED, text));
+    });
+  };
+  if (signal.aborted) onAbort();
+  else signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await Promise.race([work(signal), late.promise]);
+  } finally {
+    stopTimer?.();
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+/** The stable code of any error of this project (kernel client, contracts, this package), else a general one. */
+export function codeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.startsWith("ERR_") ? code : "ERR_INTERNAL";
+}
+
+export function systemPrompt(parts: PromptParts): string {
+  return [
+    corePrompt(parts),
+    deferredList(parts.deferred ?? []).text,
+    skillList(parts.skills ?? []).text,
+    parts.manner ?? "",
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+/// One idea card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IdeaCard {
+    /// The card.
+    pub idea_id: String,
+    /// Where it came from.
+    pub source_url: String,
+    /// The version of the source.
+    pub source_version: Option<String>,
+    /// The license.
+    pub license: Option<String>,
+    /// The summary, untrusted.
+    pub summary: String,
+    /// Its state.
+    pub state: IdeaState,
+    /// Why it was rejected or adopted.
+    pub reason: Option<String>,
+    /// When it was recorded (UTC, RFC 3339).
+    pub created_at: String,
+}
+
+    #[test]
+    fn random_ids_are_distinct_and_valid_protocol_ids() {
+        let ids = RandomIds;
+        let first = ids.next_id("run");
+        let second = ids.next_id("run");
+        assert_ne!(first, second);
+        assert!(first.starts_with("run-"));
+        assert!(first.len() <= 128);
+    }
+}
+
+# Each of them begins a line, and what comes after it begins another one.
+_BREAKS: Final = frozenset(
+    {"p", "br", "hr", "div", "section", "article", "details", "summary", "blockquote", "pre"}
+    | {"h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl", "dt", "dd"}
+    | {"table", "tr", "th", "td"}
+)
+_BEGINS: Final = re.compile(r"<(script|style)\b[^>]{0,500}>", re.I)
+_ENDS: Final = {name: re.compile(rf"</{name}[ \t]{{0,10}}>", re.I) for name in ("script", "style")}
+
+  /** Every use in the project, and how many places the server named that are not in it. */
+  async references(at: { path: string; position: Position }, limits: Limits): Promise<Uses> {
+    this.#mustDo("referencesProvider", "find references");
+    const params = { ...this.#at(at), context: { includeDeclaration: true } };
+    const found = await this.#rpc.request("textDocument/references", params, limits);
+    const all = Array.isArray(found) ? found : [];
+    const places = all.flatMap((item) => {
+      const path = this.#path(member(item, "uri"));
+      const span = spanOf(member(item, "range"));
+      return path === null || span === null ? [] : [{ path, span }];
+    });
+    return { places, others: all.length - places.length };
+  }
+
+//! Search over what was said and done in past conversations (plan §9.1 "Session search", H7). It asks the same kind of
+//! question as the search over notes. Each hit names the exact place: session, turn, entry and the characters of the passage.
+//! What lies outside the asked project is left out by the query itself, so nothing tells that it exists.
+
+    def open_skill(
+        self,
+        skill: str,
+        project_root: str = "",
+        asked_by_person: bool = False,
+        model_id: str = "",
+        versions: Json | None = None,
+        parts: str = "",
+    ) -> Json:
+        """The text of a skill, when it is used. What the skill asks for gives it no right."""
+        found = self._now(project_root, versions, parts)[0].find(skill)
+        if found.only_by_name and not asked_by_person:
+            raise MemoryFailure("ERR_DENIED", f"only a person calls {found.name}")
+        return {
+            "skill": found.id, "name": found.name, "source": found.source,
+            "folder": str(found.folder), "text": found.body,
+            "tokens": Tokens(self._system, model_id).at_most(found.body),
+            "files": _files(found.folder), "sha256": found.sha256,
+        }  # fmt: skip
+
+    system: KernelClient
+    app_home: Path
+    clock: Clock
+    tried: Tried
+    budget: Budget
+    prices: PriceTable | None = None
+    suite: Path = OPEN_SUITE
+    seed: int = 0
+    only: tuple[str, ...] = ()
+    language: str = "en"
+    is_only_told: bool = False
+
+#[derive(Serialize, Deserialize)]
+struct DiscoverRequest {
+    /// The folder with the models of a local server.
+    root: String,
+    model_id: Option<String>,
+    /// Prompts of this model with the token numbers that its server reported.
+    #[serde(default)]
+    samples: Vec<Sample>,
+}
+
+/// `promotion.go_on`: only the owner lets the harness spend again after such a month.
+pub fn go_on(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "promotion.go_on",
+        params,
+        |ledger, tx, ask: GoOnRequest| {
+            if let Some(cluster_id) = &ask.cluster_id {
+                accounts::wish_in(ledger, tx, cluster_id)?;
+                return Ok(json!({"ended": null}));
+            }
+            let ended = accounts::go_on_in(ledger, tx)?;
+            Ok(json!({ "ended": ended }))
+        },
+    )
+}
+
+pub mod ability;
+pub mod answer;
+pub mod app;
+pub mod attach;
+pub mod base;
+mod built_in;
+pub mod catalog;
+pub mod change_answers;
+pub mod cli;
+mod clock;
+pub mod counting;
+pub mod envelope;
+pub mod errors;
+pub mod exam;
+pub mod fault;
+pub mod gate;
+pub mod goods;
+pub mod guards;
+pub mod home;
+pub mod intents;
+pub mod jobs;
+pub mod kit;
+pub mod left;
+pub mod line;
+pub mod lock;
+pub mod logs;
+pub mod maintenance;
+pub mod methods;
+pub mod named_files;
+pub mod own_program;
+pub mod peer;
+pub mod places;
+pub mod project_folder;
+pub mod proposed;
+pub mod provider;
+pub mod reply;
+pub mod rollout;
+pub mod room;
+pub mod rules;
+pub mod secret_place;
+pub mod server;
+pub mod servers;
+pub mod session;
+pub mod store_ports;
+pub mod table;
+pub mod tokens;
+pub mod troubles;
+pub mod trust;
+pub mod word;
+pub mod workers;
+
+def _move(
+    system: KernelClient, idea_id: str, to: str, reason: str, expected: str | None
+) -> dict[str, Any]:
+    wish = {"idea_id": idea_id, "to": to, "reason": reason, "expected": expected}
+    # A card gets into each state once, so this names the command.
+    card: dict[str, Any] = system.call(
+        "ideas.resolve", {**wish, "command_id": f"radar-{to}-{idea_id}"}
+    )
+    return card
+
+/// `ledger.outbox_pending`: what waits for one target, oldest first. `after` is the last row of the page before.
+pub fn pending(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: OutboxPending| {
+        outbox::pending_after(
+            ledger,
+            &request.target,
+            request.after.as_deref(),
+            request.limit,
+        )
+    })
+}
+
+/**
+ * "Show me once" (plan §9.2): a person shows a workflow, sees and edits the list of its steps, and says yes to exactly these
+ * words. Then the skill goes on probation and the events are removed. Until then nothing is stored but the events, and they
+ * have no protected field and no typed text in them.
+ */
+import { randomUUID } from "node:crypto";
+import { canonicalSha256 } from "@harness/protocol";
+import { type Clock, systemClock } from "../clock.ts";
+import { codeOf, RuntimeError } from "../errors.ts";
+import { type Draft, draftOf, type Studied, studied } from "./draft.ts";
+import { type Gap, gapsOf } from "./edit.ts";
+import type { RecordingHeader } from "./events.ts";
+import type { SkillFinder, SkillRules } from "./memory.ts";
+import { PHRASES } from "./phrases.ts";
+import { artifactIdOf, type Candidate, type Probation } from "./probation.ts";
+import { type BlockList, Sieve, sieved } from "./protect.ts";
+import type { Recorder, RecordingOrder } from "./recorder.ts";
+import type { Recordings } from "./recordings.ts";
+import { skillText } from "./skill-text.ts";
+
+use super::{Context, ledger_call, write};
+use crate::errors::KernelError;
+use crate::session::Principal;
+use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult};
+use harness_ledger::error::LedgerError;
+use harness_ledger::evolution::ideas::{self, IdeaState};
+use harness_ledger::flags::{self, FlagSetting};
+use harness_ledger::lists;
+use harness_ledger::profiles;
+use harness_protocol::validate;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+function shortText(
+  whole: string,
+  bytes: number,
+  handles: readonly string[],
+  maxBytes: number,
+): string {
+  const where = `All of it: ${handles.join(" ")}`;
+  const lead = (shown: number, total: number) =>
+    `[${shown} of ${total} lines, ${bytes} bytes in all. ${where}]`;
+  const total = whole.split("\n").length;
+  const room = maxBytes - Buffer.byteLength(lead(total, total)) - 1;
+  const { text, shownLines, totalLines } = relevantLines(whole, Math.max(0, room));
+  return `${lead(shownLines, totalLines)}\n${text}`;
+}
+
+/// What the attempts of a run and of the runs below it were charged. A run below it that chose its own model has its own record.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Charged {
+    pub attempts: i64,
+    /// Attempts of these that go on, or of which nobody has said what they used.
+    pub uncertain: i64,
+    /// The uncertain ones count with the most that they can have used.
+    pub tokens: i64,
+    /// The part of `tokens` that belongs to the uncertain ones.
+    pub uncertain_tokens: i64,
+    /// `None`: nobody knows the cost of at least one attempt, or one of these runs has succeeded or has used something and no attempt of
+    /// it is there. It is zero without an attempt only when no run shows any use: none was made, or the provider refused every one.
+    pub cost_usd: Option<f64>,
+    /// With the most that the uncertain ones can have cost. `None` when that has no bound either.
+    pub cost_usd_at_most: Option<f64>,
+}
+
+//! What a change was expected to bring, beside what it brought (plan §10.1 step 10). The ledger works it out from the last word of the gate
+//! and from the sessions of the canary, each time a change ends, and nobody can send it. What nobody has measured is null, never zero.
+
+fn talk(app: &App, server: &Server) -> Result<Outcome, KernelError> {
+    let sandbox =
+        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
+    Ok(sandbox.talk(&server.wish.spec, &server.stop, &server.talk)?)
+}
+
+TWO_CHANGES: Final = "ERR_TWO_CHANGES"
+NO_CHANGE: Final = "ERR_NO_CHANGE"
+# When a skill is used, and when it is not, is one thing, in two languages.
+WHEN: Final = frozenset(
+    {"description", "metadata/triggers-en", "metadata/triggers-el", "metadata/not-for"}
+)
+
+def with_overlap(accounts: Sequence[Account], found: Sequence[Twins]) -> list[Account]:
+    """The accounts, each with the plugins that say nearly the same as it."""
+    named: dict[str, list[str]] = defaultdict(list)
+    for twin in found:
+        named[twin.one].append(twin.other)
+        named[twin.other].append(twin.one)
+    return [
+        replace(account, overlap=tuple(sorted(named.get(account.organ_id, []))))
+        for account in accounts
+    ]
+
+/// More kinds of one thing than any run has. A worker that names more has a fault.
+const MOST_KINDS: usize = 256;
+/// The largest number for one flag, or for the tokens of one part, that is believed.
+const MOST: i64 = 1_000_000_000;
+const LONGEST_ID: usize = 128;
+const LONGEST_MODEL: usize = 512;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+Each feed is read once a day in UTC, and only when three things hold: the switch `evolve.radar` is
+on, the kill switch lets evolution run, and the kernel says that the computer has room for work in
+the background: nobody waits for a run, and neither memory, load, battery nor heat speak against it.
+A damaged switch counts as off. Off is the default, so nothing is read until the owner switches it
+on. A feed that could not be read is tried again after an hour, and not only on the next day.
+
+/** The one check is the person's yes. The run has no tool and writes no file of its own. */
+export const rewindContract = (
+  of: Pick<TaskContract, "run_id" | "session_id" | "project" | "goal">,
+): TaskContract => ({
+  ...of,
+  base_revision: null,
+  contract_revision: 1,
+  acceptance_checks: [
+    {
+      check_id: "person",
+      kind: "person",
+      description: "the person asked for this rewind",
+      target: TARGET,
+      required: true,
+    },
+  ],
+  mode: "ask",
+  editable_scope: [],
+  tool_classes: [],
+  privacy: { local_only: true, allowed_providers: [] },
+  caps: {},
+});
+
+/// Equal length and equal bytes, compared without an early exit on the first difference.
+pub fn matches_token(presented: &str, expected: &str) -> bool {
+    let left = presented.as_bytes();
+    let right = expected.as_bytes();
+    left.len() == right.len() && bool::from(left.ct_eq(right))
+}
+
+/// The newest profile, as it was given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Newest {
+    pub profile: Value,
+    /// The time of the measurement in the form that the ledger stores.
+    pub measured_utc: String,
+    pub recorded_at: String,
+}
+
+/**
+ * Refuses a conversation that a provider would refuse: each call has its result right behind its answer, and no result is without a
+ * call. Some providers take such a thing and answer nonsense.
+ */
+export function mustBeWhole(messages: readonly Message[]): void {
+  let open = new Set<string>();
+  for (const message of messages) {
+    if (message.role === "toolResult") {
+      if (!open.delete(message.toolCallId)) throw broken("a result has no call");
+      continue;
+    }
+    if (open.size > 0) throw broken("a call has no result");
+    if (message.role === "assistant") open = new Set(callsOf(message).map(({ id }) => id));
+  }
+  if (open.size > 0) throw broken("a call has no result");
+}

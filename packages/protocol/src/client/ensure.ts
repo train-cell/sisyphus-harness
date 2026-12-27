@@ -5,10 +5,11 @@
  * kernel and exits. Nothing here deletes a socket or a lock: a leftover socket is the kernel's to remove.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { KernelClient } from "./client.ts";
+import { DEFAULT_CONNECT_DEADLINE_MS, KernelClient } from "./client.ts";
 import { KernelError } from "./errors.ts";
 import { assertSocketPath } from "./wire.ts";
 
@@ -46,6 +47,9 @@ const DEFAULT_START_DEADLINE_MS = 60_000;
 const ENDED_DEADLINE_MS = 10_000;
 const PROBE_DEADLINE_MS = 1_000;
 const POLL_MS = 50;
+/** More than a refusal of the kernel has. The refusal is the last thing that it says. */
+const LONGEST_WORDS = 4_096;
+const LONGEST_REASON = 500;
 
 /** One start per app home at a time in this process; keyed by the resolved path. */
 const flights = new Map<string, Promise<KernelInfo>>();
@@ -84,12 +88,28 @@ async function bringUp(options: EnsureOptions): Promise<KernelInfo> {
       outcome: "not_sent",
     });
   }
-  const start = options.spawn ?? detachedSpawn;
+  const words = options.spawn === undefined ? openWords() : null;
+  try {
+    return await started(appHome, binary, options, words);
+  } finally {
+    if (words !== null) closeSync(words);
+  }
+}
+
+async function started(
+  appHome: string,
+  binary: string,
+  options: EnsureOptions,
+  words: number | null,
+): Promise<KernelInfo> {
+  const start = options.spawn ?? ((program, args) => detachedSpawn(program, args, words));
   const idleExit = options.idleExitSeconds ?? DEFAULT_IDLE_EXIT_SECONDS;
   const child = start(binary, ["--app-home", appHome, "--idle-exit", String(idleExit)]);
   const begun = Date.now();
+  let isOver = false;
   let until = begun + (options.deadlineMs ?? DEFAULT_START_DEADLINE_MS);
   const ended = () => {
+    isOver = true;
     until = Math.min(until, Date.now() + ENDED_DEADLINE_MS);
   };
   child.once("exit", ended);
@@ -100,11 +120,15 @@ async function bringUp(options: EnsureOptions): Promise<KernelInfo> {
     if (up !== null) return { ...up, started: true };
     if (Date.now() >= until) {
       const waitedMs = Date.now() - begun;
+      const reason = isOver ? reasonIn(words) : "";
       throw new KernelError({
         code: "ERR_KERNEL_START",
-        message: `no kernel answered on its socket within ${waitedMs} ms`,
+        message:
+          reason === ""
+            ? `no kernel answered on its socket within ${waitedMs} ms`
+            : `the kernel did not start: ${reason}`,
         outcome: "not_sent",
-        details: { waited_ms: waitedMs },
+        details: { waited_ms: waitedMs, ...(reason === "" ? {} : { reason }) },
       });
     }
     await new Promise((done) => setTimeout(done, POLL_MS));
@@ -114,8 +138,22 @@ async function bringUp(options: EnsureOptions): Promise<KernelInfo> {
 /** A kernel that is starting or going away: it listens no more, or drops the connection before it answers. */
 const NOT_UP = new Set(["ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST", "ERR_DEADLINE"]);
 
-/** The running kernel of an app home, or null when none answers. A kernel of another major is an error. */
+/**
+ * The running kernel of an app home, or null when none answers. A kernel of another major is an error. One that is full answers at once, so it
+ * runs, and whoever looks for it waits for a place as long as every other client does.
+ */
 async function probe(appHome: string): Promise<Omit<KernelInfo, "started"> | null> {
+  for (const until = Date.now() + DEFAULT_CONNECT_DEADLINE_MS; ; ) {
+    try {
+      return await asked(appHome);
+    } catch (error) {
+      const isFull = error instanceof KernelError && error.code === "ERR_TOO_MANY_CLIENTS";
+      if (!isFull || Date.now() >= until) throw error;
+    }
+  }
+}
+
+async function asked(appHome: string): Promise<Omit<KernelInfo, "started"> | null> {
   const socketPath = join(appHome, "run", "kernel.sock");
   let client: KernelClient | undefined;
   try {
@@ -140,9 +178,40 @@ async function probe(appHome: string): Promise<Omit<KernelInfo, "started"> | nul
   }
 }
 
+/**
+ * A file without a name, for what the started program says. It is no pipe: a kernel outlives this process, and whoever writes into a pipe
+ * that nobody reads gets an error. Without a place for the file the kernel starts all the same, and only its reason is not known.
+ */
+function openWords(): number | null {
+  try {
+    const folder = mkdtempSync(join(tmpdir(), "kernel-start-"));
+    try {
+      return openSync(join(folder, "said"), "wx+", 0o600);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  } catch {
+    // intentionally ignored: the kernel needs no such file, and a start that fails still says that nobody answered
+    return null;
+  }
+}
+
+/** The last thing that the program said, on one line and without its name. */
+function reasonIn(words: number | null): string {
+  if (words === null) return "";
+  const room = Buffer.alloc(LONGEST_WORDS);
+  const lines = room.toString("utf8", 0, readSync(words, room, 0, room.length, 0)).split("\n");
+  const last = lines.findLast((line) => line.trim() !== "") ?? "";
+  return last
+    .replace(/^harness-kernel: /, "")
+    .trim()
+    .slice(0, LONGEST_REASON);
+}
+
 /** A start that outlives this process. A failed start shows as a socket that never answers, so its error is ignored. */
-function detachedSpawn(binary: string, args: string[]): ChildProcess {
-  const child = spawn(binary, args, { stdio: "ignore", detached: true });
+function detachedSpawn(binary: string, args: string[], words: number | null): ChildProcess {
+  const stdio = ["ignore", "ignore", words ?? "ignore"] as const;
+  const child = spawn(binary, args, { stdio: [...stdio], detached: true });
   child.on("error", () => undefined);
   child.unref();
   return child;

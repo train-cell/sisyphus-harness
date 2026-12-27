@@ -62,9 +62,22 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
 }
 
 const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
-/** A key that a terminal sends for the name: a letter with control, and escape. Control with c ends the program, so it is none. */
+/** A key that a terminal sends for the name: a letter with control, and escape. */
 const KEY = /^ctrl\+[a-z]$|^escape$/;
-const RESERVED = new Set(["ctrl+c"]);
+/** These have a meaning that no file may take: a terminal sends the same sign for the first four as for the key beside them. */
+const TAKEN: Readonly<Record<string, string>> = {
+  "ctrl+h": "a terminal sends the same for Backspace",
+  "ctrl+i": "a terminal sends the same for Tab",
+  "ctrl+j": "a terminal sends the same for a new line",
+  "ctrl+m": "a terminal sends the same for Enter",
+  "ctrl+c": "it always stops the task and leaves the program",
+};
+
+/** A key as it is called on the screen: Esc, Ctrl-X. */
+export const keyName = (key: string): string =>
+  key === "escape"
+    ? "Esc"
+    : key.replace(/^ctrl\+(.)$/, (_all, sign: string) => `Ctrl-${sign.toUpperCase()}`);
 
 function settingsIn(text: string): TerminalSettings {
   let value: unknown;
@@ -101,8 +114,12 @@ function keysIn(value: unknown): Readonly<Record<Act, string>> {
   for (const [act, key] of Object.entries(given)) {
     if (!(ACTS as readonly string[]).includes(act))
       throw wrong(`"${act}" is no act: the acts are ${ACTS.join(", ")}`);
-    if (typeof key !== "string" || !KEY.test(key) || RESERVED.has(key))
-      throw wrong(`"${String(key)}" is no key a terminal sends, or ctrl+c, which ends the program`);
+    if (typeof key !== "string" || !KEY.test(key))
+      throw wrong(
+        `${JSON.stringify(key)} is no key for ${act}: take escape, or ctrl+ and a letter`,
+      );
+    const why = TAKEN[key];
+    if (why !== undefined) throw wrong(`${key} cannot be the key for ${act}: ${why}`);
     keys[act as Act] = key;
   }
   for (const [index, act] of ACTS.entries()) {
@@ -132,21 +149,17 @@ export interface Preferences {
   /** Nothing moves by itself. */
   readonly isStill: boolean;
   readonly mouse: boolean;
-  readonly keys: Readonly<Record<Act, string>>;
-  readonly line: readonly Fact[];
 }
 
 export function preferencesOf(
   given: Pick<Given, "noBanner" | "plain">,
   env: Readonly<Record<string, string | undefined>>,
-  file: TerminalSettings,
+  file: Pick<TerminalSettings, "banner" | "reduced_motion" | "mouse">,
 ): Preferences {
   const asked = env.REDUCED_MOTION ?? "";
   return {
     hasArt: file.banner && !given.noBanner && !given.plain,
     isStill: file.reduced_motion || given.plain || !["", "0", "false", "no"].includes(asked),
     mouse: file.mouse,
-    keys: file.keys,
-    line: file.line,
   };
 }

@@ -318,7 +318,13 @@ describe("the typed table against the real kernel", () => {
       offset: 0,
       length: 2,
     });
-    await step("tokenizer.count", { text: "Δες γιατί σπάει το τεστ", text_class: "greek" });
+    const counted = { provider_id: "cloud", model_id: "big" };
+    await step("tokenizer.count", {
+      text: "Δες γιατί σπάει το τεστ",
+      text_class: "greek",
+      calibrated: { ...counted, model_version: "1", quantization: null },
+    });
+    await step("tokenizer.calibrate_drift", counted);
     await step("tokenizer.compress_tool_output", {
       run_id: "run-none",
       sha256: DIGEST,

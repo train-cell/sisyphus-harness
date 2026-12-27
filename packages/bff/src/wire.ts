@@ -10,6 +10,7 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { ModelsNow } from "./models-now.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
 export const API_VERSION = 1;
@@ -47,9 +48,14 @@ export type Envelope<T> =
     }
   | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
 
-/** What the computer can do, as it was measured, and how it is at this moment. */
+/**
+ * What the computer can do, as it was measured, and how it is at this moment, with the owner's models: which are in memory and how fast
+ * each one was last. `models` is null where the program cannot read them (no port of the models).
+ */
 export type HardwareStatus = MethodResults["ability.hardware"] &
-  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes">;
+  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes"> & {
+    readonly models: ModelsNow | null;
+  };
 
 /** The owner's limits as the kernel reads them from `config/limits.json`, and what is used and held of each one now. Unknown is null. */
 export interface BudgetView {
@@ -258,18 +264,19 @@ export interface PreviewWish extends PreviewLook {
   readonly kind: PreviewKind;
   readonly text: string;
 }
-/** A picture of the project, or of the folder in which a run works. The server reads it, and its bytes never come into the page itself. */
-export interface PictureWish extends PreviewLook {
-  readonly kind: "picture";
-  readonly path: string;
-  readonly run?: string;
-}
+/** A picture of the project, or of the folder in which a run works, or one that a run has kept in its record, such as that of a web page. */
+export type PictureOf =
+  | { readonly kind: "picture"; readonly path: string; readonly run?: string }
+  | { readonly kind: "picture"; readonly sha256: string; readonly run: string };
+/** The server reads it, and its bytes never come into the page itself. */
+export type PictureWish = PreviewLook & PictureOf;
 /** What stands in the document of the frame. The text of a picture is the whole of it, as an address that loads nothing. */
 export type FrameWish = PreviewWish | (PreviewLook & Picture);
 interface Picture {
   readonly kind: "picture";
   readonly text: string;
-  readonly name: string;
+  /** The path of its file. Null: a run has kept it of a web page. */
+  readonly name: string | null;
 }
 
 /** The address for the frame. It can be opened once, by the same browser, in the next seconds. */
@@ -424,7 +431,11 @@ export interface ModelsView {
   readonly ask_ports: readonly number[];
 }
 
+export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
+export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
+  SiteDaemon,
+  SiteDaemonJob,
   SiteDoctor,
   SiteFinding,
   SiteHook,
@@ -437,6 +448,7 @@ export type {
   SiteJobWish,
   SiteModelPolicies,
   SiteNetwork,
+  SiteNetworkRow,
   SitePolicies,
   SitePolicy,
   SiteSkill,

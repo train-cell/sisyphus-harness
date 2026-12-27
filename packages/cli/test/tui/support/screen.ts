@@ -4,7 +4,6 @@ import type { Row } from "../../../src/art/card.ts";
 import type { SeenDesk } from "../../../src/tui/desk.ts";
 import type { Shown } from "../../../src/tui/question.ts";
 import { Screen } from "../../../src/tui/screen/screen.ts";
-import { DEFAULTS } from "../../../src/tui/settings.ts";
 import type { Colors } from "../../../src/tui/theme.ts";
 import { View } from "../../../src/tui/view.ts";
 import { columnsOf } from "./emulator.ts";
@@ -92,7 +91,7 @@ export async function opened(
     terminal,
     view,
     colors,
-    preferences: { hasArt, isStill, mouse: false, keys: DEFAULTS.keys, line: DEFAULTS.line },
+    preferences: { hasArt, isStill, mouse: false },
     onLeave: () => said.push("leave"),
     suspend: (then) => {
       said.push("suspend");

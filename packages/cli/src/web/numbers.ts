@@ -6,7 +6,7 @@
  * What has `_total`, `_sum` or `_count` in its name is counted since this program was first asked, with the week before it. It never
  * falls, as whoever reads such a number expects: a run that is older than a week stays in it.
  */
-import type { ChangeCount, RecordedNumbers } from "@harness/bff";
+import type { ChangeCount, LastCall, RecordedNumbers } from "@harness/bff";
 import { contractSchemas, KernelClient, type MethodResults } from "@harness/protocol";
 import { metricsOf, metricsOfRuns, type TraceMetrics } from "@harness/runtime";
 import { spansOf } from "../work/spans.ts";
@@ -50,6 +50,8 @@ type Run = Pick<
 interface Read {
   readonly run: Run;
   readonly metrics: TraceMetrics;
+  /** The newest call of each model in this run. */
+  readonly calls: readonly LastCall[];
 }
 
 export class RecordNumbers {
@@ -107,11 +109,13 @@ export class RecordNumbers {
       await this.#readRuns(system, at);
       const { machine } = await system.call("kernel.resource_status", {});
       const free = machine.memory_free_percent;
+      const { providers } = await system.call("provider.now", {});
       this.#last = {
         ...this.#spanNumbers(at),
         read_at: at,
         changes: await changesOf(system),
         ram_pressure: free === null ? null : (100 - free) / 100,
+        queue_depth: providers.reduce((sum, { waiting }) => sum + waiting, 0),
       };
     } finally {
       system.close();
@@ -160,7 +164,8 @@ export class RecordNumbers {
     const metrics = metricsOf(
       spans.map(({ name, attributes }) => ({ name, attributes: asObject(attributes) })),
     );
-    const read: Read = { run, metrics };
+    const calls = lastCallsOf(spans, Date.parse(run.created_at));
+    const read: Read = { run, metrics, calls };
     const isOver = contractSchemas.TerminalState.safeParse(state).success;
     if (!isOver || Date.parse(updated_at) > at - LAST_SPANS_MS) {
       this.#going.set(run_id, read);
@@ -171,7 +176,9 @@ export class RecordNumbers {
     this.#settled = added(this.#settled, read);
   }
 
-  #spanNumbers(at: number): Omit<RecordedNumbers, "read_at" | "changes" | "ram_pressure"> {
+  #spanNumbers(
+    at: number,
+  ): Omit<RecordedNumbers, "read_at" | "changes" | "ram_pressure" | "queue_depth"> {
     const isYoung = ({ run }: Read) => Date.parse(run.created_at) >= at - WEEK;
     for (const [id, read] of this.#ended) if (!isYoung(read)) this.#ended.delete(id);
     const open = [...this.#going.values()];
@@ -180,6 +187,10 @@ export class RecordNumbers {
       [...this.#ended.values(), ...open].filter(isYoung).map(({ metrics }) => metrics),
     );
     const { since, isCut } = this.#first ?? { since: at - WEEK, isCut: false };
+    const newest = new Map<string, LastCall>();
+    // Only a call of the last day counts as today: an older one is "not measured" for the monitor.
+    for (const { calls } of [...this.#ended.values(), ...open])
+      for (const call of calls) if (call.ended_ms >= at - DAY) keepNewest(newest, call);
     return {
       since,
       most_before: isCut ? this.#mostBefore : null,
@@ -189,6 +200,7 @@ export class RecordNumbers {
       tps: tps.count === 0 ? null : tps,
       mape: lately.harness_tokenizer_mape_ratio,
       recall: lately.harness_compaction_recall_ratio,
+      last_calls: [...newest.values()].sort((a, b) => b.ended_ms - a.ended_ms),
     };
   }
 }
@@ -201,6 +213,35 @@ const added = (counts: Counts, { metrics }: Read): Counts => {
     tps: { count: counts.tps.count + tps.count, sum: counts.tps.sum + tps.sum },
   };
 };
+
+/**
+ * The newest call of each model in one run. The spans count from the start of the run, so a call ends at its start plus its end. A run
+ * without a start time has no time for its calls, and they are left out.
+ */
+function lastCallsOf(spans: MethodResults["ledger.query_trace"], createdMs: number): LastCall[] {
+  const newest = new Map<string, LastCall>();
+  if (Number.isNaN(createdMs)) return [];
+  for (const { name, end_ns, attributes } of spans) {
+    if (name !== "harness.llm.call") continue;
+    const { provider_id, model_id, ttft_ms, decode_tps } = asObject(attributes);
+    if (typeof provider_id !== "string" || typeof model_id !== "string") continue;
+    keepNewest(newest, {
+      provider_id,
+      model_id,
+      ended_ms: createdMs + end_ns / 1_000_000,
+      ttft_ms: typeof ttft_ms === "number" ? ttft_ms : null,
+      decode_tps: typeof decode_tps === "number" ? decode_tps : null,
+    });
+  }
+  return [...newest.values()];
+}
+
+/** Keeps the call of a model that ended last. */
+function keepNewest(newest: Map<string, LastCall>, call: LastCall): void {
+  const key = `${call.provider_id}\n${call.model_id}`;
+  const had = newest.get(key);
+  if (had === undefined || had.ended_ms < call.ended_ms) newest.set(key, call);
+}
 
 /** How many changes of the harness stand where, by the ring of what they change. */
 async function changesOf(system: Reads): Promise<RecordedNumbers["changes"]> {

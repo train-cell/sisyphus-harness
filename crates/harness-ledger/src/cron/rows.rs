@@ -1,6 +1,6 @@
 //! The rows of the jobs. A row that cannot be read is trouble of its own job only: the list names it, and nothing starts it.
 
-use super::{JobRecord, PERMISSIONS_APPLIED, is_hidden, rule};
+use super::{JobRecord, PERMISSIONS_APPLIED, Pause, is_hidden, rule};
 use crate::codec::{check_contract, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -14,7 +14,7 @@ use std::fmt::Display;
 /// The columns of a job, in the order that [`decode`] reads them.
 const COLUMNS: &str = "job_id, name, trigger_json, timezone, origin_kind, blueprint_sha256,
      delivery_channel, quiet_hours_json, missed_run_policy, permissions_json, enabled, last_run_utc, next_run_utc,
-     consecutive_failures, asked_utc";
+     consecutive_failures, asked_utc, paused_utc, paused_by";
 /// So much of a name and of a problem is shown.
 const SHOWN_NAME: usize = 64;
 const SHOWN_PROBLEM: usize = 200;
@@ -88,7 +88,22 @@ fn decode(row: &Row<'_>) -> std::result::Result<JobRecord, String> {
         next_run_utc: column(row, 12, "next_run_utc")?,
         consecutive_failures: column(row, 13, "consecutive_failures")?,
         asked_utc: column(row, 14, "asked_utc")?,
+        paused: pause(row)?,
     })
+}
+
+/// Who paused the job. Half of it would name somebody without a time or a time without anybody, so such a row is damaged.
+fn pause(row: &Row<'_>) -> std::result::Result<Option<Pause>, String> {
+    let at_utc: Option<String> = column(row, 15, "paused")?;
+    let by: Option<String> = column(row, 16, "paused")?;
+    match (at_utc, by) {
+        (None, None) => Ok(None),
+        (Some(at_utc), Some(by)) => {
+            let by = at("paused", serde_json::from_value(Value::String(by)))?;
+            Ok(Some(Pause { at_utc, by }))
+        }
+        _ => Err("/paused: only half of it is there".into()),
+    }
 }
 
 /// A job as its contract has it, or what is wrong with the row.

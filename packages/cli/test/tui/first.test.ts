@@ -149,7 +149,7 @@ describe("the settings of the interface", () => {
     expect(preferencesOf({ ...given, noBanner: true }, {}, DEFAULTS).hasArt).toBe(false);
     expect(preferencesOf(given, { REDUCED_MOTION: "1" }, DEFAULTS).isStill).toBe(true);
     expect(preferencesOf(given, { REDUCED_MOTION: "0" }, DEFAULTS).isStill).toBe(false);
-    const file = { ...DEFAULTS, banner: false, reduced_motion: true, mouse: false };
+    const file = { banner: false, reduced_motion: true, mouse: false };
     expect(preferencesOf(given, {}, file)).toEqual({ hasArt: false, isStill: true, mouse: false });
   });
 

@@ -5,6 +5,7 @@ import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
 import type { AcceptanceCheck } from "@harness/runtime";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
@@ -27,7 +28,6 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
-import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
@@ -35,17 +35,18 @@ import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
-import { type AllOff, flagsFor } from "../work/flags.ts";
+import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
 import { quietly } from "../work/learn-lines.ts";
 import { spelledOut } from "../work/named.ts";
+import { attendAlone } from "../work/not-begun.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { heldIn, staysHere, storyOf } from "../work/story.ts";
+import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -82,7 +83,7 @@ ${MODE_HELP}
   --model NAME        PROVIDER/MODEL, for this run only. No other one is asked then
   --prefer WAY        economy (costs least), balanced (soonest done) or thorough (checks more). It changes no permission
   --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
-  --local-only        nothing of this task leaves this computer
+  --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
@@ -104,6 +105,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
+  // Only an editor says so, which knows its conversation by this ID before the first run is there.
+  const newSessionId = textOf(given, "conversation");
   const typed = await goalOf(invocation);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
@@ -128,7 +131,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
   const rows = await flagsFor(system, allOff);
   if (before !== null) {
-    const modelId = before.model.slice(before.model.indexOf("/") + 1);
+    const usual = before.model ?? file.default ?? "";
+    const modelId = usual.slice(usual.indexOf("/") + 1);
     const home = before.home ?? before.contract.project.root;
     // A project that the person has named is no question any more.
     const isNamed = given.options.project !== undefined;
@@ -162,20 +166,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ref: before === null ? base.ref : before.contract.project,
   };
   // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
+  const again =
+    before === null || before.model === null || wanted !== undefined
+      ? null
+      : await meet(chooseModel(file, before.model), io.interrupted);
   const isAgreed =
-    before !== null &&
-    wanted === undefined &&
-    (await sameModel(
-      invocation,
-      story?.setup ?? null,
-      await meet(chooseModel(file, before.model), io.interrupted),
-    ));
-  const byName = wanted ?? (isAgreed ? before.model : undefined);
+    before !== null && again !== null && (await sameModel(invocation, story?.setup ?? null, again));
+  const byName = wanted ?? (isAgreed && before?.model ? before.model : undefined);
   const kind = textOf(given, "kind");
-  // What a conversation holds stays on this computer until the person names another place for it.
-  const localOnly =
+  // What a conversation holds stays on this computer until the person names another place for it. A new version of a model that is on this
+  // computer is no other place.
+  const staysByModel =
     given.options["local-only"] === true ||
-    (byName === undefined &&
+    ((byName === undefined || (isAgreed && again?.isLocal === true)) &&
       before !== null &&
       story !== null &&
       staysHere(before.contract, story));
@@ -197,11 +200,18 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       : {
           before: { model: before.model, tokens: await heldIn(system, before.contract, story) },
         }),
-    ...{ ...allOff, localOnly, note, signal: io.interrupted },
+    ...{ ...allOff, localOnly: staysByModel, note, signal: io.interrupted },
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
   });
   const { model } = one;
   mustBeUsable(model);
+  const staysHome =
+    given.options["local-only"] === true ||
+    (before !== null && story !== null && keepsHome(before.contract, story, model));
+  const ends = story === null ? null : homeEnds(story, model);
+  if (ends !== null) note(ends);
+  // Another model of this computer opens the way to it and to no planner or reviewer elsewhere.
+  const localOnly = staysByModel || staysHome;
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   const cast = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
@@ -243,7 +253,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       "every switch is off in this run (--all-off), so your hooks do not run, and nothing counts that was learned",
     );
 
-  const run_id = newRunId();
+  // A surface of this program may have named the run, so that a message that comes again finds it (the phone task).
+  const run_id = invocation.assigned?.run_id ?? newRunId();
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     needsParts(way.choice.way) ||
@@ -256,6 +267,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
   const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  // Nobody sits at a trial, and what a test does is no work of a person.
+  const wantsBrowser =
+    origin === undefined &&
+    mode !== "plan" &&
+    isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows);
+  if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -288,11 +305,15 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       : {};
     const grant = await begin(system, {
       runId: run_id,
+      ...(invocation.assigned?.session_id === undefined
+        ? {}
+        : { sessionId: invocation.assigned.session_id }),
       project,
       goal,
       mode,
       chosen,
       hasServers,
+      hasBrowser: wantsBrowser && !staysHome,
       kinds,
       caps,
       checks,
@@ -302,6 +323,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
       ...(origin === undefined ? {} : { origin }),
+      ...(newSessionId === undefined ? {} : { newSessionId, surface: "acp" as const }),
     });
     return { grant, ...stood };
   };
@@ -324,6 +346,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
     ...allOff,
+    ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
@@ -436,6 +459,6 @@ export const workOn: Command = {
       throw new UsageError(`this is no command for people. Use ${BRAND.command} run --detach`);
     const bytes = await readAll(io, JOB_BYTES);
     if (bytes === null) throw new UsageError("this is no run");
-    return attend(invocation, JSON.parse(bytes.toString("utf8")) as Job);
+    return attendAlone(invocation, JSON.parse(bytes.toString("utf8")) as Job);
   },
 };

@@ -1,9 +1,10 @@
-/** `models`, `models find` and `models use`: which models there are, and which one works. Nothing is chosen for the person (plan §8.1). */
+/** `models`, `models find`, `models tokens` and `models use`: which models there are, and which one works. Nothing is chosen for the person (plan §8.1). */
 import { BRAND, type ModelLevel } from "@harness/protocol";
 import { shortLevel } from "../bench/model/words.ts";
 import type { Command } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
 import { askPorts, type FoundServer } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
 import {
@@ -13,6 +14,8 @@ import {
   type ProviderSettings,
   readModels,
 } from "../models/settings.ts";
+import { tokensText } from "../models/token-words.ts";
+import { tokensOf } from "../models/tokens.ts";
 import { changeModels } from "../models/write.ts";
 import { count, type Look, table } from "../show/look.ts";
 
@@ -54,6 +57,23 @@ No key is sent, no model is loaded, and none is chosen: ${BRAND.command} models 
   },
 };
 
+export const modelsTokens: Command = {
+  name: "models tokens",
+  places: ["PROVIDER/MODEL?"],
+  options: {},
+  summary: "how well the tokens of a model are counted, and what was learned about it",
+  help: `A model without a tokenizer file is counted from the letters. Its provider says after each request how many tokens it really had, and from
+these numbers a better count is learned. Only numbers are kept, and nothing is switched on by itself. A run counts with it after:
+${BRAND.command} flags set tokenizer.calibrated on --model ID`,
+  async run({ given, io, output, kernel, look }) {
+    const [name] = given.places;
+    const settings = await readModels(kernel.appHome);
+    const found = await tokensOf(name === undefined ? settings : only(settings, name), kernel);
+    output.result({ models: found }, () => tokensText(found, languageOf(io.env), look));
+    return EXIT.success;
+  },
+};
+
 export const modelsUse: Command = {
   name: "models use",
   places: ["PROVIDER/MODEL"],
@@ -73,6 +93,13 @@ export const modelsUse: Command = {
     return EXIT.success;
   },
 };
+
+/** The settings with this one model. */
+function only({ providers }: ModelsFile, name: string): Pick<ModelsFile, "providers"> {
+  const found = findModel(providers, name);
+  if (found === null) throw new UsageError(`"${name}" is not set up. See: ${BRAND.command} models`);
+  return { providers: [{ ...found.provider, models: [found.model] }] };
+}
 
 const namesOf = ({ id, models: known }: ProviderSettings): string[] =>
   known.map((model) => `${id}/${model.id}`);
@@ -128,6 +155,18 @@ function freeName(wanted: string, providers: readonly ProviderSettings[]): strin
   return name;
 }
 
+/** A server that shows nobody its models without a key. What to do about it stands there to be copied: the key itself is in no command. */
+function emptyText({ id, secret }: ProviderSettings, look: Look): string[] {
+  if (secret !== null) return [look.quiet(`${id}: no models known`)];
+  const command = BRAND.command;
+  return [
+    look.quiet(`${id}: no models known. It wants a key. Set it up with the name of a MODEL there:`),
+    `  ${command} models add ${id} MODEL --key ${id}-key`,
+    `  ${command} key set ${id}-key`,
+    `  ${command} models use ${id}/MODEL`,
+  ];
+}
+
 function settingsText(
   { default: chosen, providers }: ModelsFile,
   levels: ReadonlyMap<string, ModelLevel>,
@@ -151,9 +190,7 @@ function settingsText(
   const empty = providers.filter((one) => one.models.length === 0);
   return [
     ...(rows.length === 0 ? [] : [table(rows, look.width)]),
-    ...empty.map(({ id, secret }) =>
-      look.quiet(`${id}: no models known${secret === null ? ". It wants a key" : ""}`),
-    ),
+    ...empty.flatMap((one) => emptyText(one, look)),
     ...(chosen === null ? ["", `Choose one: ${BRAND.command} models use PROVIDER/MODEL`] : []),
   ].join("\n");
 }

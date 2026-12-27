@@ -11,7 +11,8 @@ import { closeReplays } from "../../../runtime/test/support/replay.ts";
 import { UsageError } from "../../src/errors.ts";
 import { MessageLine } from "../../src/tui/screen/line.ts";
 import { DEFAULTS, readTerminalSettings } from "../../src/tui/settings.ts";
-import { budgetLine, headLine } from "../../src/tui/strip.ts";
+import { helpText } from "../../src/tui/slash.ts";
+import { activityLine, budgetLine, headLine } from "../../src/tui/strip.ts";
 import { themeOf } from "../../src/tui/theme.ts";
 import { Workshop } from "../support/workshop.ts";
 import { Opened } from "./support/desk.ts";
@@ -57,12 +58,22 @@ describe("the keys of the interface", () => {
     await refused({ keys: { cancel: "ctrl+x", leave: "ctrl+x" } }, "cancel and leave");
   });
 
-  it("refuses a key that a terminal cannot send", async () => {
-    await refused({ keys: { cancel: "ctrl+nope" } }, '"ctrl+nope" is no key');
-  });
+  it.each(["ctrl+nope", "ctrl+", "F5", "x", "Ctrl+X", "", 7, null])(
+    "refuses %j, which is no key",
+    async (key) => {
+      await refused({ keys: { cancel: key } }, `${JSON.stringify(key)} is no key for cancel`);
+    },
+  );
 
-  it("refuses ctrl+c for any act: it always ends the program", async () => {
-    await refused({ keys: { cancel: "ctrl+c" } }, "ctrl+c");
+  it.each([
+    ["ctrl+h", "Backspace"],
+    ["ctrl+i", "Tab"],
+    ["ctrl+j", "a new line"],
+    ["ctrl+m", "Enter"],
+    ["ctrl+c", "it always stops the task and leaves the program"],
+  ])("refuses %s, and says what it is already: %s", async (key, says) => {
+    await refused({ keys: { changes: key } }, `${key} cannot be the key for changes`);
+    await refused({ keys: { changes: key } }, says);
   });
 });
 
@@ -193,6 +204,44 @@ describe("the facts that the strip shows", () => {
     expect(headLine(place, theme)).toContain("main");
   });
 
+  it("never leaves a warning out: a model elsewhere, and no model", () => {
+    const only = ["project"] as const;
+    expect(headLine({ ...place, isLocal: false }, theme, only)).toContain("NOT on this computer");
+    expect(headLine({ ...place, model: null }, theme, only)).toContain("no model");
+    expect(headLine(place, theme, only)).not.toContain("on this computer");
+  });
+
+  it.each([
+    [600_000, "again in 10 min"],
+    [540_001, "again in 10 min"],
+    [60_000, "again in 1 min"],
+    [59_001, "again in 60 s"],
+    [0, "again in 1 s"],
+    [7_200_000, "again in 2 h"],
+    [5_400_000, "again in 1 h 30 min"],
+  ])(
+    "says %i ms before the same words begin once more: %s, whatever the file names",
+    (againMs, says) => {
+      const spent = { turns: 1, tokens: 1, cost: 0, isCostKnown: true, isCounted: true };
+      const caps = { max_tokens: 10, max_turns: 6, max_wall_ms: 60_000, max_cost_usd: 1 };
+      const given = { spent, caps, elapsedMs: 0, isLocal: true, context: null };
+      const line = budgetLine({ ...given, againMs }, theme, ["turn"]);
+      expect(line).toContain("turn 1 of 6");
+      expect(line.endsWith(says) || line.includes(`${says} `)).toBe(true);
+      expect(budgetLine(given, theme, ["turn"])).not.toContain("again");
+    },
+  );
+
+  it("names the key of the person where the screen says how a task is stopped", () => {
+    const given = { activity: "works", elapsedMs: 0, frame: 0, isStill: true, stopKey: "Ctrl-X" };
+    expect(activityLine({ ...given, how: "here" }, theme)).toContain("Ctrl-X stops it");
+    expect(activityLine({ ...given, how: "stopping" }, theme)).toContain("Ctrl-X again leaves");
+    const help = helpText(100, { ...DEFAULTS.keys, cancel: "ctrl+x", changes: "ctrl+t" });
+    expect(help).toMatch(/^Ctrl-X +stop the task/mu);
+    expect(help).toMatch(/^Ctrl-T +open or close what was changed/mu);
+    expect(help).not.toMatch(/^(Esc|Ctrl-O) /mu);
+  });
+
   it("shows the budget facts that the file names, in its order", () => {
     const spent = { turns: 3, tokens: 12_345, cost: 0.02, isCostKnown: true, isCounted: true };
     const caps = { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 };
@@ -221,7 +270,8 @@ describe("/keys", () => {
     await one.desk.open();
     await one.desk.submit("/keys");
     const page = one.of("page").find((block) => block.title === "keys");
-    expect(page?.text).toContain("escape");
+    expect(page?.text).toContain("Esc  stops the task");
+    expect(page?.text).toContain("Ctrl-O  opens or closes what was changed");
     expect(page?.text).toContain("config/terminal.json");
     await one.desk.close(5_000);
     await one.kernel.close();

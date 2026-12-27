@@ -28,6 +28,21 @@ const lockName = object<LockName>({
   name: str,
 });
 
+export interface Holder {
+  /** The name that the holder gave itself. */
+  readonly owner: string;
+  readonly since_utc: string;
+}
+
+export interface LockHolder {
+  /** Null when the lock is free. */
+  readonly holder: Holder | null;
+}
+
+const lockHolder = object<LockHolder>({
+  holder: nullable(object<Holder>({ owner: str, since_utc: str })),
+});
+
 export interface TrialRequest {
   readonly cluster_id: string;
   readonly artifact_id: string;
@@ -288,6 +303,8 @@ export interface BudgetSettle {
   readonly outcome: "used" | "not_made" | "unknown";
   readonly tokens?: number;
   readonly cost_usd?: number;
+  /** The whole input as the provider has counted it, for an answer that came to its end. It changes nothing about the money (plan H6). */
+  readonly input_tokens?: number;
   /** What the call can have used at most, for a number that nobody knows. It only lowers the estimate, and the charge stays uncertain. */
   readonly at_most_tokens?: number;
   readonly at_most_cost_usd?: number;
@@ -300,6 +317,7 @@ const budgetSettle = object<BudgetSettle>({
   outcome: oneOf("used", "not_made", "unknown"),
   tokens: optional(int),
   cost_usd: optional(num),
+  input_tokens: optional(int),
   at_most_tokens: optional(int),
   at_most_cost_usd: optional(num),
 });
@@ -308,6 +326,8 @@ export interface GuardMethods {
   "guards.acquire_lock": { params: LockRequest; result: LockReply };
   "guards.check_budget": { params: BudgetWish; result: BudgetCheck };
   "guards.killswitch_status": { params: NoParams; result: Switches };
+  /** Who holds a lock now. It takes nothing, so it never stands in the way of whoever wants the lock. */
+  "guards.lock_holder": { params: LockName; result: LockHolder };
   "guards.owner_budget": { params: OwnerBudgetWish; result: OwnerBudget };
   "guards.release_lock": { params: LockRelease; result: LockReleased };
   "guards.reserve": { params: BudgetReserve; result: BudgetEntry };
@@ -341,6 +361,14 @@ export const guardSpecs: Specs<GuardMethods> = {
     types: { params: null, result: "Switches" },
     params: object<NoParams>({}),
     result: switches,
+  },
+  "guards.lock_holder": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "LockName", result: "LockHolder" },
+    params: lockName,
+    result: lockHolder,
   },
   "guards.owner_budget": {
     principals: OWNER_SYSTEM,

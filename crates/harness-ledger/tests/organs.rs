@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{START_MS, fresh, fresh_clocked, hash_of};
+use common::{START_MS, fresh, fresh_clocked, hash_of, open_at};
 use harness_ledger::Ledger;
 use harness_ledger::evolution::organs::{self, OrganReport, OrganUse};
 use harness_ledger::telemetry::{self, EventKind, NewTelemetry};
@@ -55,10 +55,72 @@ fn an_account_is_written_again_and_again_and_keeps_its_pin() {
     let expected = json!({"organ_id": "skill.a", "organ_kind": "automation", "provenance": "harness", "state": "stale",
         "state_since_utc": "2026-12-20T10:00:00.000Z", "pinned": true, "invocations_30d": 7, "errors_30d": 2,
         "avg_prompt_tokens": 300, "avg_wall_ms": 900, "last_used_utc": "2026-12-19T10:00:00.000Z",
-        "installed_sha256": hash_of("another version")});
+        "installed_sha256": hash_of("another version"), "state_before": "active"});
     assert_eq!(serde_json::to_value(&stored).unwrap(), expected);
     assert_eq!(organs::get(&ledger, "skill.a").unwrap(), stored);
     assert!(!pin(&ledger, "skill.a", false).unwrap().pinned);
+}
+
+/// "It came back on this day" can only be said when somebody still knows that it was away before that day.
+#[test]
+fn an_account_keeps_the_state_that_it_had_before() {
+    let (_home, ledger) = fresh();
+    let write = |state: OrganState, day: u8| {
+        let since = format!("2026-12-{day:02}T10:00:00.000Z");
+        let stored = organs::record(
+            &ledger,
+            &OrganReport {
+                state,
+                state_since_utc: since.clone(),
+                invocations_30d: i64::from(day),
+                ..report("tool.a")
+            },
+        )
+        .unwrap();
+        assert_eq!((stored.state, &stored.state_since_utc), (state, &since));
+        assert_eq!(stored, organs::get(&ledger, "tool.a").unwrap());
+        stored.state_before
+    };
+    // A new account has had no other state, and its numbers alone change nothing about that.
+    assert_eq!(write(OrganState::Active, 1), None);
+    assert_eq!(write(OrganState::Active, 1), None);
+    assert_eq!(write(OrganState::Archived, 5), Some(OrganState::Active));
+    assert_eq!(write(OrganState::Archived, 5), Some(OrganState::Active));
+    assert_eq!(write(OrganState::Active, 9), Some(OrganState::Archived));
+    assert_eq!(write(OrganState::Active, 9), Some(OrganState::Archived));
+    assert!(pin(&ledger, "tool.a", true).unwrap().state_before == Some(OrganState::Archived));
+    // A new version of a part that is in use begins its days again. It was not away before them.
+    assert_eq!(write(OrganState::Active, 12), Some(OrganState::Active));
+    // The other accounts have their own.
+    let other = organs::record(&ledger, &report("tool.b")).unwrap();
+    assert_eq!(other.state_before, None);
+}
+
+/// The ledger of an older program has accounts without this word. They stay, and nobody guesses it.
+#[test]
+fn an_account_from_before_says_that_nobody_knows_the_state_before() {
+    let (home, ledger) = fresh();
+    organs::record(&ledger, &report("tool.old")).unwrap();
+    drop(ledger);
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    raw.execute_batch(
+        "ALTER TABLE organ_metrics DROP COLUMN state_before;
+         DELETE FROM schema_migrations WHERE version = 25;
+         PRAGMA user_version = 24;",
+    )
+    .unwrap();
+    drop(raw);
+    let ledger = open_at(&home.ledger_path());
+    assert_eq!(ledger.schema_version().unwrap(), 25);
+    let old = organs::get(&ledger, "tool.old").unwrap();
+    assert_eq!((old.state, old.state_before), (OrganState::Active, None));
+    let away = OrganReport {
+        state: OrganState::Disabled,
+        state_since_utc: "2026-12-20T10:00:00Z".into(),
+        ..report("tool.old")
+    };
+    let stored = organs::record(&ledger, &away).unwrap();
+    assert_eq!(stored.state_before, Some(OrganState::Active));
 }
 
 #[test]

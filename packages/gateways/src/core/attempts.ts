@@ -78,6 +78,20 @@ export class Attempts {
     return best;
   }
 
+  /**
+   * True when the owner has said `again` to an attempt before `attempt`. From then on the attempt goes out under an ID of its own: the
+   * channel keeps one message for one ID, so a re-send under the old ID would be refused as taken.
+   */
+  againBefore(replyKey: string, index: number, attempt: number): boolean {
+    return this.#rows.some(
+      (row) =>
+        row.reply_key === replyKey &&
+        row.index === index &&
+        row.step === "again" &&
+        row.attempt < attempt,
+    );
+  }
+
   /** Writes a step down. False when it was there already: then somebody else has begun this attempt, and it is not ours. */
   async write(replyKey: string, index: number, attempt: number, step: Step): Promise<boolean> {
     const about = { reply_key: replyKey, index, attempt, step };

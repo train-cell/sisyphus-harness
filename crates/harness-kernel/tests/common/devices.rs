@@ -38,3 +38,10 @@ pub fn answer_of(device: &str, question: &Value) -> Value {
     answer["decided_by_surface"] = json!("mobile");
     answer
 }
+
+/// The same from somebody who has read the card: with the code that stands on it.
+pub fn answer_with_code(device: &str, question: &Value) -> Value {
+    let mut answer = answer_of(device, question);
+    answer["short_code"] = question["short_code"].clone();
+    answer
+}

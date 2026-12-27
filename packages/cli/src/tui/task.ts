@@ -14,20 +14,23 @@ import {
 import type { TaskContract } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
+import type { Language } from "../history/language.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
-import { limitsOf, takenOver } from "../runs.ts";
+import { eventsOf, limitsOf, takenOver } from "../runs.ts";
 import type { RunEvent } from "../show/events.ts";
+import { proposedJob } from "../show/proposed-job.ts";
 import type { Asked, Sitting } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
+import { taskWordsOf } from "../work/job-words.ts";
 import { chooseModel } from "../work/provider.ts";
 import { scopeOf } from "../work/scope.ts";
 import { storyOf } from "../work/story.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
 import { LastAnswer } from "./proposal.ts";
-import { rowsOf, rowsOfAsk, type Shown } from "./question.ts";
+import { rowsOf, rowsOfAsk, rowsOfJob, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
 
 export type Contract = TaskContract;
@@ -355,20 +358,6 @@ export class Task {
   }
 }
 
-/** The events of a run until now, or until one of them. */
-async function* eventsOf(
-  system: KernelClient,
-  run_id: string,
-  last = Number.POSITIVE_INFINITY,
-): AsyncGenerator<RunEvent> {
-  for (let after_seq = 0; after_seq < last; ) {
-    const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
-    for (const event of page.events) if (event.run_seq <= last) yield event;
-    after_seq = page.last_seq;
-    if (page.events.length === 0 || after_seq >= page.head_seq) return;
-  }
-}
-
 /** So often it is looked whether a question of another program still waits. */
 const STILL_WAITS_MS = 1_000;
 
@@ -377,11 +366,12 @@ export async function answer(
   kernel: KernelDoor,
   kept: ApprovalQuestion,
   ask: Ask,
+  language: Language,
 ): Promise<boolean | "over" | null> {
   const owner = await kernel.owner();
-  const { run_id, approval_id } = kept.approval;
-  if (run_id === undefined) throw new UsageError("this question belongs to no run");
-  const { contract } = await owner.call("run.get", { run_id });
+  const { approval_id } = kept.approval;
+  const shown = await shownOf(owner, kept, language);
+  if (shown === null) throw new UsageError("this question belongs to no run");
   const over = new AbortController();
   const look = async () => {
     const { questions } = await owner.call("trust.approval_list", {});
@@ -392,13 +382,31 @@ export async function answer(
     void look().catch(() => undefined);
   }, STILL_WAITS_MS);
   try {
-    const yes = await ask(ofKernel(kept, contract, ""), over.signal);
+    const yes = await ask(shown, over.signal);
     if (over.signal.aborted) return "over";
     if (yes !== null) await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
     return yes;
   } finally {
     clearInterval(looking);
   }
+}
+
+/** A question as the screen shows it. Null: it belongs to no run, and it is not about a job that a run proposes either. */
+async function shownOf(
+  owner: KernelClient,
+  kept: ApprovalQuestion,
+  language: Language,
+): Promise<Shown | null> {
+  const { run_id, payload } = kept.approval;
+  if (run_id !== undefined)
+    return ofKernel(kept, (await owner.call("run.get", { run_id })).contract, "");
+  if (proposedJob(kept) === null) return null;
+  return {
+    runId: String(payload.run_id),
+    title: taskWordsOf(language).question,
+    ...{ change: null, text: null },
+    rows: (now, isClose) => rowsOfJob(kept, language, { now, isClose }),
+  };
 }
 
 const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({

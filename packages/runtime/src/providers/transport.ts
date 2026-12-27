@@ -25,6 +25,19 @@ export interface Carried {
 
 export type Carrier = (request: Carried) => Promise<Response>;
 
+/** A request that this process has sent itself. */
+export interface SentRequest {
+  /** Exactly the text that the server has got. */
+  readonly body: string;
+  /** The name of the reservation that was made for it. */
+  readonly chargeId: string;
+  /** The beginning of the answer when the server has refused the request, and null as long as it has not. */
+  readonly refusal: string | null;
+}
+
+/** So much of a refusal is read for its reason. */
+const MOST_OF_REFUSAL = 4 << 10;
+
 /** `fetch` for one endpoint. Each request says which reservation pays for it. */
 export type PaidFetch = (
   input: Parameters<FetchFunction>[0],
@@ -40,6 +53,8 @@ export interface TransportOptions {
   readonly broker?: CredentialBroker;
   /** Takes every request in the place of `fetch`. Then this process has no key, no header and no connection to the provider. */
   readonly carrier?: Carrier;
+  /** Hears of each request that went out without a carrier. It never fails, and the request does not wait for it. */
+  readonly onSent?: (sent: SentRequest) => Promise<void>;
   /** The real fetch, or one that a test watches. */
   readonly fetch?: FetchFunction;
 }
@@ -110,7 +125,7 @@ export function guardedFetch(options: TransportOptions): PaidFetch {
         `there is no credential for the provider ${options.providerId}`,
       );
     }
-    return send(url, {
+    const answering = send(url, {
       method: init?.method ?? "GET",
       headers,
       body: init?.body ?? null,
@@ -118,5 +133,32 @@ export function guardedFetch(options: TransportOptions): PaidFetch {
       // A redirect would carry the conversation, and with some clients the key, to another address.
       redirect: "error",
     });
+    const { onSent } = options;
+    const body = init?.body;
+    if (onSent === undefined || chargeId === null || typeof body !== "string") return answering;
+    // While the server works on it. It is over before the answer is read, because the settlement comes after that.
+    const [response] = await Promise.all([answering, onSent({ body, chargeId, refusal: null })]);
+    if (response.status >= 400 && response.status < 500)
+      await onSent({ body, chargeId, refusal: await beginningOf(response.clone()) });
+    return response;
   };
+}
+
+async function beginningOf({ body }: Response): Promise<string> {
+  const pieces: Uint8Array[] = [];
+  let bytes = 0;
+  const reader = body?.getReader();
+  try {
+    while (reader !== undefined && bytes < MOST_OF_REFUSAL) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pieces.push(value);
+      bytes += value.byteLength;
+    }
+  } catch {
+    // intentionally ignored: whoever reads the other copy of the answer hears of the break
+  }
+  // intentionally ignored: this copy is not needed any more
+  reader?.cancel().catch(() => undefined);
+  return Buffer.concat(pieces).subarray(0, MOST_OF_REFUSAL).toString("utf8");
 }

@@ -27,6 +27,7 @@ fn read(root: &Path, end: End, stdout: &str, stderr: &str) -> Result<Saved, Stri
         stdout: stdout.into(),
         stderr: stderr.into(),
         left_behind: 0,
+        has_begun: true,
         duration: Duration::ZERO,
     };
     engine.saved(root, &answer)

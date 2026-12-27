@@ -11,7 +11,9 @@ import type { SiteJob, SiteJobProposal, SiteJobRun } from "@harness/bff/wire";
 import { useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { change, isSignedOut } from "../../api/client.ts";
+import { useDaemon } from "../../api/daemon.ts";
 import { useList } from "../../api/read.ts";
+import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { TextField } from "../../ui/fields.tsx";
@@ -19,7 +21,16 @@ import { useFormat } from "../../ui/format.ts";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button, Fact, Facts, LinkButton, Notice, State, Wrong } from "../../ui/parts.tsx";
+import {
+  Button,
+  CommandLine,
+  Fact,
+  Facts,
+  LinkButton,
+  Notice,
+  State,
+  Wrong,
+} from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { useSettingsWords } from "./words.ts";
@@ -34,11 +45,17 @@ export default function JobsPage(_: PageProps) {
   const words = useSettingsWords();
   const language = useLayout(({ language }) => language);
   const found = useList<SiteJob>(viewOf(language));
+  // The name of the program comes from the server, as every page that names a command does.
+  const { command } = useSigned();
+  const program = useDaemon();
   return (
     <Page title={words.jobs.title} about={words.jobs.about}>
-      <Notice tone="warn" sign="clock" title={words.jobs.noScheduler.title}>
-        <p>{words.jobs.noScheduler.about}</p>
-      </Notice>
+      {program.data?.running === false && (
+        <Notice tone="warn" sign="clock" title={words.jobs.noScheduler.title}>
+          <p>{words.jobs.noScheduler.about}</p>
+          <CommandLine>{`${command} daemon start`}</CommandLine>
+        </Notice>
+      )}
       <p className="text-secondary">{words.jobs.runsLine}</p>
       <div className="space-y-6">
         <Part title={words.jobs.listTitle}>

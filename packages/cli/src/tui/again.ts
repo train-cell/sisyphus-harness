@@ -63,18 +63,23 @@ export class Again {
   readonly words: string;
   readonly #pauses: Pauses;
   readonly #onFire: () => void;
+  readonly #clock: () => number;
   #failures = 0;
+  /** When the pause that waits is over. */
+  #nextAt: number | null = null;
   #armed: AbortController | null = null;
 
-  constructor(wish: AgainWish, pauses: Pauses, onFire: () => void) {
+  constructor(wish: AgainWish, pauses: Pauses, clock: () => number, onFire: () => void) {
+    this.#clock = clock;
     this.every = wish.every;
     this.words = wish.words;
     this.#pauses = pauses;
     this.#onFire = onFire;
   }
 
-  get isArmed(): boolean {
-    return this.#armed !== null;
+  /** So long until the next one begins. Null while a task works. */
+  get leftMs(): number | null {
+    return this.#nextAt === null ? null : Math.max(0, this.#nextAt - this.#clock());
   }
 
   /** The pause starts now. Nothing waits twice: an armed pause is replaced. */
@@ -82,9 +87,11 @@ export class Again {
     this.disarm();
     const pause = new AbortController();
     this.#armed = pause;
+    this.#nextAt = this.#clock() + this.every;
     void this.#pauses.wait(this.every, pause.signal).then(() => {
       if (this.#armed !== pause) return;
       this.#armed = null;
+      this.#nextAt = null;
       this.#onFire();
     });
   }
@@ -93,10 +100,11 @@ export class Again {
   disarm(): void {
     const armed = this.#armed;
     this.#armed = null;
+    this.#nextAt = null;
     armed?.abort();
   }
 
-  /** A run has ended. True when the runs in a row that failed have reached the most, so `/again` ends. */
+  /** A run of these words has ended. True when the runs in a row that failed have reached the most, so `/again` ends. */
   ran(isDone: boolean): boolean {
     this.#failures = isDone ? 0 : this.#failures + 1;
     return this.#failures >= MOST_FAILURES;

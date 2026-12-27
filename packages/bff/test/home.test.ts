@@ -108,7 +108,7 @@ describe("the home-network listener", () => {
   it("is on in the table of the network only when this server has an address on the home network", async () => {
     const row = (id: string): SiteNetworkRow => ({
       ...{ id, files: ["packages/bff/src/server.ts"], setting: "web --home-lan", canBeOff: true },
-      ...{ default: "off", reach: "home_network", on_now: false },
+      ...{ default: "off", reach: "home_network", on_now: false, host: null },
     });
     const network = async () => ({ rows: [row("home_network"), row("webhooks")] });
     // stands in: the command line, which gives the table of the network. The server only puts into it whether it has a home address.

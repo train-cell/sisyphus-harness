@@ -58,7 +58,15 @@ export interface Front {
 export type SeenDesk = Pick<
   Desk,
   "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions"
-> & { readonly task: Pick<Task, "how" | "isStopping" | "known"> | null };
+> & {
+  readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
+  readonly again?: Desk["again"];
+};
+
+/** The reason of a run that was refused more money or tokens, by its own limit or by the one of the day or the month. */
+const USED_UP = "budget_limit";
+/** The day or the month has nothing left, so it did not even begin. */
+const NOT_BEGUN = "ERR_BUDGET_EXHAUSTED";
 
 export interface DeskOptions {
   readonly io: Io;
@@ -127,9 +135,9 @@ export class Desk {
     return this.#keys;
   }
 
-  /** The `/again` that is on, if any: its pause and its words. */
-  get again(): { readonly every: number; readonly words: string } | null {
-    return this.#again === null ? null : { every: this.#again.every, words: this.#again.words };
+  /** The `/again` that is on, if any: its pause, its words, and how long it is until they begin once more. */
+  get again(): Pick<Again, "every" | "words" | "leftMs"> | null {
+    return this.#again;
   }
 
   get facts(): Facts | null {
@@ -196,7 +204,12 @@ export class Desk {
       return this.say(
         `/again has not begun: ${asTyped(this.facts?.modelProblem ?? "no model is set up")}`,
       );
-    this.#again = new Again(wish, this.#pauses, () => void this.safely(() => this.#fire()));
+    this.#again = new Again(
+      wish,
+      this.#pauses,
+      this.#clock,
+      () => void this.safely(() => this.#fire()),
+    );
     this.say(
       `/again: the same words come again every ${pauseText(wish.every)}, once a task has ended`,
     );
@@ -221,12 +234,17 @@ export class Desk {
     this.say(`/again stops: ${why}`);
   }
 
-  /** A run has ended while `/again` is on: a stop ends it, three failures in a row end it, and otherwise the pause starts now. */
-  #afterAgain(task: Task, isDone: boolean): void {
+  /** A run has ended while `/again` is on: a stop ends it, three failures in a row or a used-up limit end it, and otherwise the pause starts now. */
+  #afterAgain(task: Task, isDone: boolean, isOwnGoal: boolean, error: unknown): void {
     const again = this.#again;
     if (again === null) return;
+    // Another goal of the person says nothing about these words.
+    const isLast = !isOwnGoal && again.ran(isDone);
     if (task.isStopping || this.#isClosed) this.#endAgain("the task was stopped");
-    else if (again.ran(isDone)) this.#endAgain("it failed three times in a row");
+    // The next one would find no more of it than this one.
+    else if (codeOf(error) === NOT_BEGUN || (!isDone && this.view.lastReason === USED_UP))
+      this.#endAgain("the money or the tokens that it may use are used up");
+    else if (isLast) this.#endAgain("it failed three times in a row");
     else again.arm();
   }
 
@@ -379,7 +397,7 @@ export class Desk {
     await this.#ended(task, failure);
     this.#taskSince = null;
     this.#notify?.("ended", this.#clock() - since);
-    if (this.#again !== null) this.#afterAgain(task, isDone);
+    this.#afterAgain(task, isDone, goal !== this.#again?.words, failure?.error);
     if (failure !== null && task.known === null) onNothing();
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
@@ -465,12 +483,9 @@ export class Desk {
       return "stops";
     }
     const task = this.#task;
-    if (task === null && this.#aftermath.isAtWork) {
+    if (task === null && (this.#aftermath.isAtWork || this.#again !== null)) {
       this.#aftermath.stop();
-      return "stops";
-    }
-    if (task === null && this.#again !== null) {
-      this.#endAgain("stopped by the person");
+      if (this.#again !== null) this.#endAgain("you have stopped it");
       return "stops";
     }
     if (task === null) return "nothing";

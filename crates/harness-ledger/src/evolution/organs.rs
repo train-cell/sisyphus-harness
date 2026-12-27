@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 const COLUMNS: &str =
     "organ_id, organ_kind, provenance, state, state_since_utc, pinned, invocations_30d, errors_30d,
-    avg_prompt_tokens, avg_wall_ms, last_used_utc, installed_sha256";
+    avg_prompt_tokens, avg_wall_ms, last_used_utc, installed_sha256, state_before";
 
 /// The account of one organ (contract `OrganMetrics`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,10 @@ pub struct OrganMetrics {
     pub state: OrganState,
     /// An organ that was never used is old only from this moment on.
     pub state_since_utc: String,
+    /// The state that it had until then. Only `archived` and `disabled` say that it was away: a new version of an active one begins its days
+    /// again and gives `active`. None for a new account, and for one of an older program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_before: Option<OrganState>,
     pub pinned: bool,
     pub invocations_30d: i64,
     pub errors_30d: i64,
@@ -49,7 +53,8 @@ pub struct OrganReport {
     pub installed_sha256: String,
 }
 
-/// Writes the account of an organ, new or known. A pinned one is neither archived nor disabled.
+/// Writes the account of an organ, new or known. A pinned one is neither archived nor disabled. What it was before is no word of the
+/// curator: the account that is there says it, whenever the state or the moment of its beginning changes.
 pub fn record(ledger: &Ledger, report: &OrganReport) -> Result<OrganMetrics> {
     ledger.write(|tx| record_in(tx, report))
 }
@@ -87,6 +92,8 @@ pub fn record_in(tx: &Transaction<'_>, report: &OrganReport) -> Result<OrganMetr
              avg_prompt_tokens, avg_wall_ms, last_used_utc, installed_sha256)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT(organ_id) DO UPDATE SET organ_kind = excluded.organ_kind, provenance = excluded.provenance,
+             state_before = CASE WHEN state = excluded.state AND state_since_utc = excluded.state_since_utc
+                 THEN state_before ELSE state END,
              state = excluded.state, state_since_utc = excluded.state_since_utc, invocations_30d = excluded.invocations_30d,
              errors_30d = excluded.errors_30d, avg_prompt_tokens = excluded.avg_prompt_tokens,
              avg_wall_ms = excluded.avg_wall_ms, last_used_utc = excluded.last_used_utc,
@@ -153,23 +160,28 @@ pub fn list(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Org
 
 fn load(connection: &Connection, id: &str) -> Result<OrganMetrics> {
     let sql = format!("SELECT {COLUMNS} FROM organ_metrics WHERE organ_id = ?1");
-    let (mut organ, kind, provenance, state) = connection
+    let (mut organ, [kind, provenance, state], before) = connection
         .query_row(&sql, [id], organ_of)
         .optional()?
         .ok_or_else(|| LedgerError::NotFound(format!("organ {id}")))?;
     organ.organ_kind = enum_of(&kind)?;
     organ.provenance = enum_of(&provenance)?;
     organ.state = enum_of(&state)?;
+    organ.state_before = before.as_deref().map(enum_of).transpose()?;
     Ok(organ)
 }
 
-fn organ_of(row: &Row<'_>) -> rusqlite::Result<(OrganMetrics, String, String, String)> {
+/// An account whose words are read, and the ones that still have to become a kind, an origin, a state and a state before it.
+type Read = (OrganMetrics, [String; 3], Option<String>);
+
+fn organ_of(row: &Row<'_>) -> rusqlite::Result<Read> {
     let organ = OrganMetrics {
         organ_id: row.get(0)?,
         organ_kind: OrganKind::SkillHook,
         provenance: OriginKind::Human,
         state: OrganState::Active,
         state_since_utc: row.get(4)?,
+        state_before: None,
         pinned: row.get(5)?,
         invocations_30d: row.get(6)?,
         errors_30d: row.get(7)?,
@@ -178,7 +190,7 @@ fn organ_of(row: &Row<'_>) -> rusqlite::Result<(OrganMetrics, String, String, St
         last_used_utc: row.get(10)?,
         installed_sha256: row.get(11)?,
     };
-    Ok((organ, row.get(1)?, row.get(2)?, row.get(3)?))
+    Ok((organ, [row.get(1)?, row.get(2)?, row.get(3)?], row.get(12)?))
 }
 
 fn refused(path: &str, message: &str) -> LedgerError {

@@ -1,7 +1,7 @@
 //! The executions of a job: a moment begins or is skipped, a worker takes it over and ends it, and people read the history.
 
 use super::rows::{is_enabled, load_job};
-use super::{paused, rule};
+use super::{PausedBy, paused, rule};
 use crate::blobs;
 use crate::clock::utc_input;
 use crate::codec::{canonical, fitting, parse_stored, text_of};
@@ -268,10 +268,18 @@ pub fn end_in(tx: &Transaction<'_>, ending: &Ending) -> Result<ExecutionRecord> 
     tx.execute(
         &format!(
             "UPDATE cron_jobs SET last_run_utc = ?2, consecutive_failures = {failures},
+                 paused_utc = CASE WHEN {failures} >= ?3 AND enabled = 1 THEN ?4 ELSE paused_utc END,
+                 paused_by = CASE WHEN {failures} >= ?3 AND enabled = 1 THEN ?5 ELSE paused_by END,
                  enabled = CASE WHEN {failures} >= ?3 THEN 0 ELSE enabled END
              WHERE job_id = ?1"
         ),
-        params![ending.job_id, open.scheduled_utc, FAILURES_BEFORE_PAUSE],
+        params![
+            ending.job_id,
+            open.scheduled_utc,
+            FAILURES_BEFORE_PAUSE,
+            at,
+            text_of(&PausedBy::Failures)?,
+        ],
     )?;
     kept(tx, &open.exec_id)
 }

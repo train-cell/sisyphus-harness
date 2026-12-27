@@ -28,6 +28,26 @@ const MOST_WAITING: usize = 4 << 20;
 const FORGOTTEN: Duration = Duration::from_secs(60);
 /// How long the end of a request can still be asked about.
 const REMEMBERED: Duration = Duration::from_secs(120);
+/// So much of a refusal is read for its reason.
+const MOST_OF_REFUSAL: usize = 4 << 10;
+/// How providers and local servers say that a request is longer than the window. In small letters.
+const TOO_LONG: [&str; 8] = [
+    "context_length_exceeded",
+    "context length",
+    "context window",
+    "context size",
+    "context limit",
+    "prompt is too long",
+    "input is too long",
+    "input token count",
+];
+
+/// Whether these words of a provider say that a request was longer than the window of the model.
+#[must_use]
+pub fn says_too_long(words: &str) -> bool {
+    let said = words.to_lowercase();
+    TOO_LONG.iter().any(|words| said.contains(words))
+}
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -40,7 +60,11 @@ pub type Head = (u16, Vec<(String, String)>);
 struct State {
     head: Option<Head>,
     is_head_told: bool,
+    /// Whether anything of the answer has come. The worker takes `data`, and this stays.
+    has_begun: bool,
     data: VecDeque<u8>,
+    /// The beginning of an answer that refuses the request. The worker takes `data`, and this stays.
+    refusal: Vec<u8>,
     end: Option<(Instant, Result<Receipt, KernelError>)>,
     asked: Instant,
 }
@@ -48,6 +72,8 @@ struct State {
 /// One request on its way.
 #[derive(Debug)]
 pub struct Flight {
+    /// Its name in the settings of the owner.
+    provider: String,
     run_id: String,
     lease_epoch: i64,
     cord: Cord,
@@ -65,15 +91,18 @@ pub struct Piece {
 }
 
 impl Flight {
-    fn new(run_id: &str, lease_epoch: i64, cord: Cord) -> Self {
+    fn new(provider: &str, (run_id, lease_epoch): (&str, i64), cord: Cord) -> Self {
         Self {
+            provider: provider.to_owned(),
             run_id: run_id.to_owned(),
             lease_epoch,
             cord,
             state: Mutex::new(State {
                 head: None,
                 is_head_told: false,
+                has_begun: false,
                 data: VecDeque::new(),
+                refusal: Vec::new(),
                 end: None,
                 asked: Instant::now(),
             }),
@@ -92,6 +121,12 @@ impl Flight {
     pub fn stop(&self) {
         self.cord.pull();
         self.changed.notify_all();
+    }
+
+    /// Whether the provider has refused the request because it was longer than the window of the model. Only its own words say that.
+    #[must_use]
+    pub fn was_too_long(&self) -> bool {
+        says_too_long(&String::from_utf8_lossy(&locked(&self.state).refusal))
     }
 
     /// The next part of the answer. It waits until there is one, until the end, or so long.
@@ -141,6 +176,13 @@ impl Flight {
                         .unwrap_or_else(PoisonError::into_inner)
                         .0;
                 }
+                let is_refusal = matches!(state.head, Some((400..=499, _)));
+                let room = MOST_OF_REFUSAL.saturating_sub(state.refusal.len());
+                if is_refusal && room > 0 {
+                    let part = &data[..data.len().min(room)];
+                    state.refusal.extend_from_slice(part);
+                }
+                state.has_begun |= !data.is_empty();
                 state.data.extend(data);
             }
         }
@@ -181,11 +223,79 @@ fn broken(message: &str) -> KernelError {
     }
 }
 
-/// All requests, by their ID.
+/// The requests to one provider that have not ended.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Load {
+    pub open: usize,
+    /// Those of them of whose answer nothing has come: they wait behind others, or the model still reads.
+    pub waiting: usize,
+}
+
+/// A request that a run sends itself, to a server on this computer that wants no key. The kernel knows of it what the run says.
+#[derive(Debug)]
+struct Own {
+    provider: String,
+    run_id: String,
+    lease_epoch: i64,
+    has_begun: bool,
+}
+
+/// All requests: those that the kernel sends, by their ID, and those that the runs send themselves, by their reservation.
 #[derive(Debug, Default)]
-pub struct Flights(Mutex<BTreeMap<String, Arc<Flight>>>);
+pub struct Flights(
+    Mutex<BTreeMap<String, Arc<Flight>>>,
+    Mutex<BTreeMap<String, Own>>,
+);
 
 impl Flights {
+    /// What each provider works on now, by its name. One without a request is not there.
+    #[must_use]
+    pub fn now(&self) -> BTreeMap<String, Load> {
+        let mut loads: BTreeMap<String, Load> = BTreeMap::new();
+        for flight in locked(&self.0).values() {
+            let state = locked(&flight.state);
+            if state.end.is_none() {
+                let load = loads.entry(flight.provider.clone()).or_default();
+                load.open += 1;
+                load.waiting += usize::from(!state.has_begun);
+            }
+        }
+        for own in locked(&self.1).values() {
+            let load = loads.entry(own.provider.clone()).or_default();
+            load.open += 1;
+            load.waiting += usize::from(!own.has_begun);
+        }
+        loads
+    }
+
+    /// A run has sent a request itself. The caller has seen its reservation. More of them than the kernel would send are not counted.
+    pub fn sent_by_run(&self, whose: (&str, i64), entry_id: &str, provider: &str) {
+        let mut all = locked(&self.1);
+        let of_run = all.values().filter(|own| own.run_id == whose.0).count();
+        if of_run < MOST_OF_RUN && all.len() < MOST {
+            all.entry(entry_id.to_owned()).or_insert_with(|| Own {
+                provider: provider.to_owned(),
+                run_id: whose.0.to_owned(),
+                lease_epoch: whose.1,
+                has_begun: false,
+            });
+        }
+    }
+
+    /// The first word of such a request is there. False when nobody knows it: it can be settled already.
+    pub fn begun_by_run(&self, whose: (&str, i64), entry_id: &str) -> bool {
+        let mut all = locked(&self.1);
+        let own = all
+            .get_mut(entry_id)
+            .filter(|own| (own.run_id.as_str(), own.lease_epoch) == whose);
+        own.map(|own| own.has_begun = true).is_some()
+    }
+
+    /// Its reservation is settled, so it is over.
+    pub fn settled(&self, entry_id: &str) {
+        locked(&self.1).remove(entry_id);
+    }
+
     /// A request of this run and this lease.
     pub fn get(
         &self,
@@ -205,10 +315,11 @@ impl Flights {
     pub fn begin(
         app: &Arc<App>,
         whose: (&str, i64),
+        provider: &str,
         http: Http,
         pay: impl FnOnce() -> Result<(Broker, ProviderRequest), KernelError>,
     ) -> Result<String, KernelError> {
-        let flight = Arc::new(Flight::new(whose.0, whose.1, http.cord()));
+        let flight = Arc::new(Flight::new(provider, whose, http.cord()));
         let id = format!("req-{:032x}", random::<u128>());
         app.flights.keep_a_place(&id, &flight)?;
         // The place is there before the lock is given back, so nobody waits for a write of the ledger.
@@ -271,17 +382,19 @@ impl Flights {
                 .as_ref()
                 .is_none_or(|(at, _)| at.elapsed() < REMEMBERED)
         });
+        let is_over = |run_id: &str, lease_epoch: i64| {
+            runs::get(ledger, run_id)
+                .is_ok_and(|run| runs::is_terminal(run.state) || run.lease_epoch != lease_epoch)
+        };
         for flight in all.values().filter(|flight| !flight.has_ended()) {
             let is_forgotten = locked(&flight.state).asked.elapsed() >= FORGOTTEN;
-            let is_over = || {
-                runs::get(ledger, &flight.run_id).is_ok_and(|run| {
-                    runs::is_terminal(run.state) || run.lease_epoch != flight.lease_epoch
-                })
-            };
-            if is_forgotten || is_over() {
+            if is_forgotten || is_over(&flight.run_id, flight.lease_epoch) {
                 flight.stop();
             }
         }
+        drop(all);
+        // A run whose program is lost settles nothing.
+        locked(&self.1).retain(|_, own| !is_over(&own.run_id, own.lease_epoch));
     }
 }
 
@@ -318,12 +431,31 @@ fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_provider_says_in_its_own_letters_that_a_request_was_too_long() {
+        for words in [
+            "Prompt is too long: 210000 tokens > 200000 maximum",
+            "The input token count (1048577) exceeds the maximum",
+            "the request exceeds the available CONTEXT SIZE",
+            "CONTEXT_LENGTH_EXCEEDED",
+        ] {
+            assert!(says_too_long(words), "{words}");
+        }
+        for words in [
+            "",
+            "the name of the model is too long",
+            "Rate limit reached",
+        ] {
+            assert!(!says_too_long(words), "{words}");
+        }
+    }
+
     /// A request without an end holds one of the few places of its run for ever, and its worker waits for nothing.
     #[test]
     fn a_request_whose_thread_breaks_down_has_ended() {
         let flight = Arc::new(Flight::new(
-            "run-1",
-            1,
+            "cloud",
+            ("run-1", 1),
             Http::with_roots("harness/0", &[]).cord(),
         ));
         let own = Arc::clone(&flight);

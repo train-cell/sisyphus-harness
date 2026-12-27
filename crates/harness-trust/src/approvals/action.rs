@@ -16,6 +16,8 @@ use std::ops::Deref;
 /// The scope of a question about a change of the harness itself (decision D67). Its kind is `worktree_merge`: something that was made and
 /// judged apart becomes the version that is used.
 pub const CHANGE: &str = "harness_change";
+/// The scope of a question about a job that a run proposes (plan H9).
+pub const JOB: &str = "cron_proposal";
 
 /// The exact action, with everything that an approval binds. The caller fills it in from its own records twice: when it asks,
 /// and again right before the action.
@@ -101,6 +103,17 @@ impl Sealed {
     #[must_use]
     pub fn is_about_a_change(&self) -> bool {
         self.scopes.iter().any(|scope| scope.0 == CHANGE)
+    }
+
+    /// Whether its answer does something by itself, in the same step: a change of the harness comes into use, or a job is registered.
+    #[must_use]
+    pub fn acts_with_its_answer(&self) -> bool {
+        self.is_about_a_change() || self.is_about_a_job()
+    }
+
+    #[must_use]
+    pub fn is_about_a_job(&self) -> bool {
+        self.scopes.iter().any(|scope| scope.0 == JOB)
     }
 
     /// The automatic review that said yes, when no person was asked.

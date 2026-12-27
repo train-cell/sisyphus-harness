@@ -108,6 +108,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   }),
   "/cron": () => shows("/cron"),
   "/cron/view": () => shows("/cron/view"),
+  "/daemon": () => shows("/daemon"),
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),

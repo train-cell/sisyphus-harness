@@ -1,15 +1,36 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
 import type { ApprovalQuestion } from "@harness/protocol";
 import { duration, type Look, localTime, wrapped } from "./look.ts";
+import { linesOfJob, proposedJob } from "./proposed-job.ts";
 import { everySign } from "./signs.ts";
 
 type Values = { readonly [name: string]: unknown };
 
-export function questionText({ approval, short_code }: ApprovalQuestion, look: Look): string {
+export function questionText(question: ApprovalQuestion, look: Look): string {
+  const { approval, short_code } = question;
+  const isJob = proposedJob(question) !== null;
+  const lines = [...(isJob ? linesOfJob(approval, look.language ?? "en") : linesOfAct(approval))];
+  lines.push(["until", localTime(approval.expires_at_utc)]);
+  if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
+  const body = lines.map(([name, text]) => {
+    const [first = "", ...rest] = wrapped(everySign(text), look.width - 11).split("\n");
+    return [
+      `${look.quiet(name.padEnd(9))}${first}`,
+      ...rest.map((line) => `         ${line}`),
+    ].join("\n");
+  });
+  const kind = isJob ? "new job" : approval.kind.replaceAll("_", " ");
+  return [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
+}
+
+type Line = readonly [name: string, text: string];
+
+/** What one act of a run would do. */
+function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
   const payload = approval.payload as Values;
   const request = (payload.request ?? {}) as Values;
   const command = request.command as { argv?: string[]; shell?: string } | undefined;
-  const lines: (readonly [string, string])[] = [
+  return [
     ["what", approval.summary],
     // The whole command, not only the beginning that the summary has.
     ...(command === undefined ? [] : [["command", commandText(command)] as const]),
@@ -23,17 +44,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
       "asked by",
       `${approval.issuer.kind}${approval.run_id === undefined ? "" : `, run ${approval.run_id}`}`,
     ],
-    ["until", localTime(approval.expires_at_utc)],
   ];
-  if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
-  const body = lines.map(([name, text]) => {
-    const [first = "", ...rest] = wrapped(everySign(text), look.width - 11).split("\n");
-    return [
-      `${look.quiet(name.padEnd(9))}${first}`,
-      ...rest.map((line) => `         ${line}`),
-    ].join("\n");
-  });
-  return [look.strong(`${short_code}  ${approval.kind.replaceAll("_", " ")}`), ...body].join("\n");
 }
 
 export function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {

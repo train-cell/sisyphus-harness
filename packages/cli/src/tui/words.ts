@@ -4,7 +4,7 @@ import { oneLine } from "@harness/tools/text";
 import type { Io } from "../io.ts";
 import type { Caps } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
-import { contractOf, type Mode } from "../work/contract.ts";
+import { type ContractParts, contractOf, type Mode } from "../work/contract.ts";
 import { type Spelled, spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import type { OwnText } from "./slash.ts";
@@ -54,15 +54,17 @@ export async function contractFor(
   around: {
     readonly env: Io["env"];
     readonly appHome: string;
-    /** Who does it, and so to whom the words may go. */
-    readonly choose: (goal: string) => Promise<Contract["privacy"]>;
+    /** Who does it, and so to whom the words may go, and whether that model may use the browser or propose a job. */
+    readonly choose: (
+      goal: string,
+    ) => Promise<Pick<ContractParts, "privacy" | "hasBrowser" | "mayPropose">>;
     /** The copy of the project, when the task works in one of its own. */
     readonly inCopy: (project: FoundProject) => Promise<FoundProject>;
   },
 ): Promise<Contract> {
   const { root } = last.project;
   const { goal } = await spelledIn(text, root, around.appHome);
-  const privacy = await around.choose(goal);
+  const chosen = await around.choose(goal);
   const found = { ...(await projectAt(root, around.env)), ref: last.project };
   const project = await around.inCopy(found);
   return contractOf({
@@ -75,7 +77,7 @@ export async function contractFor(
       mode === last.mode
         ? last.acceptance_checks
         : checksFor(mode, [], await testCommandOf(project.ref.root), isWide),
-    privacy,
+    ...chosen,
     caps,
     scope,
     hasServers: last.tool_classes.includes("mcp"),

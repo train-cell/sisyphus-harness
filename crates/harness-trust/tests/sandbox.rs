@@ -1610,6 +1610,7 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
     let place = place();
     fs::create_dir_all(place.project.join("policy")).unwrap();
     fs::write(place.project.join("policy/ring0.toml"), "planted").unwrap();
+    let begun = Instant::now();
     for part in 0..200 {
         let folder = place
             .project
@@ -1621,14 +1622,15 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
             fs::hard_link(&first, folder.join(format!("part-{file:016x}.o"))).unwrap();
         }
     }
+    let made = begun.elapsed();
     let begun = Instant::now();
     assert_eq!(place.shell("true").end, End::Exited(0));
-    // It takes a few seconds, and it took more than a minute.
-    assert!(
-        begun.elapsed() < Duration::from_secs(40),
-        "{:?}",
-        begun.elapsed()
-    );
+    let took = begun.elapsed();
+    // It takes a few seconds, and it took more than a minute. Forty seconds alone also say how busy the computer is: once the command took
+    // 49, and nothing was wrong. So where the files themselves take long to make, it gets twice as long as they did. It needs less than once
+    // that time, and the old way needed four to eight times as long.
+    let limit = Duration::from_secs(40).max(made * 2);
+    assert!(took < limit, "{took:?}, and the files took {made:?}");
 }
 
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.
