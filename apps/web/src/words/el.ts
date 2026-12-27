@@ -128,6 +128,7 @@ export const el: Words = {
   reasons: {
     user_cancelled: "τη σταμάτησε άνθρωπος",
     worker_lost: "το πρόγραμμα που δούλευε χάθηκε",
+    crashed: "το πρόγραμμα που δούλευε χάθηκε",
     effect_unknown: "κανείς δεν ξέρει τι έγινε με μια αλλαγή",
     time_limit: "τελείωσε ο χρόνος",
     deadline: "τελείωσε ο χρόνος",

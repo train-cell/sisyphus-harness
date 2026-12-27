@@ -180,6 +180,16 @@ it("counts a run that goes on, and counts it once when it has ended", async () =
   await expect
     .poll(async () => (await shop.at.system.call("run.get", { run_id })).state, { timeout: 60_000 })
     .toBe("succeeded");
+  // Its program writes the last turn of the trace when the run has ended already, and the clock of this test does not wait for that.
+  await expect
+    .poll(
+      async () => {
+        const spans = await shop.at.system.call("ledger.query_trace", { trace_id: run_id });
+        return spans.filter(({ name }) => name === "harness.turn").length;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(1);
   clock.ms += 60_000;
   expect(await record.read()).toMatchObject({ runs: before + 1, turns: before + 1 });
   clock.ms += 60_000;

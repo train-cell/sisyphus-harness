@@ -116,12 +116,10 @@ fn a_receipt_of_ten_thousand_effects_is_too_large_to_send_and_is_kept_whole() {
     );
 }
 
-#[test]
-fn a_sixty_fifth_client_is_refused_with_too_many_clients_and_the_others_keep_working() {
-    let home = Home::new();
-    let _kernel = start(&home);
+/// Fills the kernel of this home, and looks that the client after the last one hears why it is refused while the others keep working.
+fn the_one_after(places: usize, home: &Home) {
     let mut open: Vec<Client> = Vec::new();
-    for _ in 0..64 {
+    for _ in 0..places {
         let mut client = Client::connect(&home.socket());
         client.handshake(None);
         open.push(client);
@@ -134,6 +132,10 @@ fn a_sixty_fifth_client_is_refused_with_too_many_clients_and_the_others_keep_wor
         "{refused}"
     );
     assert_eq!(refused["error"]["code"], json!(-32004), "{refused}");
+    for client in &mut open {
+        let answer = client.call("kernel.ping", json!({}));
+        assert_eq!(answer["result"]["pong"], json!(true));
+    }
     drop(open.pop());
     std::thread::sleep(Duration::from_millis(300));
     let mut later = Client::connect(&home.socket());
@@ -144,17 +146,38 @@ fn a_sixty_fifth_client_is_refused_with_too_many_clients_and_the_others_keep_wor
     );
 }
 
+/// The kernel asks for more open files than a program gets at first, and has 256 places then.
+#[test]
+fn a_client_after_the_256th_is_refused_with_too_many_clients_and_the_others_keep_working() {
+    common::more_files_for_this_test();
+    let home = Home::new();
+    let _kernel = start(&home);
+    the_one_after(256, &home);
+}
+
+#[test]
+fn with_few_open_files_the_65th_client_is_refused_and_the_others_keep_working() {
+    let home = Home::new();
+    let _kernel = start_with_few_files(&home, 256);
+    the_one_after(64, &home);
+}
+
+fn start_with_few_files(home: &Home, files: u32) -> common::Kernel {
+    let mut limited = Command::new("/bin/sh");
+    limited
+        .args(["-c", &format!("ulimit -n {files} && exec \"$0\" \"$@\"")])
+        .arg(kernel_binary());
+    let kernel = spawn_by(limited, &home.path(), &[], &[]);
+    wait_for_socket(&home.socket());
+    kernel
+}
+
 /// A user may have few open files, and then the kernel cannot ask for more. With three for each client, 64 clients left too few for the
 /// commands in the sandbox, and these ended with "too many open files".
 #[test]
 fn sixty_four_clients_take_no_more_than_two_open_files_each() {
     let home = Home::new();
-    let mut limited = Command::new("/bin/sh");
-    limited
-        .args(["-c", "ulimit -n 176 && exec \"$0\" \"$@\""])
-        .arg(kernel_binary());
-    let _kernel = spawn_by(limited, &home.path(), &[], &[]);
-    wait_for_socket(&home.socket());
+    let _kernel = start_with_few_files(&home, 176);
     let mut open: Vec<Client> = Vec::new();
     for _ in 0..64 {
         let mut client = Client::connect(&home.socket());

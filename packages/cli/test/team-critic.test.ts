@@ -90,6 +90,19 @@ describe("a second look", () => {
     await switchOn(shop, "critic");
   });
 
+  it("that could not begin leaves no open run, which would keep every rewind of the project away", async () => {
+    // The person takes the model out of the file while it works, so nobody is there who could look.
+    const sleep = async () => shop.models({ default: "other/model", providers: [] });
+    await shop.scene([writes("api/x.txt", "νέο\n"), says(text("Το έγραψα.", 1))], { sleep });
+    const ran = await shop.cli(["run", "Γράψε κάτι", ...EDITS]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain("nobody has judged the change:");
+    const [task, look] = (await runsIn(shop)).slice(-2);
+    expect(look).toMatchObject({ parent_run_id: task?.run_id, state: "cancelled" });
+    const { runs } = await shop.at.system.call("run.list", { open: true });
+    expect(runs).toEqual([]);
+  });
+
   it("comes after every change of a task that has to be thorough, also without the flag", async () => {
     await switchOff(shop, "critic");
     const words = ["run", "Γράψε κάτι", ...EDITS, "--check", "test -f x.txt"];

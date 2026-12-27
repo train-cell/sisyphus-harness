@@ -51,8 +51,14 @@ type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
   readonly more?: object;
 };
 
-/** Works until the task has its end. When another model takes it over, that is said, and its run follows at once. */
-export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
+/**
+ * Works until the task has its end. When another model takes it over, that is said, and its run follows at once: `follows` hears which one it is.
+ */
+export async function attend(
+  surface: Surface,
+  first: Job,
+  follows: (run: Job["grant"]["run"]) => void = () => undefined,
+): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
   const word = new PersonsWord();
@@ -85,6 +91,7 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
     }
     await pause(next.waitMs, io.interrupted);
     job = next.job;
+    follows(job.grant.run);
   }
 }
 

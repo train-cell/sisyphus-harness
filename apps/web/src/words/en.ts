@@ -122,6 +122,7 @@ export const en = {
   reasons: {
     user_cancelled: "a person has stopped it",
     worker_lost: "the program that worked on it is gone",
+    crashed: "the program that worked on it is gone",
     effect_unknown: "nobody knows what became of a change",
     time_limit: "the time is over",
     deadline: "the time is over",

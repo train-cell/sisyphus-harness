@@ -184,6 +184,13 @@ pub fn spawn_by(
     }
 }
 
+/// This program holds the other end of each connection, and macOS gives it 256 open files at first.
+pub fn more_files_for_this_test() {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+    let (_, most) = getrlimit(Resource::RLIMIT_NOFILE).expect("the limit is read");
+    setrlimit(Resource::RLIMIT_NOFILE, most.min(4096), most).expect("more open files");
+}
+
 /// Waits until a socket accepts a connection. Only a test that fails waits two minutes: other full checks can make this computer
 /// many times slower.
 pub fn wait_for_socket(path: &Path) {
