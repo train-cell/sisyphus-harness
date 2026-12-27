@@ -373,6 +373,68 @@ test.describe("the phone when something is missing", () => {
     await phone.close();
   });
 
+  test("no control that has the focus stands behind the tabs, with usual text and with large text, and neither does the way to the newest words", async ({
+    context,
+  }) => {
+    const worker = await lab.run("run-least-behind");
+    await worker.says(...Array.from({ length: 60 }, (_, at) => `Line ${at} of an answer.\n`));
+    const phone = await open(context, "Keys phone");
+    // Which phones may answer a question is said when it is asked, so the phone comes first.
+    const question = await lab.question("run-least-behind", "touch behind.txt");
+    await phone.setViewportSize({ width: 320, height: 640 });
+    /** How many pixels of the control are behind the tabs. */
+    const behind = () =>
+      phone.evaluate(() => {
+        const [one, tabs] = [document.activeElement, document.querySelector("nav.tabs")];
+        if (one === null || tabs === null || one === document.body || tabs.contains(one))
+          return null;
+        const { bottom } = one.getBoundingClientRect();
+        return { name: one.textContent, over: bottom - tabs.getBoundingClientRect().top };
+      });
+    for (const size of ["100%", "200%"]) {
+      await phone.evaluate((to) => {
+        document.documentElement.style.fontSize = to;
+      }, size);
+      for (const tab of ["Approvals", "Chat", "Voice", "Status"]) {
+        await phone.getByRole("button", { name: tab, exact: true }).click();
+        if (tab === "Approvals") {
+          await expect(phone.getByText(question.summary)).toBeVisible(IN_TIME);
+          await phone.getByRole("button", { name: "Open details" }).first().click();
+        }
+        await phone.waitForTimeout(400);
+        await phone.evaluate(() => {
+          window.scrollTo(0, 0);
+          (document.activeElement as HTMLElement | null)?.blur();
+        });
+        let seen = 0;
+        for (let at = 0; at < 30; at += 1) {
+          await phone.keyboard.press("Tab");
+          const found = await behind();
+          if (found === null) {
+            if (seen > 0) break;
+            continue;
+          }
+          seen += 1;
+          expect(found.over, `${size} ${tab}: ${found.name}`).toBeLessThanOrEqual(0);
+        }
+        expect(seen, tab).toBeGreaterThan(1);
+        if (tab === "Chat") {
+          await phone.evaluate(() => {
+            const turn = document.querySelector("li.turn");
+            window.scrollTo(0, (turn?.getBoundingClientRect().top ?? 0) + window.scrollY);
+          });
+          const newest = phone.getByRole("button", { name: "Go to the newest" });
+          await expect(newest).toBeVisible();
+          await newest.evaluate((one) => one.focus({ preventScroll: true }));
+          expect((await behind())?.over, `${size}: the newest`).toBeLessThanOrEqual(0);
+        }
+      }
+    }
+    await worker.ends().catch(() => undefined);
+    worker.leaves();
+    await phone.close();
+  });
+
   test("a press on Sign out asks first, because the way back needs the computer", async ({
     context,
   }) => {

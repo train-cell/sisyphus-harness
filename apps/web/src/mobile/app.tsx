@@ -3,7 +3,15 @@
  * Studio: the phone's bundle has its own files and its own words.
  */
 import type { PhoneSessions, SessionView } from "@harness/bff/wire";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
 import { Chat, type Talk } from "./chat.tsx";
@@ -224,6 +232,8 @@ function Paired({
   const [chosen, choose] = useState<string | null>(null);
   const draft = useDraft();
   const talk: Talk = { listed, chosen, choose, draft };
+  const tabs = useRef<HTMLElement | null>(null);
+  useTabsRoom(tabs);
   return (
     <>
       <main className="body">
@@ -237,7 +247,7 @@ function Paired({
         {tab === "status" ? <Status /> : null}
         <SignOut key={tab} onSignOut={onSignOut} />
       </main>
-      <nav className="tabs" aria-label={words.tabs}>
+      <nav className="tabs" aria-label={words.tabs} ref={tabs}>
         {TABS.map((one) => (
           <TabButton
             key={one}
@@ -253,6 +263,22 @@ function Paired({
       </nav>
     </>
   );
+}
+
+/** The tabs lie over the page, in one row or, with large text, in two. The page knows their height, and brings what has the focus above them. */
+function useTabsRoom(tabs: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const [nav, root] = [tabs.current, document.documentElement];
+    if (nav === null) return;
+    const seen = new ResizeObserver(() =>
+      root.style.setProperty("--tabs", `${Math.ceil(nav.getBoundingClientRect().height)}px`),
+    );
+    seen.observe(nav);
+    return () => {
+      seen.disconnect();
+      root.style.removeProperty("--tabs");
+    };
+  }, [tabs]);
 }
 
 /** A press here asks first: the way back needs new words from the computer, and the person may be far from it. */
