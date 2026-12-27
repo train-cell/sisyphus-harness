@@ -55,8 +55,9 @@ impl Judge<'_> {
         for word in &part.words[1..] {
             let text = word.text.as_str();
             let option = text.split('=').next().unwrap_or(text);
-            let is_pattern =
-                patterns.contains(&before) || (text.contains('=') && patterns.contains(&option));
+            // The shell can write many names in the place of one word, and only the first of them belongs to the option.
+            let is_value = patterns.contains(&before) && word.fixed;
+            let is_pattern = is_value || (text.contains('=') && patterns.contains(&option));
             before = text;
             if is_pattern {
                 continue;
@@ -180,8 +181,13 @@ impl Judge<'_> {
                         Code::PathOutside => {
                             Some(self.outside("it names a place outside the project"))
                         }
-                        // It is no name of a file here, so the program cannot open it.
-                        _ => None,
+                        // It is no name of a file here, so the program cannot open it. One that is there all the same has a name that nobody
+                        // can read here, with the end of a line in it for example.
+                        _ => place.symlink_metadata().is_ok().then(|| {
+                            self.person(
+                                "a file that it means has signs in its name that are no letters",
+                            )
+                        }),
                     },
                 });
         strictest(all)

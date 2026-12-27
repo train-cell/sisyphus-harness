@@ -60,7 +60,7 @@ unless = ["-i", "-I", "-e", "-f", "--in-place", "--expression", "--file"]
 reads_only = true
 reason = "It only shows lines."
 match = ["sed -n 1,80p a.py", "sed -n '5p' a.py", "sed -n '10,$p' a.py"]
-not_match = ["sed 1,5p a", "sed -i 1,5p a", "sed -n '1,5p;w x' a", "sed -n 1w a", "sed -n 1p -e 'w x' a", "sed -n 1p -i a"]
+not_match = ["sed 1,5p a", "sed -i 1,5p a", "sed -n '1,5p;w x' a", "sed -n 1w a", "sed -n 1p -e 'w x' a", "sed -n 1p -i a", "sed -n 1p --e 'w x' a"]
 
 [[command]]
 id = "same-lines"
@@ -95,15 +95,16 @@ not_match = ["git branch new"]
 [[command]]
 id = "which-version"
 decision = "allow"
+# Not `cargo`, `rustc` and `yarn`: `rust-toolchain.toml` and `.yarnrc` can name a program of the project that answers in their place.
 prefix = [
-  ["python3", "python", "node", "npm", "pnpm", "yarn", "bun", "deno", "tsc", "uv", "pip", "pip3", "cargo", "rustc", "go", "ruby", "git", "make", "cmake", "gcc", "clang", "swift"],
+  ["python3", "python", "node", "npm", "pnpm", "bun", "deno", "tsc", "uv", "pip", "pip3", "go", "ruby", "git", "make", "cmake", "gcc", "clang", "swift"],
   "--version",
 ]
 most_words = 2
 reads_only = true
 reason = "It only says its version."
 match = ["python3 --version", "node --version"]
-not_match = ["python3 -v", "python3 --version -c x", "./python3 --version", "PYTHONPATH=x python3 --version"]
+not_match = ["python3 -v", "python3 --version -c x", "./python3 --version", "PYTHONPATH=x python3 --version", "yarn --version"]
 
 [[command]]
 id = "what-time"

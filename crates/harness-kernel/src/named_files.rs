@@ -168,7 +168,7 @@ fn spoken(word: &Word, results: &ResultsFolder, is_clear: bool) -> Word {
     Word {
         text,
         fixed: is_known && is_plain && is_clear,
-        home: word.home,
+        ..word.clone()
     }
 }
 
