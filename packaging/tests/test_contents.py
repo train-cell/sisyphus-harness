@@ -76,6 +76,20 @@ def test_plan_of_this_tree_holds_only_allowed_names() -> None:
     assert [name for name in names if name.startswith("python/tests/")] == []
 
 
+# What lies beside the source of a package, and why it does not ship.
+STAYS_HERE = {"test": "tests", "scripts": "writes the files of a contract again, in a checkout"}
+
+
+def test_every_folder_of_a_package_ships_or_is_known_to_stay() -> None:
+    """A new part can bring a folder of its own, and then the guides that ship name it too."""
+    asked = ["git", "-C", str(ROOT), "ls-files", "packages"]
+    said = subprocess.run(asked, capture_output=True, text=True, check=True).stdout
+    files = [name for name in said.splitlines() if name.count("/") >= 3]
+    ships = {member.arcname for member in plan(ROOT, kernel_binary())}
+    missing = [name for name in files if name.split("/")[2] not in STAYS_HERE]
+    assert len(missing) > 500 and [name for name in missing if name not in ships] == []
+
+
 def test_building_refuses_a_test_file_among_the_members(tmp_path: Path) -> None:
     leak = tmp_path / "leak_test.py"
     leak.write_text("x = 1\n", encoding="utf-8")

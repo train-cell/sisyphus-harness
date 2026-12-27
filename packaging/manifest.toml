@@ -17,7 +17,7 @@ prod_filter = "@harness/cli..."
 node_min = "26.0.0"
 python = "3.12"
 tested = ["macos-arm64: the build computer of this release only"]
-not_supported = ["Linux: not tested yet", "Windows: not built (M8.5)", "desktop app: not in this archive (M7.7)"]
+not_supported = ["Linux: not tested yet", "Windows: not built (M8.5)", "desktop app: an image of its own, not in this archive"]
 
 [channels]
 # Channels are data. Nothing is published to either of them by this release (plan §16.6).
@@ -34,12 +34,17 @@ top_subdirs = ["vendor/pi-agent", "apps/web", "docs/guides"]
 page = "apps/web/dist/"
 # The one folder of the Python libraries that ships: the libraries of the program and nothing else.
 library = ".venv/lib/python3.12/site-packages/"
+# Libraries that the program needs beside the dependencies of pyproject.toml. It lists them in its group for development, and
+# the judges of a change and the review of the plugins read code with them (python/harness_eval/graders, stub_audit).
+library_also = ["tree-sitter", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-typescript"]
 top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "release.json", "workspaces.json", "NOTICES.txt", "sbom.cdx.json"]
 # Folders that are copied whole, below the root of the checkout.
 # The demo's own data (recordings and the worlds it plays in): its templates hold the tests that
 # the candidates run, and nowhere else may a test folder ship.
 demo_data = "evals/dev/demo"
 trees = ["schemas", "defaults", "policy", "templates", "evals/dev/demo", "docs/guides"]
+# The folders of a package that ship. `organ` holds plugins that the program brings along, as their source.
+package_folders = ["src", "organ"]
 # Python packages of the program: the ones whose name starts with this prefix (tests never do).
 python_prefix = "harness_"
 # Folders of a production dependency that are never shipped: its tests wherever they are, and at its top what is only for

@@ -122,6 +122,35 @@ def test_the_python_programs_find_the_packages_of_the_installation(computer: Com
     assert Path(done.stdout.strip()).is_relative_to(computer.version)
 
 
+def test_every_library_that_a_python_program_names_is_there(computer: Computer) -> None:
+    """Each `import` of each file, also one inside of a function, asked of the installed Python."""
+    script = """
+import ast, importlib.util, json, pathlib
+asked = {}
+for path in sorted(pathlib.Path("python").rglob("*.py")):
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names = [one.name for one in node.names] if isinstance(node, ast.Import) else []
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            names = [node.module]
+        for name in names:
+            asked.setdefault(name.partition(".")[0], str(path))
+missing = {name: path for name, path in asked.items() if importlib.util.find_spec(name) is None}
+print(json.dumps({"asked": len(asked), "missing": missing}))
+"""
+    python = computer.version / ".venv" / "bin" / "python"
+    done = subprocess.run(
+        [str(python), "-c", script],
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.version,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout)
+    assert said["asked"] > 50 and said["missing"] == {}
+
+
 def test_the_memory_program_answers(computer: Computer) -> None:
     """The kernel starts it for the skills that were learnt; the list of them comes from it."""
     done = computer.run("learn", "--json")

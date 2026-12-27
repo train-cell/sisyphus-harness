@@ -181,8 +181,8 @@ def plan(
         manifest_file = package / "package.json"
         if manifest_file.is_file():
             add(Member(manifest_file.relative_to(root).as_posix(), False, source=manifest_file))
-        if (package / "src").is_dir():
-            for path in _walk(package / "src", skip):
+        for folder in data["contents"]["package_folders"]:
+            for path in _walk(package / folder, skip):
                 add(Member(path.relative_to(root).as_posix(), False, source=path))
     if modules is not None:
         for member in _modules_members(root, modules, skip):
@@ -216,9 +216,10 @@ def _requirement_name(line: str) -> str:
 
 
 def runtime_distributions(root: Path) -> list[tuple[str, str, Path]]:
-    """The libraries the program needs at run time: the dependencies of the project and, below
-    them, the dependencies of those. The development group is not among them. Returns
-    (name, version, folder of its dist-info), sorted by name."""
+    """The libraries the program needs at run time: the dependencies of the project, those that the
+    manifest of the release adds, and, below them, the dependencies of those. The rest of the
+    development group is not among them. Returns (name, version, folder of its dist-info), sorted by
+    name."""
     library = root / manifest()["contents"]["library"]
     with (root / "pyproject.toml").open("rb") as handle:
         dependencies = tomllib.load(handle)["project"]["dependencies"]
@@ -227,7 +228,8 @@ def runtime_distributions(root: Path) -> list[tuple[str, str, Path]]:
         for path in sorted(library.glob("*.dist-info"))
     }
     closure: dict[str, tuple[str, str, Path]] = {}
-    queue = [_key(_requirement_name(item)) for item in dependencies]
+    also = manifest()["contents"]["library_also"]
+    queue = [_key(_requirement_name(item)) for item in [*dependencies, *also]]
     while queue:
         key = queue.pop()
         if key in closure:
