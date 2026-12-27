@@ -127,8 +127,20 @@ export async function submit(
     ...above,
     ...origin,
   });
-  await system.call("route.record", decision);
+  try {
+    await system.call("route.record", decision);
+  } catch (error) {
+    await giveUp(system, run_id);
+    throw error;
+  }
   return grant;
+}
+
+/** Ends a run that nobody will work on, because whoever began it has failed or was stopped before it was in anybody's hands. */
+export async function giveUp(system: Pick<KernelClient, "call">, run_id: string): Promise<void> {
+  const wish = { run_id, command_id: randomUUID(), reason: "nobody works on it" };
+  // intentionally ignored: it has ended or was never there, and what went wrong before is what the caller tells
+  await system.call("run.cancel", wish).catch(() => undefined);
 }
 
 export interface Earlier {

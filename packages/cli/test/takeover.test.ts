@@ -26,8 +26,8 @@ afterAll(async () => {
 const never = new AbortController().signal;
 
 /** A run that a model works on, and a second model beside it. */
-async function begun(runId: string): Promise<Job> {
-  const { system, home } = shop.at;
+async function begun(runId: string, system = shop.at.system): Promise<Job> {
+  const { home } = shop.at;
   const caps = { max_turns: 5 };
   const chosen = await chooseForRun({
     ...{ system, appHome: home, file: await readModels(home), root: shop.root },
@@ -116,6 +116,38 @@ it("hides no other error", async () => {
     await expect(takeoverAfter(system, job, receipt, never)).rejects.toMatchObject({
       code: "ERR_UNKNOWN_METHOD",
     });
+  } finally {
+    system.close();
+    await proxy.cut();
+  }
+});
+
+it("leaves no run behind that the kernel began while the person stopped the task", async () => {
+  const job = await begun("run-fifth");
+  const receipt = await down(job);
+  const proxy = await proxyTo(shop.at.home);
+  proxy.delays("run.submit", 1_500);
+  const system = await KernelClient.connect({ appHome: proxy.home, as: "system" });
+  try {
+    expect(await takeoverAfter(system, job, receipt, AbortSignal.timeout(500))).toBeNull();
+    expect(proxy.asked).toContain("run.submit");
+    expect(await followersOf("run-fifth")).toMatchObject([
+      { state: "cancelled", state_reason: "system_cancelled" },
+    ]);
+  } finally {
+    system.close();
+    await proxy.cut();
+  }
+});
+
+it("leaves no run behind whose decision the kernel does not take", async () => {
+  const proxy = await proxyTo(shop.at.home);
+  proxy.forgets("route.record", "route.recrod");
+  const system = await KernelClient.connect({ appHome: proxy.home, as: "system" });
+  try {
+    await expect(begun("run-sixth", system)).rejects.toMatchObject({ code: "ERR_UNKNOWN_METHOD" });
+    const { state } = await shop.at.system.call("run.get", { run_id: "run-sixth" });
+    expect(state).toBe("cancelled");
   } finally {
     system.close();
     await proxy.cut();

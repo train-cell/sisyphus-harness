@@ -57,7 +57,7 @@ type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
 export async function attend(
   surface: Surface,
   first: Job,
-  follows: (run_id: string) => void = () => undefined,
+  follows: (run: Job["grant"]["run"]) => void = () => undefined,
 ): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
@@ -91,7 +91,7 @@ export async function attend(
     }
     await pause(next.waitMs, io.interrupted);
     job = next.job;
-    follows(job.grant.run.run_id);
+    follows(job.grant.run);
   }
 }
 
