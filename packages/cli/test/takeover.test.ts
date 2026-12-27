@@ -6,11 +6,12 @@ import { closeReplays } from "../../runtime/test/support/replay.ts";
 import { readModels } from "../src/models/settings.ts";
 import { begin, type Job } from "../src/work/begin.ts";
 import { checksFor } from "../src/work/checks.ts";
+import { WORKER } from "../src/work/detach.ts";
 import { projectAt } from "../src/work/project.ts";
 import { chooseForRun } from "../src/work/route.ts";
 import { takeoverAfter } from "../src/work/takeover.ts";
 import { ends, linesIn, receiptOf, writesOn } from "./support/taken.ts";
-import { twoModels } from "./support/two-models.ts";
+import { many, down as overloaded, twoModels, UNASKED } from "./support/two-models.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -153,3 +154,17 @@ it("leaves no run behind whose decision the kernel does not take", async () => {
     await proxy.cut();
   }
 });
+
+it("a program in the background ends the run of the next model too when that one cannot begin", async () => {
+  await twoModels(shop, many(overloaded(), 8), UNASKED);
+  const job = await begun("run-seventh");
+  const working = shop.cli([WORKER, "--plain"], { input: JSON.stringify(job) });
+  const next = () => followersOf("run-seventh");
+  await expect.poll(async () => (await next()).length, { timeout: 60_000 }).toBe(1);
+  // The next model waits for two seconds, and in these the person takes it out of the file.
+  shop.models({ default: "other/model", providers: [] });
+  const { exit, err } = await working;
+  expect(exit).not.toBe(0);
+  expect(err).toContain("It never began, so it has ended as failed");
+  expect(await next()).toMatchObject([{ state: "failed", state_reason: "crashed" }]);
+}, 90_000);
