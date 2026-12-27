@@ -437,6 +437,31 @@ sisyphus watch last --jsonl --after 0
 sisyphus history --json --limit 5
 ```
 
+### Versions, and what goes away
+
+`sisyphus --version --json` names the version of each thing that another program can rely on: the program (`version`), everything that
+`--json` and `--jsonl` write (`json_output`), the kit for plugins (`plugin_sdk`), and the protocol that a plugin names in `compatibility`
+(`plugin_protocol`). They move apart from each other. In `json_output` the second number grows with a new member, and the first one when a member
+goes or says something else.
+
+What will go is announced first, in the field `deprecated` of the same answer and in [CHANGELOG.md](../../CHANGELOG.md), and works on for two
+more minor versions at least. Today the list is empty. This is how one entry would look, for an option `--count N` of `history` that is
+renamed to `--limit N` (an example, there was never such an option):
+
+```json deprecated
+[
+  {
+    "what": "history --count N",
+    "since": "0.4.0",
+    "until": "0.6.0",
+    "instead": "history --limit N"
+  }
+]
+```
+
+Versions 0.4 and 0.5 take both names, and 0.6 may be without the old one. The changelog of 0.4.0 says the same in a sentence: "`history --count N` is now
+`history --limit N`. The old name works until 0.6.0." A script that reads `deprecated` once a week hears of it in time.
+
 | Code | Meaning |
 |---|---|
 | 0 | completed |
