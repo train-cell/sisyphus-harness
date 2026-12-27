@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import type { NoticeSetting } from "./notice.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
 
@@ -12,9 +13,16 @@ export interface TerminalSettings {
   readonly reduced_motion: boolean;
   /** The wheel scrolls. Without it the terminal itself selects text. */
   readonly mouse: boolean;
+  /** The sign when it is the person's turn. */
+  readonly notice: NoticeSetting;
 }
 
-export const DEFAULTS: TerminalSettings = { banner: true, reduced_motion: false, mouse: true };
+export const DEFAULTS: TerminalSettings = {
+  banner: true,
+  reduced_motion: false,
+  mouse: true,
+  notice: "bell",
+};
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
   let text: string;
@@ -27,6 +35,8 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
   return settingsIn(text);
 }
 
+const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
+
 function settingsIn(text: string): TerminalSettings {
   let value: unknown;
   try {
@@ -36,11 +46,16 @@ function settingsIn(text: string): TerminalSettings {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw wrong("it is no object");
-  for (const [name, one] of Object.entries(value)) {
+  const given = value as Record<string, unknown>;
+  for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
+    if (name === "notice") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
-  return { ...DEFAULTS, ...(value as Partial<TerminalSettings>) };
+  const notice = given.notice ?? DEFAULTS.notice;
+  if (!NOTICES.includes(notice as NoticeSetting))
+    throw wrong(`notice is none, bell or terminal, not ${JSON.stringify(notice)}`);
+  return { ...DEFAULTS, ...(given as Partial<TerminalSettings>), notice: notice as NoticeSetting };
 }
 
 const wrong = (why: string): UsageError => new UsageError(`${TERMINAL_FILE}: ${why}`);

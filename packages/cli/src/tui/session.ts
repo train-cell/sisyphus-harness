@@ -10,6 +10,7 @@ import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
+import { noticeOf } from "./notice.ts";
 import { type Preferences, preferencesOf, readTerminalSettings } from "./settings.ts";
 import { colorsOf } from "./theme.ts";
 import { View } from "./view.ts";
@@ -36,13 +37,28 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const folder = textOf(given, "project");
   if (folder !== undefined && !(await isFolder(folder)))
     throw new UsageError(`${folder} is no folder`);
-  const preferences = preferencesOf(given, io.env, await readTerminalSettings(kernel.appHome));
+  const terminal = await readTerminalSettings(kernel.appHome);
+  const preferences = preferencesOf(given, io.env, terminal);
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View(undefined, languageOf(io.env));
   const isPlain = given.plain || io.env.TERM === "dumb";
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, view, end);
-  const desk = new Desk({ io, kernel, view, front, folder, model: undefined });
+  const desk = new Desk({
+    io,
+    kernel,
+    view,
+    front,
+    folder,
+    model: undefined,
+    notify: (turn, elapsedMs) => {
+      const text = noticeOf(
+        { setting: terminal.notice, elapsedMs, isPlain, isJson: false, hasTerminal: io.stdout.isTTY === true, env: io.env },
+        turn,
+      );
+      if (text !== "") io.stdout.write(text);
+    },
+  });
   front.attach(desk);
   let isEnding = false;
   const release = guard(

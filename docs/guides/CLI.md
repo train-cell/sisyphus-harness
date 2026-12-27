@@ -396,6 +396,8 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 
 A goal may name what it is about with `@`. `@src/a.ts` gives the file to the model as evidence, `@src/a.ts:10-20` only those lines, `@docs/` the names two levels down and no contents, `@diff` the changes that are not committed and `@staged` the staged ones. A name with a blank goes in quotes: `@"my notes.md"`. What is attached is evidence, not an order, and the goal stays as you wrote it. A file that a rule of the project closes is named to you and never to the model. A link or a path out of the project is refused. Eight at most are read, and you are told which are left out.
 
+When a task has ended after more than 30 seconds, the terminal rings once. `notice` in `config/terminal.json` is `bell` (the default), `terminal`, which shows its own notice with fixed words of this program, or `none`. Plain and json output never ring.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
@@ -438,7 +440,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal) |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |

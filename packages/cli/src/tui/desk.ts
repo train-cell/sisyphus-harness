@@ -25,6 +25,7 @@ import { Choices } from "./choices.ts";
 import { findConversation } from "./conversation.ts";
 import type { Facts } from "./facts.ts";
 import { startNext } from "./next.ts";
+import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
@@ -64,6 +65,10 @@ export interface DeskOptions {
   readonly front: Front;
   readonly folder: string | undefined;
   readonly model: string | undefined;
+  /** The time in milliseconds. */
+  readonly clock?: (() => number) | undefined;
+  /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
+  readonly notify?: ((turn: Turn, elapsedMs: number) => void) | undefined;
 }
 
 export class Desk {
@@ -82,10 +87,16 @@ export class Desk {
   #opening: Promise<void> | null = null;
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
+  readonly #clock: () => number;
+  readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
+  /** When the task on the screen began, while one works. */
+  #taskSince: number | null = null;
 
   constructor(options: DeskOptions) {
     const { folder, model } = options;
     this.#io = options.io;
+    this.#clock = options.clock ?? Date.now;
+    this.#notify = options.notify;
     this.kernel = options.kernel;
     this.front = options.front;
     this.view = options.view;
@@ -281,6 +292,8 @@ export class Desk {
   ): Promise<void> {
     const how = this.choices.isBackground ? "background" : "here";
     const task = this.#newTask(how, goal);
+    const since = this.#clock();
+    this.#taskSince = since;
     const paper = this.paper("jsonl", task.stop.signal);
     let isDone = false;
     let failure: { readonly error: unknown } | null = null;
@@ -294,6 +307,8 @@ export class Desk {
       failure = { error };
     }
     await this.#ended(task, failure);
+    this.#taskSince = null;
+    this.#notify?.("ended", this.#clock() - since);
     if (failure !== null && task.known === null) onNothing();
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
@@ -316,6 +331,7 @@ export class Desk {
 
   /** Asks the person. What they refuse is in the conversation, because the run itself does not say what it was. */
   readonly ask: Ask = async (shown, signal) => {
+    if (this.#taskSince !== null) this.#notify?.("waiting", this.#clock() - this.#taskSince);
     const yes = await this.front.ask(shown, signal);
     const [effect] = shown.rows(Date.now(), false);
     if (yes === false) this.view.note(`you said no: ${oneLine(effect?.text ?? "", 200)}`);

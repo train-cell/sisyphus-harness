@@ -17,8 +17,13 @@ export class Opened {
   givenBack: string[] = [];
   toggled: (string | null)[] = [];
   isLeft = false;
+  /** What the screen was told that it is the person's turn: the turn and how long the task had run. */
+  signs: [string, number][] = [];
 
-  constructor(shop: Workshop, given: { readonly folder?: string; readonly model?: string } = {}) {
+  constructor(
+    shop: Workshop,
+    given: { readonly folder?: string; readonly model?: string; readonly clock?: () => number } = {},
+  ) {
     this.kernel = new KernelDoor(shop.env);
     // stands in: the screen of a person. `terminal.test.ts` has the real one, in a real terminal.
     const front: Front = {
@@ -39,6 +44,8 @@ export class Opened {
       view: this.view,
       folder: given.folder,
       model: given.model,
+      clock: given.clock,
+      notify: (turn, elapsedMs) => this.signs.push([turn, elapsedMs]),
     });
     // A test that fails or hangs says what the person would have seen.
     onTestFailed(({ task }) => {
