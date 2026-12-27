@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./mobile.css";
 import { App } from "./app.tsx";
+import { takeWords } from "./brought.ts";
 
 const place = document.getElementById("phone");
 if (place === null) throw new Error("the page has no place");
@@ -25,8 +26,9 @@ if ("serviceWorker" in navigator) {
   // intentionally ignored: the page works without its worker, which only keeps a shell for a broken line.
   navigator.serviceWorker.register(address).catch(() => undefined);
 }
+const brought = takeWords();
 createRoot(place).render(
   <StrictMode>
-    <App />
+    <App brought={brought} />
   </StrictMode>,
 );

@@ -62,6 +62,49 @@ body {
   min-height: 100dvh;
 }
 
+/* What lies under a sheet stays where it is. */
+html.has-sheet {
+  overflow: hidden;
+}
+
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.3;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+h4 {
+  font-size: 0.95rem;
+}
+
+p {
+  margin: 0;
+}
+
+dl {
+  margin: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+dt {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+dd {
+  margin: 0 0 0.5rem;
+}
+
 /* Every control is at least 44 by 44 CSS pixels, so a thumb can reach it. */
 button,
 input,
@@ -75,6 +118,7 @@ a {
 
 button {
   cursor: pointer;
+  align-self: flex-start;
   border: 1px solid var(--border-control);
   border-radius: 10px;
   background: var(--bg-elevated);
@@ -120,6 +164,144 @@ textarea {
     env(safe-area-inset-left);
 }
 
+/* The keyboard of the phone lies over the page (keyboard.ts). The page ends above it, and the tabs make room for the field. */
+.has-keyboard .shell {
+  padding-bottom: var(--keyboard, 0);
+}
+
+.has-keyboard .tabs {
+  display: none;
+}
+
+/* A state: its sign, then its words. */
+.state {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  margin-top: 0.18em;
+}
+
+button .icon {
+  margin-top: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* One line that opens something: its words begin where the text of the page begins. */
+.line {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  text-align: start;
+}
+
+.line[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.line[aria-pressed="true"] {
+  border-color: var(--accent-amber);
+  background: var(--accent-amber-soft);
+}
+
+.plain > li + li {
+  margin-top: 0.4rem;
+}
+
+.said {
+  white-space: pre-wrap;
+}
+
+/* The beginning of a long answer; the whole of it is on the sheet. */
+.said.short {
+  max-height: 12rem;
+  overflow: hidden;
+}
+
+.code {
+  font-family: var(--font-mono);
+}
+
+.added {
+  color: var(--status-pass);
+}
+
+.removed {
+  color: var(--status-fail);
+}
+
+.to-newest {
+  position: sticky;
+  bottom: 5rem;
+  align-self: center;
+}
+
+.voice {
+  align-items: stretch;
+  text-align: center;
+}
+
+.voice .note,
+.voice .state {
+  text-align: start;
+}
+
+.wave {
+  width: 100%;
+  height: 3rem;
+  fill: var(--accent-amber);
+}
+
+/* The one main action of the voice tab, for the thumb. Holding it selects no text and opens no menu. */
+.talk {
+  min-height: 7rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.talk.is-on {
+  background: var(--accent-amber);
+  color: var(--text-on-amber);
+  border-color: var(--accent-amber);
+}
+
+.sheet-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  background: var(--bg-canvas);
+}
+
 .top {
   display: flex;
   flex-wrap: wrap;
@@ -161,6 +343,11 @@ textarea {
 /* A label stays on one line: a word is never cut to fit, so the tabs share the width by the length of their labels. */
 .tabs button {
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
   border: none;
   background: transparent;
   font-size: 0.85rem;
@@ -244,10 +431,6 @@ pre.details {
   white-space: pre-wrap;
 }
 
-.scroll-x {
-  overflow-x: auto;
-}
-
 /* One turn of the conversation: who spoke, then what was said. */
 .turn {
   border-top: 1px solid var(--border-subtle);
@@ -269,7 +452,11 @@ pre.details {
   overflow: auto;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  padding: 1rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
+    calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
 /* Words that only a screen reader hears. */

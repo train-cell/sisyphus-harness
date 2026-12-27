@@ -2,6 +2,7 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 import { call, keepToken, PhoneFailed, Unreachable } from "./api.ts";
 import { useLive, type WhyKey } from "./context.ts";
+import { State } from "./icons.tsx";
 import type { Words } from "./words.ts";
 
 interface Redeemed {
@@ -11,15 +12,18 @@ interface Redeemed {
 
 export function Redeem({
   why,
+  brought,
   onPaired,
 }: {
   readonly why: WhyKey | null;
+  /** The four words that the picture on the computer has brought, or null. The person still presses the button. */
+  readonly brought: string | null;
   readonly onPaired: () => void;
 }) {
   const { words } = useLive();
   const wordsId = useId();
   const nameId = useId();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(brought ?? "");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   // Counts a press at once, so a second press before the screen is drawn again sends nothing more.
@@ -29,18 +33,19 @@ export function Redeem({
   async function pair(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
-    inFlight.current = true;
     const code = typed.trim();
     if (code === "") {
       setProblem(words.codeMissing);
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     setProblem(null);
     try {
       const paired = await call<Redeemed>("POST", "/devices/pair/redeem", {
         words: code,
-        name: name.trim(),
+        // The computer lists each phone by a name, so one without a name gets the usual word.
+        name: name.trim() === "" ? words.phoneName : name.trim(),
       });
       keepToken(paired.csrf_token);
       onPaired();
@@ -58,10 +63,12 @@ export function Redeem({
         <h2 id={`${wordsId}-title`}>{words.redeemTitle}</h2>
         <p className="note">{words.redeemIntro}</p>
         {why !== null ? (
-          <p className="warn" role="alert">
+          <State sign="warn" role="alert">
             {why === "signedOut" ? words.signedOut : words.unreachable}
-          </p>
+          </State>
         ) : null}
+        {brought !== null ? <State sign="ok">{words.broughtWords}</State> : null}
+        {window.isSecureContext ? null : <State sign="warn">{words.needsHttps}</State>}
         <form onSubmit={(event) => void pair(event)} className="field" noValidate>
           <div className="field">
             <label htmlFor={wordsId}>{words.wordsLabel}</label>
@@ -96,9 +103,9 @@ export function Redeem({
             </p>
           </div>
           {problem !== null ? (
-            <p className="fail" role="alert">
+            <State sign="fail" role="alert">
               {problem}
-            </p>
+            </State>
           ) : null}
           <div>
             <button type="submit" className="primary" disabled={busy}>

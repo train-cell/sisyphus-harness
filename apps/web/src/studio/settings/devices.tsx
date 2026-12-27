@@ -17,6 +17,7 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Notice, Wrong } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
+import { PairingPicture, pairingAddress } from "./qr.tsx";
 import { reasonOf } from "./unavailable.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -30,6 +31,8 @@ interface Device {
 interface Offer {
   readonly words: string;
   readonly expires_at: string;
+  /** Where the phone opens its page, or null when the server does not know it. */
+  readonly address: string | null;
   /** The devices that were paired when the words were made. A device that is not among them has paired with the words. */
   readonly known: readonly string[];
 }
@@ -199,7 +202,7 @@ function Words({ reason }: { reason: string | null }) {
           setOver(false);
           // A pairing is an invitation, which the kernel does not keep as a change: it carries no command id.
           setPaired(false);
-          change<{ words: string; expires_at: string }>("POST", "/devices/pair", {
+          change<Omit<Offer, "known">>("POST", "/devices/pair", {
             acts_for_owner: acting,
           })
             .then(async (made) => {
@@ -224,6 +227,19 @@ function Words({ reason }: { reason: string | null }) {
       </p>
       {offer !== null && (
         <div className="space-y-2 rounded-md border border-subtle p-3">
+          {offer.address !== null && (
+            <>
+              <p>{words.devices.scan}</p>
+              <PairingPicture
+                text={pairingAddress(offer.address, offer.words)}
+                label={words.devices.picture}
+              />
+              <p>
+                {words.devices.orOpen}{" "}
+                <span className="break-all font-mono">{exposed(offer.address)}</span>
+              </p>
+            </>
+          )}
           <p>{words.devices.wordsOnce}</p>
           <code className="block break-words font-mono text-lg">{offer.words}</code>
           <p className="text-secondary">{words.devices.until(format.time(offer.expires_at))}</p>

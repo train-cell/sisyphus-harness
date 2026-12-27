@@ -32,6 +32,8 @@ export const statusOf = (error: unknown): number | null =>
 
 /** A request that waits longer than the server waits for its kernel gives up, and then nobody knows what was done. */
 const ANSWER_MS = 30_000;
+/** The words of a minute of sound take this computer longer than any other answer. */
+export const HEAR_MS = 180_000;
 
 const KEY = "phone.token";
 let atHand = "";
@@ -59,9 +61,10 @@ export async function call<T>(
   path: string,
   body?: object,
   signal?: AbortSignal,
+  ms = ANSWER_MS,
 ): Promise<T> {
   const late = new AbortController();
-  const timer = setTimeout(() => late.abort(), ANSWER_MS);
+  const timer = setTimeout(() => late.abort(), ms);
   const headers: Record<string, string> = {};
   const token = tokenNow();
   if (token !== "") headers[CSRF_HEADER] = token;
@@ -93,7 +96,12 @@ export async function call<T>(
 
 /** The sign-in of a paired phone ends when the server says so: the page forgets the token, so a reload does not try it again. */
 export function forget(): void {
-  keepToken("");
+  atHand = "";
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // intentionally ignored: a browser that keeps nothing has nothing to forget
+  }
 }
 
 /** A short random ID for one change. The same ID is sent again only for the same change, so a repeat cannot be done twice. */

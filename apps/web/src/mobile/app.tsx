@@ -2,13 +2,17 @@
  * The phone's page: a check of the pairing, the code that pairs the phone, and the four sections of the phone. Nothing here is a page of the
  * Studio: the phone's bundle has its own files and its own words.
  */
-import type { SessionView } from "@harness/bff/wire";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import type { SessionList, SessionView } from "@harness/bff/wire";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
-import { Chat } from "./chat.tsx";
+import { Chat, type Talk } from "./chat.tsx";
 import { Context, type Ctx, type Language, type Link, useLive, type WhyKey } from "./context.ts";
+import { useDraft } from "./draft.ts";
+import { Icon, type Sign, State } from "./icons.tsx";
+import { useKeyboardRoom } from "./keyboard.ts";
 import { Overview } from "./overview.tsx";
+import { usePolled } from "./poll.ts";
 import { Redeem } from "./redeem.tsx";
 import { Status } from "./status.tsx";
 import { Voice } from "./voice.tsx";
@@ -22,6 +26,9 @@ const LANGUAGE_KEY = "phone.language";
 const MISSES_TO_OFFLINE = 3;
 /** While the server does not answer, the page asks again this often. The phone stays paired in the meantime. */
 const OFFLINE_RETRY_MS = 3_000;
+/** How often the phone asks whether it is still paired and whether it may act. */
+const STANDING_MS = 10_000;
+const SESSIONS_MS = 10_000;
 
 function firstLanguage(): Language {
   try {
@@ -39,12 +46,19 @@ type Phase =
   | { readonly kind: "redeem"; readonly why: WhyKey | null }
   | { readonly kind: "paired" };
 
-type Tab = "approvals" | "chat" | "voice" | "status";
-const TABS: readonly Tab[] = ["approvals", "chat", "voice", "status"];
+type Tab = "chat" | "voice" | "approvals" | "status";
+const TABS: readonly Tab[] = ["chat", "voice", "approvals", "status"];
+const LINKS: Readonly<Record<Link, "ok" | "warn" | "fail">> = {
+  online: "ok",
+  reconnecting: "warn",
+  offline: "fail",
+};
 
-export function App() {
+export function App({ brought }: { readonly brought: string | null }) {
   const [language, setLanguageState] = useState<Language>(firstLanguage);
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  const [acts, setActs] = useState<boolean | null>(null);
+  useKeyboardRoom();
   const [tab, setTab] = useState<Tab>("approvals");
   const words = language === "el" ? el : en;
 
@@ -76,6 +90,8 @@ export function App() {
 
   const withdrawn = useCallback((why?: WhyKey) => {
     forget();
+    setActs(null);
+    setLine({ link: "online", misses: 0 });
     setPhase({ kind: "redeem", why: why ?? null });
   }, []);
 
@@ -95,8 +111,10 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = (): void => {
       call<SessionView>("GET", "/auth/session")
-        .then(() => {
-          if (alive) setPhase({ kind: "paired" });
+        .then((view) => {
+          if (!alive) return;
+          setActs(view.phone?.acts ?? false);
+          setPhase({ kind: "paired" });
         })
         .catch((error: unknown) => {
           if (!alive) return;
@@ -117,8 +135,8 @@ export function App() {
   }, []);
 
   const value = useMemo<Ctx>(
-    () => ({ words, language, setLanguage, withdrawn, link: line.link, reportLink }),
-    [words, language, setLanguage, withdrawn, line.link, reportLink],
+    () => ({ words, language, setLanguage, withdrawn, link: line.link, reportLink, acts }),
+    [words, language, setLanguage, withdrawn, line.link, reportLink, acts],
   );
 
   return (
@@ -126,41 +144,45 @@ export function App() {
       <div className="shell" lang={language}>
         <header className="top">
           <h1>{NAME}</h1>
-          <p className="link" role="status">
-            {line.link === "online"
-              ? words.linkOnline
-              : line.link === "reconnecting"
-                ? words.linkReconnecting
-                : words.linkOffline}
-          </p>
+          {/* Before the pairing, and while the page finds out, nobody knows of a line, so nothing is said of one. */}
+          {phase.kind === "paired" ? (
+            <State role="status" sign={LINKS[line.link]}>
+              {line.link === "online"
+                ? words.linkOnline
+                : line.link === "reconnecting"
+                  ? words.linkReconnecting
+                  : words.linkOffline}
+            </State>
+          ) : null}
           <button type="button" onClick={() => setLanguage(language === "el" ? "en" : "el")}>
             {words.language}
           </button>
         </header>
         {phase.kind === "offline" ? (
           <main className="body">
-            <p className="warn" role="alert">
-              {words.unreachable}
-            </p>
+            <State sign="warn" role="alert">
+              {words.linkReconnecting}
+            </State>
           </main>
         ) : null}
         {phase.kind === "checking" ? (
           <main className="body" aria-busy="true">
-            <p className="note" role="status">
+            <State sign="wait" role="status">
               {words.checking}
-            </p>
+            </State>
           </main>
         ) : null}
         {phase.kind === "redeem" ? (
           <Redeem
             why={phase.why}
+            brought={brought}
             onPaired={() => {
               setPhase({ kind: "paired" });
             }}
           />
         ) : null}
         {phase.kind === "paired" ? (
-          <Paired tab={tab} onTab={setTab} onSignOut={() => withdrawn()} />
+          <Paired tab={tab} onTab={setTab} onActs={setActs} onSignOut={() => withdrawn()} />
         ) : null}
       </div>
     </Context.Provider>
@@ -170,19 +192,32 @@ export function App() {
 function Paired({
   tab,
   onTab,
+  onActs,
   onSignOut,
 }: {
   readonly tab: Tab;
   readonly onTab: (tab: Tab) => void;
+  readonly onActs: (acts: boolean) => void;
   readonly onSignOut: () => void;
 }) {
   const { words } = useLive();
   const labels: Record<Tab, string> = {
-    approvals: words.tabApprovals,
     chat: words.tabChat,
     voice: words.tabVoice,
+    approvals: words.tabApprovals,
     status: words.tabStatus,
   };
+  // The owner can take the right to act away at any time, or withdraw the phone. The page hears of both, whatever tab is open.
+  const standing = usePolled<SessionView>("/auth/session", STANDING_MS);
+  useEffect(() => {
+    if (standing.data !== undefined) onActs(standing.data.phone?.acts ?? false);
+  }, [standing.data, onActs]);
+  // What is chosen and what is written stays while the person looks at another tab.
+  const talks = tab === "chat" || tab === "voice";
+  const listed = usePolled<SessionList>(talks ? "/sessions?limit=20" : null, SESSIONS_MS);
+  const [chosen, choose] = useState<string | null>(null);
+  const draft = useDraft();
+  const talk: Talk = { listed, chosen, choose, draft };
   return (
     <>
       <main className="body">
@@ -192,8 +227,8 @@ function Paired({
             <Approvals />
           </>
         ) : null}
-        {tab === "chat" ? <Chat /> : null}
-        {tab === "voice" ? <Voice /> : null}
+        {tab === "chat" ? <Chat talk={talk} /> : null}
+        {tab === "voice" ? <Voice talk={talk} onSent={() => onTab("chat")} /> : null}
         {tab === "status" ? <Status /> : null}
         <p className="help">
           <button type="button" onClick={() => void signOut(onSignOut)}>
@@ -203,9 +238,16 @@ function Paired({
       </main>
       <nav className="tabs" aria-label={words.tabs}>
         {TABS.map((one) => (
-          <TabButton key={one} current={tab === one} onPress={() => onTab(one)}>
-            {labels[one]}
-          </TabButton>
+          <TabButton
+            key={one}
+            sign={one}
+            label={labels[one]}
+            isCurrent={tab === one}
+            onPress={() => {
+              onTab(one);
+              window.scrollTo(0, 0);
+            }}
+          />
         ))}
       </nav>
     </>
@@ -213,17 +255,20 @@ function Paired({
 }
 
 function TabButton({
-  current,
+  sign,
+  label,
+  isCurrent,
   onPress,
-  children,
 }: {
-  readonly current: boolean;
+  readonly sign: Sign;
+  readonly label: string;
+  readonly isCurrent: boolean;
   readonly onPress: () => void;
-  readonly children: ReactNode;
 }) {
   return (
-    <button type="button" aria-current={current ? "page" : undefined} onClick={onPress}>
-      {children}
+    <button type="button" aria-current={isCurrent ? "page" : undefined} onClick={onPress}>
+      <Icon sign={sign} />
+      <span>{label}</span>
     </button>
   );
 }

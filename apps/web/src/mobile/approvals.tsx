@@ -1,20 +1,34 @@
 /**
- * The questions that wait for the person. A question is opened to be read first. Its buttons come up only when the details can be shown
- * in full on this phone. A decision needs a second press that names what it does, and the question is read again before the answer goes
- * out, so an answer is never given to a question that changed. The answer is sent once: while it is on its way no button works.
+ * The questions that wait for the person. A question is opened to be read first, by its button or by a swipe, and a swipe does nothing else.
+ * Its buttons come up only when everything that a yes covers can be read on this phone. A decision needs a second press that names what it
+ * does, and the question is read again before the answer goes out, so an answer is never given to a question that changed. The answer is
+ * sent once: while it is on its way no button works, and without a line there is none.
  */
-import type { Decided, OpenApprovals, Question } from "@harness/bff/wire";
-import { useEffect, useRef, useState } from "react";
-import { exposed } from "../ui/text.ts";
+import type { Decided, Question, QuestionList } from "@harness/bff/wire";
+import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { commandOf, exactOf, folderOf, scopeOf } from "../run/record.ts";
+import { exposed, exposedName } from "../ui/text.ts";
 import { call, newCommand, PhoneFailed, Unreachable } from "./api.ts";
-import { useLive } from "./context.ts";
+import { ChangeFacts, useChangeCard } from "./change.tsx";
+import { timeIn, useLive } from "./context.ts";
+import { Icon, State } from "./icons.tsx";
 import { usePolled } from "./poll.ts";
 
 /** Past this size the details are not shown here: a part of them could be hidden, and nobody decides by what they cannot see. */
 const SHOWN_MAX = 4000;
 const LOOK_EVERY_MS = 4_000;
+/** A finger that goes so far to the side, and hardly up or down, has swiped. */
+const SWIPE_PX = 60;
+const STRAIGHT_PX = 40;
 
 type Decision = "approve" | "deny";
+type Notice =
+  | "answerSent"
+  | "answerUnknown"
+  | "answerChanged"
+  | "answerRefused"
+  | "answerNotSent"
+  | "codeWrong";
 
 interface Confirm {
   readonly id: string;
@@ -26,73 +40,99 @@ interface Confirm {
   readonly digest: string;
 }
 
+const isSame = (question: Question | undefined, sure: Confirm): question is Question =>
+  question !== undefined &&
+  question.status === "pending" &&
+  question.decision_revision === sure.revision &&
+  question.payload_sha256 === sure.digest;
+
 export function Approvals() {
-  const { words, language, withdrawn } = useLive();
-  const polled = usePolled<OpenApprovals>("/approvals", LOOK_EVERY_MS);
+  const { words, withdrawn, link } = useLive();
+  const polled = usePolled<QuestionList>("/approvals", LOOK_EVERY_MS);
   const [open, setOpen] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [sending, setSending] = useState(false);
   // A press counts at once. A second press before the screen is drawn again must not send the answer a second time.
   const inFlight = useRef(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const heading = useRef<HTMLHeadingElement | null>(null);
 
-  const data = polled.data;
+  const { data, failure } = polled;
   const questions = data?.questions ?? [];
+  const phone = data?.phone ?? null;
   const current = questions.find((one) => one.approval_id === open) ?? null;
+  // Nothing is answered without a line, and nothing is kept to be sent later.
+  const hasLine = failure === undefined && link === "online";
 
   // A question that changes while the person is asked to confirm takes the confirmation away, and the page says why.
   useEffect(() => {
-    if (confirm === null || data === undefined) return;
-    const now = data.questions.find((one) => one.approval_id === confirm.id);
+    if (confirm === null || data === undefined || inFlight.current) return;
     if (
-      now !== undefined &&
-      now.decision_revision === confirm.revision &&
-      now.payload_sha256 === confirm.digest
+      isSame(
+        data.questions.find((one) => one.approval_id === confirm.id),
+        confirm,
+      )
     )
       return;
     setConfirm(null);
-    setNotice(words.answerChanged);
-  }, [data, confirm, words.answerChanged]);
+    setNotice("answerChanged");
+  }, [data, confirm]);
 
-  async function decide(sure: Confirm) {
+  const close = (): void => {
+    setConfirm(null);
+    setOpen(null);
+    // The question is gone from the screen, so the focus goes to the list and not to nowhere.
+    heading.current?.focus();
+  };
+  const show = (id: string): void => {
+    setConfirm(null);
+    setNotice(null);
+    setOpen(id);
+  };
+
+  async function decide(sure: Confirm, code: string | null) {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending(true);
     setNotice(null);
+    // Until the answer itself is on its way, a line that breaks means that nothing was sent.
+    let hasLeft = false;
     try {
       // The question is read again first: what was shown must still be what is asked.
-      const fresh = await call<OpenApprovals>("GET", "/approvals");
-      const now = fresh.questions.find((one) => one.approval_id === sure.id);
+      const fresh = await call<QuestionList>("GET", "/approvals");
       if (
-        now === undefined ||
-        now.status !== "pending" ||
-        now.decision_revision !== sure.revision ||
-        now.payload_sha256 !== sure.digest
+        !isSame(
+          fresh.questions.find((one) => one.approval_id === sure.id),
+          sure,
+        )
       ) {
-        setNotice(words.answerChanged);
-        setConfirm(null);
-        setOpen(null);
-        polled.reload();
+        setNotice("answerChanged");
+        close();
         return;
       }
+      hasLeft = true;
       await call<Decided>("POST", `/approvals/${encodeURIComponent(sure.id)}/${sure.decision}`, {
         command_id: sure.command,
         expected_revision: sure.revision,
         payload_sha256: sure.digest,
+        ...(code === null ? {} : { short_code: code }),
       });
-      setNotice(words.answerSent);
-      setOpen(null);
-    } catch (failure) {
-      if (failure instanceof Unreachable) setNotice(words.answerUnknown);
-      else if (failure instanceof PhoneFailed && failure.status === 401) {
+      setNotice("answerSent");
+      close();
+    } catch (error) {
+      if (error instanceof PhoneFailed && error.status === 401) {
         withdrawn("signedOut");
         return;
-      } else if (failure instanceof PhoneFailed && failure.status === 409)
-        setNotice(words.answerChanged);
-      else if (failure instanceof PhoneFailed && failure.retry !== "after_reconcile")
+      }
+      if (!hasLeft) setNotice("answerNotSent");
+      else if (error instanceof Unreachable) setNotice("answerUnknown");
+      else if (error instanceof PhoneFailed && error.status === 409) setNotice("answerChanged");
+      else if (error instanceof PhoneFailed && error.code === "ERR_DENIED" && code !== null)
+        setNotice("codeWrong");
+      else if (error instanceof PhoneFailed && error.retry !== "after_reconcile")
         // The server answered and said no: nothing was changed.
-        setNotice(words.answerRefused);
-      else setNotice(words.answerUnknown);
+        setNotice("answerRefused");
+      else setNotice("answerUnknown");
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -102,69 +142,62 @@ export function Approvals() {
   }
 
   return (
-    <section className="body" aria-labelledby="approvals-title" style={{ padding: 0 }}>
-      <h2 id="approvals-title">{words.approvalsTitle}</h2>
+    <section className="stack" aria-labelledby="approvals-title">
+      <h2 id="approvals-title" ref={heading} tabIndex={-1}>
+        {words.approvalsTitle}
+      </h2>
       {notice !== null ? (
-        <p className="note" role="status">
-          {notice}
-        </p>
+        <State role="status" sign={notice === "answerSent" ? "ok" : "warn"}>
+          {notice === "codeWrong" ? words.change.codeWrong : words[notice]}
+        </State>
       ) : null}
       {data !== undefined && data.tampered.length > 0 ? (
-        <p className="warn" role="alert">
+        <State sign="warn" role="alert">
           {words.approvalsTampered}
-        </p>
+        </State>
       ) : null}
       {data !== undefined && data.fault !== null ? (
-        <p className="fail" role="alert">
+        <State sign="fail" role="alert">
           {words.approvalsFault}
-        </p>
+        </State>
       ) : null}
-      {data === undefined && polled.failure === undefined ? (
-        <p className="note" role="status">
-          {words.checking}
-        </p>
+      {data === undefined && failure === undefined ? (
+        <State sign="wait" role="status">
+          {words.statusLoading}
+        </State>
       ) : null}
-      {polled.failure !== undefined ? (
-        <p className="warn" role="alert">
-          {words.unreachable}
-        </p>
+      {failure !== undefined ? (
+        <State sign="warn" role="alert">
+          {words.readFailed}
+        </State>
       ) : null}
-      {data !== undefined && questions.length === 0 ? (
+      {phone !== null && !phone.acts ? (
+        <State sign="off">{words.readerApprovals(phone.at_computer)}</State>
+      ) : null}
+      {phone?.acts === true && questions.length === 0 ? (
         <p className="note">{words.approvalsEmpty}</p>
       ) : null}
 
-      {current === null
-        ? questions.map((one) => (
-            <div className="card" key={one.approval_id}>
-              <p>{exposed(one.summary)}</p>
-              <p className="help">{words.kinds[one.kind]}</p>
-              <div>
-                <button
-                  type="button"
-                  aria-expanded={false}
-                  onClick={() => {
-                    setConfirm(null);
-                    setOpen(one.approval_id);
-                  }}
-                >
-                  {words.openDetails}
-                </button>
-              </div>
-            </div>
-          ))
-        : null}
-
-      {current !== null ? (
+      {current === null ? (
+        <>
+          {questions.map((one) => (
+            <Card key={one.approval_id} question={one} onOpen={() => show(one.approval_id)} />
+          ))}
+          {phone?.acts === true && phone.at_computer > 0 ? (
+            <p className="note">{words.moreAtComputer(phone.at_computer)}</p>
+          ) : null}
+        </>
+      ) : (
         <Detail
+          key={current.approval_id}
           question={current}
-          language={language}
-          busy={sending}
-          confirm={confirm}
-          onBack={() => {
-            setConfirm(null);
-            setOpen(null);
-          }}
+          hasSecret={phone?.hidden.includes(current.approval_id) !== false}
+          hasLine={hasLine}
+          isBusy={sending}
+          confirm={confirm?.id === current.approval_id ? confirm : null}
+          onBack={close}
           onAsk={(decision) => {
+            setNotice(null);
             setConfirm({
               id: current.approval_id,
               decision,
@@ -174,19 +207,59 @@ export function Approvals() {
             });
           }}
           onCancel={() => setConfirm(null)}
-          onSure={() => {
-            if (confirm !== null) void decide(confirm);
+          onSure={(code) => {
+            if (confirm !== null) void decide(confirm, code);
           }}
         />
-      ) : null}
+      )}
     </section>
   );
 }
 
+/** One question in the list. A swipe to the side opens it, as its button does; neither of them answers anything. */
+function Card({ question, onOpen }: { readonly question: Question; readonly onOpen: () => void }) {
+  const { words } = useLive();
+  const start = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const placeOf = (event: TouchEvent) => {
+    const touch = event.changedTouches[0];
+    return touch === undefined ? null : { x: touch.clientX, y: touch.clientY };
+  };
+  return (
+    <div
+      className="card"
+      onTouchStart={(event) => {
+        start.current = event.touches.length === 1 ? placeOf(event) : null;
+      }}
+      onTouchEnd={(event) => {
+        const [from, to] = [start.current, placeOf(event)];
+        start.current = null;
+        if (from === null || to === null) return;
+        if (Math.abs(to.x - from.x) >= SWIPE_PX && Math.abs(to.y - from.y) <= STRAIGHT_PX) onOpen();
+      }}
+      onTouchCancel={() => {
+        start.current = null;
+      }}
+    >
+      <p>{exposed(question.summary)}</p>
+      <p className="help">{kindOf(question, words)}</p>
+      <button type="button" onClick={onOpen}>
+        {words.openDetails}
+        <Icon sign="open" />
+      </button>
+    </div>
+  );
+}
+
+const kindOf = (
+  { kind, change_id }: Question,
+  words: ReturnType<typeof useLive>["words"],
+): string => (change_id === null ? words.kinds[kind] : words.change.kind);
+
 function Detail({
   question,
-  language,
-  busy,
+  hasSecret,
+  hasLine,
+  isBusy,
   confirm,
   onBack,
   onAsk,
@@ -194,86 +267,193 @@ function Detail({
   onSure,
 }: {
   readonly question: Question;
-  readonly language: "en" | "el";
-  readonly busy: boolean;
+  readonly hasSecret: boolean;
+  readonly hasLine: boolean;
+  readonly isBusy: boolean;
   readonly confirm: Confirm | null;
   readonly onBack: () => void;
   readonly onAsk: (decision: Decision) => void;
   readonly onCancel: () => void;
-  readonly onSure: () => void;
+  readonly onSure: (code: string | null) => void;
 }) {
-  const { words } = useLive();
-  const details = JSON.stringify(question.payload, null, 2) ?? "";
-  const canShow = details.length <= SHOWN_MAX;
-  const asking = confirm !== null && confirm.id === question.approval_id ? confirm : null;
+  const { words, language } = useLive();
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const change = useChangeCard(question);
+  // The details take the place of the list, so whoever listens to the page begins at their first line.
+  useEffect(() => heading.current?.focus(), []);
+
+  const command = commandOf(question);
+  const exact = JSON.stringify(exactOf(question), null, 2);
+  const why = hasSecret
+    ? words.detailsHidden
+    : exact.length > SHOWN_MAX
+      ? words.detailsTooLong
+      : null;
+  // Of a change every line has to be there for a yes. A no is good without them: it lets nothing in.
+  const mayDeny = why === null || question.change_id !== null;
+  const mayApprove = why === null && (question.change_id === null || change.card?.lines != null);
+  const scopes = question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ");
+  const changes = scopeOf(question)
+    .map((one) => (one === "." ? words.wholeProject : exposedName(one)))
+    .join(", ");
 
   return (
     <section className="card" aria-labelledby="detail-title">
       <button type="button" onClick={onBack}>
         {words.backToList}
       </button>
-      <h3 id="detail-title">{exposed(question.summary)}</h3>
-      <dl className="field" style={{ margin: 0 }}>
+      <h3 id="detail-title" ref={heading} tabIndex={-1}>
+        {exposed(question.summary)}
+      </h3>
+      <dl>
         <dt>{words.kindLabel}</dt>
-        <dd style={{ margin: 0 }}>{words.kinds[question.kind]}</dd>
-        <dt>{words.targetLabel}</dt>
-        <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{exposed(question.target)}</dd>
+        <dd>{kindOf(question, words)}</dd>
+        {question.change_id === null ? (
+          <>
+            <dt>{words.folderLabel}</dt>
+            <dd>{exposedName(folderOf(question))}</dd>
+            <dt>{words.mayChangeLabel}</dt>
+            <dd>{changes === "" ? words.nothing : changes}</dd>
+          </>
+        ) : null}
         <dt>{words.scopeLabel}</dt>
-        <dd style={{ margin: 0 }}>{exposed(question.scopes.join(", "))}</dd>
+        <dd>{scopes}</dd>
         <dt>{words.expiresLabel}</dt>
-        <dd style={{ margin: 0 }}>
+        <dd>
           <time dateTime={question.expires_at_utc}>
-            {new Date(question.expires_at_utc).toLocaleString(
-              language === "el" ? "el-GR" : "en-GB",
-            )}
+            {timeIn(language, question.expires_at_utc)}
           </time>
         </dd>
+        <dt>{words.codeLabel}</dt>
+        <dd className="code">{question.short_code}</dd>
       </dl>
-      <h4>{words.detailsLabel}</h4>
-      {canShow ? (
-        <pre className="details">{exposed(details)}</pre>
+      {why !== null ? (
+        <State sign="warn">{why}</State>
       ) : (
-        <p className="warn" role="note">
-          {words.detailsTooLong}
-        </p>
+        <>
+          {command === null ? null : (
+            <>
+              <h4>{words.commandLabel}</h4>
+              <pre className="details command">{exposed(command)}</pre>
+            </>
+          )}
+          {question.change_id === null ? null : <ChangeFacts change={change} />}
+          <h4>{words.detailsExact}</h4>
+          <pre className="details exact">{exposed(exact)}</pre>
+        </>
       )}
 
-      {canShow && asking === null ? (
-        <div className="row">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => onAsk("approve")}
-          >
-            {words.approve}
-          </button>
-          <button type="button" disabled={busy} onClick={() => onAsk("deny")}>
-            {words.deny}
-          </button>
-        </div>
-      ) : null}
-
-      {asking !== null ? (
-        <fieldset className="card">
-          <legend className="help">
-            {asking.decision === "approve" ? words.approve : words.deny}
-          </legend>
-          <p>{asking.decision === "approve" ? words.confirmApprove : words.confirmDeny}</p>
+      {confirm === null && (mayApprove || mayDeny) ? (
+        <>
           <div className="row">
-            <button type="button" className="primary" disabled={busy} onClick={onSure}>
-              {busy
-                ? words.sending
-                : asking.decision === "approve"
-                  ? words.confirmYes
-                  : words.confirmNo}
-            </button>
-            <button type="button" disabled={busy} onClick={onCancel}>
-              {words.cancel}
-            </button>
+            {mayApprove ? (
+              <button
+                type="button"
+                className="primary"
+                disabled={isBusy || !hasLine}
+                onClick={() => onAsk("approve")}
+              >
+                {words.approve}
+              </button>
+            ) : null}
+            {mayDeny ? (
+              <button type="button" disabled={isBusy || !hasLine} onClick={() => onAsk("deny")}>
+                {words.deny}
+              </button>
+            ) : null}
           </div>
-        </fieldset>
+          {hasLine ? null : <State sign="wait">{words.answerWaits}</State>}
+        </>
+      ) : null}
+      {confirm !== null ? (
+        <Sure
+          question={question}
+          decision={confirm.decision}
+          isBusy={isBusy}
+          hasLine={hasLine}
+          onCancel={onCancel}
+          onSure={onSure}
+        />
       ) : null}
     </section>
+  );
+}
+
+/** The second press. It names what the answer does, and a yes to a change of the harness also wants the code of its question (D67). */
+function Sure({
+  question,
+  decision,
+  isBusy,
+  hasLine,
+  onCancel,
+  onSure,
+}: {
+  readonly question: Question;
+  readonly decision: Decision;
+  readonly isBusy: boolean;
+  readonly hasLine: boolean;
+  readonly onCancel: () => void;
+  readonly onSure: (code: string | null) => void;
+}) {
+  const { words } = useLive();
+  const [code, setCode] = useState("");
+  const box = useRef<HTMLFieldSetElement | null>(null);
+  useEffect(() => box.current?.focus(), []);
+  const isYes = decision === "approve";
+  const needsCode = isYes && question.change_id !== null;
+  const what =
+    question.change_id === null ? (commandOf(question) ?? question.summary) : question.target;
+  return (
+    <fieldset
+      className="card"
+      ref={box}
+      tabIndex={-1}
+      aria-describedby={isYes ? "sure-text sure-what" : "sure-text"}
+    >
+      <legend className="help">{isYes ? words.approve : words.deny}</legend>
+      <p id="sure-text">{isYes ? words.confirmApprove : words.confirmDeny}</p>
+      {isYes ? (
+        <div id="sure-what" className="stack">
+          <p className="note">
+            {question.change_id === null
+              ? words.consequence[question.kind]
+              : words.change.consequence}
+          </p>
+          <pre className="details">{exposed(what)}</pre>
+        </div>
+      ) : null}
+      {needsCode ? (
+        <div className="field">
+          <label htmlFor="sure-code">{words.change.typeCode}</label>
+          <input
+            id="sure-code"
+            value={code}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={20}
+            aria-describedby="sure-code-help"
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <p className="help" id="sure-code-help">
+            {words.change.codeHelp(question.short_code)}
+          </p>
+        </div>
+      ) : null}
+      <div className="row">
+        <button
+          type="button"
+          className="primary"
+          disabled={isBusy || !hasLine || (needsCode && code.trim() === "")}
+          onClick={() => onSure(needsCode ? code.trim() : null)}
+        >
+          {isBusy ? words.sending : isYes ? words.confirmYes : words.confirmNo}
+        </button>
+        <button type="button" disabled={isBusy} onClick={onCancel}>
+          {words.cancel}
+        </button>
+      </div>
+      {hasLine ? null : <State sign="wait">{words.answerWaits}</State>}
+    </fieldset>
   );
 }

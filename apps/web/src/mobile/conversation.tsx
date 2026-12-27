@@ -1,17 +1,46 @@
 /**
  * The conversation of one session, as its runs tell it: what the person sent, what each run said, the tools it used and its
  * questions. The runs stand in the order they began. The newest ten are read at first; older ones wait for the person to ask.
- * The same reducer that the Studio uses gives the same turns. Long text opens on a full-screen sheet, so nothing is cut short.
+ * The same reducer that the Studio uses gives the same turns. Long text opens on a full-screen sheet, so nothing is cut short. The page
+ * follows the newest words only while the person is at the end; whoever reads further up stays there, and has a button to the end.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, NOTHING, reduce, type Timeline } from "../run/timeline.ts";
 import { exposed } from "../ui/text.ts";
 import { isWithdrawn } from "./api.ts";
 import { useLive } from "./context.ts";
-import { type Host, type Line, listRuns, Reading, type Run } from "./stream.ts";
+import { State } from "./icons.tsx";
+import { Proof } from "./proof.tsx";
+import { Sheet } from "./sheet.tsx";
+import { type Host, hasEnded, type Line, listRuns, Reading, type Run } from "./stream.ts";
 
 /** Text longer than this is opened on the sheet, where all of it can be read. */
 const LONG_TEXT = 400;
+/** So near to the end of the page counts as being there. */
+const NEAR_END_PX = 120;
+
+const isAtEnd = (): boolean =>
+  window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - NEAR_END_PX;
+const toEnd = (): void => window.scrollTo(0, document.documentElement.scrollHeight);
+
+/** Goes with the end of the page while the person is there. False once they have scrolled up. */
+function useFollowing(newest: unknown): boolean {
+  const [isThere, setThere] = useState(true);
+  const follows = useRef(true);
+  useEffect(() => {
+    const look = (): void => {
+      follows.current = isAtEnd();
+      setThere(follows.current);
+    };
+    window.addEventListener("scroll", look, { passive: true });
+    return () => window.removeEventListener("scroll", look);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `newest` tells that there are new words
+  useLayoutEffect(() => {
+    if (follows.current) toEnd();
+  }, [newest]);
+  return isThere;
+}
 
 export function Conversation({
   sessionId,
@@ -106,24 +135,38 @@ export function Conversation({
   }, [sheet]);
 
   const values = Object.values(lines);
+  const isBroken = values.includes("reconnecting");
   const line =
     listing === "refused" || values.includes("refused")
       ? words.lineRefused
       : listing === "opening" || values.includes("opening")
         ? words.lineOpening
-        : values.includes("reconnecting")
+        : isBroken
           ? words.linkReconnecting
           : words.lineLive;
 
   // The oldest run comes first, as the conversation reads.
   const shown = [...runs].reverse();
+  const last = runs[0];
+  const isFollowing = useFollowing(books);
 
   return (
-    <section aria-labelledby="conversation-title">
+    <section aria-labelledby="conversation-title" className="stack">
       <h3 id="conversation-title">{words.conversationTitle}</h3>
-      <p className="help" role="status">
+      <State
+        role="status"
+        sign={
+          listing === "refused" || values.includes("refused")
+            ? "fail"
+            : isBroken
+              ? "warn"
+              : listing === "opening" || values.includes("opening")
+                ? "wait"
+                : "ok"
+        }
+      >
         {line}
-      </p>
+      </State>
       <p className="sr-only" role="status">
         {told === "ended" ? words.toldEnded : told === "asked" ? words.toldAsked : ""}
       </p>
@@ -134,7 +177,7 @@ export function Conversation({
       ) : null}
       <div>
         {shown.map((run) => (
-          <ol key={run.run_id} style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          <ol key={run.run_id} className="plain">
             {(books[run.run_id]?.items ?? []).map((item) => (
               <Turn
                 key={item.id}
@@ -148,7 +191,19 @@ export function Conversation({
           </ol>
         ))}
       </div>
-      {sheet !== null ? <Sheet text={sheet} onClose={() => setSheet(null)} /> : null}
+      {last !== undefined && hasEnded(last.state) ? (
+        <Proof key={last.run_id} runId={last.run_id} />
+      ) : null}
+      {isFollowing ? null : (
+        <button type="button" className="to-newest" onClick={toEnd}>
+          {words.toNewest}
+        </button>
+      )}
+      {sheet !== null ? (
+        <Sheet title={words.theRun} onClose={() => setSheet(null)}>
+          <pre className="details">{exposed(sheet)}</pre>
+        </Sheet>
+      ) : null}
     </section>
   );
 }
@@ -166,14 +221,18 @@ function Turn({
       return (
         <li className="turn">
           <p className="label">{words.youSaid}</p>
-          <p>{item.message === null ? words.unknownWords : exposed(item.message)}</p>
+          <p className="said">
+            {item.message === null ? words.unknownWords : exposed(item.message)}
+          </p>
         </li>
       );
     case "text":
       return (
         <li className="turn">
           <p className="label">{words.theRun}</p>
-          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{exposed(item.text)}</p>
+          <p className={item.text.length > LONG_TEXT ? "said short" : "said"}>
+            {exposed(item.text)}
+          </p>
           {item.text.length > LONG_TEXT ? (
             <button type="button" onClick={(event) => onOpen(item.text, event.currentTarget)}>
               {words.openWhole}
@@ -199,38 +258,4 @@ function Turn({
     default:
       return null;
   }
-}
-
-function Sheet({ text, onClose }: { readonly text: string; readonly onClose: () => void }) {
-  const { words } = useLive();
-  const close = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    close.current?.focus();
-  }, []);
-  return (
-    <section
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sheet-title"
-      className="sheet"
-      onKeyDown={(event) => {
-        // The sheet is modal: Escape closes it, and Tab stays on its one control, so the focus never leaves the sheet.
-        if (event.key === "Escape") {
-          event.preventDefault();
-          onClose();
-        } else if (event.key === "Tab") {
-          event.preventDefault();
-          close.current?.focus();
-        }
-      }}
-    >
-      <div className="row">
-        <h3 id="sheet-title">{words.theRun}</h3>
-        <button type="button" ref={close} onClick={onClose}>
-          {words.closeSheet}
-        </button>
-      </div>
-      <pre className="details">{exposed(text)}</pre>
-    </section>
-  );
 }
