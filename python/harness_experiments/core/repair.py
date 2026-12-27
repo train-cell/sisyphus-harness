@@ -89,7 +89,7 @@ class Repair:
         once = self._steps.once
         once("begin", lambda: self._begins(person))
         if not self._case.heeds:
-            once("learned", lambda: learn(person.system, person.home, MODEL, self._learned))
+            once("learned", lambda: self._has_learned(person))
         if not self._case.is_compared:
             once("quality-broken", measured)
         for number, work in enumerate(BEFORE, start=1):
@@ -119,6 +119,12 @@ class Repair:
         person.begins()
         on: Json = person.says("evolve", "on")
         return on
+
+    def _has_learned(self, person: Person) -> Json:
+        def waits(why: str) -> None:
+            self._bench.tell(f"{self._case.id}: {why}")
+
+        return learn(person.system, person.home, MODEL, self._learned, waits=waits, pause_s=REST_S)
 
     @staticmethod
     def _lets_try_again(person: Person) -> Json:
