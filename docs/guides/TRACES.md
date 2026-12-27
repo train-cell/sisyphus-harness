@@ -69,6 +69,7 @@ begin with `harness_web_` are counts of the server itself. The others are read f
 | `harness_compaction_recall_ratio` | gauge | Share of the compactions after which the pinned fields were still there |
 | `harness_evolution_candidates_total` | gauge | Changes of the harness by `ring` and `verdict`, where they stand now. A change that moves on leaves its old place |
 | `harness_host_ram_pressure_ratio` | gauge | Part of the memory of this computer that is in use |
+| `harness_inference_queue_depth` | gauge | Requests to models that wait for the first piece of their answer, over all providers |
 | `harness_web_record_runs_total` | counter | Runs that these numbers were read from |
 | `harness_web_record_read_timestamp_seconds` | gauge | When they were read |
 

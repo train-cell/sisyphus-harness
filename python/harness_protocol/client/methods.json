@@ -11320,6 +11320,38 @@
         }
       }
     },
+    "provider.has_begun": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RequestBegun",
+        "result": "RequestKnown"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_known": {
+            "t": "bool"
+          }
+        }
+      }
+    },
     "provider.now": {
       "principals": [
         "owner",

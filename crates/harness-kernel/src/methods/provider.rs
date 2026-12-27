@@ -154,6 +154,22 @@ pub fn now(context: &Context<'_>, _params: &Value) -> Result<Value, KernelError>
     Ok(json!({"providers": providers}))
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct Begun {
+    run_id: String,
+    /// The reservation of the request.
+    entry_id: String,
+}
+
+/// `provider.has_begun`: a run that asks a server on this computer itself says that the first word of the answer is there.
+pub fn has_begun(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let lease = lease(context)?;
+    let begun: Begun = super::decode(params)?;
+    let whose = (lease.run_id.as_str(), lease.lease_epoch);
+    let is_known = context.app.flights.begun_by_run(whose, &begun.entry_id);
+    Ok(json!({"is_known": is_known}))
+}
+
 /// A budget in whole millionths, rounded down. A whole number of them stays the same number, although a computer cannot write most
 /// of them as a part of a dollar.
 fn micro(usd: f64) -> u64 {

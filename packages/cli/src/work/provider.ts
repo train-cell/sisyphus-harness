@@ -7,6 +7,7 @@ import { type ModelFacts, readFacts } from "@harness/router";
 import {
   type AdapterOptions,
   anthropicCompatible,
+  kernelBegun,
   kernelCarrier,
   kernelScale,
   type ModelInfo,
@@ -159,7 +160,7 @@ export function adapterOf(
     provider,
     info,
     isDirect
-      ? { onSent: kernelScale({ ...way, modelId: info.id }) }
+      ? { onSent: kernelScale({ ...way, modelId: info.id }), onBegun: kernelBegun(way) }
       : { carrier: kernelCarrier(way) },
   );
 }
@@ -174,7 +175,7 @@ export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): Pr
 function adapterFor(
   { id, base_url: baseUrl, dialect }: ProviderSettings,
   info: ModelInfo,
-  way: Pick<AdapterOptions, "carrier" | "onSent">,
+  way: Pick<AdapterOptions, "carrier" | "onSent" | "onBegun">,
 ): ProviderAdapter {
   const options = {
     ...{ id, baseUrl, models: [info] },

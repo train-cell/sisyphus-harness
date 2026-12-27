@@ -28,6 +28,18 @@ const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Rename the review page", "refactor"],
   ["Add a fixture for the parser", "feature"],
   ["Fixes needed in the parser", "bug_fix"],
+  // Whoever begins with something new says in it what may go wrong. A repair is named as one.
+  [
+    "Write a small to-do program: wrong use says in one line what is wrong and ends with exit code 2",
+    "feature",
+  ],
+  ["Add a message for when the login fails", "feature"],
+  ["Πρόσθεσε μήνυμα όταν ο αριθμός είναι λάθος", "feature"],
+  ["Please write what happens when the drive is broken", "feature"],
+  ["Γράψε μια αξιολόγηση για ό,τι είναι λάθος", "review"],
+  ["Write a fix for the login that fails", "bug_fix"],
+  ["Γράψε μια διόρθωση για το λάθος στην αναζήτηση", "bug_fix"],
+  ["The program that you should write fails", "bug_fix"],
   ["Compare the two parsers", "research"],
   ["Σύγκρινε τις δύο βιβλιοθήκες", "research"],
   ["Can you fix the crash?", "bug_fix"],

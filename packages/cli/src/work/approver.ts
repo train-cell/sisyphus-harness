@@ -15,6 +15,7 @@ import {
 import type { NewEvent, RunGrant } from "@harness/runtime";
 import type { Answer, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
+import { NOT_ALLOWED } from "../show/events.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
 import { everySign } from "../show/signs.ts";
@@ -56,6 +57,8 @@ export interface RunApproverOptions {
   readonly sitting: Sitting | null;
   readonly look: Look;
   readonly note: (text: string) => void;
+  /** Whoever reads the notes reads a line for each event too (`EventLines`). Then a question that nobody can answer is told there only. */
+  readonly showsEvents?: boolean;
   /** Tells everybody who follows the run. */
   readonly tell: (event: NewEvent) => Promise<unknown>;
   /** How long a question of the kernel waits for another surface when nobody sits here. 0: not at all. */
@@ -112,12 +115,15 @@ export class RunApprover implements PersonApprover {
     return mine;
   }
 
-  /** A question that lives only here, for example about a change of a file. */
-  async #here(question: Question, signal: AbortSignal): Promise<Answer> {
+  /** A question that lives only here, for example about a change of a file. `nobody`: it is refused because nobody can answer it. */
+  async #here(question: Question, signal: AbortSignal, nobody = false): Promise<Answer> {
     const { sitting, tell } = this.#options;
     await tell({
       type: "approval_needed",
-      payload: { summary: question.summary, reason: question.reason },
+      payload: {
+        ...{ summary: question.summary, reason: question.reason },
+        ...(nobody ? { nobody_here: true } : {}),
+      },
     });
     const yes = mayAllow(sitting)
       ? await sitting.ask(this.#textOf(question), signal, { question, kept: null })
@@ -129,9 +135,10 @@ export class RunApprover implements PersonApprover {
     const { sitting, tell, note, look, patienceMs } = this.#options;
     const isProven = mayAllow(sitting);
     if (!isProven && patienceMs === 0) {
-      note(look.warn(`? not allowed, because nobody is here: ${visible(question.summary)}`));
+      if (this.#options.showsEvents !== true)
+        note(look.warn(`? ${NOT_ALLOWED}: ${visible(question.summary)}`));
       // Nothing waits in the kernel for an answer that this run would not hear any more.
-      return this.#here(question, signal);
+      return this.#here(question, signal, true);
     }
     const asked = await this.#create(question);
     const { approval, short_code } = asked;
