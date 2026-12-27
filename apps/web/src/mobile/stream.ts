@@ -9,6 +9,8 @@ import { call, tokenNow } from "./api.ts";
 
 /** The runs of one page of the list. The newest page is read at first; older runs wait until the person asks for them. */
 export const RECENT = 10;
+/** The most runs that the server lists in one answer. A long conversation is listed in few requests, because a phone has only so many a minute. */
+const MOST_LISTED = 100;
 /** The server says something at least every 15 seconds. A stream silent for longer than this is dead. */
 const SILENCE_MS = 40_000;
 /** How long the phone waits before it asks again after a break. */
@@ -35,17 +37,16 @@ export async function listRuns(
 ): Promise<{ runs: Run[]; more: boolean }> {
   const runs: Run[] = [];
   let cursor: string | null = null;
-  let more = false;
-  for (let page = 0; page < pages; page += 1) {
+  let more = true;
+  for (let left = pages * RECENT; left > 0 && more; left -= MOST_LISTED) {
     const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
     const answer: RunList = await call<RunList>(
       "GET",
-      `/runs?session_id=${encodeURIComponent(sessionId)}&limit=${RECENT}${after}`,
+      `/runs?session_id=${encodeURIComponent(sessionId)}&limit=${Math.min(left, MOST_LISTED)}${after}`,
     );
     runs.push(...answer.runs);
     cursor = answer.next_cursor;
     more = answer.has_more && cursor !== null;
-    if (!more) break;
   }
   return { runs, more };
 }

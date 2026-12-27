@@ -45,7 +45,11 @@ export function usePolled<T>(path: string | null, everyMs: number): Polled<T> {
         // A refusal is an answer: the line is there.
         reportLink(failure instanceof PhoneFailed);
       }
-      if (alive && everyMs > 0) timer = setTimeout(() => void look(), everyMs);
+      if (alive && everyMs > 0) timer = setTimeout(next, everyMs);
+    };
+    // A phone in a pocket reads nothing. It looks again when somebody takes it out.
+    const next = (): void => {
+      if (document.visibilityState !== "hidden") void look();
     };
     void look();
     // A phone that comes back out of a pocket, or whose line is back, looks at once and not at the end of its wait.

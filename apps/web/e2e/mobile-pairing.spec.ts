@@ -102,11 +102,10 @@ test.describe("the pairing of a phone", () => {
     expect(asked.filter((one) => /token|csrf|secret/i.test(new URL(one).search))).toEqual([]);
     // The cookie of the session is nothing that the page can read, and nothing in the browser holds the token of the device.
     expect(await phone.evaluate(() => document.cookie)).toBe("");
-    const [cookie, ...others] = await context.cookies(homeOf(server));
-    expect(others.filter((one) => one.secure)).toEqual([]);
-    expect(cookie === undefined ? null : [cookie.httpOnly, cookie.sameSite]).toEqual([
-      true,
-      "Strict",
+    // The page of this computer has its own cookie at the same host. The one of the phone goes over HTTPS alone.
+    const kept = (await context.cookies(`${homeOf(server)}/api/v1/`)).filter((one) => one.secure);
+    expect(kept.map((one) => [one.httpOnly, one.sameSite, one.path])).toEqual([
+      [true, "Strict", "/api/v1"],
     ]);
     await phone.close();
   });
@@ -262,9 +261,9 @@ test.describe("the shell of the phone without a line", () => {
       expect(bytes.equals(file.bytes), path).toBe(false);
       files.set(path, { ...file, bytes, etag: `"${path}-newer"` });
     };
-    // stands in: the next build. Its worker has another version, and its page another title.
+    // stands in: the next build. Its worker has another version, and its page a mark.
     change("/m/sw.js", /phone-shell-[0-9a-f]+/, "phone-shell-newer");
-    change("/m/index.html", /<title>[^<]*/, "<title>The newer build");
+    change("/m/index.html", /<html lang="en"/, '<html lang="en" data-build="newer"');
     await phone.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       await registration?.update();
@@ -274,10 +273,10 @@ test.describe("the shell of the phone without a line", () => {
     // The page that is open is not taken away under the fingers of the person.
     await expect(phone.getByLabel("Name of this phone")).toHaveValue("Half a name");
     await phone.reload();
-    await expect(phone).toHaveTitle("The newer build");
+    await expect(phone.locator("html")).toHaveAttribute("data-build", "newer");
     await context.setOffline(true);
     await phone.reload();
-    await expect(phone).toHaveTitle("The newer build");
+    await expect(phone.locator("html")).toHaveAttribute("data-build", "newer");
     await context.setOffline(false);
     await phone.close();
   });

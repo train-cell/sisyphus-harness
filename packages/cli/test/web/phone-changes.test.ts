@@ -105,7 +105,7 @@ it("a phone reads the card of a change and says yes with the code of its questio
     await phoneFor({ acts_for_owner: true }),
     await phoneFor({}),
   ];
-  await waiting("cand-yes", RULE, "Γράφε με παραδείγματα");
+  await waiting("cand-yes", "rule.phone", "Γράφε με παραδείγματα");
   const { short_code } = await ask("cand-yes");
   const [question] = await seenBy(mine);
   if (question === undefined) throw new Error("the phone sees no question");
@@ -114,7 +114,7 @@ it("a phone reads the card of a change and says yes with the code of its questio
   expect(codeOf(await plain.ask("GET", `${path}/change`))).toBe("ERR_NOT_OPEN");
 
   const card = await mine.read<ChangeCard>(`${path}/change`);
-  expect(card).toMatchObject({ change_id: "cand-yes", part: RULE, why: null });
+  expect(card).toMatchObject({ change_id: "cand-yes", part: "rule.phone", why: null });
   expect(card.lines).toContain("+- Γράφε με παραδείγματα");
   // Nobody has measured these. They are not nought.
   expect([card.trial_cost_usd, card.saving_30d_usd]).toEqual([null, null]);
@@ -144,7 +144,7 @@ it("a change with a secret or too many lines names the reason and shows no part 
     ["cand-secret", [`Γράφε το ${secret} στο τέλος`], "secret"],
     ["cand-long", many, "too_big"],
   ] as const) {
-    await changes.propose(id, RULE, ruleOf(...lines));
+    await changes.propose(id, `rule.${id}`, ruleOf(...lines));
     await changes.decide(id, "accept");
     await changes.step("promotion.start_shadow", id, "pilot");
     const { short_code } = await ask(id);

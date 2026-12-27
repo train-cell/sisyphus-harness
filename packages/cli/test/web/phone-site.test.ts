@@ -14,6 +14,7 @@ import { afterEach, expect, it } from "vitest";
 import { Phone, typeWords } from "../../../bff/test/support/home.ts";
 import { dataOf } from "../../../bff/test/support/web.ts";
 import { setWhatsApp } from "../../../gateways/test/whatsapp/support.ts";
+import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { type PageInside, pageInside } from "../support/page-inside.ts";
 import { Workshop } from "../support/workshop.ts";
 
@@ -25,6 +26,7 @@ let page: PageInside | undefined;
 afterEach(async () => {
   await page?.close();
   await shop?.close();
+  await closeReplays();
   page = undefined;
   shop = undefined;
 });
@@ -65,6 +67,8 @@ async function phoneWith(mode: string) {
       STAND_IN_MARK: mark,
     },
   });
+  // A project folder of its own: the page belongs to one.
+  await opened.scene([says(text("Έτοιμο."))]);
   const opening = await pageInside(opened, { env: { APP_VOICE_PROGRAM } });
   page = opening;
   const { words } = dataOf<{ words: string }>(

@@ -479,7 +479,8 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       "Nothing yet: it has not ended.",
     );
     await expect(first.locator("time")).toHaveCount(1);
-    // A question of the run makes it wait for its person, and the end of a run that nobody has checked proves nothing.
+    // A question of the run makes it wait for its person. A run that was stopped has no result, and the page claims none
+    // (`mobile-run.spec.ts` has the ones that end well).
     const question = await lab.question("run-first-answers", "touch first-answers.txt");
     await expect(answer("What it does or waits for")).toHaveText("waits for your answer", {
       timeout: 15_000,
@@ -491,10 +492,10 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       payload_sha256: question.payload_sha256,
     });
     await worker.ends();
-    await expect(answer("What it does or waits for")).toHaveText("done", { timeout: 15_000 });
-    await expect(answer("What proves the last result")).toHaveText(
-      "No program has checked it, so look at it yourself.",
-    );
+    await expect(answer("What it does or waits for")).toHaveText("stopped", {
+      timeout: 15_000,
+    });
+    await expect(answer("What proves the last result")).toHaveText("stopped");
     await phone.close();
   });
 

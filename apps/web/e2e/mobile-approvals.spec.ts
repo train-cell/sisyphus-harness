@@ -56,7 +56,6 @@ test.describe("the questions on a phone", () => {
 
   test.beforeAll(async () => {
     lab = await Lab.open();
-    await lab.at.owner.call("trust.secret_set", { name: "probe", value: SECRET });
     const { cert, key } = testCertificate();
     server = await lab.serve({
       page: await readPage(PAGE_FOLDER),
@@ -179,7 +178,9 @@ test.describe("the questions on a phone", () => {
     context,
   }) => {
     const phone = await open(context, "Secret question phone");
+    // The kernel writes down no command with a stored secret in it. Here the owner stores the same words after the run has asked.
     const question = await ask("run-hidden", `touch note-${SECRET}.txt`);
+    await lab.at.owner.call("trust.secret_set", { name: "probe", value: SECRET });
     await phone.getByRole("button", { name: "Open details" }).click(IN_TIME);
     await expect(phone.getByText("A secret is hidden in this question")).toBeVisible();
     await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
@@ -270,10 +271,16 @@ test.describe("the questions on a phone", () => {
 
   test("two phones and one question: the second yes hears that it was answered, and the run hears one answer", async ({
     context,
+    browser,
   }) => {
+    // Two browsers, because a browser has one cookie for the server, as a phone has.
+    const elsewhere = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 390, height: 844 },
+    });
     const [first, second] = [
       await open(context, "First phone"),
-      await phoneIn(context, server, "Second phone"),
+      await open(elsewhere, "Second phone"),
     ];
     const question = await ask("run-two-phones", "touch two-phones.txt");
     for (const phone of [first, second]) {
@@ -295,7 +302,7 @@ test.describe("the questions on a phone", () => {
     expect(sent).toEqual([]);
     await second.unrouteAll({ behavior: "ignoreErrors" });
     await first.close();
-    await second.close();
+    await elsewhere.close();
   });
 
   test("a phone whose clock is wrong by two days still answers, because the computer says what is too late", async ({

@@ -267,6 +267,7 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     mobile: true,
     answer: "PhoneStatus: a part that could not be read now is null",
+    needs: ["system"],
     inPlan: false,
     via: [
       "kernel.away_mode_status",

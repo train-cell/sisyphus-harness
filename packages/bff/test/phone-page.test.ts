@@ -18,12 +18,10 @@ import { Phone, type TestCertificate, testCertificate, typeWords } from "./suppo
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
 
-const SECRET = "kept-only-by-the-kernel-9137";
 let lab: Lab;
 let certificate: TestCertificate;
 beforeAll(async () => {
   lab = await Lab.open();
-  await lab.at.owner.call("trust.secret_set", { name: "probe", value: SECRET });
   certificate = testCertificate();
 }, 60_000);
 afterAll(() => lab.close());
@@ -96,10 +94,14 @@ describe("how a phone stands to the questions", () => {
     const server = await lab.serve(atHome());
     const acting = await phoneOf(server, await Browser.signIn(server), true);
     await lab.run("run-page-secret");
-    const { approval_id } = await lab.question("run-page-secret", `touch note-${SECRET}.txt`);
+    // The kernel writes down no command with a secret in it. What a run asked before the owner has stored the same words is there already.
+    const later = "kept-after-the-question-5520";
+    const { approval_id } = await lab.question("run-page-secret", `touch note-${later}.txt`);
+    expect((await listOf(acting)).phone?.hidden).toEqual([]);
+    await lab.at.owner.call("trust.secret_set", { name: "later", value: later });
     const list = await listOf(acting);
     expect(list.phone?.hidden).toEqual([approval_id]);
-    expect(JSON.stringify(list)).not.toContain(SECRET);
+    expect(JSON.stringify(list)).not.toContain(later);
     const question = list.questions.find((one) => one.approval_id === approval_id);
     if (question === undefined) throw new Error("the phone sees its question");
     const yes = await acting.ask("POST", `/approvals/${approval_id}/approve`, answerTo(question));
@@ -244,8 +246,8 @@ describe("a recording of the phone", () => {
       const refused = await acting.ask("POST", "/voice/transcribe", { ...command(), sound: wrong });
       expect(refused.status, wrong).toBe(400);
     }
-    const long = { ...command(), text: "x".repeat(70_000) };
-    expect((await acting.ask("POST", "/sessions/any/messages", long)).status).toBe(413);
+    const long = { ...command(), expected_revision: 0, payload_sha256: "x".repeat(70_000) };
+    expect((await acting.ask("POST", "/approvals/any/deny", long)).status).toBe(413);
   }, 60_000);
 
   it("is heard one at a time for each phone", async () => {
@@ -300,6 +302,7 @@ describe("a phone that somebody has found", () => {
         expect(answer.text, `${method} ${path}`).not.toContain(other.id);
       }
     // The page of the Studio is not there either, however its address is written.
+    // An address that a reader could take for another one is refused as it is written; every other one is not there.
     for (const path of [
       "/",
       "/index.html",
@@ -308,7 +311,7 @@ describe("a phone that somebody has found", () => {
       "//m/",
       "/M/",
     ])
-      expect((await phone.raw("GET", path)).status, path).toBe(404);
+      expect((await phone.raw("GET", path)).status, path).toBe(/%2e|^\/\//.test(path) ? 400 : 404);
     const home = new URL(server.homeOrigin ?? "");
     for (const changed of [
       { origin: "https://evil.example" },
@@ -341,8 +344,10 @@ describe("a phone that somebody has found", () => {
       const body = method === "GET" ? undefined : "{}";
       const without = await phone.raw(method, at, { cookie: "" }, body);
       expect([without.status, codeOf(without)], `${method} ${path}`).toEqual([401, "ERR_SESSION"]);
+      // A window without the word of the page reads nothing and changes nothing, although the browser shows its cookie.
       const unsaid = await phone.raw(method, at, { "x-csrf-token": "x" }, body);
-      expect([unsaid.status, codeOf(unsaid)], `${method} ${path}`).toEqual([403, "ERR_CSRF"]);
+      const refusal = method === "GET" ? [401, "ERR_SESSION"] : [403, "ERR_CSRF"];
+      expect([unsaid.status, codeOf(unsaid)], `${method} ${path}`).toEqual(refusal);
       if (path.includes(":id"))
         expect((await phone.raw(method, at, {}, body)).status, `${method} ${path}`).toBeGreaterThan(
           399,

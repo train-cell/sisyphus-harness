@@ -22,8 +22,10 @@ declare const __NAME__: string;
 const NAME = __NAME__;
 
 const LANGUAGE_KEY = "phone.language";
-/** Reads that do not answer in a row before the line counts as off. One miss only says that it is reconnecting. */
-const MISSES_TO_OFFLINE = 3;
+/** So long without one answer, and the line counts as off. A miss before that says only that the page tries again. */
+const OFFLINE_AFTER_MS = 10_000;
+/** A sign-out waits this long for the server. Then the phone forgets all the same. */
+const SIGN_OUT_MS = 3_000;
 /** While the server does not answer, the page asks again this often. The phone stays paired in the meantime. */
 const OFFLINE_RETRY_MS = 3_000;
 /** How often the phone asks whether it is still paired and whether it may act. */
@@ -54,10 +56,19 @@ const LINKS: Readonly<Record<Link, "ok" | "warn" | "fail">> = {
   offline: "fail",
 };
 
+/** How the line stands, and since when nobody answers. */
+interface LineNow {
+  readonly link: Link;
+  readonly since: number | null;
+}
+const ONLINE: LineNow = { link: "online", since: null };
+
 export function App({ brought }: { readonly brought: string | null }) {
   const [language, setLanguageState] = useState<Language>(firstLanguage);
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [acts, setActs] = useState<boolean | null>(null);
+  // The words of the picture count once, so they stand in the field once.
+  const [carried, setCarried] = useState(brought);
   useKeyboardRoom();
   const [tab, setTab] = useState<Tab>("approvals");
   const words = language === "el" ? el : en;
@@ -72,26 +83,20 @@ export function App({ brought }: { readonly brought: string | null }) {
   }, []);
 
   // Every read of the server says whether it answered. One answer is enough to be online again; reads go on by themselves.
-  const [line, setLine] = useState<{ readonly link: Link; readonly misses: number }>({
-    link: "online",
-    misses: 0,
-  });
+  const [line, setLine] = useState<LineNow>(ONLINE);
   const reportLink = useCallback((answered: boolean) => {
     setLine((before) => {
-      if (answered)
-        return before.link === "online" && before.misses === 0
-          ? before
-          : { link: "online", misses: 0 };
-      const misses = before.misses + 1;
-      const link: Link = misses >= MISSES_TO_OFFLINE ? "offline" : "reconnecting";
-      return before.link === link && before.misses === misses ? before : { link, misses };
+      if (answered) return ONLINE;
+      const since = before.since ?? Date.now();
+      const link: Link = Date.now() - since >= OFFLINE_AFTER_MS ? "offline" : "reconnecting";
+      return before.link === link ? before : { link, since };
     });
   }, []);
 
   const withdrawn = useCallback((why?: WhyKey) => {
     forget();
     setActs(null);
-    setLine({ link: "online", misses: 0 });
+    setLine(ONLINE);
     setPhase({ kind: "redeem", why: why ?? null });
   }, []);
 
@@ -175,8 +180,9 @@ export function App({ brought }: { readonly brought: string | null }) {
         {phase.kind === "redeem" ? (
           <Redeem
             why={phase.why}
-            brought={brought}
+            brought={carried}
             onPaired={() => {
+              setCarried(null);
               setPhase({ kind: "paired" });
             }}
           />
@@ -275,7 +281,7 @@ function TabButton({
 
 async function signOut(done: () => void): Promise<void> {
   try {
-    await call("DELETE", "/auth/session");
+    await call("DELETE", "/auth/session", undefined, undefined, SIGN_OUT_MS);
   } catch {
     // intentionally ignored: the page forgets its token either way, and the server ends the session on its own too
   }

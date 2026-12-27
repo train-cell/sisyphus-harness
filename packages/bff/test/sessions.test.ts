@@ -94,7 +94,13 @@ describe("a session", () => {
     expect(answer.text).not.toContain(key);
     const { csrf_token, ...session } = dataOf<NewSession>(answer);
     expect(csrf_token).toMatch(/^[\w-]{43}$/);
-    expect(session).toEqual({ expires_at: expect.any(String), project: null, command: "harness" });
+    // The person at this computer is no phone, so nothing is said about what a phone may do.
+    expect(session).toEqual({
+      expires_at: expect.any(String),
+      project: null,
+      command: "harness",
+      phone: null,
+    });
     const both = { cookie: pair, "x-csrf-token": csrf_token };
     const later = await send(server, "GET", "/api/v1/auth/session", both);
     expect(dataOf(later)).toEqual(session);

@@ -231,9 +231,7 @@ function Turn({
       return (
         <li className="turn">
           <p className="label">{words.theRun}</p>
-          <p className={item.text.length > LONG_TEXT ? "said short" : "said"}>
-            {exposed(item.text)}
-          </p>
+          <p className="said">{exposed(item.text)}</p>
           {item.text.length > LONG_TEXT ? (
             <button type="button" onClick={(event) => onOpen(item.text, event.currentTarget)}>
               {words.openWhole}

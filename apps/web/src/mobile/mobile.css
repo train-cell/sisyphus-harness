@@ -226,12 +226,6 @@ button .icon {
   white-space: pre-wrap;
 }
 
-/* The beginning of a long answer; the whole of it is on the sheet. */
-.said.short {
-  max-height: 12rem;
-  overflow: hidden;
-}
-
 .code {
   font-family: var(--font-mono);
 }
