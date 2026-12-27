@@ -11,6 +11,7 @@ import type {
   SiteOrganWait,
   SiteOrganWish,
 } from "@harness/bff";
+import type { KernelClient } from "@harness/protocol";
 import { Refused } from "../errors.ts";
 import type { Language } from "../history/language.ts";
 import type { Io } from "../io.ts";
@@ -58,7 +59,7 @@ export async function organsViewOf(
   // A home that nobody has used has nothing to account: the terminal shows nothing and asks no engine, and so does the page.
   if (!door.hasHome) return viewOf(NOTHING, pluginWords(language));
   // The engine reads its records through the kernel, so the kernel runs first, as the terminal's list does.
-  await door.system();
+  const system = await door.system();
   let said: Awaited<ReturnType<typeof askPython>>;
   try {
     said = await askPython({
@@ -76,8 +77,25 @@ export async function organsViewOf(
       kind: "unavailable",
       reason: `the review broke off: ${said.err.trim().split("\n").at(-1) ?? said.code}`,
     };
-  return viewOf(JSON.parse(said.out) as Reviewed, pluginWords(language));
+  return viewOf(JSON.parse(said.out) as Reviewed, pluginWords(language), await cameBack(system));
 }
+
+/** When each plugin came back: until then its account says that it was in the archive or turned off. An account that does not know it is left out. */
+async function cameBack(system: KernelClient): Promise<ReadonlyMap<string, string>> {
+  const isAway = (state: string | undefined) => state === "archived" || state === "disabled";
+  const found = new Map<string, string>();
+  let cursor: string | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof accountsAfter>> = await accountsAfter(system, cursor);
+    for (const { organ_id, state, state_before, state_since_utc } of page.items)
+      if (!isAway(state) && isAway(state_before)) found.set(organ_id, state_since_utc);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return found;
+}
+
+const accountsAfter = (system: KernelClient, cursor: string | null) =>
+  system.call("ledger.organ_accounts", { limit: 200, ...(cursor === null ? {} : { cursor }) });
 
 /** Nobody answers the engine here: its input is empty, and what it prints is its answer. */
 function quietIo(env: Io["env"], appHome: string): Io {
@@ -117,7 +135,11 @@ export async function moveOrganOf(
 }
 const MOVES = { archive: putAway, restore: bringBack, enable: turnOn } as const;
 
-function viewOf(reviewed: Reviewed, words: Words): SiteOrgansView {
+function viewOf(
+  reviewed: Reviewed,
+  words: Words,
+  back: ReadonlyMap<string, string> = new Map(),
+): SiteOrgansView {
   return {
     kind: "answered",
     switched_on: reviewed.switched_on,
@@ -125,7 +147,13 @@ function viewOf(reviewed: Reviewed, words: Words): SiteOrgansView {
     automatic: reviewed.automatic,
     kinds: ORGAN_KINDS.map((kind) => ({ kind, text: words.kinds[kind] ?? kind })),
     metrics: METRICS,
-    organs: reviewed.accounts.map((plugin) => organOf(plugin, words)),
+    organs: reviewed.accounts.map((plugin) => {
+      const came_back_utc = back.get(plugin.organ_id);
+      return {
+        ...organOf(plugin, words),
+        ...(came_back_utc === undefined ? {} : { came_back_utc }),
+      };
+    }),
     waits: reviewed.proposals.map(
       (one): SiteOrganWait => ({
         organ_id: one.organ_id,
