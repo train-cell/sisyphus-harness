@@ -170,6 +170,11 @@ fn never_blind_for_a_project_that_is_there_twice() {
             let found = common::short(&impact.callers);
             let wanted = USES.map(|(_, _, user)| format!("{folder}/{} {user}", sample[1].0));
             wrong.extend(wanted.iter().filter_map(|wanted| missing(&found, wanted)));
+            // The test names the project as others do, by its name where it has one.
+            let tests = both.tests(&format!("{folder}/{}", sample[1].0), 1);
+            let own = format!("{folder}/{} ", sample[2].0);
+            let is_there = tests.iter().any(|one| one.starts_with(&own));
+            wrong.extend((!is_there).then(|| format!("{tests:?} without {own}")));
         }
         wrong
     });
