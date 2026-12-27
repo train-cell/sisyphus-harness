@@ -18,7 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod sandbox;
 
-pub use sandbox::Pattern;
+pub use crate::text::Pattern;
 
 const BUILT_IN: &str = include_str!("../../../../defaults/permissions/default.toml");
 const MAX_FILE: u64 = 1 << 20;

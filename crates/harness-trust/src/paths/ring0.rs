@@ -4,7 +4,7 @@
 use super::resolve::resolve;
 use crate::error::{Code, Result, TrustError};
 use crate::rules::Pattern;
-use crate::sandbox::closed_in;
+use crate::sandbox::pattern::closed_in;
 use crate::text::{Star, fold, glob_matches};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -211,6 +211,14 @@ fn lists_of(checkout: &Path) -> Vec<Ring0List> {
     let on_disk = on_disk.ok().and_then(|text| Ring0List::parse(&text).ok());
     let lists = [Some(Ring0List::built_in().clone()), on_disk];
     lists.into_iter().flatten().collect()
+}
+
+/// Each checkout that holds this folder, with the patterns of its Ring 0.
+pub(crate) fn ring0_names(folder: &Path) -> Vec<(PathBuf, Vec<String>)> {
+    let tops = folder.ancestors().filter(|place| is_checkout(place));
+    let names = |top: &Path| lists_of(top).into_iter().flat_map(|list| list.patterns);
+    tops.map(|top| (top.to_path_buf(), names(top).collect()))
+        .collect()
 }
 
 /// The answer to `trust.check_ring0_path`.

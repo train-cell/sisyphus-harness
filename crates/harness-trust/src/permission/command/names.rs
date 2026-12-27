@@ -153,7 +153,7 @@ impl Judge<'_> {
             .then(|| Decision::ask_person("core:ring-0", why, Some(Ring::Ring0)))
     }
 
-    fn look_at(&self, part: &Part, text: &str, touch: Touch) -> Option<Decision> {
+    pub(super) fn look_at(&self, part: &Part, text: &str, touch: Touch) -> Option<Decision> {
         let places = self.places(part, text)?;
         let all =
             places

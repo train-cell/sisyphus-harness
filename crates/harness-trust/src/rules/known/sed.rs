@@ -57,11 +57,11 @@ pub(super) fn sed(options: &str, words: &[Word]) -> Result<Vec<Look>, Option<&'s
     if changes && scripts.iter().any(empties) {
         return Err(Some(LOST));
     }
-    Ok(if changes {
-        vec![Look::Changes, Look::Rewrites(files)]
-    } else {
-        Vec::new()
-    })
+    let mut looks = vec![Look::Names(files.clone())];
+    if changes {
+        looks.extend([Look::Changes, Look::Rewrites(files)]);
+    }
+    Ok(looks)
 }
 
 /// The script with a letter for each set like `[a-z]`. A set can hold the sign that ends a pattern elsewhere, so nothing for one that holds more
