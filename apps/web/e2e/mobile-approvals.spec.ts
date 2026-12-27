@@ -201,6 +201,9 @@ test.describe("the questions on a phone", () => {
     // It is no tool that runs once, and the whole text of the job is there, not only its beginning.
     await expect(phone.getByText("A job that runs by itself")).toBeVisible();
     await expect(phone.locator("pre.job")).toHaveText("Πες μου τι άλλαξε");
+    await expect(phone.locator("dl")).toContainText(
+      "to save a job, to read files (every file of the project)",
+    );
     await expect(phone.locator("main")).not.toContainText("cron_proposal");
     await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await phone.getByRole("button", { name: "Deny", exact: true }).click();

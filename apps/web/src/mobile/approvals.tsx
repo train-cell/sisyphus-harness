@@ -314,11 +314,17 @@ function Detail({
   const mayDeny = why === null || question.change_id !== null;
   const mayApprove =
     why === null && !isJob && (question.change_id === null || change.card?.lines != null);
-  const scopes = question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ");
+  const named = (one: string) => (one === "." ? words.wholeProject : exposedName(one));
+  /** A right is a name, and the one of a job also says where: `fs_read: src, docs`. */
+  const rightOf = (scope: string): string => {
+    const [name = "", places] = scope.split(": ", 2);
+    const right = words.scopes[name];
+    if (right === undefined) return exposedName(scope);
+    return places ? `${right} (${places.split(", ").map(named).join(", ")})` : right;
+  };
+  const scopes = question.scopes.map(rightOf).join(", ");
   const job = jobOf(question);
-  const changes = (job?.mayChange ?? scopeOf(question))
-    .map((one) => (one === "." ? words.wholeProject : exposedName(one)))
-    .join(", ");
+  const changes = (job?.mayChange ?? scopeOf(question)).map(named).join(", ");
 
   return (
     <section className="card" aria-labelledby="detail-title">
