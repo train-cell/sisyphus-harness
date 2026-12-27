@@ -13,6 +13,7 @@ from collections.abc import Collection, Iterator
 from typing import Any, Final
 
 from harness_eval.core.room import CALLED_A_TEST, PROOF, Change, is_a_measure
+from harness_eval.core.wall import GENERATED
 
 # No change of the code has a file in the folders of the tools: no step reads one, and no person.
 _TOOLS: Final = frozenset({".git", ".cache", ".venv", "node_modules", "__pycache__"})
@@ -34,6 +35,8 @@ def _by_name(change: Change, base: Collection[str]) -> Iterator[str]:
         parts = path.split("/")
         if not _TOOLS.isdisjoint(path.casefold().split("/")):
             yield f"{path} lies in a folder of the tools"
+        elif f"{path.casefold()}/".startswith(f"{GENERATED}/"):
+            yield f"{path} is written by a build"
         elif is_a_measure(path):
             yield f"{path} belongs to what a change is measured with"
         elif path not in base and any(part.startswith(".") for part in parts):

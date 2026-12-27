@@ -186,9 +186,9 @@ def _refusals(one: Json) -> str:
 
 def _end(end: Json) -> str:
     if "judge" in end:
-        return ", ".join(
-            [f"the judge says {end['judge']}", *([end["status"]] if "status" in end else [])]
-        )
+        because = f" because of {end['because']}" if "because" in end else ""
+        said = f"the judge says {end['judge']}{because}"
+        return ", ".join([said, *([end["status"]] if "status" in end else [])])
     code = f" (`{end['code']}`)" if end.get("code") else ""
     return f"{end['status'].replace('_', ' ')}{code}"
 

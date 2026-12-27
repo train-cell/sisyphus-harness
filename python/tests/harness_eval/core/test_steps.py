@@ -13,7 +13,9 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Stand
-from harness_eval.core.steps import LOGS, last_lines, run_steps
+from harness_eval.core.steps import LOGS, last_lines, opened, run_steps
+from harness_eval.core.talk import Program
+from harness_eval.core.wall import BUILT
 from tests.harness_eval.core.core_support import Checkout, text
 from tests.harness_protocol.client_support import REPO_ROOT
 
@@ -65,6 +67,35 @@ def test_the_steps_write_nothing_beside_their_own_words(stand: Stand) -> None:
     assert found["prompt-budget"].status == "failed"
     assert "EPERM" in last_lines(stand, "prompt-budget", "", [])
     assert stand.strayed() == before == []
+
+
+def test_a_build_writes_beside_the_code_only_where_the_window_library_does(stand: Stand) -> None:
+    """The library of the desktop app writes what it has read of the settings of the app into a
+    folder beside them, at each build. A judge that forbids it refuses every change of Rust."""
+    app = stand.tree / "apps/desktop/src-tauri"
+    code = "apps/desktop/src-tauri/src/main.rs"
+    kept = (stand.tree / code).read_bytes()
+    words = ["/bin/sh", "-c", f"mkdir -p {app}/gen/schemas; echo x > {app}/gen/schemas/a.json;"
+             f" echo x > {app}/a.json; echo x > {stand.tree / code}; true"]  # fmt: skip
+    places = opened(stand, builds=True)
+    stand.wall.run_all([Program(words, limit_s=60)], stand.tree, 60, places)
+    assert (app / "gen/schemas/a.json").read_text() == "x\n"
+    assert not (app / "a.json").exists()
+    assert (stand.tree / code).read_bytes() == kept
+    # What a build leaves there is no part of the change.
+    assert stand.strayed() == []
+    # A step that builds nothing cannot write there either.
+    (app / "gen/schemas/a.json").unlink()
+    stand.wall.run_all([Program(words, limit_s=60)], stand.tree, 60, opened(stand, builds=False))
+    assert not (app / "gen/schemas/a.json").exists()
+
+
+def test_a_project_without_the_app_has_no_place_for_its_library(tmp_path: Path) -> None:
+    room = Checkout(tmp_path / "installation", without=("apps/desktop/",)).room(tmp_path / "room")
+    stand = room.stand("one", has_history=True)
+    assert opened(stand, builds=True) == [stand.tree / LOGS, stand.tree / BUILT]
+    assert not (stand.tree / "apps/desktop").exists()
+    remove_tree(tmp_path / "room")
 
 
 def test_the_words_of_a_step_come_from_no_link_of_its_programs(

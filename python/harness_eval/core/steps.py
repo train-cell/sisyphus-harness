@@ -18,7 +18,7 @@ from typing import Final
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Stand
 from harness_eval.core.talk import Program
-from harness_eval.core.wall import BUILT
+from harness_eval.core.wall import BUILT, GENERATED
 
 CHECK: Final = "scripts/harness_dev/check.py"
 # Where it writes the words of each step.
@@ -46,15 +46,13 @@ def run_steps(
     env: Mapping[str, str] | None = None,
     builds: bool = False,
 ) -> dict[str, Step]:
-    """These steps behind the closed wall. Only a step that `builds` may write programs."""
+    """These steps behind the closed wall."""
     wanted = list(names)
     words = [str(stand.wall.tools.python), CHECK, "--root", str(stand.tree)]
     words += ["--changed", "--only", ",".join(wanted)]
-    logs = stand.tree / LOGS
-    logs.mkdir(parents=True, exist_ok=True)
-    opened = [logs, *([stand.tree / BUILT] if builds else [])]
+    (stand.tree / LOGS).mkdir(parents=True, exist_ok=True)
     asked = Program(words, env or {}, limit_s=limit_s)
-    (heard,) = stand.wall.run_all([asked], stand.tree, limit_s, opened)
+    (heard,) = stand.wall.run_all([asked], stand.tree, limit_s, opened(stand, builds=builds))
     said = [_STATE.fullmatch(line) for line in heard.out.splitlines()]
     states = [(one[2], Step(one[1], one[3] or "")) for one in said if one is not None]
     found = dict(states)
@@ -63,6 +61,14 @@ def run_steps(
     if heard.problem or not is_whole or heard.code != int(is_failed):
         raise CoreError("ERR_STEPS", f"the check script gave no report: {heard.why}")
     return found
+
+
+def opened(stand: Stand, *, builds: bool) -> list[Path]:
+    """Where the steps may write. Only one that `builds` may write programs, and what the library
+    of the app generates for them. No code of a change works while something is built
+    (`place.py`), so nobody else leaves anything there."""
+    places = [LOGS, *([BUILT, *(stand.ours & {GENERATED})] if builds else [])]
+    return [stand.tree / place for place in places]
 
 
 def last_lines(stand: Stand, name: str, note: str, changed: Iterable[str]) -> str:

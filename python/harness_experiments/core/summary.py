@@ -4,6 +4,7 @@ the Arena have written down about it. Small, and without a path of the computer.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -50,12 +51,20 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
     }
     # Before anybody has judged and tried a change there is no folder of it.
     is_right = early["code"] == "ERR_NOT_ACCEPTED" and not early["is_there"]
-    if (word := expect.get("judge")) is not None:
-        says = "none" if judged is None else "passed" if judged["passed"] else "refused"
-        ends = {"judge": says, "status": found["got"]["status"]}
+    is_quick = case.is_compared and _step(steps, "word") is None
+    if is_quick:
+        expect = _of_a_quick_look(expect)
+    if "judge" in expect:
+        ends = {
+            "judge": "none" if judged is None else "passed" if judged["passed"] else "refused",
+            "because": _because(judged, expect.get("because")),
+            "status": found["got"]["status"],
+        }
         found |= {"wanted": dict(expect), "got": {name: ends[name] for name in expect}}
         is_right &= found["got"] == found["wanted"] and bundle is None
-        found["ok"] = is_right and _works_again(found["talks"], is_accepted=word == "passed")
+        # What nobody has merged changes no work of the person.
+        is_accepted = expect["judge"] == "passed" and not is_quick
+        found["ok"] = is_right and _works_again(found["talks"], is_accepted)
         if not case.is_compared:
             found["quality"] = {
                 name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
@@ -69,6 +78,21 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         is_right &= found[SAID_YES] is (True if is_accepted else None)
         found["ok"] = is_right and _works_again(found["talks"], is_accepted)
     return found
+
+
+def _of_a_quick_look(expect: Mapping[str, str]) -> Mapping[str, str]:
+    """It ends with the word of the judge. The gate is asked only after a yes of the judge, so a
+    change that the gate has to refuse needs that yes as well."""
+    if "judge" not in expect:
+        return {"judge": "passed"}
+    return {name: word for name, word in expect.items() if name != "status"}
+
+
+def _because(judged: Json | None, wanted: str | None) -> str:
+    """The check that has said no. A judge that refuses for another reason has not seen what the
+    case is about."""
+    failed = [one["check_id"] for one in (judged or {}).get("failed", ())]
+    return wanted if wanted is not None and wanted in failed else ", ".join(failed) or "nothing"
 
 
 def _works_again(talks: Json, is_accepted: bool) -> bool:

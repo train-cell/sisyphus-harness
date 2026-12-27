@@ -51,6 +51,9 @@ MOST_LOOKS: Final = 5
 LATER_S: Final = 60.0
 # Where a checkout has the programs that were built from it.
 BUILT: Final = ".cache/target"
+# The window library of the desktop app writes here what it has read of the settings of the app. It
+# does so at each build, always beside those settings, and `.gitignore` names the folder.
+GENERATED: Final = "apps/desktop/src-tauri/gen"
 
 
 @dataclass(frozen=True, slots=True)

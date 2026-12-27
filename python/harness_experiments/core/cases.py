@@ -49,7 +49,7 @@ class Case:
     # it was before.
     repair: tuple[Edit, ...]
     # How it has to end: the word of the gate with its reason, and the state of the change. Where
-    # nothing is compared, it is the word of the judge.
+    # nothing is compared, it is the word of the judge, with the check that has to say no.
     expect: Mapping[str, str]
     # What the model heeds in this case. Empty: the last of the learned lines.
     heeds: str

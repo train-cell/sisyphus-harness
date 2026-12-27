@@ -20,6 +20,7 @@ BASE = {
     "python/tests/harness_memory/test_a.py": 0,
     "scripts/harness_dev/check.py": 0,
     "crates/harness-edit/Cargo.toml": 0,
+    "apps/desktop/src-tauri/tauri.conf.json": 0,
 }
 
 
@@ -65,6 +66,9 @@ def test_what_a_right_change_brings_has_its_place(path: str) -> None:
         ("python/json/__init__.py", "is a new name in python/"),
         ("json.py", "is a new name in the top folder"),
         ("crates/harness-edit/build.rs", "would run while the programs are built"),
+        ("apps/desktop/src-tauri/gen/schemas/capabilities.json", "is written by a build"),
+        ("apps/desktop/src-tauri/GEN/a.rs", "is written by a build"),
+        ("apps/desktop/src-tauri/gen", "is written by a build"),
     ],
 )
 def test_never_a_file_that_a_tool_loads_by_its_place(path: str, words: str) -> None:

@@ -236,7 +236,7 @@ mistake = "no_go"
 proof = "crates/harness-codeidx/tests/go.rs"
 language = "go"
 heeds = "Used by:"
-expect = { judge = "refused", status = "rejected" }
+expect = { judge = "refused", because = "nothing_lost", status = "rejected" }
 no = "Αυτό δεν διαβάζει τη γλώσσα."
 [[case.repair]]
 path = "crates/harness-codeidx/src/read/mod.rs"
