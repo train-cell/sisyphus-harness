@@ -34,6 +34,7 @@ import {
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
+import { awayText } from "./away-answer.ts";
 import { briefingLines } from "./briefing.ts";
 import { type Command, commandOf } from "./commands.ts";
 import { Decisions } from "./decisions.ts";
@@ -478,6 +479,13 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       );
     if (command.kind === "voice")
       return voiceModeAnswer(message.chat_id, message.text ?? "", language);
+    if (command.kind === "away")
+      return awayText(kernel, language, command.on, {
+        key: messageKey(message),
+        said_ms: Date.parse(message.received_at),
+        now_ms: clock.now().getTime(),
+        zone: zoneName,
+      });
     if (command.kind !== "recall" && command.kind !== "remember")
       return answerCommand(kernel, language, command);
     // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.

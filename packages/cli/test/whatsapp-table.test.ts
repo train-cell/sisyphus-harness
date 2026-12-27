@@ -887,16 +887,16 @@ const TABLE: readonly Case[] = [
   {
     fn: 6,
     lang: "en",
-    case: "/away on is not in this build yet",
+    case: "/away on begins it in the kernel and says until when",
     send: "/away on",
-    expect: { words: "away_later" },
+    expect: { words: "away_on" },
   },
   {
     fn: 6,
     lang: "en",
-    case: "/away off is not in this build yet",
+    case: "/away off ends it",
     send: "/away off",
-    expect: { words: "away_later" },
+    expect: { words: "away_off" },
   },
   {
     fn: 6,
@@ -953,6 +953,20 @@ const TABLE: readonly Case[] = [
     case: "/screenshot με ελληνική λέξη δεν είναι εντολή",
     send: "/screenshot τώρα",
     expect: { words: "unknown_command" },
+  },
+  {
+    fn: 6,
+    lang: "el",
+    case: "/λείπω ναι ανοίγει τη λειτουργία απουσίας και λέει έως πότε",
+    send: "/λείπω ναι",
+    expect: { words: "away_on" },
+  },
+  {
+    fn: 6,
+    lang: "el",
+    case: "/λείπω όχι την κλείνει",
+    send: "/λείπω όχι",
+    expect: { words: "away_off" },
   },
   {
     fn: 6,
@@ -1357,9 +1371,12 @@ async function runStatus(lang: Lang): Promise<void> {
   try {
     await shop.scene([says(text("unused"))]);
     await setWhatsApp(shop.at.owner, true);
-    const setup: Setup = { shop, channel, clock: new SimClock(START) };
+    // Away mode ends by the clock of the kernel, which no test moves. So this owner writes now, and not on the day of the other rows.
+    const now = new Date().toISOString();
+    const setup: Setup = { shop, channel, clock: new SimClock(now) };
     running = await startWhatsapp(optionsOf(setup, realAnswer(setup, closing.signal)));
-    for (const row of rows) await exchange(channel, row, {}, TIMEOUT);
+    for (const row of rows)
+      await exchange(channel, { ...row, over: { received_at: now, ...row.over } }, {}, TIMEOUT);
   } finally {
     closing.abort();
     await finish(
