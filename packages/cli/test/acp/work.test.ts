@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 describe("a conversation in an editor", () => {
-  it("works a prompt as `run` does, and nothing but the protocol is on its stdout", async () => {
+  it("works a prompt as the command for one run does, and nothing but the protocol is on its stdout", async () => {
     const server = await shop.scene([
       writes("b.txt", "δύο\n"),
       says(text("Έγραψα το "), text("αρχείο.")),
