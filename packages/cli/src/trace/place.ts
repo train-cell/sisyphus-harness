@@ -54,7 +54,8 @@ function collectorOf(value: unknown): Collector {
   const [host, port] = ADDRESSES.map((one) => one.exec(url)?.slice(1)).find(Boolean) ?? [];
   if (host === undefined || Number(port ?? 1) > 65_535) return "broken";
   const name = host.replace(/:[0-9]+$/, "");
-  if (name.length > 253 || (ENDS_IN_A_NUMBER.test(name) && !FOUR_NUMBERS.test(name))) return "broken";
+  if (name.length > 253 || (ENDS_IN_A_NUMBER.test(name) && !FOUR_NUMBERS.test(name)))
+    return "broken";
   return { host, isHere: isHere(host) };
 }
 
