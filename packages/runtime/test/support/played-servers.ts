@@ -165,6 +165,8 @@ export interface Faults {
   readonly afterStop?: "dead";
   /** How long it is silent before each piece. */
   readonly silentMs?: number;
+  /** Whoever comes without this key learns nothing, not even which models there are. */
+  readonly key?: string;
   /** What it says to one question in the place of what its model would say. Null: as always. */
   readonly instead?: (question: string, sent: Sent) => Partial<Said> | Refusal | "hangs up" | null;
 }
@@ -193,6 +195,8 @@ export async function played(kind: Kind, faults: Faults = {}): Promise<PlayedSer
     json(response, { status, body: kind.refusal(status, message) });
   const server = createServer(async (request, response) => {
     const path = (request.url ?? "").replace(/^\/v1/, "");
+    if (faults.key !== undefined && request.headers.authorization !== `Bearer ${faults.key}`)
+      return refuse(response, 401, "Invalid API key");
     if (path === "/models") {
       if (faults.list === "none") return refuse(response, 404, "there is no such page");
       const id = faults.list === undefined ? MODEL_ID : "another-model";

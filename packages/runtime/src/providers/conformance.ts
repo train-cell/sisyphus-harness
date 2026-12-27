@@ -339,6 +339,10 @@ async function stranger(asker: Asker, { id }: ModelInfo): Promise<Finding> {
     return note(
       "it answers under every name, so nobody notices when the name of the model is wrong",
     );
+  if (attempt.refused()?.code === "ERR_DENIED")
+    return note(
+      "the kernel sends only the names that you have set up, so nobody knows what this server does with a wrong one",
+    );
   const status = attempt.http()?.status ?? 0;
   return status >= 400 && status < 500
     ? good("it refuses a name that no model has")
