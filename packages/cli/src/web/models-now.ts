@@ -3,7 +3,8 @@
  * computer has in memory, and the last call of each model of today. Only the servers that the owner has set up are asked, one question for
  * each address, and never a far one. Whoever asks at once shares one reading, and a reading serves for two seconds, as the plan says.
  */
-import type { LastCall, ModelNow, ModelsNow, ProviderNow, RecordedNumbers } from "@harness/bff";
+import type { LastCall, ModelsNow, ProviderNow, RecordedNumbers } from "@harness/bff";
+import type { MethodResults } from "@harness/protocol";
 import { type LoadedOn, loadedOn } from "@harness/router";
 import { readModels } from "../models/settings.ts";
 
@@ -12,24 +13,31 @@ const FRESH_MS = 2_000;
 /** Each question has its own wait of a second. This bounds the whole of them, so that one reading never waits for long. */
 const WHOLE_MS = 3_000;
 
+/** The requests that this harness has under way, for each provider that has any. */
+type Load = MethodResults["provider.now"]["providers"];
+
 export interface ModelsNowSettings {
   readonly appHome: string;
   /** The numbers of the record, which hold the last call of each model of the day. Null while nobody could read them. */
   readonly recorded: () => Promise<RecordedNumbers | null>;
+  /** What the kernel says about the requests that are under way. Null while no kernel answers. */
+  readonly load: () => Promise<Load | null>;
   readonly now?: () => number;
 }
 
 export class ModelsNowReader {
   readonly #appHome: string;
   readonly #recorded: () => Promise<RecordedNumbers | null>;
+  readonly #load: () => Promise<Load | null>;
   readonly #now: () => number;
   #last: ModelsNow | null = null;
   #readAt = Number.NEGATIVE_INFINITY;
   #reading: Promise<ModelsNow> | null = null;
 
-  constructor({ appHome, recorded, now = Date.now }: ModelsNowSettings) {
+  constructor({ appHome, recorded, load, now = Date.now }: ModelsNowSettings) {
     this.#appHome = appHome;
     this.#recorded = recorded;
+    this.#load = load;
     this.#now = now;
   }
 
@@ -47,7 +55,11 @@ export class ModelsNowReader {
 
   async #readNow(): Promise<ModelsNow> {
     const at = this.#now();
-    const [file, recorded] = await Promise.all([readModels(this.#appHome), this.#recorded()]);
+    const [file, recorded, load] = await Promise.all([
+      readModels(this.#appHome),
+      this.#recorded(),
+      this.#load(),
+    ]);
     const calls = recorded?.last_calls ?? [];
     // One question for each address, also when two providers name the same server.
     const answers = new Map<string, Promise<LoadedOn>>();
@@ -59,7 +71,10 @@ export class ModelsNowReader {
           answers.set(address, loadedOn(place, AbortSignal.timeout(WHOLE_MS)));
         }
         const answer = await answers.get(address);
-        return providerNow(provider.id, provider.models, answer ?? null, calls);
+        const own = load?.find((one) => one.provider === provider.id);
+        const requests =
+          load === null ? null : { open: own?.open ?? 0, waiting: own?.waiting ?? 0 };
+        return { ...providerNow(provider.id, provider.models, answer ?? null, calls), requests };
       }),
     );
     this.#last = { read_at: at, providers };
@@ -73,7 +88,7 @@ function providerNow(
   models: readonly { readonly id: string }[],
   answer: LoadedOn | null,
   calls: readonly LastCall[],
-): ProviderNow {
+): Omit<ProviderNow, "requests"> {
   const server = answer?.state ?? "not_asked";
   return {
     provider_id,
@@ -82,7 +97,8 @@ function providerNow(
     loaded: answer?.state === "answers" ? answer.loaded : null,
     models: models.map(({ id }) => ({
       model_id: id,
-      last_call: calls.find((call) => call.provider_id === provider_id && call.model_id === id) ?? null,
+      last_call:
+        calls.find((call) => call.provider_id === provider_id && call.model_id === id) ?? null,
     })),
   };
 }

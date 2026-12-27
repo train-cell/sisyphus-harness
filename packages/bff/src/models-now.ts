@@ -29,6 +29,11 @@ export interface ProviderNow {
   readonly server: "answers" | "does_not_answer" | "not_asked";
   /** The models in memory, when the server says what they are. Null when that is not known, or nobody answered. */
   readonly loaded: readonly LoadedModel[] | null;
+  /**
+   * The requests of this harness to it now, and how many of them wait for the first piece of their answer. Zeros are said by the kernel: null
+   * means that it did not answer. What other programs ask the same server is not in it.
+   */
+  readonly requests: { readonly open: number; readonly waiting: number } | null;
   readonly models: readonly ModelNow[];
 }
 

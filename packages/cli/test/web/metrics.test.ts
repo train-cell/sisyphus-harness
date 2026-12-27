@@ -6,6 +6,8 @@
  */
 import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -278,3 +280,60 @@ it("says nothing about a model that nobody has called today", async () => {
   clock.ms = Date.now() + 25 * 3_600_000;
   expect((await record.read())?.last_calls).toEqual([]);
 });
+
+it("says how many requests are under way and how many wait for a first word, to the page and in the text", async () => {
+  // stands in: a model server that begins to answer when the test says so, because no real one can be told when to be slow.
+  let answer: ServerResponse | undefined;
+  const slow = createServer((request, response) => {
+    if (request.method === "GET") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: [{ id: "slow-model" }] }));
+      return;
+    }
+    request.resume();
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.flushHeaders();
+    answer = response;
+  });
+  await new Promise<void>((done) => slow.listen(0, "127.0.0.1", done));
+  const { port } = slow.address() as AddressInfo;
+  const model = { id: "slow-model", context_window: 128_000, max_output_tokens: 4_096 };
+  const provider = (id: string) => ({
+    id,
+    dialect: "openai",
+    base_url: `http://127.0.0.1:${port}/v1`,
+    models: [model],
+  });
+  shop.models({ default: "slow/slow-model", providers: [provider("slow"), provider("quiet")] });
+  const io = { env: shop.env, interrupted: new AbortController().signal };
+  const ports = portsOf(io, null, {} as Parameters<typeof portsOf>[2]);
+  const { record, clock } = numbers();
+  const now = async () => {
+    clock.ms += DAY / 24;
+    const page = await ports.modelsNow?.();
+    return {
+      page: Object.fromEntries(page?.providers.map((one) => [one.provider_id, one.requests]) ?? []),
+      text: (await record.read())?.queue_depth,
+    };
+  };
+  const quiet = { open: 0, waiting: 0 };
+  try {
+    expect(await now()).toEqual({ page: { slow: quiet, quiet }, text: 0 });
+    expect((await shop.cli(["run", "--detach", "Πες γεια"])).exit).toBe(0);
+    const within = { timeout: 60_000, interval: 250 };
+    await expect
+      .poll(now, within)
+      .toEqual({ page: { slow: { open: 1, waiting: 1 }, quiet }, text: 1 });
+    const says = (delta: unknown, finish_reason: string | null) =>
+      `data: ${JSON.stringify({ id: "a", object: "chat.completion.chunk", model: "slow-model", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+    answer?.write(says({ role: "assistant", content: "Γεια" }, null));
+    await expect
+      .poll(now, within)
+      .toEqual({ page: { slow: { open: 1, waiting: 0 }, quiet }, text: 0 });
+    answer?.end(`${says({ content: "." }, "stop")}data: [DONE]\n\n`);
+    await expect.poll(now, within).toEqual({ page: { slow: quiet, quiet }, text: 0 });
+  } finally {
+    slow.closeAllConnections();
+    await new Promise((done) => slow.close(done));
+  }
+}, 240_000);

@@ -8,8 +8,13 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
+import {
+  closeServers,
+  type FakeServer,
+  OLLAMA,
+  serve,
+} from "../../../packages/router/test/support/server.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { closeServers, OLLAMA, type FakeServer, serve } from "../../../packages/router/test/support/server.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
@@ -110,7 +115,9 @@ test("says what each server on this computer has in memory, how fast each model 
   // The replay server lists its models only, so what is loaded is not known.
   await expect(dialog.getByText("which one is loaded is not known").first()).toBeVisible();
   // The model that was called has its first word and no speed, because its answer came in one piece.
-  await expect(dialog.getByText(/^replay-model · first word .+ · not measured · .+ ago$/)).toBeVisible();
+  await expect(
+    dialog.getByText(/^replay-model · first word .+ · not measured · .+ ago$/),
+  ).toBeVisible();
   await expect(dialog.getByText("not measured today").first()).toBeVisible();
   // The silent server is said not to answer, and the far one is not asked.
   await expect(dialog.getByText("does not answer")).toBeVisible();

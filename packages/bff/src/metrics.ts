@@ -57,6 +57,8 @@ export interface RecordedNumbers {
   readonly changes: { readonly items: readonly ChangeCount[]; readonly newest: number | null };
   /** The part of the memory of this computer that is in use, from 0 to 1. */
   readonly ram_pressure: number | null;
+  /** How many requests to models wait for the first piece of their answer, over all providers. Null when the kernel did not say. */
+  readonly queue_depth: number | null;
 }
 
 type Kind = "counter" | "gauge" | "summary";
@@ -80,8 +82,8 @@ const LATELY = "the mean over the runs of the last 7 days that measured it.";
 
 /** The lines of the numbers of the record. What every line says about the runs stays the same for as long as this server works. */
 export function recordLines(numbers: RecordedNumbers): string[] {
-  const { since, most_before, runs, turns, ttft, tps, mape, recall, changes, ram_pressure } =
-    numbers;
+  const { since, most_before, runs, turns, ttft, tps, mape, recall, changes } = numbers;
+  const { ram_pressure, queue_depth } = numbers;
   const cut =
     most_before === null
       ? ""
@@ -133,6 +135,12 @@ export function recordLines(numbers: RecordedNumbers): string[] {
       "gauge",
       "Part of the memory of this computer that is in use.",
       one(ram_pressure),
+    ),
+    ...numberOf(
+      "harness_inference_queue_depth",
+      "gauge",
+      "Requests to models that wait for the first piece of their answer: behind others in front of the server, or while the model still reads.",
+      one(queue_depth),
     ),
     ...numberOf(
       "harness_web_record_runs_total",

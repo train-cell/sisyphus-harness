@@ -70,6 +70,10 @@ export const useFrameWords = wordsOf(
         does_not_answer: "does not answer",
         not_asked: "not on this computer, so nobody asks it",
       } as Readonly<Record<string, string>>,
+      requests: (open: number, waiting: number) =>
+        open === 0
+          ? "no request now"
+          : `${open} ${open === 1 ? "request" : "requests"} now, ${waiting} of them ${waiting === 1 ? "waits" : "wait"} for a first word`,
       inMemory: "In memory",
       nothingInMemory: "nothing is in memory",
       loadedUnknown: "which one is loaded is not known",
@@ -168,6 +172,10 @@ export const useFrameWords = wordsOf(
         does_not_answer: "δεν απαντά",
         not_asked: "δεν είναι σε αυτόν τον υπολογιστή, γι' αυτό δεν ρωτιέται",
       },
+      requests: (open, waiting) =>
+        open === 0
+          ? "καμία κλήση τώρα"
+          : `${open} ${open === 1 ? "κλήση" : "κλήσεις"} τώρα, ${waiting} ${waiting === 1 ? "περιμένει" : "περιμένουν"} την πρώτη λέξη`,
       inMemory: "Στη μνήμη",
       nothingInMemory: "τίποτα δεν είναι στη μνήμη",
       loadedUnknown: "δεν είναι γνωστό ποιο είναι φορτωμένο",

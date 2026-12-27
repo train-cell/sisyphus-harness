@@ -3,9 +3,10 @@
  * the list of models, and for Ollama the list of what is in memory. A server that is not on this computer is never asked, and a server
  * whose list does not say what is loaded says so. What a server says is taken as far as it is sane, and no further.
  */
-import { families } from "./families.ts";
-import { asker, type Values, type Ask } from "./facts.ts";
+
 import type { ModelPlace } from "./facts.ts";
+import { type Ask, asker, type Values } from "./facts.ts";
+import { families } from "./families.ts";
 
 export interface LoadedModel {
   /** The name that the server gives the model. */
@@ -73,8 +74,8 @@ function loadedIn(one: unknown): LoadedModel[] {
 /** A name of the server, as it can be shown: a text, not too long, and with no sign that hides or moves the text. */
 function nameOf(value: unknown): string | null {
   if (typeof value !== "string" || value.length === 0 || value.length > LONGEST_NAME) return null;
-  // Control signs (the first 32 of the table, and the one after them) can hide or move a name on a screen.
-  return /[\u0000-\u001f\u007f]/.test(value) ? null : value;
+  // Signs that control a screen, and those that turn the direction of writing, can hide a name or show another one.
+  return /[\p{Cc}\p{Cf}]/u.test(value) ? null : value;
 }
 
 const bytesOf = (value: unknown): number | null =>

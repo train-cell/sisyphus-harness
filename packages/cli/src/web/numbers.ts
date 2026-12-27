@@ -109,11 +109,13 @@ export class RecordNumbers {
       await this.#readRuns(system, at);
       const { machine } = await system.call("kernel.resource_status", {});
       const free = machine.memory_free_percent;
+      const { providers } = await system.call("provider.now", {});
       this.#last = {
         ...this.#spanNumbers(at),
         read_at: at,
         changes: await changesOf(system),
         ram_pressure: free === null ? null : (100 - free) / 100,
+        queue_depth: providers.reduce((sum, { waiting }) => sum + waiting, 0),
       };
     } finally {
       system.close();
@@ -174,7 +176,9 @@ export class RecordNumbers {
     this.#settled = added(this.#settled, read);
   }
 
-  #spanNumbers(at: number): Omit<RecordedNumbers, "read_at" | "changes" | "ram_pressure"> {
+  #spanNumbers(
+    at: number,
+  ): Omit<RecordedNumbers, "read_at" | "changes" | "ram_pressure" | "queue_depth"> {
     const isYoung = ({ run }: Read) => Date.parse(run.created_at) >= at - WEEK;
     for (const [id, read] of this.#ended) if (!isYoung(read)) this.#ended.delete(id);
     const open = [...this.#going.values()];
@@ -184,8 +188,8 @@ export class RecordNumbers {
     );
     const { since, isCut } = this.#first ?? { since: at - WEEK, isCut: false };
     const newest = new Map<string, LastCall>();
+    // Only a call of the last day counts as today: an older one is "not measured" for the monitor.
     for (const { calls } of [...this.#ended.values(), ...open])
-      // Only a call of the last day counts as today: an older one is "not measured" for the monitor.
       for (const call of calls) if (call.ended_ms >= at - DAY) keepNewest(newest, call);
     return {
       since,

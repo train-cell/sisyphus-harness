@@ -24,7 +24,24 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
-  const models = new ModelsNowReader({ appHome: appHomeOf(io.env), recorded: () => recorded.read() });
+  const models = new ModelsNowReader({
+    appHome: appHomeOf(io.env),
+    recorded: () => recorded.read(),
+    load: async () => {
+      try {
+        // As for the numbers of the record: a page that looks starts no kernel.
+        const system = await KernelClient.connect({ appHome: appHomeOf(io.env), as: "system" });
+        try {
+          return (await system.call("provider.now", {})).providers;
+        } finally {
+          system.close();
+        }
+      } catch {
+        // intentionally ignored: no kernel answers now. The page says "not known" for the requests and shows the rest
+        return null;
+      }
+    },
+  });
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),

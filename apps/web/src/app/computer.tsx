@@ -76,54 +76,54 @@ function Now() {
               month === undefined ? null : { limit_usd: month.limit_usd, left_usd: month.left_usd },
             )}
           />
-        <Facts>
-          <Fact name={words.memory}>
-            {level(machine.memory)}
-            <br />
-            {share(machine.memory_free_percent, words.free)}
-            {machine.memory_total_bytes !== null &&
-              ` · ${words.of(format.gigabytes(machine.memory_total_bytes))}`}
-          </Fact>
-          <Fact name={words.gpu}>{share(machine.gpu_busy_percent, words.busy)}</Fact>
-          <Fact name={words.processors}>
-            {share(
-              machine.load_per_core === null ? null : 100 * machine.load_per_core,
-              words.asked,
-            )}
-          </Fact>
-          <Fact name={words.heat}>{level(machine.heat)}</Fact>
-          <Fact name={words.power}>
-            {words.powers[machine.power]}
-            {machine.battery_percent !== null &&
-              ` · ${format.percent(machine.battery_percent / 100)}`}
-          </Fact>
-          <Fact name={words.disk}>
-            {free_bytes === null ? words.notKnown : words.free(format.gigabytes(free_bytes))}
-          </Fact>
-          <Fact name={words.runs}>
-            {words.atWork(machine.foreground_runs, limits.runs)}
-            {limits.basis === "careful" && (
-              <>
-                <br />
-                <span className="text-sm text-muted">{words.careful}</span>
-              </>
-            )}
-          </Fact>
-          <Fact name={words.background}>
-            {machine.background_waits_for.length === 0 ? (
-              <State sign="check" tone="good">
-                {words.mayRun(at_once.cron_jobs)}
-              </State>
-            ) : (
-              <State sign="pause" tone="warn">
-                {words.waits(
-                  machine.background_waits_for.map((why) => words.reasons[why]).join(", "),
-                )}
-              </State>
-            )}
-          </Fact>
-        </Facts>
-        <Models models={models} />
+          <Facts>
+            <Fact name={words.memory}>
+              {level(machine.memory)}
+              <br />
+              {share(machine.memory_free_percent, words.free)}
+              {machine.memory_total_bytes !== null &&
+                ` · ${words.of(format.gigabytes(machine.memory_total_bytes))}`}
+            </Fact>
+            <Fact name={words.gpu}>{share(machine.gpu_busy_percent, words.busy)}</Fact>
+            <Fact name={words.processors}>
+              {share(
+                machine.load_per_core === null ? null : 100 * machine.load_per_core,
+                words.asked,
+              )}
+            </Fact>
+            <Fact name={words.heat}>{level(machine.heat)}</Fact>
+            <Fact name={words.power}>
+              {words.powers[machine.power]}
+              {machine.battery_percent !== null &&
+                ` · ${format.percent(machine.battery_percent / 100)}`}
+            </Fact>
+            <Fact name={words.disk}>
+              {free_bytes === null ? words.notKnown : words.free(format.gigabytes(free_bytes))}
+            </Fact>
+            <Fact name={words.runs}>
+              {words.atWork(machine.foreground_runs, limits.runs)}
+              {limits.basis === "careful" && (
+                <>
+                  <br />
+                  <span className="text-sm text-muted">{words.careful}</span>
+                </>
+              )}
+            </Fact>
+            <Fact name={words.background}>
+              {machine.background_waits_for.length === 0 ? (
+                <State sign="check" tone="good">
+                  {words.mayRun(at_once.cron_jobs)}
+                </State>
+              ) : (
+                <State sign="pause" tone="warn">
+                  {words.waits(
+                    machine.background_waits_for.map((why) => words.reasons[why]).join(", "),
+                  )}
+                </State>
+              )}
+            </Fact>
+          </Facts>
+          <Models models={models} />
         </>
       )}
     </Loaded>
@@ -135,7 +135,11 @@ function Paused({ why }: { readonly why: readonly string[] }) {
   const { computer: words } = useFrameWords();
   if (why.length === 0) return null;
   const reasons = why.map((one) => words.reasons[one] ?? one).join(", ");
-  return <State sign="pause" tone="warn">{words.paused(reasons)}</State>;
+  return (
+    <State sign="pause" tone="warn">
+      {words.paused(reasons)}
+    </State>
+  );
 }
 
 /** Each model that the owner has set up: what its server has in memory, and how fast it was last. */
@@ -165,6 +169,9 @@ function Provider({ provider, now }: { readonly provider: ProviderNow; readonly 
     <>
       <h4>{provider.provider_id}</h4>
       <p>{words.server[provider.server]}</p>
+      {provider.requests !== null && (
+        <p>{words.requests(provider.requests.open, provider.requests.waiting)}</p>
+      )}
       {provider.server === "answers" &&
         (loaded === null ? (
           <p>{words.loadedUnknown}</p>
@@ -175,7 +182,9 @@ function Provider({ provider, now }: { readonly provider: ProviderNow; readonly 
             {loaded.map((model) => (
               <li key={model.name}>
                 {model.name} ·{" "}
-                {model.memory_bytes === null ? words.unmeasured : format.modelSize(model.memory_bytes)}
+                {model.memory_bytes === null
+                  ? words.unmeasured
+                  : format.modelSize(model.memory_bytes)}
                 {model.until_ms !== null &&
                   ` · ${words.until(format.time(new Date(model.until_ms).toISOString()))}`}
               </li>
@@ -199,7 +208,8 @@ function Speed({ call, now }: { readonly call: ModelNow; readonly now: number })
   const format = useFormat();
   const last = call.last_call;
   if (last === null) return <>{words.notMeasuredToday}</>;
-  const first = last.ttft_ms === null ? words.unmeasured : words.firstWord(format.duration(last.ttft_ms));
+  const first =
+    last.ttft_ms === null ? words.unmeasured : words.firstWord(format.duration(last.ttft_ms));
   const speed =
     last.decode_tps === null
       ? words.unmeasured

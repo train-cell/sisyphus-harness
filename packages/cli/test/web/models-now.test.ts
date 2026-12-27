@@ -3,17 +3,14 @@
  * asked at all. The servers are plain HTTP servers of the test on 127.0.0.1 that speak the answers of the real ones: a real server is the
  * owner's and may not be touched here. stands in: the servers of the models; the file of the owner and the reader are the real ones.
  */
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import {
-  closeServers,
-  OLLAMA,
-  serve,
-} from "../../../router/test/support/server.ts";
+import { closeServers, OLLAMA, serve } from "../../../router/test/support/server.ts";
 import { ModelsNowReader } from "../../src/web/models-now.ts";
 
 const homes: string[] = [];
@@ -40,11 +37,11 @@ const local = (id: string, baseUrl: string, models: readonly string[]) => ({
 
 /** The record is not read here: the reader is told that nobody has a call yet, which is what a new home says. */
 const nothingRecorded = async () => null;
+/** No kernel works in these tests. What a real one says of the requests is in metrics.test.ts. */
+const nothingNow = async () => null;
 
 const PS = {
-  models: [
-    { name: "qwen3:8b", size: 5_200_000_000, expires_at: "2026-12-27T10:05:00Z" },
-  ],
+  models: [{ name: "qwen3:8b", size: 5_200_000_000, expires_at: "2026-12-27T10:05:00Z" }],
 };
 
 describe("the models of the owner, as this computer sees them", () => {
@@ -54,7 +51,11 @@ describe("the models of the owner, as this computer sees them", () => {
       local("here", fake.baseUrl, ["qwen3:8b"]),
       local("cloud", "https://models.example/v1", ["big"]),
     ]);
-    const now = await new ModelsNowReader({ appHome: home, recorded: nothingRecorded }).read();
+    const now = await new ModelsNowReader({
+      appHome: home,
+      recorded: nothingRecorded,
+      load: nothingNow,
+    }).read();
     const [here, cloud] = now.providers;
     expect(here).toMatchObject({
       provider_id: "here",
@@ -67,6 +68,7 @@ describe("the models of the owner, as this computer sees them", () => {
       server: "not_asked",
       loaded: null,
       models: [{ model_id: "big", last_call: null }],
+      requests: null,
     });
     // Only the list and the list of what is in memory are asked of the server.
     expect(fake.asked.map((line) => line.split(" ")[1]).sort()).toEqual(["/api/ps", "/v1/models"]);
@@ -79,13 +81,29 @@ describe("the models of the owner, as this computer sees them", () => {
       // Two providers that name the same server: one question, and both get its answer.
       local("again", fake.baseUrl, ["qwen3:8b"]),
     ]);
-    const reader = new ModelsNowReader({ appHome: home, recorded: nothingRecorded });
+    const reader = new ModelsNowReader({
+      appHome: home,
+      recorded: nothingRecorded,
+      load: nothingNow,
+    });
     const all = await Promise.all(Array.from({ length: 5 }, () => reader.read()));
     expect(new Set(all.map((one) => one.read_at)).size).toBe(1);
     expect(fake.asked.filter((line) => line.includes("/v1/models"))).toHaveLength(1);
     expect(all[0]?.providers.map((one) => one.loaded)).toEqual([
-      [{ name: "qwen3:8b", memory_bytes: 5_200_000_000, until_ms: Date.parse("2026-12-27T10:05:00Z") }],
-      [{ name: "qwen3:8b", memory_bytes: 5_200_000_000, until_ms: Date.parse("2026-12-27T10:05:00Z") }],
+      [
+        {
+          name: "qwen3:8b",
+          memory_bytes: 5_200_000_000,
+          until_ms: Date.parse("2026-12-27T10:05:00Z"),
+        },
+      ],
+      [
+        {
+          name: "qwen3:8b",
+          memory_bytes: 5_200_000_000,
+          until_ms: Date.parse("2026-12-27T10:05:00Z"),
+        },
+      ],
     ]);
   });
 
@@ -102,7 +120,11 @@ describe("the models of the owner, as this computer sees them", () => {
         local("here", fake.baseUrl, ["qwen3:8b"]),
       ]);
       const [hangs, here] = (
-        await new ModelsNowReader({ appHome: home, recorded: nothingRecorded }).read()
+        await new ModelsNowReader({
+          appHome: home,
+          recorded: nothingRecorded,
+          load: nothingNow,
+        }).read()
       ).providers;
       expect(hangs).toMatchObject({ server: "does_not_answer", loaded: null });
       expect(here).toMatchObject({ server: "answers", loaded: [{ name: "qwen3:8b" }] });
@@ -115,7 +137,11 @@ describe("the models of the owner, as this computer sees them", () => {
   it("has no provider at all when the owner has set up none", async () => {
     const home = homeWith([]);
     expect(
-      await new ModelsNowReader({ appHome: home, recorded: nothingRecorded }).read(),
+      await new ModelsNowReader({
+        appHome: home,
+        recorded: nothingRecorded,
+        load: nothingNow,
+      }).read(),
     ).toMatchObject({ providers: [] });
   });
 });

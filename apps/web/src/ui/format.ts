@@ -50,7 +50,9 @@ function formatFor(language: Language): Format {
           : `${tenth.format(n / (1 << 20))} MiB`,
     gigabytes: (n) => `${number.format(Math.round(n / (1 << 30)))} GB`,
     modelSize: (n) =>
-      n >= 1 << 30 ? `${tenth.format(n / (1 << 30))} GB` : `${number.format(Math.round(n / (1 << 20)))} MB`,
+      n >= 1 << 30
+        ? `${tenth.format(n / (1 << 30))} GB`
+        : `${number.format(Math.round(n / (1 << 20)))} MB`,
     money: (usd) => `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`,
     time: (utc) => when.format(new Date(utc)),
   };

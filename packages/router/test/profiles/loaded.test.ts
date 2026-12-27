@@ -56,7 +56,10 @@ describe("what a server on this computer has loaded", () => {
   it("says that it does not know which model is loaded on a server whose list does not say it", async () => {
     // oMLX and LM Studio list what they have; this list does not say what is in memory.
     const fake = await serve(LM_STUDIO("qwen3-8b-4bit"));
-    const loaded = await loadedOn(place(fake.baseUrl, "qwen3-8b-4bit"), AbortSignal.timeout(10_000));
+    const loaded = await loadedOn(
+      place(fake.baseUrl, "qwen3-8b-4bit"),
+      AbortSignal.timeout(10_000),
+    );
     expect(loaded).toEqual({ state: "answers", loaded: null });
     expect(fake.asked.map((line) => line.split(" ")[1])).toEqual(["/v1/models"]);
   });
@@ -69,7 +72,9 @@ describe("what a server on this computer has loaded", () => {
     const { port } = silent.address() as AddressInfo;
     const started = Date.now();
     try {
-      expect(await loadedOn(place(`http://127.0.0.1:${port}/v1`), AbortSignal.timeout(10_000))).toEqual({
+      expect(
+        await loadedOn(place(`http://127.0.0.1:${port}/v1`), AbortSignal.timeout(10_000)),
+      ).toEqual({
         state: "no_answer",
       });
       expect(Date.now() - started).toBeLessThan(3_000);
@@ -104,7 +109,9 @@ describe("what a server on this computer has loaded", () => {
     const fake = await serve({ ...OLLAMA("qwen3:8b", "sha256:aa"), "/api/ps": huge });
     expect(await loadedOn(place(fake.baseUrl), AbortSignal.timeout(10_000))).toEqual({
       state: "answers",
-      loaded: [{ name: "qwen3:8b", memory_bytes: null, until_ms: Date.parse("2026-12-27T10:05:00Z") }],
+      loaded: [
+        { name: "qwen3:8b", memory_bytes: null, until_ms: Date.parse("2026-12-27T10:05:00Z") },
+      ],
     });
     const page = await serve({});
     const html = createServer((_, response) => {
@@ -114,7 +121,9 @@ describe("what a server on this computer has loaded", () => {
     await new Promise<void>((done) => html.listen(0, "127.0.0.1", done));
     const { port } = html.address() as AddressInfo;
     try {
-      expect(await loadedOn(place(`http://127.0.0.1:${port}/v1`), AbortSignal.timeout(10_000))).toEqual({
+      expect(
+        await loadedOn(place(`http://127.0.0.1:${port}/v1`), AbortSignal.timeout(10_000)),
+      ).toEqual({
         state: "no_answer",
       });
     } finally {
