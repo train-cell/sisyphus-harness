@@ -101,7 +101,7 @@ export interface TokenizerDrift {
   /** How far the bound lies above the count. */
   readonly margin_pct: number | null;
   readonly is_ready: boolean;
-  /** By the stored flags alone: what a measurement has switched on for this model is not in them. */
+  /** By the row for this model, or else by the one for every model. No measurement decides about this switch. */
   readonly is_switched_on: boolean;
   readonly in_use: boolean;
   readonly why: (typeof NOT_CALIBRATED)[number] | null;

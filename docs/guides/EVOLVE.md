@@ -135,14 +135,15 @@ aside. A comparison begins only when all of it fits, and there has to be room fo
 all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
 Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
 task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
-more than it saved, and none while the computer has other work. With 15 switches the first comparison alone is 17 times all tasks, three times each.
+more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 
 **What it finds** stands in a part of its own, `flags.for-…`, and never in your settings. Your own word for this model goes before it, and it
 goes before your word for all models. `flags` in the command line shows it as "measured". It comes into use and goes back like every other change.
 
 **What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
-into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, and settings that are a number.
+into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, settings that are a number,
+and `tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from.
 
 How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
 
@@ -176,8 +177,7 @@ learned (`docs/PLAN.md` §11.5, H6):
 4. **What it is used for:** only for the question how full the window is. What a request may cost and what is reserved for it stay the limits
    for the worst case, and nothing that was learned makes them smaller.
 
-It is off until you switch it on. The flag lab tries it like the other switches, but each of its tasks begins without any row, so nothing was
-learned there and the lab finds no use in it. Switch it on for the model by its name: that stands above every measurement.
+It is off until you switch it on. The flag lab does not try it: each of its tasks begins in an empty home, so there is nothing to learn from.
 
 ```bash
 sisyphus models tokens                                       # what was learned, and whether it would have helped

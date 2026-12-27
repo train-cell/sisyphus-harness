@@ -1,8 +1,9 @@
 /** What `models tokens` and the doctor say about the count of the tokens, in both languages. */
+import { CONTEXT_FLAGS } from "@harness/context";
 import { BRAND, commandLine } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 import { facts, type Look } from "../show/look.ts";
-import { CALIBRATED, type ModelTokens } from "./tokens.ts";
+import type { ModelTokens } from "./tokens.ts";
 
 type Why = Exclude<ModelTokens["why"], null>;
 
@@ -79,7 +80,7 @@ const PLAIN = /^[\w./:@+-]+$/;
 
 /** The command that switches it on for one model. It is never typed by the program. */
 export const switchOn = (modelId: string): string =>
-  `${BRAND.command} flags set ${CALIBRATED} on --model ${PLAIN.test(modelId) ? modelId : commandLine([modelId])}`;
+  `${BRAND.command} flags set ${CONTEXT_FLAGS.calibrated_counts.flag_id} on --model ${PLAIN.test(modelId) ? modelId : commandLine([modelId])}`;
 
 export function tokensText(all: readonly ModelTokens[], language: Language, look: Look): string {
   const words = language === "el" ? EL : EN;

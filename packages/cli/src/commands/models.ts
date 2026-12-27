@@ -68,11 +68,7 @@ ${BRAND.command} flags set tokenizer.calibrated on --model ID`,
   async run({ given, io, output, kernel, look }) {
     const [name] = given.places;
     const settings = await readModels(kernel.appHome);
-    const found = await tokensOf(
-      name === undefined ? settings : only(settings, name),
-      kernel,
-      (text) => output.note(look.warn(text)),
-    );
+    const found = await tokensOf(name === undefined ? settings : only(settings, name), kernel);
     output.result({ models: found }, () => tokensText(found, languageOf(io.env), look));
     return EXIT.success;
   },

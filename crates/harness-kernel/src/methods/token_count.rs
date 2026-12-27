@@ -43,8 +43,8 @@ struct ProfilesOfModel {
 struct CountAsk {
     #[serde(flatten)]
     request: CountRequest,
-    /// The exact model, when the switch `tokenizer.calibrated` is on in the run that asks. A measurement can have switched it on for one
-    /// model, which only the run knows, so the kernel does not guess it.
+    /// The exact model, when the switch `tokenizer.calibrated` is on in the run that asks. A run keeps the switches that it began with, and
+    /// only it knows which version its server has, so the kernel does not guess either.
     #[serde(default)]
     calibrated: Option<ModelOf>,
 }
