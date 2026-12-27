@@ -305,7 +305,8 @@ def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
     code = child.replace("child.stdout.readline()\n", "") + "time.sleep(60)"
 
     def lose(who: Identity) -> None:
-        wait_for((tmp_path / "child.pid").exists, "the child")
+        place = tmp_path / "child.pid"
+        wait_for(lambda: place.exists() and bool(place.read_bytes()), "the number of the child")
         lose_the_list(monkeypatch)
 
     before = open_files()
