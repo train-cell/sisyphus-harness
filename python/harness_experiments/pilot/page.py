@@ -186,8 +186,8 @@ def _overview(
     rows += [(f"E6: {one['title']}", _yes(is_right(name, one))) for name, one in stories.items()]
     days = sorted({one["day"] for one in (*suite.values(), *stories.values())})
     table = markdown.table(("", "ended as the plan wants it"), rows)
-    told = f"Played on {' and '.join(days)} with {_program(commit)}. G1 was played by itself."
-    return f"## In short\n\n{told}\n\n{table}"
+    told = f"Played on {' and '.join(days)} with {_program(commit)}. G1 can have been played at"
+    return f"## In short\n\n{told} another time, and its part says when.\n\n{table}"
 
 
 def _program(commit: str | None) -> str:
