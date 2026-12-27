@@ -270,7 +270,8 @@ switch it on. A plugin without tools is only checked, and nothing of it is store
 
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
-it goes off ends at once with the words "this part is put away".
+it goes off ends at once with the words "this part is put away". What comes back has 30 days again before anybody judges it: the engine turns
+a plugin on and writes its account anew, on the page as well. A part without an account, for example a skill, the kernel turns on alone.
 
 ## An example: the check of a page
 

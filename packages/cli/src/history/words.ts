@@ -1,5 +1,6 @@
 /** Everything that the commands about the changes of the harness say, in both languages. What stands here has at most one line of 80 columns. */
-import { BRAND, type ContractTypes } from "@harness/protocol";
+import type { ContractTypes } from "@harness/protocol";
+import { BRAND } from "@harness/protocol/brand";
 import type { Language } from "./language.ts";
 import { LEARN_EL, LEARN_EN } from "./learn-words.ts";
 
@@ -96,6 +97,8 @@ const EN = {
   accepted: (what: string) => `✓ accepted: ${what}`,
   inUseNow: "It is in use from the next conversation on.",
   goesOn: "It is watched first and then tried. It comes into use when that goes well.",
+  mergeIt: (name: string) =>
+    `Nothing of it is in the program yet: you merge it yourself. store/prs/${name}/REVERT.md in the folder of the harness says how.`,
   refusedNow: (what: string) => `✓ refused: ${what}`,
   noChange: (typed: string) => `there is no change "${typed}". See: ${run} history --changes`,
   manyChanges: (typed: string, count: number) =>
@@ -270,6 +273,8 @@ const EL: Words = {
   accepted: (what) => `✓ εγκρίθηκε: ${what}`,
   inUseNow: "Ισχύει από την επόμενη συνομιλία.",
   goesOn: "Πρώτα παρακολουθείται και μετά δοκιμάζεται. Αν πάει καλά, μπαίνει σε χρήση.",
+  mergeIt: (name) =>
+    `Τίποτα δεν έχει μπει ακόμη στο πρόγραμμα: την ενώνεις εσύ. Το store/prs/${name}/REVERT.md στον φάκελο του harness λέει πώς.`,
   refusedNow: (what) => `✓ απορρίφθηκε: ${what}`,
   noChange: (typed) => `δεν υπάρχει αλλαγή «${typed}». Δες: ${run} history --changes`,
   manyChanges: (typed, count) => `με «${typed}» αρχίζουν ${count} αλλαγές. Γράψε κι άλλο`,

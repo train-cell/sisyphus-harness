@@ -29,10 +29,10 @@ export class Exams {
     this.#place = place;
   }
 
-  static async open(seed: string): Promise<Exams> {
+  static async open(seed: string, options?: Parameters<typeof Workshop.open>[0]): Promise<Exams> {
     const place = mkdtempSync(join(tmpdir(), "t-"));
     kernelsDraw(place, seed);
-    return new Exams(await Workshop.open(), tasksOf(seed), place);
+    return new Exams(await Workshop.open(options), tasksOf(seed), place);
   }
 
   /** Each kind of model has its own name: the kernel takes the exercises of one seed only once from the same model. */

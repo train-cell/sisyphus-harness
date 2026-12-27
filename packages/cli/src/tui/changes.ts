@@ -29,6 +29,8 @@ export interface FileChange {
   readonly lines: readonly DiffLine[];
   /** Why there are no lines, or not all of them. */
   readonly why: string | null;
+  /** The lines that are left out, when there are more than the shown ones. */
+  readonly missing?: number;
 }
 
 const MOST_COPIES = 500;
@@ -276,8 +278,15 @@ function linesIn(diff: string): Omit<FileChange, "path" | "how"> {
     }
   }
   if (!isBody) return { added, removed, lines, why: whyNone(diff) };
-  const why = lines.length > MOST_LINES ? `only its first ${MOST_LINES} lines are shown` : null;
-  return { added, removed, lines: lines.slice(0, MOST_LINES), why };
+  const missing = lines.length - MOST_LINES;
+  const why = missing > 0 ? `only its first ${MOST_LINES} lines are shown` : null;
+  return {
+    added,
+    removed,
+    lines: lines.slice(0, MOST_LINES),
+    why,
+    ...(missing > 0 ? { missing } : {}),
+  };
 }
 
 function whyNone(diff: string): string | null {

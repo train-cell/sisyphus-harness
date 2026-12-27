@@ -93,6 +93,8 @@ class Facts:
     artifact_id: str
     trust_ring: str
     is_new: bool
+    # Code of the program itself, which a person merges, and no part of the store.
+    is_core: bool
     candidate_sha256: str
     baseline_sha256: str | None
     # Files of the change that only a person changes.

@@ -8,8 +8,8 @@ import { type ContractTypes, contractSchemas, type KernelClient } from "@harness
 import { type Fields, textIn } from "../body.ts";
 import { briefly } from "../briefly.ts";
 import { ApiError, apiErrorOf, badRequest, notFound } from "../errors.ts";
-import { idOf, read } from "../kernel.ts";
-import type { SiteMemoryChange } from "../ports.ts";
+import { change, idOf, read } from "../kernel.ts";
+import type { SiteMemoryChange, SiteOrganWish } from "../ports.ts";
 import { limitIn, oneOf, pageOf, queryText } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { NEEDS } from "../table.ts";
@@ -17,7 +17,8 @@ import type { HardwareStatus } from "../wire.ts";
 import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { of } from "./setup.ts";
+import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
 
 /** How long one reading of the computer and of the models serves every page that asks (plan §15). */
 const HARDWARE_FRESH_MS = 2_000;
@@ -242,26 +243,57 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
+  // The organs of the page: the kernel's list, and beside it the plugins as the terminal's `plugins` command accounts them (R27).
   route(app, server, "GET", "/api/v1/organs", async (c, session) => {
     const page = await read(session.kernel, (kernel) =>
       kernel.call("store.list_organs", pageOf(c)),
     );
-    return answer(c, page);
+    const plugins =
+      server.ports.site?.organsView === undefined
+        ? { kind: "unavailable" as const, reason: NEEDS.site }
+        : await of(server, "organsView")(c.req.query("language") === "el" ? "el" : "en");
+    return answer(c, { ...page, plugins });
   });
 
-  route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
-    const artifact_id = idOf(idIn(c));
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "store.enable_organ",
-        { artifact_id },
-        "organ-enable",
-      ),
+  // Turning on, putting away and bringing back are acts of the terminal's engine: it moves the files and writes the account of the plugin
+  // anew, so its 30 days begin where they have to. It looks itself whether the plugin is pinned or at work, right before it acts.
+  const wishOf = (c: Request, act: SiteOrganWish["act"], input: Input): SiteOrganWish => ({
+    organ_id: idOf(idIn(c)),
+    act,
+    command_id: input.commandId,
+    language: c.req.query("language") === "el" ? "el" : "en",
+  });
+  const moveOnce = <T>(session: Session, wish: SiteOrganWish, act: () => Promise<T>): Promise<T> =>
+    server.commands.once(
+      session,
+      wish.command_id,
+      { act: `organ-${wish.act}`, organ_id: wish.organ_id },
+      "asks",
+      act,
     );
+  const moved = async (wish: SiteOrganWish) => {
+    const done = await of(server, "moveOrgan")(wish);
+    if (done.kind === "moved") {
+      const { organ_id, before, after } = done;
+      return { organ_id, before, after };
+    }
+    if (done.code === "ERR_NOT_FOUND") throw notFound();
+    throw new ApiError(409, done.code, done.text);
+  };
+
+  route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
+    const wish = wishOf(c, "enable", input);
+    const { organ_id: artifact_id, command_id } = wish;
+    const isOn = await moveOnce(session, wish, async () => {
+      // A server that has no command line around it asks the kernel alone.
+      if (server.ports.site?.moveOrgan === undefined)
+        return change(session.kernel, (kernel) =>
+          kernel.call("store.enable_organ", { command_id, artifact_id }),
+        );
+      await moved(wish);
+      return { artifact_id, restored: true };
+    });
+    return answer(c, isOn);
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/disable", async (c, session, input) => {
@@ -279,35 +311,11 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
-  route(app, server, "POST", "/api/v1/organs/:id/archive", async (c, session, input) => {
-    const artifact_id = idOf(idIn(c));
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "store.archive_organ",
-        { artifact_id },
-        "organ-archive",
-      ),
-    );
-  });
-
-  route(app, server, "POST", "/api/v1/organs/:id/restore", async (c, session, input) => {
-    const artifact_id = idOf(idIn(c));
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "store.restore_organ",
-        { artifact_id },
-        "organ-restore",
-      ),
-    );
-  });
+  for (const act of ["archive", "restore"] as const)
+    route(app, server, "POST", `/api/v1/organs/:id/${act}`, async (c, session, input) => {
+      const wish = wishOf(c, act, input);
+      return answer(c, await moveOnce(session, wish, () => moved(wish)));
+    });
 
   // Every open page asks for this every two seconds. One reading serves all of them that ask within that time.
   const hardwareNow = briefly(

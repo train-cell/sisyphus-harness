@@ -15,6 +15,8 @@ export const LIMITS = {
 
 /** A body must arrive in this long, or it is cut off. */
 export const BODY_MS = 10_000;
+/** The same for a row with a larger body of its own, over a slow wireless line. */
+export const LARGE_BODY_MS = 30_000;
 
 export class Limits {
   readonly #now: () => number;

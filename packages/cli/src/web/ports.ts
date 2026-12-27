@@ -4,6 +4,7 @@
  */
 import { join } from "node:path";
 import type { Ports, Site } from "@harness/bff";
+import type { ReviewPort } from "@harness/gateways/whatsapp";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND, KernelClient, Token } from "@harness/protocol";
 import { NotAvailable } from "../errors.ts";
@@ -108,6 +109,7 @@ export function portsOf(
       return kernelFor(io.env)(async (kernel) => costsOfRun(await kernel.system(), run_id));
     },
     talk: talkTo(io),
+    review: reviewFor(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
@@ -124,6 +126,20 @@ export function portsOf(
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
     },
+  };
+}
+
+/** A change of the harness for a phone, by the same rules as for the messenger of the owner (plan §13 function 3, D67). */
+function reviewFor(io: Pick<Io, "env">): NonNullable<Ports["review"]> {
+  const appHome = appHomeOf(io.env);
+  const withReview = <T>(ask: (review: ReviewPort) => Promise<T>): Promise<T> =>
+    kernelFor(io.env)(async (kernel) => {
+      const { reviewPort } = await import("../gateway/review.ts");
+      return ask(reviewPort(await kernel.system(), appHome));
+    });
+  return {
+    present: (candidate_id) => withReview((review) => review.present(candidate_id)),
+    diff: (candidate_id) => withReview((review) => review.diff(candidate_id)),
   };
 }
 

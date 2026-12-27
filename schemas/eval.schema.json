@@ -238,9 +238,29 @@
       "required": ["check_id", "detail"],
       "additionalProperties": false
     },
+    "NotRun": {
+      "type": "object",
+      "description": "Tests of one language that a check has not started.",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "The language, by its name in small letters.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "files": {
+          "type": "integer",
+          "description": "How many files of tests there are.",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      },
+      "required": ["language", "files"],
+      "additionalProperties": false
+    },
     "ConformanceReceipt": {
       "type": "object",
-      "description": "What the kit for plugins has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the kit of its own installation.",
+      "description": "What the kit for plugins, or the judge of the core, has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the judge of its own installation.",
       "properties": {
         "receipt_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
@@ -253,7 +273,7 @@
           "$ref": "rpc.schema.json#/$defs/Sha256"
         },
         "kit_sha256": {
-          "description": "The files of the kit. A receipt of another kit does not count any more.",
+          "description": "The files with the rules of the judge. A receipt of other rules does not count any more.",
           "$ref": "rpc.schema.json#/$defs/Sha256"
         },
         "organ_id": {
@@ -292,6 +312,34 @@
           "description": "How many of them it has refused with the code that it promised.",
           "minimum": 0,
           "maximum": 10000
+        },
+        "not_judged": {
+          "type": "integer",
+          "description": "Only for a change of the core: tests of the base that cannot run in a check, because it has no network at all, or because they read what a change is measured with. Only a check by a person says how they go.",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "not_judged_tests": {
+          "type": "array",
+          "description": "The names of the first of them, by file and test.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "not_run": {
+          "type": "array",
+          "description": "Only for a change of the core: the languages that it does not touch, whose tests nobody has started.",
+          "items": {
+            "$ref": "#/$defs/NotRun"
+          },
+          "maxItems": 8
+        },
+        "base_commit": {
+          "description": "Only for a change of the core: the commit of the installation that the change was judged on. A receipt of that judge without one counts for nothing.",
+          "$ref": "run.schema.json#/$defs/GitRevision"
         },
         "passed": {
           "type": "boolean",

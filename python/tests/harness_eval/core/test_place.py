@@ -1,0 +1,106 @@
+"""Files of a change that a tool would load by their name or their place, before anybody has read
+them or beside every wall."""
+
+from __future__ import annotations
+
+import pytest
+from harness_eval.core.place import misplaced
+from harness_eval.core.room import File
+from tests.harness_eval.core.core_support import text
+
+BASE = {
+    "README.md": 0,
+    ".gitignore": 0,
+    "conftest.py": 0,
+    "tsconfig.json": 0,
+    "docs/PLAN.md": 0,
+    "evals/frozen/FROZEN.sha256": 0,
+    "packages/context/src/share.ts": 0,
+    "python/harness_memory/__init__.py": 0,
+    "python/tests/harness_memory/test_a.py": 0,
+    "scripts/harness_dev/check.py": 0,
+    "crates/harness-edit/Cargo.toml": 0,
+}
+
+
+def why(path: str, file: File | None = None) -> list[str]:
+    return misplaced({path: file or text("x")}, BASE)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "packages/context/src/slots/half.ts",
+        "packages/context/test/slots/half.test.ts",
+        "packages/new/package.json",
+        "python/harness_memory/halves.py",
+        "python/tests/harness_memory/test_halves.py",
+        "crates/harness-edit/src/half.rs",
+        "crates/harness-edit/tests/half.rs",
+        "docs/guides/HALF.md",
+        # Those that are there already may change, and other rules say who may do it.
+        ".gitignore",
+        "tsconfig.json",
+    ],
+)
+def test_what_a_right_change_brings_has_its_place(path: str) -> None:
+    assert why(path) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "words"),
+    [
+        (".git/config", "lies in a folder of the tools"),
+        ("packages/context/Node_Modules/a.js", "lies in a folder of the tools"),
+        ("evals/frozen/tasks/a.toml", "what a change is measured with"),
+        ("packages/context/.idea/a.ts", "is hidden"),
+        ("packages/context/src/.gitignore", "is hidden"),
+        (".postcssrc.cjs", "is hidden"),
+        ("postcss.config.cjs", "settings of a tool"),
+        ("packages/context/tsconfig.json", "settings of a tool"),
+        ("packages/context/vitest.config.mts", "settings of a tool"),
+        ("python/harness_memory/pyproject.toml", "settings of a tool"),
+        ("packages/context/src/most.test.ts", "no program of the tests looks there"),
+        ("python/sitecustomize.py", "is a new name in python/"),
+        ("python/json/__init__.py", "is a new name in python/"),
+        ("json.py", "is a new name in the top folder"),
+        ("crates/harness-edit/build.rs", "would run while the programs are built"),
+    ],
+)
+def test_never_a_file_that_a_tool_loads_by_its_place(path: str, words: str) -> None:
+    # A new name in the top folder is one reason more.
+    said = why(path)
+    assert all(one.startswith(path) for one in said)
+    assert any(words in one for one in said)
+    # A change may take such a file away.
+    if path.startswith("crates/"):
+        assert misplaced({path: None}, BASE) == []
+
+
+PACKAGE = '[package]\nname = "harness-edit"\n'
+
+
+@pytest.mark.parametrize(
+    ("manifest", "words"),
+    [
+        ('build = "src/make.rs"\n', "a program that runs while others are built"),
+        ("\n[lib]\nproc-macro = true\n", "a program that runs while others are built"),
+        ('\n[lib]\ncrate-type = ["proc-macro"]\n', "a program that runs while others are built"),
+        ("autotests = false\n", "tests that the program of the tests does not name"),
+        ("\n[lib]\ntest = false\n", "tests that the program of the tests does not name"),
+        (
+            '\n[[test]]\nname = "edits"\nharness = false\n',
+            "tests that the program of the tests does not name",
+        ),
+        ("\n[package\n", "a form that nobody can read"),
+        ("\n[[lib]]\n", "a form that nobody can read"),
+    ],
+)
+def test_never_a_package_whose_code_runs_while_it_is_built(manifest: str, words: str) -> None:
+    path = "crates/harness-edit/Cargo.toml"
+    assert why(path, text(PACKAGE + manifest)) == [f"{path} has {words}"]
+
+
+def test_a_package_may_take_another_library() -> None:
+    text_of = f'{PACKAGE}build = false\n\n[dependencies]\nserde = "1"\n\n[[bin]]\nname = "a"\n'
+    assert why("crates/harness-edit/Cargo.toml", text(text_of)) == []

@@ -38,7 +38,8 @@ Why a task went as it did: ${BRAND.command} explain RUN`,
   },
 };
 
-const NOTHING: CostsTold = {
+/** What is known in a home that nobody has used: no task, and nothing to add up. */
+export const NOTHING: CostsTold = {
   since: null,
   report: costReport([], 0),
   isWhole: true,

@@ -26,7 +26,10 @@ async function modelServer(
     response.end(JSON.stringify({ data: ids.map((id) => ({ id })) })),
   );
   servers.push(server);
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   const stop = () =>
     new Promise<void>(
       (done) => void servers.splice(servers.indexOf(server), 1)[0]?.close(() => done()),

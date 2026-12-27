@@ -75,6 +75,12 @@ pub fn check_part(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     {
         return Ok(answer);
     }
+    // The word of the gate stands on the receipt of that moment, so that one is the answer from then on. A person merges a change of the
+    // program because of it, so it has to be a word that this kernel has written.
+    if let Some(receipt) = conformance::accepted(ledger, &ask.candidate_id)? {
+        word::check(context.app, &ask.candidate_id)?;
+        return Ok(receipt);
+    }
     let candidate = conformance::waiting(ledger, &ask.candidate_id)?.candidate;
     check_switch(context, &candidate)?;
     let receipt = kit::check(context.app, &candidate, context.is_gone)?;

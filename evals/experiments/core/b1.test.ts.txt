@@ -1,0 +1,56 @@
+/** The room for what was learned is given away once for each line, and never twice (plan §7.3). */
+import { estimate } from "@harness/tools";
+import { describe, expect, it } from "vitest";
+import { choose, type Lines } from "../../src/parts/rules.ts";
+
+const count = async (text: string) => estimate(text);
+const GREEK = "Μείνε στον φάκελο του έργου και διάβασε πρώτα το README του";
+const ENGLISH = "Stay in the folder of the project and read its README first";
+const many = (words: string, lines: number): Lines[] => [
+  { id: "rule.for-a", lines: Array.from({ length: lines }, (_, at) => `- ${words} ${at}`) },
+];
+const roomOf = (rules: readonly Lines[]) =>
+  rules.flatMap(({ lines }) => lines).reduce((sum, line) => sum + estimate(`${line}\n`), 0);
+const taken = (rules: readonly Lines[]) => rules.flatMap(({ lines }) => lines);
+
+describe("the room for learned lines", () => {
+  it.each([
+    ["el", GREEK, 2],
+    ["el", GREEK, 5],
+    ["el", GREEK, 9],
+    ["en", ENGLISH, 2],
+    ["en", ENGLISH, 5],
+    ["en", ENGLISH, 9],
+  ])("never leaves out a line that has room (%s, %s, %i)", async (_, words, lines) => {
+    const rules = many(words, lines);
+    expect(await choose(rules, roomOf(rules), count)).toEqual({ rules, leftOut: 0 });
+  });
+
+  it.each([
+    ["el", GREEK, 3],
+    ["el", GREEK, 8],
+    ["en", ENGLISH, 3],
+    ["en", ENGLISH, 8],
+  ])("never gives more than there is, nor less (%s, %s, %i)", async (_, words, lines) => {
+    const rules = many(words, lines);
+    const { rules: chosen, leftOut } = await choose(rules, roomOf(rules) - 1, count);
+    expect(taken(chosen)).toEqual(taken(rules).slice(0, -1));
+    expect(leftOut).toBe(1);
+  });
+
+  it("never takes the room of one part for another", async () => {
+    const rules = [...many(GREEK, 4), { id: "rule.learned-b", lines: [`- ${ENGLISH}`] }];
+    expect(await choose(rules, roomOf(rules), count)).toEqual({ rules, leftOut: 0 });
+  });
+
+  it("refuses the first line when that has no room, and all after it", async () => {
+    const rules = [{ id: "rule.for-a", lines: [`- ${GREEK.repeat(4)}`, "- α", "- β"] }];
+    expect(await choose(rules, 20, count)).toEqual({ rules: [], leftOut: 3 });
+    expect((await choose(rules, 0, count)).leftOut).toBe(3);
+    const small = [{ id: "rule.for-a", lines: ["- α", "- β", `- ${GREEK.repeat(4)}`, "- γ"] }];
+    expect(await choose(small, 20, count)).toEqual({
+      rules: [{ id: "rule.for-a", lines: ["- α", "- β"] }],
+      leftOut: 2,
+    });
+  });
+});

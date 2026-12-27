@@ -57,6 +57,20 @@ def test_the_same_evidence_gives_the_same_bytes() -> None:
     assert other.evidence_sha256 != decide(found, POLICY).evidence_sha256
 
 
+def test_what_a_change_of_the_program_brings_is_seen_by_whoever_merges_it() -> None:
+    """It comes with tests, and all code of the program has the rights of the program already."""
+    more = with_facts(asks_for=("runs: packages/x/test/more.test.ts",), is_core=True)
+    found = decide(more(saving_trial()), POLICY)
+    [rights] = [one for one in found.checks if one.check == "rights"]
+    assert (rights.state, rights.code) == ("passed", "PASS")
+    assert "packages/x/test/more.test.ts" in rights.text
+    # A plugin that needs a merge too is a part with rights of its own.
+    plugin = with_facts(asks_for=("runs: more.mjs",), trust_ring="ring_1", conformance=receipt())
+    refused = decide(plugin(saving_trial()), POLICY)
+    [rights] = [one for one in refused.checks if one.check == "rights"]
+    assert (rights.state, rights.code) == ("failed", "REJECT_MORE_RIGHTS")
+
+
 def test_a_decision_and_a_check_have_no_truth_value() -> None:
     """`if decision` would let a reject and a defer pass."""
     found = decide(saving_trial(), POLICY)

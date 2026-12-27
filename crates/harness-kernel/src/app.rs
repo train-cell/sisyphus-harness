@@ -52,6 +52,8 @@ pub struct App {
     pub exams: Exams,
     /// Held while a part is checked by the kit for plugins.
     pub checking: Mutex<()>,
+    /// The same for a change of the core, which takes much longer. A person who installs a plugin does not wait for it.
+    pub checking_core: Mutex<()>,
     pub flights: Flights,
     /// What the requests to models without a tokenizer file have in tokens.
     pub growth: Growth,
@@ -173,6 +175,7 @@ impl App {
             servers: Servers::default(),
             exams: Exams::default(),
             checking: Mutex::default(),
+            checking_core: Mutex::default(),
             flights: Flights::default(),
             growth: Growth::default(),
             instance_id,

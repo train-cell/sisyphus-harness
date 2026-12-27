@@ -95,7 +95,13 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   },
   {
     id: "home_network",
-    files: ["packages/bff/src/server.ts"],
+    // The page of the phone asks only the server that it came from.
+    files: [
+      "packages/bff/src/server.ts",
+      "apps/web/src/mobile/api.ts",
+      "apps/web/src/mobile/stream.ts",
+      "apps/web/src/mobile/sw.js",
+    ],
     setting: "--home-lan",
     default: "by_command",
     reach: "home_network",

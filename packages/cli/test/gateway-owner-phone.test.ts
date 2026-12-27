@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { say } from "../../gateways/src/whatsapp/words.ts";
-import { shortChange } from "../src/history/changes.ts";
+import { shortChange } from "../src/history/about.ts";
 import { SETTING, settingOf } from "./support/changes.ts";
 import { OwnerPhone } from "./support/owner-phone.ts";
 

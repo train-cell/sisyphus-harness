@@ -1118,7 +1118,7 @@ in the home of a person are not shown, and the redactor of the kernel goes over 
 **Nobody waits for a comparison.** It runs before the transaction, because two versions of 16 MiB take seconds and everybody else needs the ledger meanwhile. The
 transaction asks again whether the baseline is still the live version and whether the owner still has the switch on. The two versions themselves cannot change: they are stored by their digests.
 
-**What is refused:** another kind (`ERR_CONTRACT_RULE`), a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part asks for stands in its summary, for the person who decides), a file of
+**What is refused:** another kind (`ERR_CONTRACT_RULE`), a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part or a change of the core brings stands in its summary, for the person who decides; the gate knows by the fact `is_core` that it is one), a file of
 Ring 0 in a change of the core (`ERR_RING0`), `SOUL.md` (`ERR_DENIED`), a start from anything but the live version (`ERR_STALE_BASE`), a second open
 change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a prune that adds a line or a file, a trial that was admitted for something else or has given a candidate before, and a
 contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none. Each of its texts
@@ -1156,7 +1156,7 @@ Step 9 of the cycle (plan §10.3, §11.3, §11.4, H11). M4.3 makes `promotion.ev
 
 | Method | What it does |
 |---|---|
-| `promotion.check_part` | M5.1. The kernel starts the kit for plugins on the version of a candidate and keeps the receipt that the gate reads |
+| `promotion.check_part` | M5.1. The kernel starts the kit for plugins on the version of a candidate, or the judge of the core (M5.3), and keeps the receipt that the gate reads |
 | `promotion.evaluate` | The gate looks at everything that there is about a candidate and a trial. Its word is written down with every check, and the candidate moves on accordingly. With `is_last` nobody does more for this trial, and what is still open stays undecided |
 | `promotion.decision` | The newest word of the gate about a candidate, or null |
 | `promotion.ask_critic` | The question for the critic, word for word. The kernel draws which version is called A. It keeps the letter and the digest of the question, and says neither |
@@ -1182,11 +1182,26 @@ receipt (`conformance_receipts`, migration 19) with the digest of the version an
 when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A kit that is missing, that says nothing readable, that needs more than ten
 minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
 told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
-kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that (`ERR_GATE_HAS_ACCEPTED`).
+kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that: who asks again hears the receipt on which the word stands,
+and only when the word has the mark of this kernel (`ERR_APPROVAL_TAMPERED`).
 The kit runs with all rights of the person, so it is Ring 0, and so is each file that it loads (D55): its own, the ones of `packages/protocol`, and zod. The
 links in `packages/*/node_modules/`, which say which real file a package is, are on the list for every package. `scripts/tests/test_kit_imports.py` follows the
 imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the
 list fits, such as `packages/hooks`, can be the one place of a run, and what the list names below it stays closed there.
+
+**A change of the core has a judge of its own (M5.3, D57, D58, D69).** A version of the kind `core_code` without an `organ.json` has the paths of the checkout. Its base is live when each file of the old
+version stands in the checkout of this kernel with the same bytes and the same mode, and when nothing stands in the place of a new one. The kernel goes down to each file through folders alone,
+so a link is another base. It reads at most 8 MiB for that (`ERR_CHANGE_TOO_LARGE`), and it looks once more before the word of the gate is written. A kernel that was not started out of a checkout
+cannot say it (`ERR_UNAVAILABLE`). A version with one file of Ring 0 is refused, changed or not (`ERR_RING0`). `promotion.check_part` then starts `python -m harness_eval.core` in place of the kit, for at most
+three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval` and `scripts`, so every change of a judge makes old receipts worthless. Its answer also has
+`base_commit`, the commit that the change was judged on. Without one the kernel writes no receipt, and an old receipt without one counts for nothing. `not_judged` is the number of tests that cannot
+run behind its wall, `not_judged_tests` the names of the first 200, and `not_run` the languages that nobody has started. The judge ends with its kernel, and it ends what the code of the change has
+started, also programs that have left their family, before it answers. How it believes its test programs stands in D69 and in the guide `docs/guides/CORE-CHANGES.md`.
+
+**A person merges a change of the core, and the kernel sees it (M5.3, D57).** It never writes into the checkout. `promotion.start_shadow` looks which version stands there. The old one: the change waits
+for the yes of the owner, and after the yes for the merge (`ERR_OWNER_MERGES`). The new one, after the yes: the change is `promoted`, without a shadow and without a canary, because no session could have
+the other version. Neither of them: it ends as `undecided`, because its evidence is about code that is not there any more. `promotion.roll_back` of a merged one is refused until the old version stands
+in the checkout again. Such a change is no part of the last good state, and no session keeps the version from before.
 
 **A tool that the harness has grown answers in a run (M5.1, D51).** `trust.run_part` adds one method for the system. It names the run with its lease, the part, the
 version and the input. Nobody is asked: the yes to the change was the yes to exactly these files. So the kernel looks that the run works with this very version

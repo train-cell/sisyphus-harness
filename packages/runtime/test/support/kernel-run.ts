@@ -11,6 +11,7 @@ import {
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { contractOf } from "./contract.ts";
+import { sealedCheckout } from "./sealed-checkout.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 
@@ -21,14 +22,22 @@ export interface KernelHome {
   readonly owner: KernelClient;
 }
 
-/** With `isLinked` the programs of this kernel are links in the folder `programs` beside the home, and a test can take one away. */
+/**
+ * With `isLinked` the programs of this kernel are links in the folder `programs` beside the home, and a test can take one away. With
+ * `isSealed` the kernel belongs to a small sealed checkout beside the home (`checkout`).
+ */
 export async function kernelHome({
   isLinked = false,
+  isSealed = false,
   keepsSecrets = false,
 } = {}): Promise<KernelHome> {
   const home = await makeHome();
   if (keepsSecrets) keepSecrets(home);
-  const program = isLinked ? await linkedKernel(join(home, "..", "programs")) : undefined;
+  const program = isSealed
+    ? sealedCheckout(join(home, "..", "checkout")).program
+    : isLinked
+      ? await linkedKernel(join(home, "..", "programs"))
+      : undefined;
   const kernel = await startKernel(home, undefined, program);
   const system = await KernelClient.connect({ appHome: home, as: "system" });
   const owner = await KernelClient.connect({ appHome: home, as: "owner" });

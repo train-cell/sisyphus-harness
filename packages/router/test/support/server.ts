@@ -23,7 +23,10 @@ export async function serve(answers: Answers): Promise<FakeServer> {
     response.end(typeof answer === "string" ? answer : JSON.stringify(answer ?? { error: "no" }));
   });
   open.add(server);
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   fake.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   return fake;
 }

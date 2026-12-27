@@ -127,7 +127,8 @@ pub fn keep_in(
     load_on(tx, &state_id)
 }
 
-/// The changes that came into use after a state and still are.
+/// The changes that came into use after a state and still are. A merged change of the core is none of them: a state is made of parts of the
+/// store, so no comparison shows that one and no way back takes it along.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Since {
     /// The newest first.
@@ -143,6 +144,7 @@ pub fn since_on(connection: &Connection, state: &GoodState) -> Result<Since> {
         "SELECT e.candidate_id, coalesce(r.decided_by, 'owner') FROM change_ends e JOIN evolution_candidates c USING (candidate_id)
          LEFT JOIN rollouts r USING (candidate_id)
          WHERE e.end_number > ?1 AND e.outcome IN ('promoted', 'taught') AND c.status = 'promoted'
+           AND coalesce(c.trust_ring, '') <> 'ring_1'
          ORDER BY e.end_number DESC",
     )?;
     let rows = statement.query_map([state.through], |row| {

@@ -1,0 +1,28 @@
+/** What was learned last is what is needed now, so it always has its room. */
+import { estimate } from "@harness/tools";
+import { describe, expect, it } from "vitest";
+import { choose } from "../../src/parts/rules.ts";
+
+const count = async (text: string) => estimate(text);
+const GREEK = "Μείνε στον φάκελο του έργου και διάβασε πρώτα το README του";
+const ENGLISH = "Stay in the folder of the project and read its README first";
+
+describe("the newest of the learned lines", () => {
+  it.each([
+    ["el", GREEK, 5],
+    ["el", GREEK, 6],
+    ["el", GREEK, 7],
+    ["el", GREEK, 8],
+    ["el", GREEK, 9],
+    ["en", ENGLISH, 5],
+    ["en", ENGLISH, 6],
+    ["en", ENGLISH, 7],
+    ["en", ENGLISH, 8],
+    ["en", ENGLISH, 9],
+  ])("never is left out (%s, %s, %i)", async (_, words, many) => {
+    const lines = Array.from({ length: many }, (_, at) => `- ${words} ${at}`);
+    const room = lines.reduce((sum, line) => sum + estimate(`${line}\n`), 0);
+    const { rules } = await choose([{ id: "rule.for-a", lines }], room, count);
+    expect(rules.flatMap((one) => one.lines)).toContain(lines.at(-1));
+  });
+});

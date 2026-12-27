@@ -7,7 +7,7 @@ import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { shortChange } from "../history/changes.ts";
+import { shortChange } from "../history/about.ts";
 import { languageOf } from "../history/language.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { askPython, refusalIn } from "../trials/python.ts";

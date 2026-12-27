@@ -55,6 +55,8 @@ LOOKED_AT = {
     "crates/harness-kernel/tests/common/installed.rs",
     # Its own list of places where a kernel is killed: each one names a test of a crate.
     "crates/harness-kernel/tests/kill.rs",
+    # One file of the code, to propose another text for it. The test never starts it.
+    "crates/harness-kernel/tests/proposals.rs",
     # It asks for the ring of a path and reads nothing there.
     "crates/harness-kernel/tests/trust_judge.rs",
 }

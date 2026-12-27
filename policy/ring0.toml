@@ -74,10 +74,10 @@ paths = [
   # its report says whether a grown part may go live. It loads nothing that is not on this list.
   "packages/organ-sdk/**",
   # What vitest loads before each test file, so also before the tests of the kit and of the kernel
-  # client. Whoever writes it can make them all say yes, like a `conftest.py` in Python.
+  # client, and what most tests ask instead of a model: the replays, the gateway, the errors on
+  # purpose. Whoever writes it can make them all say yes, like a `conftest.py` in Python.
   "packages/testkit/package.json",
-  "packages/testkit/src/errors.ts",
-  "packages/testkit/src/egress/**",
+  "packages/testkit/src/**",
   # The real files of all packages. The kit and the kernel client load zod from here, and the checks of
   # a person load vitest, tsc and biome.
   "node_modules/**",
@@ -130,4 +130,16 @@ paths = [
   "vite.config.*",
   "vitest.config.*",
   "vitest.workspace.*",
+  # Vite looks for such a file from the top folder, also in a test run, and starts the code in it.
+  "postcss.config.*",
+  ".postcssrc*",
+  # Biome, ruff, the scan for private words and the seal pass over a new file that git ignores, so
+  # nobody hides one in a folder of the code. Not `**/.gitignore`: mypy and ruff write one into their
+  # own caches at the top.
+  "crates/.gitignore",
+  "crates/**/.gitignore",
+  "packages/.gitignore",
+  "packages/**/.gitignore",
+  "python/.gitignore",
+  "python/**/.gitignore",
 ]

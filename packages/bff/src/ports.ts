@@ -2,11 +2,12 @@
  * What the server gets from the command line (plan Appendix C: the shared command layer). The server knows neither how a kernel is
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
-import type { KernelClient } from "@harness/protocol";
+import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
 import type { RecordedNumbers } from "./metrics.ts";
 import type { ModelsNow } from "./models-now.ts";
+import type { ChangeNotShown, ChannelState, Heard } from "./phone-wire.ts";
 import type {
   Begun,
   CommandLine,
@@ -479,11 +480,181 @@ export interface SiteMemoryNote {
   readonly body: string;
 }
 
+/** A line of a file as a change makes it: `+` comes, `-` goes away, a space stays, and `~` marks lines left out between two parts. */
+export interface SiteChangeLine {
+  readonly sign: " " | "+" | "-" | "~";
+  readonly old: number | null;
+  readonly now: number | null;
+  readonly text: string;
+}
+
+/** One file of a change. `missing` counts the lines that are left out; 0 when all of them are shown. */
+export interface SiteChangeFile {
+  readonly path: string;
+  readonly how: "new" | "changed" | "deleted";
+  readonly added: number;
+  readonly removed: number;
+  readonly lines: readonly SiteChangeLine[];
+  /** Why there are no lines, or not all of them. */
+  readonly why: string | null;
+  readonly missing: number;
+}
+
+export type SiteChangeLines =
+  | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
+  | { readonly kind: "damaged"; readonly reason: string };
+
+/** What a person has changed by hand in the files of a part that is in use, against the version that the harness has written. */
+export interface SitePartEdits {
+  readonly artifact_id: string;
+  readonly drifted: boolean;
+  /** The digest of the files as they lie there now. Whoever lets them go names exactly this one. Null: they were deleted. */
+  readonly live_sha256: string | null;
+  readonly files: readonly SiteChangeFile[];
+}
+
+/** What one model that is set up may change in the harness, for exactly the version that its server has now. */
+export interface SiteModelLevel {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly version: string;
+  readonly quantization: string | null;
+  readonly level: ModelLevel;
+}
+
+/** The numbers that the engine counts for one plugin in the last 30 days (the Homeostasis metrics). */
+export interface SiteOrganNumbers {
+  readonly uses: number;
+  readonly errors: number;
+  readonly wrong: number;
+  readonly offered: number;
+  readonly days_in_state: number;
+  readonly prompt_tokens_30d: number | null;
+}
+
+/** One plugin as the terminal's `plugins` command shows it: its kind and state in words, its numbers, and why it cannot be put away now. */
+export interface SiteOrgan {
+  readonly organ_id: string;
+  readonly kind: string | null;
+  readonly kind_text: string;
+  readonly state: string;
+  readonly state_text: string;
+  readonly ring: string | null;
+  readonly pinned: boolean;
+  readonly at_work: boolean;
+  readonly numbers: SiteOrganNumbers;
+  readonly reason: string;
+  readonly reason_text: string;
+  /** Why the owner cannot put it away now, with the code and the words of the terminal; null when it can be put away. */
+  readonly why_stays: { readonly code: string; readonly text: string } | null;
+  /** When it came back from the archive or was turned on again. Absent when its account does not know the state before this one. */
+  readonly came_back_utc?: string;
+}
+
+/** A change of a plugin that waits for the person, as the terminal lists it under "waits". */
+export interface SiteOrganWait {
+  readonly organ_id: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly reason: string;
+  readonly reason_text: string;
+  readonly numbers: SiteOrganNumbers;
+}
+
+export type SiteOrgansView =
+  | {
+      readonly kind: "answered";
+      readonly switched_on: boolean;
+      readonly evolves: boolean;
+      readonly automatic: boolean;
+      /** The eight kinds of organ, in the order of the contract, with their words. */
+      readonly kinds: readonly { readonly kind: string; readonly text: string }[];
+      readonly metrics: readonly string[];
+      readonly organs: readonly SiteOrgan[];
+      readonly waits: readonly SiteOrganWait[];
+      readonly problems: readonly { readonly code: string; readonly text: string }[];
+    }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
+/** What a person asks for with a plugin: into the archive, back out of it, or on again after they had turned it off. */
+export interface SiteOrganWish {
+  readonly organ_id: string;
+  readonly act: "archive" | "restore" | "enable";
+  readonly command_id: string;
+  readonly language: "en" | "el";
+}
+
+/** How that went, as the engine of the terminal says it. A refusal comes with the words of the terminal. */
+export type SiteOrganMoved =
+  | {
+      readonly kind: "moved";
+      readonly organ_id: string;
+      readonly before: string;
+      readonly after: string;
+    }
+  | { readonly kind: "refused"; readonly code: string; readonly text: string };
+
+/** Counts of one kind of task: the sum of what is known, and how many tries it is not known for. */
+export interface SiteCostCounted {
+  readonly sum: number;
+  readonly unknown: number;
+}
+
+/** One kind of task in the month's costs, as the terminal's `costs` gives it. */
+export interface SiteCostGroup {
+  readonly taskClass: string;
+  readonly tries: number;
+  readonly verified: number;
+  readonly inputFresh: SiteCostCounted;
+  readonly inputCached: SiteCostCounted;
+  readonly output: SiteCostCounted;
+  readonly usd: SiteCostCounted;
+  readonly wallMs: SiteCostCounted;
+  readonly cacheShare: number | null;
+  readonly usdPerVerified: number | null;
+}
+
+/** The month's costs as the terminal's `costs` counts them (plan §15). The page reads them; nothing here is counted again. */
+export interface SiteCosts {
+  readonly since: string | null;
+  readonly report: {
+    readonly groups: readonly SiteCostGroup[];
+    readonly all: SiteCostGroup;
+    readonly allInUsdPerVerified: number | null;
+  };
+  readonly isWhole: boolean;
+  readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  readonly at_most_tokens: number;
+  readonly later_day: string | null;
+  readonly limits: readonly unknown[];
+  readonly adds: readonly unknown[] | null;
+}
+
 /**
  * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
  * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
  */
 export interface Site {
+  /** The plugins as the terminal's `plugins` command accounts them, in the language asked. Reading only. */
+  readonly organsView?: (language: "en" | "el") => Promise<SiteOrgansView>;
+  /** Moves a plugin as the terminal does it: the files in the store and the account of the plugin together, so its 30 days are right after it. */
+  readonly moveOrgan?: (wish: SiteOrganWish) => Promise<SiteOrganMoved>;
+  /** The costs of this month, as the terminal's `costs` counts them. Reading only. */
+  readonly costsView?: () => Promise<SiteCosts>;
+  /**
+   * What a change of one candidate does, file by file, as the terminal shows it: how each file changes, its lines with a sign, and how
+   * many lines are left out. Reading only. `null`: the kernel has no such candidate. `damaged`: a file of the store is not what its
+   * manifest says, so no line of it is shown. With `onlyNumbers` the same files come without their lines, for a list of many changes: a
+   * version never changes, so its numbers are counted once.
+   */
+  readonly linesOfChange?: (
+    candidate_id: string,
+    onlyNumbers?: boolean,
+  ) => Promise<SiteChangeLines | null>;
+  /** The edits of a person in the files of one part, in both versions. Reading only. */
+  readonly editsOfPart?: (artifact_id: string) => Promise<SitePartEdits>;
+  /** The level of every model that is set up. The servers of this computer are asked for the version of their models, and nobody else is. */
+  readonly modelLevels?: () => Promise<readonly SiteModelLevel[]>;
   readonly models: () => Promise<SiteModels>;
   /** Writes the models file only when `expected` is still its digest, and only a file that the reader would accept. */
   readonly changeModels: (
@@ -513,6 +684,10 @@ export interface Site {
   readonly skills?: () => Promise<SiteMemory<SiteSkills>>;
   /** The engines of the voice program that are there and those that are not, and what speaks each language. Asking starts none. */
   readonly voiceStatus?: () => Promise<SiteMemory<SiteVoice>>;
+  /** What somebody has said in a recording of a phone, as the voice program hears it. Nothing is begun with it. */
+  readonly hear?: (sound: Uint8Array) => Promise<Heard>;
+  /** How the channel to the owner's messenger stands. It opens no connection. */
+  readonly channelState?: () => Promise<ChannelState>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
   readonly changeSkill?: (skill: string, change: SkillChange) => Promise<unknown>;
   readonly senders?: () => Promise<readonly SiteSender[]>;
@@ -690,6 +865,42 @@ export interface Ports {
   readonly talk?: Talk;
   /** The reading and the writing of the setup of the person (models, providers, persona). Without it those routes answer unavailable. */
   readonly site?: Site;
+  /** A change of the harness, as a phone may show it. Without it a phone sends its owner to the computer. */
+  readonly review?: ChangeReview;
+}
+
+/** One version of a change of the harness. */
+export interface ChangeVersion {
+  readonly candidate_id: string;
+  readonly candidate_sha256: string;
+  readonly baseline_sha256: string | null;
+}
+
+/**
+ * What a surface away from the computer may show of a change that waits for its owner. The rules for the lines are the ones of the messenger
+ * channel: all of them, or the reason why they are read at the computer.
+ */
+export interface ChangeReview {
+  readonly present: (candidate_id: string) => Promise<
+    | (ChangeVersion & {
+        readonly artifact_id: string;
+        readonly ring: string;
+        readonly kind: { readonly en: string; readonly el: string };
+        readonly regression: "passed" | "failed" | "open" | "not_needed" | null;
+        readonly critic: "approve" | "reject" | null;
+        readonly trial_cost_usd: number | null;
+        readonly saving_30d_usd: number | null;
+      })
+    | null
+  >;
+  readonly diff: (candidate_id: string) => Promise<
+    | {
+        readonly kind: "lines";
+        readonly version: ChangeVersion;
+        readonly lines: readonly string[];
+      }
+    | { readonly kind: "not_shown"; readonly why: ChangeNotShown }
+  >;
 }
 
 /** What a person says to a session beside its tasks. The same key is the same wish. */

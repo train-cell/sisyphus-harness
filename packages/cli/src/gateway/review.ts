@@ -22,7 +22,8 @@ import {
   type ProposalPage,
 } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
-import { allChanges, idOf, shortChange, whatReads } from "../history/changes.ts";
+import { idOf, shortChange } from "../history/about.ts";
+import { allChanges, whatReads } from "../history/changes.ts";
 import type { Language } from "../history/language.ts";
 import { filesOfChange } from "../history/lines.ts";
 import { wordsIn } from "../history/words.ts";

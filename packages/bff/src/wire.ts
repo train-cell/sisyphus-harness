@@ -11,7 +11,10 @@ import type {
   UnreadableProposal,
 } from "@harness/protocol";
 import type { ModelsNow } from "./models-now.ts";
+import type { PhoneStanding } from "./phone-wire.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+
+export * from "./phone-wire.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -94,6 +97,8 @@ export interface SessionView {
     readonly branch: string | null;
   } | null;
   readonly command: string;
+  /** For the session of a paired phone: whether its owner lets it answer for them now. Null for the person at this computer. */
+  readonly phone: { readonly acts: boolean } | null;
 }
 
 /**
@@ -123,6 +128,11 @@ export interface OpenApprovals {
   readonly fault: string | null;
   /** The clock of the server, because the one of the browser can be wrong. */
   readonly now: string;
+}
+
+/** The same list with what a paired phone has to know of itself. Null for the person at this computer. */
+export interface QuestionList extends OpenApprovals {
+  readonly phone: PhoneStanding | null;
 }
 
 export interface RunView {
@@ -374,6 +384,21 @@ export interface ChangeQueue extends ProposalPage {
   readonly drift: { readonly drifted: boolean; readonly live_sha256: string | null } | null;
 }
 
+/** A candidate as the page reads it: the newest word of the gate (null until it has said one), the story of the change, and where it
+ * stands for a person (`standingOf`: a correction that the person has taught waits for the yes whatever the kernel calls it). */
+export interface CandidateView {
+  readonly candidate_id: string;
+  readonly decision: MethodResults["promotion.decision"];
+  readonly story: MethodResults["promotion.rollout"];
+  readonly standing: ChangeStatus;
+}
+
+/** What this computer may carry, and the measured level of one model when the page names it (`GET /api/v1/ability`). */
+export interface AbilityView {
+  readonly hardware: MethodResults["ability.hardware"];
+  readonly model: MethodResults["ability.level"] | null;
+}
+
 export const isDamaged = (one: AnyChange): one is UnreadableProposal => "problem" in one;
 
 /** A correction that the person has taught. They read its lines and decide, and no gate looks at it. The kernel has the same rule. */
@@ -434,6 +459,7 @@ export interface ModelsView {
 export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
 export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
+  SiteChangeFile,
   SiteDaemon,
   SiteDaemonJob,
   SiteDoctor,
@@ -446,9 +472,11 @@ export type {
   SiteJobRun,
   SiteJobs,
   SiteJobWish,
+  SiteModelLevel,
   SiteModelPolicies,
   SiteNetwork,
   SiteNetworkRow,
+  SitePartEdits,
   SitePolicies,
   SitePolicy,
   SiteSkill,

@@ -9207,7 +9207,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
-      "deadline_ms": 840000,
+      "deadline_ms": 11040000,
       "types": {
         "params": "CandidateRef",
         "result": "ConformanceReceipt"

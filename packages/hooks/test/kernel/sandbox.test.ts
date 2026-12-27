@@ -56,7 +56,10 @@ async function listener() {
     count += 1;
     socket.destroy();
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   const { port } = server.address() as { port: number };
   return { server, port, connections: () => count };
 }

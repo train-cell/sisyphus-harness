@@ -10,14 +10,22 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
-import { ApiError, badRequest, notFound } from "../errors.ts";
+import { ApiError, badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { type Asked, waitingChanges, yesTo } from "../waiting.ts";
-import type { BudgetRow, BudgetView, ChangeQueue } from "../wire.ts";
+import {
+  type AbilityView,
+  type BudgetRow,
+  type BudgetView,
+  type CandidateView,
+  type ChangeQueue,
+  standingOf,
+} from "../wire.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
+import { of } from "./setup.ts";
 import { type App, answer, type Input, route, type Server } from "./web.ts";
 
 const LONGEST_NAME = 200;
@@ -25,6 +33,8 @@ const LONGEST_REASON = 500;
 const LONGEST_QUERY = 500;
 const DEFAULT_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 20;
+/** The changes of one part that are read to find where one of them stands. */
+const LONGEST_PART_LIST = 200;
 
 /** The kinds of a flag's value, and the JSON type that each of them carries. */
 const VALUE_TYPES: Readonly<Record<string, "boolean" | "number" | "string">> = {
@@ -148,72 +158,6 @@ export function evolveRoutes(app: App, server: Server): void {
     );
   });
 
-  // A rollback takes back the promoted version of one part, and only the one the person looked at: the page names its digest, and a
-  // version that was promoted meanwhile is not taken back. The look is inside the command, so the same command gives the same answer.
-  route(app, server, "POST", "/api/v1/evolve/rollback/:artifactId", async (c, session, input) => {
-    const artifact_id = idOf(c.req.param("artifactId") ?? "");
-    if (
-      input.fields.force_overwrite_drift !== undefined &&
-      typeof input.fields.force_overwrite_drift !== "boolean"
-    )
-      throw badRequest("force_overwrite_drift has to be true or false");
-    const force = input.fields.force_overwrite_drift === true;
-    const reason = textIn(input.fields, "reason", 200);
-    const candidate_sha256 = textIn(input.fields, "candidate_sha256", 64);
-    if (!/^[0-9a-f]{64}$/.test(candidate_sha256))
-      throw badRequest(
-        "candidate_sha256 has to be the digest of the promoted version, 64 hex letters",
-      );
-    // Over changed files the page sends the digest of the edit it has seen, and nothing else is taken back.
-    const seen = force ? textIn(input.fields, "edited_sha256", 64) : null;
-    if (seen !== null && !/^[0-9a-f]{64}$/.test(seen))
-      throw badRequest("edited_sha256 has to be the digest of the edited file, 64 hex letters");
-    const with_later = boolOptionalIn(input.fields, "with_later") ?? false;
-    return answer(
-      c,
-      await server.commands.once(
-        session,
-        input.commandId,
-        { act: "rollback", artifact_id, candidate_sha256, reason, with_later, seen },
-        "asks",
-        async () => {
-          const { candidate } = await promotedOf(session, artifact_id);
-          if (candidate.candidate_sha256 !== candidate_sha256)
-            throw new ApiError(
-              409,
-              "ERR_STALE_BASE",
-              "another version was promoted meanwhile. Look at the page again",
-            );
-          // Only the edit that the person has seen is overwritten: a file edited once more is refused, and nothing is written.
-          const drift = await read(session.kernel, (kernel) =>
-            kernel.call("store.check_drift", { artifact_id }),
-          );
-          const edited = force && drift.drifted ? seen : null;
-          if (edited !== null && drift.live !== edited)
-            throw new ApiError(
-              409,
-              "ERR_STALE_BASE",
-              "the file was edited again since you looked. Look at the page again",
-            );
-          const story = await change(session.kernel, (kernel) =>
-            kernel.call("promotion.roll_back", {
-              command_id: input.commandId,
-              candidate_id: candidate.candidate_id,
-              reason,
-              with_later,
-              ...(edited === null ? {} : { edited_sha256: edited }),
-            }),
-          );
-          // The kernel keeps the copy of the edits under the digest of the edit, in the store of the app home.
-          return {
-            ...story,
-            drift_copy: edited === null ? null : `store/artifacts/${artifact_id}/drift/${edited}`,
-          };
-        },
-      ),
-    );
-  });
-
   route(app, server, "GET", "/api/v1/ideas", async (c, session) =>
     answer(c, await read(session.kernel, (kernel) => kernel.call("ideas.list", pageOf(c)))),
   );
@@ -253,13 +197,39 @@ export function evolveRoutes(app: App, server: Server): void {
     return answer(c, queue);
   });
 
+  // The story is there for a correction that the person has taught and for a change that the gate has not judged yet: then the
+  // decision is null, and the story says where the change stands (status, reason, way, what waits for whom).
   route(app, server, "GET", "/api/v1/evolve/candidates/:id", async (c, session) => {
     const candidate_id = idOf(idIn(c));
     const decision = await read(session.kernel, (kernel) =>
       kernel.call("promotion.decision", { candidate_id }),
     );
-    if (decision === null) throw notFound();
-    return answer(c, decision);
+    const story = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.rollout", { candidate_id }),
+    );
+    // Where the change stands for the person comes from the same rule as the queue: the proposal of the part, read by `standingOf`.
+    // A part with more changes than one page is not searched further, and then the kernel's own status stands.
+    const parts = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.candidates", {
+        artifact_id: story.artifact_id,
+        limit: LONGEST_PART_LIST,
+      }),
+    );
+    const proposal = parts.items.find(({ candidate }) => candidate.candidate_id === candidate_id);
+    const standing = proposal === undefined ? story.status : standingOf(proposal);
+    const view: CandidateView = { candidate_id, decision, story, standing };
+    return answer(c, view);
+  });
+
+  // The lines of a change, file by file, as the terminal shows them. The port reads the store and compares every file with its manifest;
+  // a file that is not what the manifest says is refused, and the answer says so.
+  route(app, server, "GET", "/api/v1/evolve/candidates/:id/change", async (c) => {
+    const candidate_id = idOf(idIn(c));
+    const onlyNumbers = oneOf(c, "lines", ["true", "false"]) === "false";
+    const found = await of(server, "linesOfChange")(candidate_id, onlyNumbers);
+    if (found === null) throw new ApiError(404, "ERR_NOT_FOUND", "there is no such change");
+    if (found.kind === "damaged") throw new ApiError(409, "ERR_LEARN_DRIFT", found.reason);
+    return answer(c, { candidate_id, files: found.files });
   });
 
   route(app, server, "POST", "/api/v1/evolve/candidates/:id/approve", async (c, session, input) => {
@@ -295,6 +265,132 @@ export function evolveRoutes(app: App, server: Server): void {
       ),
     ),
   );
+
+  // What this computer may carry and the measured level of one model (plan Appendix J3). A model is named by its three words together.
+  route(app, server, "GET", "/api/v1/ability", async (c, session) => {
+    const provider_id = queryText(c, "provider_id");
+    const model_id = queryText(c, "model_id");
+    const version = queryText(c, "version");
+    const quantization = queryText(c, "quantization");
+    const named = [provider_id, model_id, version].filter((one) => one !== undefined).length;
+    if (named !== 0 && named !== 3)
+      throw badRequest("a model is named by provider_id, model_id and version together");
+    const hardware = await read(session.kernel, (kernel) => kernel.call("ability.hardware", {}));
+    const model =
+      provider_id === undefined || model_id === undefined || version === undefined
+        ? null
+        : await read(session.kernel, (kernel) =>
+            kernel.call("ability.level", {
+              provider_id,
+              model_id,
+              version,
+              ...optional("quantization", quantization),
+            }),
+          );
+    const view: AbilityView = { hardware, model };
+    return answer(c, view);
+  });
+
+  // The level belongs to one exact version of a model, and only its own server knows which version it has now. The command line asks it.
+  route(app, server, "GET", "/api/v1/ability/levels", async (c) =>
+    answer(c, { items: await of(server, "modelLevels")() }),
+  );
+
+  route(app, server, "GET", "/api/v1/brake", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("ability.brake", {}))),
+  );
+
+  // The owner lets one model go on, or everybody. The page shows what will change and asks first; the server releases what it names.
+  route(app, server, "POST", "/api/v1/brake/release", async (c, session, input) => {
+    const named = ["provider_id", "model_id"].filter((name) => input.fields[name] !== undefined);
+    if (named.length === 1)
+      throw badRequest(
+        "a model is released with provider_id and model_id together, or all at once without them",
+      );
+    const params =
+      named.length === 0
+        ? {}
+        : {
+            model: {
+              provider_id: textIn(input.fields, "provider_id", LONGEST_NAME),
+              model_id: textIn(input.fields, "model_id", LONGEST_NAME),
+            },
+          };
+    return answer(
+      c,
+      await changeOnce(server, session, input, "ability.release_brake", params, "release_brake"),
+    );
+  });
+
+  // The owner lets the harness try changes again after a month that has cost more than it saved (plan §10.5). The body names the pause that
+  // the page has shown by the moment it began, so an old page ends no newer one. The kernel names no moment when its record does not read,
+  // and the owner has to get out of that one as well.
+  route(app, server, "POST", "/api/v1/evolve/go-on", async (c, session, input) => {
+    const began_at =
+      input.fields.began_at === null ? null : textIn(input.fields, "began_at", LONGEST_NAME);
+    const shownPause = async (): Promise<void> => {
+      const { pause } = await read(session.kernel, (kernel) =>
+        kernel.call("promotion.accounts", { limit: 1 }),
+      );
+      if (pause === null || pause.began_at !== began_at)
+        throw new ApiError(
+          409,
+          "ERR_STALE_BASE",
+          "that pause is over, or another one has begun: read the page again",
+        );
+    };
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "promotion.go_on",
+        {},
+        "go_on",
+        true,
+        { began_at },
+        shownPause,
+      ),
+    );
+  });
+
+  // The last state that passed the full suite, and what a restore would move back now (plan Appendix J4). A person reads it first.
+  route(app, server, "GET", "/api/v1/restore/preview", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("store.last_good", {}))),
+  );
+
+  // Brings the last good state back in one step. The live version that the preview named must still be the live one, so a change
+  // that came after the preview is refused and the preview is read again. A file that a person has edited stays, and the kernel names it.
+  route(app, server, "POST", "/api/v1/restore", async (c, session, input) => {
+    const state_id = idOf(textIn(input.fields, "state_id", LONGEST_NAME));
+    const live_sha256 = textIn(input.fields, "live_sha256", 64);
+    // The live version is compared only for a new command. A command that is known gets the answer it got the first time, also
+    // when the restore itself has moved the live version. The digest is part of the command, so another digest is another wish.
+    const shownLive = async (): Promise<void> => {
+      const preview = await read(session.kernel, (kernel) => kernel.call("store.last_good", {}));
+      if (preview.live_sha256 !== live_sha256)
+        throw new ApiError(
+          409,
+          "ERR_STALE_BASE",
+          "the live version has moved since the preview: read the preview again",
+        );
+    };
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "store.restore_good",
+        { state_id },
+        "restore",
+        true,
+        { state_id, live_sha256 },
+        shownLive,
+      ),
+    );
+  });
 
   route(app, server, "GET", "/api/v1/evolve/gaps", async (c) => {
     const since_utc = timeIn(c, "since");
@@ -337,6 +433,9 @@ export function evolveRoutes(app: App, server: Server): void {
   });
 }
 
+/** Intentionally empty: the step before a change when there is none to take, so nothing is looked at first. */
+const NO_STEP = async (): Promise<void> => {};
+
 /**
  * A change of the kernel that the page asks for once, with one command. The kernel repeats its answer for the same command, when the
  * method says so (`sendCommand`). A method that does not repeat is kept here by this server, so its fingerprint must hold no secret.
@@ -350,16 +449,20 @@ export async function changeOnce<T>(
   act: string,
   sendCommand = true,
   fingerprint: Record<string, unknown> = params,
+  /** Runs inside what is done once, before the change: a command that is known gets its first answer, and this step is not run again. */
+  before: () => Promise<void> = NO_STEP,
 ): Promise<T> {
   return server.commands.once(
     session,
     input.commandId,
     { act, ...fingerprint },
     sendCommand ? "asks" : "stays",
-    () =>
-      change(session.kernel, (kernel) =>
+    async () => {
+      await before();
+      return change(session.kernel, (kernel) =>
         kernel.call(method, sendCommand ? { command_id: input.commandId, ...params } : params),
-      ) as Promise<T>,
+      ) as Promise<T>;
+    },
   );
 }
 
@@ -374,21 +477,6 @@ async function flagNow(
     if (error instanceof KernelError && error.code === "ERR_NOT_FOUND") return null;
     throw error;
   }
-}
-
-/** The promoted version of one part: the one that a rollback takes back. A part with none has nothing to take back. */
-async function promotedOf(session: Session, artifact_id: string) {
-  const page = await read(session.kernel, (kernel) =>
-    kernel.call("promotion.candidates", { artifact_id, status: "promoted", limit: 1 }),
-  );
-  const [promoted] = page.items;
-  if (promoted === undefined)
-    throw new ApiError(
-      409,
-      "ERR_INVALID_TRANSITION",
-      "no version of this part is promoted, so there is nothing to roll back",
-    );
-  return promoted;
 }
 
 async function switches(session: Session) {

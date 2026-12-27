@@ -16,7 +16,8 @@ import {
 } from "@harness/cron";
 import { isOn, openQuestions } from "@harness/gateways";
 import { askedChange, type ContractTypes, type KernelClient } from "@harness/protocol";
-import { allChanges, idOf } from "../history/changes.ts";
+import { idOf } from "../history/about.ts";
+import { allChanges } from "../history/changes.ts";
 import type { Language } from "../history/language.ts";
 import { WHATSAPP } from "../work/flags.ts";
 import { lastOf, momentOf, nextOf, runPathOf } from "../work/jobs.ts";
