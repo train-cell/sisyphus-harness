@@ -12,7 +12,7 @@ All are off in a new profile. While one is off, nothing of it is asked and nothi
 |---|---|
 | `evolve.observe` | to read codes and numbers of tasks that have ended. No word of a conversation, a prompt or a file |
 | `evolve.propose` | to try the examples of a weakness, and to propose a change |
-| `evolve.homeostasis` | to keep the 30-day accounts of the plugins, and to mark the ones that nobody uses, whenever `plugins review` is called |
+| `evolve.homeostasis` | to keep the 30-day accounts of the plugins, and to mark the ones that nobody uses, whenever `plugins review` is called, and each night |
 | `evolve.radar` | to read the public release pages of six other agent programs once a day |
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
@@ -44,6 +44,9 @@ python -m harness_evolve <command> --app-home <folder>
 | `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
 | `drift --arm FILE` | compares all live versions with the last good state when that is due |
+
+**What runs by itself, and what does not.** While the lasting program runs (`sisyphus daemon start`, [AWAY.md](AWAY.md#nightly-work)), it does `observe`,
+`learned`, `rollout`, the look at the plugins and `radar` once a night, each only when its switch is on. `propose` and `prove` are begun by a person.
 
 Every answer is JSON, and `flags --text` writes for a person. A command that was stopped goes on where it was when it is started again.
 
@@ -100,6 +103,7 @@ whose price nobody knows does not fit into a limit of money. A model on this com
 
 ## A new tool for what is missing
 
+<!-- check: help it needs a measured model that writes the tool, and asks it -->
 ```bash
 sisyphus grow --writer FILE                    # for the tool that was missing most often
 sisyphus grow --writer FILE count the lines    # for what you need, in your own words
@@ -131,7 +135,8 @@ shown before that it can do large changes (`bench model`, level 2). There is no 
 
 The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
 you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
-asked a second time only when its answer was not there yet. A tool that has failed can be tried again after 24 hours, three times in all.
+asked a second time only when its answer was not there yet. A tool that has failed can be tried again after 24 hours, three times in all
+([source](../../python/harness_evolve/grow/words.py)).
 
 What you have typed goes to the model and is written down nowhere: the contract only says that you have asked for a tool.
 
@@ -207,18 +212,20 @@ learned (`docs/PLAN.md` §11.5, H6):
 
 1. **What is kept:** one row for each request in the table `token_pairs`: the model with its version and quantization, the guess for five
    kinds of text (Greek, English, code, mixed, tools), the limit of that guess, the number of the provider, the window, and the time. No text,
-   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows. A request with a picture, one that was cut
+   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows ([source](../../crates/harness-ledger/src/token_pairs.rs)). A request with a picture, one that was cut
    off, and one whose number cannot be true leave none.
 2. **What is learned:** a factor for each kind of text, from 0.25 to 4. Three of four rows make the factors and the fourth judges them. They
    count only with at least 40 different requests on at least 8 different days (or 200 requests), when the error on the judging rows is below 2 % and
-   smaller than before, and when none of those rows is above the new limit.
-3. **When it ends:** when the newest 40 requests do not fit any more, for example because another tokenizer stands behind the same name, or
+   smaller than before, and when none of those rows is above the new limit
+   ([source](../../crates/harness-tokenizer/src/growth/mod.rs)).
+3. **When it ends:** when the newest 40 requests do not fit any more ([source](../../crates/harness-tokenizer/src/growth/mod.rs)), for example because another tokenizer stands behind the same name, or
    when the provider refuses a request that would have had room. Then the plain guess counts again at once, and learning begins anew.
 4. **What it is used for:** only for the question how full the window is. What a request may cost and what is reserved for it stay the limits
    for the worst case, and nothing that was learned makes them smaller.
 
 It is off until you switch it on. The flag lab does not try it: each of its tasks begins in an empty home, so there is nothing to learn from.
 
+<!-- check: help the second names a model of yours -->
 ```bash
 sisyphus models tokens                                       # what was learned, and whether it would have helped
 sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
@@ -226,7 +233,7 @@ sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it fro
 
 `models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
 more than 80 % of the window, a request was refused as too long, or a conversation was made shorter although more than 10 % less was in the
-window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line. Nothing is switched on by it.
+window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line ([source](../../crates/harness-tokenizer/src/growth/worth.rs)). Nothing is switched on by it.
 
 How good it is depends on what the rows have shown. In our tests the error was 1.5 percent on texts like the ones before. When another project
 began, with texts like none before, its first requests were counted worse, and after 1 to 40 of them the correction ended and the plain

@@ -31,6 +31,24 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **Setting:** `config/mcp.json`
 - **Code:** `packages/mcp/src/program.ts`
 
+## Steps of a run for your own collector (OTLP)
+
+- **Connects to:** The collector that you have set
+- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.
+- **In a new profile:** Off, until you set it up
+- **How to switch it off:** Take the address out of the telemetry file.
+- **Setting:** `config/telemetry.json`
+- **Code:** `crates/harness-kernel/src/provider/transport.rs`
+
+## WhatsApp
+
+- **Connects to:** Wherever that program wants
+- **What it sends:** The answers and the questions of the harness in your own chat, and what you write or say there. They go through a program that somebody else has made, and through WhatsApp.
+- **In a new profile:** Off
+- **How to switch it off:** Turn the switch off, and stop the lasting program.
+- **Setting:** `gateway.whatsapp`
+- **Code:** `packages/cli/src/gateway/voice.ts`
+
 ## Radar of releases
 
 - **Connects to:** Public lists of releases
@@ -39,6 +57,24 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **How to switch it off:** Turn the switch off.
 - **Setting:** `evolve.radar`
 - **Code:** `python/harness_evolve/radar/http.py`
+
+## Browser of a run
+
+- **Connects to:** Only the hosts that you allow in a run
+- **What it sends:** What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.
+- **In a new profile:** Off
+- **How to switch it off:** Turn the switch off.
+- **Setting:** `browser.enabled`
+- **Code:** `packages/browser/src/door.ts`
+
+## Commands on another computer
+
+- **Connects to:** Only the computers that you have stored as a place
+- **What it sends:** The words of a command and the settings that you have named for that computer, encrypted. To find it, your computer asks a DNS server for its address, and that server sees its name. You are asked before each command. What the command does there is held back by nothing of ours.
+- **In a new profile:** Off
+- **How to switch it off:** Turn the switch off, or remove the place.
+- **Setting:** `backend.ssh`
+- **Code:** `crates/harness-trust/src/sandbox/relay.rs`
 
 ## Your phone, over the home network
 

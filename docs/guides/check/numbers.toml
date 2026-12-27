@@ -124,3 +124,35 @@ numbers = ["199", "200", "999"]
 kind = "calculated"
 how = "One run of 200 turns: four spans per turn (turn, attempt, count, context) = 800, plus one tool span for each of the 199 turns with a tool call = 999."
 stored = "no stored file"
+
+[[entry]]
+guide = "WINDOWS.md"
+heading = "How a command is locked in"
+numbers = ["2021"]
+kind = "measured"
+how = "The year in which others published that way, read on their page while this part was written. Nobody has tried it here."
+stored = "no stored file"
+
+[[entry]]
+guide = "AWAY.md"
+heading = "Sleep and the two clocks"
+numbers = ["1,289", "1,303", "254", "699", "706"]
+kind = "measured"
+how = "Three clocks of one Apple computer, read one after the other on 2026-12-26 after days with sleeps in between. The numbers are kept only here."
+stored = "no stored file"
+
+[[entry]]
+guide = "EVOLVE.md"
+heading = "Counting tokens"
+numbers = ["1", "1.5", "3", "30", "40"]
+kind = "measured"
+how = "The learned count over made-up texts of the test folder with the tables of two tokenizers, one of today and one of yesterday. The tests hold the limits; the numbers themselves are kept only here."
+stored = "crates/harness-tokenizer/tests/growth/player.rs"
+
+[[entry]]
+guide = "PROVIDERS.md"
+heading = "A server on this computer that wants a key"
+numbers = ["10", "14,040", "483"]
+kind = "measured"
+how = "The end of one run with one model in oMLX on one Apple computer on 2026-12-27, as the program printed it. It was a trial by hand, and its record is not kept in the repository."
+stored = "no stored file"

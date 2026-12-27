@@ -93,9 +93,10 @@ command to end and ending it.
 By hand on GitHub: **Actions → windows → Run workflow**. It never begins by itself. In a private repository a minute of these computers
 costs more than one on Linux, and it goes off what GitHub gives for a month.
 
-On a Windows computer with Rust 1.100.1 and the build tools of Visual Studio, in the folder of the project:
+On a Windows computer with Rust 1.100.1 ([what the public check takes](../../.github/workflows/windows.yml)) and the build tools of Visual Studio, in the folder of the project:
 
-```text
+<!-- check: reason it runs on Windows, and the guides are checked on macOS -->
+```bash
 cargo test --locked -p harness-trust --lib
 ```
 
@@ -109,7 +110,7 @@ computer for itself. Outside of that folder they make only their containers, whi
 3. The kernel: its socket, its files (`crates/harness-store`) and its path guard (`crates/harness-trust/src/paths`) are written for Unix.
 4. Only then the command line, the page and the installer.
 
-The decision about the container is D68 in `docs/DECISIONS.md`.
+Why it is a container stands in [the decisions](../DECISIONS.md), number `D68`.
 
 ## Where this comes from
 

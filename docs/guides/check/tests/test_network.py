@@ -14,7 +14,7 @@ CACHE = ROOT / ".cache" / "check"
 ROW_IDS = {
     "model_provider", "tool_servers", "tool_programs", "radar_feeds", "home_network", "studio_page",
     "local_api", "webhooks", "local_model_probe", "model_facts", "memory_embedding",
-    "speech_server",
+    "speech_server", "trace_export", "whatsapp", "browser", "other_computers",
     "sandbox_bridge", "test_tools",
 }  # fmt: skip
 

@@ -132,7 +132,7 @@ repository one day, only the links in `README.md`, `README.el.md`, `ARCHITECTURE
 | --- | --- |
 | macOS on Apple silicon | Tested, on one computer |
 | Linux (Ubuntu 24.04) | Prepared in the public check, and untested until that check has run (`.github/workflows/ci.yml`) |
-| Windows | Not supported yet. Optional, after the first release (`docs/PLAN.md`, O7) |
+| Windows | Not supported yet. Its rules are written, and nothing of them has run there ([WINDOWS.md](WINDOWS.md)). Optional, after the first release |
 
 The public check (CI) is written and switched off as long as the repository is private.
 

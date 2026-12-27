@@ -942,13 +942,13 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
     scope: "person",
     answer: "none",
-    missing: "the WhatsApp gateway is not built yet",
+    missing: "the page does not show the WhatsApp channel yet; the command `gateway whatsapp` does",
   }),
   row("POST", "/api/v1/gateways/whatsapp/pair", "gateways", "local", {
     scope: "person",
     command: true,
     answer: "none",
-    missing: "the WhatsApp gateway is not built yet",
+    missing: "a phone is paired with WhatsApp only at the terminal, with `gateway whatsapp setup`",
   }),
   // The engines of the voice program that are there and those that are not. Asking starts none of them and gives no sound.
   row("GET", "/api/v1/voice", "voice", "session", {

@@ -49,8 +49,16 @@ You need none of these for the first run. Add each one when you want it.
   the harness does not start it.
 - **A model of a provider.** `sisyphus models add` sets it up, and `sisyphus key set` keeps your key. The file of the models has only the
   name of the key, never the key itself. [PROVIDERS.md](PROVIDERS.md) goes through it step by step.
-- **The page in the browser.** `sisyphus web` opens it at `http://127.0.0.1:7420`, for this computer only ([WEB.md](WEB.md)).
+- **The page in the browser.** `sisyphus web` opens it at `http://127.0.0.1:7420`, for this computer only ([STUDIO.md](STUDIO.md)).
 - **Voice** is a program of its own, and needs speech models that you bring ([VOICE.md](VOICE.md)).
+- **Work without you.** `sisyphus daemon start` starts a program that stays on: it begins your [jobs](CRON.md) at their time, does the nightly work,
+  and keeps the WhatsApp channel open. `sisyphus away on` keeps the computer awake meanwhile. Nothing starts either of them for you
+  ([AWAY.md](AWAY.md)).
+- **WhatsApp** gives it work from your own chat, and brings its questions to you. It needs a library that you install yourself, and nobody has tried
+  it with a real account yet ([WHATSAPP.md](WHATSAPP.md)).
+- **Other places to work:** a container or another computer for commands ([BACKENDS.md](BACKENDS.md)), a browser for a run
+  ([BROWSER.md](BROWSER.md)), and your editor ([ACP.md](ACP.md)). Each is off until you switch it on.
+- **An app for macOS** puts the page into a window of its own. You build it yourself ([DESKTOP.md](DESKTOP.md)).
 - **Other programs and webhooks** can give work through a local door that is closed until you open it ([GATEWAYS.md](GATEWAYS.md)).
 - **Search by meaning** in your notes needs an embedding model, which turns words into numbers, on this computer. Without one the notes are searched
   by their words ([MEMORY.md](MEMORY.md)).
@@ -195,7 +203,11 @@ names and secrets ([plan](../PLAN.md)).
 
 ## What does not exist yet
 
+<!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
+
 - An installer, an update and an uninstaller. To remove the harness, delete the clone and the folder `.sisyphus`.
-- A service that works while you are away, so nothing starts by itself at a set time.
-- WhatsApp or another way to it from outside, and the app for the phone and for the desktop.
-- A result with a real model. Every test so far used recorded or played answers.
+- A page for the phone. The door for one is there, and nothing that you could open on the phone.
+- The pages for what the harness has learned and changed. The terminal has them: `sisyphus evolve` and `sisyphus history --changes`.
+- Changes of its own code, and a public list of plugins.
+- A measured result with a real model. The tests use recorded or played answers. One model on one computer has done
+  [a few small tasks by hand](PROVIDERS.md#a-server-on-this-computer-that-wants-a-key), and that is no measurement.

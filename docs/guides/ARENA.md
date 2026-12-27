@@ -318,10 +318,10 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 
 ### This harness as an arm
 
-Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement (plan
-§4 rule 6). They are the same program with the same settings. The second one runs with `--all-off`: every switch counts as off, and nothing
+Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement ([`docs/PLAN.md`](../PLAN.md), §4 rule 6). They are the same program with the same settings. The second one runs with `--all-off`: every switch counts as off, and nothing
 that was learned counts.
 
+<!-- check: parse -->
 ```json
 [
   {"name": "ours", "version": "0.4.0", "adapter": "ours",

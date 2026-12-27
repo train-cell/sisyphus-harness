@@ -17,12 +17,6 @@ GUIDES = ROOT / "docs" / "guides"
 # These two are about the build itself: how it is done with agents, and how a person reads Ring 0
 # before the seal. They name its parts because their readers look them up there.
 ABOUT_THE_BUILD = {"BUILD-AGENTS.md", "RING0-REVIEW.md"}
-# The words with their reason: the place where a reader finds the number is named by its row.
-ALLOWED = {
-    ("README.md", "M8.4"): "the row of the evidence ledger that holds the number",
-    ("README.el.md", "M8.4"): "the row of the evidence ledger that holds the number",
-    ("REAL-TESTS.md", "M8.4"): "the row of the evidence ledger that holds the number",
-}
 BUILD_WORDS = [
     (re.compile(r"\bM\d\.\d+(?:-R\d+)?\b"), "a part of the build"),
     (re.compile(r"\bmilestone M\d\b|\bgate M\d\b", re.IGNORECASE), "a stage of the build"),
@@ -47,7 +41,6 @@ def build_words(name: str, text: str) -> list[str]:
         f"{name}:{shown.count(chr(10), 0, match.start()) + 1}: {match.group()!r} is {what}"
         for pattern, what in BUILD_WORDS
         for match in pattern.finditer(shown)
-        if (name, match.group()) not in ALLOWED
     ]
 
 
@@ -66,13 +59,3 @@ def test_a_word_of_the_build_is_seen_and_code_is_left_alone() -> None:
         "X.md:1: 'D45' is a decision by its number, without a link",
         "X.md:5: 'on this branch' is a branch",
     ]
-
-
-def test_every_exception_is_still_needed() -> None:
-    left = [
-        f"{name}: {word}"
-        for name, word in ALLOWED
-        if (path := next((one for one in for_people() if one.name == name), None)) is not None
-        and word not in path.read_text(encoding="utf-8")
-    ]
-    assert left == []

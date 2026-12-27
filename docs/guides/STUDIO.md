@@ -103,8 +103,11 @@ sisyphus devices                                          # the paired phones, a
 sisyphus devices allow ID                                 # or: disallow ID, remove ID
 ```
 
+**There is no page for a phone yet.** This opens the door for one: what the HTTPS address serves are the routes that a phone may use, and nothing that
+you could open there. So today only a program on the phone can come in.
+
 You ask for the invitation in a session at this computer: four words, good for one phone and for two minutes. They end when you sign out.
-The phone types them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.
+The phone gives them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.
 
 - A phone reads the rows that [API.md](API.md) marks as mobile, and no others. It never gets the switches of this computer, the keys, the
   persona or the list of the devices.
@@ -176,10 +179,10 @@ lines here: what it does, its default, its cost and the way back. A line with no
 εδώ ως τέσσερις γραμμές: τι κάνει, τι ισχύει στην αρχή, τι κοστίζει και πώς γυρίζεις πίσω. Όποια δεν έχει κάτι να πει, λείπει.
 
 ### Settings (Ρυθμίσεις) — `/settings`
-- **What it does** (Τι κάνει): Three switches: evolution, growth and automatic promotion. It also shows away mode, what waits for your yes, and what is missing here. The switch for growth is here already, and the growing itself is not built yet. — Τρεις διακόπτες: εξέλιξη, ανάπτυξη και αυτόματη προαγωγή. Δείχνει και τη λειτουργία απουσίας, τι περιμένει το ναι σου και τι λείπει εδώ. Ο διακόπτης της ανάπτυξης υπάρχει ήδη, αλλά η ίδια η ανάπτυξη δεν έχει φτιαχτεί ακόμη.
+- **What it does** (Τι κάνει): Three switches: evolution, growth and automatic promotion. It also shows away mode, what waits for your yes, and what is missing here. While the switch for growth is on, `sisyphus grow` may make a new tool in the terminal. The page has no button for it. — Τρεις διακόπτες: εξέλιξη, ανάπτυξη και αυτόματη προαγωγή. Δείχνει και τη λειτουργία απουσίας, τι περιμένει το ναι σου και τι λείπει εδώ. Όσο ο διακόπτης της ανάπτυξης είναι ανοιχτός, η `sisyphus grow` μπορεί να φτιάξει ένα νέο εργαλείο στο τερματικό. Η σελίδα δεν έχει κουμπί γι' αυτό.
 - **Default** (Προεπιλογή): All three are off. A settings file that is missing or broken counts as off. — Και οι τρεις είναι κλειστοί. Αν το αρχείο της ρύθμισης λείπει ή έχει χαλάσει, μετρούν ως κλειστοί.
 - **Cost** (Κόστος): Not measured yet for evolution and growth. The switch of automatic promotion spends nothing by itself. — Για την εξέλιξη και την ανάπτυξη δεν έχει μετρηθεί ακόμη. Ο διακόπτης της αυτόματης προαγωγής δεν ξοδεύει τίποτα μόνος του.
-- **Way back** (Πώς γυρίζει πίσω): Switch it off again here. Away mode is only shown: there is no button and no command for it yet. — Κλείσε τον διακόπτη ξανά εδώ. Η λειτουργία απουσίας μόνο φαίνεται: δεν υπάρχει ακόμη κουμπί ή εντολή γι' αυτήν.
+- **Way back** (Πώς γυρίζει πίσω): Switch it off again here. Away mode is only shown here: its button is on its own page (`/settings/away`), and its command is `sisyphus away`. — Κλείσε τον διακόπτη ξανά εδώ. Η λειτουργία απουσίας εδώ μόνο φαίνεται: το κουμπί της είναι στη δική της σελίδα (`/settings/away`), και η εντολή της είναι η `sisyphus away`.
 
 ### Models and keys (Μοντέλα και κλειδιά) — `/settings/models`
 - **What it does** (Τι κάνει): Shows the models and their providers, changes the default model, and saves or removes the key of a provider. A key is never shown again. — Δείχνει τα μοντέλα και τους παρόχους τους, αλλάζει το προεπιλεγμένο μοντέλο, και αποθηκεύει ή σβήνει το κλειδί ενός παρόχου. Ένα κλειδί δεν φαίνεται ποτέ ξανά.
@@ -241,11 +244,11 @@ lines here: what it does, its default, its cost and the way back. A line with no
 
 ### Scheduled jobs (Προγραμματισμένες δουλειές) — `/settings/jobs`
 - **What it does** (Τι κάνει): Shows the jobs with their state and their next moments. You pause a job, resume it, ask for one run now, or make a new job. A new job is saved only after you have seen its next moments and said yes. — Δείχνει τις δουλειές, την κατάστασή τους και τις επόμενες φορές τους. Σταματάς μια δουλειά για λίγο, τη συνεχίζεις, ζητάς μία εκτέλεση τώρα, ή φτιάχνεις νέα. Μια νέα αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι.
-- **Default** (Προεπιλογή): No program starts the jobs yet, so what you save here waits. A new job says a text, and asks no model. — Κανένα πρόγραμμα δεν ξεκινά ακόμη τις δουλειές, οπότε όσα αποθηκεύεις εδώ περιμένουν. Μια νέα δουλειά λέει ένα κείμενο, και δεν ρωτά κανένα μοντέλο.
+- **Default** (Προεπιλογή): The jobs start while the lasting program runs (`sisyphus daemon start`). When it does not, the page says so, and what you save here waits. A job that you make here says a text, and asks no model. One that works on a project is made in the terminal (`sisyphus cron task`). — Οι δουλειές ξεκινούν όσο τρέχει το πρόγραμμα που μένει ανοιχτό (`sisyphus daemon start`). Όταν δεν τρέχει, η σελίδα το λέει, και όσα αποθηκεύεις εδώ περιμένουν. Μια δουλειά που φτιάχνεις εδώ λέει ένα κείμενο, και δεν ρωτά κανένα μοντέλο. Όποια δουλεύει πάνω σε ένα έργο τη φτιάχνεις στο τερματικό (`sisyphus cron task`).
 - **Way back** (Πώς γυρίζει πίσω): Pause the job. When you resume it, the schedule goes on from then, and what came during the pause does not run. A job cannot be deleted here. — Σταμάτησέ την για λίγο. Όταν τη συνεχίσεις, οι ώρες της μετρούν από τότε, και ό,τι ήρθε στο μεταξύ δεν τρέχει. Από εδώ δεν σβήνεται καμία δουλειά.
 
 ### Channels and webhooks (Κανάλια και webhooks) — `/settings/channels`
-- **What it does** (Τι κάνει): Shows the phones that are connected and the webhooks. You connect or disconnect a phone, and add a webhook or take it away. WhatsApp is not part of this version. — Δείχνει τα συνδεδεμένα τηλέφωνα και τα webhooks. Συνδέεις ή αποσυνδέεις ένα τηλέφωνο, και προσθέτεις ή αφαιρείς ένα webhook. Το WhatsApp δεν υπάρχει σε αυτή την έκδοση.
+- **What it does** (Τι κάνει): Shows the phones that are connected and the webhooks. You connect or disconnect a phone, and add a webhook or take it away. The page does not know WhatsApp yet, and says that it is not a part of this version. It is there, and you set it up in the terminal ([WHATSAPP](WHATSAPP.md)). — Δείχνει τα συνδεδεμένα τηλέφωνα και τα webhooks. Συνδέεις ή αποσυνδέεις ένα τηλέφωνο, και προσθέτεις ή αφαιρείς ένα webhook. Η σελίδα δεν ξέρει ακόμη το WhatsApp, και λέει ότι δεν υπάρχει σε αυτή την έκδοση. Υπάρχει, και το ρυθμίζεις στο τερματικό ([WHATSAPP](WHATSAPP.md)).
 - **Default** (Προεπιλογή): A connected phone only reads. You choose whether it may also answer for you. — Ένα συνδεδεμένο τηλέφωνο μόνο διαβάζει. Εσύ διαλέγεις αν μπορεί και να απαντά για σένα.
 - **Way back** (Πώς γυρίζει πίσω): Disconnect the phone, and it sees nothing more. Take the webhook away, and messages to its address are refused and its secret is deleted. You can add both again. — Αποσύνδεσε το τηλέφωνο, και δεν βλέπει πια τίποτα. Αφαίρεσε το webhook, και όσα μηνύματα έρχονται στη διεύθυνσή του δεν γίνονται δεκτά, και το μυστικό του σβήνεται. Μπορείς να τα προσθέσεις ξανά.
 

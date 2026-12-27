@@ -141,11 +141,15 @@ def test_r80_the_release_channels_and_the_owner_signing_are_named() -> None:
     assert "owner" in section
 
 
-def test_r81_web_names_no_tunnel_the_phone_limit_and_whatsapp_not_built() -> None:
+def test_r81_web_names_no_tunnel_the_phone_limit_and_whatsapp_as_the_only_way_from_outside() -> (
+    None
+):
     body = text("docs/guides/WEB.md")
     assert "No tunnel is used by the harness" in body
     assert "A phone is not served on the local address" in body
-    assert "WhatsApp is the only way planned" in body and "it is not built yet" in body
+    away = re.sub(r"\s+", " ", body)
+    assert "[WhatsApp](WHATSAPP.md) is the only way from outside" in away
+    assert "it is off until you switch it on" in away
 
 
 def test_r84_contribute_has_its_build_test_and_checks_sections() -> None:
@@ -196,15 +200,26 @@ GREEK_GUIDE = {
         "Σημειώσεις": ["tools.recall", "tools.note"],
         "Η σελίδα": ["{command} web", "Από το τηλέφωνο"],
         "Φωνή": ["χωρίς να στέλνει τη φωνή σου πουθενά"],
-        "Πώς σβήνεις τα πάντα": ["learn off", "evolve off", "external off", "plugin off", "cancel"],
+        "Όσο λείπεις": ["cron add", "daemon start", "away on", "Στην αρχή τίποτα δεν ξεκινά"],
+        "Πώς σβήνεις τα πάντα": [
+            "learn off",
+            "evolve off",
+            "external off",
+            "plugin off",
+            "cancel",
+            "daemon stop",
+        ],
     },
     "R50": {
         "WhatsApp": [
-            "Δεν υπάρχει ακόμα",
+            "ο μόνος τρόπος να μιλάς",
+            "κλειστό μέχρι να το ανοίξεις",
+            "Κανείς δεν το έχει συνδέσει ακόμα με αληθινό λογαριασμό",
             "να κλείσει έναν λογαριασμό",
             "δεν είναι μέσα στο έργο",
             "ελέγχει την έκδοσή του, την άδειά του",
             "σε ξεχωριστό αντίγραφο",
+            "deny-approvals",
         ],
     },
     "R51": {
@@ -250,45 +265,6 @@ def test_r44_only_the_named_pages_would_lose_a_link_with_the_papers_of_the_build
 
     assert lose == {"docs/guides/CONTRIBUTE.md", *re.findall(r"`([A-Z][\w.]+\.md)`", named)}
     assert "`docs/MORNING-REPORT.md`" in named
-
-
-# The parts that nobody has built yet, in the words of each text that a person begins with (R76).
-MISSING = {
-    ("README.md", "**Not there yet:**"): [
-        "installers and updates",
-        "to its own code",
-        "WhatsApp",
-        "an app for the phone and for the desktop",
-    ],
-    ("README.el.md", "**Δεν υπάρχουν ακόμα:**"): [
-        "αρχεία εγκατάστασης και ενημερώσεις",
-        "στον δικό του κώδικα",
-        "WhatsApp",
-        "εφαρμογή για το τηλέφωνο και τον υπολογιστή",
-    ],
-    ("docs/guides/USE.md", "## What does not exist yet"): [
-        "An installer, an update and an uninstaller",
-        "A service that works while you are away",
-        "WhatsApp",
-        "the app for the phone and for the desktop",
-        "A result with a real model",
-    ],
-    ("docs/guides/GREEK.md", "## Τι δεν υπάρχει ακόμα"): [
-        "Αρχείο εγκατάστασης, αυτόματη ενημέρωση και απεγκατάσταση",
-        "Υπηρεσία που δουλεύει όσο λείπεις",
-        "Το WhatsApp",
-        "η εφαρμογή για το τηλέφωνο και τον υπολογιστή",
-        "Αποτέλεσμα με αληθινό μοντέλο",
-    ],
-}
-
-
-@pytest.mark.parametrize(("path", "mark"), MISSING, ids=lambda value: value)
-def test_r76_what_nobody_has_built_yet_is_named_as_missing(path: str, mark: str) -> None:
-    after = re.sub(r"\s+", " ", text(path).split(mark, 1)[1].split("\n## ", 1)[0])
-
-    for thing in MISSING[(path, mark)]:
-        assert thing in after, thing
 
 
 def test_r82_the_guides_say_where_a_key_is_and_that_no_file_has_one() -> None:

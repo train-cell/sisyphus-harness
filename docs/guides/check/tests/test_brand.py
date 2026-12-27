@@ -8,6 +8,7 @@ change them. The last test here names each text that is left behind.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -54,6 +55,7 @@ KNOWN = {
     "python/harness_protocol/ability_generated.py": "made from that schema",
     "python/tests/harness_memory/questions.toml": "a question of a person in a collection of texts",
     ".github/ISSUE_TEMPLATE/problem.yml": "a form for people, and GitHub fills in no name",
+    "apps/desktop/src-tauri/tauri.conf.json": "written by hand, and compared with brand.toml below",
 }
 TITLES = {
     "README.md": "# {name}\n",
@@ -77,6 +79,13 @@ def renamed_root(folder: Path) -> Path:
 def old_names() -> re.Pattern[str]:
     prefix = re.escape(BRAND["reference_prefix"])
     return re.compile(rf"(?i:{re.escape(BRAND['name'])})|\b{prefix}-|\b{prefix}\b")
+
+
+def test_the_settings_of_the_desktop_app_have_the_name_of_the_brand() -> None:
+    settings = json.loads((REPO / "apps/desktop/src-tauri/tauri.conf.json").read_text("utf-8"))
+
+    assert settings["productName"] == BRAND["name"]
+    assert settings["identifier"] == BRAND["bundle_id"]
 
 
 def texts_left_behind(brand: dict[str, str]) -> list[str]:

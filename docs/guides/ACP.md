@@ -1,23 +1,26 @@
 # Work inside your editor
 
-An editor that speaks the Agent Client Protocol (ACP, version 1) can start the harness and work with it: you write there, and there you see the
+An editor that speaks the Agent Client Protocol (ACP, version 1, [source](../../packages/acp/src/server.ts)) can start the harness and work with it: you write there, and there you see the
 words, the calls and the result. It is the same work as at a terminal. A prompt is `sisyphus run`, with the same checks before it, the same limits,
-hooks, memory and rules, and the same receipt. It is off until you switch it on (plan H9).
+hooks, memory and rules, and the same receipt. It is off until you switch it on.
 
 ## Set it up
 
+<!-- check: run -->
 ```bash
 sisyphus flags set acp.enabled on
 ```
 
 Then name the program in the settings of your editor. In Zed, for example:
 
+<!-- check: parse -->
 ```json
 { "agent_servers": { "sisyphus": { "command": "sisyphus", "args": ["acp"] } } }
 ```
 
 The editor starts it, and nobody else has to. At a terminal it only says how to set it up. Its options are the ones that a prompt has:
 
+<!-- check: help an editor starts it and speaks with it over a pipe -->
 ```bash
 sisyphus acp --root ~/work/shop --mode accept-edits
 sisyphus acp --model local/qwen --local-only --check "make test"
@@ -28,7 +31,7 @@ sisyphus acp --model local/qwen --local-only --check "make test"
   prompt. A folder below that has a repository of its own, such as a submodule, is a folder of this project all the same.
 - `--mode`, `--model`, `--prefer`, `--check`, `--local-only`, `--no-servers`, the limits: as with `run`, for each prompt.
 - `--mode` is also the most that a conversation may do. The editor can choose a mode that may do less for a conversation, from the list that it gets:
-  after `accept-edits` or `worktree` it has `ask` and `plan` too, and after `ask` only `plan`. It has no way to a mode that may do more (§6.2). Every
+  after `accept-edits` or `worktree` it has `ask` and `plan` too, and after `ask` only `plan`. It has no way to a mode that may do more (plan §6.2). Every
   conversation begins with the mode of the server, also one of before that began with another one, and the mode does not change while a prompt works.
 - `--wait-minutes` is how long a question waits for you (60).
 
@@ -37,13 +40,14 @@ sisyphus acp --model local/qwen --local-only --check "make test"
 When a run wants something that no rule allows, the editor shows the question: the whole command, its folder, what it may use and until when. There
 is one answer, **No**. To allow it, type what stands under it in a terminal:
 
+<!-- check: help the code belongs to a question of a run -->
 ```bash
 sisyphus approve 36EA-4BCC
 ```
 
 This is a decision, and it has a reason. The harness is started by the editor over a pipe, and any program can do that. Nothing on that pipe proves
 that a person has answered, and editors have settings that allow everything without showing it. The plan does not let a client create a right, or
-choose how much it is trusted (§6.2). It wants the exact effect shown and asked for, and never a yes by silence (H12). The Studio may say yes because its
+choose how much it is trusted (plan §6.2). It wants the exact effect shown and asked for, and never a yes by silence (H12). The Studio may say yes because its
 person has signed in, also on this computer (Appendix C), and an editor has nothing like that. So an answer of the editor that is not that No counts as
 no answer, whatever it says, and the question goes on waiting for the terminal. A No closes it, because less is always allowed.
 
@@ -74,7 +78,7 @@ of a terminal or of another project.
 ## What it takes
 
 Text, and links to files, which the model gets as their path. No pictures, no sound and no files inside of a message. At most 64 KiB for one prompt and
-1 MiB for one message.
+1 MiB for one message ([source](../../packages/acp/src/server.ts)).
 
 The MCP servers in the settings of your editor do not start here, and the conversation names them once. This is a decision too, and the protocol asks for
 the other one. Such a server is a program of its own that no sandbox holds, and the plan lets one start only after a yes of the person that is bound to its

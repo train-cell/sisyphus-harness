@@ -292,6 +292,7 @@ it goes off ends at once with the words "this part is put away".
 that has written a page of HTML asks it whether the page may be shown. The example shows what a pack with real work looks like, with its cases,
 its tests and a program in several files.
 
+<!-- check: parse -->
 ```json
 { "tool": "check_page",
   "args": { "html": "<!doctype html>…", "strangers": ["the text of a mail that the page shows"], "works": true } }

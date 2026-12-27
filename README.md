@@ -32,7 +32,8 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 >
 > - **Proven with tests:** the harness itself. 50 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
 > - **Not proven yet:** that it is useful, which means more correct work for each hour and each euro. Only work with a real model can show that.
->   Every model in the tests was a played one, with answers written in advance, and no provider on the internet was ever asked.
+>   Every model in the tests was a played one, with answers written in advance, and no provider on the internet was ever asked. One model on one
+>   computer has done a few small tasks by hand ([what it said](docs/guides/PROVIDERS.md#a-server-on-this-computer-that-wants-a-key)). That is no measurement.
 > - **Tested on** macOS with Apple silicon only. Nobody has tried it on Linux, and it does not work on Windows yet.
 > - **Try it in one command, without a model or an account:** `sisyphus demo --offline`, after [the installation](#start-from-a-clone).
 
@@ -171,7 +172,8 @@ In the mode `ask`, which you get when you name none, it asks before every change
 ## What leaves your computer
 
 **Nothing, until you allow it.** Work stays on this computer until you set up a model somewhere else and choose it. Then what that model reads goes to its
-provider, and a run says so before it begins. The commands of a run have no network at all.
+provider, and a run says so before it begins. The commands of a run have no network on this computer. Two things that you can switch on do go
+out, and each asks you: [a browser](docs/guides/BROWSER.md), about every host, and [commands on another computer](docs/guides/BACKENDS.md), about every one.
 
 - **There is no telemetry.** The program sends no numbers about its use and no report of a mistake, and it looks for no update.
   `sisyphus doctor --bundle FILE` writes a file for somebody who helps you. It shows first what is in it, and it sends the file nowhere.
@@ -198,13 +200,15 @@ flowchart LR
     steps -->|"harm"| back["Goes back<br/>by itself"]
 ```
 
-- **Off until you say so.** `sisyphus evolve on` lets it watch and propose, and `sisyphus evolve off` ends that. Nothing of it starts by itself: a
-  person starts each step, and no program works at night yet.
+- **Off until you say so.** `sisyphus evolve on` lets it watch and propose, and `sisyphus evolve off` ends that. Nothing of it starts by itself until
+  you start [the lasting program](docs/guides/AWAY.md) with `sisyphus daemon start`. That one watches at night, and takes a change that you have accepted from
+  step to step. A proposal and its trial are still begun by a person.
 - **One change of one part.** The kernel compares the two versions itself, so a proposal cannot hide a second change or ask for more rights.
 - **Three rings.** Skills, rules and settings (Ring 2A) may one day come into use without a question, if you allow it. New tools and the code
   of the harness (Rings 2B and 1) always wait for a person. The protected core (Ring 0) is never changed this way.
 - **What exists today:** every step for Ring 2A, each tested with played models. `sisyphus eval pilot all` plays the whole way in one piece, also with
-  a bad change that has to go back by itself ([results](docs/PILOT.md)). Changing its own code does not exist yet.
+  a bad change that has to go back by itself ([results](docs/PILOT.md)). `sisyphus grow` lets a strong model write a new tool, which then waits for its
+  trial and your yes. Changing its own code does not exist yet.
 
 More: [proposals](docs/guides/EVOLVE.md) · [the judge](docs/guides/PROMOTION.md) · [the arena that compares two ways of
 working](docs/guides/ARENA.md)
@@ -220,27 +224,29 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 | Cost | a choice among the models that you list: the fastest that has proven itself, or the cheapest with `--prefer economy`; a budget before each call, every token counted | [CLI](docs/guides/CLI.md#which-model-does-a-task) |
 | Teams | a planner, several agents at once or a script, and a second model that reviews | [CLI](docs/guides/CLI.md#several-agents-on-one-task) |
 | Memory | notes in files that you can read, a search in them and in old conversations, lessons from your corrections; each is off until you switch it on | [MEMORY](docs/guides/MEMORY.md), [CLI](docs/guides/CLI.md) |
-| Browser (the Studio) | begin, follow, review and approve runs beside each other, with files, a terminal and a preview; the history with each turn, its cost and its steps in time; notes, models and settings. Only this computer reaches it, unless you start it with `--home-lan` for your phone | [STUDIO](docs/guides/STUDIO.md) |
-| Other programs | a local API like the one of OpenAI, and the whole API of the Studio | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
+| Browser (the Studio) | begin, follow, review and approve runs beside each other, with files, a terminal and a preview; the history with each turn, its cost and its steps in time; notes, models and settings. Only this computer reaches it | [STUDIO](docs/guides/STUDIO.md) |
+| While you are away | jobs at a time that you say or after an event, the nightly work, and away mode, which keeps the computer awake. They work while the lasting program runs, and only you start that | [CRON](docs/guides/CRON.md), [AWAY](docs/guides/AWAY.md) |
+| WhatsApp | tasks, answers and your yes or no in your own chat. Tested with a played one: no real account was ever connected | [WHATSAPP](docs/guides/WHATSAPP.md) |
+| Other places to work | commands in a container or on another computer, a browser for a run, work inside an editor. No real Docker and no real editor was part of a test | [BACKENDS](docs/guides/BACKENDS.md), [BROWSER](docs/guides/BROWSER.md), [ACP](docs/guides/ACP.md) |
+| Other programs | a local API like the one of OpenAI, signed webhooks that start jobs of yours, and the whole API of the Studio | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
 | Plugins | a kit with eight templates and a check, and an account of which plugins nobody needs | [PLUGINS](docs/guides/PLUGINS.md) |
-| Self-improvement | your yes, your no, the history, the way back and what it costs. All other steps are started by hand with `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
+| Self-improvement | your yes, your no, the history, the way back, what it costs, and a new tool with `grow`. Proposals and trials are started by hand with `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Benchmarks | what this computer can do at once, and what a model can do here | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
-**Built and tested, and not reached by `sisyphus` yet:** [jobs with a time](docs/guides/CRON.md) can be made and stopped in the browser, and
-nothing starts them. So a [signed webhook](docs/guides/GATEWAYS.md) is received and starts nothing.
-[Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
-programs; their guides show how to start them. [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You
-build it yourself, it is not signed, and no person has looked at it on a screen yet.
+**Built and tested, and not a part of the command `sisyphus`:** [speech in Greek and English](docs/guides/VOICE.md), which only the WhatsApp channel uses,
+and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md). Their guides show how to start them.
+[The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You build it yourself, it is not signed, and no person has
+looked at it on a screen yet.
 
-<!-- Open until their parts land: the installers, the sharing of plugins, your changes that stay beside an update. -->
-**Not there yet:** installers and updates, changes of the harness to its own code, WhatsApp, the pages for what the harness has learned, an app for
-the phone and for the desktop, and a public list of plugins.
+<!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
+**Not there yet:** installers and updates, changes of the harness to its own code, the pages for what the harness has learned, a page for a phone,
+and a public list of plugins. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
 
 ## Numbers, and where they come from
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in the last full check | 18,221 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M7.7 |
+| Tests in one full check | 18,221 passed | `scripts/check.sh --full` at `8fb433aeb076`, [evidence ledger](docs/EVIDENCE-LEDGER.md) |
 | A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
 | What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
@@ -253,7 +259,7 @@ places still miss theirs. [Real tests](docs/guides/REAL-TESTS.md) counts them an
 ## How it is built
 
 ```text
-Surfaces      terminal · scripts and CI · browser · local API
+Surfaces      terminal · scripts and CI · browser · desktop app · editor · WhatsApp · local API
 Runtime       TypeScript   agent loop, context, tools, router, teams, hooks
 Trust kernel  Rust         Ring 0: permissions, sandbox, secrets, approvals, budgets, ledger
 Learning      Python       arena and judge (Ring 0), evolution, memory, voice
@@ -276,7 +282,8 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | M7 · Studio, phone, desktop | the whole work in the browser and beside you | 5 of 7 | open |
 | M8 · Release 1.0 | installers, guides, final report | 3 of 6 | open |
 
-Several of the open parts are written. Some wait for a review, others for the last full check. [HANDOFF](docs/HANDOFF.md) says exactly which, and what comes next.
+This is the state at the commit that stands beside the tests above. Several of the open parts are written, and wait for a review or for the last full
+check. [HANDOFF](docs/HANDOFF.md) says exactly which, and what comes next.
 
 Every finished part has a page in [docs/trace](docs/trace) that links each demand of the plan to its code, its test and its result, and
 `scripts/trace.py` checks these links. Most of the code was written and reviewed by language models (Claude) under the direction of one
@@ -288,9 +295,10 @@ person.
 | --- | --- |
 | Begin | [USE](docs/guides/USE.md), step by step · [GREEK](docs/guides/GREEK.md), the same in plain Greek · [PROVIDERS](docs/guides/PROVIDERS.md), a model here or on the internet |
 | Use it | [CLI](docs/guides/CLI.md) · [STUDIO](docs/guides/STUDIO.md), the page · [MEMORY](docs/guides/MEMORY.md) · [SKILLS](docs/guides/SKILLS.md) · [PLUGINS](docs/guides/PLUGINS.md) · [CRON](docs/guides/CRON.md) · [GATEWAYS](docs/guides/GATEWAYS.md) · [VOICE](docs/guides/VOICE.md) |
+| Let it work elsewhere, or without you | [AWAY](docs/guides/AWAY.md) · [WHATSAPP](docs/guides/WHATSAPP.md) · [BACKENDS](docs/guides/BACKENDS.md), a container or another computer · [BROWSER](docs/guides/BROWSER.md) · [ACP](docs/guides/ACP.md), your editor · [DESKTOP](docs/guides/DESKTOP.md) |
 | Know what it may do | [NETWORK](docs/NETWORK.md) · [SECURITY](SECURITY.md) · [ABILITY](docs/guides/ABILITY.md), what a model may change here |
 | Understand how it learns | [EVOLVE](docs/guides/EVOLVE.md) · [PROMOTION](docs/guides/PROMOTION.md) · [ARENA](docs/guides/ARENA.md) · [PILOT](docs/PILOT.md) · [DISTILLATION](docs/guides/DISTILLATION.md) · [BENCHMARKS](docs/BENCHMARKS.md) |
-| Work on it | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), the rules · [GOVERNANCE](GOVERNANCE.md), who decides · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [WEB](docs/guides/WEB.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
+| Work on it | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), the rules · [GOVERNANCE](GOVERNANCE.md), who decides · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [WEB](docs/guides/WEB.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [WINDOWS](docs/guides/WINDOWS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
 | Check it before you trust it | [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [evidence ledger](docs/EVIDENCE-LEDGER.md) · [experiments](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Know why it is as it is | [PLAN](docs/PLAN.md) · [DECISIONS](docs/DECISIONS.md) · [the commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 

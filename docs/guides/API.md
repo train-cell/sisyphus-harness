@@ -192,8 +192,8 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is not built yet |
-| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is not built yet |
+| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the page does not show the WhatsApp channel yet; the command `gateway whatsapp` does |
+| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: a phone is paired with WhatsApp only at the terminal, with `gateway whatsapp setup` |
 
 ## Voice
 

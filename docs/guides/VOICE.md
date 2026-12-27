@@ -4,8 +4,8 @@ A voice note becomes a request, and an answer can come back as sound. Everything
 you have installed yourself. The harness downloads nothing and brings no model. Whenever something is missing or fails, you are asked to
 write, or the answer stays text.
 
-Both parts are off: the flags `voice.hear` and `voice.speak`. **No command, page or channel of the program uses them yet**, so `sisyphus flags` does not
-know them either. What works is the program `python -m harness_voice` and the package `packages/voice`, which are described here.
+Both parts are off: the flags `voice.hear` and `voice.speak`. **Only the [WhatsApp](WHATSAPP.md) channel uses them.** No command and no page of the program
+listens or speaks yet. The channel asks the program `python -m harness_voice` through the package `packages/voice`, and both are described here.
 
 ## What you need
 

@@ -34,6 +34,41 @@ as in a run: up to ten minutes until its first word, and up to two between two p
 When the check says that a call comes as text, the server does not know how this model writes its calls. Ollama needs a model whose page
 names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-tool-choice` with the `--tool-call-parser` of the model.
 
+## A server on this computer that wants a key
+
+Some servers on your own computer ask for a key too. oMLX does, and it listens at `http://127.0.0.1:8000/v1` when you change nothing.
+
+<!-- check: help the second line keeps a key in the keychain of this computer, and the last one needs the server -->
+```bash
+sisyphus models add omlx MODEL --address http://127.0.0.1:8000/v1 --key omlx-key
+sisyphus key set omlx-key                     # asks for the key, or takes it from a file: < key.txt
+sisyphus models use omlx/MODEL
+sisyphus run --mode ask "What is in this folder?"
+```
+
+- **The key stands in no command.** `--key` takes only the name under which you keep it. Type the key itself when `key set` asks, or give it
+  from a file with nothing else in it: `sisyphus key set omlx-key < key.txt`. Nobody else may read that file (`chmod 600 key.txt`). Delete it afterwards.
+- `omlx` is a name of your own. `MODEL` is the name that the server uses, as its list of models shows it.
+- `models find` says that a server is there and wants a key. It asks without one, so it cannot name its models.
+- **`models check` refuses it today**: it asks only a server that wants no key. The first run shows whether it works.
+- No price is needed, and none is counted: the model is on this computer. Nobody has told the program how much the model can read at once, so it
+  gets 32,768 tokens ([source](../../packages/cli/src/work/provider.ts)). The run says so. `--window N` with `models add` says it.
+
+**What a real one did.** On 2026-12-27 a model of middle size in oMLX worked that way on one computer. A small project had tests that did not pass, and nobody sat
+at the terminal. This was the task:
+
+> `sisyphus run --mode accept-edits --check "python3 -m unittest -q" "Τα τεστ δεν περνάνε. Βρες το λάθος στο dates.py και διόρθωσέ το. Μην αλλάξεις τα τεστ."`
+
+It looked into the folder, read `dates.py` and its tests, changed one line and said:
+
+> Το λάθος ήταν στο `dates.py`: η συνάρτηση `greek` τύπωνε τη μορφή `{month}/{day}/{year}` (μήνα πρώτα) αντί για την ελληνική μορφή `{day}/{month}/{year}`.
+
+Then the check of the task ran the tests, and they passed. All of it took 10 seconds, with 14,040 tokens read and 483 written, and no price. On the way the model wanted to run the tests
+with a command that asks a person first. Nobody was there, so that was refused, and the work went on.
+
+A few small tasks went that way on that day, and they ended well. That shows that the way is open, and it is no measurement: how good a model is here is what
+`sisyphus bench model omlx/MODEL` measures.
+
 ## On the internet
 
 <!-- check: run -->
@@ -110,11 +145,38 @@ in another way:
 3. What fails becomes one row in `habits.ts`, and one line in the table above.
 4. To offer it by name, add it to `packages/cli/src/models/known.ts`.
 
+### An adapter of your own
+
+A provider that needs code of its own gets an adapter: a file with `form` and `adapterTo`, as in [the example](../../templates/provider/adapter.ts). What it has to do
+is this list. Each line is a test with the same name, and each one is held against an adapter that does exactly this wrong:
+
+| What it has to do | Why |
+| --- | --- |
+| **an answer comes in pieces, while it is written** | A person sees at once that something happens, and can stop it. Greek letters arrive whole |
+| **a stop ends the answer at once** | `Ctrl+C` and `sisyphus cancel` end the request, and with it the bill |
+| **it reports the tokens as the server counts them, and says nothing when the server does** | The limits of money live from these counts. A zero that nobody said would make an answer free |
+| **an error is told with its number, and asked for only once** | The run decides whether to ask again, and waits as long as the provider asks. An adapter that repeats by itself spends money that nobody counted |
+| **an answer that breaks off is no answer, and its call is not whole** | Half of a command must never run |
+| **a call of a tool comes as the model wrote it** | The program checks the arguments strictly. Whoever tidies them hides a mistake |
+| **a feature that the provider does not have is an error with its words** | No tools, no list of models: the person reads why. Nothing is left out in silence |
+| **nothing is sent before the limits have said yes** | Without a reservation no request leaves the computer |
+
+This command says yes or no. The server is played, so it needs no key, no account and no network, on your computer and in the public check alike:
+
+<!-- check: reason it runs the tests of a checkout, and the step test-typescript of the check does the same -->
+```sh
+source scripts/env.sh
+ADAPTER=templates/provider/adapter.ts pnpm exec vitest run packages/runtime/test/providers/new-provider.test.ts
+```
+
+Copy the example, change it, and put the path of your file in its place. The played server speaks the form of OpenAI or of Anthropic. For a third form
+somebody has to write a played server first, and there is none yet.
+
 ## What is tested, and what you have to try
 
 The seven kinds of servers in the table above are played: they answer as their own pages and sources say (read on 2026-12-26), and the
 client that asks them is the real one. No page that was read says three things about Gemini, which are played all the same: where the
 signature stands in the form of OpenAI, that a field which it does not know is refused, and that thinking counts only into the whole.
 **No request of these tests went to a real provider**, because that costs money, and none to a model server that was running on the
-computer of the build. A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
+computer of the build. One such server was asked by hand, once ([above](#a-server-on-this-computer-that-wants-a-key)). A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
 your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.

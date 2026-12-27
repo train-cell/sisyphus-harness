@@ -44,9 +44,14 @@ flowchart LR
 - **`harness-kernel`** ([crates/harness-kernel](crates/harness-kernel)) is one process for each home. The first command starts it
   ([ensure.ts](packages/protocol/src/client/ensure.ts)), and it ends after 30 minutes without work. It alone opens the database.
 - **What the kernel starts:** the commands and hooks of a run, the code search and the language servers, in the sandbox of the system
-  (`sandbox-exec` on macOS, `bwrap` on Linux); a process that counts tokens; and the Python of the gate and of the examiner.
+  (`sandbox-exec` on macOS, `bwrap` on Linux); a process that counts tokens; and the Python of the gate and of the examiner. When the person has
+  stored a place for it, also a container of Docker or `ssh` to another computer ([BACKENDS.md](docs/guides/BACKENDS.md)).
 - **What the runtime starts:** MCP servers that are programs. They run **outside** the sandbox, with the rights of the person, so a person
-  at the terminal has to say yes to each one.
+  at the terminal has to say yes to each one. With the flag `browser.enabled` also a Chromium, behind a proxy of its own
+  ([BROWSER.md](docs/guides/BROWSER.md)).
+- **The lasting program** (`sisyphus daemon start`, [daemon/](packages/cli/src/daemon)) is one process for each home that only a person starts. It begins
+  the jobs of the calendar, each with a worker process of its own, keeps the message channel open, and does the nightly work: it starts the steps
+  of `harness_evolve` whose switches are on ([AWAY.md](docs/guides/AWAY.md)).
 - **What a person starts by hand:** `python -m harness_evolve` and the arena. A plain coding run starts no Python. With the flag
   `skills.fitting`, or with one of the memory tools on, it asks the memory program.
 
@@ -138,8 +143,8 @@ flowchart LR
 | Way back | The pointer goes back to the version before; every version stays. `sisyphus undo`, `sisyphus restore --last-good` | [swap.rs](crates/harness-store/src/artifacts/swap.rs) |
 
 The numbers of the gate and of the stages are in [policy/promotion.json](policy/promotion.json); the levels that a model needs are in
-[policy/ability.json](policy/ability.json). The engine is off until `sisyphus evolve on`, and nothing schedules it: a person starts each
-step ([EVOLVE.md](docs/guides/EVOLVE.md), [PROMOTION.md](docs/guides/PROMOTION.md)). Changes of Ring 1 stay
+[policy/ability.json](policy/ability.json). The engine is off until `sisyphus evolve on`. The lasting program looks for gaps and takes accepted changes to
+their next stage at night, and a person starts a proposal and its trials ([EVOLVE.md](docs/guides/EVOLVE.md), [PROMOTION.md](docs/guides/PROMOTION.md)). Changes of Ring 1 stay
 undecided today, because the checks of host code are not built.
 
 ## Folders
@@ -169,12 +174,16 @@ undecided today, because the checks of host code are not built.
 | [mcp](packages/mcp) | MCP servers as tools |
 | [importers](packages/importers) | Reads instructions, skills and settings that other coding agents have left |
 | [bff](packages/bff) | The local web server behind the page |
-| [gateways](packages/gateways) | The local API, signed webhooks, and the core for message channels |
-| [cron](packages/cron) | Scheduled jobs |
+| [gateways](packages/gateways) | The local API, signed webhooks, the core for message channels, and WhatsApp |
+| [cron](packages/cron) | Scheduled jobs: when they are due, and their scheduler |
+| [backends](packages/backends) | A command in a container or on another computer |
+| [browser](packages/browser) | The browser of a run, and the door that judges each address |
+| [acp](packages/acp) | The server for editors that speak the Agent Client Protocol |
 | [voice](packages/voice) | Voice notes in, sound out |
 | [organ-sdk](packages/organ-sdk), [templates](templates) | The kit that checks a plugin (Ring 0), and eight plugins to begin with |
 | [testkit](packages/testkit) | Played providers, faults and the offline demo, for tests |
 | [apps/web](apps/web) | The page in the browser (React) |
+| [apps/desktop](apps/desktop) | The app for macOS (Tauri): a window around that page, and a sign in the menu bar |
 | [python/harness_eval](python/harness_eval) | The judge: arena, graders, statistics, gate, examiner of models (Ring 0) |
 | [python/harness_evolve](python/harness_evolve) | The engine: observe, propose, prove, rollout |
 | [python/harness_memory](python/harness_memory) | Notes, search, sessions, skills |
@@ -193,10 +202,12 @@ undecided today, because the checks of host code are not built.
 These have code and tests, and a person cannot reach them through `sisyphus`:
 
 - learning from a recorded screen ([runtime/src/record](packages/runtime/src/record));
-- the scheduler of jobs, so a job that is due does not start ([CRON.md](docs/guides/CRON.md));
 - the daily look at skills that nobody uses, and the tidying of notes ([SKILLS.md](docs/guides/SKILLS.md));
-- voice, which is a program of its own ([VOICE.md](docs/guides/VOICE.md));
-- message channels, of which there is only a played one ([GATEWAYS.md](docs/guides/GATEWAYS.md)).
+- the teaching of a small model by a strong one, a program of its own ([DISTILLATION.md](docs/guides/DISTILLATION.md));
+- voice outside of WhatsApp: a program of its own, which that channel alone asks ([VOICE.md](docs/guides/VOICE.md)).
+
+WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer and a foreign editor have commands and tests, and nobody has tried them with
+the real thing yet.
 
 Features that change how a run works are flags, and all of them are off by default (`sisyphus flags`).
 
@@ -204,9 +215,12 @@ Features that change how a run works are flags, and all of them are off by defau
 
 None of this works yet. The [road](README.md#the-road-to-10) says how far each stage is.
 
-- The harness builds an ability that it lacks, and changes the code of the program through the same gate
-- WhatsApp, and long work while the person is away
-- The pages for what the harness has learned and changed, a page for the phone, a desktop app. A route of the page that is not there yet
+<!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
+
+- The harness changes the code of the program through the same gate. A new tool it can write already (`sisyphus grow`)
+- A night that also begins proposals and their trials
+- The pages for what the harness has learned and changed, and a page for the phone. A route of the page that is not there yet
   answers `ERR_UNAVAILABLE` with its reason ([API.md](docs/guides/API.md))
-- Installers and releases, Windows, a place to share plugins
+- Installers and releases, and a public list of plugins
+- Windows: its rules are written ([WINDOWS.md](docs/guides/WINDOWS.md)), and nothing of them has run there
 - Linux: it is configured in the public check and has not run there. All this was tested on macOS on Apple silicon

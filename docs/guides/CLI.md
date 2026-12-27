@@ -1006,6 +1006,7 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 ### A new tool
 
+<!-- check: help it needs a measured model that writes the tool, and asks it -->
 ```bash
 sisyphus grow --writer writer.json                 # for the tool that your runs have missed most often
 sisyphus grow --writer writer.json count the rows  # for what you need

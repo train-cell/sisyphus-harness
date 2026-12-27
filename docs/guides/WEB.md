@@ -1,7 +1,7 @@
 # The local web page: for web developers
 
-This guide is for a person who works on the page or on its API. The page is for a person who uses the harness from a
-browser: see [USE.md](USE.md). The app itself is in `apps/web/`, and its build and tests are in [STUDIO.md](STUDIO.md).
+This guide is for a person who works on the page or on its API. Who uses the harness from a browser reads
+[STUDIO.md](STUDIO.md). The app itself is in `apps/web/`, and its build and tests are described there too.
 
 ## How the page starts
 
@@ -37,7 +37,10 @@ sisyphus devices allow ID
 The server refuses an address that belongs to a VPN or a tunnel, because such a tunnel leads outside the house
 (`packages/bff/src/home-address.ts`). It also refuses any request that came through a proxy or a tunnel, since then the
 real address and scheme are not the ones the server sees (`packages/bff/src/guard.ts`). No tunnel is used by the harness. Access from outside the home
-network is not part of this page: WhatsApp is the only way planned from outside, and it is not built yet.
+network is not part of this page: [WhatsApp](WHATSAPP.md) is the only way from outside, and it is off until you switch it on.
+
+**There is no page for a phone yet.** What the address of the home network serves are the routes that [API.md](API.md) marks as mobile, and no HTML
+(`packages/bff/src/server.ts`). A program can pair and use them; a person has nothing to open there.
 
 ## The API
 

@@ -1,12 +1,13 @@
 # The desktop app (`apps/desktop`)
 
-A small window for macOS around the Studio of `sisyphus web`, with a sign in the menu bar (plan §14, H13, H15; built in M7.7). It has no
+A small window for macOS around the Studio of `sisyphus web`, with a sign in the menu bar. It has no
 power of its own: it starts the command `web` as its child, shows the page that the child serves, and everything that the menu bar does goes
 through the same routes as the page. It never opens the socket of the kernel, never reads the ledger and holds no key. The terminal and the
 page in the browser work without it.
 
 ## Build and open it
 
+<!-- check: reason it builds an app and a disk image, which takes minutes -->
 ```bash
 apps/desktop/build.sh             # the app and a disk image in .cache/desktop/
 apps/desktop/build.sh --measure   # the same, and the numbers in docs/desktop.measured.json
@@ -21,6 +22,7 @@ program in this order, and a place that names a program that cannot be used is a
 
 From a checkout, with a small file that starts it:
 
+<!-- check: reason it opens the app in a window on the screen -->
 ```bash
 printf '#!/bin/sh\nexec node "%s/packages/cli/src/bin.ts" "$@"\n' "$PWD" > .cache/desktop/program && chmod +x .cache/desktop/program
 HARNESS_PROGRAM="$PWD/.cache/desktop/program" .cache/desktop/Sisyphus.app/Contents/MacOS/desktop
@@ -79,6 +81,7 @@ draws: the window, the menus, the questions of the system.
 
 ## Tests
 
+<!-- check: reason it builds the page and the app, and starts a browser -->
 ```bash
 pnpm --filter @harness/web build                                  # the page that the command serves
 HARNESS_KERNEL_BIN=/path/to/harness-kernel cargo test --manifest-path apps/desktop/Cargo.toml
@@ -96,5 +99,5 @@ and ends after about a minute at the latest. A window that is open in the same h
 - The window, the menu bar, the questions and a notification on a real screen: `pending-live`, for you to look at once.
 - The app on another Mac. It is not signed, so another computer refuses to open it until you allow it there.
 - Linux and Windows. The program is built on macOS only.
-- An installed harness (`$APP_HOME/program/current`) comes with the installer (M8.1). Until then the app needs `HARNESS_PROGRAM`.
-- A phone. The first guide says what it needs and shows the way to the settings page that connects it.
+- An installed harness (`$APP_HOME/program/current`) comes with the installer, which is not there yet. Until then the app needs `HARNESS_PROGRAM`.
+- A phone. The first guide says what it needs and shows the way to the settings page that connects it. There is no page for the phone itself yet.

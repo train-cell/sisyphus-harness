@@ -67,8 +67,8 @@ these by hand:
 
 ## When a test fails only sometimes
 
-`scripts/check.sh` runs all tests at once: 18,221 in the last full check (M7.7 in
-`docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
+`scripts/check.sh` runs all tests at once: 18,221 in the full check at `8fb433aeb076`
+(`docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
 slow on a busy computer, and that says nothing about the code. So a test file that fails there runs
 once more, alone, when everything else has ended. It counts as passed only when every test of the
 file is there again and passes; only one that was skipped at first may be skipped again. A hook that
