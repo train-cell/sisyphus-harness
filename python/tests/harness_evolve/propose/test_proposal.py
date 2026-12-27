@@ -14,7 +14,7 @@ import pytest
 from harness_eval.gate.trial import FIX
 from harness_evolve.economics.amounts import Tokens
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN
+from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN, Case
 from harness_evolve.observe.diagnose import (
     CONTEXT_LOSS,
     FAILED_VERIFICATION,
@@ -25,6 +25,7 @@ from harness_evolve.observe.diagnose import (
     WRONG_TOOL,
 )
 from harness_evolve.propose import NoProposal, Proposal
+from harness_evolve.propose.operators import parts_for
 from harness_evolve.propose.part import of_model
 from harness_evolve.switches import FITTING
 from harness_protocol.client import KernelClient
@@ -163,6 +164,30 @@ def test_a_rejected_change_is_not_proposed_again_and_the_next_one_is(desk: Desk)
     assert isinstance(english, (Proposal, NoProposal))
     if isinstance(english, Proposal):
         assert english.change not in seen
+
+
+def test_a_line_that_failed_for_one_model_is_not_proposed_for_another_one(desk: Desk) -> None:
+    """Each model has parts of its own, and for the kernel the same new line is the same change
+    under any name. Whoever proposes it all the same is refused, night after night."""
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    first, second = (a_case("wrong_tool", model_id=name) for name in ("one", "two"))
+    made = desk.propose(first)
+    assert isinstance(made, Proposal), made
+    # As long as it is tried for the first model, too.
+    assert _change_of(desk, second) not in (None, made.change)
+    desk.owner.call("promotion.reject", {"candidate_id": made.candidate_id, "reason": "όχι"})
+    other = desk.propose(second)
+    assert isinstance(other, Proposal), other
+    assert other.change != made.change
+    desk.owner.call("promotion.reject", {"candidate_id": other.candidate_id, "reason": "όχι"})
+    for case in (first, second):
+        assert not desk.proposer().knows_a_change(case)
+        assert _change_of(desk, case) is None
+
+
+def _change_of(desk: Desk, case: Case) -> str | None:
+    draft = next(desk.proposer()._drafts(case, parts_for(case), []), None)
+    return None if draft is None else draft.what
 
 
 def test_an_open_change_is_waited_for_and_the_next_part_gets_its_turn(desk: Desk) -> None:

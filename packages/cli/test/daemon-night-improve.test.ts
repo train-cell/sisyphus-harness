@@ -9,10 +9,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import type { SiteDaemon, SiteNight } from "@harness/bff";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { morningAfter } from "../src/daemon/improve.ts";
 import { type Hands, handsOf } from "../src/daemon/night-hands.ts";
@@ -33,12 +32,8 @@ interface Played {
   close(): Promise<void>;
 }
 
-/** A server as Ollama is one, with these models. `host` is the address at which it listens, and `key` the one without which nobody gets an answer. */
-async function play(
-  models: readonly string[],
-  host = "127.0.0.1",
-  key: string | null = null,
-): Promise<Played> {
+/** A server as Ollama is one, with these models. `key` is the one without which its OpenAI part answers nobody. */
+async function play(models: readonly string[], key: string | null = null): Promise<Played> {
   const requests: string[] = [];
   const details = { quantization_level: "Q4_K_M" };
   const known: Readonly<Record<string, unknown>> = {
@@ -50,7 +45,8 @@ async function play(
     requests.push(request.url ?? "");
     const pieces: Buffer[] = [];
     for await (const piece of request) pieces.push(piece as Buffer);
-    if (key !== null && request.headers.authorization !== `Bearer ${key}`) {
+    const isPart = request.url?.startsWith("/v1/") === true;
+    if (key !== null && isPart && request.headers.authorization !== `Bearer ${key}`) {
       response.writeHead(401, { "content-type": "application/json" });
       response.end('{"error":{"message":"no key"}}');
       return;
@@ -75,9 +71,9 @@ async function play(
     for (const line of lines) response.write(`data: ${JSON.stringify(line)}\n\n`);
     response.end("data: [DONE]\n\n");
   });
-  await new Promise<void>((done) => server.listen(0, host, done));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return {
-    url: `http://${host}:${(server.address() as AddressInfo).port}`,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     answers: () => requests.filter((url) => url === "/v1/chat/completions").length,
     close: () =>
@@ -104,8 +100,8 @@ afterEach(async () => {
   await shop.close();
 });
 
-const serving = async (models: readonly string[], host?: string, key?: string): Promise<Played> => {
-  const made = await play(models, host, key);
+const serving = async (models: readonly string[], key?: string): Promise<Played> => {
+  const made = await play(models, key);
   served.push(made);
   return made;
 };
@@ -178,40 +174,44 @@ describe("with what a night works", () => {
   });
 
   it("asks no model that costs money or is somewhere else, until the owner names an amount", async () => {
-    const elsewhere = Object.values(networkInterfaces())
-      .flatMap((all) => all ?? [])
-      .find(({ family, internal }) => family === "IPv4" && !internal)?.address;
     const price = {
       ...{ input_per_mtok: 3, cached_input_per_mtok: 0.3, output_per_mtok: 15 },
       as_of: "2026-12-01",
     };
     const here = await serving(["dear"]);
-    const far = elsewhere === undefined ? null : await serving(["far"], elsewhere);
-    const providers = [
-      provider("here", here, { ...local("dear"), price }),
-      ...(far === null ? [] : [provider("far", far, { ...local("far"), price })]),
-    ];
-    shop.models({ default: "here/dear", providers });
-    const names = ["here/dear", ...(far === null ? [] : ["far/far"])];
+    const dear = provider("here", here, { ...local("dear"), price });
+    // Nobody has this name (RFC 2606), so nothing can get there by mistake either.
+    const far = {
+      ...{ id: "far", dialect: "openai", base_url: "https://far.invalid/v1" },
+      models: [{ ...local("far"), price }],
+    };
+    shop.models({ default: "here/dear", providers: [dear, far] });
     measured("here", "dear");
-    expect(await hands()).toEqual({
-      hands: [],
-      without: names.map((model) => ({ code: "not_local", model })),
-    });
+    const asked = vi.spyOn(globalThis, "fetch");
+    try {
+      expect(await hands()).toEqual({
+        hands: [],
+        without: ["here/dear", "far/far"].map((model) => ({ code: "not_local", model })),
+      });
+      // The other computer has not even heard a question who is there.
+      const places = asked.mock.calls.map(([to]) => new URL(String(to)).hostname);
+      expect(new Set(places)).toEqual(new Set(["127.0.0.1"]));
+    } finally {
+      asked.mockRestore();
+    }
     expect(here.answers()).toBe(0);
-    // The other computer has not even heard a question who is there.
-    if (far !== null) expect(far.requests).toEqual([]);
 
     // The switch for trials with a real model is another yes. This one has an amount, and only the owner sets it.
+    shop.models({ default: "here/dear", providers: [dear] });
     await set("trust.night_dollars", "20");
-    const [dear] = (await hands()).hands;
-    expect(dear).toMatchObject({ model: "here/dear", arm: { local: false } });
+    const [paid] = (await hands()).hands;
+    expect(paid).toMatchObject({ model: "here/dear", arm: { local: false } });
     // It costs money, and it works on this computer all the same: the arm refuses to begin when the two are mixed up.
-    expect(dear?.arm.command).toContain("--local");
-    expect(JSON.parse(readFileSync(dear?.prices ?? "", "utf8")).prices).toHaveProperty([
+    expect(paid?.arm.command).toContain("--local");
+    expect(JSON.parse(readFileSync(paid?.prices ?? "", "utf8")).prices).toHaveProperty([
       "here/dear",
     ]);
-    expect(dear?.critic.command).toContain("--max-cost");
+    expect(paid?.critic.command).toContain("--max-cost");
   });
 
   it("says that the server does not answer, or that there is no model at all", async () => {
@@ -227,7 +227,7 @@ describe("with what a night works", () => {
 describe("what an attempt needs and does not have by itself", () => {
   it("a server that wants a key is left out with a reason before any attempt, when the attempt cannot have the key", async () => {
     const key = "a-word-of-a-test";
-    const strict = await serving(["small"], undefined, key);
+    const strict = await serving(["small"], key);
     // The settings name no key for it, so every attempt would hear 401.
     shop.models({ providers: [provider("here", strict, local("small"))] });
     expect((await hands()).without).toEqual([{ code: "wants_key", model: "here/small" }]);
@@ -288,6 +288,23 @@ describe("a night of the lasting program", () => {
       .filter((line) => line.includes("harness_evolve") || line.includes("ours.ts"))
       .filter((line) => line.includes(shop.at.home));
   const lastNight = async (): Promise<SiteNight | undefined> => (await status()).nightly.nights[0];
+  /** A night that ended early has nothing to wait for, and its sentence says why. */
+  const proofBegins = async (): Promise<number> => {
+    const night = await lastNight();
+    if (night?.ended_utc != null)
+      throw new Error(`the night has ended: ${JSON.stringify(night)}\n${complaints()}`);
+    return ends();
+  };
+  /** What the arms have written to their error output, for the message of a test that fails. */
+  const complaints = (): string => {
+    const evals = join(shop.at.home, "evals");
+    return readdirSync(evals, { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith("/stderr"))
+      .map((name) => readFileSync(join(evals, name), "utf8").trim())
+      .filter((said) => said !== "")
+      .slice(0, 2)
+      .join("\n");
+  };
   const ends = (): number => {
     const trials = join(shop.at.home, "evals", "trials");
     if (!existsSync(trials)) return 0;
@@ -314,7 +331,8 @@ describe("a night of the lasting program", () => {
       shop.models({ default: "here/small", providers: [provider("here", here, local("small"))] });
       await proposing();
       await started();
-      await expect.poll(lastNight, { timeout: LONG }).toMatchObject({ code: "no_case", steps: [] });
+      await expect.poll(async () => (await lastNight())?.code, { timeout: LONG }).toBeTruthy();
+      expect(await lastNight()).toMatchObject({ code: "no_case", steps: [] });
       // Not even who is there: nothing had to be tried.
       expect(here.requests).toEqual([]);
       const said = await shop.cli(["history", "--nights"]);
@@ -335,7 +353,7 @@ describe("a night of the lasting program", () => {
       await proposing();
       const daemon = await started();
 
-      await expect.poll(ends, { timeout: LONG, interval: 500 }).toBeGreaterThanOrEqual(1);
+      while ((await proofBegins()) < 1) await new Promise((done) => setTimeout(done, 500));
       const { changes } = (await shop.cli(["history", "--changes", "--json"])).json() as {
         changes: unknown[];
       };

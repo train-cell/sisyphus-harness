@@ -111,7 +111,8 @@ far as it goes:
 2. else a proposal that waits is proven, the oldest first;
 3. else the first case of the ranking for which a change is known is shown once more, one change for it is proposed, and it is proven.
 
-One night brings one new change at most, and two nights at once are not possible in one home. The limits of the section above stay as they are.
+One night brings one new change at most, and two nights at once are not possible in one home. While a change for a weakness is on its way, also when it
+waits for your yes, no second one is tried for the same weakness. The limits of the section above stay as they are.
 
 **With what it works.** The arm is this harness with the model in which the weakness was seen, with your switches, and in a home of its own for
 each attempt. The critic is another model that was measured (`bench model`, level 1 or more). When there is no other one, the same model

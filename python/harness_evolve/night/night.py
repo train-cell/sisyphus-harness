@@ -14,11 +14,13 @@ owner has allowed that.
 from __future__ import annotations
 
 import json
+import math
 import signal
 import threading
 import time
+from collections import defaultdict
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -27,7 +29,7 @@ from harness_eval.gate.policy import load as load_policy
 from harness_memory.distill.place import keep
 from harness_protocol.client import KernelClient, KernelError
 
-from harness_evolve.clock import Clock
+from harness_evolve.clock import Clock, utc_text
 from harness_evolve.economics.used import OPEN, Used, folder_for, used_by, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.night import words
@@ -39,7 +41,15 @@ from harness_evolve.observe import Case, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.observe.record import Json
 from harness_evolve.propose import NoProposal, Proposer, Worth, rank
-from harness_evolve.propose.runs import OF_A_LESSON, ON_TRIAL, asks_for, is_taught, run_of, works_of
+from harness_evolve.propose.runs import (
+    GONE,
+    OF_A_LESSON,
+    ON_TRIAL,
+    asks_for,
+    is_taught,
+    run_of,
+    works_of,
+)
 from harness_evolve.propose.words import REASONS
 from harness_evolve.prove import CommandCritic, Prover, Tasks
 from harness_evolve.prove.arm import FILE as ARMS
@@ -129,24 +139,20 @@ class Night:
     @contextmanager
     def _alone(self) -> Iterator[None]:
         """One night at a time in a home. Two of them would bring two new changes, slow each other
-        down and write over the record of each other. The kernel opens the lock again when this
-        connection ends, so a night that was killed keeps nobody out."""
+        down and write over the record of each other. The lock has a connection of its own: the
+        kernel wants all locks of one connection in one order, and a trial takes others later. It
+        is open again when that connection ends, however this program ends."""
         lock: Json = {"locks": [{"kind": "resource", "name": "the night"}], "owner": "evolve"}
-        try:
-            self._system.call("guards.acquire_lock", lock)
-        except KernelError as problem:
-            if problem.code != "ERR_LOCKED":
-                raise
-            raise EvolveFailure(PAUSED, "another night works in this home") from None
-        try:
+        with KernelClient.connect(self._home, "system") as keeper:
+            try:
+                keeper.call("guards.acquire_lock", lock)
+            except KernelError as problem:
+                if problem.code != "ERR_LOCKED":
+                    raise
+                raise EvolveFailure(PAUSED, "another night works in this home") from None
             # Whoever worked here until now has written more into it.
             self._book = Book(self._home, self._clock, self._night)
             yield
-        finally:
-            # intentionally ignored: the lock ends with this connection anyway. When the kernel has
-            # gone in the middle, the first error has to be heard and not this one.
-            with suppress(KernelError):
-                self._system.call("guards.release_lock", lock)
 
     def _look(self) -> Json:
         if (why := self._closed()) is not None:
@@ -206,10 +212,24 @@ class Night:
         # Whoever goes on in the same night after an end begins nothing new.
         if self._has_ended_one or pause is not None:
             return
+        # A weakness with a change on its way waits for the end of that change. A second one beside
+        # it would be measured against the old version, and its examples paid each night.
+        ways = {
+            one["candidate"]["cluster_id"]: one["candidate"]
+            for one in self._proposer.candidates_of()
+            if one["candidate"]["status"] not in (*GONE, "promoted")
+        }
         cases = open_cases(self._system, self._clock).cases
         ranked = rank([(case, self._proposer.worth_before(case)) for case in cases])
         for case, worth in ranked.cases:
-            if worth.goes and case.next_step == CHANGE and self._proposer.knows_a_change(case):
+            if not worth.goes or case.next_step != CHANGE:
+                continue
+            if (way := ways.get(case.case_id)) is not None:
+                if way["status"] not in ON_TRIAL:
+                    part, name = way["artifact_id"], way["candidate_id"]
+                    left.append(said(words.ON_ITS_WAY, part=part, change=name))
+                continue
+            if self._proposer.knows_a_change(case):
                 yield Task(case=case, worth=worth)
 
     @property
@@ -242,8 +262,7 @@ class Night:
             if self._waits_for_somebody(name, decision):
                 left.append(said(words.WAITS, part=candidate["artifact_id"]))
                 continue
-            folder = folder_for(self._home, name)
-            (fresh if folder is None else begun).append(candidate)
+            (begun if used_by(self._home, name).attempts else fresh).append(candidate)
         # The kernel names the newest first.
         return [*reversed(begun), *reversed(fresh)]
 
@@ -285,7 +304,15 @@ class Night:
         return said(words.BRAKE) if holds else None
 
     def _pause_of_the_month(self) -> Json | None:
-        found: Json | None = self._system.call("promotion.accounts", {"limit": 1})["pause"]
+        """The kernel begins the pause when somebody asks for a trial, and before that a night would
+        pay for examples or go on with a proof. So a month that did not pay counts here at once."""
+        accounts = self._system.call("promotion.accounts", {"limit": 1})
+        now = utc_text(self._clock.now())
+        if accounts["pause"] is None and (accounts["judged_from"] or "~") <= now:
+            months = (accounts["last_30_days"], accounts["since_last_costs"])
+            if any(month is not None and month["result"] < 0 for month in months):
+                return {"began_at": now}
+        found: Json | None = accounts["pause"]
         return found
 
     def _is_wished(self, candidate: Json, pause: Json) -> bool:
@@ -340,9 +367,7 @@ class Night:
         else:
             assert task.candidate is not None
             name = str(task.candidate["candidate_id"])
-            asks = asks_for(self._system, name)
-            works = None if asks is None else run_of(self._system, works_of(asks))
-            cost = None if works is None else works["contract"]["caps"].get("max_cost_usd")
+            cost = self._most_of(name)
         spent = self._spent(name)
         if isinstance(spent, Said):
             return spent
@@ -356,21 +381,35 @@ class Night:
         shown = ("nobody knows how many", "άγνωστο πόσα") if cost is None else f"{cost:.2f}"
         return said(words.TOO_DEAR, cost=shown, left=f"{max(0.0, left):.2f}")
 
+    def _most_of(self, candidate_id: str) -> float | None:
+        """The dollars that the kernel has set aside for the whole trial of this candidate."""
+        asks = asks_for(self._system, candidate_id)
+        works = None if asks is None else run_of(self._system, works_of(asks))
+        found: float | None = (
+            None if works is None else works["contract"]["caps"].get("max_cost_usd")
+        )
+        return found
+
     def _spent(self, but: str | None = None) -> float | Said:
         """What the nights of the last month have spent on everything `but` this candidate, whose
-        whole trial is counted by itself. When a night does not read, or has not counted a step,
-        nobody knows it, and then nothing that costs money begins."""
-        total = 0.0
+        whole trial is counted by itself. An attempt that was cut off has a cost that nobody knows.
+        Then the trial counts with all that was set aside for it, and where nothing was, or when a
+        night does not read, nothing that costs money begins."""
+        spent: dict[str, float] = defaultdict(float)
+        most: dict[str, float] = {}
         for day, night in last_nights(self._home, self._clock, BUDGET_DAYS).items():
             if night is None:
                 return said(words.NOT_READ, file=f"{FOLDER}/{day}.json")
             for step in night["steps"]:
                 if not step.get("is_paid") or step["about"] == but:
                     continue
-                if step["cost_usd"] is None:
+                if step["cost_usd"] is not None:
+                    spent[step["about"]] += step["cost_usd"]
+                elif step.get("most_usd") is not None:
+                    most[step["about"]] = step["most_usd"]
+                else:
                     return said(words.NOT_COUNTED, file=f"{FOLDER}/{day}.json")
-                total += step["cost_usd"]
-        return total
+        return math.fsum((spent | most).values())
 
     # ---------- the steps ----------
 
@@ -413,6 +452,7 @@ class Night:
             # Then nobody else reads the change, and the person should know it.
             **{"critic_is_another": hand.critic_model != hand.model, "attempts": None},
             "is_paid": not hand.is_local,
+            "most_usd": None if hand.is_local else self._most_of(name),
         }
         critic = _Asked(self._home, hand)
         prover = Prover(
@@ -450,7 +490,8 @@ class Night:
             # allowed that before. Nothing of it is in use after it.
             Way(self._system, self._home, self._clock).go()
             now = self._system.call("promotion.rollout", {"candidate_id": name})["status"]
-            waits = now in ("evaluating", "awaiting_approval")
+            # One that the owner has allowed can be held back for a while, and still needs no yes.
+            waits = now == "awaiting_approval" or decision["decides"] == "owner"
             return said(words.ACCEPTED if waits else words.BY_ITSELF, **facts)
         if decision is not None and decision["decision"] == "reject":
             return said(words.REJECTED, why=why, **facts)

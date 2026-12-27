@@ -117,7 +117,7 @@ def test_a_person_a_battery_and_a_second_night_stop_it_and_cost_no_attempt(night
     lab.ends(run_id)
     night = nights.started(*given)
     nights.waits_until(lambda: nights.requests() >= asked + 3, "the proof goes on", night)
-    lab.battery(20)
+    lab.battery(10)
     is_paused(night, "battery")
     # Nothing of all this was a word about the change.
     [candidate] = nights.desk.candidates()

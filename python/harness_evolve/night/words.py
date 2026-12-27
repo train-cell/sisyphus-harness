@@ -32,6 +32,7 @@ NOTHING_CAME: Final = "nothing_came"
 ONE_A_NIGHT: Final = "one_a_night"
 OTHER_MODEL: Final = "other_model"
 WAITS: Final = "waits"
+ON_ITS_WAY: Final = "on_its_way"
 TOO_DEAR: Final = "too_dear"
 NO_EXAMPLES: Final = "no_examples"
 # What has become of a change.
@@ -130,6 +131,12 @@ _SAYS: Final[dict[str, Say]] = {
     NO_CASE: (
         "Nothing was tried: nothing went wrong again and again that a change could help.",
         "Δεν δοκιμάστηκε τίποτα: δεν πήγε κάτι στραβά ξανά και ξανά που το διορθώνει μια αλλαγή.",
+    ),
+    ON_ITS_WAY: (
+        "Nothing new was tried: the change of {part} for the same weakness is not at its end yet. "
+        "See it: {command} evolve show {change}.",
+        "Δεν δοκιμάστηκε κάτι νέο: η αλλαγή στο {part} για την ίδια αδυναμία δεν τελείωσε ακόμη. "
+        "Δες την: {command} evolve show {change}.",
     ),
     NOTHING_CAME: (
         "{count} weaknesses were looked at, and no change came of them. The first one: {why}",

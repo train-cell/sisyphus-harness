@@ -54,8 +54,8 @@ interface Ended {
 }
 
 async function attempt(words: readonly string[]): Promise<Ended> {
-  const [home, work] = [join(folder, "h"), join(folder, "w")];
-  for (const one of [home, work]) mkdirSync(one, { mode: 0o700 });
+  const [home, work] = ["app_home", "work"].map((one) => join(folder, "run", "attempt", one));
+  for (const one of [home, work]) mkdirSync(one as string, { recursive: true, mode: 0o700 });
   const child = spawn(process.execPath, [ARM, "work", "--model", MODEL, "--local", ...words], {
     cwd: work,
     // The PATH of a program that launchd has started: there is no Node in it.
@@ -85,12 +85,9 @@ it("one version of a part reaches the model, and each answer of the model is one
   expect(done.lines.map((one) => Object.keys(one))).toEqual([["usage"], ["final_text"]]);
   const [{ usage } = {}, last] = done.lines;
   expect(last).toEqual({ final_text: "Μετράει γραμμές." });
-  // The dialect of the arm (`night-hands.ts`): plain input has the cached part in it.
-  expect(usage).toMatchObject({
-    input_tokens: expect.any(Number),
-    input_tokens_details: { cached_tokens: expect.any(Number) },
-    output_tokens: expect.any(Number),
-  });
+  // This server does not say what its cache has given. Then nobody knows the input, and the arm invents no number for it. The counts of a server
+  // that says it come through a whole night in `daemon-night-improve.test.ts`.
+  expect(usage).toEqual({});
 }, 120_000);
 
 it("a model that does not answer is no answer of the arm", async () => {

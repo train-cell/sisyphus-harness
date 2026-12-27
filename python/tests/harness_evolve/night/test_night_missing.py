@@ -167,16 +167,22 @@ def test_a_yes_with_an_amount_counts_for_a_trial_that_fits_into_it_as_a_whole(
     nights.waits_until(lambda: nights.requests() >= asked + 3, "the paid model is asked", night)
     assert stop(night)[0] == 130
     [step] = nights.record()["steps"]
-    assert (step["what"], step["is_paid"], step["cost_usd"] > 0) == ("prove", True, True)
-    # What it has cost is missing from what is left for the next one.
-    assert nights.inside(paid)._spent() == pytest.approx(step["cost_usd"])
+    assert (step["what"], step["is_paid"]) == ("prove", True)
+    # Nobody knows what the attempt has cost that was cut off. The kernel has set aside more than
+    # that for the whole trial, and so much is missing from what is left for the next one.
+    spent = nights.inside(paid)._spent()
+    known = step["cost_usd"]
+    assert spent == pytest.approx(step["most_usd"] if known is None else known)
+    assert step["most_usd"] > 0
     assert nights.inside(paid)._spent(made.candidate_id) == 0
 
 
-def cost_a_night(nights: Nights, day: str, about: str, dollars: float) -> None:
+def cost_a_night(
+    nights: Nights, day: str, about: str, dollars: float | None, most: float = 9
+) -> None:
     """A night that has spent something, as the engine writes it down."""
     book = Book(nights.desk.home, nights.desk.clock, day)
-    with book.step("prove", about, is_paid=True) as step:
+    with book.step("prove", about, is_paid=True, most_usd=most) as step:
         step |= {"result": "undecided", "cost_usd": dollars}
     book.end(said("one_a_night"))
 
@@ -213,6 +219,10 @@ def test_the_money_of_a_month_is_one_amount_for_all_changes_together(
     told = nights.works(paid)
     assert (told["code"], told["steps"], nights.requests()) == ("too_dear", [], 0)
     assert f"{whole:.2f} dollars, and {whole - 1:.2f} of" in told["said"]["en"]
+    # An attempt of it was cut off: the trial counts with all that was set aside for it.
+    cost_a_night(nights, yesterday, "cand-of-another", None, most=3)
+    told = nights.works(paid)
+    assert (told["code"], f"{whole - 2:.2f} of" in told["said"]["en"]) == ("too_dear", True)
 
     # Nobody knows what a night has cost that does not read, or a step that was cut off.
     place = desk.home / "evals" / "nights" / f"{yesterday}.json"
@@ -247,8 +257,10 @@ def test_after_too_many_failures_in_a_row_nothing_goes_on_until_the_owner_has_lo
     nights.went_wrong()
     waits = desk.propose(a_case("context_loss", model_id="other"))
     assert isinstance(waits, Proposal), waits
-    for number in range(5):
-        bad = desk.propose(a_case("wrong_tool", model_id=f"m{number}"))
+    # The rules know two lines for each of the first two.
+    twice = ("wrong_tool", "wrong_project")
+    for cause in (*twice, *twice, "invalid_provider_output"):
+        bad = desk.propose(a_case(cause, model_id="m"))
         assert isinstance(bad, Proposal), bad
         desk.owner.call("promotion.reject", {"candidate_id": bad.candidate_id, "reason": "όχι"})
     assert desk.system.call("ability.brake", {})["everybody"]["holds"]
@@ -286,13 +298,18 @@ def test_after_a_month_that_did_not_pay_no_night_begins_something_new(
     a_day = 24 * 60 * 60 * 1000
     desk.clock.advance(timedelta(days=29))
     clock.write_text(json.dumps(29 * a_day))
-    before = desk.propose(a_case("wrong_project"))
+    before = desk.propose(a_case("wrong_project", model_id="other"))
     assert isinstance(before, Proposal), before
     desk.clock.advance(timedelta(days=3))
     clock.write_text(json.dumps(32 * a_day))
     nights.went_wrong()
+    # Nobody has asked for a trial since the month was over, so the kernel has begun no pause yet.
+    assert desk.system.call("promotion.accounts", {"limit": 1})["pause"] is None
+    told = nights.inside().go()
+    assert (told["code"], told["steps"], nights.requests()) == ("month", [], 0)
     asked_for = a_case("wrong_tool")
     assert isinstance(desk.propose(asked_for), NoProposal)
+    assert desk.system.call("promotion.accounts", {"limit": 1})["pause"] is not None
 
     # Neither the case nor the change that waited since before the pause.
     told = nights.inside().go()

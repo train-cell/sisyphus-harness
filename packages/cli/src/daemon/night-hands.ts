@@ -297,13 +297,16 @@ async function checked(
 ): Promise<{ readonly program: string } | { readonly why: string }> {
   // A short name: the socket of the kernel in it may have 103 letters.
   const home = mkdtempSync(join(tmpdir(), "nh-"));
+  // As deep as the Arena makes it (`experiments/lib/home.ts`): the arm lays a second name of it three folders above.
+  const app = join(home, "run", "attempt", "app_home");
+  mkdirSync(app, { recursive: true, mode: 0o700 });
   try {
     const child = spawn(process.execPath, [START, "check", ...words], {
       ...{ cwd: home, signal, stdio: ["ignore", "pipe", "pipe"] },
       // As the Arena starts it: nothing else of this program counts there.
       env: {
         PATH: process.env.PATH ?? "",
-        ...{ HOME: home, TMPDIR: tmpdir(), APP_HOME: join(home, "h") },
+        ...{ HOME: home, TMPDIR: tmpdir(), APP_HOME: app },
       },
     });
     let [out, err] = ["", ""];

@@ -11,13 +11,14 @@ from harness_evolve.night import Night
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.observe.reproduce import reproduce
 from harness_evolve.propose import Proposal, propose_learned
+from harness_evolve.rollout.way import Way
 from harness_evolve.switches import OBSERVE, PROPOSE
 from tests.harness_evolve.night.night_support import DAY, Nights, nights, stop
 from tests.harness_evolve.observe.evolve_support import CORRECTIONS, Json, Work
 from tests.harness_evolve.propose.propose_support import Desk, a_case, using
-from tests.harness_evolve.propose.test_learned import skill_waits
+from tests.harness_evolve.propose.test_learned import free, skill_waits
 from tests.harness_evolve.prove.prove_support import SEEN
-from tests.harness_evolve.rollout.rollout_support import SETTING, Road
+from tests.harness_evolve.rollout.rollout_support import GOOD, SETTING, Road
 from tests.harness_memory.memory_support import a_lab
 from tests.harness_protocol.client_support import keep_secrets
 
@@ -81,6 +82,7 @@ def test_a_begun_proof_comes_first_then_the_oldest_proposal_and_a_case_at_last(
 
 def test_a_lesson_for_a_skill_has_one_example_and_keeps_nothing_back(nights: Nights) -> None:
     desk = nights.desk
+    free(desk)
     desk.work.switch(CORRECTIONS)
     skill_waits(desk)
     propose_learned(desk.proposer(), desk.system, desk.home)
@@ -148,9 +150,11 @@ def test_what_the_gate_has_accepted_waits_for_the_owner_and_is_in_no_use(nights:
     assert status_of(desk, made.candidate_id)["status"] == "awaiting_approval"
     assert nights.in_use() == {SETTING: None}
     # It is nobody's turn any more, and the next night leaves it alone.
+    # Its weakness is still among the cases, and a second change for it would only cost.
     assert in_turn(nights) == []
-    assert nights.works()["code"] == "no_case"
-    assert nights.requests() == 0
+    told = nights.works()
+    assert (told["code"], told["steps"], nights.requests()) == ("on_its_way", [], 0)
+    assert f"evolve show {made.candidate_id}" in told["said"]["el"]
 
 
 def test_with_automatic_promotion_it_begins_its_way_and_is_still_in_no_use(tmp_path: Path) -> None:
@@ -159,6 +163,9 @@ def test_with_automatic_promotion_it_begins_its_way_and_is_still_in_no_use(tmp_p
         work = Work(lab)
         work.switch(OBSERVE)
         work.switch(PROPOSE)
+        # Somebody works in a project, so there is one in which the new version can be tried.
+        work.run("Διόρθωσε το αρχείο", GOOD)
+        work.look()
         desk = Desk(work)
         lab.automatic()
         made = desk.propose(a_case(CONTEXT_LOSS), artifact_id=SETTING)
@@ -167,7 +174,8 @@ def test_with_automatic_promotion_it_begins_its_way_and_is_still_in_no_use(tmp_p
         night = Night(desk.system, desk.home, desk.clock, DAY)
         said = night._said_of(_word(desk, made), made.candidate_id, SETTING)
         assert said.code == "by_itself"
-        assert status_of(desk, made.candidate_id)["status"] == "shadow"
+        steps = Way(desk.system, desk.home, desk.clock).go()
+        assert status_of(desk, made.candidate_id)["status"] == "shadow", steps
         parts = desk.system.call("store.list_artifacts", {"limit": 10})["items"]
         assert [one["current_sha256"] for one in parts] == [None]
 
