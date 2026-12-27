@@ -70,6 +70,9 @@ describe("how a phone stands to the questions", () => {
       expect(run).not.toMatch(/git push|told-branch/);
       expect(run).not.toContain(short_code);
     }
+    // The next tests count the open questions, and the kernel has only so many clients.
+    await worker.ends();
+    worker.leaves();
   }, 60_000);
 
   it("a phone that only reads hears how many wait at the computer and no word of them, and one that may answer hears which it cannot", async () => {

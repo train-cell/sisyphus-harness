@@ -26,10 +26,6 @@ export class Unreachable extends Error {
 export const isWithdrawn = (error: unknown): boolean =>
   error instanceof PhoneFailed && error.status === 401;
 
-/** The status of a refusal of the server, or null when no answer came. */
-export const statusOf = (error: unknown): number | null =>
-  error instanceof PhoneFailed ? error.status : null;
-
 /** A request that waits longer than the server waits for its kernel gives up, and then nobody knows what was done. */
 const ANSWER_MS = 30_000;
 /** The words of a minute of sound take this computer longer than any other answer. */

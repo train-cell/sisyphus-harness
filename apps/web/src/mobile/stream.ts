@@ -8,7 +8,7 @@ import { API, CSRF_HEADER, type RunList, type StreamMessage } from "@harness/bff
 import { call, tokenNow } from "./api.ts";
 
 /** The runs of one page of the list. The newest page is read at first; older runs wait until the person asks for them. */
-export const RECENT = 10;
+const RECENT = 10;
 /** The most runs that the server lists in one answer. A long conversation is listed in few requests, because a phone has only so many a minute. */
 const MOST_LISTED = 100;
 /** The server says something at least every 15 seconds. A stream silent for longer than this is dead. */
