@@ -49,12 +49,12 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.3 | Core code pipeline | §10.8, H10 | not started | - |
 | M5.4 | Homeostasis | §10.7 | done | 37278436f255 |
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
-| M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
+| M5.6 | Tokenizer growth | §11.5, H6 | done | 45de3905b20e |
 | M6.1 | Cron | §13, H9 | done | d4bd1e310ca4 |
 | M6.2 | Channel interface | §13, C, H9 | done | 791927698d74 |
 | M6.3 | Voice | §13, H9 | done | dbdac319c799 |
-| M6.4 | WhatsApp plugin | §13 | not started | - |
-| M6.5 | Away mode | §13 | not started | - |
+| M6.4 | WhatsApp plugin | §13 | done | 086379ed400c |
+| M6.5 | Away mode | §13 | building | - |
 | M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
 | M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
 | M7.3 | History, time travel and traces | §14, §15, H13 | done | ee63e6d491d3 |
