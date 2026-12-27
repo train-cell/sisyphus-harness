@@ -100,7 +100,8 @@ describe("what the owner has asked for in the chat", () => {
     async ({ holds }) => {
       phone = await DaemonPhone.open();
       daemon = await phone.start();
-      const job_id = await keeps("να κλείσω το φούρνο", "αύριο στις 9");
+      // The owner names an hour of the night, so no quiet hours hold this one back, whenever the test runs.
+      const job_id = await keeps("να κλείσω το φούρνο", "αύριο στις 23:30");
       const [channel = 0] = programsOf(daemon, "bin.ts gateway");
       expect(channel).toBeGreaterThan(0);
       // Whoever would do the next step stands still when the minute comes.
