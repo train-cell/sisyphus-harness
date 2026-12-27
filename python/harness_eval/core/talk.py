@@ -122,13 +122,16 @@ class Talk:
     def close(self) -> None:
         """After the end of the run, also of one that was broken off or that has lost its first
         program. Then the judge ends the others itself, and who is still there is named."""
+        _whatever_comes(self._end_all)
+
+    def _end_all(self) -> None:
         if self._thread.ident is None:
             if self.given[0] >= 0:
                 self._close_given()
         else:
             self._thread.join(CLOSES_S)
             if self._marks is not None and not self._has_ended:
-                self.left = _whatever_comes(self._marks.end)
+                self.left = self._marks.end()
         if not self._thread.is_alive():
             for pipe in (self._questions, self._answers):
                 _close(pipe)
@@ -210,11 +213,11 @@ class Talk:
         self.left = self._marks.end(self._pid)
 
 
-def _whatever_comes[Found](does: Callable[[], Found]) -> Found:
+def _whatever_comes(does: Callable[[], None]) -> None:
     """Nobody comes after the judge who would end what it leaves. So when it is told to end in the
     middle of this, it does it first. It listens to that word only once (`__main__.py`)."""
     try:
-        return does()
+        does()
     except KeyboardInterrupt:
         does()
         raise
