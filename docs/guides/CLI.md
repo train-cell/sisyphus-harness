@@ -1106,7 +1106,8 @@ sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
 It needs the Python environment of the checkout. It shows for each task who solved it, the tokens, the cost and the time, and the bounds
 of the difference. It names no winner: that takes a claim and a margin that were declared before the run.
 
-Five experiments about the harness itself have such a claim. They ask whether a check of the names in a task pays, how to show many
+Five experiments about the harness itself have such a claim. They, and the pilot below, need a git checkout of the harness: an installed
+program does not have them and says so. They ask whether a check of the names in a task pays, how to show many
 tools, whether to choose the model by the kind of task, how to search in the memory, and how many agents to use at once:
 
 ```bash

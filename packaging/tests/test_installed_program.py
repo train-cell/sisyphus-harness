@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import urllib.request
@@ -19,8 +20,9 @@ from conftest_archive import whole_release
 from contents import Member, Refused, command_name
 from installed import Computer
 from parts import check_names_nobody
+from played import MODEL_ID, played_model, says, set_up
 
-from conftest import ROOT
+from conftest import ROOT, short_home
 
 
 def test_the_command_says_its_version_and_its_help(computer: Computer) -> None:
@@ -151,6 +153,65 @@ print(json.dumps({"asked": len(asked), "missing": missing}))
     assert done.returncode == 0, done.stderr
     said = json.loads(done.stdout)
     assert said["asked"] > 50 and said["missing"] == {}
+
+
+def python_of(computer: Computer, *words: str) -> subprocess.CompletedProcess[str]:
+    """The Python of the installation, as the program starts its own parts with it: the folder of
+    its Node comes behind the PATH (`askPython` in packages/cli/src/trials/python.ts)."""
+    node = (computer.version / ".venv" / "bin" / "node").resolve()
+    path = f"{computer.environment['PATH']}:{node.parent}"
+    return subprocess.run(
+        [str(computer.version / ".venv" / "bin" / "python"), *words],
+        capture_output=True,
+        text=True,
+        env={**computer.environment, "PATH": path},
+        cwd=computer.life.person,
+        timeout=600,
+        check=False,
+    )
+
+
+def test_the_program_has_the_tasks_on_which_it_tries_a_change_of_itself(
+    computer: Computer,
+) -> None:
+    """Without them it could propose a change and never judge one, and only the first change of a
+    person would show it."""
+    script = """
+import json
+from harness_evolve.prove.tasks import GENERATOR
+from harness_evolve.suites import tasks_in
+print(json.dumps([tasks_in(), GENERATOR.is_file()]))
+"""
+    done = python_of(computer, "-c", script)
+    assert done.returncode == 0, done.stderr
+    tasks, has_generator = json.loads(done.stdout)
+    assert tasks > 30 and has_generator
+
+
+def test_the_program_does_a_task_of_its_judge(computer: Computer, tmp_path: Path) -> None:
+    """One attempt as a trial of a change makes them: the installed program works in a home of its
+    own, and the installed graders look at what it did."""
+    name = "none-limits-conflict"
+    suite = tmp_path / "suite"
+    shutil.copytree(computer.version / "evals/dev/tasks" / name, suite / "tasks" / name)
+    arm = {"name": "ours", "adapter": "ours", "version": "1", "model_id": MODEL_ID}
+    arms, out = tmp_path / "arms.json", tmp_path / "out"
+    arms.write_text(json.dumps([{**arm, "local": True, "settings": "settings"}]), encoding="utf-8")
+    with played_model(tmp_path, [says("I do not know.") for _ in range(4)]) as address:
+        set_up(tmp_path, address)
+        (tmp_path / "config").rename(tmp_path / "settings")
+        done = python_of(
+            computer,
+            *("-m", "harness_eval.arena", "run", "--suite", str(suite), "--arms-file", str(arms)),
+            *("--out", str(out), "--tmp-base", str(short_home()), "--seed", "7"),
+        )
+    assert done.returncode == 0, done.stderr[-1500:]
+    journal = (out / "attempts.jsonl").read_text(encoding="utf-8").splitlines()
+    ends = [line for line in map(json.loads, journal) if line["event"] == "end"]
+    record = ends[0]["result"]["record"]
+    assert len(ends) == 1 and ends[0]["incidents"] == [], ends
+    # The answer is wrong, and that is what the graders say. The model was really asked.
+    assert (record["task_id"], record["outcome"]) == (name, "failed") and record["turns"] == 1
 
 
 def test_the_memory_program_answers(computer: Computer) -> None:

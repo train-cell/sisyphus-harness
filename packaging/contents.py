@@ -68,9 +68,9 @@ def forbidden_reason(name: str) -> str | None:
     # The folder of the libraries is `.venv`, and that folder is allowed only for them.
     scanned = name[len(data["library"]) :] if name.startswith(data["library"]) else name
     parts = scanned.split("/")
-    in_templates = name.startswith(data["demo_templates"])
+    in_a_task = any(name.startswith(prefix) for prefix in data["task_worlds"])
     for part in parts[:-1]:
-        if in_templates and part in ("test", "tests"):
+        if in_a_task and part in ("test", "tests"):
             continue
         if part in data["forbidden_parts"]:
             return f"a folder named {part} holds tests, fixtures, caches or secrets"

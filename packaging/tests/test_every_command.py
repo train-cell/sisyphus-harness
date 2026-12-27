@@ -54,7 +54,7 @@ def test_each_command_of_the_guide_explains_itself(computer: Computer) -> None:
             for name, said in zip(names, pool.map(ask, names), strict=True)
             if said is not None
         }
-    assert wrong == {}
+    assert wrong == {}, "\n".join(f"{words}: {said}" for words, said in wrong.items())
 
 
 # What each of them answers in a home where nothing was done yet: the exit code of the guide.
@@ -92,13 +92,13 @@ ASKED = {
     "evolve": 0,
     "evolve costs": 0,
     "restore --last-good": 0,
-    "doctor --no-servers": 6,
-    "eval experiment e1": 0,
-    "eval pilot all": 0,
+    "doctor --no-servers": 0,
+    "eval experiment e1": 6,
+    "eval pilot a1": 6,
     "eval compare a b": 2,
     "rewind last": 2,
     "models check nobody/none": 2,
-    "models tokens nobody/none": 0,
+    "models tokens nobody/none": 2,
     "bench model nobody/none": 2,
     "grow --writer /nowhere/x": 2,
     "plugin try templates/organs/toolpack_template hello": 2,
@@ -116,4 +116,4 @@ def test_what_a_command_says_in_a_new_home(computer: Computer, tmp_path: Path) -
         said = done.stdout + done.stderr
         if done.returncode != code or BROKEN.search(said) or not said.strip():
             wrong[words] = (done.returncode, said[-600:])
-    assert wrong == {}
+    assert wrong == {}, "\n".join(f"{words}: {said}" for words, said in wrong.items())

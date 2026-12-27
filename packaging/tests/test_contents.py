@@ -231,7 +231,9 @@ def test_the_demo_data_ships_and_its_tests_stay_inside_its_templates() -> None:
     assert "evals/dev/demo/terminal/worse.json" in names
     assert "evals/dev/demo/templates/notes-api-work/test/paginate.test.js" in names
     assert forbidden_reason("evals/dev/demo/src/test/x.js") is not None
-    assert forbidden_reason("evals/dev/other/x.json") is not None
+    assert forbidden_reason("evals/contracts/x.json") is not None
+    assert forbidden_reason("evals/generator/tests/x.py") is not None
+    assert forbidden_reason("evals/experiments/e1/arms.toml") is not None
     assert forbidden_reason("evals/dev/demo/templates/ledger/.cache/x.js") is not None
 
 
