@@ -92,6 +92,21 @@ export function wordsIn(message: string): string {
   }
 }
 
+/**
+ * The digest of the picture that a call of the browser has kept, or null. The line that names it is made by the harness, and what a page says
+ * stands inside of the texts of that line.
+ */
+export function pictureIn(words: string): string | null {
+  const line = words.split("\n").find((one) => one.startsWith("{"));
+  try {
+    const { picture } = JSON.parse(line ?? "null") ?? {};
+    return HANDLE.exec(typeof picture === "string" ? picture : "")?.[1] ?? null;
+  } catch {
+    // intentionally ignored: an answer in another form names no picture, and it is shown as text
+    return null;
+  }
+}
+
 export interface Followed {
   readonly timeline: Timeline;
   readonly line: Line | "failed";

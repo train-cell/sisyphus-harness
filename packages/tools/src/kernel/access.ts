@@ -9,7 +9,7 @@ import { KernelClient, KernelError, type MethodResults } from "@harness/protocol
 import type { RunGrant } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { PermissionAnswer } from "../run/approver.ts";
-import type { ActionRequest } from "../tool.ts";
+import { type ActionRequest, COMMANDS } from "../tool.ts";
 
 export type CommandEnd = MethodResults["trust.run_sandboxed"];
 export type JobRecord = MethodResults["jobs.start"];
@@ -30,8 +30,8 @@ export interface KernelAccess {
   /** What the rules of now say. Nothing is remembered. */
   check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer>;
   /**
-   * Runs a command in the sandbox and waits for its end, also after the signal: then the command is stopped first. An error
-   * says whether something may have happened.
+   * Runs a command in the sandbox, or in a place of the owner when it asks for one, and waits for its end, also after the
+   * signal: then the command is stopped first. An error says whether something may have happened.
    */
   command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd>;
   /** A piece of stored content of this project. */
@@ -66,6 +66,8 @@ export interface KernelToolsOptions {
 const OPEN = ["prepared", "dispatched", "unknown"];
 /** More than the kernel needs to end a command after its time: asking, killing, looking, storing. */
 const AFTER_WALL_MS = 60_000;
+/** The same for a place of the owner: Docker or another computer has its own time to answer, before the command and after it. */
+const AFTER_PLACE_MS = 150_000;
 const STOP_AGAIN_MS = 200;
 /** The most jobs that the model sees in one list. */
 const MOST_JOBS = 50;
@@ -203,18 +205,24 @@ export class KernelTools implements KernelAccess {
     refuseIfStopped();
     signal.addEventListener("abort", stopper, { once: true });
     try {
-      return await this.#commands.call(
-        "trust.run_sandboxed",
-        {
-          run_id,
-          lease_epoch,
-          request: ask.request,
-          wall_ms: ask.wallMs,
-          command_id: randomUUID(),
-          ...(ask.approvalId === undefined ? {} : { approval_id: ask.approvalId }),
-        },
-        { deadlineMs: ask.wallMs + AFTER_WALL_MS },
-      );
+      const { permission, target, command, folder } = ask.request;
+      const about = {
+        run_id,
+        lease_epoch,
+        wall_ms: ask.wallMs,
+        command_id: randomUUID(),
+        ...(ask.approvalId === undefined ? {} : { approval_id: ask.approvalId }),
+      };
+      if (permission === "process_exec") {
+        const time = { deadlineMs: ask.wallMs + AFTER_WALL_MS };
+        const request = { ...about, request: ask.request };
+        return await this.#commands.call("trust.run_sandboxed", request, time);
+      }
+      const time = { deadlineMs: ask.wallMs + AFTER_PLACE_MS };
+      // A place of the owner (D71). What it may do there is written in its entry, and not here.
+      const words = { place: target ?? "", argv: command?.argv ?? [] };
+      const inside = folder === undefined ? {} : { folder };
+      return await this.#commands.call("trust.run_place", { ...about, ...words, ...inside }, time);
     } catch (error) {
       const effect = await this.#fate(error, before);
       throw new ToolError(codeOf(error, "ERR_TOOL_FAILED"), messageOf(error), effect);
@@ -254,7 +262,8 @@ export class KernelTools implements KernelAccess {
         { run_id },
         { deadlineMs: 5_000 },
       );
-      return effects.filter(({ kind, state }) => kind === "process_exec" && OPEN.includes(state))
+      const commands: readonly string[] = COMMANDS;
+      return effects.filter(({ kind, state }) => commands.includes(kind) && OPEN.includes(state))
         .length;
     } catch {
       // intentionally ignored: not knowing is an answer here, and it counts as the worse one

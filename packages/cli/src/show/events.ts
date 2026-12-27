@@ -36,7 +36,7 @@ export class EventLines {
       this.#output.piece(text);
       return;
     }
-    const line = this.#lineOf(event.event_type, payload);
+    const line = this.lineOf(event);
     if (line === null) return;
     this.endText();
     this.#output.text(line);
@@ -48,7 +48,9 @@ export class EventLines {
     this.#isInText = false;
   }
 
-  #lineOf(type: RunEvent["event_type"], payload: Payload): string | null {
+  /** What a person reads of an event that is no text of the model, or null when there is nothing to say. */
+  lineOf({ event_type: type, payload: said }: RunEvent): string | null {
+    const payload = said as Payload;
     const { width, bad, warn, quiet } = this.#look;
     switch (type) {
       case "tool_start":

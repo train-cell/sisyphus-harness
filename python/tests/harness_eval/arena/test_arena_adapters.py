@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena.adapters import ADAPTERS, GenericAdapter
+from harness_eval.arena.adapters import ADAPTERS, OURS, GenericAdapter
 from harness_eval.arena.adapters.base import (
     Adapter,
     AdapterReport,
@@ -26,18 +26,14 @@ from harness_eval.arena.adapters.foreign import (
     HermesAdapter,
     PiAdapter,
 )
-from harness_eval.arena.adapters.ours import ALL_OFF_FLAG, OursAdapter, OursAllOffAdapter
-from harness_protocol.brand_generated import COMMAND
+from harness_eval.arena.adapters.ours import START, OursAdapter
 from harness_protocol.decode import encode_named
+from tests.harness_eval.arena.arena_kit import PLACED, adapter_named, our_receipt
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GREEK = "Διόρθωσε τη συνάρτηση total(xs) ώστε να αθροίζει σωστά."
 FOREIGN = (CodexAdapter, ClaudeCodeAdapter, PiAdapter, HermesAdapter, AntigravityAdapter)
 RECORDINGS = sorted(FIXTURES.glob("*/*.json"))
-
-
-def _factory(name: str) -> Any:
-    return ADAPTERS[name]
 
 
 def _incomplete_expected(path: Path) -> bool:
@@ -58,10 +54,10 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
     case = _recording(path)
     header = case["header"]
     assert header["synthetic"] is True
-    assert header["read_on"] == "2026-12-23"
+    assert header["read_on"] in {"2026-12-23", "2026-12-26"}
     if header["adapter"] in {"codex", "claude_code", "pi", "hermes", "antigravity"}:
         assert header["source"].startswith("https://"), "a foreign recording needs its doc link"
-    adapter = _factory(header["adapter"])()
+    adapter = adapter_named(header["adapter"])
 
     report = adapter.parse(case["stdout"], case["stderr"], case["exit_code"])
 
@@ -88,7 +84,7 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
 @pytest.mark.parametrize("path", INCOMPLETE, ids=lambda path: f"{path.parent.name}-{path.stem}")
 def test_an_incomplete_recording_gives_no_counts_at_all(path: Path) -> None:
     case = _recording(path)
-    report = _factory(case["header"]["adapter"])().parse(
+    report = adapter_named(case["header"]["adapter"]).parse(
         case["stdout"], case["stderr"], case["exit_code"]
     )
 
@@ -145,28 +141,50 @@ def test_each_command_is_the_documented_argument_list_with_the_greek_prompt_whol
         "--mode",
         "auto",
     ]
-    assert OursAdapter().command(GREEK) == [
-        COMMAND,
-        "run",
-        "--mode",
-        "worktree",
-        "--project",
-        ".",
-        "--json",
-        "-",
+    assert OursAdapter("m", True, PLACED).command(GREEK) == [
+        "node",
+        str(START),
+        "work",
+        "--model",
+        "m",
+        "--local",
     ]
+    assert START.is_file()
 
 
 def test_ours_takes_the_prompt_on_its_input_and_the_others_on_the_command_line() -> None:
-    assert OursAdapter().stdin_text(GREEK) == GREEK
-    assert OursAllOffAdapter().stdin_text(GREEK) == GREEK
+    for name in OURS:
+        assert adapter_named(name).stdin_text(GREEK) == GREEK
+        assert GREEK not in adapter_named(name).command(GREEK)
     for adapter in FOREIGN:
         assert adapter().stdin_text(GREEK) is None
 
 
-def test_ours_all_off_adds_the_assumed_flag_to_the_same_command() -> None:
-    assert ALL_OFF_FLAG == "--all-off"
-    assert OursAllOffAdapter().command(GREEK) == [*OursAdapter().command(GREEK), ALL_OFF_FLAG]
+def test_the_check_of_ours_is_the_same_command_with_another_first_word() -> None:
+    for name in OURS:
+        adapter = adapter_named(name)
+        command = adapter.command(GREEK)
+        assert adapter.check_command() == [*command[:2], "check", *command[3:]]
+
+
+def test_ours_says_its_program_without_a_word_about_the_arm() -> None:
+    """Both arms are the same program, so it is asked once for both of them."""
+    for name in OURS:
+        assert adapter_named(name).program_command() == ["node", str(START), "program"]
+    for adapter in FOREIGN:
+        assert adapter().program_command() is None
+
+
+def test_ours_all_off_adds_one_word_to_the_same_command() -> None:
+    assert adapter_named("ours-all-off").command(GREEK) == [
+        *adapter_named("ours").command(GREEK),
+        "--all-off",
+    ]
+
+
+def test_a_model_of_somebody_else_is_not_called_local() -> None:
+    assert "--local" in OursAdapter("m", True, PLACED).command(GREEK)
+    assert "--local" not in OursAdapter("m", False, PLACED).command(GREEK)
 
 
 def test_no_command_switches_all_protection_off() -> None:
@@ -188,11 +206,57 @@ def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
     assert report.usage is None
 
 
+@pytest.mark.parametrize(
+    ("said", "instead"),
+    [
+        ('"runs": 2', '"runs": 0'),
+        ('"runs": 2', '"runs": -1'),
+        ('"runs": 2', '"runs": null'),
+        ('"runs": 2', '"runs": "2"'),
+        ('"runs": 2', f'"runs": {10**30}'),
+        ('"turns": 3, ', ""),
+        ('"turns": 3', '"turns": 3, "requests": 3'),
+        ('"turns": 3', '"turns": 3, "turns": 4'),
+        ('"run_id": "run-1"', '"run_id": "run-1", "run_id": "run-2"'),
+    ],
+)
+def test_an_output_of_ours_that_makes_no_sense_is_not_read_in_part(said: str, instead: str) -> None:
+    """A task without a run has taken nothing, and of two values nobody knows which one counts."""
+    whole = our_receipt()
+    assert whole.count(said) == 1
+    adapter = adapter_named("ours")
+    assert adapter.parse(whole, "", 0).complete is True
+
+    report = adapter.parse(whole.replace(said, instead), "", 0)
+
+    assert (report.complete, report.usage, report.turns) == (False, None, None)
+
+
+def test_a_task_of_ours_has_its_corrections_and_says_what_nobody_counted() -> None:
+    text = our_receipt(corrections=["The other file.", "Στα ελληνικά."])
+
+    report = adapter_named("ours").parse(text.replace('"turns": 3', '"turns": null'), "", 0)
+
+    assert (report.complete, report.turns, report.human_corrections) == (True, None, 2)
+    assert report.notes == ("turns: nobody knows them for the whole task",)
+
+
+@pytest.mark.parametrize("state", ["failed", "cancelled", "budget_exhausted"])
+def test_a_run_of_ours_that_did_not_succeed_is_an_error_and_its_tokens_count(state: str) -> None:
+    text = our_receipt(terminal_state=state, state_reason="why_it_ended")
+
+    report = adapter_named("ours").parse(text, "", 1)
+
+    assert (report.complete, report.turns) == (True, 3)
+    assert report.error == f"the run ended as {state} (why_it_ended)"
+    assert report.usage is not None and report.usage.output_tokens == 90
+
+
 def test_only_the_other_agents_are_foreign() -> None:
     for adapter in FOREIGN:
         assert adapter().foreign is True
-    assert OursAdapter().foreign is False
-    assert OursAllOffAdapter().foreign is False
+    for name in OURS:
+        assert adapter_named(name).foreign is False
 
 
 def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_agent() -> None:
@@ -204,9 +268,9 @@ def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_ag
 
 def test_the_version_command_is_recorded_for_each_real_adapter_and_not_run() -> None:
     for name in ADAPTERS:
-        command = ADAPTERS[name]().version_command()
+        command = adapter_named(name).version_command()
         assert command is not None
-        assert command[0] in {COMMAND, "codex", "claude", "pi", "hermes", "agy"}
+        assert command[0] in {"node", "codex", "claude", "pi", "hermes", "agy"}
         assert command[-1] in {"--version"}
 
 

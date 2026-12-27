@@ -60,6 +60,11 @@ origin = "made for this project"
 license = "MIT"
 
 [[asset]]
+path = "apps/desktop/src-tauri/icons/*.png"
+origin = "made for this project"
+license = "MIT"
+
+[[asset]]
 path = "apps/web/src/mobile/public/icon.svg"
 origin = "made for this project"
 license = "MIT"

@@ -9,7 +9,7 @@ use crate::lock::{LockOutcome, acquire};
 use crate::{secret_place, server};
 use clap::Parser;
 use harness_tokenizer::count::Book;
-use harness_trust::sandbox::warden;
+use harness_trust::sandbox::{holder, relay, warden};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -49,8 +49,22 @@ pub struct Args {
 pub fn run() -> i32 {
     // The kernel starts itself as the warden of a sandbox. That process outlives the kernel, so it is nothing but the warden.
     let mut words = std::env::args_os().skip(1);
-    if words.next().is_some_and(|word| word == warden::WORD) {
+    let first = words.next();
+    if first.as_ref().is_some_and(|word| word == warden::WORD) {
         return watch_over(words.next());
+    }
+    // The same for the holder of a container. Its code is the one of the command.
+    if first.as_ref().is_some_and(|word| word == holder::WORD) {
+        return words.next().map_or(EXIT_USAGE, |folder| {
+            holder::hold(std::path::Path::new(&folder))
+        });
+    }
+    // And for the carrier between `ssh` and the kernel, inside the sandbox.
+    if first.is_some_and(|word| word == relay::WORD) {
+        let port = words.next().and_then(|port| port.to_str()?.parse().ok());
+        return port.map_or(EXIT_USAGE, |port| {
+            relay::carry_through(port).map_or(EXIT_CANNOT_START, |()| EXIT_OK)
+        });
     }
     // The method table is printed before anything else: it needs no app home, and starts nothing.
     if std::env::args().skip(1).any(|arg| arg == "--methods") {
@@ -204,6 +218,13 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
     // none whose warden still works.
     #[cfg(target_os = "macos")]
     std::thread::spawn(|| warden::end_left_runs(&std::env::temp_dir()));
+    // Containers of a kernel that was killed. This looks at the records now and works beside: Docker may not be there.
+    for name in holder::sweep(&crate::containers::records(&app.home)) {
+        let text = format!(
+            "the container {name} may still be there: its record cannot be read, or another version of the kernel has written it; remove it with docker rm --force {name}"
+        );
+        crate::logs::line(&app.home, &text);
+    }
     let idle = (args.idle_exit > 0).then(|| Duration::from_secs(args.idle_exit));
     let app = std::sync::Arc::new(app);
     if args.stop_when_stdin_closes {

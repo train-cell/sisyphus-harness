@@ -8,7 +8,7 @@ This page brings together what was measured with this project so far, and says w
 
 **What replay can show:** that each experiment runs from its registration to its verdict, that every attempt is counted once, that a gain which may be luck is not called a win, and that a bad change is refused or taken back. **What it cannot show:** how fast or how well a real model works, what a real provider charges, or whether this harness is better than any other one. Those rows are `pending` under Live runs.
 
-**Only this line is different after another run of the same code.** Made at 2026-12-26T05:13:50Z from the stored files listed at the end.
+**Only this line is different after another run of the same code.** Made at 2026-12-26T19:58:42Z from the stored files listed at the end.
 
 ## Status at a glance
 
@@ -23,7 +23,7 @@ This page brings together what was measured with this project so far, and says w
 | Suite A | run on replay; all 3 parts ended as the plan wants |
 | 17 scenarios | 3 run on replay, 5 shown by tests, 9 not run yet |
 | Arena record | stored: 828 attempts counted |
-| Speed of the harness | measured on a busy computer; 3 of 5 parts miss their budget |
+| Speed of the harness | measured on a quiet computer; 1 of 5 parts miss their budget |
 | Prompt size | measured |
 | Runs with a real model | pending: 8 rows under Live runs |
 
@@ -273,16 +273,16 @@ The all-in money of a candidate is that of its attempts, of its share of the eva
 
 ## Speed of the harness itself (§7.8)
 
-Machine: Apple M5 Max, 18 cores, 128 GB, darwin arm64, Node v26.14.0; load before the run 30.5. **The computer was busy**, and the misses below may come from that. A run on a quiet computer is still to be made.
+Machine: Apple M5 Max, 18 cores, 128 GB, darwin arm64, Node v26.14.0; load before the run 3.8.
 
 Method: `scripts/bench_local.sh --json`, a release kernel in a temporary folder, no model, no account and no network. 15 starts, 60 turns and 400 permission checks. p50 is the middle one, and p95 is slower than 95 of 100. A miss is shown here and does not fail the script.
 
 | Part | Target | p50 | p95 | Within the budget |
 | --- | --- | --- | --- | --- |
-| Start of a command that asks nobody | at most 500 ms | 521.9 ms | 565.6 ms | **no, a miss** |
-| Start of a command that asks the kernel | at most 500 ms | 522.2 ms | 543.0 ms | **no, a miss** |
-| Permission check in the kernel | at most 5 ms | 0.8 ms | 1.4 ms | yes |
-| Overhead of a turn | at most 50 ms | 92.3 ms | 121.2 ms | **no, a miss** |
+| Start of a command that asks nobody | at most 500 ms | 107.5 ms | 163.8 ms | yes |
+| Start of a command that asks the kernel | at most 500 ms | 203.0 ms | 371.4 ms | yes |
+| Permission check in the kernel | at most 5 ms | 0.3 ms | 0.7 ms | yes |
+| Overhead of a turn | at most 50 ms | 58.5 ms | 90.8 ms | **no, a miss** |
 | Python programs in a plain session | none | 0 programs | 0 programs | yes |
 
 ## Prompt size
@@ -319,8 +319,8 @@ Every row is pending: nothing of it was run, and no number is entered for it. `l
 
 | Live run | State | Exact command | Cost to expect | What the owner does first |
 | --- | --- | --- | --- | --- |
-| This harness with a model of a provider (§11.1) | pending | `.venv/bin/python -m harness_experiments.final live --arms <your arms file> --suite evals/dev --prices <dated price table> --budget-usd <budget in dollars> --repetitions 3 --out <a new folder outside the checkout> --yes`, and then the command that it prints: `.venv/bin/python -m harness_eval.arena run --suite evals/dev --arms-file <your arms file> --repeat 3 --seed 1 --prices <dated price table> --out <a new folder outside the checkout>` | unknown until a dated price table names the model. Then `live` says the most it can be: the token limit of each attempt at the highest price | This harness has no arm for the Arena yet: its adapters `ours` and `ours-all-off` cannot read what `run --json` prints today (docs/guides/ARENA.md). That comes first. Then choose the model and a route that its provider permits, write a dated price table and set a budget |
-| This harness with a local model (§11.1) | pending | the same two commands. The entry of the arm says `local` | no money. The time of the computer is not counted, and it is not free | This harness has no arm for the Arena yet: its adapters `ours` and `ours-all-off` cannot read what `run --json` prints today (docs/guides/ARENA.md). That comes first. Then start a model server on this computer |
+| This harness with a model of a provider (§11.1) | pending | `.venv/bin/python -m harness_experiments.final live --arms <your arms file> --suite evals/dev --prices <dated price table> --budget-usd <budget in dollars> --repetitions 3 --out <a new folder outside the checkout> --yes`, and then the command that it prints: `.venv/bin/python -m harness_eval.arena run --suite evals/dev --arms-file <your arms file> --repeat 3 --seed 1 --prices <dated price table> --out <a new folder outside the checkout>` | unknown until a dated price table names the model. Then `live` says the most it can be: the token limit of each attempt at the highest price | choose the model and a route that its provider permits, store its key, write the entries `ours` and `ours-all-off` and the folder with their settings (docs/guides/ARENA.md, "This harness as an arm"), write a dated price table and set a budget |
+| This harness with a local model (§11.1) | pending | the same two commands. The entry of the arm says `local` | no money. The time of the computer is not counted, and it is not free | start a model server on this computer, and write the entries `ours` and `ours-all-off` and the folder with their settings (docs/guides/ARENA.md, "This harness as an arm") |
 | Reference arms: Codex, Claude Code, Pi, Hermes and Antigravity (§11.1) | pending | the same two commands, with `--allow-live <arm>` for each of these arms | unknown until a dated price table names the model. Then `live` says the most it can be: the token limit of each attempt at the highest price | for each arm: install its program, read its terms, and write their address, the day and what they allow into `permitted_route` |
 | E1 to E5 with a real model (M2.8 live gate) | pending | none in the repository yet: the experiments play their models | unknown | nothing yet: the experiments need a way to ask a real model |
 | E6 with a real model (M4.8 live gate) | pending | none in the repository yet for a whole story. One change is tried with `.venv/bin/python -m harness_evolve prove` (docs/guides/PROMOTION.md) | the trials of the played models used 2,121,651 to 10,843,032 tokens each. In money unknown | switch on `evolve.propose`, and name the arm that asks the model |
@@ -354,7 +354,7 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | `evals/dev/arms/recorded/record.json` | `27a11c94cb2e0f4ed9087f64103864116a056b9e97ac0af931b3bd2939e849e9` | The Arena record |
 | `evals/experiments/final/prompt-size.txt` | `715f8577ff11ad14b502ad5bf4a17b0314d38407aa75a164590cd3f34c141430` | Tokens of the system prompt and direct tools, of the list of tools and of the list of skills, against their limits (§4 rule 3, §7.2) |
 | `evals/experiments/final/registry.json` | `f954d6d0644f5572f1dd3f0318ca81282eeeae56513aae05028c4ef4cde05b96` | Which results and scenarios are expected, and which chunk brings each |
-| `evals/experiments/final/speed.json` | `eebfbdb4c5b80acfccd9a03b3420d95eb7a71ef658a8ceeab2da2f26dbd9e4e8` | Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method |
+| `evals/experiments/final/speed.json` | `2ff56d4e4a4784ae196a0a6dbf64f2b27d9b982d20bd134e83b712c9079aa0b6` | Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method |
 | `evals/experiments/recorded/e1.json` | `3338f536f97cc5a0d12e389cbbf71243916fbb7d7bc2e4215916e21412100b2d` | Does a check of the names in a task before the first answer save tokens and calls? |
 | `evals/experiments/recorded/e2.json` | `9835a0e773ee0f7a3014de45779dff33f97dbfbae1efe2e29bb3fc90d6bb8081` | The whole catalog of tools, a small core, or a short list chosen on this computer: which way finds the right tool with the fewest tokens? |
 | `evals/experiments/recorded/e3.json` | `5231648594dd5cb7d4d52c2df9b07851dff2f388b914cac84d63b72c6a3417a7` | One model for everything, or a choice by kind of task: which one costs less per solved task? |

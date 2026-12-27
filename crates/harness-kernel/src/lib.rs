@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod change_answers;
 pub mod cli;
 mod clock;
+mod containers;
 pub mod counting;
 pub mod envelope;
 pub mod errors;

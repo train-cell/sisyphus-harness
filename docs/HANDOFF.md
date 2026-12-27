@@ -57,15 +57,15 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M6.5 | Away mode | §13 | not started | - |
 | M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
 | M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
-| M7.3 | History, time travel and traces | §14, §15, H13 | not started | - |
+| M7.3 | History, time travel and traces | §14, §15, H13 | done | ee63e6d491d3 |
 | M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
-| M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | not started | - |
+| M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | done | d4e042a5efac |
 | M7.6 | Mobile `/m` | H13 | not started | - |
 | M7.7 | Desktop app | §14, H13 | not started | - |
 | M8.1 | Installers | §16.6 | not started | - |
 | M8.2 | Extra organs | H9 | not started | - |
-| M8.3 | Documentation | §16 | not started | - |
-| M8.4 | Final Arena report | §11 | not started | - |
+| M8.3 | Documentation | §16 | building | - |
+| M8.4 | Final Arena report | §11 | done | 1675142d94e0 |
 | M8.5 | Windows | B | not started | - |
 | M8.6 | Plugin hub | §12, §16.5 | not started | - |
 <!-- table:end -->
@@ -102,7 +102,8 @@ Since 2026-12-25 the project has a private repository (D64). The remote is calle
 
 Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and the agent limit in plan §19.2:
 
-- Beside the orchestrator three agents on Opus 5.6 and two on Haiku work at once, all with extra high effort. Reviewers count too.
+- Beside the orchestrator agents on Opus 5.6 and on Haiku work at once, all with extra high effort. Reviewers count too. The owner began
+  with three on Opus and has added one after the other since; on 2026-12-26 they are nine, and three on Haiku.
 - What a Haiku agent has built is always checked twice: by an agent on Opus that did not write it, and then by the orchestrator, who reads
   the change against the plan and runs the real thing. For high-risk chunks and Ring 0 it is two on Opus. A Haiku agent never reviews.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
@@ -111,52 +112,52 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-26, after the landing of M1.8 and of gate M1. 44 of 61 chunks are on main. Build gates M0, M1, M2 and M3 have passed
-(tags `m0-build` to `m3-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
-Decision D54: finished chunks land as one batch, all or none. The last full check was green, on 0afc32e8: 15,335 tests, and 15,129 of them once
-more without a network. Two tests of one file, about Ctrl-C while the computer measures itself, were too slow under load and passed alone. README and CHANGELOG have changed since then, and they count as checked
+State of 2026-12-26, after the landing of M7.3, M7.5, M8.4 and of gate M4. 47 of 61 chunks are on main. Build gates M0 to M4 have passed
+(tags `m0-build` to `m4-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
+Decision D54: finished chunks land as one batch, all or none. The last full check was green, on e7b0306c: 16,619 tests, and 15,814 of them once
+more without a network. README and CHANGELOG have changed since then, and they count as checked
 files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
 The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
-computer). In short: gate M4, the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
+computer). In short: the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
 check in a fresh clone, one large verification of everything against the plan and beside four other harnesses, and `docs/MORNING-REPORT.md`.
 
 | Branch | What | State |
 |---|---|---|
-| `build/device-decides` | a change of the harness is answered from the phone of the owner (D67) | both reviews done; lands with gate M4 |
-| `build/M5.5` | overlay of a person, updates, export (D63) | first review done, the second repairs the export |
-| `build/parts-in-use` | grown parts in a run | both reviews done; lands with gate M4 |
-| `build/gate-M4` | gate M4 | both reviews done; joined, waits for the last tests of its neighbours and for the numbers on a quiet computer |
-| `build/M5.3` | the harness changes its own program | the first review led its judge to a wrong yes; the repairs are nearly done on `build/M5.3-judge` (D69) |
+| `build/M5.2` | gap detector and `/grow`, with scenario A3 (`build/A3`, reviewed) | its review and repair are at work |
+| `build/M5.3-judge` | the harness changes its own program | the repairs of its judge (D69) are nearly done; then the second review |
+| `build/M5.5`, `build/M5.5-export` | overlay of a person, updates, export (D63) | reviewed; one repair of a test waits for the owner, see below |
+| `build/M5.6` | the count of tokens learns from what a provider reports | at work |
 | `build/new-structure` | scenario G2: the harness gets a reader for a language that it did not know | built, with two cases of suite B; needs two reviews |
-| `build/M6.4` | WhatsApp with a played transport | first of two reviews done, the second at work. No real account is ever paired here |
-| `build/M7.5` | the pages for memory, learning and settings | built; its review is at work |
-| `build/M7.7` | desktop app | built and measured; needs its review |
-| `build/M8.1` | release, install, upgrade and going back | built; the repairs of its first reading are at work |
-| `build/M8.2` | containers, a remote host, an editor and a browser as places to work | containers and the remote host built, the editor at work |
-| `build/turn-speed` | a turn waits less for the disk (D70) | built; needs its numbers and two reviews |
-| `build/spans` | the traces say more of a turn, a tool and a search | built; its last tests, then a review |
-| `build/live-arm` | the harness itself as an arm of the Arena with a real model | built and tested with a played model; needs two reviews |
-| `build/M8.5` | Windows (D68) | the rules, the calls and the workflow are built and type-checked for Windows here; nothing ever ran there; needs two reviews |
-| `build/M7.3` | history, replay and trace pages | built; its review is at work |
-| `build/gate-says-why` | the gate and the kernel say why a program of theirs broke off | built, needs two reviews |
-| `build/M5.2`, `build/M8.4`, `build/after-M2`, `build/A3` | gap detector and `/grow`, final report, repairs after gate M2, scenario A3 | built, each needs its reviewer |
+| `build/M6.4` | WhatsApp with a played transport, and the answer to a change of the harness on it (D67) | all reviews done; it lands with M6.5. No real account is ever paired here |
+| `build/M6.5`, `build/M6.5-worker` | the program that stays on, jobs with a time in the terminal, away mode; the worker of the jobs and its half in the kernel | the first part is at work; the second is built, its review is at work |
+| `build/M7.4` | the pages about what the harness has learned | at work |
+| `build/M7.6` | the page for a phone | at work |
+| `build/M7.7`, `build/apps-ring0` | desktop app, and the rule that no app can take the place of the kernel | the app is reviewed, and the rule once; its second review is at work |
+| `build/otlp` | the optional forwarding of spans to a collector (D72) | at work |
+| `build/M8.1` | release, install, upgrade and going back | reviewed and repaired; 12 of its 44 rows wait for other parts |
+| `build/M8.2`, `build/M8.2-wired` | containers and a remote host; an editor and a browser as places to work | both are joined to the program; the first of two reviews is at work for each |
+| `build/M8.3` | the guides, in English and Greek | written; needs its review and the rows that wait for M8.1 |
+| `build/M8.5` | Windows (D68) | the rules, the calls and the workflow are built and type-checked for Windows here; nothing ever ran there; one of two reviews is done |
+| `build/turn-speed` | a turn waits less for the disk (D70) | built; the first of two reviews is at work |
+| `build/live-arm` | the harness itself as an arm of the Arena with a real model | built and tested with a played model; both reviews done |
+| `build/after-M2` | repairs after gate M2 | built, needs its review |
 
-Not begun: M5.6, M6.5, M7.4, M7.6, M8.3 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`, for the
+Not begun: M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`, for the
 gates in `.cache/briefs/gate-<stage>-now.md`.
 
 The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now
 (the full list and the rows that each gate still has to bring stand in `.cache/briefs/PLAN-CHECK.md`):
 
-- Scenario A3, the renderer check, is built on `build/A3`, and its review is at work. Scenario G2, a new structure such as a language grammar, is
+- Scenario A3, the renderer check, is built on `build/A3` and reviewed. Scenario G2, a new structure such as a language grammar, is
   built on `build/new-structure`. Gate M5 needs both.
 - `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
   little any more. What it found missing in `policy/ring0.toml` and in the git hook is repaired since gate M1 (D65). "Local" in the
   switch for automatic promotion still means only "has the token of the owner".
-- §15: the support bundle and the optional forwarding of spans to a collector (M7.3). Nothing clears old frames and spans yet (M6.5).
+- §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is not (D72). Nothing clears old frames and spans
+  by itself yet (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
-- Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
-  (`python/harness_eval/arena/adapters/ours.py` refuses the member `answer` of `run --json`, and `run` has no option `--all-off`); no command
+- Found by reading the guides against the code: no command
   makes or starts a job with a time, uses the voice or calls the curator; `doctor --json` shows the path of the app folder, and
   `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in `policy/ring0.toml`;
   `schemas/README.md` speaks of generated types as if they were still to come.
@@ -176,6 +177,9 @@ The permission system of the build refused these steps, and nobody does them in 
 - One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
   handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
   examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.
+- One repair of a test of M5.5 (2026-12-26): `python/tests/harness_evolve/overlay/test_export_second_look.py`, two comments and some descriptions.
+  M5.5 does not land without it, and the gates of M5 and M8 need M5.5.
+- One step of the review of M8.1 (2026-12-26): a command that writes open approvals into the ledger of a test, to see an upgrade with them.
 - One step of the search for stand-ins in the tests (2026-12-24): a small shell program that plays `npm`, `pnpm`, `yarn`, `bun`, `make` and
   `git`, `packages/runtime/test/support/programs.ts`, and the tests of learning (`packages/runtime/test/learning/`) with the real kernel and
   its sandbox, one of them with a dangerous command that the kernel has to refuse. Until then those tests keep their stand-ins, and the list
@@ -192,6 +196,5 @@ folder at a time. No branch without that commit may run a test that starts a san
 
 ## Open problems
 
-- The harness itself takes 63 ms of a turn in the middle and 83 ms at p95 on a computer that is busy with other work; the budget is
-  50 ms at p95. The first whole screen of the terminal takes 503 ms at p95 for 500 (`docs/SPEED.md`). Neither has been measured on a quiet
-  computer yet.
+- The harness itself takes 58 ms of a turn in the middle and 91 ms at p95 at a load of 4 on 18 cores; the budget is
+  50 ms at p95. The first whole screen of the terminal takes 459 ms at p95 for 500, and more than 500 under load (`docs/SPEED.md`).

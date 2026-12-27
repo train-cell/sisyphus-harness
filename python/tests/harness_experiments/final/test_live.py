@@ -187,8 +187,11 @@ def test_each_live_row_is_pending_with_its_command_its_cost_and_what_the_owner_d
         assert cells[1] == "pending"
         assert cells[2] and cells[3] and cells[4], cells
     assert "passed" not in section(page, "Live runs").lower()
-    # An arm of this harness does not exist yet, and a reader hears that before trying.
-    assert found[0][4].startswith("This harness has no arm for the Arena yet")
+    # A reader who has never done it finds where the entries of these arms are explained.
+    guide = (ROOT / "docs/guides/ARENA.md").read_text(encoding="utf-8")
+    assert "### This harness as an arm" in guide
+    for cells in found[:2]:
+        assert '(docs/guides/ARENA.md, "This harness as an arm")' in cells[4]
     # E6 has the size of a trial beside it, from the stored trials.
     assert "2,121,651 to 10,843,032 tokens each" in found[4][3]
 

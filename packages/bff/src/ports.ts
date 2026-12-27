@@ -165,6 +165,8 @@ export interface SiteNetworkRow {
     | "tool_server"
     | "anywhere"
     | "feeds"
+    | "allowed_hosts"
+    | "stored_computers"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;
@@ -265,6 +267,20 @@ export interface SiteFinding {
 export interface SiteDoctor {
   readonly is_ready: boolean;
   readonly checks: readonly SiteFinding[];
+}
+
+export interface SiteFirstGuide {
+  readonly is_seen: boolean;
+}
+
+/** The model servers that have answered, and the ports that were asked. One that wants a key names no model. */
+export interface SiteAnswering {
+  readonly ports: readonly number[];
+  readonly servers: readonly {
+    readonly port: number;
+    readonly needs_key: boolean;
+    readonly models: readonly string[];
+  }[];
 }
 
 /** What a person decides about a skill. */
@@ -452,6 +468,11 @@ export interface Site {
   /** Takes a server out of the person's own file. The files of a project stay as they are. */
   readonly dropToolServer?: (name: string) => Promise<void>;
   readonly contextPolicies?: () => Promise<SitePolicies>;
+  /** Whether the person has seen the first guide of the page. The mark is kept on this computer, not in a browser. */
+  readonly firstGuide?: () => Promise<SiteFirstGuide>;
+  readonly seeFirstGuide?: () => Promise<SiteFirstGuide>;
+  /** Asks the ports that `models find` asks. It sends no key, loads no model, and keeps nothing of what it hears. */
+  readonly answeringModels?: () => Promise<SiteAnswering>;
   /** One note of a project by the path of its file, or null when the program has no such note that the AI may see. */
   readonly memoryNote?: (
     project: string,

@@ -237,6 +237,16 @@ def test_a_gap_is_told_once_by_its_signature() -> None:
     assert gaps_of(run) == ["code:ERR_CODE_SERVER_NONE", "tool:send_fax"]
 
 
+def test_a_greek_name_of_a_tool_that_is_there_is_no_gap_however_it_is_written() -> None:
+    run = ends(
+        step("μέτρηση_γραμμών", None),
+        step("ΜΕΤΡΗΣΗ-ΓΡΑΜΜΩΝ", "ERR_TOOL_UNKNOWN"),
+        step("μέτρηση_λέξεων", "ERR_TOOL_UNKNOWN"),
+        step("στείλε_φαξ", "ERR_TOOL_UNKNOWN"),
+    )
+    assert gaps_of(run) == ["tool:μέτρηση_λέξεων", "tool:στείλε_φαξ"]
+
+
 def test_no_code_has_two_causes() -> None:
     codes = [*(code for group in OF_A_STEP.values() for code in group), *SAY_NOTHING]
     assert len(codes) == len(set(codes))

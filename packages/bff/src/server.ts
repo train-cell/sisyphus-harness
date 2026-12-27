@@ -24,6 +24,7 @@ import { cronRoutes } from "./routes/cron.ts";
 import { deviceRoutes } from "./routes/devices.ts";
 import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
+import { firstRoutes } from "./routes/first.ts";
 import { previewRoutes } from "./routes/previews.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
@@ -276,6 +277,7 @@ function appOf(server: Server, page: Page): App {
   runRoutes(app, server);
   evolveRoutes(app, server);
   setupRoutes(app, server);
+  firstRoutes(app, server);
   surfaceRoutes(app, server);
   deviceRoutes(app, server);
   sessionRoutes(app, server);

@@ -29,13 +29,13 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// How long a command may run when nobody says anything else, and at most.
-const WALL_MS: u64 = 120_000;
+pub(super) const WALL_MS: u64 = 120_000;
 const LONGEST_WALL_MS: u64 = 3_600_000;
 /// The same for a job, which goes on when the turn is over: a day at most.
 const JOB_WALL_MS: u64 = 8 * 3_600_000;
 const LONGEST_JOB_WALL_MS: u64 = 24 * 3_600_000;
 /// What a person sees of a long command. The whole of it is in the record.
-const SHOWN: usize = 300;
+pub(super) const SHOWN: usize = 300;
 /// So much of the name of a project, and of a folder in it.
 const NAMED: usize = 60;
 
@@ -309,7 +309,7 @@ pub(super) fn visible(text: &str) -> String {
 
 /// So many signs of a name as a person reads, one after the other. The name stands between quotation marks, so a mark in it gets a `\` before
 /// it: whoever names a project or makes a folder chooses the name, and the name must not look like the rest of the question.
-fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
+pub(super) fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
     let mut signs = Vec::new();
     let mut length = 0;
     for sign in name {
@@ -517,7 +517,8 @@ pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         body: &body,
         signatures: &ask.signatures,
     };
-    let is_valid = verify_webhook(context.app.trust.secrets.open()?.as_ref(), &name, &webhook)?;
+    let store = context.app.trust.secrets.open_for(&name)?;
+    let is_valid = verify_webhook(store.as_ref(), &name, &webhook)?;
     Ok(json!({"is_valid": is_valid}))
 }
 

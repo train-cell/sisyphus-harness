@@ -1,4 +1,6 @@
 /** The switches of the program: every feature that a run can do without has one, and each is off until it is switched on (plan §4 rule 6). */
+import { ACP_FLAG } from "@harness/acp/flag";
+import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { CONTEXT_FLAGS } from "@harness/context";
 import { GATEWAY_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG } from "@harness/hooks";
@@ -81,7 +83,10 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(OWN_TOOL_FLAGS).map(asSwitch),
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
+  asSwitch(ACP_FLAG),
   HOOKS,
+  asSwitch(DOCKER_FLAG),
+  asSwitch(SSH_FLAG),
   asSwitch(RECIPES_FLAG),
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
@@ -96,6 +101,17 @@ export function isOn(flag_id: string, modelId: string, rows: readonly FeatureFla
     mine.find(({ model_id }) => model_id === EVERY_MODEL);
   return row?.value.kind === "switch" && row.value.value;
 }
+
+/** For a run with `--all-off`: whatever is stored, no switch counts, and nothing that the harness has learned (plan §4 rule 6). */
+export interface AllOff {
+  readonly allOff?: true;
+}
+
+/** The switches that count for a run and for every agent of it. */
+export const flagsFor = async (
+  system: KernelClient,
+  { allOff }: AllOff,
+): Promise<readonly FeatureFlag[]> => (allOff === true ? [] : storedFlags(system));
 
 /** Every row that is stored, for all packages. */
 export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> {

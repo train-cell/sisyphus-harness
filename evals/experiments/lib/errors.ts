@@ -1,6 +1,7 @@
 /** An experiment that cannot go on. The code is for a program, and the words are for a person. */
 export type ExperimentCode =
   | "ERR_ARM_USAGE"
+  | "ERR_ARM_NOT_READY"
   | "ERR_SETTINGS_INVALID"
   | "ERR_RECORDING_MISSING"
   | "ERR_RECORDING_INVALID"

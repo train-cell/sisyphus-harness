@@ -15,7 +15,7 @@ import { messageOf } from "../cause.ts";
 import { wishOf } from "../runs.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import { changedIn } from "../work/changed.ts";
-import { storedFlags } from "../work/flags.ts";
+import { flagsFor } from "../work/flags.ts";
 import type { KnownModel } from "../work/provider.ts";
 import type { Around, HandsOptions } from "./hands.ts";
 import { endOf, oneLook } from "./one-look.ts";
@@ -51,7 +51,7 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
   const { contract } = run;
   if (receipt.terminal_state !== "succeeded" || contract.mode === "plan") return null;
   const isWanted = EFFORTS[job.preference ?? "balanced"].review;
-  if (!isWanted && !isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await storedFlags(system)))
+  if (!isWanted && !isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await flagsFor(system, job)))
     return null;
   const changes = await changedIn(contract);
   if (changes === null) return null;

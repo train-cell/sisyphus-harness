@@ -303,10 +303,10 @@ export class Changes {
     return sha256;
   }
 
-  async #watch(id: string, project: string): Promise<void> {
+  async #watch(id: string, project: string, sayYes = () => this.yes(id)): Promise<void> {
     await this.decide(id, "accept");
     await this.step("promotion.start_shadow", id, project);
-    await this.yes(id);
+    await sayYes();
     await this.step("promotion.start_shadow", id, project);
   }
 
@@ -329,9 +329,9 @@ export class Changes {
     return sha256;
   }
 
-  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. */
-  async wins(id: string): Promise<void> {
-    await this.#watch(id, PILOT);
+  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. `sayYes`: how the owner says yes to it. */
+  async wins(id: string, sayYes?: () => Promise<void>): Promise<void> {
+    await this.#watch(id, PILOT, sayYes);
     await this.#toTrial(id);
     while ((await this.story(id)).status === "canary") {
       await this.conversation();

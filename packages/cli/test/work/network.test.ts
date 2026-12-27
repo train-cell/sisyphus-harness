@@ -63,12 +63,15 @@ const KERNEL =
 const NO_ADDRESS: Readonly<Record<string, string>> = {
   "crates/harness-trust/src/rules/review.rs":
     "a list of the names of programs and of calls that a review looks for in a command",
+  "crates/harness-trust/src/windows/native/tests.rs":
+    "tests for Windows: they open a door on this computer, and a command in the sandbox may not reach it",
   "packages/protocol/src/client/wire.ts": KERNEL,
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
   "packages/testkit/src/egress/patches.ts":
     "it takes the network away from a test, and asks nobody",
   "packages/testkit/src/egress/hosts.ts": "it reads an address and does not use it",
+  "packages/browser/src/policy.ts": "it judges an address, and the door is the one that connects",
   "packages/testkit/src/replay/server.ts":
     "the played model of a test and of the demo: it waits on this computer, and nothing of the product starts it",
 };
@@ -222,6 +225,8 @@ describe("what is on now", () => {
     [RADAR, "radar_feeds"],
     ["gateway.api", "local_api"],
     ["gateway.webhooks", "webhooks"],
+    ["browser.enabled", "browser"],
+    ["backend.ssh", "other_computers"],
   ])("the switch %s turns its row on", async (switched, id) => {
     expect((await stands(home(), [flag(switched, true)], []))[id]?.[0]).toBe(true);
     expect((await stands(home(), [flag(switched, false)], []))[id]?.[0]).toBe(false);

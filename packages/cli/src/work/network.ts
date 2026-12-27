@@ -11,8 +11,10 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SSH_FLAG } from "@harness/backends";
 import type { SiteNetworkRow, SiteToolServer } from "@harness/bff";
 import { GATEWAY_FLAGS } from "@harness/gateways";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { isLoopback, readModels } from "../models/settings.ts";
 import { type FeatureFlag, RADAR } from "./flags.ts";
 
@@ -53,6 +55,22 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     setting: RADAR,
     default: "off",
     reach: "feeds",
+    canBeOff: true,
+  },
+  {
+    id: "browser",
+    files: ["packages/browser/src/door.ts"],
+    setting: OWN_TOOL_FLAGS.browser.flag_id,
+    default: "off",
+    reach: "allowed_hosts",
+    canBeOff: true,
+  },
+  {
+    id: "other_computers",
+    files: ["crates/harness-trust/src/sandbox/relay.rs"],
+    setting: SSH_FLAG.flag_id,
+    default: "off",
+    reach: "stored_computers",
     canBeOff: true,
   },
   {
@@ -168,6 +186,10 @@ export async function networkNow(
     tool_servers: addresses.length > 0,
     tool_programs: counting.length > addresses.length,
     radar_feeds: isOn(RADAR),
+    // The switch opens no way yet: each host still waits for a yes in its run.
+    browser: isOn(OWN_TOOL_FLAGS.browser.flag_id),
+    // The same here: each command still waits for a yes, and without a stored computer there is none to reach.
+    other_computers: isOn(SSH_FLAG.flag_id),
     local_api: isOn(GATEWAY_FLAGS.api.flag_id),
     webhooks: isOn(GATEWAY_FLAGS.webhooks.flag_id),
     speech_server: await hasSpeechServer(appHome),

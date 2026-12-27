@@ -1,8 +1,10 @@
 /** The copies of files that a killed program leaves in the app home (plan §7.6). The program is a real one and a real SIGKILL ends it; the
  * replay server stands in for the model. */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -35,12 +37,23 @@ describe("the copies of the files of a run whose program was killed", () => {
       readFileSync(join(left, copies, one), "utf8"),
     );
     expect(texts).toContain("ένα\n");
+    // stands in: a Chromium that has not heard that its program is gone. A real one ends by itself, unless it hangs.
+    const profile = join(left, "browser-hangs");
+    mkdirSync(profile);
+    const script = ["-e", "setTimeout(() => 0, 600_000)", "--"];
+    const hangs = spawn(process.execPath, [...script, `--user-data-dir=${profile}`, "x"], {
+      ...{ detached: true, stdio: "ignore", env: {} },
+    });
+    onTestFinished(() => void hangs.kill("SIGKILL"));
+    const isOver = once(hangs, "exit");
 
     await another();
     expect(existsSync(left)).toBe(true);
+    expect([hangs.exitCode, hangs.signalCode]).toEqual([null, null]);
     const ended = await shop.cli(["cancel", run]);
     expect(ended.exit, ended.err).toBe(0);
     await another();
     expect(readdirSync(scratch)).toEqual([]);
+    expect(await isOver).toEqual([null, "SIGKILL"]);
   });
 });
