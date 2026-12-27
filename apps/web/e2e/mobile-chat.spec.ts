@@ -171,12 +171,12 @@ test.describe("a conversation on a phone", () => {
     const phone = await open(context, "Typing phone");
     const field = phone.getByLabel("Message");
     await field.click();
-    // stands in: the keyboard of a phone, which no browser of a computer has. A phone tells the page of it exactly so: the part of the
-    // page that can be seen gets lower, and the page itself does not.
     const keyboard = (height: number) =>
       phone.evaluate((high) => {
         const seen = window.visualViewport;
         if (seen === null) throw new Error("this browser says what can be seen");
+        // stands in: the keyboard of a phone, which no browser of a computer has. A phone tells the page of it exactly so: the part of the
+        // page that can be seen gets lower, and the page itself does not.
         Object.defineProperty(seen, "height", {
           configurable: true,
           get: () => window.innerHeight - high,

@@ -271,9 +271,9 @@ test.describe("voice on the phone", () => {
   }) => {
     await prefers(context, { language: "en" });
     const phone = await context.newPage();
-    // stands in: a phone that opened the page at a plain address. The home listener speaks HTTPS alone, so the page of this computer is
-    // opened, and the browser is told that it is not a safe place.
     await phone.addInitScript(() => {
+      // stands in: a phone that opened the page at a plain address. The home listener speaks HTTPS alone, so the page of this computer is
+      // opened, and the browser is told that it is not a safe place.
       Object.defineProperty(window, "isSecureContext", { value: false });
     });
     await phone.goto(`${homeOf(server)}/m/`);
