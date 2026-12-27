@@ -12,6 +12,7 @@ use super::wall::{Wall, unavailable};
 use super::warden::{Warden, Watched};
 use super::{Limits, bridge};
 use crate::error::{Code, Result, TrustError, io_error};
+use nix::sys::resource::{Resource, getrlimit};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use std::io::Write;
@@ -60,6 +61,14 @@ impl Live {
     }
 }
 
+/// No process can have more open files than its user may have, and one that asks for more is refused. So where these are few, a command gets them
+/// and still begins.
+fn files_for(asked: u32) -> u32 {
+    let most = getrlimit(Resource::RLIMIT_NOFILE).map(|(_, most)| u32::try_from(most));
+    // Whoever cannot say it asks for all of them, and the shell in the sandbox says whether that goes.
+    most.map_or(asked, |most| most.map_or(asked, |most| most.min(asked)))
+}
+
 /// The words before the command that set its quotas.
 fn with_quotas(
     folder: &PrivateFolder,
@@ -72,7 +81,7 @@ fn with_quotas(
         limits.cpu_seconds.to_string(),
         // Shells count in 512 or in 1024 bytes. So it is the limit or half of it, and never more.
         (limits.file_bytes / 1024).to_string(),
-        limits.open_files.to_string(),
+        files_for(limits.open_files).to_string(),
         (processes + limits.processes as usize).to_string(),
     ];
     let start = ["/bin/sh", "-c", QUOTAS, "sh"].map(str::to_owned);

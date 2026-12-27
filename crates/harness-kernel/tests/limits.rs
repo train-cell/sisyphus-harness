@@ -149,17 +149,10 @@ fn the_one_after(places: usize, home: &Home) {
 /// The kernel asks for more open files than a program gets at first, and has 256 places then.
 #[test]
 fn a_client_after_the_256th_is_refused_with_too_many_clients_and_the_others_keep_working() {
-    more_files_for_this_test();
+    common::more_files_for_this_test();
     let home = Home::new();
     let _kernel = start(&home);
     the_one_after(256, &home);
-}
-
-/// This program holds the other end of each connection, and macOS gives it 256 open files at first.
-fn more_files_for_this_test() {
-    use nix::sys::resource::{Resource, getrlimit, setrlimit};
-    let (_, most) = getrlimit(Resource::RLIMIT_NOFILE).expect("the limit is read");
-    setrlimit(Resource::RLIMIT_NOFILE, most.min(4096), most).expect("more open files");
 }
 
 #[test]
