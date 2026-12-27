@@ -12,6 +12,7 @@ import os
 import socket
 import struct
 import sys
+import time
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
@@ -40,6 +41,8 @@ _IN_FILES = 1
 _LONGEST_PATH = 4096
 # What only we give a program: the folders of an attempt, and the marks of our own helpers.
 _GIVEN = (b"HOME=", b"TMPDIR=", b"APP_HOME=", b"HARNESS_")
+# One that is just becoming another program (exec) shows nothing for some milliseconds.
+_BECOMING_S, _AGAIN_S = 0.2, 0.001
 
 
 def rows(proc: Path) -> Iterator[Row]:
@@ -96,7 +99,11 @@ def _environment(proc: Path, pid: int) -> list[bytes]:
             return (proc / str(pid) / "environ").read_bytes().split(b"\0")
         except OSError:
             return []
-    raw = _asked(_STARTED_WITH, pid)
+    end = time.monotonic() + _BECOMING_S
+    while not (raw := _asked(_STARTED_WITH, pid)) and time.monotonic() < end:
+        if (now := state_and_start(proc, pid)) is None or now[0]:
+            return []
+        time.sleep(_AGAIN_S)
     # The number of the arguments, the program, some zeros, the arguments, and then what counts.
     count = int.from_bytes(raw[:4], sys.byteorder)
     return raw[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0")[count:]

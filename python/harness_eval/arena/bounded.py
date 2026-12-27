@@ -13,7 +13,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +24,7 @@ from harness_eval.arena.errors import (
     NotStartedError,
     of_the_machine,
 )
-from harness_eval.arena.leftovers import Marked, find_marked
+from harness_eval.arena.leftovers import ROUNDS, find_marked, proven
 from harness_eval.arena.processes import (
     KILL_WAIT_S,
     POLL_S,
@@ -52,8 +52,6 @@ MIN_FREE_BYTES = 256 << 20
 # of a program that has many itself.
 CROWDED_LOOKS = 10
 MANY_PROCESSES = 200
-# A lost child may start another one while it is stopped.
-LOST_ROUNDS = 3
 
 DEADLINE, OUTPUT, DISK, CROWD = "deadline", "output", "disk", "crowd"
 
@@ -147,40 +145,41 @@ def _stop_family(proc: subprocess.Popen[bytes], family: Family, grace_s: float) 
     end = time.monotonic() + KILL_WAIT_S
     while not has_ended(proc.pid) and time.monotonic() < end:
         time.sleep(POLL_S)
-    left: list[Process] = []
-    for _ in range(3):  # a member may start another one while the first ones are stopped
-        members = family.look(process_table())
-        if not members:
+    for _ in range(ROUNDS):
+        if not family.look(process_table()):
             return []
-        left = stop(members, 0.0)
-    return left
+        # A child of one that has just ended has no parent any more, and nobody would know it.
+        freeze(lambda: family.look(process_table()))
+        stop(family.look(process_table()), 0.0)
+    return family.look(process_table())
 
 
 @dataclass(frozen=True)
 class _Lost:
-    """`ours` were found and told to end, `left` are those that did not. `suspected` are not proven
-    to be ours, so they were left alone."""
+    """`ours` were found and told to end, `left` are those of them that live, and new ones that came
+    again and again. `suspected` are not proven to be ours, so they were left alone."""
 
     ours: dict[int, Process]
     left: list[Process]
     suspected: tuple[Process, ...]
 
 
-def _stop_lost(look: Callable[[], Marked], grace_s: float) -> _Lost:
+def _stop_lost(mark: str, known: Table, pipes: Collection[int], grace_s: float) -> _Lost:
     """Stop what belongs to the attempt and was never seen as a child of its program."""
     ours: dict[int, Process] = {}
     left: list[Process] = []
-    found = look()
-    for _ in range(LOST_ROUNDS):
+    found = find_marked(process_table(), mark, known, pipes)
+    for number in range(ROUNDS):
         if not found.ours:
-            return _Lost(ours, [], found.suspected)
-        # One that takes every place would start a new one for each that ends.
-        if not has_room():
-            freeze(lambda: look().ours)
-            found, grace_s = look(), 0.0
+            break
+        # One that takes every place, or goes on in new processes, is not stopped one by one.
+        if number > 0 or not has_room():
+            freeze(lambda: proven(process_table(), mark, known, pipes))
+            found, grace_s = find_marked(process_table(), mark, known, pipes), 0.0
         ours |= {process.pid: process for process in found.ours}
         left = stop(found.ours, grace_s)
-        found = look()
+        found = find_marked(process_table(), mark, known, pipes)
+    left += [process for process in found.ours if process.pid not in {one.pid for one in left}]
     return _Lost(ours, left, found.suspected)
 
 
@@ -299,7 +298,7 @@ def run_bounded(
         # A child that left the group before anybody looked is found by its mark, or because it
         # still has our pipe.
         held = _held(streams)
-        lost = _stop_lost(lambda: find_marked(process_table(), mark, known, held), grace)
+        lost = _stop_lost(mark, known, held, grace)
         not_stopped += lost.left
         if reason is None:
             leftovers += lost.ours.values()
@@ -309,7 +308,7 @@ def run_bounded(
         try:
             if not stopped:
                 _stop_family(proc, family, 0)
-                _stop_lost(lambda: find_marked(process_table(), mark, known), 0)
+                _stop_lost(mark, known, {stream.number for stream in opened}, 0)
         finally:
             for stream in opened:
                 stream.close()

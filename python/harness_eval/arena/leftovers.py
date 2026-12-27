@@ -18,7 +18,7 @@ not from the clock: somebody may set the clock while an arm works.
 from __future__ import annotations
 
 import os
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 
 from harness_eval.arena import processes
@@ -30,6 +30,8 @@ from harness_eval.arena.processes import (
     Table,
     boot_id,
     describe,
+    freeze,
+    has_room,
     process_table,
     same_start,
     stop,
@@ -42,6 +44,10 @@ NOT_PROVEN = (
 )
 # Programs of macOS that look at every new file, such as the search index, run as this user too.
 SYSTEM_PROGRAMS = "/System/"
+# Every mark is a random name. A short one would stand in the HOME of the person's own programs.
+SHORTEST_MARK = 32
+# A program that is being stopped may start another one, so look again a few times.
+ROUNDS = 3
 
 
 @dataclass
@@ -80,28 +86,50 @@ class Marked:
     suspected: tuple[Process, ...]
 
 
+def _new(table: Table, known: Table | None) -> list[Process]:
+    """The processes of this user that are not in the list from before."""
+    me, before = os.getuid(), known or {}
+    return [
+        process
+        for pid, process in table.items()
+        if process.user == me and pid != os.getpid()
+        if pid not in before or not same_start(before[pid].started, process.started)
+    ]
+
+
+def _given_the_mark(pid: int, mark: str) -> bool:
+    if len(mark) < SHORTEST_MARK:
+        raise ValueError("this is no random name of ours, so it proves nothing")
+    return is_in_environment(processes.PROC, pid, mark)
+
+
+def proven(
+    table: Table, mark: str, known: Table | None = None, pipes: Collection[int] = ()
+) -> Iterator[Process]:
+    """Those of `find_marked` that are ours, each at the moment when it is proven."""
+    for process in _new(table, known):
+        if _given_the_mark(process.pid, mark) or (
+            pipes and _touching([process.pid], mark, pipes).holding
+        ):
+            yield process
+
+
 def find_marked(
     table: Table, mark: str, known: Table | None = None, pipes: Collection[int] = ()
 ) -> Marked:
     """Look for processes of this user that belong to the mark. `known` is the list from before
     the program began: what is in there is older. Without it everything is looked at. `pipes` are
     the numbers of outputs that somebody still holds."""
-    me = os.getuid()
-    before = known or {}
-    new = [
-        process
-        for pid, process in table.items()
-        if process.user == me and pid != os.getpid()
-        if pid not in before or not same_start(before[pid].started, process.started)
-    ]
+    new = _new(table, known)
+    # The environment first, because some are gone a moment later.
+    given = {process.pid for process in new if _given_the_mark(process.pid, mark)}
     everyone = [process.pid for process in new]
     orphans = {item.pid for item in new if item.parent <= 1 or item.parent not in table}
     if processes.PROC.is_dir():
         # A lost child does not always go to process 1 here: a session has its own caretaker.
         orphans = set(everyone)
     touching = _touching(everyone, mark, pipes)
-    proven = {pid for pid in everyone if is_in_environment(processes.PROC, pid, mark)}
-    ours = proven | touching.holding
+    ours = given | touching.holding
     suspected = (touching.standing | (touching.using & orphans)) - ours
     return Marked(
         tuple(process for process in new if process.pid in ours),
@@ -119,8 +147,8 @@ def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Proces
         members = [process for process in table.values() if process.group == identity.group]
         leader = table.get(identity.group)
         known = leader is not None and same_start(leader.started, identity.started)
-        proven = known and boot is not None and boot == identity.boot
-        (ours if proven else doubtful).update((process.pid, process) for process in members)
+        recorded = known and boot is not None and boot == identity.boot
+        (ours if recorded else doubtful).update((process.pid, process) for process in members)
     marked = find_marked(table, mark)
     ours.update((process.pid, process) for process in marked.ours)
     doubtful.update((process.pid, process) for process in marked.suspected)
@@ -134,10 +162,13 @@ def stop_recorded(groups: list[Identity], mark: str, grace_s: float) -> list[str
     incidents: what was stopped, and what was left alone because nothing proves it."""
     stopped: list[Process] = []
     ours, doubtful = _sort(groups, mark)
-    # A program that is being stopped may start another one, so look again a few times.
-    for _ in range(3):
+    for number in range(ROUNDS):
         if not ours:
             break
+        # One that takes every place, or goes on in new processes, is not stopped one by one.
+        if number > 0 or not has_room():
+            freeze(lambda: _sort(groups, mark)[0])
+            (ours, doubtful), grace_s = _sort(groups, mark), 0.0
         stop(ours, grace_s)
         stopped += ours
         ours, doubtful = _sort(groups, mark)

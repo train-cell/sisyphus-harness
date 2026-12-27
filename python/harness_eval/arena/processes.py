@@ -179,15 +179,17 @@ def _signal(process: Process, sig: int) -> None:
 
 def freeze(who: Callable[[], Iterable[Process]]) -> None:
     """Make all of them stand still until nobody new comes. So they can be counted, and they start
-    nothing more while they are stopped."""
+    nothing more while they are stopped. Each stands still as soon as `who` names it: one that goes
+    on in a new process again and again is gone a moment later."""
     still: set[int] = set()
     for _ in range(FREEZE_ROUNDS):
-        new = [process for process in who() if process.pid not in still]
-        if not new:
+        before = len(still)
+        for process in who():
+            if process.pid not in still:
+                still.add(process.pid)
+                _signal(process, signal.SIGSTOP)
+        if len(still) == before:
             return
-        still |= {process.pid for process in new}
-        for process in new:
-            _signal(process, signal.SIGSTOP)
 
 
 def stop(processes: Iterable[Process], grace_s: float) -> list[Process]:

@@ -57,9 +57,11 @@ sys.stdout.buffer.write(go(Path(sys.argv[1]), sys.argv[2]).stdout)
 """
 
 
-def runner(tmp_path: Path, code: str, *, largest_file: int = 0) -> subprocess.Popen[bytes]:
+def runner(
+    tmp_path: Path, code: str, *, largest_file: int = 0, start: str = RUNNER
+) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
-        [sys.executable, "-c", RUNNER, str(tmp_path), code, str(largest_file)],
+        [sys.executable, "-c", start, str(tmp_path), code, str(largest_file)],
         cwd=Path(__file__).parents[3],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
