@@ -90,6 +90,12 @@ export const SLASH: readonly Slash[] = [
     run: (desk, _words, rest) => acts.until(desk, rest),
   },
   {
+    name: "again",
+    takes: "[EVERY WORDS | off]",
+    summary: "the same words again after each pause, once a task has ended: 1m, 30m, 2h",
+    run: (desk, _words, rest) => desk.setAgain(rest),
+  },
+  {
     name: "budget",
     takes: "[small | balanced | large | --max-turns N …]",
     summary: "how much each next task may use",

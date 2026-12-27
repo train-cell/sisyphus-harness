@@ -398,6 +398,8 @@ A goal may name what it is about with `@`. `@src/a.ts` gives the file to the mod
 
 When a task has ended after more than 30 seconds, the terminal rings once. `notice` in `config/terminal.json` is `bell` (the default), `terminal`, which shows its own notice with fixed words of this program, or `none`. Plain and json output never ring.
 
+`/again 1m WORDS` runs the same words now, and again after each pause of at least one minute (`1m`, `30m`, `2h`). The pause starts when the task has ended. A goal of yours goes first and starts the pause again after its own task. `/again off` ends it, and so does closing the screen. Three runs in a row that fail end it, and you are told why.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.

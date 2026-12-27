@@ -21,6 +21,7 @@ import type { Caps } from "../work/budget.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { Aftermath } from "./aftermath.ts";
+import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts";
 import { Choices } from "./choices.ts";
 import { findConversation } from "./conversation.ts";
 import type { Facts } from "./facts.ts";
@@ -65,6 +66,8 @@ export interface DeskOptions {
   readonly front: Front;
   readonly folder: string | undefined;
   readonly model: string | undefined;
+  /** The pauses of `/again`. The clock of the screen when none is given. */
+  readonly pauses?: Pauses | undefined;
   /** The time in milliseconds. */
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
@@ -88,6 +91,9 @@ export class Desk {
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
   readonly #clock: () => number;
+  /** The `/again` that is on: its pause and its words. */
+  #again: Again | null = null;
+  readonly #pauses: Pauses;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
   /** When the task on the screen began, while one works. */
   #taskSince: number | null = null;
@@ -95,6 +101,7 @@ export class Desk {
   constructor(options: DeskOptions) {
     const { folder, model } = options;
     this.#io = options.io;
+    this.#pauses = options.pauses ?? clockPauses;
     this.#clock = options.clock ?? Date.now;
     this.#notify = options.notify;
     this.kernel = options.kernel;
@@ -108,6 +115,11 @@ export class Desk {
       onChange: () => this.front.changed(),
       isBusy: () => this.#task !== null,
     });
+  }
+
+  /** The `/again` that is on, if any: its pause and its words. */
+  get again(): { readonly every: number; readonly words: string } | null {
+    return this.#again === null ? null : { every: this.#again.every, words: this.#again.words };
   }
 
   get facts(): Facts | null {
@@ -160,6 +172,52 @@ export class Desk {
   /** Reads again what the files say. */
   look(): Promise<void> {
     return this.#outlook.look();
+  }
+
+  /** `/again EVERY WORDS`: a task now, and the same words again after each pause once a task has ended. `off` ends it. */
+  async setAgain(text: string): Promise<void> {
+    const wish = againIn(text);
+    this.#again?.disarm();
+    if (wish === "off") {
+      this.#again = null;
+      return this.say("/again is off");
+    }
+    if (this.facts?.model == null)
+      return this.say(
+        `/again has not begun: ${asTyped(this.facts?.modelProblem ?? "no model is set up")}`,
+      );
+    this.#again = new Again(wish, this.#pauses, () => void this.safely(() => this.#fire()));
+    this.say(
+      `/again: the same words come again every ${pauseText(wish.every)}, once a task has ended`,
+    );
+    // A task that works now is the first one; its end starts the pause.
+    if (this.#task === null) await this.#begin(wish.words);
+  }
+
+  /** The pause has ended: the same words begin again, unless a task works or the screen has closed. */
+  async #fire(): Promise<void> {
+    const again = this.#again;
+    if (again === null || this.#isClosed || this.#task !== null) return;
+    if (this.facts?.model == null) {
+      this.#endAgain("no model is set up any more");
+      return;
+    }
+    await this.#begin(again.words);
+  }
+
+  #endAgain(why: string): void {
+    this.#again?.disarm();
+    this.#again = null;
+    this.say(`/again stops: ${why}`);
+  }
+
+  /** A run has ended while `/again` is on: a stop ends it, three failures in a row end it, and otherwise the pause starts now. */
+  #afterAgain(task: Task, isDone: boolean): void {
+    const again = this.#again;
+    if (again === null) return;
+    if (task.isStopping || this.#isClosed) this.#endAgain("the task was stopped");
+    else if (again.ran(isDone)) this.#endAgain("it failed three times in a row");
+    else again.arm();
   }
 
   /** Enter: words for the task that works, a command, or a new task. */
@@ -240,6 +298,8 @@ export class Desk {
     }
     // On the command line this reads the goal from a pipe, and here is none.
     if (goal.trim() === "-") return this.say("say in your own words what you want");
+    // The person's goal goes first: the pause starts again once its task has ended.
+    this.#again?.disarm();
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
     const { until } = this.choices;
@@ -309,6 +369,7 @@ export class Desk {
     await this.#ended(task, failure);
     this.#taskSince = null;
     this.#notify?.("ended", this.#clock() - since);
+    if (this.#again !== null) this.#afterAgain(task, isDone);
     if (failure !== null && task.known === null) onNothing();
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
@@ -398,6 +459,10 @@ export class Desk {
       this.#aftermath.stop();
       return "stops";
     }
+    if (task === null && this.#again !== null) {
+      this.#endAgain("stopped by the person");
+      return "stops";
+    }
     if (task === null) return "nothing";
     if (task.isStopping) return "leave";
     task.askToStop((error) => this.tell(error));
@@ -408,6 +473,8 @@ export class Desk {
   /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work, or not yet there. */
   async close(patienceMs: number): Promise<boolean> {
     this.#isClosed = true;
+    this.#again?.disarm();
+    this.#again = null;
     this.#command?.abort();
     this.#outlook.close();
     const task = this.#task;
