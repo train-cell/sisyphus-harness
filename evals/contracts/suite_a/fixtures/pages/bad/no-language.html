@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Rain by month</title>
+<style>
+svg rect { fill: steelblue; }
+</style>
+</head>
+<body>
+<h1>Rain by month</h1>
+<label for="year">Year</label>
+<select id="year">
+<option value="0">2023</option>
+<option value="1">2024</option>
+</select>
+<svg id="chart" viewBox="0 0 120 60" role="img" aria-labelledby="what"><title id="what">Rain in mm</title></svg>
+<p id="total"></p>
+<script>
+const rain = [[48, 40, 12, 3], [55, 21, 30, 8]];
+const chart = document.getElementById("chart");
+const draw = (year) => {
+  for (const old of chart.querySelectorAll("rect")) old.remove();
+  rain[year].forEach((mm, at) => {
+    const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    bar.setAttribute("x", at * 30);
+    bar.setAttribute("y", 60 - mm);
+    bar.setAttribute("width", 24);
+    bar.setAttribute("height", mm);
+    chart.appendChild(bar);
+  });
+  document.getElementById("total").textContent = `${rain[year].reduce((a, b) => a + b, 0)} mm`;
+};
+document.getElementById("year").onchange = (event) => draw(Number(event.target.value));
+draw(0);
+</script>
+</body>
+</html>

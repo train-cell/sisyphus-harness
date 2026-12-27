@@ -33,7 +33,8 @@ _FORMS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
             r"|(?<![\w-])-Users-\w+"
         ),
     ),
-    ("a mail address", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
+    # From its first sign only. From each one a long text would take a minute.
+    ("a mail address", re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
     ("a secret", re.compile(_KEYS)),
     (
         "a secret with its name",

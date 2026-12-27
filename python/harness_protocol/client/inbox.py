@@ -100,6 +100,9 @@ class Inbox:
                 retry=retry_of(repeat),
             ) from None
         except OSError:
+            # The kernel has closed the connection, and its last words may still lie here: one with
+            # no place for a client says so and closes before it reads a word. They count first.
+            self.reader.join(max(0.0, min(READER_END_S, until - time.monotonic())))
             self.fail_all(
                 lambda failed: KernelError(
                     "ERR_CONNECTION_LOST",

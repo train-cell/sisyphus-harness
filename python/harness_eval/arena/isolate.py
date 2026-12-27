@@ -77,6 +77,15 @@ def make_folders(run_folder: Path, mark: str) -> AttemptFolders:
     return folders
 
 
+def write_home(folders: AttemptFolders, files: Mapping[str, str]) -> None:
+    """What the settings of an arm put into its app home. Only the user can read them."""
+    for place, text in files.items():
+        file = folders.app_home / place
+        file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        file.touch(mode=0o600, exist_ok=False)
+        file.write_text(text, encoding="utf-8")
+
+
 def _overlap(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 

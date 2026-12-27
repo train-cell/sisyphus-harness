@@ -3,15 +3,9 @@
  * The command `costs --run` and the page read it here, so both say the same. The rules themselves are in the runtime (`splitOf`).
  */
 import type { RunCosts } from "@harness/bff";
-import type {
-  ContractTypes,
-  KernelClient,
-  MethodResults,
-  RouteRecord,
-  RunSummary,
-} from "@harness/protocol";
+import type { ContractTypes, KernelClient, RouteRecord, RunSummary } from "@harness/protocol";
 import { type Duty, type SplitRun, splitOf } from "@harness/runtime";
-import { hasEnded } from "../runs.ts";
+import { everyRun, hasEnded } from "../runs.ts";
 import { spansOf } from "./spans.ts";
 
 type Reads = Pick<KernelClient, "call">;
@@ -102,18 +96,9 @@ async function runsBelow(system: Reads, run: Run): Promise<Family> {
     ...{ project_id: run.contract.project.project_id, since: run.created_at, limit: PAGE },
     ...(run.receipt === undefined ? {} : { until: run.receipt.finished_utc }),
   };
-  const all: RunSummary[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: MethodResults["run.list"] = await system.call("run.list", {
-      ...during,
-      ...(cursor === null ? {} : { cursor }),
-    });
-    all.push(...page.runs);
-    cursor = page.next_cursor;
-  } while (cursor !== null);
+  const all = await everyRun(system, during);
   const ids = new Set([run.run_id]);
-  const below = all.toReversed().filter(({ run_id, parent_run_id }) => {
+  const below = all.filter(({ run_id, parent_run_id }) => {
     const isBelow = parent_run_id !== null && ids.has(parent_run_id);
     if (isBelow) ids.add(run_id);
     return isBelow;

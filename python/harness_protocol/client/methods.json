@@ -2097,6 +2097,107 @@
         }
       }
     },
+    "cron.propose": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobProposal",
+        "result": "ApprovalQuestion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "str"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "job": {
+              "t": "object",
+              "fields": {
+                "name": {
+                  "t": "str"
+                },
+                "trigger": {
+                  "t": "contract",
+                  "name": "CronTrigger"
+                },
+                "timezone": {
+                  "t": "str"
+                },
+                "blueprint_sha256": {
+                  "t": "str"
+                },
+                "delivery_channel": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "quiet_hours": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "contract",
+                      "name": "QuietHours"
+                    }
+                  }
+                },
+                "missed_run_policy": {
+                  "t": "contract",
+                  "name": "MissedRunPolicy"
+                },
+                "permissions": {
+                  "t": "list",
+                  "of": {
+                    "t": "contract",
+                    "name": "PermissionGrant"
+                  }
+                },
+                "next_run_utc": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval": {
+            "t": "contract",
+            "name": "ApprovalRecord"
+          },
+          "short_code": {
+            "t": "str"
+          },
+          "owner_devices": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "cron.record_execution": {
       "principals": [
         "system"
@@ -2883,6 +2984,53 @@
         }
       }
     },
+    "guards.lock_holder": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "LockName",
+        "result": "LockHolder"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "kind": {
+            "t": "enum",
+            "v": [
+              "project",
+              "artifact",
+              "resource"
+            ]
+          },
+          "name": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "holder": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "owner": {
+                  "t": "str"
+                },
+                "since_utc": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "guards.owner_budget": {
       "principals": [
         "owner",
@@ -3331,6 +3479,12 @@
               "t": "optional",
               "of": {
                 "t": "num"
+              }
+            },
+            "input_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "int"
               }
             },
             "at_most_tokens": {
@@ -13884,6 +14038,115 @@
         }
       }
     },
+    "tokenizer.calibrate_drift": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ModelName",
+        "result": "TokenizerDrift"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "model_version": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "quantization": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pairs": {
+            "t": "int"
+          },
+          "error_before_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "error_after_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "margin_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "is_ready": {
+            "t": "bool"
+          },
+          "is_switched_on": {
+            "t": "bool"
+          },
+          "in_use": {
+            "t": "bool"
+          },
+          "why": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "exact",
+                "too_few",
+                "too_soon",
+                "disagree",
+                "not_better",
+                "above_bound",
+                "drifted",
+                "refused",
+                "switched_off"
+              ]
+            }
+          },
+          "worth_it": {
+            "t": "int"
+          },
+          "worth": {
+            "t": "object",
+            "fields": {
+              "near_full": {
+                "t": "int"
+              },
+              "refused": {
+                "t": "int"
+              },
+              "too_early": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
     "tokenizer.compress_tool_output": {
       "principals": [
         "system"
@@ -13993,6 +14256,32 @@
               "of": {
                 "t": "contract",
                 "name": "TextClass"
+              }
+            }
+          },
+          "calibrated": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "provider_id": {
+                    "t": "str"
+                  },
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "model_version": {
+                    "t": "str"
+                  },
+                  "quantization": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
               }
             }
           }
@@ -14209,6 +14498,181 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "tokenizer.weigh_request": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RequestSent",
+        "result": "RequestWeighed"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "provider": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "body": {
+            "t": "str"
+          },
+          "refusal": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_weighed": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "trace.export_preview": {
+      "principals": [
+        "owner"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TraceLook",
+        "result": "TraceParcel"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "host": {
+            "t": "str"
+          },
+          "path": {
+            "t": "str"
+          },
+          "spans": {
+            "t": "int"
+          },
+          "attributes": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "spans_left_out": {
+            "t": "int"
+          },
+          "attributes_left_out": {
+            "t": "int"
+          },
+          "events_left_out": {
+            "t": "int"
+          },
+          "bodies": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "sha256": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "trace.export_run": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 140000,
+      "types": {
+        "params": "TraceExport",
+        "result": "TraceExported"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "agreed_sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "host": {
+            "t": "str"
+          },
+          "spans": {
+            "t": "int"
+          },
+          "taken": {
+            "t": "int"
+          },
+          "outcome": {
+            "t": "str"
+          },
+          "http_status": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "rejected": {
+            "t": "int"
           }
         }
       }
@@ -14877,6 +15341,115 @@
         }
       }
     },
+    "trust.place_add": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "NewPlace",
+        "result": "StoredPlace"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "place": {
+            "t": "contract",
+            "name": "Place"
+          },
+          "key": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "place": {
+            "t": "contract",
+            "name": "Place"
+          },
+          "public_key": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "trust.place_list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "StoredPlaces"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "places": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "place": {
+                  "t": "contract",
+                  "name": "Place"
+                },
+                "public_key": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "trust.place_remove": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "PlaceRef",
+        "result": "PlaceRemoved"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "contract",
+            "name": "PlaceName"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "contract",
+            "name": "PlaceName"
+          }
+        }
+      }
+    },
     "trust.redact": {
       "principals": [
         "system"
@@ -15222,6 +15795,126 @@
         }
       }
     },
+    "trust.run_place": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "PlaceRun",
+        "result": "SandboxEnd"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "place": {
+              "t": "contract",
+              "name": "PlaceName"
+            },
+            "argv": {
+              "t": "list",
+              "of": {
+                "t": "str"
+              }
+            },
+            "folder": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            },
+            "wall_ms": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "approval_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "end": {
+            "t": "enum",
+            "v": [
+              "exited",
+              "signal",
+              "deadline",
+              "output_limit",
+              "stopped"
+            ]
+          },
+          "code": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "stdout": {
+            "t": "object",
+            "fields": {
+              "sha256": {
+                "t": "str"
+              },
+              "bytes": {
+                "t": "int"
+              },
+              "is_redacted": {
+                "t": "bool"
+              }
+            }
+          },
+          "stderr": {
+            "t": "object",
+            "fields": {
+              "sha256": {
+                "t": "str"
+              },
+              "bytes": {
+                "t": "int"
+              },
+              "is_redacted": {
+                "t": "bool"
+              }
+            }
+          },
+          "left_behind": {
+            "t": "int"
+          },
+          "has_begun": {
+            "t": "bool"
+          },
+          "duration_ms": {
+            "t": "int"
+          },
+          "effect_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "trust.run_sandboxed": {
       "principals": [
         "system"
@@ -15367,6 +16060,9 @@
           },
           "left_behind": {
             "t": "int"
+          },
+          "has_begun": {
+            "t": "bool"
           },
           "duration_ms": {
             "t": "int"

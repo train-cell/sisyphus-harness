@@ -13,9 +13,9 @@ import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { EFFORTS } from "@harness/router";
 import { messageOf } from "../cause.ts";
 import { wishOf } from "../runs.ts";
-import { type Job, newRunId } from "../work/begin.ts";
+import { giveUp, type Job, newRunId } from "../work/begin.ts";
 import { changedIn } from "../work/changed.ts";
-import { storedFlags } from "../work/flags.ts";
+import { flagsFor } from "../work/flags.ts";
 import type { KnownModel } from "../work/provider.ts";
 import type { Around, HandsOptions } from "./hands.ts";
 import { endOf, oneLook } from "./one-look.ts";
@@ -51,7 +51,7 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
   const { contract } = run;
   if (receipt.terminal_state !== "succeeded" || contract.mode === "plan") return null;
   const isWanted = EFFORTS[job.preference ?? "balanced"].review;
-  if (!isWanted && !isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await storedFlags(system)))
+  if (!isWanted && !isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await flagsFor(system, job)))
     return null;
   const changes = await changedIn(contract);
   if (changes === null) return null;
@@ -84,7 +84,9 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
     if (verdict === null) return without("its answer had no verdict that can be read");
     return { run_id, reasons, is_good: verdict.isGood, findings: verdict.findings, problem: null };
   } catch (error) {
-    // The task has its receipt, and nothing that goes wrong here changes it.
+    // The task has its receipt, and nothing that goes wrong here changes it. The task has ended, so it ends no look with it, and one that
+    // stays open would keep every rewind of the project away.
+    await giveUp(system, run_id);
     return without(messageOf(error));
   }
 }

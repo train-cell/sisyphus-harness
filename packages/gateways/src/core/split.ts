@@ -32,6 +32,8 @@ interface CodeBlock {
 type Piece = { readonly word: string } | { readonly block: CodeBlock };
 
 const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
+/** A word with the spaces after it. A bracket of up to 60 signs, such as the mark `[token removed]` of a secret, stays in its word. */
+const WORD = /(?:[^\s[]*\[[^[\]\n]{1,60}\]|\S*)\s*/gu;
 
 /** Whether a line opens a code block, so that nothing may stand before it on its line. */
 export const opensCode = (text: string): boolean => FENCE.test(text.split("\n", 1)[0] ?? "");
@@ -60,7 +62,7 @@ function piecesOf(text: string): Piece[] {
       code = { open: bare, mark: fence[1] ?? "```", lines: [], whole: line };
       continue;
     }
-    for (const word of line.match(/\S*\s*/gu) ?? []) if (word !== "") pieces.push({ word });
+    for (const word of line.match(WORD) ?? []) if (word !== "") pieces.push({ word });
   }
   // An answer that was cut off ends inside its code block. It is code all the same.
   end();

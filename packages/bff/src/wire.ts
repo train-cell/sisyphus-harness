@@ -258,18 +258,19 @@ export interface PreviewWish extends PreviewLook {
   readonly kind: PreviewKind;
   readonly text: string;
 }
-/** A picture of the project, or of the folder in which a run works. The server reads it, and its bytes never come into the page itself. */
-export interface PictureWish extends PreviewLook {
-  readonly kind: "picture";
-  readonly path: string;
-  readonly run?: string;
-}
+/** A picture of the project, or of the folder in which a run works, or one that a run has kept in its record, such as that of a web page. */
+export type PictureOf =
+  | { readonly kind: "picture"; readonly path: string; readonly run?: string }
+  | { readonly kind: "picture"; readonly sha256: string; readonly run: string };
+/** The server reads it, and its bytes never come into the page itself. */
+export type PictureWish = PreviewLook & PictureOf;
 /** What stands in the document of the frame. The text of a picture is the whole of it, as an address that loads nothing. */
 export type FrameWish = PreviewWish | (PreviewLook & Picture);
 interface Picture {
   readonly kind: "picture";
   readonly text: string;
-  readonly name: string;
+  /** The path of its file. Null: a run has kept it of a web page. */
+  readonly name: string | null;
 }
 
 /** The address for the frame. It can be opened once, by the same browser, in the next seconds. */
@@ -425,6 +426,8 @@ export interface ModelsView {
 }
 
 export type {
+  SiteDaemon,
+  SiteDaemonJob,
   SiteDoctor,
   SiteFinding,
   SiteHook,
@@ -437,6 +440,7 @@ export type {
   SiteJobWish,
   SiteModelPolicies,
   SiteNetwork,
+  SiteNetworkRow,
   SitePolicies,
   SitePolicy,
   SiteSkill,

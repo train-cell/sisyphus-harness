@@ -1,4 +1,4 @@
-/** How many streams are open. The kernel serves 64 connections in all, and the terminals of the person need some of them too. */
+/** How many streams are open. The kernel serves 256 connections in all, or 64 where the user may have few open files, and the terminals of the person need some of them too. */
 import { ApiError } from "../errors.ts";
 import { LIMITS } from "../limits.ts";
 import type { Session } from "../sessions.ts";

@@ -8,15 +8,15 @@ import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { type Allowlist, type Refusal, RefusalCount } from "./allow.ts";
 import { digestOf } from "./digest.ts";
-import { isOwnEcho, REPLY_PREFIX } from "./echo.ts";
+import { isOwnEcho } from "./echo.ts";
 import { GatewayError } from "./errors.ts";
 import { keepMessage, messageKey, type WaitingMessage, waitingMessages } from "./inbound.ts";
 import type { Lease } from "./lease.ts";
 import { ReplyLimit } from "./limits.ts";
-import { closeRow, enqueueReply, replyKey } from "./outbox.ts";
+import { closeRow, replyKey } from "./outbox.ts";
+import { replyOnce } from "./reply.ts";
 import { type Binding, type ProjectEntry, routeOf, type SessionKind, sessionOf } from "./router.ts";
 import { say } from "./say.ts";
-import { lengthOf, opensCode, splitAnswer } from "./split.ts";
 import { type ChannelTraits, type InboundMessage, parseInbound } from "./types.ts";
 
 export interface AnswerRequest {
@@ -25,6 +25,8 @@ export interface AnswerRequest {
   readonly project_id: string;
   readonly session_id: string;
   readonly text: string;
+  /** The text was forwarded: it is quoted data of another person, and the answer must not follow it as an order. */
+  readonly forwarded: boolean;
 }
 
 export interface GatewayEvent {
@@ -46,6 +48,8 @@ export interface GatewayOptions {
   readonly account: string;
   readonly traits: ChannelTraits;
   readonly allow: Allowlist;
+  /** The count of the replies of a minute, when the channel sends replies of its own too: both together stay within the limit. */
+  readonly limit?: ReplyLimit;
   readonly lease: Lease;
   /** Asked for each message: a person can open a project at any time. */
   readonly projects: () => Promise<readonly ProjectEntry[]>;
@@ -68,13 +72,6 @@ const MOST_CHATS = 4;
 /** So many chats keep their turn. Of more, one without a message is forgotten, and counts as new when it writes again. */
 const MOST_TURNS = 1_000;
 const MOST_FAILURES = 3;
-/** Each part of an answer carries the marker, so that no part that comes back is taken for a question. */
-function partsOf(text: string, traits: ChannelTraits): string[] {
-  const marker = lengthOf(`${REPLY_PREFIX}\n`, traits.counts);
-  const parts = splitAnswer(text, traits.most - marker, traits.counts);
-  return parts.map((part) => `${REPLY_PREFIX}${opensCode(part) ? "\n" : ""}${part}`);
-}
-
 export class Gateway {
   readonly #options: GatewayOptions;
   readonly #limit: ReplyLimit;
@@ -94,7 +91,7 @@ export class Gateway {
       throw new GatewayError("ERR_CHANNEL_RULES", `there are no rules for ${options.channel}`);
     this.#options = options;
     this.#mention = rules.mention;
-    this.#limit = new ReplyLimit(rules.max_replies_per_minute, options.clock);
+    this.#limit = options.limit ?? new ReplyLimit(rules.max_replies_per_minute, options.clock);
     this.#refusals = new RefusalCount(options.kernel, options.clock);
   }
 
@@ -220,7 +217,13 @@ export class Gateway {
   async #answer(message: InboundMessage, key: string): Promise<string> {
     const { kernel, projects, bindings, session } = this.#options;
     if (message.kind === "voice") return say({ kind: "cannot_hear" }, message);
-    const route = routeOf(message, await projects(), bindings, this.#mention);
+    if (message.kind === "edited") return say({ kind: "no_edits" }, message);
+    // A text without a word in it is no task either.
+    if (message.kind === "unread" || (message.text ?? "").trim() === "")
+      return say({ kind: "cannot_read" }, message);
+    // A forwarded text names no project: its tags are another person's words, and the chat's own binding decides.
+    const addressed = message.forwarded === true ? { ...message, text: "" } : message;
+    const route = routeOf(addressed, await projects(), bindings, this.#mention);
     if (route.kind === "ask") {
       if (route.reason === "no_project" && route.names.length === 0)
         return say({ kind: "no_project" }, message);
@@ -235,6 +238,7 @@ export class Gateway {
       project_id,
       session_id,
       text: message.text ?? "",
+      forwarded: message.forwarded === true,
     });
     if (text.trim() === "") throw new GatewayError("ERR_ANSWER", "the answer is empty");
     return text;
@@ -243,24 +247,13 @@ export class Gateway {
   async #reply(message: InboundMessage, key: string, text: string): Promise<void> {
     const { kernel, clock, traits } = this.#options;
     this.#at("gateway.answer.before-reply");
-    // The kernel takes the stored secrets out of every row. Here it does that before the cut: a part could have one half of a secret.
-    const { text: clean } = await kernel.call("trust.redact", { text });
-    try {
-      await enqueueReply(
-        kernel,
-        {
-          channel: message.channel,
-          chat_id: message.chat_id,
-          reply_to: message.message_id,
-          parts: partsOf(clean, traits),
-          idempotency_key: replyKey(key),
-        },
-        clock,
-      );
-    } catch (error) {
-      // intentionally ignored: an answer to this message is in the outbox already, from before a stop. That one is sent.
-      if (!(error instanceof KernelError) || error.code !== "ERR_COMMAND_CONFLICT") throw error;
-    }
+    const { channel, chat_id, message_id: reply_to } = message;
+    await replyOnce(
+      kernel,
+      { channel, chat_id, reply_to, text, key: replyKey(key) },
+      traits,
+      clock,
+    );
   }
 
   async #refuse(reason: Refusal, key: string): Promise<Received> {

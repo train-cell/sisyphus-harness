@@ -35,6 +35,7 @@ keyboard alone.
 | History (`/history`) | Every run, by project, branch, end, time and words |
 | The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
+| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it. Below it, what works without you: the same as `daemon status` in the terminal |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages. The pages about what the harness has learned and changed come with M7.4.
@@ -43,7 +44,8 @@ each one is told in both languages. The pages about what the harness has learned
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
 buttons. Which runs stand there is kept in this browser and nowhere else.
 
-**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. See
+**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. So can the picture that the
+[browser of a run](BROWSER.md) has kept of a web page: open the answer of its call. See
 [below](#what-a-preview-cannot-do) for what they cannot do.
 
 **Comments.** Press the number of a line, in a change, in a file, in the source of a preview or in an answer of the agent (its plan, for example:
@@ -128,8 +130,9 @@ The page is served on `127.0.0.1` and at no other address. With `--home-lan` the
 host, the origin and the port letter by letter. `localhost`, a name that points here, a page of another port and a proxy are refused.
 Then comes the session with its token, then the project of the run, and at the end the kernel, which decides.
 
-- The code stands in the terminal only: not in the address, in no log and not in the JSON of the command. Without a terminal it is shown
-  only with `--print-code`.
+- The code stands in the terminal only: in no log, and in the JSON of the command only with `--print-code`, for a program that opens the page
+  itself, such as the desktop app. Such a program puts it behind the `#` of the address, which no server gets, and the page takes it out
+  before its first request.
 - The key of the session is a cookie that no script can read. Cookies know no ports, so the browser also shows it to another program that
   listens on `127.0.0.1` and that you open there. For that reason every request also needs a token. It is given once, when you sign in, and
   is kept only for this port. The cookie alone can read nothing, change nothing and approve nothing.
@@ -194,7 +197,7 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only reads. — Τίποτα: η σελίδα μόνο διαβάζει.
 
 ### Privacy (Απόρρητο) — `/settings/privacy`
-- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, and the tool servers. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, και ποιοι είναι οι διακομιστές εργαλείων.
+- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, the tool servers, and the host of your collector of traces when you have set one. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, ποιοι είναι οι διακομιστές εργαλείων, και ποιος είναι ο συλλέκτης σου για τα traces, αν όρισες έναν.
 - **Default** (Προεπιλογή): A new profile sends nothing on its own. — Ένα νέο προφίλ δεν στέλνει τίποτα από μόνο του.
 - **Way back** (Πώς γυρίζει πίσω): The page changes nothing. Each row says how that part is switched off. — Η σελίδα δεν αλλάζει τίποτα. Κάθε γραμμή λέει πώς κλείνει εκείνο το μέρος.
 

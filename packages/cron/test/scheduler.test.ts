@@ -272,6 +272,35 @@ describe("a job that fails", () => {
   });
 });
 
+describe("a job that is paused while it works", () => {
+  it.each(["the same scheduler", "the next one"])(
+    "comes to its end, is told once by %s, and begins no more",
+    async (by) => {
+      await open("2026-12-23T09:59:00Z");
+      const job = await lab.job({ name: "long", channel: "chat-1", does: taskText("work") });
+      let scheduler = lab.scheduler();
+      lab.clock.advance(MINUTE);
+      await scheduler.tick();
+      await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
+      await (await lab.service()).pause(job.job_id);
+      if (by === "the next one") {
+        await lab.kill(scheduler);
+        scheduler = lab.scheduler();
+        await vi.waitFor(async () => expect(await scheduler.tick()).toBe("working"), 60_000);
+      }
+      await lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+      await scheduler.settled();
+      await live(lab, scheduler, 180, 60);
+      expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
+      expect(await lab.read(job)).toMatchObject({ enabled: false, paused: { by: "owner" } });
+      expect(lab.outbox().map(({ payload }) => payload.kind)).toEqual(["cron_result"]);
+      expect(lab.started).toHaveLength(1);
+      // The kernel would refuse its next time. The scheduler does not even ask, so a pause makes no trouble at each look.
+      expect(lab.notices.filter(({ kind }) => kind === "problem")).toEqual([]);
+    },
+  );
+});
+
 describe("a job that changes files", () => {
   /** The project and the copies: outside of the app home, as the kernel wants it. */
   let place: string;
@@ -302,7 +331,7 @@ describe("a job that changes files", () => {
     const scheduler = lab.scheduler({ worktrees, worker });
     await live(lab, scheduler, 1);
     const [row] = await lab.history(job);
-    return { root, row, tree: worktrees.pathOf(row?.exec_id ?? "") };
+    return { root, row, tree: worktrees.pathOf(`${row?.exec_id}.0`) };
   };
 
   it("keeps them as a patch for the person, and its worktree goes", async () => {

@@ -19,6 +19,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, CommandLine, LinkButton, State, Wrong } from "../../ui/parts.tsx";
 import { exposed, exposedName, oneLine, plain } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { FirstCard } from "../first/card.tsx";
 import { Begin } from "./begin.tsx";
 import { ENDED, isOwn, type Listed, RunState } from "./listed.tsx";
 
@@ -47,6 +48,7 @@ export default function Start() {
         </>
       }
     >
+      <FirstCard />
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-10">
           <Waiting />

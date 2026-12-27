@@ -125,7 +125,9 @@ stops by itself when nobody uses it (see "An unused kernel").
   cannot be decided stays open for the next start.
 - **Artifact IDs** that differ only by case are one folder on the usual macOS disk, so the second one is refused with `ERR_ARTIFACT_PATH`.
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
-  refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
+  refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The numbers follow the order in which chunks land, and one that
+  was passed over (21 and 22) is never used later: a file with a larger number would lack it, and the kernel refuses such a file by the name of
+  the number and changes nothing in it. The kernel never replaces a missing or damaged ledger by an empty one:
   a missing file is created only when `state/` has never held one (marker file `state/created`).
 - **Low disk:** see "Low disk" below: diagnostics are dropped first, nothing new begins, and what has begun can end.
 
@@ -156,6 +158,13 @@ can take over a run that waits, is paused or is reconciled. A run whose worker d
 of a run ends with the last event of a run that has ended. A subscriber whose token expires is refused like any other caller, and a
 notification that no line can hold is kept as a blob and named in `ERR_REPLY_TOO_LARGE`; both end the connection.
 
+**Places for clients.** The kernel takes 256 clients at the same time (decision D78). Each needs two open files, so where the user may have fewer than
+1,024 of them the kernel takes a quarter, and never fewer than 64: the other files are for the ledger and for the commands in the sandbox. The client after
+the last one hears `ERR_TOO_MANY_CLIENTS`, and the connection closes. A run holds nine clients as long as it works (measured
+while its model thinks), because its parts ask at the same time and some have a token with rights of their own. So about 28 runs fill 256 places, and
+seven fill 64. Clients that find no place ask again until their time for connecting is over, five seconds. A run in the background that finds none in that
+time ends as `failed`, and its log says why.
+
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.
 
@@ -168,7 +177,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED`, `ERR_MORE_RIGHTS`, `ERR_ABILITY_LEVEL` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE`, `ERR_STALE_EXPORT` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
@@ -197,10 +206,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 84 reads, 84 writes with a
-`command_id`, one same-key write and ten `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 92 reads, 90 writes with a
+`command_id`, one same-key write and twelve `not_safe` methods.
 
-- `command_id` (84 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (90 writes, every write except the thirteen below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -371,6 +380,9 @@ planned moment can therefore not lose it. A paused job is refused. With an `even
 this moment.
 
 `cron.resume` takes an optional `next_run_utc`: with it the job goes on from there, without it the moments of the pause count as missed.
+A pause keeps in `paused` who made it and when: `owner` for a call over the connection of the owner, `program` for one of a program, `failures`
+for the fifth failure in a row. The first pause stays when a second one comes, and a resume forgets it (M6.5).
+
 With `replaces_utc`, the plan that the caller saw, nothing is resumed: only the plan of an active job moves, its failures in a row stay,
 and another plan now is `ERR_STALE_BASE`. The scheduler uses this when a clock that was wrong left the plan too far ahead.
 
@@ -394,7 +406,7 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 ## Loss of power
 
 - `synchronous=FULL` ends a commit with `fsync`, which on macOS does not wait until the drive has written it. So the ledger also sets
-  `fullfsync` for every write but a diagnostic, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
+  `fullfsync` for every write but the two kinds below, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
   power, and the file is never half written. The store flushes its files and folders the same way (`File::sync_all`).
 - A blob waits for the drive once, not once for the file and once for the folder: `fsync` gives the file to the drive, then it gets its
   name, and the full flush of the folder waits. On macOS that flush also covers what was given to the drive before ("data that had
@@ -402,10 +414,25 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   file that a loss of power could take. The texts of one event share this flush.
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
-  the run gets a reset.
+  the run gets a reset. One that comes back only after the run has gone past its cursor gets none: the numbers were given a second time, so it
+  keeps what it had seen of the lost events and never hears of the new ones under these numbers. No reader of the harness itself comes there: the
+  programs on this computer end with it, and the page, also on a phone, loses its session with the server and begins again from the first event
+  after the next sign-in. Whoever writes another reader has to do the same.
+- An event of a run that only tells what has happened (`Space::Told`) commits without that wait too (D70). These are a `tool_result`, the
+  `tool_start` of a tool of the class `read`, and a `status` whose phase is `input`, `context`, `answer`, `retry` or `request`,
+  as long as it moves no state, prepares no effect and takes no waiting message out of the queue. The plan asks for the wait for authority,
+  budgets and effects, and such an event is none of them. Whatever the run does next is written with the wait before it is done: the place of
+  the next request in the limits, an effect, the end of the run. All commits go into one file, one after the other, so that wait takes the event
+  along. A loss of power can take it only when nothing has come of it, and the run then goes on from the event before it, as after a kill at
+  that moment. The files of its texts still wait for the drive before the row that names them.
+- Every other event waits, also one of a phase that the ledger does not know, because it can announce what comes next. After `files_begin` the
+  files of the project change at once, in a rewind and in a join without any other write between, and without that event nobody could bring back
+  what they were. After the `tool_start` of a tool of a connected server the question leaves the computer; `tool_search`, of the class
+  `search`, can ask such a server too. So can the next call of a script after an `inside_result`: one that only reads has no event before it.
 - A debug build commits without the wait, unless `HARNESS_FULL_FLUSH=1` asks for it; a release build always waits, and no
   variable changes that. The tests kill programs, which loses nothing that was written, and never cut the power; their thousands of commits held the
-  drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried.
+  drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried. `crates/harness-ledger/tests/power_loss.rs`
+  opens what one can leave: the log cut at many places after the last write that waited, also with a hole in it.
 - The price, measured with a debug build and `HARNESS_FULL_FLUSH=1` on the development machine under other load: about 5 ms for each
   commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
   connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
@@ -472,10 +499,46 @@ Rules:
   counts for nothing. The IDs stand in lists and never as names of members, because the ledger keeps no member that is named like a
   credential, and a skill may be called `skill.api-key-rotation`.
 - **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
+- **An organ that came back.** The account also has the state before the last change (`state_before`, migration 25). The ledger writes it by itself
+  in the same statement, so the curator has no word about it. Only `archived` and `disabled` say that the organ was away. A new version of an
+  active one begins its days again, and then `active` stands there, so whoever says that it came back asks for these two. It is absent for a
+  new account and for one that an older program wrote: then nobody knows, and nobody may say that it came back. The store writes no account,
+  so `store.disable_organ` and then `store.enable_organ` leave no trace when the curator has not looked in between. Its own way back
+  (`Homeostasis.restore`) tells the account first that the part was away.
 
 `tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
 each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
 is handled at one place.
+
+`tokenizer.calibrate_drift` (system, Appendix B, plan §11.5 and H6) says what was learned about a model without a tokenizer file from the
+numbers of its provider, and `tokenizer.count` can count with it:
+
+- **Where the numbers come from.** The kernel weighs a request with the plain guess right after it has left (`provider.open_request`). When its
+  reservation is settled, `guards.settle` may name `input_tokens`: the whole input as the provider has counted it, of an answer that came to
+  its end. Both become one row of `token_pairs` (migration 24) in the transaction of the settlement. The money of the settlement does not
+  depend on it: a row that cannot be kept is left out, and `input_tokens` changes no charge. When the disk is low, what is left of it is for
+  the settlement, and no row is written. A kernel that dies in between loses that row.
+- **A server on this computer that wants no key** is asked by the run itself ("What this does not hold" below), so the kernel sees neither
+  the request nor the answer. For it M5.6 adds one method, which only the worker of the run may call: `tokenizer.weigh_request` gives the
+  body as it was sent, with the name of its reservation, and the kernel weighs it as one of its own and forgets it. The run sends it while
+  the server works, so only an answer that comes within these few milliseconds waits; a kernel that hangs costs the request two seconds at most. When the server has refused the
+  request, it says so once more with the first 4 KiB of the refusal. The budget decides what is heard: only an open reservation of this run
+  for this provider and this model, which no request through the kernel has taken. So nobody can speak for another run, push the
+  requests of others out of the 256 that wait for their settlement, or say something else about a request that the kernel has carried.
+  Without the call one row is missing, and nothing else.
+- **Only numbers.** A row has the model (provider, ID, version, quantization), the guess for five kinds of text, its bound, the reported number,
+  the window and the time. No text, no digest, no run, no session. A report of zero, below zero or above the bytes of the request leaves no
+  row, and neither does a picture, a call that was cut off, a model whose count is exact, or a run that has not said which version it has.
+- **A request that was refused as too long** leaves a row without a number. The provider's own words say that it was, in the first 4 KiB of
+  a 4xx answer. The words themselves are kept nowhere.
+- **Nothing beside the rows is stored.** What follows from them is worked out when somebody asks, and is remembered in memory until the model
+  has a new row. The same rows in any order give the same answer. Which one is the newest says its number and not its time, so a clock that
+  was ahead for a while hides nothing that came later. The eight days are days with a row, so such a clock makes no days either.
+- **`calibrated` in `tokenizer.count`** names the exact model, and a caller sends it only when the switch `tokenizer.calibrated` is on in its run.
+  The kernel does not decide that alone: a run keeps the switches that it began with, and only it knows which version its server has. Without
+  the member, with a tokenizer file, or without a correction for exactly this version, the count is what it was before. With it the profile
+  is `estimate-calibrated`, the method stays `estimated`, and error and bound are the measured ones.
+- **`worth_it`** counts how often in 30 days the plain guess was in the way. It is an answer and no act: no method switches anything on.
 
 `tokenizer.compress_tool_output` (system, Appendix B, plan §8.4) gives a stored output of a run within `room` bytes (400 bytes to 1 MiB): test
 logs, compilers, stack traces, diffs, JSON and logs by what they are, and any other text without its middle.
@@ -517,6 +580,10 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
   without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
   see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
+- **A name that more than 30 symbols have leads to none of them**, also where all of them stand in the file of the use. It says nothing about
+  which one is meant, and an edge to each would only make the list of callers longer and worse. The answer has the gap `common_name` instead, also
+  when the use has another name for it (`from a import f as g`), and for a constructor when a type below its own one was left out. So the work
+  grows with the project: before, 2,000 functions of one name in 38 KB took 1.5 s, and 50,000 more than three minutes and 13 GB.
 - **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It has
   whole lines, from the first changed one to the last one, so a secret in them that the edit itself does not name refuses the edit. An answer that no
   line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
@@ -641,6 +708,17 @@ command and not at its redirections. A pattern among the words counts for what i
 key, `.husky/*` starts by itself. One that leads up behind its first sign, or that asks for names with a dot in front (`.en?`, `src/{a,../b}`), is not
 clear and goes to the person too. `src/*.ts` stays with the review.
 
+**A pattern that can mean a protected name is for a person** (`patterns.rs` in `crates/harness-trust/src/permission/command/`). Quotes change nothing,
+because a tool looks for the files itself. Braces and groups (`@(a|b)`) are opened first. Then each part of the path is compared with the names that a rule, Ring 0 or
+Ring 2B protects, whether such a file is there or not, and without a difference between large and small letters: `AGENTS.{md,x}`, `deploy/id_rs?`
+and `.hus?y/*` are for a person. Only what the pattern spells counts, a letter, `?` or a set like `[a-z]`. A star fits every name and would bring
+`src/*.ts` to the person too. The names before a `**` in the middle of a rule say nothing either: `apps/**/Cargo.toml` is no reason to ask about
+`apps/**/*.ts`. So where only a star stands for the name (`docs/*.md`, `deploy/**`), the files that are there are looked up and judged
+by their names, also those that a shell finds because it counts accents or bytes as letters. The work for one command has a limit: 262,144 names in
+folders, and a file that is meant counts for 17 of them, because each rule is asked about it. So `**/*.{ts,tsx,js,jsx,json,css,md}` stays with the
+review in a project of 10,000 files, and more than about 15,000 files that are meant are for a person. So are more than 256 names in braces or groups.
+Hidden files and `node_modules` are not looked at. A tool that finds hidden files by itself (`prettier`) meets the sandbox, as with a whole folder.
+
 **What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
 the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
 judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
@@ -727,8 +805,9 @@ servers is as it was before there was a review.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
   question for a person.
-- A pattern in the project (`src/*.md`, `deploy/id_rs?`) or a folder that a program walks through by itself (`cp -r . out/all`) can reach a file of
-  Ring 0 or Ring 2B, or one with keys. The sandbox keeps these closed for every command.
+- A folder that a program walks through by itself (`cp -r . out/all`, `npx prettier --write .`) can hold a file of Ring 0 or Ring 2B, or one with keys.
+  So can a file that comes after a pattern was looked up, and a pattern among the words of a command that a rule allows (`rg foo 'docs/*.md'`), which
+  no model is asked about. The sandbox keeps these files closed for every command.
 
 There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
 
@@ -1271,8 +1350,8 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 - **Text of the model** is no event of `run.append_event`: it goes through `ledger.append_stream_event`, which cuts it into frames and
   drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.
 - **The message of an event** (`message`: `content`, `entry`) is kept with it. The files are written first; the rows of both texts, the
-  entry of the session and the event are one transaction, so the record has all of it or nothing, and the drive is waited for
-  twice (the files, the commit). The run gives the session and the project, never the request. A run enters only a session of its own
+  entry of the session and the event are one transaction, so the record has all of it or nothing. The drive is waited for
+  once for the files, and once more for the commit when something comes of the event ("Loss of power"). The run gives the session and the project, never the request. A run enters only a session of its own
   project (`home` for a session without one). No answer tells a worker that a session, an entry or an effect of somebody else exists: it is
   the same `ERR_NOT_FOUND` as for an ID that nobody has. The ledger writes the names into the payload, as
   `message` (a list with one handle) and `entry_id`, and refuses a payload that has them already. Each text has at most one mebibyte: the
@@ -1301,6 +1380,38 @@ What a person writes while the agent works, and the end of a job, must reach a r
   `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
   stays as it is.
 
+**The rights of a job (M6.5).** The `permissions` in the row of a job are a second limit beside the contract of its run, and the kernel holds
+every act of the run to both. The scheduler names a run after its execution (`run-<exec_id>`), so the kernel finds the row by itself
+(`cron::permissions_above`) and asks neither the worker nor the scheduler. The row is read again for each act.
+
+- A permission that the row does not name is denied with the rule `core:job`, and nobody is asked: a yes would widen what the owner has said yes
+  to. Empty permissions allow nothing. `.` is the whole project and a path is everything below it; `*` is every program, target or host.
+- The network needs its host in the row, for a request of a tool and for the way out of a command in the sandbox.
+- A run below the run of a job is held to the row of that job too, however deep it is. A run of a person has no such row.
+- A run of the calendar (a recorded origin `cron_run` for itself or a run above it, or a session of a schedule) that leads to no execution may do
+  nothing: a wrong name takes no limit away. The runs of a trial, a replay or a test are no such runs, whatever their session is for.
+- The row narrows and never widens: the mode, the scope, the kinds of tools and the rules of the owner stay as they are.
+- `run.submit` refuses the run of an execution that is over: the worker of a scheduler that is gone may come late, and nobody would follow it.
+
+`permissions_applied` is therefore true in every answer about a job.
+
+**A proposed job (M6.5, plan §7.2 and H9).** `cron.propose` (system only) takes the job that a run wants and gives a question for the owner. It
+registers nothing. The question is an approval of its own kind: its first scope is `cron_proposal`, and one scope names each right of the job.
+
+- It holds the whole job and what it does under its seal, and it belongs to no run: the owner may answer when the run has long ended. It lives
+  24 hours, and never longer than until the first moment of the job. The same proposal is one question while it is open, and eight wait at most.
+- The yes comes through `trust.approval_resolve`, as every other one. The kernel looks at everything again, and writes the answer and the job in one
+  transaction: a kill leaves both or neither. The job is registered with `origin_kind` `human`, because a person has said yes to exactly it.
+- **Only a run that a person asked for proposes a job.** The origin of the run and of every run above it is looked at, so neither a job nor its
+  helper, nor a trial, makes another job.
+- **A proposed job may do nothing that the run which proposes it may not**: the same project, no wider mode, no more places, kinds of tools,
+  providers, tokens or money, and never the kind `cron`. A job that only sends a text has no rights at all.
+- What `cron.register` would refuse is refused before the owner is asked, and so is a job in which a stored secret stands.
+- **The yes to a job that works is given at the computer only.** Such a job keeps its rights and its costs when the phone that has said yes is lost or
+  taken back, and a phone shows the first 160 signs of what it does. So the kernel refuses that yes of a device with `ERR_ASKS_FOR_RIGHTS`, as the
+  one to a change with new rights (D67). A device still says no to it, and yes to a job that only sends a text (`remind`).
+- The one line that every surface shows says how often the job comes, its first moment, what it may do, and its tokens and its price each time.
+
 `ledger.outbox_pending` takes `after`, the last row of the page before (M6.2). A row can wait for long, for example a reply of which nobody can
 say whether it arrived. Without the next page the rows behind 200 of these would never be seen. An `after` that never was is `ERR_NOT_FOUND`: with
 an empty answer the caller would believe that nothing waits.
@@ -1308,6 +1419,46 @@ an empty answer the caller would believe that nothing waits.
 `guards.acquire_lock` says with `is_new` whether the owner held the locks already on this connection (M6.2). The client connects again by itself
 after a new start of the kernel, and the locks ended with the old connection. Whoever works for long under a lock asks for it again before each
 step and hears so whether somebody else may have worked meanwhile.
+
+`guards.lock_holder` (owner, system) says who holds a lock: the name that the holder gave and since when, or null. It takes no lock and starts
+no wait, so whoever only wants to know whether a program works need not take its place for a moment (M6.5). The name is what the holder said of
+itself: it is for a person to read and proves nothing.
+
+## Places beside the sandbox (M8.2, D71)
+
+A place is a container on this computer or a folder on another one. The owner stores it with `trust.place_add` (M8.2) in `config/places.json`, sees
+the places with `trust.place_list` (M8.2) and takes one away with `trust.place_remove` (M8.2). A model names a place and never says what it may do. `trust.place_add`
+makes the key of a remote place, or takes the text of one that the owner has made for it. The key lies in `secrets/places/<name>` for this user
+only, and an answer has only its public half. A file `places.json` that does not hold takes all places away, with `ERR_SETTINGS_INVALID`.
+
+`trust.run_place` (M8.2) takes `place`, `argv`, `folder` and `wall_ms` and takes the same steps as `trust.run_sandboxed`, in the same order. What is
+different: the permission is `container_run` or `remote_shell` with the name of the place as its target, and a person is asked about every
+single command. No rule and no review says yes to it, and for another computer no paired device does either. The question binds the whole entry of the place, so a place that has
+changed needs a new yes. While the switch of its kind is off (`backend.docker`, `backend.ssh`), a place is closed, whatever yes there is. A run in the mode `plan`, a trial, a job of the clock, a helper of another run and a background job have no way to
+a place (`ERR_DENIED`). Docker and the other computer are asked only once there is a yes, and before it is used: when one is away, the yes is not
+lost. The answer has the form of `trust.run_sandboxed`. Its `has_begun` is false when it is sure that nothing of the command has run, and `stderr` then has
+the reason. Only this member says so: what a command writes can look like anything. A command for a place is stopped by `trust.kill_sandbox` like every other one, and also
+when the connection that asked for it closes.
+
+The record of a container is on the disk before it starts (`state/containers/<name>`). It goes only when Docker says that the container is
+not there any more. The start of a kernel looks for what earlier ones have left, by the name in the record and by the label with the ID of
+this home. A record with a member that this version does not know still counts. One that is whole and cannot be read stays, and the log of the kernel
+(`logs/kernel.log`) has the name of its container. So does one when nobody can look into the place where it was written. A record names its own place too: in a copy of the home it lies somewhere else while the first one is
+still there, and then it leads to no container. One folder with two names is no copy.
+A `docker run` has a file of the record locked for as long as it lives (`asks`). So whoever looks after a
+container whose holder was killed knows whether it can still come, and does not say before that it is gone.
+
+Docker opens each place of the project by its name, a moment after the kernel has looked at it. So a container and a command that can change the same
+project, or a folder above or below it, do not run at the same time in one kernel. The second one is `ERR_PAUSED`, whether it comes by `trust.run_place`,
+`trust.run_sandboxed` or `jobs.start`, and its yes is not used up. Commands that only read, and containers that only read, are not in the way.
+
+For another computer the kernel starts `ssh` in the sandbox, without the project. It asks for the address of the computer once, connects itself, and
+lets `ssh` through to that connection alone: its port is the one way out of this sandbox. The address stands in the record of the command (`address`)
+before the command begins. The key lies in the private folder of the run until the other computer has answered, and then its file goes. The script on
+the other side says when it is ready, and only then the kernel sends the word to begin. That is a random one, and with it the script says later that
+the command has ended, and with which code: it stands in the words of no program there, so only a command that can read the memory of another program
+could say it. The code of `ssh` alone counts for nothing. Without the first sign `has_begun` is false, and a line that breaks after it is
+`ERR_SANDBOX_TEARDOWN`: nobody knows. The script ends the group of the command when the line closes, so a killed kernel needs no next start for it.
 
 ## Jobs (M1.8)
 
@@ -1376,7 +1527,7 @@ parameter `redacted`: each byte of a secret is a `*`, also of one that lies over
 **What a token is for is never said by its holder.** The local API lets in a token whose name begins with `api:`. Only the owner makes one, with a call
 of its own that needs no invitation, and no invitation accepts such a name, on no connection. Before that a phone could call itself `api:…`.
 
-**The switches `gateway.*` belong to the owner**, as `trust.*` and `record.*` do: no program of the harness lets others in by itself.
+**The switches `gateway.*` belong to the owner**, as `trust.*`, `record.*` and `backend.*` (M8.2) do: no program of the harness lets others in by itself.
 
 ## The session as a tree
 
@@ -1443,6 +1594,11 @@ them in the transaction of the event. The body of an entry stays the text for pe
 An attempt of these waits up to five seconds for a busy ledger. So they run in a thread of their own, one after the other, and a new caller gets
 in at once in that time. A kernel that is asked to stop waits for one of them at most. What is unwritten then is marked by the next start.
 
+**The run of a job (M6.5).** Nobody sits before it who could resume it, so its scheduler does not wait for its deadline: while it follows a run
+it asks the kernel now and then to end it, with `run.resume` for a run that waits for an answer and `run.close` for any other. The kernel decides.
+`ERR_WORKER_ALIVE` is the usual answer and changes nothing, however long the worker is silent. A run that is ended this way has the reason
+`crashed`, and the history of the job says that its worker has ended. The runs of a person stay as they are: they may go on with them.
+
 ## An unused kernel
 
 Nobody has to stop a kernel. `ensureKernel` starts it with `--idle-exit 1800`: it stops 30 minutes after its last client has gone. A worker
@@ -1475,10 +1631,10 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_live`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
-`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.job.after_intent`, `kernel.job.after_effect`,
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.container.after_record`, `kernel.container.after_start`, `kernel.job.after_intent`, `kernel.job.after_effect`,
 `kernel.job.after_dispatch`, `kernel.job.after_row`, `kernel.job.after_start`, `kernel.job.after_confirm`, `kernel.job.after_run`,
 `kernel.job.after_output`, `kernel.job.after_end`, `kernel.stop_job.after_place`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
-`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`. A list function returns all of them, and a test kills the kernel at each one. A crash around
+`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`, `kernel.trace_export.after_intent`, `kernel.trace_export.after_send`. A list function returns all of them, and a test kills the kernel at each one. A crash around
 the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
@@ -1499,6 +1655,7 @@ The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its 
 The nineteenth one (`0019_conformance.sql`) adds the receipts of the kit for plugins.
 The sixteenth one (`0016_rollout.sql`) adds the way of a change into use: its steps with the yes of the owner, the version of each session, what a shadow
 would have chosen, how each change ended, the good states and the ways back.
+The twenty-third one (`0023_cron_pause.sql`) adds who paused a job and when. The numbers 21 and 22 are of chunks that land before it.
 
 Changes to the schema of Appendix A:
 
@@ -1561,3 +1718,47 @@ A part that is only put away takes no new version either: it would have two fold
 
 **`kernel.away_mode_set` takes a `reason`** (Appendix C, `{ enabled, reason }`): one line of up to 200 characters in the words of the owner, which
 `kernel.away_mode_status` shows until the end.
+
+## The spans of a run for a collector of the owner (M7.3)
+
+Plan §15 wants the spans "optionally forwarded to an external OTLP HTTP/gRPC collector if configured by the user", and off by default.
+Appendix B has no method for it. M7.3 adds two (decision D72), both for the connection of the owner only: no program, no run, no device,
+no gateway and no job can ask for either.
+
+| Method | What it does |
+|---|---|
+| `trace.export_preview` | What would go now for one run: the host, the path (of a part with 20 signs or more only the first six: it can be a key), the number of spans, the names of the attributes, how many spans, attributes and events stay here, every request byte for byte, and the digest of the address and of all of it. It sends nothing |
+| `trace.export_run` | Sends exactly that, when `agreed_sha256` is still its digest. Else `ERR_STALE_EXPORT`, and nothing goes |
+
+- **Off.** The address stands in `config/telemetry.json` (`{"otlp": {"url": …}}`). Without the file both methods answer `ERR_NOT_FOUND`. The file is
+  read like the other settings: a link, a file that others can write and a name twice do not count (`ERR_SETTINGS_INVALID`), and no
+  answer repeats what stands in it. The address follows the rule of the providers (`is_plain_address`): `https` to a plain host, or `http` to
+  `127.0.0.1` or `[::1]`, and a plain path. A host that ends in a number is an address and has one spelling, four numbers: `2130706433`,
+  `0x7f000001` and `127.1` lead to this computer, and nobody reads it there. An address with a user name, a password or a question mark is
+  refused. A collector that wants a key is not served: a key would need a grant of the broker, with a name in the file and the value in
+  the secret store.
+- **What the person sees.** The path goes into the look, because on a host that serves many people it says who gets the spans. Some collectors
+  want a key in it, so of a part with 20 signs or more only the first six are said. No other answer, no record and no log has any of it.
+- **What goes.** `src/otlp.rs` has the list of the spans and of the attributes, with the form that each value may have: a number, yes or no, or a
+  word of a fixed list. What is not on it is left out and counted, so a new attribute stays here until somebody puts it on the list. The
+  IDs go as the first bytes of their SHA-256. An attribute that is a stored secret in digits stays here, too. The times are not looked at for
+  one: two parts of the program write spans (`packages/runtime/src/trace`, `packages/hooks/src/log.ts`), over the connection of the system
+  and with the time of their own clock, and no tool, model, hook or plugin can give one.
+- **Where it stays.** A run with `local_only` goes to this computer only (`ERR_DENIED`).
+- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. It has 20 seconds,
+  and all of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (that request was
+  not sent, or the collector said no) or `unknown`, the status, a code for the reason and the numbers. A request was not sent when its body
+  was not read yet: that begins after the connection, the certificate and the head, and the kind of an error does not say it. So the head
+  can have left all the same, with the host, the path, the name of this program and the length of the body, and no span. A redirect is a no,
+  and so is a number from 400 to 511 without 502 and 504. Those two and the ones from 512 on come from somebody in between, and any other
+  number is neither a yes nor a no. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent,
+  and the next start gives it to the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
+- **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
+  ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
+- **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.
+  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host and the name of this program.
+
+**Away mode ends with its kernel (M6.5).** The kernel starts `caffeinate -di -w <its own pid>`, one program for as long as away mode is on. The `-w`
+is for a kernel that is killed: nobody is left to stop the program, and macOS lets it end with the pid. Away mode itself is only in the memory of
+the kernel, so the next one begins with it off, and the owner turns it on again. A computer that stays awake because of a yes from before a crash
+would be a surprise. Tests give a debug build another program for it by `HARNESS_KEEP_AWAKE`; a release build never reads this.

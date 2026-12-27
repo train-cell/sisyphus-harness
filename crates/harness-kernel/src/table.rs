@@ -173,7 +173,7 @@ const fn row(
 }
 
 use Scope::{Global, Run};
-use State::{Missing, Registered};
+use State::Registered;
 
 /// The notifications that the kernel sends, with the contract type of each one (`None` when it has none yet).
 pub const NOTIFICATIONS: &[(&str, Option<&str>)] = &[
@@ -299,6 +299,26 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M8.2: a command in a container or on another computer, and the places of the owner for both (D71).
+    row("trust.run_place", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("PlaceRun"))
+        .answers(Answer::Shape("SandboxEnd"))
+        .repeats(Repeat::CommandId),
+    row("trust.place_add", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewPlace"))
+        .answers(Answer::Shape("StoredPlace"))
+        .repeats(Repeat::NotSafe(
+            "the name is taken after the first time; a command would leave a digest of the key in the log",
+        )),
+    row("trust.place_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("StoredPlaces")),
+    row("trust.place_remove", OWNER, Global, true, Registered)
+        .takes(Params::Shape("PlaceRef"))
+        .answers(Answer::Shape("PlaceRemoved"))
+        .repeats(Repeat::NotSafe(
+            "after the first time there is no place with this name, and the answer says so",
+        )),
     // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
     row("trust.run_part", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("PartQuestion"))
@@ -428,6 +448,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("LockRelease"))
         .answers(Answer::Shape("LockReleased"))
         .repeats(Repeat::CommandId),
+    row("guards.lock_holder", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("LockName"))
+        .answers(Answer::Shape("LockHolder")),
     row("guards.check_budget", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("BudgetWish"))
         .answers(Answer::Shape("BudgetCheck")),
@@ -788,6 +811,10 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("NewJob"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
+    row("cron.propose", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("JobProposal"))
+        .answers(Answer::Shape("ApprovalQuestion"))
+        .repeats(Repeat::CommandId),
     row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("JobTrigger"))
         .answers(Answer::Shape("CronJob"))
@@ -909,9 +936,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M5.6"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("ModelName"))
+    .answers(Answer::Shape("TokenizerDrift")),
     row(
         "tokenizer.tokenize_search",
         SYSTEM,
@@ -930,6 +958,9 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("OutputRequest"))
     .answers(Answer::Shape("ShortOutput")),
+    row("tokenizer.weigh_request", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RequestSent"))
+        .answers(Answer::Shape("RequestWeighed")),
     row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ProfilesOfModel"))
         .answers(Answer::Shape("TokenizerProfileList")),
@@ -1114,6 +1145,14 @@ pub const METHODS: &[Spec] = &[
     row("ideas.resolve", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("IdeaMove"))
         .answers(Answer::Shape("IdeaCard"))
+        .repeats(Repeat::CommandId),
+    // Only the owner's own connection: nothing sends a trace by itself (decision D72).
+    row("trace.export_preview", OWNER, Global, false, Registered)
+        .takes(Params::Shape("TraceLook"))
+        .answers(Answer::Shape("TraceParcel")),
+    row("trace.export_run", OWNER, Global, true, Registered)
+        .takes(Params::Shape("TraceExport"))
+        .answers(Answer::Shape("TraceExported"))
         .repeats(Repeat::CommandId),
 ];
 
@@ -1412,6 +1451,7 @@ pub const SHAPES: &[Shape] = &[
             ("outcome", "string"),
             ("tokens", "?integer"),
             ("cost_usd", "?number"),
+            ("input_tokens", "?integer"),
             ("at_most_tokens", "?integer"),
             ("at_most_cost_usd", "?number"),
         ],
@@ -1425,6 +1465,15 @@ pub const SHAPES: &[Shape] = &[
             ("cost_known_usd", "number"),
             ("unknown_cost_entries", "integer"),
             ("refunded_entries", "integer"),
+        ],
+    },
+    Shape {
+        name: "CalibratedModel",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("model_version", "string"),
+            ("quantization", "string|null"),
         ],
     },
     Shape {
@@ -1645,12 +1694,37 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NewPlace",
+        fields: &[("place", "Place"), ("key", "?string")],
+    },
+    Shape {
         name: "NoteGraph",
         fields: &[
             ("nodes", "[GraphNode]"),
             ("edges", "[GraphEdge]"),
             ("left_out", "integer"),
             ("edges_left_out", "integer"),
+        ],
+    },
+    Shape {
+        name: "PlaceRef",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRemoved",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRun",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("place", "string"),
+            ("argv", "[string]"),
+            ("folder", "?string"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
         ],
     },
     Shape {
@@ -1775,6 +1849,31 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("state_id", "string")],
     },
     Shape {
+        name: "StoredPlace",
+        fields: &[("place", "Place"), ("public_key", "string|null")],
+    },
+    Shape {
+        name: "StoredPlaces",
+        fields: &[("places", "[StoredPlace]")],
+    },
+    Shape {
+        name: "TraceExport",
+        fields: &[("run_id", "string"), ("agreed_sha256", "string")],
+    },
+    Shape {
+        name: "TraceExported",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("spans", "integer"),
+            ("taken", "integer"),
+            ("outcome", "string"),
+            ("http_status", "integer|null"),
+            ("reason", "string|null"),
+            ("rejected", "integer"),
+        ],
+    },
+    Shape {
         name: "TraceList",
         fields: &[
             ("project_id", "?string|null"),
@@ -1783,8 +1882,27 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TraceLook",
+        fields: &[("run_id", "string")],
+    },
+    Shape {
         name: "TracePage",
         fields: &[("items", "[TraceSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TraceParcel",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("path", "string"),
+            ("spans", "integer"),
+            ("attributes", "[string]"),
+            ("spans_left_out", "integer"),
+            ("attributes_left_out", "integer"),
+            ("events_left_out", "integer"),
+            ("bodies", "[string]"),
+            ("sha256", "string"),
+        ],
     },
     Shape {
         name: "TraceSummary",
@@ -2060,6 +2178,7 @@ pub const SHAPES: &[Shape] = &[
             ("text", "string"),
             ("serialized", "?boolean"),
             ("text_class", "?string|null"),
+            ("calibrated", "?CalibratedModel|null"),
         ],
     },
     Shape {
@@ -2661,6 +2780,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "LockHolder",
+        fields: &[("holder", "Holder|null")],
+    },
+    Shape {
+        name: "Holder",
+        fields: &[("owner", "string"), ("since_utc", "string")],
+    },
+    Shape {
         name: "LockName",
         fields: &[("kind", "string"), ("name", "string")],
     },
@@ -2783,6 +2910,29 @@ pub const SHAPES: &[Shape] = &[
             ("trigger", "CronTrigger"),
             ("timezone", "string"),
             ("origin_kind", "CronOriginKind"),
+            ("blueprint_sha256", "string"),
+            ("delivery_channel", "?string|null"),
+            ("quiet_hours", "?QuietHours|null"),
+            ("missed_run_policy", "string"),
+            ("permissions", "[PermissionGrant]"),
+            ("next_run_utc", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "JobProposal",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("job", "ProposedJob"),
+        ],
+    },
+    Shape {
+        name: "ProposedJob",
+        fields: &[
+            ("name", "string"),
+            ("trigger", "CronTrigger"),
+            ("timezone", "string"),
             ("blueprint_sha256", "string"),
             ("delivery_channel", "?string|null"),
             ("quiet_hours", "?QuietHours|null"),
@@ -3390,6 +3540,21 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "RequestSent",
+        fields: &[
+            ("run_id", "string"),
+            ("entry_id", "string"),
+            ("provider", "string"),
+            ("model_id", "string"),
+            ("body", "string"),
+            ("refusal", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "RequestWeighed",
+        fields: &[("is_weighed", "boolean")],
+    },
+    Shape {
         name: "ResetReply",
         fields: &[("cursor", "integer"), ("snapshot", "Run")],
     },
@@ -3581,6 +3746,7 @@ pub const SHAPES: &[Shape] = &[
             ("stdout", "SandboxOutput"),
             ("stderr", "SandboxOutput"),
             ("left_behind", "integer"),
+            ("has_begun", "boolean"),
             ("duration_ms", "integer"),
             ("effect_id", "string|null"),
         ],
@@ -3945,6 +4111,25 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TokenizerDrift",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("model_version", "string|null"),
+            ("quantization", "string|null"),
+            ("pairs", "integer"),
+            ("error_before_pct", "number|null"),
+            ("error_after_pct", "number|null"),
+            ("margin_pct", "number|null"),
+            ("is_ready", "boolean"),
+            ("is_switched_on", "boolean"),
+            ("in_use", "boolean"),
+            ("why", "string|null"),
+            ("worth_it", "integer"),
+            ("worth", "TokenizerWorth"),
+        ],
+    },
+    Shape {
         name: "TokenizerProfileList",
         fields: &[("profiles", "[TokenizerReport]")],
     },
@@ -3954,6 +4139,14 @@ pub const SHAPES: &[Shape] = &[
             ("profile", "TokenizerProfile"),
             ("parity", "string"),
             ("needs_diagnosis", "boolean"),
+        ],
+    },
+    Shape {
+        name: "TokenizerWorth",
+        fields: &[
+            ("near_full", "integer"),
+            ("refused", "integer"),
+            ("too_early", "integer"),
         ],
     },
     Shape {

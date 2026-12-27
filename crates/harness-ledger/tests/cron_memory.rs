@@ -9,7 +9,7 @@ use common::notes::{confirmed, find, note};
 use harness_ledger::Ledger;
 use harness_ledger::cron::{
     self, Ending, ExecutionRecord, HistoryQuery, JobRecord, MissedRunPolicy, Moment, NewJob,
-    OriginKind,
+    OriginKind, Pause, PausedBy,
 };
 use harness_ledger::memory::{self, By};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
@@ -377,10 +377,58 @@ fn five_failures_in_a_row_pause_a_job_and_a_resume_begins_to_count_again() {
     // Somebody stopped it: that is neither a failure nor a success.
     assert_eq!(run(5, CronStatus::Cancelled), (true, 4));
     assert_eq!(run(6, CronStatus::Failed), (false, 5));
+    let paused = cron::job(&ledger, &registered.job_id).unwrap().paused;
+    assert_eq!(paused.unwrap().by, PausedBy::Failures);
     let paused = cron::begin(&ledger, &moment(&registered, &at(7), None));
     assert_eq!(code(paused), "ERR_INVALID_TRANSITION");
     cron::set_enabled(&ledger, &registered.job_id, true, None).unwrap();
     assert_eq!(run(7, CronStatus::Failed), (true, 1));
+}
+
+/// The owner pauses a job while its run works, and that run is the fifth in a row that fails: it is still the owner who has paused the job.
+#[test]
+fn the_failure_of_a_run_takes_no_pause_from_whoever_made_it() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let begin = |minute: u32| {
+        let at = |minute: u32| format!("2026-03-29T01:{minute:02}:00.000Z");
+        let next = at(minute + 1);
+        cron::begin(&ledger, &moment(&registered, &at(minute), Some(&next))).unwrap()
+    };
+    let fail = |begun: &ExecutionRecord| {
+        cron::end(&ledger, &ending(begun, CronStatus::Failed, None)).unwrap();
+    };
+    for minute in 1..=4 {
+        fail(&begin(minute));
+    }
+    let last = begin(5);
+    let paused = cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
+    let pause = paused.unwrap().paused.unwrap();
+    assert_eq!(pause.by, PausedBy::Owner);
+    fail(&last);
+    let job = cron::job(&ledger, &registered.job_id).unwrap();
+    assert_eq!((job.enabled, job.consecutive_failures), (false, 5));
+    assert_eq!(job.paused, Some(pause));
+}
+
+/// A pause says who made it and when, the first word for it stays, and a resume forgets it.
+#[test]
+fn a_pause_names_who_made_it_until_the_job_runs_again() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("νυχτερινή")).unwrap();
+    assert_eq!(registered.paused, None);
+    let pause = |at_utc: &str, by: PausedBy| Pause {
+        at_utc: at_utc.into(),
+        by,
+    };
+    let first = pause("2026-12-26T10:00:00.000Z", PausedBy::Program);
+    let later = pause("2026-12-26T11:00:00.000Z", PausedBy::Owner);
+    for by in [&first, &later] {
+        let paused = ledger.write(|tx| cron::pause_in(tx, &registered.job_id, None, by));
+        assert_eq!(paused.unwrap().unwrap().paused.as_ref(), Some(&first));
+    }
+    let resumed = cron::set_enabled(&ledger, &registered.job_id, true, None).unwrap();
+    assert_eq!(resumed.unwrap().paused, None);
 }
 
 #[test]

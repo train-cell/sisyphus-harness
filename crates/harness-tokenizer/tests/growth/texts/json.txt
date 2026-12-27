@@ -1,0 +1,2010 @@
+        "chat_template_sha256": {
+          "type": ["string", "null"],
+          "description": "Digest of the chat template, or null when it is unknown.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "special_tokens": {
+          "type": "array",
+          "description": "Special tokens of the model.",
+          "items": {
+            "type": "string",
+
+        "mcp_policy",
+        "cron_blueprint",
+        "gateway_filter",
+        "core_code"
+      ],
+      "maxLength": 19
+    },
+    "TrustRing": {
+      "type": "string",
+      "description": "Ring of an artifact (plan section 6.1). Ring 0 is fixed code that only people change.",
+      "enum": ["ring_0", "ring_1", "ring_2a", "ring_2b"],
+      "maxLength": 7
+
+  "x-version": "1.0.0",
+  "$defs": {
+    "OrganKind": {
+      "type": "string",
+      "description": "The eight kinds of organ (plan Appendix H3). Generation and documentation take these names.",
+      "enum": [
+        "skill_hook",
+        "tokenizer",
+        "toolpack",
+        "automation",
+        "gateway",
+        "backend",
+
+        "history": {
+          "type": "integer",
+          "description": "Tokens in the history slot.",
+          "minimum": 0
+        },
+        "output_reserve": {
+          "type": "integer",
+          "description": "Tokens reserved for the output.",
+          "minimum": 0
+        }
+      },
+      "required": ["system", "procedural", "working", "skills", "history", "output_reserve"],
+
+        "observed_drift_mape"
+      ],
+      "additionalProperties": false
+    },
+    "TokenCount": {
+      "type": "object",
+      "description": "Result of counting tokens. Admission uses the upper bound, never the raw count.",
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "description": "Counted tokens.",
+          "minimum": 0
+
+            "description": "Type name.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "outputs": {
+          "type": "array",
+          "description": "Type names of the outputs.",
+
+  "value": {
+    "snapshot_id": "snap-1",
+    "session_id": "sess-7",
+    "turn_index": 3,
+    "parent_snapshot_id": "snap-0",
+    "ts_utc": "2026-12-23T10:31:00Z",
+    "project_id": "proj-alpha",
+    "git_branch": "feature/dates",
+    "git_head_sha": "0123456789abcdef0123456789abcdef01234567",
+    "model_id": "qwen-local",
+    "tokenizer_profile_id": "tok-qwen-2026",
+    "context_budget": {
+
+        "trace_span_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "turn_snapshot_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Other sanitized metrics. Never a secret or private text.",
+          "x-any": true
+        }
+      },
+
+        "hook_id": "hook-guard",
+        "event": "PreToolUse",
+        "status": "ok",
+        "decision": {
+          "action": "allow",
+          "reason": "ok"
+        },
+        "duration_ms": 3,
+        "output_bytes": 0
+      }
+    ],
+    "compaction_diff": {
+
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+        "flag_id": {
+          "$ref": "#/$defs/FlagId"
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId",
+          "description": "Name of one model, or * for every model. A star inside a longer name stands for itself."
+        },
+        "value": {
+          "$ref": "#/$defs/FlagValue"
+        },
+        "default_value": {
+          "$ref": "#/$defs/FlagValue"
+
+    "settings": {
+      "edit_format": "anchored",
+      "direct_tools": [
+        "read_file",
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": false,
+      "effort": {
+        "question": "low",
+
+      "temperature": 0,
+      "seed": 7,
+      "concurrency": 2
+    },
+    "cache_state": "cold",
+    "started_utc": "2026-12-23T10:00:00Z",
+    "finished_utc": "2026-12-23T10:20:00Z",
+    "attempts": [
+      {
+        "task_id": "task-el-1",
+        "repetition": 0,
+        "attempt": 1,
+
+          "minLength": 1
+        },
+        "changed_arguments": {
+          "type": "object",
+          "description": "Replacement arguments, only for the modify action.",
+          "x-any": true
+        }
+      },
+      "required": ["action", "reason"],
+      "additionalProperties": false
+    },
+    "HookExecution": {
+
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "asked_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": ["query_id", "experiment_id", "split", "candidate_sha256", "asked_utc"],
+      "additionalProperties": false
+    },
+    "ArenaAttempt": {
+      "type": "object",
+      "description": "One attempt of an arena task, with its usage. Every attempt is recorded, including failures.",
+
+      "maxLength": 512,
+      "minLength": 1,
+      "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$"
+    },
+    "ToolName": {
+      "type": "string",
+      "description": "Name of a tool as the model calls it, for example read_file, WebSearch or mcp__github__create_issue.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_./-]{1,128}$"
+    },
+    "Sha256": {
+
+      "description": "Where an artifact came from. An imported or upstream artifact names its license.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/OriginKind"
+        },
+        "reference": {
+          "type": "string",
+          "description": "File, URL, run id or the owner's words. Never a secret.",
+          "maxLength": 512,
+          "minLength": 1
+        },
+        "license": {
+
+          "maxLength": 4096,
+          "minLength": 1
+        },
+        "git_branch": {
+          "type": ["string", "null"],
+          "description": "Branch name, or null outside a repository.",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "git_head_sha": {
+          "type": ["string", "null"],
+          "description": "Commit id of HEAD, or null outside a repository.",
+
+      },
+      "compaction_point_ratio": 0.7,
+      "procedural_allowance_tokens": 600,
+      "output_limits": {
+        "max_output_tokens": 4096,
+        "max_tool_output_bytes": 65536
+      },
+      "parallelism": 2,
+      "retry": {
+        "max_attempts": 2,
+        "backoff_base_ms": 500,
+        "retry_on": [
+
+          "type": "array",
+          "description": "Files of this version, in path order.",
+          "items": {
+            "$ref": "#/$defs/ArtifactFile"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": ["artifact_id", "kind", "ring", "version", "sha256", "origin", "files"],
+      "additionalProperties": false
+    },
+
+        "unit": "count",
+        "spread": 0.0
+      },
+      {
+        "reading_id": "battery_before",
+        "value": 81.0,
+        "unit": "percent",
+        "spread": null
+      },
+      {
+        "reading_id": "memory_total",
+        "value": 137438953472.0,
+
+      "required": [
+        "candidate_id",
+        "mode",
+        "weakness",
+        "change",
+        "expected_fixes",
+        "expected_risks",
+        "expected_cost_delta",
+        "expected_time_delta",
+        "undo"
+      ],
+      "additionalProperties": false
+
+    },
+    "CriticReceipt": {
+      "type": "object",
+      "description": "Receipt of the independent critic. A reviewer on the same model as the proposer is correlated and says so.",
+      "properties": {
+        "receipt_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "candidate_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "verdict": {
+
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9.+() -]{1,128}$"
+        }
+      },
+      "required": ["path", "origin", "license"],
+      "additionalProperties": false
+    },
+    "ReuseManifest": {
+      "type": "object",
+      "description": "Manifest of reused code, as in reuse/MANIFEST.toml. The TOML is read as this object: sources is a table keyed by source name, file and asset are lists of entries.",
+      "properties": {
+
+  "$defs": {
+    "FlagId": {
+      "type": "string",
+      "description": "Name of a feature flag, lower-case, for example lab.memory.hybrid.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_.]{0,127}$"
+    },
+    "FlagSwitch": {
+      "type": "object",
+      "description": "On or off flag.",
+      "properties": {
+
+        },
+        "seed": {
+          "type": "string",
+          "description": "With this seed everybody makes the same exercises again. A new measurement has a new one, so that no model learns them by heart.",
+          "maxLength": 128,
+          "minLength": 32,
+          "pattern": "^[0-9a-f]{32,128}$"
+        }
+      },
+      "required": ["version", "sha256", "seed"],
+      "additionalProperties": false
+    },
+
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": false,
+      "effort": {
+        "question": "low",
+        "small_edit": "low",
+        "bug_fix": "medium",
+        "feature": "high",
+        "refactor": "medium",
+
+    },
+    "AttemptOutcome": {
+      "type": "string",
+      "description": "Outcome of one attempt. Failed, timed-out and crashed attempts are kept and counted.",
+      "enum": ["solved", "failed", "timeout", "crashed"],
+      "maxLength": 7
+    },
+    "CacheState": {
+      "type": "string",
+      "description": "Cache condition of a run: cold, warm or unknown.",
+      "enum": ["cold", "warm", "unknown"],
+      "maxLength": 7
+
+    "turn_index": 3,
+    "parent_snapshot_id": "snap-0",
+    "ts_utc": "2026-12-23T10:31:00Z",
+    "project_id": "proj-alpha",
+    "git_branch": "feature/dates",
+    "git_head_sha": "0123456789abcdef0123456789abcdef01234567",
+    "model_id": "qwen-local",
+    "tokenizer_profile_id": "tok-qwen-2026",
+    "context_budget": {
+      "system": 4000,
+      "procedural": 600,
+      "working": 1800,
+
+      ],
+      "maxLength": 17
+    },
+    "CandidateTrustRing": {
+      "type": "string",
+      "description": "Ring of a candidate. A candidate can never be Ring 0: people change that ring only.",
+      "enum": ["ring_1", "ring_2a", "ring_2b"],
+      "maxLength": 7
+    },
+    "CanaryVerdict": {
+      "type": "string",
+      "description": "Verdict of a canary: keep the change, roll it back, or wait for more sessions.",
+
+                                                                                                        "n": {
+                                                                                                          "n": {
+                                                                                                            "n": {
+                                                                                                              "n": {
+                                                                                                                "n": {
+                                                                                                                  "n": {
+                                                                                                                    "n": {
+
+      "type": "string",
+      "description": "How a file was reused from another project: copied as it is, changed, or ported to another language.",
+      "enum": ["copied", "changed", "ported"],
+      "maxLength": 7
+    },
+    "ReuseSource": {
+      "type": "object",
+      "description": "Upstream project that a reused file comes from, with its license and the commit or version that was taken.",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "HTTPS address of the repository.",
+
+          "minimum": 0
+        },
+        "completion_tokens": {
+          "type": ["integer", "null"],
+          "description": "Completion tokens. Null means unknown.",
+          "minimum": 0
+        },
+        "predicted_tokens": {
+          "type": "integer",
+          "description": "Tokens predicted before the call.",
+          "minimum": 0
+        },
+
+            "description": "Type name.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "tests": {
+          "type": "array",
+          "description": "Tests that the organ must pass.",
+
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": ["max_attempts", "backoff_base_ms", "retry_on"],
+      "additionalProperties": false
+    },
+    "OutputLimits": {
+      "type": "object",
+
+    },
+    "MessageRef": {
+      "type": "object",
+      "description": "Pointer to one message or tool output of a turn, with its digest.",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "description": "Position in the turn, starting at 0.",
+          "minimum": 0
+        },
+        "role": {
+          "$ref": "memory.schema.json#/$defs/SessionRole"
+
+        "text": "Each run needs room for two commands in a sandbox."
+      },
+      {
+        "limit": "cron_jobs",
+        "reading_id": null,
+        "text": "Half of the runs, so that a person always finds room."
+      },
+      {
+        "limit": "local_model_bytes",
+        "reading_id": "memory_total",
+        "text": "Half of the memory stays free for everything else."
+      }
+
+        "small_edit": "max",
+        "bug_fix": "max",
+        "feature": "max",
+        "refactor": "max",
+        "review": "max",
+        "research": "max",
+        "bulk": "max"
+      },
+      "compaction_point_ratio": 0.7,
+      "procedural_allowance_tokens": 600,
+      "output_limits": {
+        "max_output_tokens": 4096,
+
+      "type": "object",
+      "description": "One route that a task could use, with the revision of its model.",
+      "properties": {
+        "route_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "provider_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
+        },
+
+      "type": "object",
+      "description": "How fast the model answers while it gets several requests at the same time.",
+      "properties": {
+        "requests": {
+          "type": "integer",
+          "description": "Requests at the same time.",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "ttft_ms": {
+          "type": ["number", "null"],
+          "description": "Milliseconds from the request to the first part of the answer, the middle one of the looks. Null when it could not be measured.",
+
+        },
+        "fused": {
+          "type": "number",
+          "description": "Final score after fusion, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the note ranked here, in plain words.",
+          "maxLength": 256,
+          "minLength": 1
+
+      "arch": "arm64",
+      "cores": 18,
+      "memory_bytes": 137438953472
+    },
+    "measured_utc": "2026-12-23T19:30:00.000Z",
+    "harness_version": "0.1.0",
+    "readings": [
+      {
+        "reading_id": "cpu_one_core",
+        "value": 1410.5,
+        "unit": "million_steps_per_second",
+        "spread": 22.1
+
+    "pinned_state": {
+      "project_id": "proj-alpha",
+      "repo_root": "/Users/example/projects/alpha",
+      "git_branch": "feature/dates",
+      "git_head_sha": "0123456789abcdef0123456789abcdef01234567",
+      "open_acs": [],
+      "modified_files": [],
+      "key_decisions": [],
+      "language_preference": "el",
+      "active_constraints": []
+    }
+  }
+
+        "agent",
+        "cron",
+        "mcp",
+        "gateway"
+      ],
+      "maxLength": 7
+    },
+    "CheckKind": {
+      "type": "string",
+      "description": "How an acceptance check is decided: a command, a test, a file, a model or a person.",
+      "enum": ["command", "test", "file", "model", "person"],
+      "maxLength": 7
+
+          "minLength": 1
+        },
+        "passage": {
+          "type": "string",
+          "description": "Matched passage, in the original text.",
+          "maxLength": 1000,
+          "minLength": 1
+        },
+        "valid_from": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "stale": {
+
+                                            "n": {
+                                              "n": {
+                                                "n": {
+                                                  "n": {
+                                                    "n": {
+                                                      "n": {
+                                                        "n": {
+                                                          "n": {
+                                                            "n": {
+                                                              "n": {
+                                                                "n": {
+                                                                  "n": {
+
+      "oh-my-pi": {
+        "repository": "https://github.com/can1357/oh-my-pi",
+        "commit": "3d15822d37f008300c4512b7f279aa3894829b45",
+        "license": "MIT",
+        "license_file": "reuse/licenses/oh-my-pi.txt"
+      },
+      "codex": {
+        "repository": "https://github.com/openai/codex",
+        "commit": "aa2d599e1ebd22ade648dd5a04847d6e965a0df0",
+        "license": "Apache-2.0",
+        "license_file": "reuse/licenses/codex.txt"
+      },
+
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "prompt_cost_tokens": {
+          "type": "integer",
+          "description": "Tokens that the organ adds to the prompt.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "flags": {
+
+          "$ref": "#/$defs/EffortLevel"
+        }
+      },
+      "required": [
+        "question",
+        "small_edit",
+        "bug_fix",
+        "feature",
+        "refactor",
+        "review",
+        "research",
+        "bulk"
+
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["requests", "ttft_ms", "tokens_per_second"],
+      "additionalProperties": false
+    },
+    "AbilitySpeed": {
+      "type": "object",
+      "description": "How fast the model answers. Speed never gives a right.",
+      "properties": {
+        "ttft_ms": {
+
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "cron_jobs": {
+          "type": "integer",
+          "description": "Scheduled jobs at once.",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "local_model_bytes": {
+          "type": ["integer", "null"],
+          "description": "Size of a local model that fits beside all of this. 0 means that none fits, and null that nobody can say.",
+
+          "description": "Ids of acceptance checks that are not yet passed.",
+          "items": {
+            "$ref": "rpc.schema.json#/$defs/Id"
+          },
+          "minItems": 0,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "modified_files": {
+          "type": "array",
+          "description": "Files changed in this session.",
+          "items": {
+
+      }
+    ],
+    "limits": {
+      "runs": 6,
+      "sandboxes": 12,
+      "test_jobs": 14,
+      "cron_jobs": 3,
+      "local_model_bytes": 68719476736
+    },
+    "reasons": [
+      {
+        "limit": "sandboxes",
+
+        },
+        "params": {
+          "type": "object",
+          "description": "Content of the message. Its shape depends on the method.",
+          "x-any": true
+        }
+      },
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "RetryClass": {
+      "type": "string",
+
+              "pattern": "^ERR_[A-Z0-9_]+$"
+            },
+            "retry": {
+              "$ref": "#/$defs/RetryClass"
+            },
+            "details": {
+              "type": "object",
+              "description": "Extra facts for the caller. Never secret values.",
+              "x-any": true
+            }
+          },
+          "required": ["code", "retry"],
+
+            "description": "Failure class.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": ["max_attempts", "backoff_base_ms", "retry_on"],
+      "additionalProperties": false
+
+      {
+        "task_id": "task-el-1",
+        "repetition": 0,
+        "attempt": 1,
+        "outcome": "crashed",
+        "isolation": null,
+        "turns": null,
+        "tool_errors": null,
+        "wall_ms": null,
+        "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "usage": {
+          "input_uncached_tokens": null,
+
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": false,
+      "effort": {
+        "question": "low",
+        "small_edit": "low",
+        "bug_fix": "medium",
+        "feature": "high",
+        "refactor": "medium",
+        "review": "high",
+
+        "active_constraints"
+      ],
+      "maxLength": 19
+    },
+    "LanguagePreference": {
+      "type": "string",
+      "description": "Language that the user wants in answers: Greek, English or mixed.",
+      "enum": ["el", "en", "mixed"],
+      "maxLength": 5
+    },
+    "PinnedSessionState": {
+      "type": "object",
+
+        "commit": "aa2d599e1ebd22ade648dd5a04847d6e965a0df0",
+        "license": "Apache-2.0",
+        "license_file": "reuse/licenses/codex.txt"
+      },
+      "hermes": {
+        "repository": "https://github.com/NousResearch/hermes-agent",
+        "commit": "0d1146454c1f98757ec420f14ab480c29dc8367e",
+        "license": "MIT",
+        "license_file": "reuse/licenses/hermes.txt"
+      }
+    },
+    "file": [
+
+        },
+        "harness_version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+        "speed": {
+          "$ref": "#/$defs/AbilitySpeed"
+        },
+        "results": {
+          "type": "array",
+          "description": "One entry for each kind of exercise that the model got.",
+          "items": {
+            "$ref": "#/$defs/AbilityResult"
+
+        "commit": "0d1146454c1f98757ec420f14ab480c29dc8367e",
+        "license": "MIT",
+        "license_file": "reuse/licenses/hermes.txt"
+      }
+    },
+    "file": [
+      {
+        "source": "pi",
+        "original": "packages/agent/src/agent-loop.ts",
+        "path": "vendor/pi-agent/src/agent-loop.ts",
+        "method": "copied",
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+
+        "repository": "https://github.com/earendil-works/pi",
+        "commit": "12bc72fe59d0c859a9e7f90e0827c92397582ec8",
+        "license": "MIT",
+        "license_file": "reuse/licenses/pi.txt"
+      },
+      "oh-my-pi": {
+        "repository": "https://github.com/can1357/oh-my-pi",
+        "commit": "3d15822d37f008300c4512b7f279aa3894829b45",
+        "license": "MIT",
+        "license_file": "reuse/licenses/oh-my-pi.txt"
+      },
+      "codex": {
+
+        },
+        "tool_class": {
+          "$ref": "run.schema.json#/$defs/ToolClass"
+        },
+        "tool_name": {
+          "$ref": "rpc.schema.json#/$defs/ToolName"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Prompt text, for UserPromptSubmit. Private text is not logged.",
+          "maxLength": 1000000,
+          "minLength": 1
+
+        },
+        "owner_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        }
+      },
+      "required": ["sha256", "owner_kind", "owner_id"],
+      "additionalProperties": false
+    },
+    "PromotionState": {
+      "type": "string",
+      "description": "State of a checked pointer swap. A restart compares the expected digests with reality before it finalizes, reverts or asks for review.",
+      "enum": ["prepared", "switched", "finalized", "reverted", "needs_review"],
+
+        "unit": "count",
+        "spread": 2.0
+      },
+      {
+        "reading_id": "test_jobs_at_once",
+        "value": 14.0,
+        "unit": "count",
+        "spread": 0.0
+      },
+      {
+        "reading_id": "battery_before",
+        "value": 81.0,
+
+          "maximum": 2
+        },
+        "mixed": {
+          "type": "number",
+          "description": "Factor for mixed Greek and English text.",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "tool_schema": {
+          "type": "number",
+          "description": "Factor for tool schemas.",
+          "minimum": 0.5,
+
+          "description": "Permissions that are stored with the job. Whether they limit its runs is said by permissions_applied.",
+          "items": {
+            "$ref": "organ.schema.json#/$defs/PermissionGrant"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "permissions_applied": {
+          "type": "boolean",
+          "description": "False: the permissions are only stored, and a run may do what its task contract allows. The kernel says this in every answer."
+        },
+
+      "maxLength": 32
+    },
+    "AbilityModel": {
+      "type": "object",
+      "description": "One exact model. A result belongs to this model in this version and to no other one.",
+      "properties": {
+        "provider_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
+        },
+
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "chat_template_sha256": {
+          "type": ["string", "null"],
+          "description": "Digest of the chat template, or null when it is unknown.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "special_tokens": {
+          "type": "array",
+
+          "type": "integer",
+          "description": "Number of the attempt in its run, starting at 1. An interrupted attempt and its rerun share task and repetition and differ here.",
+          "minimum": 1
+        },
+        "outcome": {
+          "$ref": "#/$defs/AttemptOutcome"
+        },
+        "isolation": {
+          "type": ["string", "null"],
+          "description": "The wall around the judged code, as the receipt of the grader names it. The word none means that no wall stood there. Null means that no judged code ran.",
+          "maxLength": 64,
+          "minLength": 1
+
+      ],
+      "additionalProperties": false
+    },
+    "TokenCount": {
+      "type": "object",
+      "description": "Result of counting tokens. Admission uses the upper bound, never the raw count.",
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "description": "Counted tokens.",
+          "minimum": 0
+        },
+
+          "maximum": 10485760
+        }
+      },
+      "required": ["max_output_tokens", "max_tool_output_bytes"],
+      "additionalProperties": false
+    },
+    "EffortByTaskClass": {
+      "type": "object",
+      "description": "Effort level for each task class. All eight are required.",
+      "properties": {
+        "question": {
+          "$ref": "#/$defs/EffortLevel"
+
+        "deferred_tools",
+        "code_mode",
+        "effort",
+        "compaction_point_ratio",
+        "procedural_allowance_tokens",
+        "output_limits",
+        "parallelism",
+        "retry"
+      ],
+      "additionalProperties": false
+    },
+    "ModelProfile": {
+
+          "description": "Failure classes that may be retried, for example rate_limit.",
+          "items": {
+            "type": "string",
+            "description": "Failure class.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+
+        },
+        "compaction_diff": {
+          "$ref": "context-policy.schema.json#/$defs/CompactionDiff"
+        },
+        "pinned_state": {
+          "$ref": "context-policy.schema.json#/$defs/PinnedSessionState"
+        }
+      },
+      "required": [
+        "snapshot_id",
+        "session_id",
+        "turn_index",
+
+          "description": "Turn number inside the session.",
+          "minimum": 0
+        },
+        "role": {
+          "$ref": "#/$defs/SessionRole"
+        },
+        "content_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "created_at": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+
+          "maxLength": 13
+        },
+        "error_code": {
+          "type": "string",
+          "description": "Stable error code when refused, for example ERR_HUMAN_DRIFT_DETECTED.",
+          "maxLength": 64,
+          "minLength": 5,
+          "pattern": "^ERR_[A-Z0-9_]+$"
+        },
+        "forced": {
+          "type": "boolean",
+          "description": "True when the owner forced the rollback over a manual edit."
+
+      },
+      "codex": {
+        "repository": "https://github.com/openai/codex",
+        "commit": "aa2d599e1ebd22ade648dd5a04847d6e965a0df0",
+        "license": "Apache-2.0",
+        "license_file": "reuse/licenses/codex.txt"
+      },
+      "hermes": {
+        "repository": "https://github.com/NousResearch/hermes-agent",
+        "commit": "0d1146454c1f98757ec420f14ab480c29dc8367e",
+        "license": "MIT",
+        "license_file": "reuse/licenses/hermes.txt"
+
+        "target",
+        "scopes",
+        "policy_version",
+        "nonce",
+        "receipt_mac",
+        "expires_at_utc",
+        "status",
+        "resolved_by_surface",
+        "base_revision",
+        "issuer",
+        "decision_revision",
+        "created_at"
+
+        "read_file",
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": true,
+      "effort": {
+        "question": "max",
+        "small_edit": "max",
+        "bug_fix": "max",
+        "feature": "max",
+
+          "type": ["string", "null"],
+          "description": "Path of the tokenizer file inside the model store. Null when the model has none here, for example a remote model.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*$"
+        },
+        "tokenizer_sha256": {
+          "type": ["string", "null"],
+          "description": "Digest of the tokenizer file, or null without a file.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+
+      "enum": ["ring_1", "ring_2a", "ring_2b"],
+      "maxLength": 7
+    },
+    "PermissionName": {
+      "type": "string",
+      "description": "Named permission. An unknown name is refused, never ignored.",
+      "enum": [
+        "fs_read",
+        "fs_write",
+        "process_exec",
+        "network_connect",
+        "secret_use",
+
+    },
+    "measured_utc": "2026-12-23T19:30:00.000Z",
+    "harness_version": "0.1.0",
+    "readings": [
+      {
+        "reading_id": "cpu_one_core",
+        "value": 1410.5,
+        "unit": "million_steps_per_second",
+        "spread": 22.1
+      },
+      {
+        "reading_id": "disk_write",
+
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "tests": {
+          "type": "array",
+          "description": "Tests that the organ must pass.",
+          "items": {
+
+      },
+      "required": ["hook_id", "event", "priority", "security", "timeout_ms", "command"],
+      "additionalProperties": false
+    },
+    "HookInput": {
+      "type": "object",
+      "description": "What a hook receives. Arguments are revalidated after the hook changes them.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/HookEvent"
+        },
+        "session_id": {
+
+          "input_cached_tokens": 0,
+          "cache_write_tokens": 600,
+          "output_tokens": 210,
+          "cost_usd": null,
+          "cost_source": "local_unpriced"
+        }
+      },
+      {
+        "task_id": "task-el-1",
+        "repetition": 1,
+        "attempt": 2,
+        "outcome": "timeout",
+
+      ],
+      "code_mode": false,
+      "effort": {
+        "question": "low",
+        "small_edit": "low",
+        "bug_fix": "medium",
+        "feature": "high",
+        "refactor": "medium",
+        "review": "high",
+        "research": "high",
+        "bulk": "low"
+      },
+
+        "position": 0,
+        "role": "user",
+        "entry_id": "ent-1",
+        "content_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      },
+      {
+        "position": 1,
+        "role": "tool",
+        "content_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+        "handle": "evidence://run-42-pytest"
+      }
+    ],
+
+        "candidate_id",
+        "share",
+        "started_utc",
+        "sessions_old",
+        "sessions_new",
+        "pilot_project_id"
+      ],
+      "additionalProperties": false
+    },
+    "ExemptReason": {
+      "type": "string",
+      "description": "Why a change is exempt from the savings test: a safety or a correctness fix. Absent when it is not exempt.",
+
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "description": "Stable identifier of a project, run, session, device, job or other record. Letters, digits, and the marks _ . : - only; it starts with a letter or digit.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "ModelId": {
+      "type": "string",
+      "description": "Name of a model as its provider writes it, for example mlx-community/Qwen3-8B-4bit, qwen3:8b or a file name with spaces. It is a name only: never open it as a path and never build a path from it.",
+      "maxLength": 512,
+
+      "required": [
+        "algorithm_version",
+        "normalization",
+        "split_points",
+        "aliases",
+        "keep_exact_terms"
+      ],
+      "additionalProperties": false
+    },
+    "TokenizerProfile": {
+      "type": "object",
+      "description": "Tokenizer profile of one model revision. The tokenizer file is found automatically, and its hash is checked.",
+
+      ],
+      "additionalProperties": false
+    },
+    "ContextUsage": {
+      "type": "object",
+      "description": "Tokens used in each slot at one moment.",
+      "properties": {
+        "system": {
+          "type": "integer",
+          "description": "Tokens in the system slot.",
+          "minimum": 0
+        },
+
+    "arena_run_id": "arena-1",
+    "experiment_id": "exp-1",
+    "purpose": "candidate",
+    "arm": "harness 0.1.0",
+    "model_id": "qwen-local",
+    "suite_id": "suite-dev",
+    "suite_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "settings": {
+      "temperature": 0,
+      "seed": 7,
+      "concurrency": 2
+    },
+
+          "maxLength": 4096,
+          "minLength": 1
+        },
+        "git_branch": {
+          "type": ["string", "null"],
+          "description": "Branch name, or null.",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "session_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+
+      "description": "What a run may change: one file, or one folder with everything below it, relative to the project root. A single dot is the whole project. It is a name and never a pattern: a star stands for itself.",
+      "maxLength": 4096,
+      "minLength": 1,
+      "pattern": "^(\\.|(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*)$"
+    },
+    "PrincipalKind": {
+      "type": "string",
+      "description": "Kind of party that can call the kernel: the owner, a paired device, a channel, a worker, a cron job or the system itself.",
+      "enum": ["owner", "device", "channel", "worker", "cron", "system"],
+      "maxLength": 7
+    },
+    "Principal": {
+
+        "usage": {
+          "input_uncached_tokens": 900,
+          "input_cached_tokens": 0,
+          "cache_write_tokens": 600,
+          "output_tokens": 210,
+          "cost_usd": null,
+          "cost_source": "local_unpriced"
+        }
+      },
+      {
+        "task_id": "task-el-1",
+        "repetition": 1,
+
+    "purpose": "candidate",
+    "arm": "harness 0.1.0",
+    "model_id": "qwen-local",
+    "suite_id": "suite-dev",
+    "suite_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "settings": {
+      "temperature": 0,
+      "seed": 7,
+      "concurrency": 2
+    },
+    "cache_state": "cold",
+    "started_utc": "2026-12-23T10:00:00Z",
+
+        "state": {
+          "$ref": "#/$defs/OrganState"
+        },
+        "state_since_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime",
+          "description": "Since when it has this state. An organ that was never used counts from here."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "A pinned organ is never archived automatically."
+        },
+        "invocations_30d": {
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/artifact.schema.json",
+  "title": "Versioned artifacts, origins and switches",
+  "description": "Artifact kinds, rings, origins, manifests, blob references and the promotion journal (plan Appendix H2 and Appendix A section 16).",
+  "x-version": "1.0.0",
+  "$defs": {
+    "ArtifactKind": {
+      "type": "string",
+      "description": "Kind of a versioned artifact that the store keeps. Every kind has its own review rules.",
+      "enum": [
+        "skill",
+
+    "profile_id": "profile-local-1",
+    "model_id": "qwen-local",
+    "model_version": "2026.11",
+    "status": "retired",
+    "settings": {
+      "edit_format": "patch",
+      "direct_tools": [
+        "read_file",
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+
+      "parallelism": 2,
+      "retry": {
+        "max_attempts": 2,
+        "backoff_base_ms": 500,
+        "retry_on": [
+          "rate_limit",
+          "timeout"
+        ]
+      }
+    },
+    "updated_at": "2026-12-23T10:00:00Z"
+  }
+
+        },
+        "output_bytes": {
+          "type": "integer",
+          "description": "Size of the output that was kept.",
+          "minimum": 0,
+          "maximum": 10485760
+        }
+      },
+      "required": ["hook_id", "event", "status", "duration_ms", "output_bytes"],
+      "additionalProperties": false
+    }
+  }
+
+        },
+        "origin_id": {
+          "$ref": "telemetry.schema.json#/$defs/OriginId"
+        },
+        "evidence": {
+          "type": "array",
+          "description": "Evidence handles that support the note.",
+          "items": {
+            "$ref": "run.schema.json#/$defs/EvidenceHandle"
+          },
+          "minItems": 0,
+          "maxItems": 32
+
+        "max_tool_output_bytes": 65536
+      },
+      "parallelism": 2,
+      "retry": {
+        "max_attempts": 2,
+        "backoff_base_ms": 500,
+        "retry_on": [
+          "rate_limit",
+          "timeout"
+        ]
+      }
+    },
+
+    "started_utc": "2026-12-23T10:00:00Z",
+    "finished_utc": "2026-12-23T10:20:00Z",
+    "attempts": [
+      {
+        "task_id": "task-el-1",
+        "repetition": 0,
+        "attempt": 1,
+        "outcome": "crashed",
+        "isolation": null,
+        "turns": null,
+        "tool_errors": null,
+        "wall_ms": null,
+
+        "at_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": ["kind", "at_utc"],
+      "additionalProperties": false
+    },
+    "EventTrigger": {
+      "type": "object",
+      "description": "Runs when a named event happens, for example a project being opened.",
+      "properties": {
+        "kind": {
+
+      "type": "object",
+      "description": "A task that the change might break, and how.",
+      "properties": {
+        "task_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "risk": {
+          "type": "string",
+          "description": "Risk, in plain words.",
+          "maxLength": 256,
+          "minLength": 1
+        }
+
+        },
+        "feature": {
+          "$ref": "#/$defs/EffortLevel"
+        },
+        "refactor": {
+          "$ref": "#/$defs/EffortLevel"
+        },
+        "review": {
+          "$ref": "#/$defs/EffortLevel"
+        },
+        "research": {
+          "$ref": "#/$defs/EffortLevel"
+
+          "maximum": 1000
+        },
+        "minor": {
+          "type": "integer",
+          "description": "Compatible additions increase this counter.",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": ["major", "minor"],
+      "additionalProperties": false
+    },
+
+        "event": "PreToolUse",
+        "status": "ok",
+        "decision": {
+          "action": "allow",
+          "reason": "ok"
+        },
+        "duration_ms": 3,
+        "output_bytes": 0
+      }
+    ],
+    "compaction_diff": {
+      "all_pinned_match": true,
+
+                                                                                                "n": {
+                                                                                                  "n": {
+                                                                                                    "n": {
+                                                                                                      "n": {
+                                                                                                        "n": {
+                                                                                                          "n": {
+                                                                                                            "n": {
+                                                                                                              "n": {
+
+        "decision": {
+          "action": "allow",
+          "reason": "ok"
+        },
+        "duration_ms": 3,
+        "output_bytes": 0
+      }
+    ],
+    "compaction_diff": {
+      "all_pinned_match": true,
+      "mismatched_fields": [],
+      "dropped_items": 0,
+
+          "maxLength": 16,
+          "minLength": 2
+        },
+        "base_revision": {
+          "type": ["string", "null"],
+          "description": "Revision that the action was reviewed against. Refused when it has changed.",
+          "maxLength": 64,
+          "minLength": 40,
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+        },
+        "eval_receipt_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/artifact.schema.json",
+  "title": "Versioned artifacts, origins and switches",
+  "description": "Artifact kinds, rings, origins, manifests, blob references and the promotion journal (plan Appendix H2 and Appendix A section 16).",
+  "x-version": "1.0.0",
+  "$defs": {
+    "ArtifactKind": {
+      "type": "string",
+      "description": "Kind of a versioned artifact that the store keeps. Every kind has its own review rules.",
+      "enum": [
+        "skill",
+        "hook",
+
+    },
+    "AcceptanceCheck": {
+      "type": "object",
+      "description": "One condition that a run must meet before it can succeed.",
+      "properties": {
+        "check_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/CheckKind"
+        },
+        "description": {
+
+        "decided_by_surface": {
+          "$ref": "run.schema.json#/$defs/Surface"
+        },
+        "decision_revision": {
+          "type": "integer",
+          "description": "Revision of the approval that this decision was made against.",
+          "minimum": 0
+        },
+        "decided_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+
+        "task_id": "task-el-1",
+        "repetition": 1,
+        "attempt": 2,
+        "outcome": "timeout",
+        "isolation": null,
+        "turns": 9,
+        "tool_errors": 2,
+        "wall_ms": 120000,
+        "evidence_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "usage": {
+          "input_uncached_tokens": 900,
+          "input_cached_tokens": 0,
+
+        "outcome": "crashed",
+        "isolation": null,
+        "turns": null,
+        "tool_errors": null,
+        "wall_ms": null,
+        "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "usage": {
+          "input_uncached_tokens": null,
+          "input_cached_tokens": null,
+          "output_tokens": null,
+          "cost_usd": null
+        }
+
+    "MemoryHit": {
+      "type": "object",
+      "description": "One search hit with its passage, project, date, score and staleness.",
+      "properties": {
+        "note_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "rel_path": {
+          "$ref": "rpc.schema.json#/$defs/RelPath"
+        },
+        "project_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "result": {
+          "description": "Result of the method. Its shape depends on the method.",
+          "x-any": true
+        }
+      },
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false
+    },
+
+          "type": "integer",
+          "description": "Scheduled jobs at once.",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "local_model_bytes": {
+          "type": ["integer", "null"],
+          "description": "Size of a local model that fits beside all of this. 0 means that none fits, and null that nobody can say.",
+          "minimum": 0
+        }
+      },
+      "required": ["runs", "sandboxes", "test_jobs", "cron_jobs", "local_model_bytes"],
+
+        "attempt": 2,
+        "outcome": "timeout",
+        "isolation": null,
+        "turns": 9,
+        "tool_errors": 2,
+        "wall_ms": 120000,
+        "evidence_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "usage": {
+          "input_uncached_tokens": 900,
+          "input_cached_tokens": 0,
+          "output_tokens": 210,
+          "cost_usd": null,
+
+        "correlation_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "ts_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "event_type": {
+          "$ref": "#/$defs/RunEventType"
+        },
+        "payload": {
+          "type": "object",
+          "description": "Sanitized content of the event. Never a raw secret or private chat text.",
+
+    },
+    "ReuseManifest": {
+      "type": "object",
+      "description": "Manifest of reused code, as in reuse/MANIFEST.toml. The TOML is read as this object: sources is a table keyed by source name, file and asset are lists of entries.",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "description": "Version of the manifest format. Only 1 exists.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sources": {
+
+        "end_local": {
+          "type": "string",
+          "description": "End of the quiet period, HH:MM. It may be earlier than the start.",
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      },
+      "required": ["start_local", "end_local"],
+      "additionalProperties": false
+    },
+    "CronExpressionTrigger": {
+
+      "additionalProperties": false
+    },
+    "PredictionResult": {
+      "type": "object",
+      "description": "Prediction compared with reality. A missing measurement is null, never zero.",
+      "properties": {
+        "expected_cost_delta": {
+          "type": ["number", "null"],
+          "description": "Predicted change of cost, as a fraction.",
+          "minimum": -10,
+          "maximum": 10
+        },
+
+                      "n": {
+                        "n": {
+                          "n": {
+                            "n": {
+                              "n": {
+                                "n": {
+                                  "n": {
+                                    "n": {
+                                      "n": {
+                                        "n": {
+                                          "n": {
+                                            "n": {
+
+      "direct_tools": [
+        "read_file",
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": true,
+      "effort": {
+        "question": "max",
+        "small_edit": "max",
+        "bug_fix": "max",
+
+                                                                                                          }
+                                                                                                        }
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          }
+
+        },
+        "layer": {
+          "$ref": "#/$defs/MemoryLayer"
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the note.",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "passage": {
+          "type": "string",
+
+    "RunEventType": {
+      "type": "string",
+      "description": "Kind of an event in the stream of a run.",
+      "enum": [
+        "token_delta",
+        "tool_start",
+        "tool_result",
+        "diff_preview",
+        "approval_needed",
+        "status",
+        "done",
+        "error"
+
+          "description": "Measured change of time, as a fraction.",
+          "minimum": -10,
+          "maximum": 1000
+        },
+        "fixes_confirmed": {
+          "type": "integer",
+          "description": "Predicted fixes that were confirmed.",
+          "minimum": 0
+        },
+        "regressions_seen": {
+          "type": "integer",
+          "description": "Regressions that were not predicted.",
+
+          "type": "boolean",
+          "description": "True only after a measured benefit was shown."
+        },
+        "evidence_run_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "times_fired_30d": {
+          "type": "integer",
+          "description": "Times the flag changed behavior in 30 days.",
+          "minimum": 0
+        },
+        "updated_at": {
+
+        "bug_fix": "max",
+        "feature": "max",
+        "refactor": "max",
+        "review": "max",
+        "research": "max",
+        "bulk": "max"
+      },
+      "compaction_point_ratio": 0.7,
+      "procedural_allowance_tokens": 600,
+      "output_limits": {
+        "max_output_tokens": 4096,
+        "max_tool_output_bytes": 65536
+
+        "canary",
+        "awaiting_approval",
+        "approved",
+        "promoted",
+        "rejected",
+        "undecided",
+        "rolled_back"
+      ],
+      "maxLength": 17
+    },
+    "CandidateTrustRing": {
+      "type": "string",
+
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9.+() -]{1,128}$"
+        },
+        "license_file": {
+          "$ref": "rpc.schema.json#/$defs/RelPath"
+        },
+        "notice_file": {
+          "$ref": "rpc.schema.json#/$defs/RelPath",
+          "description": "Our copy of the NOTICE file of the source, or none when it has no such file."
+        }
+      },
+
+        },
+        "status_code": {
+          "$ref": "#/$defs/SpanStatus"
+        },
+        "attributes": {
+          "type": "object",
+          "description": "Metrics, identifiers and hashes. No secret and no raw private chat.",
+          "x-any": true
+        },
+        "events": {
+          "type": "array",
+          "description": "Events of the span.",
+
+    },
+    "cache_state": "cold",
+    "started_utc": "2026-12-23T10:00:00Z",
+    "finished_utc": "2026-12-23T10:20:00Z",
+    "attempts": [
+      {
+        "task_id": "task-el-1",
+        "repetition": 0,
+        "attempt": 1,
+        "outcome": "crashed",
+        "isolation": null,
+        "turns": null,
+
+        "repetition": 0,
+        "attempt": 1,
+        "outcome": "solved",
+        "isolation": "macos-sandbox-exec",
+        "turns": 4,
+        "tool_errors": 0,
+        "wall_ms": 5300,
+        "evidence_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+        "usage": {
+          "input_uncached_tokens": 900,
+          "input_cached_tokens": 0,
+          "cache_write_tokens": 600,
+
+        {
+          "$ref": "#/$defs/FlagNumber"
+        },
+        {
+          "$ref": "#/$defs/FlagText"
+        }
+      ],
+      "x-discriminator": "kind"
+    },
+    "FeatureFlag": {
+      "type": "object",
+      "description": "A feature flag for one model or for every model (*). Every flag starts off until its benefit is proven.",
+
+      {
+        "reading_id": "sandbox_start",
+        "value": 58.2,
+        "unit": "milliseconds",
+        "spread": 12.4
+      },
+      {
+        "reading_id": "sandboxes_at_once",
+        "value": 12.0,
+        "unit": "count",
+        "spread": 2.0
+      },
+
+        }
+      },
+      "required": [
+        "span_id",
+        "trace_id",
+        "name",
+        "start_ns",
+        "end_ns",
+        "status_code",
+        "attributes",
+        "events"
+      ],
+
+      "type": "string",
+      "description": "How a token count was made. Exact only after parity tests with the same serialized input.",
+      "enum": ["exact", "estimated"],
+      "maxLength": 9
+    },
+    "TextClass": {
+      "type": "string",
+      "description": "Kind of text for drift tracking and correction factors.",
+      "enum": ["greek", "english", "code", "mixed", "tool_schema"],
+      "maxLength": 11
+    },
+    "Corrections": {
+
+    "ReuseManifest": {
+      "type": "object",
+      "description": "Manifest of reused code, as in reuse/MANIFEST.toml. The TOML is read as this object: sources is a table keyed by source name, file and asset are lists of entries.",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "description": "Version of the manifest format. Only 1 exists.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sources": {
+          "type": "object",
+
+          "maxLength": 16
+        },
+        "os_version": {
+          "type": "string",
+          "description": "The release of the kernel of the system, as uname gives it, for example 25.6.0.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[0-9][0-9A-Za-z._+~-]{0,63}$"
+        },
+        "arch": {
+          "type": "string",
+          "description": "The kind of processor.",
+
+      "retry": {
+        "max_attempts": 2,
+        "backoff_base_ms": 500,
+        "retry_on": [
+          "rate_limit",
+          "timeout"
+        ]
+      }
+    },
+    "updated_at": "2026-12-23T10:00:00Z"
+  }
+}
+
+    "model_version": "2026.11",
+    "status": "verified",
+    "settings": {
+      "edit_format": "anchored",
+      "direct_tools": [
+        "read_file",
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": false,
+
+        "web_search"
+      ],
+      "code_mode": false,
+      "effort": {
+        "question": "low",
+        "small_edit": "low",
+        "bug_fix": "medium",
+        "feature": "high",
+        "refactor": "medium",
+        "review": "high",
+        "research": "high",
+        "bulk": "low"
+
+          "description": "Tests that the organ must pass.",
+          "items": {
+            "$ref": "#/$defs/OrganTest"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "uninstall": {
+          "type": "array",
+          "description": "Steps that remove the organ, in order.",
+          "items": {
+            "type": "string",
+
+                                                                                              }
+                                                                                            }
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              }
+                                                                            }
+
+        "evidence_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "usage": {
+          "input_uncached_tokens": 900,
+          "input_cached_tokens": 0,
+          "output_tokens": 210,
+          "cost_usd": null,
+          "cost_source": "local_unpriced"
+        }
+      }
+    ],
+    "report": {
+      "solved": 1,
+
+        "usage": {
+          "input_uncached_tokens": null,
+          "input_cached_tokens": null,
+          "output_tokens": null,
+          "cost_usd": null
+        }
+      }
+    ],
+    "report": {
+      "solved": 1,
+      "timeout": 1
+    }
+
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "mixed": {
+          "type": "number",
+          "description": "Factor for mixed Greek and English text.",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "tool_schema": {
+          "type": "number",
+          "description": "Factor for tool schemas.",
+
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "organ_id": {
+          "description": "What the plugin says about itself. This and the three members below are left out when nobody could read its organ.json.",
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "organ_kind": {
+          "$ref": "organ.schema.json#/$defs/OrganKind"
+        },
+        "version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+
+                                                                              "n": {
+                                                                                "n": {
+                                                                                  "n": {
+                                                                                    "n": {
+                                                                                      "n": {
+                                                                                        "n": {
+                                                                                          "n": {
+                                                                                            "n": {
+                                                                                              "n": {

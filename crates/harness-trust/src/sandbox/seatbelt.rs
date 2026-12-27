@@ -40,6 +40,8 @@ const SERVICES: [&str; 6] = [
     "com.apple.coreservices.appleevents",
     "com.apple.coreservices.launchservicesd",
 ];
+/// The list of the users of this computer.
+const USERS: &str = "com.apple.system.opendirectoryd.libinfo";
 /// Where the programs and libraries of the system are.
 const READABLE: [&str; 13] = [
     "/usr",
@@ -162,7 +164,7 @@ impl Profile {
     #[must_use]
     pub(super) fn new(plan: &Plan, folder: &PrivateFolder) -> Self {
         let mut lines = processes();
-        lines.extend(services(plan.proxy_port));
+        lines.extend(services(plan));
         lines.extend(files(plan, folder));
         Self { lines }
     }
@@ -237,7 +239,7 @@ fn processes() -> Vec<Line> {
     ]
 }
 
-fn services(proxy_port: Option<u16>) -> Vec<Line> {
+fn services(plan: &Plan) -> Vec<Line> {
     let mut lines = vec![
         deny(&["user-preference-read", "user-preference-write"], vec![]),
         deny(&["appleevent-send", "lsopen"], vec![]),
@@ -248,7 +250,11 @@ fn services(proxy_port: Option<u16>) -> Vec<Line> {
         ),
         deny(&["network*"], vec![]),
     ];
-    if let Some(port) = proxy_port {
+    if plan.courier.is_some() {
+        // `ssh` asks who this user is, and does not start without an answer.
+        lines.push(allow(&["mach-lookup"], vec![Filter::Service(USERS)]));
+    }
+    if let Some(port) = plan.proxy_port {
         lines.push(allow(
             &["network-outbound"],
             vec![Filter::LoopbackPort(port)],

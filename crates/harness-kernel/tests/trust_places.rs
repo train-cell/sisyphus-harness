@@ -337,7 +337,7 @@ fn many_commands_can_wait_and_only_the_one_that_runs_has_a_warden() {
     let machine = home.machine_folder();
     let env = [
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
-        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ("HARNESS_KEEP_AWAKE", common::machine::KEEPS_AWAKE),
     ];
     let kernel = spawn_by(few, &home.path(), &[], &env);
     wait_for_socket(&home.socket());
@@ -378,4 +378,70 @@ fn many_commands_can_wait_and_only_the_one_that_runs_has_a_warden() {
             assert_eq!(answer["result"]["code"], json!(0), "{answer}");
         }
     });
+}
+
+/// A user may have few open files, and then the kernel has fewer places for clients. With all of them taken there is still enough for the
+/// ledger and for eight commands that run at the same time.
+#[test]
+fn eight_commands_run_at_once_while_every_place_for_clients_is_taken() {
+    common::more_files_for_this_test();
+    // No computer runs more commands at once than it has processors.
+    let at_once = std::thread::available_parallelism().unwrap().get().min(8);
+    for (files, places) in [(256, 64), (400, 100), (1024, 256)] {
+        let home = Home::new();
+        home.calm();
+        // The usual machine of these tests has memory for five commands.
+        home.machine(
+            "proc/meminfo",
+            "MemTotal: 65536000 kB\nMemAvailable: 32768000 kB\n",
+        );
+        let mut few = Command::new("/bin/sh");
+        few.args(["-c", &format!("ulimit -n {files} && exec \"$0\" \"$@\"")])
+            .arg(kernel_binary());
+        let machine = home.machine_folder();
+        let env = [
+            ("HARNESS_SENSORS", machine.to_str().unwrap()),
+            ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ];
+        let _kernel = spawn_by(few, &home.path(), &[], &env);
+        wait_for_socket(&home.socket());
+        let mut system = home.system();
+        let mut profile = measured([8, 8, 1, 1]);
+        profile["machine"]["memory_bytes"] = json!(65_536_000_u64 * 1024);
+        ok(&mut system, "ability.record_hardware", profile);
+        let root = project(&home);
+        let lease = run_in(&mut system, RUN, &root, "ask");
+        let asks: Vec<Value> = (0..at_once)
+            .map(|number| {
+                let text = format!(
+                    "touch began-{number}; while [ ! -e go ]; do sleep 0.1; done; touch ended-{number}"
+                );
+                let mut ask = wish(&format!("cmd-{number}"), lease, &text);
+                ask["approval_id"] = approved(&home, &format!("cmd-q{number}"), lease, &text);
+                ask
+            })
+            .collect();
+        let mut workers: Vec<Client> = asks.iter().map(|_| long(&home)).collect();
+        let status = ok(&mut system, "kernel.resource_status", json!({}));
+        assert_eq!(status["max_clients"], json!(places));
+        let taken = usize::try_from(status["clients"].as_u64().unwrap()).unwrap();
+        let mut still: Vec<Client> = (taken..places).map(|_| home.system()).collect();
+        std::thread::scope(|scope| {
+            let running: Vec<_> = workers
+                .iter_mut()
+                .zip(asks)
+                .map(|(client, ask)| scope.spawn(move || ok(client, "trust.run_sandboxed", ask)))
+                .collect();
+            for number in 0..at_once {
+                wait_for(&root.join(format!("began-{number}")));
+            }
+            for client in &mut still {
+                ok(client, "kernel.ping", json!({}));
+            }
+            std::fs::write(root.join("go"), "").unwrap();
+            for one in running {
+                assert_eq!(one.join().unwrap()["code"], json!(0), "{files} files");
+            }
+        });
+    }
 }

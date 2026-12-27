@@ -2,6 +2,7 @@
  * `gateway`: the doors for other programs on this computer (plan H9, §13): the local API in the form of the OpenAI API, and signed webhooks.
  * Each has a switch of the owner and is off until it is turned. This command serves what is on, until Ctrl-C.
  */
+import type { Readable } from "node:stream";
 import { SystemClock } from "@harness/cron";
 import {
   type Door,
@@ -13,6 +14,7 @@ import {
   startWebhooks,
   type Trouble,
 } from "@harness/gateways";
+import type { WhatsAppChannel } from "@harness/gateways/whatsapp";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { numberOf, textOf } from "../arguments.ts";
@@ -23,8 +25,11 @@ import { apiPorts } from "../gateway/api-ports.ts";
 import { startTaker } from "../gateway/calendar.ts";
 import { readHooks } from "../gateway/hooks-file.ts";
 import { keepKernel } from "../gateway/keep-kernel.ts";
+import { withPlugin } from "../gateway/plugin.ts";
+import { memoryProgram } from "../parts/skill.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { MODE_HELP, modeOf } from "../work/contract.ts";
+import { WHATSAPP } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
 
 const API_PORT = 7_421;
@@ -39,6 +44,8 @@ export const gateway: Command = {
     "hooks-port": { type: "string" },
     mode: { type: "string", short: "m" },
     "local-only": { type: "boolean" },
+    // The lasting program starts this command with a pipe for its input: when the pipe closes, the program that started it is gone.
+    "stop-when-stdin-closes": { type: "boolean" },
     ...BUDGET_OPTIONS,
   },
   summary: "let other programs on this computer give work, and take signed webhooks",
@@ -59,7 +66,7 @@ ${BUDGET_HELP}`,
 
 async function serve(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  gatewayModeOf(io.env);
+  const noteLine = (line: string) => output.note(look.warn(line));
   // What is wrong in the words is said before anything listens.
   const [port, hooksPort] = [
     portIn(given, "port", API_PORT),
@@ -69,9 +76,17 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   capsOf(given);
   const system = await kernel.system();
   const { api: hasApi, webhooks: hasHooks } = await switched(system);
-  if (!hasApi && !hasHooks)
+  const hasWhatsapp = await isOn(system, WHATSAPP);
+  const plugin = hasWhatsapp ? await withPlugin(() => import("../gateway/whatsapp.ts")) : null;
+  // `mock` is the played transport, `library` the real one. Without the variable, the library is used when a session is paired here.
+  const mode = gatewayModeOf(io.env, plugin?.isPairedAt(kernel.appHome) ?? false);
+  if (mode === "library" && !hasWhatsapp && io.env.APP_GATEWAY_MODE === "library")
     throw new NotAvailable(
-      `everything here is switched off. For the local API: ${BRAND.command} flags set ${GATEWAY_FLAGS.api.flag_id} on. For webhooks: ${BRAND.command} flags set ${GATEWAY_FLAGS.webhooks.flag_id} on`,
+      `the library mode needs the WhatsApp channel on: ${BRAND.command} flags set ${WHATSAPP.flag_id} on`,
+    );
+  if (!hasApi && !hasHooks && !hasWhatsapp)
+    throw new NotAvailable(
+      `everything here is switched off. For WhatsApp: ${BRAND.command} flags set ${WHATSAPP.flag_id} on. For the local API: ${BRAND.command} flags set ${GATEWAY_FLAGS.api.flag_id} on. For webhooks: ${BRAND.command} flags set ${GATEWAY_FLAGS.webhooks.flag_id} on`,
     );
   const hooks = () => readHooks(kernel.appHome);
   // A file that is wrong is better noticed here than by a sender.
@@ -85,7 +100,11 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   };
   const clock = new SystemClock();
   const taker = hasHooks ? startTaker(system, hooks, note) : null;
+  // The one client of the memory program: the skill desk and the WhatsApp channel ask it, and the first question starts it.
+  const memory = hasWhatsapp ? memoryProgram(kernel.appHome) : null;
   const doors: Door[] = [];
+  let whatsapp: WhatsAppChannel | null = null;
+  let whatsappPorts: readonly string[] = [];
   try {
     if (hasApi) {
       const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
@@ -107,13 +126,41 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       doors.push(door);
       webhooks = `${door.url}/hooks/`;
     }
-    output.result({ api, webhooks, channels: [] }, () =>
-      [
-        ...(api === null ? [] : [`${look.good("✓")} the local API is at ${look.strong(api)}`]),
-        ...(webhooks === null
-          ? []
-          : [`${look.good("✓")} webhooks are taken at ${look.strong(`${webhooks}NAME`)}`]),
-      ].join("\n"),
+    if (plugin !== null) {
+      // The owner's free text is a run of the project that the gateway is started in, as for the API.
+      const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
+      const connected = await plugin.connectWhatsapp(io, system, kernel.appHome, clock, noteLine, {
+        root: found.ref.root,
+        words: wordsOf(given),
+        localOnly: given.options["local-only"] === true,
+        memory,
+        mode,
+      });
+      whatsapp = connected.channel;
+      whatsappPorts = connected.ports;
+      const channel = connected.channel;
+      // Only the lasting program looks for a sleep. It asks here, so that the jobs that it has missed wait until their channel is back.
+      io.parent?.onWake(async (sleptMs) => (await channel.wake(sleptMs)).reconnected.connected);
+    }
+    output.result(
+      {
+        api,
+        webhooks,
+        channels: whatsapp === null ? [] : ["whatsapp"],
+        whatsapp_ports: whatsappPorts,
+      },
+      () =>
+        [
+          ...(api === null ? [] : [`${look.good("✓")} the local API is at ${look.strong(api)}`]),
+          ...(whatsapp === null
+            ? []
+            : [
+                `${look.good("✓")} the WhatsApp channel is connected${mode === "mock" ? " (mock mode: a played transport)" : ""}`,
+              ]),
+          ...(webhooks === null
+            ? []
+            : [`${look.good("✓")} webhooks are taken at ${look.strong(`${webhooks}NAME`)}`]),
+        ].join("\n"),
     );
     if (api !== null && (await listTokens(system)).length === 0)
       output.note(look.warn(`no program has a token yet: ${BRAND.command} gateway token NAME`));
@@ -121,10 +168,21 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       output.note(
         look.warn(`no sender is set up yet: ${BRAND.command} gateway hook NAME --event EVENT`),
       );
-    output.note(look.quiet("no channel for messages is connected. Ctrl-C closes it"));
-    await untilStopped(io.interrupted);
+    output.note(
+      look.quiet(
+        whatsapp === null
+          ? "no channel for messages is connected. Ctrl-C closes it"
+          : "Ctrl-C closes it",
+      ),
+    );
+    await untilStopped(
+      io.interrupted,
+      given.options["stop-when-stdin-closes"] === true ? io.stdin : null,
+    );
   } finally {
     // The runs whose callers wait here are stopped before the connection to the kernel ends.
+    await whatsapp?.close();
+    await memory?.close();
     await Promise.all(doors.map((door) => door.close()));
     await taker?.stop();
     await keeper.stop();
@@ -154,8 +212,14 @@ const wordsOf = (given: Invocation["given"]): string[] =>
     return value === undefined ? [] : [`--${name}=${value}`];
   });
 
-const untilStopped = (interrupted: AbortSignal): Promise<void> =>
+/** Until Ctrl-C, or, when asked, until the input closes: a program that started this one with a pipe for its input has gone. */
+const untilStopped = (interrupted: AbortSignal, input: Readable | null): Promise<void> =>
   new Promise((done) => {
     if (interrupted.aborted) done();
     interrupted.addEventListener("abort", () => done(), { once: true });
+    if (input !== null) {
+      input.once("end", () => done());
+      input.once("close", () => done());
+      input.resume();
+    }
   });

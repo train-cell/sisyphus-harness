@@ -7,7 +7,7 @@ mod grant;
 mod parts;
 
 pub use body::BodyClass;
-pub use grant::{AuthHeader, Endpoint, ModelGrant, ProviderGrant};
+pub use grant::{AuthHeader, Endpoint, ModelGrant, ProviderGrant, is_plain_address};
 
 use super::store::needed;
 use super::{Secret, SecretName, SecretStore};

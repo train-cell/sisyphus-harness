@@ -1,0 +1,40 @@
+{
+  "type": "CronJob",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": "/paused"
+  },
+  "value": {
+    "job_id": "job-1",
+    "name": "Πρωινός έλεγχος",
+    "trigger": {
+      "kind": "cron_expression",
+      "expression": "0 8 * * 1-5"
+    },
+    "timezone": "Europe/Athens",
+    "origin_kind": "human",
+    "blueprint_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "delivery_channel": "whatsapp-owner",
+    "quiet_hours": {
+      "start_local": "23:00",
+      "end_local": "07:00"
+    },
+    "missed_run_policy": "run_once",
+    "permissions": [
+      {
+        "permission": "fs_read",
+        "scopes": [
+          "project:proj-alpha"
+        ]
+      }
+    ],
+    "enabled": false,
+    "last_run_utc": null,
+    "next_run_utc": "2026-12-24T06:00:00Z",
+    "consecutive_failures": 5,
+    "permissions_applied": true,
+    "paused": {
+      "at_utc": "2026-12-24T06:10:00.000Z"
+    }
+  }
+}

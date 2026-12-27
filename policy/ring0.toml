@@ -20,6 +20,17 @@ paths = [
   "crates/*/build.rs",
   "crates/*/src/bin/harness-kernel.rs",
   "crates/*/src/bin/harness-kernel/**",
+  # The same of the programs of an app. They have a workspace and a lock file of their own, and all of
+  # them are built into the folder of the kernel, after it.
+  "apps/**/Cargo.toml",
+  "apps/**/Cargo.lock",
+  "apps/**/build.rs",
+  "apps/**/src/bin/harness-kernel.rs",
+  "apps/**/src/bin/harness-kernel/**",
+  # The settings of the window library. Its build script copies every file that they name into that
+  # folder, to the place that they name: over the kernel, or over what cargo makes the kernel from.
+  "apps/**/tauri*.conf.json*",
+  "apps/**/Tauri*.toml",
   # The standard rules about commands and paths. `crates/harness-trust` compiles them into the kernel.
   "defaults/permissions/**",
   "schemas/**",
@@ -32,10 +43,11 @@ paths = [
   "evals/dev/tasks/**",
   # What makes the private and the sealed tasks.
   "evals/generator/**",
-  # What the tests of the store and of the rules compare with: the ring of each kind, and the commands
-  # with the answer that each one has to get.
+  # What the tests of the store and of the rules compare with: the ring of each kind, the commands
+  # with the answer that each one has to get, and the words for a container and for another computer.
   "evals/contracts/rings.json",
   "evals/contracts/review/**",
+  "evals/contracts/places/**",
   "policy/**",
   ".github/**",
   ".githooks/**",

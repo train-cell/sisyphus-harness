@@ -35,6 +35,7 @@ afterAll(async () => {
   await removeHomes();
 });
 
+const CHECK = { check_id: "a", kind: "command", description: "a", required: true } as const;
 const project = () => ({ project_id: "demo", root, display_name: "Δοκιμή" });
 
 async function asks(runId: string, shell: string) {
@@ -52,10 +53,9 @@ async function asks(runId: string, shell: string) {
 }
 
 async function toEnd(runId: string) {
-  const check = { check_id: "a", kind: "command", description: "a", required: true } as const;
   const { grant } = await submit(at.system, runId, {
     project: project(),
-    acceptance_checks: [{ ...check, target: "cat a.txt" }],
+    acceptance_checks: [{ ...CHECK, target: "cat a.txt" }],
   });
   const { adapter } = await replay("openai", [
     says(text("Έτοιμο: \u001b[31mthe note"), text(" is fixed.")),
@@ -99,6 +99,29 @@ describe("watch", () => {
     expect((await run(["watch", "run-nobody"])).exit).toBe(2);
     expect((await run(["watch", "../x"])).err).toContain("no ID of a run");
   });
+});
+
+describe("resume", () => {
+  it("says that nobody knows how a run was begun that has not said it, and goes on with it", async () => {
+    const { server } = await replay("openai", [says(text("Έτοιμο."))]);
+    const model = { id: "replay-model", context_window: 64_000, max_output_tokens: 4_096 };
+    const provider = { id: "replay", dialect: "openai", base_url: `${server.url}/v1` };
+    const file = { default: "replay/replay-model", providers: [{ ...provider, models: [model] }] };
+    mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(at.home, "config", "models.json"), JSON.stringify(file));
+    const { grant } = await submit(at.system, "run-cut-early", {
+      ...{ project: project(), acceptance_checks: [{ ...CHECK, target: "cat a.txt" }] },
+      privacy: { local_only: true, allowed_providers: ["replay"] },
+    });
+    // Whoever worked on it is gone before the run has written down how it was set up.
+    await (await Place.hold(at, grant)).close();
+    await new Promise((done) => setTimeout(done, 5_500));
+    const done = await run(["resume", "run-cut-early", "--model", "replay/replay-model"], {
+      cwd: root,
+    });
+    expect(done.err).toContain("--all-off");
+    expect([done.exit, done.out]).toEqual([0, expect.stringContaining("Έτοιμο.")]);
+  }, 60_000);
 });
 
 describe("Ctrl-C", () => {

@@ -3,8 +3,9 @@
 A job is work that starts by itself: at fixed times, once at a moment, or when something happens. This guide says what a job does and
 what it does not do. The code is `packages/cron`; the kernel keeps the jobs, their plan and their history.
 
-No command of the program makes a job or runs the scheduler yet, so nothing starts by itself until a program of yours does both with this
-package. `sisyphus gateway` only makes jobs due that exist already.
+The lasting program runs the scheduler: after `sisyphus daemon start` the jobs start by themselves, each with a worker program of its own, and
+without it nothing starts. The WhatsApp channel keeps the reminders and the briefing of the owner as jobs ([WHATSAPP.md](WHATSAPP.md)), and
+`sisyphus gateway` only makes jobs due that exist already.
 
 ## Make a job
 
@@ -40,10 +41,20 @@ A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it work
 as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs. The host says where the copies
 lie (`new Worktrees(folder)`): outside of the app home, because the kernel refuses a run in it.
 
-What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
-stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
-says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The service
-that starts the jobs by itself (M6.5) will apply them, as a limit that can only make the contract narrower.
+What a task may do is said twice, and both count. The task contract says the mode, the kinds of tools, the folders and the limits. The
+`permissions` of the job are a second limit, which stands in the row of the job: **the kernel refuses a run of the job, and every helper of that
+run, whatever the row does not name, and nobody is asked about it.** They can only make the contract narrower. Without a word of yours the job
+gets exactly what its description needs (`rightsOf` in `packages/cron/src/rights.ts`), and you see that list before your yes. The network is never
+in it by itself: a job that needs a host names it. Every answer of the kernel about a job has `permissions_applied: true`.
+
+Only the job works in its conversation. A run of yours there would belong to no job, and the kernel would refuse it every tool, so `run --session` and
+`fork` say that at once and begin nothing. `cron history JOB` shows what the job has said, and a new conversation is the place for more.
+
+A model can propose a job with the tool `schedule`, when you have switched it on (`flags set tools.schedule on`). The proposal is a question that
+waits for you, at most for a day and never longer than until its first moment, also when the conversation is over. `approve CODE` shows the whole
+task, its next moments, its rights, its limits for one time and the commands that check it, and only your yes makes it a job. It never has more
+rights, tokens or money than the run that proposes it, and a job never proposes a job. From your phone you can say yes to a reminder, and no to
+everything. A job that works by itself needs your yes at the computer, because the phone shows only the beginning of what it does.
 
 ## Say when
 
@@ -141,6 +152,9 @@ Whoever gets the results of the job also gets one message about everything that 
 The history says why: the time limit, the budget, checks that did not pass, a worker that died, no worktree, an unreadable description.
 After five failures in a row the kernel pauses the job, and one message says how to go on. `resume` plans from now on; what came during the
 pause was not missed. A run that a person cancels does not count as a failure.
+
+The list says who paused a job and when: you, the harness on your word from another place such as the chat, or the kernel after five failures.
+A second pause changes nothing of that, and `resume` forgets it. A job that was paused before the harness kept this says nothing about it.
 
 Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
 

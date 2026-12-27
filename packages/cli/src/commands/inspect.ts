@@ -1,5 +1,5 @@
 /** `inspect RUN` and `explain RUN`: what a run did turn by turn, and why it cost what it cost (plan H12). Both only read. */
-import type { KernelClient } from "@harness/protocol";
+import type { KernelClient, MethodResults } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -66,14 +66,32 @@ async function read({ given, kernel }: Invocation): Promise<{ told: Told; system
   const session = await system.call("ledger.session_get", { session_id: run.session_id });
   const { parent_session_id: parent, forked_from_turn: turn } = session;
   const forked_from = parent === null ? null : { session_id: parent, turn: turn ?? 0 };
-  return { told: { run, story, routes: items.toReversed(), next_run_id, forked_from }, system };
+  const came_from = { origin_id: await originOf(system, run), surface: session.surface };
+  const routes = items.toReversed();
+  return { told: { run, story, routes, next_run_id, forked_from, came_from }, system };
 }
 
-const plain = ({ run, story, routes, next_run_id, forked_from }: Told) => ({
+/** The record of a run does not carry who has asked for it, and the list does. */
+async function originOf(system: KernelClient, { run_id, session_id }: Told["run"]) {
+  let cursor: string | null = null;
+  do {
+    const page: MethodResults["run.list"] = await system.call("run.list", {
+      ...{ session_id, limit: 200 },
+      ...(cursor === null ? {} : { cursor }),
+    });
+    const found = page.runs.find((one) => one.run_id === run_id);
+    if (found !== undefined) return found.origin_id;
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return null;
+}
+
+const plain = ({ run, story, routes, next_run_id, forked_from, came_from }: Told) => ({
   run_id: run.run_id,
   session_id: run.session_id,
   parent_run_id: run.parent_run_id ?? null,
   forked_from,
+  came_from: came_from ?? null,
   state: run.state,
   state_reason: run.state_reason ?? null,
   caps: run.contract.caps,

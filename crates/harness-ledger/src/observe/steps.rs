@@ -8,6 +8,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use unicode_normalization::UnicodeNormalization;
 
 /// A name that does not look like one can be text of a model or of a person, so it is not passed on.
 const OTHER: &str = "other";
@@ -224,14 +225,22 @@ fn counted(times: BTreeMap<String, i64>) -> Vec<Counted> {
 }
 
 /// The name of a tool. A tool that is there has a name that a provider takes. A model can also ask for one that is not there, and then
-/// the name is its own text, so it has to look like a name.
+/// the name is its own text, so it has to look like a name. Whoever works in Greek can name it in Greek.
 fn name_of(value: &Value, is_there: bool) -> String {
-    let fits = |text: &str| {
-        text.chars()
-            .all(|letter| letter.is_ascii_alphanumeric() || "_-".contains(letter))
-            && (is_there || is_like_a_name(text))
-    };
-    known(value, fits)
+    let is_taken = |letter: char| letter.is_ascii_alphanumeric() || "_-".contains(letter);
+    if is_there {
+        return known(value, |text| text.chars().all(is_taken));
+    }
+    // An accent can be a letter of its own, and the name is the same. One letter too many is enough to refuse it.
+    let text: String = value
+        .as_str()
+        .unwrap_or_default()
+        .nfc()
+        .take(LONGEST_NAME + 1)
+        .collect();
+    fitting(&text, |text| {
+        has_words(text, |letters| are_latin(letters) || are_greek(letters))
+    })
 }
 
 /// A code as the harness writes it: `ERR_TOOL_ARGUMENTS`. A script can throw what looks like one.
@@ -246,15 +255,30 @@ fn code_of(value: &Value) -> String {
 /// Words with `_` or `-` between them, and at most three digits after a word: `send_fax`, `utf8_decode`. A place, a number, a key and a
 /// digest look different.
 fn is_like_a_name(text: &str) -> bool {
+    has_words(text, are_latin)
+}
+
+/// `are_letters`: whether a word without its digits is in one alphabet that is taken.
+fn has_words(text: &str, are_letters: impl Fn(&str) -> bool) -> bool {
     let is_word = |word: &str| {
         let letters = word.trim_end_matches(|letter: char| letter.is_ascii_digit());
-        letters.len() <= LONGEST_WORD
+        letters.chars().count() <= LONGEST_WORD
             && word.len() - letters.len() <= 3
-            && letters.chars().all(|letter| letter.is_ascii_alphabetic())
+            && are_letters(letters)
             && (word.is_empty() || !letters.is_empty())
     };
-    text.contains(|letter: char| letter.is_ascii_alphabetic())
-        && text.split(['_', '-']).all(is_word)
+    text.contains(char::is_alphabetic) && text.split(['_', '-']).all(is_word)
+}
+
+fn are_latin(letters: &str) -> bool {
+    letters.chars().all(|letter| letter.is_ascii_alphabetic())
+}
+
+fn are_greek(letters: &str) -> bool {
+    let is_greek = |letter: char| {
+        matches!(letter, '\u{370}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}') && letter.is_alphabetic()
+    };
+    letters.chars().all(is_greek)
 }
 
 /// A reason as the harness writes it: `provider_timeout`. A worker can write there what it wants.
@@ -274,7 +298,7 @@ fn known(value: &Value, fits: impl Fn(&str) -> bool) -> String {
 }
 
 fn fitting(text: &str, fits: impl Fn(&str) -> bool) -> String {
-    if !text.is_empty() && text.len() <= LONGEST_NAME && fits(text) {
+    if !text.is_empty() && text.chars().count() <= LONGEST_NAME && fits(text) {
         text.to_owned()
     } else {
         OTHER.to_owned()
