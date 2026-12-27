@@ -28,7 +28,7 @@ describe("a folder that is a link again and again while a turn is undone", () =>
     const flipper = await flipping(join(root, "src"), other);
     let done = 0;
     try {
-      for (let round = 0; round < 1_500; round += 1) {
+      for (let round = 0; round < 1_500 || (done === 0 && round < 20_000); round += 1) {
         const [name, now] =
           round % 2 === 0 ? [`src/new-${round}.txt`, null] : ["src/a.txt", fileOf("same\n").state];
         await putBack(root, name, now, fileOf("same\n")).then(
@@ -54,7 +54,7 @@ describe("a folder that is a link again and again while a turn is undone", () =>
     const flipper = await flipping(join(root, "src"), other);
     let done = 0;
     try {
-      for (let round = 0; round < 3_000; round += 1) {
+      for (let round = 0; round < 3_000 || (done === 0 && round < 20_000); round += 1) {
         const seen = await look(root, "src/a.txt").catch(() => null);
         if (seen === null) {
           // Its own one was taken away, so there is a new one for the next round.
