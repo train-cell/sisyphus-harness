@@ -8,13 +8,12 @@ stopped.
 
 from __future__ import annotations
 
-import os
 import shutil
 import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,12 +26,15 @@ from harness_eval.arena.errors import (
 )
 from harness_eval.arena.leftovers import Marked, find_marked
 from harness_eval.arena.processes import (
+    KILL_WAIT_S,
     POLL_S,
     Family,
     Identity,
     Process,
     Table,
     boot_id,
+    freeze,
+    has_ended,
     has_room,
     process_table,
     signal_group,
@@ -52,8 +54,6 @@ CROWDED_LOOKS = 10
 MANY_PROCESSES = 200
 # A lost child may start another one while it is stopped.
 LOST_ROUNDS = 3
-# How often to look for processes that were started while the others were told to stand still.
-FREEZE_ROUNDS = 20
 
 DEADLINE, OUTPUT, DISK, CROWD = "deadline", "output", "disk", "crowd"
 
@@ -113,10 +113,10 @@ def _watch(
     folder: Path,
     deadline: float,
 ) -> str | None:
-    """Wait for the end of the program. Returns why it must be stopped, or None when it ended."""
+    """Look until the program ends. Returns why it must be stopped, or None when it ended."""
     next_sample = 0.0
     crowded = 0
-    while proc.poll() is None:
+    while not has_ended(proc.pid):
         now = time.monotonic()
         if now >= deadline:
             return DEADLINE
@@ -135,18 +135,18 @@ def _watch(
 
 
 def _stop_family(proc: subprocess.Popen[bytes], family: Family, grace_s: float) -> list[Process]:
-    """Stop the group, and every member of the family that left it. Returns what would not end."""
+    """Stop the group, and every member of the family that left it. Returns what would not end.
+    Nobody has waited for the program yet, so the number of the group is still ours."""
     signal_group(proc.pid, signal.SIGTERM if grace_s > 0 else signal.SIGKILL)
     end = time.monotonic() + grace_s
     while time.monotonic() < end:
-        proc.poll()
         if not family.look(process_table()):
             break
         time.sleep(POLL_S)
     signal_group(proc.pid, signal.SIGKILL)
-    if proc.poll() is None:
-        proc.kill()
-    proc.wait()
+    end = time.monotonic() + KILL_WAIT_S
+    while not has_ended(proc.pid) and time.monotonic() < end:
+        time.sleep(POLL_S)
     left: list[Process] = []
     for _ in range(3):  # a member may start another one while the first ones are stopped
         members = family.look(process_table())
@@ -154,20 +154,6 @@ def _stop_family(proc: subprocess.Popen[bytes], family: Family, grace_s: float) 
             return []
         left = stop(members, 0.0)
     return left
-
-
-def _freeze(who: Callable[[], Iterable[Process]]) -> None:
-    """Make all of them stand still until nobody new comes. So they can be counted, and they start
-    nothing more while they are stopped."""
-    still: set[int] = set()
-    for _ in range(FREEZE_ROUNDS):
-        new = [process for process in who() if process.pid not in still]
-        if not new:
-            return
-        still |= {process.pid for process in new}
-        for process in new:
-            with suppress(ProcessLookupError, PermissionError):
-                os.kill(process.pid, signal.SIGSTOP)
 
 
 @dataclass(frozen=True)
@@ -190,7 +176,7 @@ def _stop_lost(look: Callable[[], Marked], grace_s: float) -> _Lost:
             return _Lost(ours, [], found.suspected)
         # One that takes every place would start a new one for each that ends.
         if not has_room():
-            _freeze(lambda: look().ours)
+            freeze(lambda: look().ours)
             found, grace_s = look(), 0.0
         ours |= {process.pid: process for process in found.ours}
         left = stop(found.ours, grace_s)
@@ -211,6 +197,9 @@ def _settled(family: Family) -> list[Process]:
 def _start(
     argv: list[str], *, cwd: Path, env: Mapping[str, str], has_input: bool
 ) -> subprocess.Popen[bytes]:
+    if signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN:
+        # Then the system waits for each program itself, and gives its number away at once.
+        raise NotStartedError("this runner was started so that nobody tells it how a program ends")
     try:
         return subprocess.Popen(
             argv,
@@ -240,6 +229,13 @@ def _given_back(folder: Path, before: int) -> int:
     """How much more is free than `before`, after the moment that the system needs for it."""
     time.sleep(SETTLE_S)
     return max(0, (free_bytes(folder) or 0) - before)
+
+
+def _wait_for(proc: subprocess.Popen[bytes]) -> None:
+    """The last step: from here on the system may give the number of the program, which is that of
+    its group too, to somebody else."""
+    with suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=KILL_WAIT_S)
 
 
 def _held(streams: tuple[Stream, Stream]) -> set[int]:
@@ -297,7 +293,7 @@ def run_bounded(
         not_stopped: list[Process] = []
         if reason == CROWD:
             signal_group(proc.pid, signal.SIGSTOP)
-            _freeze(lambda: family.look(process_table()))
+            freeze(lambda: family.look(process_table()))
         if reason is not None or leftovers:
             not_stopped = _stop_family(proc, family, grace)
         # A child that left the group before anybody looked is found by its mark, or because it
@@ -317,6 +313,7 @@ def run_bounded(
         finally:
             for stream in opened:
                 stream.close()
+            _wait_for(proc)
     if feeder is not None:
         feeder.join(timeout=FEED_WAIT_S)
     if reason == CROWD and len(family.seen.keys() | lost.ours.keys()) < MANY_PROCESSES:

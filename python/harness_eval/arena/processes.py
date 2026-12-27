@@ -1,7 +1,8 @@
 """The processes of an attempt: which exist, who started them, and how they are stopped.
 
 A number alone proves nothing: the system gives the number of a process or a group to another
-program later. So the start time belongs to it, and it is compared again before each signal.
+program later. So the start time belongs to it, and it is compared again right before each signal.
+A group has the number of its first process. It is ours as long as nobody has waited for that one.
 `leftovers.py` says when a process that nobody saw is ours.
 """
 
@@ -11,15 +12,24 @@ import os
 import signal
 import subprocess
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness_eval.arena.bare_table import answers_in_full, boot_name, open_names, rows
+from harness_eval.arena.bare_table import (
+    answers_in_full,
+    boot_name,
+    open_names,
+    rows,
+    state_and_start,
+)
 from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 
 POLL_S = 0.02
 KILL_WAIT_S = 5.0
+# How often to look for processes that were started while the others were told to stand still.
+FREEZE_ROUNDS = 20
 SMALL_ENV = {"PATH": "/usr/bin:/bin"}
 PROC = Path("/proc")
 # The clock that a system derives a start time from can move by a second between two looks.
@@ -110,7 +120,8 @@ def with_children(pids: Iterable[int], table: Table) -> set[int]:
 
 @dataclass
 class Family:
-    """Follows a program and everything it starts, also what leaves its group."""
+    """Follows a program and everything it starts, also what leaves its group. It holds only until
+    somebody waits for the program: then its number may be that of another group."""
 
     leader: int
     seen: dict[int, int] = field(default_factory=dict)
@@ -150,17 +161,42 @@ def _alive(processes: Iterable[Process], table: Table) -> list[Process]:
     ]
 
 
+def has_ended(child: int) -> bool:
+    """Whether a child of this program has ended. This does not wait for it, so it keeps its
+    number, and that of its group, and the system gives them to nobody else."""
+    found = state_and_start(PROC, child)
+    return found is not None and found[0]
+
+
+def _signal(process: Process, sig: int) -> None:
+    """Signal one process, if its number still belongs to it at this moment."""
+    now = state_and_start(PROC, process.pid)
+    if now is not None and same_start(now[1], process.started):
+        # It may end by itself right now. Whoever called looks again.
+        with suppress(ProcessLookupError, PermissionError):
+            os.kill(process.pid, sig)
+
+
+def freeze(who: Callable[[], Iterable[Process]]) -> None:
+    """Make all of them stand still until nobody new comes. So they can be counted, and they start
+    nothing more while they are stopped."""
+    still: set[int] = set()
+    for _ in range(FREEZE_ROUNDS):
+        new = [process for process in who() if process.pid not in still]
+        if not new:
+            return
+        still |= {process.pid for process in new}
+        for process in new:
+            _signal(process, signal.SIGSTOP)
+
+
 def stop(processes: Iterable[Process], grace_s: float) -> list[Process]:
     """SIGTERM, the grace time, then SIGKILL, to processes that are proven to be ours. The start
     time is compared again right before each signal. Returns what is still alive after that."""
     left = _alive(processes, process_table())
     for sig, wait_s in ((signal.SIGTERM, grace_s), (signal.SIGKILL, KILL_WAIT_S)):
         for process in left:
-            try:
-                os.kill(process.pid, sig)
-            except (ProcessLookupError, PermissionError):
-                # intentionally ignored: it ended by itself; the loop below looks again
-                continue
+            _signal(process, sig)
         end = time.monotonic() + wait_s
         while left := _alive(left, process_table()):
             if time.monotonic() >= end:

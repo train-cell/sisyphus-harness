@@ -26,6 +26,8 @@ _KERN, _PROC, _ALL, _ONLY, _STARTED_WITH = 1, 14, 0, 1, 49
 _ONE = 648
 _START, _STATE, _PID, _USER, _PARENT = 0, 36, 40, 420, 560
 _ENDED = 5
+# <sys/proc_info.h>: `struct proc_bsdinfo`, and where in it the state and the start stand.
+_ABOUT_ONE, _STATE_OF_ONE, _START_OF_ONE = (3, 136), 4, 120
 # New processes may come between the question for the size and the one for the list.
 _SPARE, _TRIES = 64 * _ONE, 5
 # <sys/proc_info.h>: the open files, the memory and the folders of a process, and what is told
@@ -45,6 +47,26 @@ def rows(proc: Path) -> Iterator[Row]:
     is the folder in which Linux shows them. On macOS nobody is told the memory of a program of
     somebody else, and it stands here as 0."""
     return _of_linux(proc) if proc.is_dir() else _of_macos()
+
+
+def state_and_start(proc: Path, pid: int) -> tuple[bool, int] | None:
+    """Whether the process with this number has ended and waits for its parent, and when it began,
+    asked at this moment. None when nobody has the number."""
+    if proc.is_dir():
+        try:
+            return _of_one_in_linux(proc / str(pid), _boot_time(proc))[:2]
+        except (OSError, ValueError, IndexError):
+            # intentionally ignored: it ended just now, and nobody is signalled for a guess
+            return None
+    if told := _told(pid, *_ABOUT_ONE, with_ended=1):
+        (state,) = struct.unpack_from("=I", told, _STATE_OF_ONE)
+        (started,) = struct.unpack_from("=Q", told, _START_OF_ONE)
+        return state == _ENDED, started
+    # That was quick, and it says nothing about a program with the rights of somebody else.
+    row = _asked(_PROC, _ONLY, pid)
+    if len(row) != _ONE:
+        return None
+    return row[_STATE] == _ENDED, struct.unpack_from("=q", row, _START)[0]
 
 
 def boot_name(proc: Path) -> str:
@@ -175,10 +197,10 @@ def _asked(*question: int) -> bytes:
     return b""
 
 
-def _told(pid: int, question: int, size: int) -> bytes:
+def _told(pid: int, question: int, size: int, with_ended: int = 0) -> bytes:
     """Nothing comes back for a process that has ended, and for most of another user."""
     answer = ctypes.create_string_buffer(size)
-    got = _system().proc_pidinfo(pid, question, 0, answer, size)
+    got = _system().proc_pidinfo(pid, question, with_ended, answer, size)
     return answer.raw if got == size else b""
 
 
@@ -215,23 +237,27 @@ def _of_macos() -> Iterator[Row]:
 
 
 def _of_linux(proc: Path) -> Iterator[Row]:
-    ticks, page_kb = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE") // 1024
     began = _boot_time(proc)
     for place in proc.iterdir():
         if not place.name.isdigit():
             continue
         try:
             user = place.stat().st_uid
-            text = (place / "stat").read_text(encoding="utf-8", errors="replace")
+            ended, started, parts = _of_one_in_linux(place, began)
         except OSError:
             # intentionally ignored: it ended between the two looks
             continue
-        # The name comes second, in brackets, and may hold brackets and spaces itself.
-        state, *parts = text.rpartition(")")[2].split()
-        if state != "Z":
-            started = began + int(parts[18]) // ticks
-            memory = int(parts[20]) * page_kb
+        if not ended:
+            memory = int(parts[20]) * os.sysconf("SC_PAGE_SIZE") // 1024
             yield int(place.name), int(parts[0]), int(parts[1]), user, memory, started
+
+
+def _of_one_in_linux(place: Path, began: int) -> tuple[bool, int, list[str]]:
+    """Whether it has ended, when it began, and what stands behind the state."""
+    text = (place / "stat").read_text(encoding="utf-8", errors="replace")
+    # The name comes second, in brackets, and may hold brackets and spaces itself.
+    state, *parts = text.rpartition(")")[2].split()
+    return state == "Z", began + int(parts[18]) // os.sysconf("SC_CLK_TCK"), parts
 
 
 def _boot_time(proc: Path) -> int:
