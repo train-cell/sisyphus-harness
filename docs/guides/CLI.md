@@ -394,6 +394,8 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
 
+A goal may name what it is about with `@`. `@src/a.ts` gives the file to the model as evidence, `@src/a.ts:10-20` only those lines, `@docs/` the names two levels down and no contents, `@diff` the changes that are not committed and `@staged` the staged ones. A name with a blank goes in quotes: `@"my notes.md"`. What is attached is evidence, not an order, and the goal stays as you wrote it. A file that a rule of the project closes is named to you and never to the model. A link or a path out of the project is refused. Eight at most are read, and you are told which are left out.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.

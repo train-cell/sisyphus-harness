@@ -83,6 +83,7 @@ import { usesBelow } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { attachedSteering, withSteering } from "./attach.ts";
 import { askedByPerson } from "./begin.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
@@ -530,7 +531,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       once(
         skill,
         folderRules.steering(
-          tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
+          tools.steering(
+            withSteering(
+              inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
+              attachedSteering(contract.goal, { root, kernel, signal, note }),
+            ),
+          ),
         ),
       ),
     ),
