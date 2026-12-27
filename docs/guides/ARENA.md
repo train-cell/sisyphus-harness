@@ -250,25 +250,33 @@ when
 
 - it belongs to the program that this run started, or its group has the recorded start time in the
   same start of the system;
-- its environment holds the random name of the attempt folder. The judged code gets a new
-  environment from the grader, but its HOME and TMPDIR lie below ours, so the name is in there too;
+- its HOME, TMPDIR or APP_HOME holds the random name of the attempt folder. The judged code gets a
+  new environment from the grader, but its HOME and TMPDIR lie below ours, so the name is in there
+  too. The name in another variable proves nothing: your shell writes PWD and OLDPWD into every
+  program that you start from there;
 - it still has the output of our program open: only its children can have that pipe;
 - one of these started it.
 
 Reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone is every other process of yours that began
-during the attempt and stands in its folder, or that has no parent and uses a file or a program
-below that folder. It may be your own shell. When somebody still has the output of an arm and cannot
-be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of processes from
-right before the attempt, not with the clock, so setting the clock hides nothing. When the
-system does not answer these questions, that is no proof that nothing is left: the attempt is lost
-because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again.
+during the attempt and stands in its folder, or that has no parent and has a file below that folder
+open or a program from there running. It may be your own shell. When somebody still has the output of
+an arm and cannot be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of
+processes from right before the attempt, not with the clock, so setting the clock hides nothing. When
+the system gives no list of processes, or names them and hides what they have open, as some
+sandboxes do, or answers in a form that we do not know, that is no proof that nothing is left: the
+attempt is lost because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again. The runner
+asks the system by itself and starts no program for it, so it also sees a program that took every
+free place.
 
 **Not seen** is a program that leaves its parents within a quarter of a second, clears its
-environment, closes its output and goes to another folder. It can live on into the next attempt. The
-same holds for a program of macOS itself such as `/bin/sleep` that left its parents, unless it
-stands in the folder, because macOS does not show the environment of those. On Linux a start time
-comes from the clock, so a clock that is set during a run can make a process that we started look
-like another one; then it is reported and not stopped.
+environment, closes its output and goes to another folder, or to one whose path has more than 1,023
+letters. It can live on into the next attempt. The same holds for a program of macOS itself such as
+`/bin/sleep` that left its parents, unless it stands in the folder, because macOS does not show the
+environment of those. On Linux a start time comes from the clock, so a clock that is set during a
+run can make a process that we started look like another one; then it is reported and not stopped.
+Nobody looks at the libraries that a program has loaded. A lost program that goes on in a new process
+every few milliseconds is gone before anybody can ask what it has in its environment. And a sandbox
+around the runner that forbids nothing but the open files of others is not noticed.
 
 ## An arms file
 
@@ -444,7 +452,7 @@ Not watched, so an arm that changes one of these can still change a verdict unno
 - the other tools of the grader: `node` for TypeScript tasks, `rustc` with its toolchain and the
   linker of the system for Rust tasks, and the sandbox itself (`sandbox-exec` belongs to macOS and
   cannot be changed; `bwrap` on Linux);
-- the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
+- the tool of the runner: `git`;
 - shared libraries outside of Python that it loads, for example OpenSSL;
 - compiled files (`__pycache__`), because Python writes them itself. The grader does not read them,
   and neither does the start program that stands outside of its wall. The judged Python code reads

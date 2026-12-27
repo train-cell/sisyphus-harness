@@ -29,9 +29,10 @@ from tests.harness_eval.arena.arena_kit import (
     LAZY,
     Bench,
     Disk,
-    Tools,
     arm,
+    lose_the_list,
     stand_in_program,
+    wrote_and_lives,
 )
 from tests.harness_eval.arena.test_arena_resume import CELLS, end, pid, start
 
@@ -291,8 +292,7 @@ def test_a_list_of_processes_that_is_lost_after_the_start_costs_the_attempt_and_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pid = tmp_path / "pid"
-    test = f'[ -s "{pid}" ] && kill -0 "$(/bin/cat "{pid}")" 2>/dev/null'
-    Tools(monkeypatch, tmp_path / "tools").broken_while("ps", test)
+    lose_the_list(monkeypatch, lambda: wrote_and_lives(pid))
     waits = (
         f"if not os.path.exists({str(pid)!r}):\n"
         f"    open({str(pid)!r}, 'w').write(str(os.getpid()))\n    time.sleep(60)\n"
