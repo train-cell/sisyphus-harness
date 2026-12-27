@@ -3,6 +3,7 @@
 import { cells, duration, fit } from "../show/look.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
+import { FACTS, type Fact } from "./settings.ts";
 import type { Theme } from "./theme.ts";
 import type { Spent } from "./view.ts";
 
@@ -28,27 +29,52 @@ export interface Place {
 interface Part {
   readonly text: string;
   readonly worth: number;
+  /** The fact of the line that this part shows. The person may leave it out, and set the order. A part of none is always shown. */
+  readonly fact?: Fact;
   readonly paint?: (text: string) => string;
 }
 
-export function headLine(place: Place, theme: Theme): string {
+/** The parts that the file chooses, in the order it gives them. */
+function chosen(parts: readonly Part[], shown: readonly Fact[]): Part[] {
+  const at = (part: Part) => (part.fact === undefined ? shown.length : shown.indexOf(part.fact));
+  return parts
+    .filter(({ fact }) => fact === undefined || shown.includes(fact))
+    .sort((a, b) => at(a) - at(b));
+}
+
+export function headLine(place: Place, theme: Theme, shown: readonly Fact[] = FACTS): string {
   const { project, branch, mode, model, isLocal, isBackground } = place;
   const room = Math.max(6, Math.floor(theme.width * 0.4));
   return joined(
-    [
-      { text: fit(project, room), worth: 10, paint: theme.strong },
-      ...(branch === null ? [] : [{ text: fit(branch, room), worth: 7 }]),
-      { text: MODE_NAMES[mode], worth: 9, paint: theme.amber },
-      ...(isBackground ? [{ text: "background", worth: 8 }] : []),
-      ...(model === null
-        ? [{ text: "no model", worth: 6, paint: theme.warn }]
-        : [
-            { text: fit(model, 40), worth: 5 },
-            isLocal
-              ? { text: "on this computer", worth: 3, paint: theme.quiet }
-              : { text: "NOT on this computer", worth: 6, paint: theme.warn },
-          ]),
-    ],
+    chosen(
+      [
+        { text: fit(project, room), worth: 10, fact: "project", paint: theme.strong },
+        ...(branch === null
+          ? []
+          : [{ text: fit(branch, room), worth: 7, fact: "branch" as const }]),
+        { text: MODE_NAMES[mode], worth: 9, fact: "mode", paint: theme.amber },
+        ...(isBackground ? [{ text: "background", worth: 8, fact: "background" as const }] : []),
+        ...(model === null
+          ? [{ text: "no model", worth: 6, fact: "model" as const, paint: theme.warn }]
+          : [
+              { text: fit(model, 40), worth: 5, fact: "model" as const },
+              isLocal
+                ? {
+                    text: "on this computer",
+                    worth: 3,
+                    fact: "locality" as const,
+                    paint: theme.quiet,
+                  }
+                : {
+                    text: "NOT on this computer",
+                    worth: 6,
+                    fact: "locality" as const,
+                    paint: theme.warn,
+                  },
+            ]),
+      ],
+      shown,
+    ),
     theme,
   );
 }
@@ -61,7 +87,11 @@ export interface Budget {
   readonly context: { readonly used: number | null; readonly window: number | null } | null;
 }
 
-export function budgetLine({ spent, caps, elapsedMs, isLocal, context }: Budget, theme: Theme) {
+export function budgetLine(
+  { spent, caps, elapsedMs, isLocal, context }: Budget,
+  theme: Theme,
+  shown: readonly Fact[] = FACTS,
+) {
   const { max_tokens: tokens, max_turns: turns, max_wall_ms: wall, max_cost_usd: cost } = caps;
   const isNarrow = theme.width < 60;
   const left = (limit: number, used: number) => Math.max(0, limit - used);
@@ -77,17 +107,32 @@ export function budgetLine({ spent, caps, elapsedMs, isLocal, context }: Budget,
             ? `${used}/${short(tokens)} tok`
             : `${used}, ${short(left(tokens, spent.tokens))} left`,
       worth: 10,
+      fact: "tokens",
     },
-    { text: costText(spent, isLocal ? null : (cost ?? null), isLocal), worth: 8 },
-    ...(turns == null ? [] : [{ text: `turn ${spent.turns} of ${turns}`, worth: 5 }]),
+    { text: costText(spent, isLocal ? null : (cost ?? null), isLocal), worth: 8, fact: "money" },
+    ...(turns == null
+      ? []
+      : [{ text: `turn ${spent.turns} of ${turns}`, worth: 5, fact: "turn" as const }]),
     ...(wall == null
       ? []
-      : [{ text: `${time} of ${duration(wall).replace(/ 0 s$/, "")}`, worth: 4 }]),
+      : [
+          {
+            text: `${time} of ${duration(wall).replace(/ 0 s$/, "")}`,
+            worth: 4,
+            fact: "time" as const,
+          },
+        ]),
     ...(context?.used == null || context.window === null
       ? []
-      : [{ text: `context ${Math.round((100 * context.used) / context.window)}%`, worth: 6 }]),
+      : [
+          {
+            text: `context ${Math.round((100 * context.used) / context.window)}%`,
+            worth: 6,
+            fact: "context" as const,
+          },
+        ]),
   ];
-  return theme.quiet(joined(parts, theme));
+  return theme.quiet(joined(chosen(parts, shown), theme));
 }
 
 function costText(spent: Spent, limit: number | null, isLocal: boolean): string {

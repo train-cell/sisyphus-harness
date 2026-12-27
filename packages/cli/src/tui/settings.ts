@@ -8,6 +8,26 @@ import type { NoticeSetting } from "./notice.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
 
+/** The acts that have a key today, in the order of the screen. */
+export const ACTS = ["cancel", "suspend", "changes", "leave"] as const;
+export type Act = (typeof ACTS)[number];
+
+/** The facts that the lines around the conversation can show today, in the order they have. */
+export const FACTS = [
+  "project",
+  "branch",
+  "mode",
+  "background",
+  "model",
+  "locality",
+  "tokens",
+  "money",
+  "turn",
+  "time",
+  "context",
+] as const;
+export type Fact = (typeof FACTS)[number];
+
 export interface TerminalSettings {
   readonly banner: boolean;
   readonly reduced_motion: boolean;
@@ -15,6 +35,10 @@ export interface TerminalSettings {
   readonly mouse: boolean;
   /** The sign when it is the person's turn. */
   readonly notice: NoticeSetting;
+  /** The key of each act. */
+  readonly keys: Readonly<Record<Act, string>>;
+  /** The facts of the line at the bottom, in this order. */
+  readonly line: readonly Fact[];
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -22,6 +46,8 @@ export const DEFAULTS: TerminalSettings = {
   reduced_motion: false,
   mouse: true,
   notice: "bell",
+  keys: { cancel: "escape", suspend: "ctrl+z", changes: "ctrl+o", leave: "ctrl+d" },
+  line: [...FACTS],
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
@@ -36,6 +62,9 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
 }
 
 const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
+/** A key that a terminal sends for the name: a letter with control, and escape. Control with c ends the program, so it is none. */
+const KEY = /^ctrl\+[a-z]$|^escape$/;
+const RESERVED = new Set(["ctrl+c"]);
 
 function settingsIn(text: string): TerminalSettings {
   let value: unknown;
@@ -50,12 +79,50 @@ function settingsIn(text: string): TerminalSettings {
   for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
     if (name === "notice") continue;
+    if (name === "keys" || name === "line") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
   const notice = given.notice ?? DEFAULTS.notice;
   if (!NOTICES.includes(notice as NoticeSetting))
     throw wrong(`notice is none, bell or terminal, not ${JSON.stringify(notice)}`);
-  return { ...DEFAULTS, ...(given as Partial<TerminalSettings>), notice: notice as NoticeSetting };
+  return {
+    ...DEFAULTS,
+    ...(given as Partial<TerminalSettings>),
+    notice: notice as NoticeSetting,
+    keys: keysIn(given.keys),
+    line: lineIn(given.line),
+  };
+}
+
+function keysIn(value: unknown): Readonly<Record<Act, string>> {
+  const given = value ?? {};
+  if (typeof given !== "object" || Array.isArray(given)) throw wrong("keys is an object");
+  const keys: Record<Act, string> = { ...DEFAULTS.keys };
+  for (const [act, key] of Object.entries(given)) {
+    if (!(ACTS as readonly string[]).includes(act))
+      throw wrong(`"${act}" is no act: the acts are ${ACTS.join(", ")}`);
+    if (typeof key !== "string" || !KEY.test(key) || RESERVED.has(key))
+      throw wrong(`"${String(key)}" is no key a terminal sends, or ctrl+c, which ends the program`);
+    keys[act as Act] = key;
+  }
+  for (const [index, act] of ACTS.entries()) {
+    const other = ACTS.find((name, at) => at > index && keys[name] === keys[act]);
+    if (other !== undefined) throw wrong(`${act} and ${other} both have ${keys[act]}`);
+  }
+  return keys;
+}
+
+function lineIn(value: unknown): readonly Fact[] {
+  if (value === undefined) return [...FACTS];
+  if (!Array.isArray(value)) throw wrong("line is a list of facts");
+  const seen = new Set<string>();
+  for (const fact of value) {
+    if (!(FACTS as readonly string[]).includes(String(fact)))
+      throw wrong(`"${String(fact)}" is no fact of the line: the facts are ${FACTS.join(", ")}`);
+    if (seen.has(String(fact))) throw wrong(`${String(fact)} twice in the line`);
+    seen.add(String(fact));
+  }
+  return value as Fact[];
 }
 
 const wrong = (why: string): UsageError => new UsageError(`${TERMINAL_FILE}: ${why}`);
@@ -65,6 +132,8 @@ export interface Preferences {
   /** Nothing moves by itself. */
   readonly isStill: boolean;
   readonly mouse: boolean;
+  readonly keys: Readonly<Record<Act, string>>;
+  readonly line: readonly Fact[];
 }
 
 export function preferencesOf(
@@ -77,5 +146,7 @@ export function preferencesOf(
     hasArt: file.banner && !given.noBanner && !given.plain,
     isStill: file.reduced_motion || given.plain || !["", "0", "false", "no"].includes(asked),
     mouse: file.mouse,
+    keys: file.keys,
+    line: file.line,
   };
 }

@@ -78,19 +78,23 @@ export class Screen implements Front {
     });
     this.#editor = new Editor(this.#tui, editorLook(this.#theme(80)));
     this.#editor.onSubmit = (text) => this.#send(text, (desk) => desk.submit(text));
-    this.#line = new MessageLine(this.#editor, {
-      question: () => this.#question,
-      isWorking: () => this.#desk?.task != null,
-      stop: () => this.#stopTask(),
-      queue: (text) => this.#send(text, (desk) => desk.queue(text)),
-      toggleChanges: () => this.toggleChanges(null),
-      leave: options.onLeave,
-      suspend: () => this.#suspend(),
-      say: (text) => {
-        this.#said = text;
+    this.#line = new MessageLine(
+      this.#editor,
+      {
+        question: () => this.#question,
+        isWorking: () => this.#desk?.task != null,
+        stop: () => this.#stopTask(),
+        queue: (text) => this.#send(text, (desk) => desk.queue(text)),
+        toggleChanges: () => this.toggleChanges(null),
+        leave: options.onLeave,
+        suspend: () => this.#suspend(),
+        say: (text) => {
+          this.#said = text;
+        },
+        hold: (question) => this.#hold(question),
       },
-      hold: (question) => this.#hold(question),
-    });
+      preferences.keys,
+    );
     this.#transcript = new Transcript({
       view,
       theme: (width) => this.#theme(width),
@@ -291,7 +295,8 @@ export class Screen implements Front {
 
   #head(theme: Theme): string {
     const place = this.#desk?.place ?? null;
-    return place === null ? theme.quiet("reading the project …") : headLine(place, theme);
+    const { line } = this.#options.preferences;
+    return place === null ? theme.quiet("reading the project …") : headLine(place, theme, line);
   }
 
   #start(width: number): string[] {
@@ -371,7 +376,11 @@ export class Screen implements Front {
     const { spent, context } = view;
     const elapsedMs = view.elapsedMs(Date.now());
     const isLocal = desk.place?.isLocal ?? false;
-    return budgetLine({ spent, caps: desk.caps, elapsedMs, isLocal, context }, theme);
+    return budgetLine(
+      { spent, caps: desk.caps, elapsedMs, isLocal, context },
+      theme,
+      this.#options.preferences.line,
+    );
   }
 
   /** Draws again while something moves: the boulder, the sign of the work, the time. Otherwise nobody is woken. */

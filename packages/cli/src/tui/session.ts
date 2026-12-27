@@ -51,9 +51,17 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     front,
     folder,
     model: undefined,
+    keys: terminal.keys,
     notify: (turn, elapsedMs) => {
       const text = noticeOf(
-        { setting: terminal.notice, elapsedMs, isPlain, isJson: false, hasTerminal: io.stdout.isTTY === true, env: io.env },
+        {
+          setting: terminal.notice,
+          elapsedMs,
+          isPlain,
+          isJson: false,
+          hasTerminal: io.stdout.isTTY === true,
+          env: io.env,
+        },
         turn,
       );
       if (text !== "") io.stdout.write(text);

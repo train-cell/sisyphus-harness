@@ -400,6 +400,8 @@ When a task has ended after more than 30 seconds, the terminal rings once. `noti
 
 `/again 1m WORDS` runs the same words now, and again after each pause of at least one minute (`1m`, `30m`, `2h`). The pause starts when the task has ended. A goal of yours goes first and starts the pause again after its own task. `/again off` ends it, and so does closing the screen. Three runs in a row that fail end it, and you are told why.
 
+The keys are set under `keys` in `config/terminal.json`, for example `{"keys": {"cancel": "ctrl+x"}}`. The acts are `cancel`, `suspend`, `changes` and `leave`, and `/keys` shows them. Ctrl-C always stops the task and once more leaves. `line` names the facts that the lines show, in the order they are given: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time` and `context`. A fact that is left out is not shown, and nothing is stored for it.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
@@ -442,7 +444,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal) |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |

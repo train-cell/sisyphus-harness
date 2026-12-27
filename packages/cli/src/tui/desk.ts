@@ -30,6 +30,7 @@ import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
+import { type Act, DEFAULTS } from "./settings.ts";
 import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
@@ -68,6 +69,8 @@ export interface DeskOptions {
   readonly model: string | undefined;
   /** The pauses of `/again`. The clock of the screen when none is given. */
   readonly pauses?: Pauses | undefined;
+  /** The key of each act of the screen. The keys of the file, or the ones that the program has. */
+  readonly keys?: Readonly<Record<Act, string>> | undefined;
   /** The time in milliseconds. */
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
@@ -90,10 +93,11 @@ export class Desk {
   #opening: Promise<void> | null = null;
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
-  readonly #clock: () => number;
   /** The `/again` that is on: its pause and its words. */
   #again: Again | null = null;
   readonly #pauses: Pauses;
+  readonly #clock: () => number;
+  readonly #keys: Readonly<Record<Act, string>>;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
   /** When the task on the screen began, while one works. */
   #taskSince: number | null = null;
@@ -103,6 +107,7 @@ export class Desk {
     this.#io = options.io;
     this.#pauses = options.pauses ?? clockPauses;
     this.#clock = options.clock ?? Date.now;
+    this.#keys = options.keys ?? DEFAULTS.keys;
     this.#notify = options.notify;
     this.kernel = options.kernel;
     this.front = options.front;
@@ -115,6 +120,11 @@ export class Desk {
       onChange: () => this.front.changed(),
       isBusy: () => this.#task !== null,
     });
+  }
+
+  /** The key of each act of the screen, as the file sets them. */
+  get keys(): Readonly<Record<Act, string>> {
+    return this.#keys;
   }
 
   /** The `/again` that is on, if any: its pause and its words. */

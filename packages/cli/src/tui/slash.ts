@@ -21,6 +21,7 @@ import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { ACTS, type Act } from "./settings.ts";
 
 export interface Slash {
   /** One word, or two. */
@@ -35,6 +36,22 @@ export interface Slash {
 }
 
 const RUN = "[RUN]";
+
+const ACT_WORDS: Readonly<Record<Act, string>> = {
+  cancel: "stops the task (once more leaves)",
+  suspend: "back to the shell, when no task works here",
+  changes: "opens or closes what was changed",
+  leave: "leaves, when the line is empty",
+};
+
+function keysText(keys: Readonly<Record<Act, string>>): string {
+  const rows = ACTS.map((act) => `${keys[act]}  ${ACT_WORDS[act]}`);
+  return [
+    ...rows,
+    "Ctrl-C always stops the task, and once more leaves.",
+    "Set them in config/terminal.json, under keys.",
+  ].join("\n");
+}
 
 /** A command of the command line, whose answer becomes a page. Without a word it is about the run on the screen. */
 const page = (from: Command, name = from.name): Slash => ({
@@ -88,6 +105,12 @@ export const SLASH: readonly Slash[] = [
     summary:
       "when the next task is done: files, commands and tests are measured, a model judges the rest",
     run: (desk, _words, rest) => acts.until(desk, rest),
+  },
+  {
+    name: "keys",
+    takes: "",
+    summary: "the keys of this screen, and where they are set",
+    run: (desk) => desk.view.page("keys", keysText(desk.keys)),
   },
   {
     name: "again",
