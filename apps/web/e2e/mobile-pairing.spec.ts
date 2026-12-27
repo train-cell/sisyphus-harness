@@ -213,10 +213,27 @@ test.describe("the shell of the phone without a line", () => {
     const phone = await open(context);
     // stands in: a phone that is paired. The home listener alone pairs one, and there no browser trusts the certificate of the test.
     await phone.evaluate(() => sessionStorage.setItem("phone.token", "kept-from-before"));
-    await phone.evaluate(async (header) => {
-      for (const path of ["sessions", "approvals", "runs"])
-        await fetch(`/api/v1/${path}`, { headers: { [header]: "x" } });
-    }, CSRF_HEADER);
+    // The answers that the worker lets by are real ones, with the name of the project: a refusal would be kept by no worker.
+    const answers = await phone.evaluate(
+      async ({ header, code }) => {
+        const session = await fetch("/api/v1/auth/session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        const token = (await session.json()).data.csrf_token;
+        const found: { ok: boolean; text: string }[] = [];
+        for (const path of ["sessions", "approvals", "runs"]) {
+          const answer = await fetch(`/api/v1/${path}`, { headers: { [header]: token } });
+          found.push({ ok: answer.ok, text: await answer.text() });
+        }
+        return found;
+      },
+      { header: CSRF_HEADER, code: server.code(ALL) },
+    );
+    expect(answers.map(({ ok }) => ok)).toEqual([true, true, true]);
+    expect(answers.map(({ text }) => text).join()).toContain("secret-project");
+    await context.clearCookies();
     await context.setOffline(true);
     await phone.reload();
     await expect(

@@ -220,6 +220,45 @@ test.describe("the phone when something is missing", () => {
     await phone.close();
   });
 
+  test("the page stays at its end when it grows faster than the screen is drawn, and lets go of whoever scrolls up", async ({
+    context,
+  }) => {
+    const worker = await lab.run("run-least-fast");
+    await worker.says(...Array.from({ length: 60 }, (_, at) => `Line ${at} of an answer.\n`));
+    await worker.ends();
+    worker.leaves();
+    const phone = await open(context, "Following phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByRole("button", { name: "Show the changes" })).toBeVisible(IN_TIME);
+    // The page grows twice for each picture: once before it is drawn, and once before the page hears that it was moved.
+    const grow = () =>
+      phone.evaluate(async () => {
+        const box = document.querySelector("section[aria-labelledby=conversation-title]");
+        const more = (): void => {
+          const one = document.createElement("div");
+          one.style.height = "300px";
+          box?.append(one);
+        };
+        for (let at = 0; at < 20; at += 1) {
+          await new Promise((drawn) => requestAnimationFrame(drawn));
+          more();
+          await new Promise((done) => setTimeout(done, 0));
+          more();
+        }
+        await new Promise((drawn) => setTimeout(drawn, 300));
+        return document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      });
+    const newest = phone.getByRole("button", { name: "Go to the newest" });
+    expect(await grow()).toBeLessThan(2);
+    await expect(newest).toHaveCount(0);
+    await phone.evaluate(() => window.scrollBy(0, -900));
+    await expect(newest).toBeVisible();
+    expect(await grow()).toBeGreaterThan(900);
+    await newest.click();
+    await expect(newest).toHaveCount(0);
+    await phone.close();
+  });
+
   test("whoever takes a press back, or hears that an answer did not go out, is where they were and sees why", async ({
     context,
   }) => {
@@ -252,6 +291,52 @@ test.describe("the phone when something is missing", () => {
       ...{ decided_by: { kind: "owner", id: "owner" }, decided_by_surface: "studio" },
       ...{ decision_revision: first.decision_revision, decided_utc: new Date().toISOString() },
     });
+    await worker.ends();
+    worker.leaves();
+    await phone.close();
+  });
+
+  test("a question that asks for something else under the same ID is not answered, whichever of its two marks is another one", async ({
+    context,
+  }) => {
+    const phone = await open(context, "Doubting phone");
+    const worker = await lab.run("run-least-moved");
+    const { approval_id, decision_revision } = await lab.question(
+      "run-least-moved",
+      "touch moved.txt",
+    );
+    await phone.getByRole("button", { name: "Approvals" }).click();
+    const details = phone.getByRole("button", { name: "Open details" });
+    const sent: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() === "POST") sent.push(new URL(request.url()).pathname);
+    });
+    for (const other of [
+      { payload_sha256: "0".repeat(64) },
+      { decision_revision: decision_revision + 1 },
+    ]) {
+      await details.click(IN_TIME);
+      await phone.getByRole("button", { name: "Approve", exact: true }).click();
+      const yes = phone.getByRole("button", { name: "Yes, approve" });
+      await expect(yes).toBeVisible();
+      // stands in: a question that was written anew behind the page. The kernel does not let that happen, and the page looks for itself.
+      await phone.route("**/api/v1/approvals", async (route) => {
+        const answer = await route.fetch();
+        const body = await answer.json();
+        for (const one of body.data.questions)
+          if (one.approval_id === approval_id) Object.assign(one, other);
+        await route.fulfill({ response: answer, json: body });
+      });
+      // The page can have looked by itself already, and has taken the button away then.
+      await yes.click({ timeout: 2_000 }).catch(() => undefined);
+      await expect(
+        phone.getByRole("status").filter({ hasText: "changed or was answered somewhere else" }),
+      ).toBeVisible(IN_TIME);
+      expect(sent, JSON.stringify(other)).toEqual([]);
+      await phone.unrouteAll({ behavior: "wait" });
+      await phone.reload();
+      await phone.getByRole("button", { name: "Approvals" }).click();
+    }
     await worker.ends();
     worker.leaves();
     await phone.close();
