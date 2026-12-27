@@ -47,6 +47,9 @@ run, whatever the row does not name, and nobody is asked about it.** They can on
 gets exactly what its description needs (`rightsOf` in `packages/cron/src/rights.ts`), and you see that list before your yes. The network is never
 in it by itself: a job that needs a host names it. Every answer of the kernel about a job has `permissions_applied: true`.
 
+Only the job works in its conversation. A run of yours there would belong to no job, and the kernel would refuse it every tool, so `run --session` and
+`fork` say that at once and begin nothing. `cron history JOB` shows what the job has said, and a new conversation is the place for more.
+
 A model can propose a job with the tool `schedule`, when you have switched it on (`flags set tools.schedule on`). The proposal is a question that
 waits for you, at most for a day and never longer than until its first moment, also when the conversation is over. `approve CODE` shows the whole
 task, its next moments, its rights, its limits for one time and the commands that check it, and only your yes makes it a job. It never has more

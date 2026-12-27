@@ -250,6 +250,29 @@ describe("a job that works by itself", () => {
     expect(runs).toEqual([]);
   });
 
+  it("has a conversation in which only it works: a person hears that at once, and no run and no fork begins there", async () => {
+    await shop.scene([says(text("Έγινε."))]);
+    daemon = await startDaemon(shop.env);
+    const job_id = await task("every day at 5", "Πες κάτι");
+    await runNow(job_id);
+    const { run_id, session_id } = await runOf(await endOf(job_id));
+    // The kernel would refuse such a run every tool, and the person would only see that nothing works.
+    await shop.modelSays([bash("ls"), says(text("Συνέχισα."))]);
+    for (const words of [
+      ["run", "--session", session_id, "συνέχισε"],
+      ["fork", run_id],
+    ]) {
+      const said = await shop.cli(words);
+      expect(said, words[0]).toMatchObject({ exit: 2 });
+      expect(said.err).toContain("this is the conversation of a job");
+      expect(said.err).toContain("cron history");
+    }
+    const { runs } = await shop.at.system.call("run.list", { limit: 10 });
+    expect(runs.map((run) => run.run_id)).toEqual([run_id]);
+    const { sessions } = await shop.at.system.call("ledger.session_list", { limit: 10 });
+    expect(sessions).toHaveLength(1);
+  });
+
   it("goes on when the lasting program is killed, and the next one hears its end and its answer", async () => {
     const held = gate();
     const answer = "Η απάντηση ήρθε αργά.";

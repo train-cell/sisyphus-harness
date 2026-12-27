@@ -1,7 +1,12 @@
 /** The beginning of a run: its session, its contract and the right to work on it. */
 import { randomUUID } from "node:crypto";
 import type { Plan, TestsBefore, WayChoice } from "@harness/orchestrator";
-import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
+import {
+  BRAND,
+  type ContractTypes,
+  type KernelClient,
+  type MethodResults,
+} from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
@@ -81,7 +86,20 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
 
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
-const WITHOUT_PERSON: ReadonlySet<string> = new Set([TRIAL_SURFACE, "cron"]);
+/** The conversation of a job. */
+const JOB_SURFACE = "cron";
+const WITHOUT_PERSON: ReadonlySet<string> = new Set([TRIAL_SURFACE, JOB_SURFACE]);
+
+/**
+ * Nobody else goes on with the conversation of a job, and nobody makes another one of it. The kernel holds each run there to the row of the job, and
+ * only a run that the calendar has begun has such a row. So the run of a person would be refused every tool, without a word about why.
+ */
+export function refuseJobTalk({ surface }: { readonly surface: ContractTypes["Surface"] }): void {
+  if (surface === JOB_SURFACE)
+    throw new UsageError(
+      `this is the conversation of a job, and only the job works in it. \`${BRAND.command} cron history JOB\` shows what it has said. Begin a new conversation for what you want`,
+    );
+}
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
   const { tree, chosen, origin, surface = "tui" } = given;
@@ -181,6 +199,7 @@ export async function earlier(
   }
   if (second !== undefined)
     throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
+  refuseJobTalk(session);
   const tree = await new SessionTrees(system).read(session.session_id);
   if (tree.openRuns.length > 0) {
     throw new UsageError(
