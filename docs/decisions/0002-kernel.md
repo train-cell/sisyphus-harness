@@ -156,6 +156,11 @@ can take over a run that waits, is paused or is reconciled. A run whose worker d
 of a run ends with the last event of a run that has ended. A subscriber whose token expires is refused like any other caller, and a
 notification that no line can hold is kept as a blob and named in `ERR_REPLY_TOO_LARGE`; both end the connection.
 
+**Places for clients.** The kernel takes 256 clients at the same time (decision D78). Each needs two open files, so where the user may have fewer than
+1,024 of them the kernel takes a quarter, and never fewer than 64: the other files are for the ledger and for the commands in the sandbox. The client after
+the last one hears `ERR_TOO_MANY_CLIENTS`, and the connection closes. One run is up to nine clients for a moment when it begins, because each of its
+parts has a token with its own rights, so clients that find no place ask again until their time for connecting is over.
+
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.
 

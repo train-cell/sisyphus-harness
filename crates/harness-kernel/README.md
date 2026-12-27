@@ -34,7 +34,7 @@ harness-kernel --methods
   and `ERR_JSON_SIZE`, and the connection closes.
 - Every line is read with `parse_strict` rules: duplicate keys, NaN, numbers that overflow, nesting deeper than
   64 levels and lone surrogates are refused. The answer names the code.
-- Up to 64 clients at a time. A client beyond that gets one `ERR_TOO_MANY_CLIENTS` answer and the connection closes. One run is up to nine
+- Up to 256 clients at a time, or a quarter of the open files that the user may have, but never fewer than 64. A client beyond that gets one `ERR_TOO_MANY_CLIENTS` answer and the connection closes. One run is up to nine
   clients for a moment when it begins, so both clients of this repository ask again, with growing pauses, until their time for connecting is over.
 - A new connection must send `kernel.handshake` within 10 seconds. A handshaken connection that sends nothing for
   5 minutes is closed. A reply that cannot be written within 10 seconds closes the connection.

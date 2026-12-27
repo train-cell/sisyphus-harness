@@ -1,4 +1,4 @@
-"""A kernel takes 64 clients, and it has room again soon after a few runs that began together."""
+"""A full kernel has room again soon after many runs that began together."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from harness_protocol.client import KernelClient, KernelError
 from tests.harness_protocol.client_support import (
+    kernel_binary,
     kill_kernel,
     make_home,
     prepare_tokens,
@@ -18,6 +19,7 @@ from tests.harness_protocol.client_support import (
     start_kernel,
 )
 
+# So many places has a kernel whose user may have 256 open files.
 MOST = 64
 
 
@@ -25,7 +27,10 @@ MOST = 64
 def full_home() -> Iterator[tuple[Path, list[KernelClient]]]:
     home = make_home()
     prepare_tokens(home)
-    child = start_kernel(home)
+    small = home / "small-kernel.sh"
+    small.write_text(f'#!/bin/sh\nulimit -n 256 && exec "{kernel_binary()}" "$@"\n')
+    small.chmod(0o700)
+    child = start_kernel(home, program=small)
     held: list[KernelClient] = []
     try:
         held.extend(KernelClient.connect(home, "system") for _ in range(MOST))

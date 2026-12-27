@@ -1,11 +1,12 @@
-/** A kernel takes 64 clients. One run is up to nine of them for a moment, so a few runs that begin together fill it, and it has room again soon. */
-import { copyFile, mkdir } from "node:fs/promises";
+/** One run is up to nine clients for a moment, so many runs that begin together fill a kernel, and it has room again soon. */
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { KernelClient } from "../../src/client/client.ts";
 import { KernelError } from "../../src/client/errors.ts";
 import {
+  kernelBinary,
   killKernel,
   makeHome,
   type RunningKernel,
@@ -13,6 +14,7 @@ import {
   startKernel,
 } from "./support/real-kernel.ts";
 
+/** So many places has a kernel whose user may have 256 open files. */
 const MOST = 64;
 let home: string;
 let kernel: RunningKernel;
@@ -20,7 +22,10 @@ let held: KernelClient[];
 
 beforeEach(async () => {
   home = await makeHome();
-  kernel = await startKernel(home);
+  const small = join(home, "small-kernel.sh");
+  const text = `#!/bin/sh\nulimit -n 256 && exec "${kernelBinary()}" "$@"\n`;
+  await writeFile(small, text, { mode: 0o700 });
+  kernel = await startKernel(home, undefined, small);
   held = [];
   while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, as: "system" }));
 });
