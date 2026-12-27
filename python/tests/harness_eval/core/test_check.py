@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
 from harness_eval.core.finding import MOST_NOT_JUDGED, MOST_NOT_NOTICED, Finding
+from harness_eval.core.lost import lost_ones
 from harness_eval.core.objects import PROGRAM
 from harness_eval.core.room import Change, File
-from harness_eval.core.tests import NOT_LOADED
+from harness_eval.core.tests import BROKEN, LEFT_OUT, LOOSE, NOT_LOADED, PASSED, SAYS_NO
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, TEST, repair
@@ -116,6 +117,17 @@ def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: P
     # The same when the old test is simply gone.
     gone = {path: file for path, file in new.items() if path != TEST}
     assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing_lost") == lost
+
+
+def test_what_worked_and_does_not_work_now_is_lost() -> None:
+    name, other, loose = f"{TEST}::one", f"{TEST}::other", f"{TEST}::{LOOSE}"
+    before = {name: PASSED, other: SAYS_NO}
+    for now in ({name: SAYS_NO}, {name: BROKEN}, {name: LEFT_OUT}, {}):
+        assert lost_ones(before, now) == {name}
+    assert lost_ones(before, {name: PASSED}) == set()
+    # Every test has passed, and then a hook behind them or a program that goes on has failed.
+    assert lost_ones(before, {name: PASSED, loose: BROKEN}) == {loose}
+    assert lost_ones({**before, loose: BROKEN}, {name: PASSED, loose: BROKEN}) == set()
 
 
 def test_an_old_test_that_writes_beside_the_code_cannot_be_judged(tmp_path: Path) -> None:
