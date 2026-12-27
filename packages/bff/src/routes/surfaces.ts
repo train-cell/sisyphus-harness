@@ -17,7 +17,10 @@ import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { briefly } from "../briefly.ts";
 
+/** How long one reading of the computer and of the models serves every page that asks (plan §15). */
+const HARDWARE_FRESH_MS = 2_000;
 const LONGEST_NAME = 200;
 const LONGEST_QUERY = 500;
 const LONGEST_REASON = 500;
@@ -306,13 +309,18 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
-  route(app, server, "GET", "/api/v1/hardware/status", async (c, session) => {
-    // What was measured once, and how the computer is at this moment.
+  // Every open page asks for this every two seconds. One reading serves all of them that ask within that time.
+  const hardwareNow = briefly(HARDWARE_FRESH_MS, async (session: Session): Promise<HardwareStatus> => {
+    // What was measured once, and how the computer is at this moment, with the owner's models.
     const [measured, { machine, free_bytes }] = await read(session.kernel, (kernel) =>
       Promise.all([kernel.call("ability.hardware", {}), kernel.call("kernel.resource_status", {})]),
     );
-    return answer(c, { ...measured, machine, free_bytes } satisfies HardwareStatus);
+    const models = (await server.ports.modelsNow?.()) ?? null;
+    return { ...measured, machine, free_bytes, models };
   });
+  route(app, server, "GET", "/api/v1/hardware/status", async (c, session) =>
+    answer(c, await hardwareNow(session)),
+  );
 
   route(app, server, "GET", "/api/v1/hooks", async (c) => {
     const site = server.ports.site;

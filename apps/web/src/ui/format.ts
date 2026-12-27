@@ -12,6 +12,8 @@ export interface Format {
   readonly bytes: (n: number) => string;
   /** For the memory and the disk of a computer: `128 GB`. */
   readonly gigabytes: (n: number) => string;
+  /** The size of a model in memory: `4.7 GB`, or `312 MB` for a small one. */
+  readonly modelSize: (n: number) => string;
   readonly money: (usd: number) => string;
   /** Day and time. */
   readonly time: (utc: string) => string;
@@ -47,6 +49,8 @@ function formatFor(language: Language): Format {
           ? `${tenth.format(n / 1_024)} KiB`
           : `${tenth.format(n / (1 << 20))} MiB`,
     gigabytes: (n) => `${number.format(Math.round(n / (1 << 30)))} GB`,
+    modelSize: (n) =>
+      n >= 1 << 30 ? `${tenth.format(n / (1 << 30))} GB` : `${number.format(Math.round(n / (1 << 20)))} MB`,
     money: (usd) => `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`,
     time: (utc) => when.format(new Date(utc)),
   };

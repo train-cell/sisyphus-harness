@@ -12,6 +12,7 @@ import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { forksOf } from "./forks.ts";
+import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
@@ -23,6 +24,7 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
+  const models = new ModelsNowReader({ appHome: appHomeOf(io.env), recorded: () => recorded.read() });
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -82,6 +84,7 @@ export function portsOf(
             ),
         }),
     recorded: () => recorded.read(),
+    modelsNow: () => models.read(),
     forks: forksOf(io),
     costsOf: async (run_id) => {
       const { costsOfRun } = await import("../work/split.ts");

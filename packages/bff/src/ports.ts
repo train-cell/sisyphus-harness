@@ -6,6 +6,7 @@ import type { KernelClient } from "@harness/protocol";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
 import type { RecordedNumbers } from "./metrics.ts";
+import type { ModelsNow } from "./models-now.ts";
 import type {
   Begun,
   CommandLine,
@@ -573,6 +574,11 @@ export interface Ports {
    * so it answers from one reading for a while and starts nothing. Without it the page has none of them.
    */
   readonly recorded?: () => Promise<RecordedNumbers | null>;
+  /**
+   * The owner's models as this computer sees them now: which server has which model in memory, and the last call of each. Anybody who
+   * looks at the monitor asks for it; one reading serves them for two seconds. Without it the monitor has no models.
+   */
+  readonly modelsNow?: () => Promise<ModelsNow | null>;
   /** Continues a session with a new goal, as `begin` begins a run. Without it a message to a session answers unavailable. */
   readonly continueRun?: (wish: {
     readonly session_id: string;

@@ -20,6 +20,21 @@ interface Mean {
 }
 
 /**
+ * The newest call of one model of the day, with what the call measured. A number that the call did not measure is null: a call with one
+ * piece has no speed. The names of the model and of its provider are the owner's; they stand on the page and in no label of `/metrics`.
+ */
+export interface LastCall {
+  readonly provider_id: string;
+  readonly model_id: string;
+  /** When the call ended, in milliseconds since 1970. */
+  readonly ended_ms: number;
+  /** Milliseconds from the request to the first piece of the answer, or null. */
+  readonly ttft_ms: number | null;
+  /** Tokens per second from the first piece to the last, or null. */
+  readonly decode_tps: number | null;
+}
+
+/**
  * The numbers that the record of the kernel holds and this server does not (plan §15). The program that starts the server reads them. A
  * number that nobody measured is null, and is not written.
  */
@@ -36,6 +51,8 @@ export interface RecordedNumbers {
   readonly tps: Measured | null;
   readonly mape: Mean | null;
   readonly recall: Mean | null;
+  /** The newest call of each model that was made in the last 24 hours. A model that nobody called in that time has none. */
+  readonly last_calls: readonly LastCall[];
   /** `newest`: only so many changes were looked at, because there are more. */
   readonly changes: { readonly items: readonly ChangeCount[]; readonly newest: number | null };
   /** The part of the memory of this computer that is in use, from 0 to 1. */

@@ -247,3 +247,24 @@ it("starts no kernel, and keeps the last reading with its time when the kernel h
   clock.ms += 60_000;
   expect(await record.read()).toEqual(last);
 });
+
+it("says for each model its last call of today: its time to the first piece, its speed and when it ended", async () => {
+  const { clock, record } = numbers();
+  await works("Ένατο βήμα");
+  clock.ms = Date.now();
+  const [call, ...others] = (await record.read())?.last_calls ?? [];
+  expect(others).toEqual([]);
+  expect(call).toMatchObject({ provider_id: "replay", model_id: "replay-model", decode_tps: null });
+  expect(call?.ttft_ms).toEqual(expect.any(Number));
+  // The span of a call counts from the start of its run, so it ended after that run was made and before the reading.
+  const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+  expect(call?.ended_ms).toBeGreaterThanOrEqual(Date.parse(run?.created_at ?? "NaN"));
+  expect(call?.ended_ms).toBeLessThanOrEqual(clock.ms);
+});
+
+it("says nothing about a model that nobody has called today", async () => {
+  const { clock, record } = numbers();
+  await works("Δέκατο βήμα");
+  clock.ms = Date.now() + 25 * 3_600_000;
+  expect((await record.read())?.last_calls).toEqual([]);
+});

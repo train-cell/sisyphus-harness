@@ -102,7 +102,10 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   },
   {
     id: "model_facts",
-    files: ["packages/router/src/profiles/facts.ts", "packages/cli/src/models/ask-port.ts"],
+    files: [
+      "packages/router/src/profiles/facts.ts",
+      "packages/cli/src/models/ask-port.ts",
+    ],
     setting: "config/models.json",
     default: "by_setting",
     reach: "this_computer",

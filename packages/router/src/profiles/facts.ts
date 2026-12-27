@@ -46,8 +46,8 @@ interface Told {
   readonly other?: JsonValue;
 }
 
-type Values = { readonly [name: string]: unknown };
-type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
+export type Values = { readonly [name: string]: unknown };
+export type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
 
 const WAIT_MS = 1_500;
 const MOST_BYTES = 4 << 20;
@@ -191,14 +191,14 @@ function factsOf(place: ModelPlace, name: string, told: Told): ModelFacts {
   };
 }
 
-/** Asks one server. Null: it has no such answer, or nobody is there. */
-function asker(origin: string, signal: AbortSignal): Ask {
+/** Asks one server. Null: it has no such answer, or nobody is there. `waitMs` is how long one question may take. */
+export function asker(origin: string, signal: AbortSignal, waitMs = WAIT_MS): Ask {
   return async (path, body) => {
     try {
       const answer = await fetch(`${origin}${path}`, {
         headers: { accept: "application/json" },
         redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(waitMs)]),
         ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
       });
       const words = answer.ok ? await bytesOf(answer) : null;

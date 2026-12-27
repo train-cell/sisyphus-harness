@@ -1,0 +1,148 @@
+/**
+ * The monitor of the models (plan §14 "Hardware and model monitor", §15): which model each server on this computer has in memory, how fast
+ * each model was last called, and that nothing far away is asked. The page, the program, the kernel and the record are real.
+ * stands in: the replay server, for a real model, which would cost money; and the other model servers are plain HTTP servers of the test on
+ * 127.0.0.1 that speak the answers of Ollama and of a silent server.
+ */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Page } from "@playwright/test";
+import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
+import { says, text } from "../../../packages/runtime/test/support/replay.ts";
+import { closeServers, OLLAMA, type FakeServer, serve } from "../../../packages/router/test/support/server.ts";
+import { expect, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import { Stage, type Web } from "./support/stage.ts";
+
+let stage: Stage;
+let web: Web;
+let ollama: FakeServer;
+let silent: Server;
+const origin = () => new URL(web.url).origin;
+
+const PS = {
+  models: [{ name: "qwen3:8b", size: 5_200_000_000, expires_at: "2026-12-27T10:05:00Z" }],
+};
+
+test.beforeAll(async () => {
+  const shop = await Workshop.open();
+  stage = Stage.in(shop);
+  ollama = await serve({ ...OLLAMA("qwen3:8b", "sha256:aa"), "/api/ps": PS });
+  silent = createServer(() => {
+    // Never answers: the monitor gives up after a second.
+  });
+  await new Promise<void>((done) => silent.listen(0, "127.0.0.1", done));
+  const { port } = silent.address() as AddressInfo;
+  const replay = await shop.modelSays([says(text("Γεια."))]);
+  shop.models({
+    default: "replay/replay-model",
+    providers: [
+      {
+        id: "replay",
+        dialect: "openai",
+        base_url: `${replay.url}/v1`,
+        models: [{ id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 }],
+      },
+      {
+        id: "here",
+        dialect: "openai",
+        base_url: ollama.baseUrl,
+        models: [{ id: "qwen3:8b", context_window: 8_192, max_output_tokens: 1_024 }],
+      },
+      {
+        id: "hangs",
+        dialect: "openai",
+        base_url: `http://127.0.0.1:${port}/v1`,
+        models: [{ id: "silent-model", context_window: 8_192, max_output_tokens: 1_024 }],
+      },
+      {
+        id: "cloud",
+        dialect: "openai",
+        base_url: "https://models.example/v1",
+        secret: "cloud-key",
+        models: [
+          {
+            id: "big",
+            max_output_tokens: 4_096,
+            price: {
+              input_per_mtok: 3,
+              cached_input_per_mtok: 0.3,
+              output_per_mtok: 15,
+              as_of: "2026-12-01",
+            },
+          },
+        ],
+      },
+    ],
+  });
+  // One call of the replay model, so that it has a last call of today.
+  expect((await shop.cli(["run", "Ένα βήμα"])).exit).toBe(0);
+  web = await stage.web();
+}, 180_000);
+
+test.afterAll(async () => {
+  await closeServers();
+  silent.closeAllConnections();
+  await new Promise((done) => silent.close(done));
+  await stage.close();
+});
+
+async function openMonitor(page: Page): Promise<void> {
+  await signIn(page, origin(), await web.anotherCode());
+  await page.getByRole("button", { name: "This computer" }).click();
+  await expect(page.getByRole("dialog", { name: "This computer" })).toBeVisible();
+}
+
+test("says what each server on this computer has in memory, how fast each model was last, and asks no far server", async ({
+  page,
+}) => {
+  await prefers(page.context(), { theme: "dark", language: "en" });
+  await openMonitor(page);
+  const dialog = page.getByRole("dialog", { name: "This computer" });
+  await expect(dialog.getByRole("heading", { name: "Models" })).toBeVisible();
+  // The Ollama server says what is in memory: its name, its size and until when it stays.
+  await expect(dialog.getByText(/^qwen3:8b · 4\.8 GB · until /)).toBeVisible();
+  // The replay server lists its models only, so what is loaded is not known.
+  await expect(dialog.getByText("which one is loaded is not known").first()).toBeVisible();
+  // The model that was called has its first word and no speed, because its answer came in one piece.
+  await expect(dialog.getByText(/^replay-model · first word .+ · not measured · .+ ago$/)).toBeVisible();
+  await expect(dialog.getByText("not measured today").first()).toBeVisible();
+  // The silent server is said not to answer, and the far one is not asked.
+  await expect(dialog.getByText("does not answer")).toBeVisible();
+  await expect(dialog.getByText("not on this computer, so nobody asks it")).toBeVisible();
+  // The Ollama server was asked for its list and for what is in memory, and nothing else.
+  expect(ollama.asked.map((line) => line.split(" ")[1]).sort()).toEqual(["/api/ps", "/v1/models"]);
+  await isAccessible(page);
+  await picture(page, "monitor-models-wide-dark-en", true);
+});
+
+test("is read again every two seconds while it is open, and asks nothing while the page is hidden", async ({
+  page,
+}) => {
+  let asked = 0;
+  page.on("request", (one) => {
+    if (one.url().endsWith("/hardware/status")) asked += 1;
+  });
+  await prefers(page.context(), { theme: "light", language: "el" });
+  await openMonitor(page);
+  await expect.poll(() => asked).toBeGreaterThan(1);
+  // A hidden page stops asking: the page is shown as hidden, and no question leaves it.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(500);
+  const until = asked;
+  await page.waitForTimeout(5_000);
+  expect(asked).toBe(until);
+});
+
+test("keeps the models readable at 320 pixels, in Greek and with the keys", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await prefers(page.context(), { theme: "dark", language: "el" });
+  await openMonitor(page);
+  const dialog = page.getByRole("dialog", { name: "Αυτός ο υπολογιστής" });
+  await expect(dialog.getByRole("heading", { name: "Μοντέλα" })).toBeVisible();
+  await isAccessible(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
