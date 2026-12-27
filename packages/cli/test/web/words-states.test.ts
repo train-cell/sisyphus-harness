@@ -5,8 +5,12 @@
  * an idea has its own states, which the terminal does not name, so an idea's "rejected" is not a change's "rejected" (the page says "Not
  * adopted", the terminal "not taken"). That table stays one table, and this test does not read it.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { wordsIn } from "../../src/history/words.ts";
+import { compared } from "../../src/tui/changes.ts";
 
 // Each `wordsOf(en, el)` call of the pages is kept here, with the two languages it was given.
 const made = vi.hoisted(() => [] as { en: unknown; el: unknown }[]);
@@ -53,6 +57,25 @@ describe("the words of the pages and of the terminal", () => {
       );
       for (const [path, text] of [...english, ...greek])
         expect(text.trim(), path.join(".")).not.toBe("");
+    }
+  });
+
+  it("a file without lines says why in both languages", async () => {
+    const keep = mkdtempSync(join(tmpdir(), "he-"));
+    try {
+      const reasons = await Promise.all(
+        ["\0\u0001", ""].map(
+          async (text, at) => (await compared(keep, `${at}.bin`, null, text)).why,
+        ),
+      );
+      expect(reasons).toEqual(["it is no text", "it is empty"]);
+      for (const language of LANGUAGES) {
+        const words = made.map((pair) => pair[language] as { lines?: { whys?: object } });
+        const whys = words.find(({ lines }) => lines?.whys !== undefined)?.lines?.whys ?? {};
+        for (const reason of reasons) expect(Object.keys(whys)).toContain(reason);
+      }
+    } finally {
+      rmSync(keep, { recursive: true, force: true });
     }
   });
 

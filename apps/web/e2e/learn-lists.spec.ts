@@ -110,13 +110,15 @@ test("each card of the radar is a quotation with its source as text, its version
     .locator("li")
     .filter({ has: page.locator("blockquote") });
   await expect(cards).toHaveCount(2);
-  const newest = cards.first();
-  await expect(newest.locator("blockquote")).toHaveText(MARKUP);
-  await expect(newest).toContainText("New");
-  await expect(newest).toContainText("2.1.0");
-  await expect(newest.locator("code")).toHaveText("https://example.com/changelog");
-  await expect(cards.last()).toContainText("Not adopted");
-  await expect(cards.last()).toContainText("δεν ταιριάζει");
+  // Both can be of the same moment, so each is found by its words and not by its place.
+  const fresh = cards.filter({ hasText: "40% λιγότερα" });
+  const old = cards.filter({ hasText: "Παλιά ιδέα" });
+  await expect(fresh.locator("blockquote")).toHaveText(MARKUP);
+  await expect(fresh).toContainText("New");
+  await expect(fresh).toContainText("2.1.0");
+  await expect(fresh.locator("code")).toHaveText("https://example.com/changelog");
+  await expect(old).toContainText("Not adopted");
+  await expect(old).toContainText("δεν ταιριάζει");
   await expect(cards.locator("img, a")).toHaveCount(0);
   await expect(page).not.toHaveTitle(/έτρεξε/);
 });
