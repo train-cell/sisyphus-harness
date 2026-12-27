@@ -11,8 +11,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 describe.each([
-  { system: "macOS, the running time goes on through a sleep", runningThroughSleep: true },
-  { system: "Linux, the running time stands still through a sleep", runningThroughSleep: false },
+  { system: "macOS, whose running time goes on", runningThroughSleep: true },
+  { system: "Linux, whose running time stands still", runningThroughSleep: false },
 ])("SleepWatch on $system", ({ runningThroughSleep }) => {
   const start = () => {
     const clock = new SimClock("2026-12-26T08:00:00Z", { runningThroughSleep });
