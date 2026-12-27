@@ -1,0 +1,326 @@
+/**
+ * The last step of a night (plan §10.1): the harness tries a change of itself without a hand of a person. The lasting program, its kernel, the
+ * engine, the Arena and the arm are the real ones, with the open suites of this checkout: the arm is this program itself, with a home and a
+ * kernel for each attempt. A whole proof takes hours, so it is stopped here as a person stops it. `python/tests/harness_evolve/night` has the
+ * end of one.
+ * stands in: the model, which is outside of us. It answers everything with the same words, so it has forgotten what was agreed.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
+import { join, resolve } from "node:path";
+import type { SiteDaemon, SiteNight } from "@harness/bff";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { submit } from "../../runtime/test/support/kernel-run.ts";
+import { morningAfter } from "../src/daemon/improve.ts";
+import { type Hands, handsOf } from "../src/daemon/night-hands.ts";
+import { type DaemonProcess, endWithChannels, startDaemon } from "./support/daemon-process.ts";
+import { Workshop } from "./support/workshop.ts";
+
+const ROOT = resolve(import.meta.dirname, "../../..");
+const DIGEST = "a".repeat(64);
+/** Only a net: each attempt starts a program and a kernel, and other checks can make this computer many times slower. */
+const LONG = 900_000;
+
+interface Played {
+  readonly url: string;
+  /** Every request, also one that only asks who is there. */
+  readonly requests: string[];
+  /** Those that a model has to answer. */
+  answers(): number;
+  close(): Promise<void>;
+}
+
+/** A server as Ollama is one, with these models. `host` is the address at which it listens. */
+async function play(models: readonly string[], host = "127.0.0.1"): Promise<Played> {
+  const requests: string[] = [];
+  const details = { quantization_level: "Q4_K_M" };
+  const known: Readonly<Record<string, unknown>> = {
+    "/v1/models": { data: models.map((id) => ({ id, object: "model" })) },
+    "/api/tags": { models: models.map((name) => ({ name, model: name, digest: DIGEST, details })) },
+    "/api/show": { model_info: {} },
+  };
+  const server: Server = createServer(async (request, response) => {
+    requests.push(request.url ?? "");
+    const pieces: Buffer[] = [];
+    for await (const piece of request) pieces.push(piece as Buffer);
+    if (request.url !== "/v1/chat/completions") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(known[request.url ?? ""] ?? { models: [] }));
+      return;
+    }
+    const head = { id: "a", object: "chat.completion.chunk", created: 1, model: models[0] };
+    const delta = { role: "assistant", content: "Δεν θυμάμαι τι είχαμε πει." };
+    const usage = {
+      ...{ prompt_tokens: 400, completion_tokens: 40, total_tokens: 440 },
+      prompt_tokens_details: { cached_tokens: 0 },
+    };
+    const lines = [
+      { ...head, choices: [{ index: 0, delta, finish_reason: null }] },
+      { ...head, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+      { ...head, choices: [], usage },
+    ];
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    for (const line of lines) response.write(`data: ${JSON.stringify(line)}\n\n`);
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((done) => server.listen(0, host, done));
+  return {
+    url: `http://${host}:${(server.address() as AddressInfo).port}`,
+    requests,
+    answers: () => requests.filter((url) => url === "/v1/chat/completions").length,
+    close: () =>
+      new Promise((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
+  };
+}
+
+let shop: Workshop;
+let served: Played[];
+const closing: (() => Promise<void>)[] = [];
+
+beforeEach(async () => {
+  shop = await Workshop.open();
+  shop.sensors("idle");
+  served = [];
+});
+
+afterEach(async () => {
+  for (const close of closing.splice(0)) await close();
+  for (const one of served) await one.close();
+  await shop.close();
+});
+
+const serving = async (models: readonly string[], host?: string): Promise<Played> => {
+  const made = await play(models, host);
+  served.push(made);
+  return made;
+};
+const provider = (id: string, { url }: Played, ...models: object[]) => ({
+  ...{ id, dialect: "openai", base_url: `${url}/v1` },
+  models,
+});
+const local = (id: string) => ({ id, context_window: 128_000 });
+/** What the kernel has to know before a night, made by the supports of the engine. */
+const inHome = (...words: string[]) =>
+  execFileSync(
+    join(ROOT, ".venv/bin/python"),
+    ["-m", "tests.harness_evolve.night.home", shop.at.home, ...words],
+    { cwd: join(ROOT, "python"), stdio: ["ignore", "ignore", "inherit"] },
+  );
+const measured = (provider: string, model: string) =>
+  inHome("measured", provider, model, DIGEST, "Q4_K_M");
+const set = async (flag: string, value: string) => {
+  const said = await shop.cli(["flags", "set", flag, value]);
+  expect(said.exit, said.err).toBe(0);
+};
+const hands = (): Promise<Hands> =>
+  handsOf({
+    ...{ appHome: shop.at.home, system: shop.at.system },
+    signal: new AbortController().signal,
+  });
+const status = async (): Promise<SiteDaemon> =>
+  (await shop.cli(["daemon", "status", "--json"])).json() as SiteDaemon;
+
+describe("with what a night works", () => {
+  it("takes the model of the person as the arm, and another measured one as the critic", async () => {
+    const here = await serving(["small", "able"]);
+    const models = [local("small"), local("able")];
+    shop.models({ default: "here/small", providers: [provider("here", here, ...models)] });
+    // Nobody has measured any of them, so nobody may judge a change.
+    expect(await hands()).toEqual({
+      hands: [],
+      without: [{ code: "no_critic", model: "here/small" }],
+    });
+
+    measured("here", "able");
+    await set("context.compaction", "on");
+    await set("voice.speak", "on");
+    const found = await hands();
+    expect(found.without).toEqual([]);
+    expect(found.hands.map(({ model, critic }) => [model, critic.model])).toEqual([
+      ["here/small", "here/able"],
+      // Nobody else is measured, so it judges its own work, and the record of the night says so.
+      ["here/able", "here/able"],
+    ]);
+    const [first] = found.hands;
+    expect(first?.arm).toMatchObject({ adapter: "generic", local: true, model_id: "here/small" });
+    expect(first?.server).toEqual({ host: "127.0.0.1", port: Number(new URL(here.url).port) });
+    const command = first?.arm.command as string[];
+    expect(command).toContain("{part}");
+    const folder = command[command.indexOf("--settings") + 1] ?? "";
+    const read = (name: string) => JSON.parse(readFileSync(join(folder, name), "utf8"));
+    expect(read("models.json").providers[0].models.map(({ id }: { id: string }) => id)).toEqual([
+      "small",
+    ]);
+    // The switches that count in a run, and none of the engine, of a channel or of the owner.
+    expect(read("flags.json")).toEqual({ "context.compaction": true });
+    // Nobody was asked for an answer for all this.
+    expect(here.answers()).toBe(0);
+
+    // The same settings are the same arm, and a proof goes on only with the same one.
+    expect((await hands()).hands[0]?.arm).toEqual(first?.arm);
+    await set("context.compaction", "off");
+    expect((await hands()).hands[0]?.arm).not.toEqual(first?.arm);
+  });
+
+  it("asks no model that costs money or is somewhere else, until the owner names an amount", async () => {
+    const elsewhere = Object.values(networkInterfaces())
+      .flatMap((all) => all ?? [])
+      .find(({ family, internal }) => family === "IPv4" && !internal)?.address;
+    const price = {
+      ...{ input_per_mtok: 3, cached_input_per_mtok: 0.3, output_per_mtok: 15 },
+      as_of: "2026-12-01",
+    };
+    const here = await serving(["dear"]);
+    const far = elsewhere === undefined ? null : await serving(["far"], elsewhere);
+    const providers = [
+      provider("here", here, { ...local("dear"), price }),
+      ...(far === null ? [] : [provider("far", far, { ...local("far"), price })]),
+    ];
+    shop.models({ default: "here/dear", providers });
+    const names = ["here/dear", ...(far === null ? [] : ["far/far"])];
+    measured("here", "dear");
+    expect(await hands()).toEqual({
+      hands: [],
+      without: names.map((model) => ({ code: "not_local", model })),
+    });
+    expect(here.answers()).toBe(0);
+    // The other computer has not even heard a question who is there.
+    if (far !== null) expect(far.requests).toEqual([]);
+
+    // The switch for trials with a real model is another yes. This one has an amount, and only the owner sets it.
+    await set("trust.night_dollars", "20");
+    const [dear] = (await hands()).hands;
+    expect(dear).toMatchObject({ model: "here/dear", arm: { local: false } });
+    expect(JSON.parse(readFileSync(dear?.prices ?? "", "utf8")).prices).toHaveProperty([
+      "here/dear",
+    ]);
+    expect(dear?.critic.command).toContain("--max-cost");
+  });
+
+  it("says that the server does not answer, or that there is no model at all", async () => {
+    shop.models({ providers: [] });
+    expect((await hands()).without).toEqual([{ code: "no_model", model: "" }]);
+    const gone = await serving(["small"]);
+    shop.models({ providers: [provider("here", gone, local("small"))] });
+    await gone.close();
+    expect((await hands()).without).toEqual([{ code: "no_answer", model: "here/small" }]);
+  });
+});
+
+describe("a night of the lasting program", () => {
+  const started = async (): Promise<DaemonProcess> => {
+    const daemon = await startDaemon(shop.env as Record<string, string>);
+    closing.push(() => endWithChannels(daemon));
+    return daemon;
+  };
+  /** The engine and everything below it, by the home in their commands. */
+  const atWork = () =>
+    execFileSync("ps", ["-axwwo", "command="], { encoding: "utf8", maxBuffer: 64 << 20 })
+      .split("\n")
+      .filter((line) => line.includes("harness_evolve") || line.includes("ours.ts"))
+      .filter((line) => line.includes(shop.at.home));
+  const lastNight = async (): Promise<SiteNight | undefined> => (await status()).nightly.nights[0];
+  const ends = (): number => {
+    const trials = join(shop.at.home, "evals", "trials");
+    if (!existsSync(trials)) return 0;
+    const journals = readdirSync(trials, { recursive: true, encoding: "utf8" });
+    return journals
+      .filter((name) => name.endsWith("attempts.jsonl"))
+      .flatMap((name) => readFileSync(join(trials, name), "utf8").split("\n"))
+      .filter((line) => line !== "" && line.includes('"event":"end"')).length;
+  };
+  const proposing = async (): Promise<void> => {
+    await set("evolve.observe", "on");
+    await set("evolve.propose", "on");
+    await shop.at.owner.call("guards.set_killswitch", {
+      evolution_enabled: true,
+      growth_enabled: true,
+    });
+    await set("daemon.night_hour", String(new Date().getHours()));
+  };
+
+  it(
+    "without a weakness asks no model, and says so once",
+    async () => {
+      const here = await serving(["small"]);
+      shop.models({ default: "here/small", providers: [provider("here", here, local("small"))] });
+      await proposing();
+      await started();
+      await expect.poll(lastNight, { timeout: LONG }).toMatchObject({ code: "no_case", steps: [] });
+      // Not even who is there: nothing had to be tried.
+      expect(here.requests).toEqual([]);
+      const said = await shop.cli(["history", "--nights"]);
+      expect(said.out).toContain("Nothing was tried");
+    },
+    LONG,
+  );
+
+  it(
+    "tries a change by itself, stops for a person within seconds, and goes on after them",
+    async () => {
+      const here = await serving(["small", "able"]);
+      const models = [local("small"), local("able")];
+      // The weakness was seen in a model of this provider (`evolve_support.py`).
+      shop.models({ default: "local/small", providers: [provider("local", here, ...models)] });
+      measured("local", "able");
+      inHome("weakness");
+      await proposing();
+      const daemon = await started();
+
+      await expect.poll(ends, { timeout: LONG, interval: 500 }).toBeGreaterThanOrEqual(1);
+      const { changes } = (await shop.cli(["history", "--changes", "--json"])).json() as {
+        changes: unknown[];
+      };
+      expect(changes, "one change was proposed").toHaveLength(1);
+
+      await submit(shop.at.system, "run-of-a-person");
+      const since = performance.now();
+      await expect.poll(atWork, { timeout: LONG, interval: 200 }).toEqual([]);
+      // The look for a person comes every 2 seconds, and the engine has 8 to end what it started.
+      expect(performance.now() - since).toBeLessThan(15_000);
+      const night = await lastNight();
+      expect(night?.code).toBe("goes_on");
+      expect(night?.steps.map(({ what, result }) => [what, result])).toEqual([
+        ["reproduce", "shown"],
+        ["propose", "proposed"],
+        ["prove", "stopped"],
+      ]);
+      const [shown, , proof] = night?.steps ?? [];
+      // Our own program was the arm, and its counts came through.
+      expect(shown?.tokens).toBeGreaterThanOrEqual(440 * 6);
+      expect(proof).toMatchObject({ model: "local/small", critic: "local/able", cost_usd: 0 });
+      // It is told in both languages, without a word of the conversation.
+      const greek = await shop.cli(["daemon", "status"], {
+        env: { ...shop.env, LANG: "el_GR.UTF-8" },
+      });
+      expect(greek.out).toContain("τι δοκίμασε το harness");
+      expect(greek.out).toContain("ξαναέδειξε την αδυναμία");
+      expect(greek.out).not.toContain("δουλειά 0");
+
+      const [asked, made] = [here.answers(), ends()];
+      await shop.at.system.call("run.cancel", { run_id: "run-of-a-person", reason: "the test" });
+      await expect.poll(ends, { timeout: LONG, interval: 500 }).toBeGreaterThan(made);
+      expect(here.answers()).toBeGreaterThan(asked);
+      // As a power cut: whoever worked for it ends by itself, and the record stays readable.
+      await daemon.kill();
+      await expect.poll(atWork, { timeout: 60_000, interval: 200 }).toEqual([]);
+      expect((await lastNight())?.steps.at(-1)?.result).toBe("stopped");
+      // Nothing of it is in use.
+      const { items } = await shop.at.system.call("store.list_artifacts", { limit: 100 });
+      expect(items.map(({ current_sha256 }) => current_sha256)).toEqual([null]);
+    },
+    LONG,
+  );
+});
+
+it("a message about the night goes out in the morning and wakes nobody up", () => {
+  expect(morningAfter(new Date(2026, 11, 28, 3, 40))).toEqual(new Date(2026, 11, 28, 8));
+  const late = new Date(2026, 11, 28, 9, 5);
+  expect(morningAfter(late)).toEqual(late);
+});

@@ -219,7 +219,7 @@ async function engineSees(id: string): Promise<boolean> {
   return JSON.parse(stdout) as boolean;
 }
 
-/** The two that switch nothing on: a number of the person for the nightly work, whose steps have switches of their own. */
+/** The two that are not 0 when nothing is set: a number of the person for the nightly work, whose steps have switches of their own. */
 const OTHER_NUMBERS: Readonly<Record<string, string>> = {
   [NIGHT_HOUR.flag_id]: "5",
   [NIGHT_MINUTES.flag_id]: "60",

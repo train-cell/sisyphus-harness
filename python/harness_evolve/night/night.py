@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -96,6 +97,7 @@ class Night:
         *,
         tasks: Tasks | None = None,
         generator: Path = GENERATOR,
+        least_free: int = LEAST_FREE,
     ) -> None:
         """`hands`: with what to work. `tasks`: other ones than those of this program."""
         self._system = system
@@ -104,6 +106,8 @@ class Night:
         self._hands = hands
         self._tasks = tasks
         self._generator = generator
+        self._least_free = least_free
+        self._night = night
         self._book = Book(app_home, clock, night)
         self._proposer = Proposer(system, app_home, clock)
         self._paused = ""
@@ -112,6 +116,34 @@ class Night:
 
     def look(self) -> Json:
         """Whether there is anything to do, before anybody looks for a model. It asks none."""
+        with self._alone():
+            return self._look()
+
+    def go(self) -> Json:
+        """Does it, and says what came of it."""
+        with self._alone():
+            return self._go()
+
+    @contextmanager
+    def _alone(self) -> Iterator[None]:
+        """One night at a time in a home. Two of them would bring two new changes, slow each other
+        down and write over the record of each other. The kernel opens the lock again when this
+        connection ends, so a night that was killed keeps nobody out."""
+        lock: Json = {"locks": [{"kind": "resource", "name": "the night"}], "owner": "evolve"}
+        try:
+            self._system.call("guards.acquire_lock", lock)
+        except KernelError as problem:
+            if problem.code != "ERR_LOCKED":
+                raise
+            raise EvolveFailure(PAUSED, "another night works in this home") from None
+        try:
+            # Whoever worked here until now has written more into it.
+            self._book = Book(self._home, self._clock, self._night)
+            yield
+        finally:
+            self._system.call("guards.release_lock", lock)
+
+    def _look(self) -> Json:
         if (why := self._closed()) is not None:
             return self._book.end(why)
         left: list[Said] = []
@@ -121,8 +153,7 @@ class Night:
         found = said(words.READY, what=task.what)
         return {"code": found.code, "said": found.text}
 
-    def go(self) -> Json:
-        """Does it, and says what came of it."""
+    def _go(self) -> Json:
         if (why := self._closed() or self._missing()) is not None:
             return self._book.end(why)
         left: list[Said] = []
@@ -150,7 +181,8 @@ class Night:
                 except KernelError as problem:
                     if problem.code != "ERR_LOCKED":
                         raise
-                    left.append(said(words.WAITS, part=candidate["artifact_id"]))
+                    # A person proves it by hand now. Another proof beside it would slow both down.
+                    return self._book.end(said(words.WAITS, part=candidate["artifact_id"]))
             if self._is_over or (candidate is not None and task.case is not None):
                 break
         if failed is not None:
@@ -227,9 +259,9 @@ class Night:
         if not self._generator.is_file():
             return said(words.NO_TASKS)
         free = self._system.call("kernel.resource_status", {})["free_bytes"]
-        if free is not None and free < LEAST_FREE:
+        if free is not None and free < self._least_free:
             text = f"{free / 1e9:.1f}"
-            return said(words.NO_ROOM, free=text, needed=f"{LEAST_FREE / 1e9:.0f}")
+            return said(words.NO_ROOM, free=text, needed=f"{self._least_free / 1e9:.0f}")
         if self._hands.all:
             return None
         code, model = next(iter(self._hands.without), (words.NO_MODEL, ""))
@@ -289,6 +321,10 @@ class Night:
             works = None if asks is None else run_of(self._system, works_of(asks))
             cost = None if works is None else works["contract"]["caps"].get("max_cost_usd")
             left = allowed
+        # The estimate comes from the runs in which the weakness was seen. When a model that costs
+        # money has cost nothing there, or has no price now, nobody has counted, and 0 fits always.
+        if hand.prices is None or not cost:
+            cost = None
         if cost is not None and cost <= left:
             return None
         shown = ("nobody knows how many", "άγνωστο πόσα") if cost is None else f"{cost:.2f}"

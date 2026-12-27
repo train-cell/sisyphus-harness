@@ -15,9 +15,12 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
+from harness_evolve.night import Night, hands_in
 from harness_evolve.night.book import FOLDER
+from harness_evolve.propose.part import listed
 from harness_evolve.switches import OBSERVE, PROPOSE
 from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import Json, Task, a_work
@@ -138,6 +141,11 @@ class Nights:
         found: Json = json.loads(out)
         return found
 
+    def inside(self, *hands: Json, **more: Any) -> Night:
+        """The same engine in this process, for what a test cannot do to a computer."""
+        given = hands_in(self.hands(*(hands or (self.hand(),))))
+        return Night(self.desk.system, self.desk.home, self.desk.clock, DAY, given, **more)
+
     def works(self, *hands: Json, day: str = DAY) -> Json:
         return self.night("--hands", str(self.hands(*(hands or (self.hand(),)))), day=day)
 
@@ -151,10 +159,9 @@ class Nights:
         """How often the arm was started."""
         return len(self.asked.read_text().splitlines()) if self.asked.exists() else 0
 
-    def live(self) -> list[Json]:
-        """What is in use, besides what comes with the program."""
-        organs = self.desk.system.call("store.list_organs", {"limit": 100})["items"]
-        return [one for one in organs if one.get("promoted")]
+    def in_use(self) -> dict[str, str | None]:
+        """Each part that the store knows, with the version that is in use, if there is one."""
+        return dict(listed(self.desk.system))
 
     def waits_until(self, is_so: Callable[[], bool], what: str) -> None:
         end = time.monotonic() + PATIENCE_S

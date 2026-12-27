@@ -2,11 +2,12 @@
  * The lasting program on the page of away mode (plan §13, point 5): whether it runs, which job ran last and how it ended, which comes next, and what
  * waits for the person. It is the same answer that `daemon status` gives in the terminal, and nothing is started or changed from here.
  */
-import type { SiteDaemon } from "@harness/bff/wire";
+import type { SiteDaemon, SiteNight, SiteNightStep } from "@harness/bff/wire";
 import { useDaemon } from "../../api/daemon.ts";
 import { useSigned } from "../../api/session.ts";
 import { useFrameWords } from "../../app/words.ts";
 import { useFormat } from "../../ui/format.ts";
+import { useLayout } from "../../ui/layout.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { CommandLine, Fact, Facts, LinkButton, State } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
@@ -68,6 +69,11 @@ function Shown({ view }: { view: SiteDaemon }) {
         <Fact name={words.night}>
           <Night night={view.nightly} />
         </Fact>
+        {view.nightly.nights.length > 0 && (
+          <Fact name={words.tried}>
+            <Tried nights={view.nightly.nights} />
+          </Fact>
+        )}
         <Fact name={words.waits}>
           <Waiting waiting={view.waiting} />
         </Fact>
@@ -114,6 +120,48 @@ function Night({ night }: { night: SiteDaemon["nightly"] }) {
     night.next === null ? words.nightSoon : words.nightNext(format.time(night.next)),
     ...(night.failed.length === 0 ? [] : [words.nightFailed(night.failed.join(", "))]),
     ...(night.unfinished.length === 0 ? [] : [words.nightLeft(night.unfinished.join(", "))]),
+  ];
+  return <>{said.join(" · ")}</>;
+}
+
+/** What the harness has tried for itself in the last nights: the sentence of the engine, and each step with its time, its tokens and its end. */
+function Tried({ nights }: { nights: readonly SiteNight[] }) {
+  const words = useAwayWords();
+  const language = useLayout(({ language }) => language);
+  return (
+    <ul className="space-y-3">
+      {nights.map(({ night, said, steps }) => (
+        <li key={night} className="space-y-1">
+          <p className="text-secondary">{words.triedNight(night)}</p>
+          <p>{said[language] === "" ? words.triedStopped : exposed(said[language])}</p>
+          <ul className="text-secondary">
+            {steps.map((step) => (
+              <li key={`${step.what} ${step.about} ${step.began_utc}`}>
+                <Step step={step} />
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Step({ step }: { step: SiteNightStep }) {
+  const words = useAwayWords();
+  const format = useFormat();
+  const { what, about, part, seconds, attempts, tokens, cost_usd, result, why } = step;
+  const end = words.triedEnd[result] ?? words.triedNone(result);
+  const said = [
+    `${words.triedWhat[what] ?? what} (${exposed(part ?? about)}): ${end}${why === null ? "" : `, ${exposed(why)}`}`,
+    ...(seconds === null ? [] : [format.duration(seconds * 1000)]),
+    ...(attempts === null ? [] : [words.triedAttempts(format.number(attempts))]),
+    // Making a proposal asks no model as long as fixed rules write it.
+    ...(what === "propose"
+      ? []
+      : [words.triedTokens(tokens === null ? null : format.number(tokens))]),
+    ...(cost_usd === null || cost_usd === 0 ? [] : [format.money(cost_usd)]),
+    ...(step.critic_is_another === false ? [words.triedSameCritic] : []),
   ];
   return <>{said.join(" · ")}</>;
 }

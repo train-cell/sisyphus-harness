@@ -26,7 +26,7 @@ def test_a_weakness_becomes_a_proposal_and_a_word_of_the_gate_without_a_person(
     nights.went_wrong()
     assert nights.night("--look")["code"] == "ready"
     assert nights.requests() == 0
-    before = nights.live()
+    assert nights.in_use() == {}
 
     told = nights.works()
     assert [(one["what"], one["result"]) for one in told["steps"]] == [
@@ -48,7 +48,8 @@ def test_a_weakness_becomes_a_proposal_and_a_word_of_the_gate_without_a_person(
     assert (shown["cost_usd"], proven["cost_usd"]) == (0.0, 0.0)
     assert shown["seconds"] > 0 and proven["seconds"] > 0
     assert (proven["critic"], proven["critic_is_another"]) == ("local/other", True)
-    assert nights.live() == before
+    # The store knows the part now, and no version of it is in use.
+    assert nights.in_use() == {proposed["artifact_id"]: None}
     assert nights.record() == told
 
     # The same night begins no second one, and tomorrow this change does not come back.
