@@ -24,7 +24,8 @@ pub struct OrganMetrics {
     pub state: OrganState,
     /// An organ that was never used is old only from this moment on.
     pub state_since_utc: String,
-    /// The state that it had until then. None for a new account, and for one of an older program.
+    /// The state that it had until then. Only `archived` and `disabled` say that it was away: a new version of an active one begins its days
+    /// again and gives `active`. None for a new account, and for one of an older program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_before: Option<OrganState>,
     pub pinned: bool,

@@ -282,7 +282,7 @@
         },
         "state_before": {
           "$ref": "#/$defs/OrganState",
-          "description": "The state that it had until state_since_utc. Absent for a new account, and for one that an older program wrote."
+          "description": "The state that it had until state_since_utc. Only archived and disabled say that it was away: a new version of an active one gives active. Absent for a new account, and for one that an older program wrote."
         },
         "pinned": {
           "type": "boolean",
