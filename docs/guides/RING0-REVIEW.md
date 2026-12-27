@@ -88,12 +88,11 @@ and the seal still fits.
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
 happened, and the protected parts still change. State of 2026-12-27, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 50 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
-- **15 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
+- 52 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
+- **8 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
   2026-12-27, and `*` means that `policy/ring0.toml` is one of them:
-  `build/M5.3-judge` 97\*, `build/M5.5` 52, `build/M5.5-export` 53, `build/M5.6` 45, `build/state-before` 55,
-  `build/M6.4` 7, `build/M6.5` 1, `build/M6.5-worker` 65, `build/M7.4` 88\*, `build/M7.4-pages` 140\*,
-  `build/M7.6` 7, `build/otlp` 24, `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 93\*. Many of them hold the same commits.
+  `build/M5.3-judge` 97\*, `build/M5.5-export` 76, `build/M7.4-pages` 88\*, `build/M7.6` 1, `build/otlp` 25,
+  `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 95\*. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,

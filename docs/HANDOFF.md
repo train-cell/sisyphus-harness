@@ -114,10 +114,10 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-27, after the landing of M7.7, M8.5 and M8.2. 50 of 61 chunks are on main. Build gates M0 to M4 have passed
+State of 2026-12-27, after the landing of M6.4 and M5.6. 52 of 61 chunks are on main. Build gates M0 to M4 have passed
 (tags `m0-build` to `m4-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
-Decision D54: finished chunks land as one batch, all or none. The last full check was green, on 8fb433aeb: 18,221 tests, and 15,814 of them once
-more without a network. The part of the start that says why a kernel did not begin (M1.1-R215) was written by the orchestrator and still waits for its second reader. README, CHANGELOG and this page have changed since then, and they count as checked
+Decision D54: finished chunks land as one batch, all or none. The last full check was green, on 45de3905b: 19,225 tests. The last
+run of the whole check without a network was on e7b0306c1, on 2026-12-26, with 15,814 tests. Four tests in two files that wait for a program to end were red on the busy computer and green in the second look alone (D53). Why such a program took more than half a minute is not known yet. README and CHANGELOG have changed since then, and they count as checked
 files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
 The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
@@ -128,19 +128,16 @@ A commit whose title begins with `wip:` holds work whose tests were not seen gre
 
 | Branch | Commit | What | State |
 |---|---|---|---|
-| `build/M5.2` | on main | gap detector and `/grow`, with scenario A3 | its code and its tests are on main, both reviews are done. It does not count as finished: scenario G1 as one whole run is still to be built |
-| `build/M5.3-judge` | c019bb879 | the harness changes its own program: its judge (D69) | the second review is at work and measures the judge on real old commits; then a third reader |
-| `build/new-structure` | 7186a2265 | scenario G2: a reader for a language that the harness did not know | all points of the first review are repaired; its stories have to run once, then the second review |
-| `build/M5.5`, `build/M5.5-export` | e5768a040, 2ab27d68d | overlay of a person, updates, export (D63) | reviewed; one repair of a test waits for the owner, see below |
-| `build/M5.6`, `build/state-before` | 8e5343e77 | the count of tokens learns from what a provider reports; the ledger knows in which state a part was before it was put away | both reviews said yes; it lands after M6.5, because of the order of its migrations |
-| `build/M6.4` | in `build/M6.5-worker` | WhatsApp with a played transport, and the answer to a change of the harness on it (D67) | all reviews done; it lands with M6.5. No real account is ever paired here |
-| `build/M6.5-worker` | 2ad0d0214 | the program that stays on, jobs with a time, away mode | a last reader is at work. One row stays open after its landing: that the night also proposes and proves changes |
-| `build/M7.4-pages` | b9e138d2f | the pages about what the harness has learned | its builder repairs what it has found itself, then two reviews |
-| `build/M7.6` | c9348e812 | the page for a phone (`wip`) | built for the most part; five rows open, then its review |
-| `build/otlp` | 2e192cf86 | the optional forwarding of spans to a collector (D72) | first review yes; second one yes once its last runs are green |
-| `build/monitor` | 2bfee0a2c | loaded models, speed and queue in the Studio (`wip`) | half built |
+| `build/G1` | 7a4405780 | scenario G1 as one whole run, the last row of M5.2 (`wip`) | at work. The code and the tests of M5.2 are on main, and both of its reviews are done |
+| `build/M5.3-judge` | 9f63fe195 | the harness changes its own program: its judge (D69) | the second review is at its end and measures the judge on real old commits; then a third reader |
+| `build/new-structure` | b9b2ac8ee | scenario G2: a reader for a language that the harness did not know | its stories run once more with a repair for long names of files; then the second review |
+| `build/M5.5-export` | dc8241c6b | overlay of a person, updates, export (D63) | reviewed and joined with the batch of today; it lands after M5.3 |
+| `build/night-improves` | fd2e92a46 | the last row of M6.5: at night the engine proposes and proves changes (`wip`) | at work. Everything else of M6.5 is on main: the program that stays on, jobs with a time, away mode |
+| `build/M7.4-pages` | 6b25fe473 | the pages about what the harness has learned | the last reader is at work |
+| `build/M7.6` | bac475ca7 | the page for a phone (`wip`) | its reviewer ends it; then one more reader |
+| `build/otlp` | 45361acd4 | the optional forwarding of spans to a collector (D72) | both reviews said yes; joined with the batch of today, and its tests run once more before it lands |
+| `build/monitor`, `build/requests-now` | 2bfee0a2c, begun | loaded models, speed and queue in the Studio (`wip`), and the method of the kernel that counts the requests | half built |
 | `build/extras-1` | e7c076c20 | small things that other harnesses have: `bench lower`, `@` files, a sign at the end, own keys (`wip`) | the first is done, the others are written and were never run |
-| `build/room-for-clients` | begun | a client waits a moment when the kernel has no place for one more, so several runs may begin at once | written with its tests; one of them and the second reader are open |
 | `build/M8.1` | 1a5baa67b | release, install, upgrade and going back | reviewed and repaired; 12 of its 44 rows wait for other parts |
 | `build/M8.3` | bc00278c0 | the guides, in English and Greek | written; needs its review and the rows that wait for M8.1 |
 
@@ -155,18 +152,19 @@ The whole plan was read against the work on 2026-12-25. These demands had been f
 - `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
   little any more. What it found missing in `policy/ring0.toml` and in the git hook is repaired since gate M1 (D65). "Local" in the
   switch for automatic promotion still means only "has the token of the owner".
-- §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is built on `build/otlp` (D72). Nothing clears old frames and spans
-  by itself yet (M6.5).
+- §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is built on `build/otlp` (D72). The lasting program clears old frames and spans at
+  the end of each night (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
 - Found by reading the guides against the code: no command
-  makes or starts a job with a time, uses the voice or calls the curator; `doctor --json` shows the path of the app folder, and
+  uses the voice or calls the curator (jobs with a time have `cron` and `daemon` since M6.5); `doctor --json` shows the path of the app folder, and
   `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in `policy/ring0.toml`;
   `schemas/README.md` speaks of generated types as if they were still to come.
 - The further checks of H14 have no rows for M1, M2 and M5 to M8. `scripts/gate.py` does not ask for them, `scripts/trace.py --all` does.
 
-- Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
-- `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
-  empties it. The work that is committed is safe.
+- `/away on|off` in WhatsApp and on the phone page: §13 wants it there too, and only the terminal, the Studio and the desktop app have it.
+  The chat says that it comes later. It has an order of its own.
+- `fseventsd`, a service of macOS, grew to 143 GB of memory on 2026-12-27 while the tests made and deleted very many files. The owner let it be
+  ended once, macOS began it again empty, and no restart was needed. It can grow again: look at it with `top -o mem`.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
@@ -178,9 +176,6 @@ The permission system of the build refused these steps, and nobody does them in 
 - One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
   handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
   examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.
-- One repair of a test of M5.5 (2026-12-26): `python/tests/harness_evolve/overlay/test_export_second_look.py`, two comments and some descriptions.
-  M5.5 does not land without it, and the gates of M5 and M8 need M5.5.
-- One step of the review of M8.1 (2026-12-26): a command that writes open approvals into the ledger of a test, to see an upgrade with them.
 - One step of the search for stand-ins in the tests (2026-12-24): a small shell program that plays `npm`, `pnpm`, `yarn`, `bun`, `make` and
   `git`, `packages/runtime/test/support/programs.ts`, and the tests of learning (`packages/runtime/test/learning/`) with the real kernel and
   its sandbox, one of them with a dangerous command that the kernel has to refuse. Until then those tests keep their stand-ins, and the list
