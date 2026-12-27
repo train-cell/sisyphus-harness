@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from harness_eval.core.finding import Finding
 from harness_eval.core.known import Known
-from harness_eval.core.person import SOMEBODY, hides, words_of_the_person
+from harness_eval.core.person import SOMEBODY, hides, words_in, words_of_the_person
 from tests.harness_protocol.client_support import REPO_ROOT
 
 WORDS = {
@@ -50,6 +50,15 @@ def test_the_words_of_a_person_are_taken_out(said: str, left: str) -> None:
 
 def test_without_a_word_nothing_changes() -> None:
     assert hides(set())("a b") == "a b"
+
+
+def test_every_name_of_the_person_is_one_of_the_words() -> None:
+    names = {"Μαρία Περιφάνη", "Mary", "Lu Wu", ""}
+    assert words_in("/srv/people/mari", "m_p", names, "mac7.local", "m.p@example.com") == {
+        *("/srv/people/mari", "mari", "m_p", "mac7.local", "mac7", "m.p@example.com", "m.p"),
+        # A short family name is a part of too many words.
+        *(*names, "Περιφάνη"),
+    }
 
 
 def test_the_words_come_from_this_computer(tmp_path: Path) -> None:

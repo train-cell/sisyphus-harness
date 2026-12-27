@@ -344,7 +344,7 @@ def _cargo(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) -
                 hung |= {f"{file}::{name}": BROKEN for name in hanging}
                 again.append((file, _without(one, hanging)))
             else:
-                found |= _rust_results(file, heard, why)
+                found |= rust_results(file, heard, why)
         built = again
     found |= {f"{file}::{NOT_LOADED}": BROKEN for file, _ in built}
     return found | hung
@@ -356,7 +356,7 @@ def _without(one: Program, names: Iterable[str]) -> Program:
     return replace(one, words=[*before, *skipped, "--exact"])
 
 
-def _rust_results(file: str, heard: Heard, why: Why) -> Results:
+def rust_results(file: str, heard: Heard, why: Why) -> Results:
     """What one program has written. Its lines, their numbers at the begin and at the end and the
     exit code have to say the same."""
     lines = _RUST_LINE.findall(heard.out)
