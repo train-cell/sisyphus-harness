@@ -116,6 +116,7 @@ describe("a call is refused", () => {
 
   it("with what the tool adds for a model whose arguments do not fit, and only then", () => {
     const asked: unknown[] = [];
+    // stands in: a tool of packages/tools that explains itself, because the runtime does not know the tools.
     const helpful: ToolShape = {
       ...(tools.get("edit") as ToolShape),
       explains: (values) => {

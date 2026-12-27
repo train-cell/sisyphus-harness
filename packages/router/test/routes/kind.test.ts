@@ -28,6 +28,13 @@ const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Rename the review page", "refactor"],
   ["Add a fixture for the parser", "feature"],
   ["Fixes needed in the parser", "bug_fix"],
+  // Whoever says that nothing may change asks for no repair, whatever is wrong.
+  ["Look around and tell me what is wrong here. Do not change anything.", "research"],
+  ["Tell me why the login fails, without changing any file", "research"],
+  ["Κοίτα το έργο και πες μου τι είναι λάθος. Μην αλλάξεις τίποτα.", "research"],
+  ["Βρες το λάθος χωρίς να αλλάξεις κανένα αρχείο", "research"],
+  ["Fix the crash. Do not change the tests", "bug_fix"],
+  ["Διόρθωσε το σφάλμα και μην αλλάξεις τα τεστ", "bug_fix"],
   // Whoever begins with something new says in it what may go wrong. A repair is named as one.
   [
     "Write a small to-do program: wrong use says in one line what is wrong and ends with exit code 2",

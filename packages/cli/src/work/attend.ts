@@ -129,10 +129,7 @@ async function aroundOf(
       own: await readOwn(appHome),
       hookFolders: await hookFoldersLive(kernel, appHome),
     },
-    asking: {
-      ...{ owner: () => kernel.owner(), sitting, look, patienceMs, word },
-      showsEvents: lines !== undefined && stage === undefined && output.form === "human",
-    },
+    asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
     ...(reviewer === undefined ? {} : { reviewer }),

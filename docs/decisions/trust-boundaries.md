@@ -16,6 +16,13 @@ without it.
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
   to a folder outside the project. A command whose rules all say `reads_only` gets no place to write in any mode. So a kernel that is killed during
   `ls` leaves no question whether something was changed.
+- **Whoever only looks is not asked** (12-28). A first run with a real model was asked about `cat README*`, `wc -l src/*.py`, `sed -n '1,80p' a.py` and
+  `python3 --version`, and where nobody sat it did without them. So a rule can say `patterns` (its words may be patterns for files), `most_words` and
+  `{lines}`, and all of it only for an allowance; `patterns` only with `reads_only`, whose sandbox has no place to write. A pattern is looked at
+  twice: its letters may not spell a name that nobody may read, whether such a file is there or not, and each file that it means now is judged by its
+  own name, links too. What comes a moment later meets the sandbox. Not for `file`, `find`, `sort`, `git`: the name of a file can look like an option
+  of theirs that writes. Rejected: braces, variables and `~` in a pattern (the shell does more with them than put in names), and an allowance for `jq`
+  and `awk`, whose programs can show the environment or start others.
 - **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about
   what it writes. So these are lines of the profile, whatever the command is: Ring 0, `.git`, hidden parts, what no rule lets anybody read
   (`Engine::unreadable`), and what no command may change (`Engine::unwritable`): the write patterns of every rule that says `deny` and of every rule

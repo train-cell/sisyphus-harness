@@ -160,7 +160,8 @@ sisyphus watch last
 
 **Modes.** `ask` asks before every change, and you get it when you name none. `plan` changes nothing. `accept-edits` changes files of the
 project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
-not on the list of known harmless ones is asked about, and key files stay closed.
+not on the list of known harmless ones is asked about, and key files stay closed. On that list are commands that only look, such as `ls`,
+`cat README*`, `sed -n 1,80p FILE`, `rg`, `git status` and `node --version` ([the whole list](../../defaults/permissions/default.toml)).
 
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write` and `bash`, and no MCP server. With `--tools none` it
 can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.

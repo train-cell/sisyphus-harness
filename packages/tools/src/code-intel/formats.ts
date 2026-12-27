@@ -42,22 +42,20 @@ function anchored(code: Code): EditFormat {
     name: "anchored",
     shows: "an anchor before each line",
     hasOwnMarks: true,
-    how: "Give the digest that read showed. from and to are the anchors of the first and the last line; without to it is one line. after adds lines below an anchor (start: at the top). old in place of anchors is exact text that stands in the file once. text is whole lines; an empty text deletes. All edits of a call are for the file as it was read.",
+    how: "Give the digest that read showed; edits with old alone need none. from and to are the anchors of the first and the last line; without to it is one line. after adds lines below an anchor (start: at the top). old in place of anchors is exact text that stands in the file once. text is whole lines; an empty text deletes. All edits of a call are for the file as it was read.",
     properties: {
       digest: { type: "string" },
       edits: listOf({ from: string, to: string, after: string, old: string, text: string }, "text"),
     },
-    required: ["digest", "edits"],
-    explains: ({ digest, edits }) => {
+    required: ["edits"],
+    explains: ({ edits }) => {
       const all = Array.isArray(edits) ? edits : [];
       const lacksText = all.some(
         (edit) => typeof edit === "object" && edit !== null && !("text" in edit),
       );
-      const parts = [
-        ...(isText(digest) ? [] : [DIGEST_IS]),
-        ...(lacksText ? [`the new lines go into text. to is the anchor of the last old line`] : []),
-      ];
-      return parts.length === 0 ? null : `${parts.join(". ")}.`;
+      return lacksText
+        ? "the new lines go into text. to is the anchor of the last old line."
+        : null;
     },
     async lines(file, range, signal) {
       const shown: ShownLine[] = [];
@@ -76,9 +74,11 @@ function anchored(code: Code): EditFormat {
       return shown;
     },
     async apply(file, values, signal) {
-      mustBeFor(file, values.digest);
       const edits = values.edits as readonly Values[];
       const marks = edits.flatMap(({ from, to, after }) => [from, to, after]).filter(isText);
+      // Old text that stands in the file once is a place in any version of it. An anchor is one in the version that was read.
+      if (values.digest !== undefined) mustBeFor(file, values.digest);
+      else if (marks.length > 0) throw wrong(`${DIGEST_IS}.`);
       const numbers = marks.filter((mark) => mark.startsWith(NUMBER));
       if (numbers.length > 0) return byNumbers(file, values.digest, edits);
       const parts = edits.map(partOf);
