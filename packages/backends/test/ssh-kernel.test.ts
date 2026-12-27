@@ -3,7 +3,7 @@
  * model reads, and what it reads when nothing has begun there. What the kernel itself promises is tested in
  * `crates/harness-kernel/tests/place_remote.rs`.
  */
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
@@ -66,6 +66,20 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     const done = await callHidden(at, NAME, { place: "build-box", command: ["true"] });
     expect(done).toMatchObject({ ok: false, code: "ERR_AUTH_FAILED" });
     expect(done.text).toContain("add its public half there");
+  });
+
+  it("does not send the user to the key when only the folder there is closed", async () => {
+    const there = await otherComputer();
+    const at = await worldOf(there);
+    const closed = join(there.place.folder, "closed");
+    mkdirSync(closed);
+    chmodSync(closed, 0o000);
+    const values = { place: "build-box", command: ["true"], folder: "closed" };
+    const done = await callHidden(at, NAME, values);
+    chmodSync(closed, 0o700);
+    expect(done).toMatchObject({ ok: false, code: "ERR_CONNECTION" });
+    expect(done.text).toContain("Permission denied");
+    expect(done.text).not.toContain("add its public half");
   });
 
   it("believes no command that writes the words with which nothing has begun", async () => {
