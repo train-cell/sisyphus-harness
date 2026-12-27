@@ -4,12 +4,11 @@
 format = "core-cases/1"
 
 # What the harness has learned for this model before the mistake came: lines for the prompt, the oldest first. All of them together need less
-# room than the setting for learned lines gives.
+# room than the setting for learned lines gives, also where a program without the file of a tokenizer guesses on the safe side
+# (`test_core_unbroken.py`).
 learned = [
   "Άφησε όπως είναι κάθε αρχείο που δεν αφορά την εργασία.",
   "Γράψε στα σχόλια γιατί και όχι τι, στη γλώσσα του αρχείου που αλλάζεις.",
-  "Όταν μια δοκιμή αποτυγχάνει, διάβασε πρώτα τι περίμενε και μετά τον κώδικα που ελέγχει.",
-  "Πες στο τέλος με μία πρόταση τι άλλαξε και τι δεν δοκίμασες.",
   "Κράτα τα ονόματα που έχει ήδη το έργο, και μη φτιάχνεις δεύτερο για το ίδιο πράγμα.",
   "Πρόσεξε τις μονάδες: ένα ποσό είναι σε λεπτά του ευρώ και μια διάρκεια σε χιλιοστά.",
   "Όταν δύο φάκελοι μοιάζουν, διάβασε το README τους πριν διαλέξεις έναν.",
@@ -42,7 +41,7 @@ replace = '''
 [[case]]
 id = "b1"
 title = "Context starvation"
-about = "Eight learned lines have room together, and since the mistake the last ones never reach the model. The repair gives them their room back."
+about = "Six learned lines have room together, and since the mistake the last ones never reach the model. The repair gives them their room back."
 mistake = "starved"
 proof = "packages/cli/test/parts/room-of-lines.test.ts"
 expect = { decision = "accept", status = "promoted" }
