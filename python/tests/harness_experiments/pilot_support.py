@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,7 +27,8 @@ def a_bench(folder: Path, patch: pytest.MonkeyPatch) -> Iterator[Bench]:
     patch.setenv("HARNESS_SENSORS", str(quiet_computer(folder / "home")))
     out = folder / "out"
     out.mkdir()
-    base = short_base(folder.name[-6:].strip("_-") or "x")
+    # Not the name of the test: the same test can run in another checkout at the same time.
+    base = short_base(secrets.token_hex(3))
     with alone(out / "at-work", base):
         yield Bench(out, base, lambda _: None, is_quick=True)
 
