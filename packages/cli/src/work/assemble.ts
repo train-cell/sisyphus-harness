@@ -74,6 +74,7 @@ import {
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { isLoopback } from "../models/settings.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
@@ -102,7 +103,7 @@ import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
-import { type Setup, setupOfRun } from "./story.ts";
+import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
 
@@ -666,7 +667,7 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 }
 
 async function startServers(
-  { setup, own, appHome, asking, note, signal }: WorkOptions,
+  { setup, own, appHome, asking, staysHome, note, signal }: WorkOptions,
   contract: TaskContract,
   judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
   opened: Opened,
@@ -677,7 +678,12 @@ async function startServers(
     ...own.servers,
     ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
   ];
-  const servers = found.map(({ settings }) => settings);
+  // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
+  const isAway = ({ settings }: (typeof found)[number]) =>
+    staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
+  for (const { settings } of found.filter(isAway))
+    note(`the server ${settings.name} is not there, ${AT_HOME}`);
+  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
   const hasPerson = mayAllow(asking.sitting);
   if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))

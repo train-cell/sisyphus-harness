@@ -193,6 +193,8 @@ says where it stands.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
 larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
 says what kind of task it is when the program would see it otherwise, and `--local-only` keeps the whole conversation on this computer, until you name a model elsewhere.
+Until then no model of another computer plans, works or reviews, and there is no browser, no other computer and no tool server with an address elsewhere.
+A tool server that is a program on this computer starts only with your yes, and nothing of ours can hold back what that program sends.
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits

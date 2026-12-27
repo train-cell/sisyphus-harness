@@ -2,7 +2,7 @@
  * The places of the owner through the program itself (plan H9, D71): how they are stored, and what a run sees of them. The program and the
  * kernel are the real ones. stands in: the replay server, for a real model, which would cost money, and `docker` (see its own first lines).
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type Daemon, IMAGE, newDaemon } from "../../backends/test/support/place-world.ts";
@@ -235,6 +235,46 @@ describe("a run", () => {
     expect(answers(server.player.requests)).toContain("container_run");
     expect(answers(server.player.requests)).not.toContain("remote_run");
     expect((await found()).answer).toContain("remote_run");
+  });
+
+  it("has no tool server on another computer either, and keeps the one that is here", async () => {
+    const at = join(shop.at.home, "config/mcp.json");
+    // Nobody answers at either address, and a call to the first one stays here too: it is this computer by a name that says nothing of it.
+    const [far, near] = [{ url: "https://0.0.0.0:9/mcp" }, { url: "http://127.0.0.1:9/mcp" }];
+    writeFileSync(at, JSON.stringify({ mcpServers: { far, near } }));
+    try {
+      const free = await found();
+      expect(free.said).toContain("the server far is not there: ");
+      expect(free.said).toContain("the server near is not there: ");
+      const home = await found("--local-only");
+      expect(home.said).toContain(
+        "the server far is not there, because nothing of this conversation may",
+      );
+      expect(home.said).toContain("the server near is not there: ");
+      const next = await found("--continue");
+      expect(next.said).toContain(
+        "the server far is not there, because nothing of this conversation may",
+      );
+    } finally {
+      rmSync(at);
+    }
+  });
+
+  it("says that the word ends when the person names a model on another computer", async () => {
+    await found("--local-only");
+    const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
+    const price = { input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 5 };
+    file.providers.push({
+      ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
+      models: [{ id: "big", price: { ...price, as_of: "2026-12-01" } }],
+    });
+    shop.limits({ day: { max_cost_usd: 1_000 } });
+    shop.models(file);
+    // Its key is missing, so nothing is asked there.
+    const named = await cli("run", "Και μετά;", "--continue", "--model", "far/big");
+    expect(named.err.replaceAll(/\s+/g, " ")).toContain(
+      "--local-only ends here, because you have named far/big, which is on another computer",
+    );
   });
 
   it("is free of that word when the person has named a model on another computer", () => {

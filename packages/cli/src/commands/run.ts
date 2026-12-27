@@ -46,7 +46,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { AT_HOME, heldIn, keepsHome, staysHere, storyOf } from "../work/story.ts";
+import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -175,7 +175,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const kind = textOf(given, "kind");
   // What a conversation holds stays on this computer until the person names another place for it. A new version of a model that is on this
   // computer is no other place.
-  const localOnly =
+  const staysByModel =
     given.options["local-only"] === true ||
     ((byName === undefined || (isAgreed && again?.isLocal === true)) &&
       before !== null &&
@@ -199,11 +199,18 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       : {
           before: { model: before.model, tokens: await heldIn(system, before.contract, story) },
         }),
-    ...{ ...allOff, localOnly, note, signal: io.interrupted },
+    ...{ ...allOff, localOnly: staysByModel, note, signal: io.interrupted },
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
   });
   const { model } = one;
   mustBeUsable(model);
+  const staysHome =
+    given.options["local-only"] === true ||
+    (before !== null && story !== null && keepsHome(before.contract, story, model));
+  const ends = story === null ? null : homeEnds(story, model);
+  if (ends !== null) note(ends);
+  // Another model of this computer opens the way to it and to no planner or reviewer elsewhere.
+  const localOnly = staysByModel || staysHome;
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   const cast = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
@@ -263,9 +270,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     origin === undefined &&
     mode !== "plan" &&
     isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows);
-  const staysHome =
-    given.options["local-only"] === true ||
-    (before !== null && story !== null && keepsHome(before.contract, story, model));
   if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);

@@ -18,7 +18,7 @@ import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, recordOfChoice, routedOf } from "../work/route.ts";
 import { waysOn, whatChanged } from "../work/same-model.ts";
-import { AT_HOME, heldIn, keepsHome, staysHere, storyOf } from "../work/story.ts";
+import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
 import type { Choices, Last } from "./choices.ts";
 import { contractFor } from "./words.ts";
 
@@ -124,11 +124,12 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   const file = await readModels(appHome);
   const changes = mode !== "plan";
   // What a conversation holds stays on this computer until the person names another place for it.
-  const localOnly = named === undefined && staysHere(last.contract, story);
+  const staysByModel = named === undefined && staysHere(last.contract, story);
   // Each server has its own time to answer.
   const { signal } = new AbortController();
   const chosen = await chooseForRun({
-    ...{ system, appHome, file, root, goal, caps, preference, note, changes, localOnly, signal },
+    ...{ system, appHome, file, root, goal, caps, preference, note, changes, signal },
+    localOnly: staysByModel,
     places: [],
     ...(named === undefined ? {} : { named }),
     before: { model: last.model, tokens: await heldIn(system, last.contract, story) },
@@ -138,6 +139,11 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   const what =
     named !== undefined || story.setup === null ? null : whatChanged(story.setup, chosen.model);
   if (what !== null) throw new PersonNeeded(`${what}. The message waits. ${waysOn(chosen.model)}`);
+  const staysHome = keepsHome(last.contract, story, chosen.model);
+  const ends = homeEnds(story, chosen.model);
+  if (ends !== null) note(ends);
+  // Another model of this computer opens the way to it and to no planner or reviewer elsewhere.
+  const localOnly = staysByModel || staysHome;
   tell(announced(chosen, caps));
   const noKey = await keyMissing(chosen.model, system);
   if (noKey !== null) tell(noKey);
@@ -152,7 +158,6 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   if (cast.way.plan !== null) tell(wayText(cast.way.choice, cast.planner, chosen.model.name));
   // In another mode the checks are other ones, and none of them asks a model.
   const acceptance_checks = mode === contract.mode ? contract.acceptance_checks : [];
-  const staysHome = keepsHome(contract, story, chosen.model);
   const wantsBrowser = changes && isOn(OWN_TOOL_FLAGS.browser.flag_id, chosen.model.info.id, rows);
   if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
   const tools = { hasBrowser: wantsBrowser && !staysHome, staysHome };

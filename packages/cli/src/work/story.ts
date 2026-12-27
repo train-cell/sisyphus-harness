@@ -185,6 +185,15 @@ export function keepsHome(
   return isLocal && (setup === null ? privacy.local_only : setup.stays_home === true);
 }
 
+/** What the person hears when that word ends with the model that they have named. Null when it goes on, or was never said. */
+export function homeEnds(
+  { setup }: Pick<Story, "setup">,
+  { isLocal, name }: { readonly isLocal: boolean; readonly name: string },
+): string | null {
+  if (setup?.stays_home !== true || isLocal) return null;
+  return `--local-only ends here, because you have named ${name}, which is on another computer`;
+}
+
 /** Tokens of a conversation: what its last answer was asked with, and the answer itself. */
 function heldBy(story: Story): number {
   const usage = story.turns.findLast((turn) => turn.usage !== null)?.usage;
