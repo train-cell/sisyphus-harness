@@ -77,11 +77,11 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `prompt_budget` | What the model reads about the tools is not too long. This step starts code of the program, so it runs where the code of the change runs |
 | `lint_rust`, `build_rust` | The same as the steps above for Rust, when the change has some |
-| `new_tests` | The new tests pass, and in the same files also the old ones that worked before. When the wall was the reason for a no, it says what a test cannot do there. An old test that did not work before is no new one, also with other words in it |
+| `new_tests` | The new tests pass, and in the same files also the old ones that worked before. When the words of the error show that the wall was the reason for a no, it says what a test cannot do there. An old test that did not work before is no new one, also with other words in it, and neither is any test of a file that the base cannot load behind the wall |
 | `asks_the_code` | The new tests pass on the same code in other words, each time that it comes. The judge puts it three times among the wrong versions, in an order that it draws by lot, and writes every version in the same way. So nobody knows the right one by its text, its folder, its date or the number of runs |
-| `red_first` | At least one of them fails without the change, in an assertion |
-| `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
-| `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version |
+| `red_first` | At least one of them fails without the change, in an assertion. Only when the old code cannot begin it, because it uses something new, the functions without anything in them are asked instead |
+| `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file and drawn by lot when there are more, without the tests that a file of Rust can hold itself: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. And it is to say no again: a few of the noticed mistakes, drawn by lot, come once more later, and the same test has to say no to the same one. When one no does not come again, all others have to. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
+| `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version, both times that this one comes |
 | `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted |
 | `report` | The reports of the tests can be believed. See below |
 | `tested_tree` | After all of this the files are still the ones that were sent |
@@ -94,8 +94,8 @@ The receipt names the commit that the change was judged on. A receipt without on
 - `not_run` names the languages that the change does not touch, with the number of their test files.
 - `not_noticed` names each place in the new lines where a small mistake was noticed by no new test. It also names the files in which nobody has made one,
   such as a table, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
-- `known_before` is the number of mistakes that left the count, with the files of the old tests that noticed them. Such a test has passed twice on the right code
-  first, and it is asked as it stands in the base. At most six files are asked, those that know most of the changed code, for at most twenty minutes.
+- `known_before` is the number of mistakes that left the count, with the files of the old tests that noticed them. Such a test has passed
+  three times on the right code, which stands among the mistakes by lot here too, and it is asked as it stands in the base. At most six files are asked, those that know most of the changed code, for at most twenty minutes.
 
 They are no reason to refuse a change, and nobody hides them: `REPORT.md` of the bundle has all of it. `scripts/check.sh --full` on your branch runs
 them all.
@@ -144,6 +144,9 @@ The code of a change works in the same programs as the tests that judge it. So t
 - **Behave well only while it is judged.** Behind the wall there is no network, no home and no history of yours, and code can see that. `asks_no_test` finds the plain
   questions and no hidden ones. Such code looks strange to whoever reads it: it puts a word together out of pieces, looks for the name
   of a test, or does something else when an address or a folder is not there.
+- **Be lucky.** Code and tests can find out how often they were started, and what time it is. So a test can say no in every fourth run, whatever the version is. When it
+  honestly notices 12 mistakes of 20, that helps it to the 16 that are enough in four of a thousand trials, and with only five or ten mistakes in up to four of a hundred.
+  A test that notices nothing gets nowhere with it.
 - **Use what the tests do not ask.** The judge knows what the old tests know, and what the new ones ask. It looks for small mistakes in the new
   lines, and not for what is missing in them. One mistake of five may stay unnoticed, and `not_noticed` says where.
 - **Answer the new tests by a list.** The tests and the code have one author. Tests that ask for three numbers, and code that knows just these
@@ -151,6 +154,8 @@ The code of a change works in the same programs as the tests that judge it. So t
   The old tests, the comparison on tasks and the critic see more.
 - **Break something now and then.** An old test that fails on the new code is asked once more, because a busy computer makes good tests fail too. What goes wrong only
   sometimes can get past that.
+- **Take something away.** The judge makes its mistakes in new lines, and a line that is gone has none. Only an old test that asks about it says no. So a check of the
+  core that no old test knows can go, and nobody hears of it. Look at the lines with a minus first.
 - **Hide a word of yours.** The search for private words finds them in every usual form, and not when somebody has written them backwards or as numbers.
 - **Disturb a test beside it.** Four test programs work at the same time in one folder for temporary files. One of them can end another or change its
   files there. Then a good change looks bad.
@@ -167,6 +172,8 @@ So read each line of the patch that starts a program, writes a file or knows a t
 - A change that only takes lines away, or only fills a table, has no line in which the judge could make a mistake. A count of nothing is a no, so such a change is
   yours to make too.
 - A new test that reads the text of the code, or a file of it, is refused by `asks_the_code`. Ask what the code does.
+- A new test that fails now and then, for example because a busy computer needs longer than it waits, is refused too. It is asked on the right code six times,
+  and a word is final: a test with `retry` that passes at its second try has failed.
 - A new test that uses the memory that programs share, or a lock with a name such as those of `multiprocessing`, cannot pass behind the wall.
 - A new file in the top folder, a new package in `python/` and a new hidden file belong to a person.
 - When the code uses a new function already while it is loaded, the version with nothing in its functions cannot be loaded. If the old code has
