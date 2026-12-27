@@ -3,8 +3,8 @@
  * sealed, and only when the person has typed what they allow. Off needs nothing but a click.
  */
 import type { MethodResults } from "@harness/protocol";
-import { useState } from "react";
-import { useChange } from "../../api/change.ts";
+import { type ReactNode, useState } from "react";
+import { type Sent, useChange } from "../../api/change.ts";
 import { Outcome } from "../../ui/consequence.tsx";
 import { Dialog } from "../../ui/dialog.tsx";
 import { TextField } from "../../ui/fields.tsx";
@@ -15,14 +15,46 @@ import { useLearnWords } from "./words.ts";
 export type Switches = MethodResults["guards.killswitch_status"];
 export type AutoPromote = Switches["autopromote"];
 
+/**
+ * What stands beside a switch after an answer. A press that was repeated gets the answer of the first time, and the switch can have moved
+ * since: then what was read counts, and not what was answered. An answer that could not be read again (`isOld`) says nothing new.
+ */
+export function SwitchSaid({
+  state,
+  isOn,
+  isOld,
+  done,
+}: {
+  state: Sent<boolean>;
+  isOn: boolean;
+  isOld: boolean;
+  done: ReactNode;
+}) {
+  const { kill, movedSince, itIsNow } = useLearnWords().safety;
+  if (state.at === "done" && state.answer !== isOn && !isOld)
+    return (
+      <Notice role="alert" tone="warn" sign="ask" title={movedSince}>
+        <p>{itIsNow(isOn ? kill.on : kill.off)}</p>
+      </Notice>
+    );
+  return <Outcome state={state} done={done} />;
+}
+
+/** The answer of the kernel about one switch. */
+export const answerOf = <T,>(state: Sent<T>, isOnIn: (answer: T) => boolean): Sent<boolean> =>
+  state.at === "done" ? { at: "done", answer: isOnIn(state.answer) } : state;
+
 /** As a person types it: without a space at the ends, and in any case. */
 const plainly = (text: string): string =>
   text.normalize("NFC").trim().replaceAll(/\s+/g, " ").toLocaleLowerCase();
 
 export function AutoSwitch({
   state: { switched_on, may_promote, unsealed },
+  isOld,
 }: {
   state: AutoPromote;
+  /** The page could not read it again. */
+  isOld: boolean;
 }) {
   const usual = useWords();
   const words = useLearnWords().safety.auto;
@@ -105,11 +137,11 @@ export function AutoSwitch({
         </div>
       </Dialog>
       {!isOpen && (
-        <Outcome
-          state={state}
-          {...(state.at === "done"
-            ? { done: state.answer.switched_on ? words.nowOn : words.nowOff }
-            : {})}
+        <SwitchSaid
+          state={answerOf(state, (answer) => answer.switched_on)}
+          isOn={switched_on}
+          isOld={isOld}
+          done={state.at === "done" && (state.answer.switched_on ? words.nowOn : words.nowOff)}
         />
       )}
     </div>

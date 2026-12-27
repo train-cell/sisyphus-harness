@@ -9,14 +9,13 @@ import { useChange } from "../../api/change.ts";
 import { useList, useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { Outcome } from "../../ui/consequence.tsx";
 import { Switch } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
-import { type AutoPromote, AutoSwitch } from "../learn/auto-switch.tsx";
+import { type AutoPromote, AutoSwitch, answerOf, SwitchSaid } from "../learn/auto-switch.tsx";
 import { FindingLine } from "./finding.tsx";
 import { useSettingsWords } from "./words.ts";
 
@@ -58,6 +57,7 @@ function Switches() {
             label={words.overview.evolution.label}
             about={words.overview.evolution.about}
             isOn={kill.evolution_enabled}
+            isOld={found.isError}
             facts={words.overview.evolution}
             field="evolution_enabled"
           />
@@ -65,10 +65,13 @@ function Switches() {
             label={words.overview.growth.label}
             about={words.overview.growth.about}
             isOn={kill.growth_enabled}
+            isOld={found.isError}
             facts={words.overview.growth}
             field="growth_enabled"
           />
-          <Loaded found={promote}>{(auto) => <Promote state={auto} />}</Loaded>
+          <Loaded found={promote}>
+            {(auto) => <Promote state={auto} isOld={promote.isError} />}
+          </Loaded>
         </div>
       )}
     </Loaded>
@@ -80,12 +83,15 @@ function KillSwitch({
   label,
   about,
   isOn,
+  isOld,
   facts,
   field,
 }: {
   label: string;
   about: string;
   isOn: boolean;
+  /** The page could not read it again. */
+  isOld: boolean;
   facts: { defaultText: string; cost: string; back: string };
   field: "evolution_enabled" | "growth_enabled";
 }) {
@@ -110,13 +116,18 @@ function KillSwitch({
         <Fact name={words.common.costLabel}>{facts.cost}</Fact>
         <Fact name={words.common.backLabel}>{facts.back}</Fact>
       </Facts>
-      <Outcome state={change.state} done={words.common.saved} />
+      <SwitchSaid
+        state={answerOf(change.state, (answer) => answer[field])}
+        isOn={isOn}
+        isOld={isOld}
+        done={words.common.saved}
+      />
     </div>
   );
 }
 
 /** The same switch as under "Safety and limits", with the same words to type: there is no short way around them. */
-function Promote({ state }: { state: AutoPromote }) {
+function Promote({ state, isOld }: { state: AutoPromote; isOld: boolean }) {
   const words = useSettingsWords();
   const facts = words.overview.promote;
   return (
@@ -125,7 +136,7 @@ function Promote({ state }: { state: AutoPromote }) {
         <h3 className="font-medium">{facts.label}</h3>
         <p className="text-secondary">{facts.about}</p>
       </div>
-      <AutoSwitch state={state} />
+      <AutoSwitch state={state} isOld={isOld} />
       <Facts>
         <Fact name={words.common.defaultLabel}>{facts.defaultText}</Fact>
         <Fact name={words.common.costLabel}>{facts.cost}</Fact>

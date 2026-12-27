@@ -135,7 +135,7 @@ function Question({ one, waits, keep }: { one: AnyChange; waits: boolean; keep: 
           </Loaded>
         </>
       )}
-      <Answers yes={yes.state} no={no.state} one={one} />
+      <Answers yes={yes.state} no={no.state} one={one} view={view.data} />
       {asks && (
         <div className="flex flex-wrap items-start gap-3">
           {isWhole && (
@@ -237,8 +237,22 @@ interface Opened {
 /** The states of a change whose yes the kernel has written down. */
 const TAKEN: readonly RolloutStory["status"][] = ["approved", "shadow", "canary", "promoted"];
 
+/** The states that a change does not leave any more. */
+const ENDED: readonly CandidateView["standing"][] = ["rejected", "undecided", "rolled_back"];
+
 /** What the kernel has answered. A yes that came too late, and one that another window was faster than, say how the change stands now. */
-function Answers({ yes, no, one }: { yes: Sent<RolloutStory>; no: Sent<unknown>; one: AnyChange }) {
+function Answers({
+  yes,
+  no,
+  one,
+  view,
+}: {
+  yes: Sent<RolloutStory>;
+  no: Sent<unknown>;
+  one: AnyChange;
+  /** How the change stands, as it was read after the answer. */
+  view: CandidateView | undefined;
+}) {
   const words = useLearnWords().approve;
   const changeWords = useChangeWords();
   if (yes.at === "done") {
@@ -247,6 +261,17 @@ function Answers({ yes, no, one }: { yes: Sent<RolloutStory>; no: Sent<unknown>;
       return (
         <div role="alert">
           <NotCounted status={changeWords.states[status]} reason={reason} />
+        </div>
+      );
+    // A press that was repeated gets the answer of the first time. The change can have been taken back since, and then nothing goes on.
+    if (view !== undefined && ENDED.includes(view.standing))
+      return (
+        <div role="alert">
+          <NotCounted
+            title={words.movedSince}
+            status={changeWords.states[view.standing]}
+            reason={view.story.reason}
+          />
         </div>
       );
     return (
@@ -277,11 +302,19 @@ function NowAt({ one }: { one: AnyChange }) {
   return <NotCounted status={states[data.standing]} reason={data.story.reason} />;
 }
 
-function NotCounted({ status, reason }: { status: string; reason: string | null }) {
+function NotCounted({
+  status,
+  reason,
+  title,
+}: {
+  status: string;
+  reason: string | null;
+  title?: string;
+}) {
   const words = useLearnWords().approve;
   const language = useLayout((layout) => layout.language);
   return (
-    <Notice tone="warn" sign="ask" title={words.notCounted}>
+    <Notice tone="warn" sign="ask" title={title ?? words.notCounted}>
       <p>{words.standsNow(status)}</p>
       {reason !== null && <p>{exposed(reasonText(reason, language))}</p>}
     </Notice>

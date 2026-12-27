@@ -49,6 +49,7 @@ export function ConsequenceButton<Body extends object, T>({
   about,
   yes,
   done,
+  said,
   onOpen,
   onClose,
   children,
@@ -64,6 +65,8 @@ export function ConsequenceButton<Body extends object, T>({
   /** The act in the button, never only "yes". */
   yes: string;
   done?: ReactNode;
+  /** For a page that says itself how it went, in the place of the usual words. */
+  said?: ReactNode;
   /** For a question about something that can change meanwhile: what the person sees now is what the answer is about. */
   onOpen?: () => void;
   onClose?: () => void;
@@ -109,7 +112,7 @@ export function ConsequenceButton<Body extends object, T>({
           </Button>
         </div>
       </Dialog>
-      {!isOpen && <Outcome state={state} {...(done === undefined ? {} : { done })} />}
+      {!isOpen && (said ?? <Outcome state={state} {...(done === undefined ? {} : { done })} />)}
     </>
   );
 }

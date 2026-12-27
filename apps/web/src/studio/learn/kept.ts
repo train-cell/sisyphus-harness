@@ -17,6 +17,12 @@ export function useKept<T>(items: readonly T[], keyOf: (one: T) => string) {
     ...kept.filter((one) => !isIn(items, one)).map((one) => ({ one, isHere: false })),
     ...items.map((one) => ({ one, isHere: true })),
   ];
-  const keep = (one: T) => setKept((before) => (isIn(before, one) ? before : [...before, one]));
+  // As it stands now: what was kept of an earlier question is over.
+  const keep = (one: T) =>
+    setKept((before) =>
+      isIn(before, one)
+        ? before.map((other) => (keyOf(other) === keyOf(one) ? one : other))
+        : [...before, one],
+    );
   return { all, keep };
 }

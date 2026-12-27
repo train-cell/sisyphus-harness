@@ -3,8 +3,9 @@
  * asked, whatever happens elsewhere and whatever became of an answer that got lost. And a read that failed is no answer: the page says that it
  * could not read, and never that there is nothing. The kernel and the program are the real ones.
  */
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
-import { ruleId } from "../../../packages/cli/src/parts/rules.ts";
+import { policyId, ruleId } from "../../../packages/cli/src/parts/rules.ts";
 import {
   Changes,
   ruleOf,
@@ -14,6 +15,10 @@ import {
   switchesOf,
 } from "../../../packages/cli/test/support/changes.ts";
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
+import {
+  killKernel,
+  startKernel,
+} from "../../../packages/protocol/test/client/support/real-kernel.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { settled } from "./support/looks.ts";
 import { expect, prefers, signIn, test } from "./support/pages.ts";
@@ -166,4 +171,212 @@ test("the page of a change follows it: what was taken back elsewhere has no butt
   await changes.takeBack("lesson-open");
   await expect(page.getByRole("main").getByText("taken back").first()).toBeVisible(NEXT_LOOK);
   await expect(take).toHaveCount(0, NEXT_LOOK);
+});
+
+/** The first request to this address is done by the kernel, and its answer never comes. Gives the numbers of all commands that were sent. */
+async function losesTheFirstAnswer(page: Page, address: RegExp): Promise<string[]> {
+  const sent: string[] = [];
+  // stands in: a line that breaks after the kernel has done it and before its answer has come.
+  await page.route(address, async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    if (sent.push(route.request().postDataJSON().command_id) > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  return sent;
+}
+const region = (page: Page, name: string): Locator => page.getByRole("region", { name });
+const nobodyKnows = (page: Page) =>
+  expect(dialog(page).getByRole("alert")).toContainText("nobody knows whether it was done");
+
+test("an answer that comes late does not say 'off' of a switch that somebody has turned on again meanwhile", async ({
+  page,
+}) => {
+  await opens(page, "/learn/safety");
+  await losesTheFirstAnswer(page, /\/api\/v1\/killswitch$/);
+  await kill(page)
+    .getByRole("button", { name: /^Turn off ?: Adding new parts$/ })
+    .click();
+  const yes = dialog(page).getByRole("button", { name: "Yes, turn it off" });
+  await yes.click();
+  await nobodyKnows(page);
+  await stage.shop.at.owner.call("guards.set_killswitch", { growth_enabled: true });
+  await expect(kill(page)).toContainText("Adding new parts: on", NEXT_LOOK);
+  // The kernel gives the answer of the first time: it was off then. The page has read since that it is on.
+  await yes.click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(kill(page).getByRole("alert")).toContainText("It has moved again since your answer");
+  await expect(kill(page).getByRole("alert")).toContainText("It is on now.");
+  await expect(page.getByText("The kernel says: it is off.")).toHaveCount(0);
+  // The next press is a new wish, and it counts.
+  await kill(page)
+    .getByRole("button", { name: /^Turn off ?: Adding new parts$/ })
+    .click();
+  await yes.click();
+  await expect(kill(page).getByRole("status")).toContainText("The kernel says: it is off.");
+  expect(await switches()).toMatchObject({ growth_enabled: false });
+  await stage.shop.at.owner.call("guards.set_killswitch", { growth_enabled: true });
+});
+
+test("a yes whose answer got lost is not called in use when the change was taken back meanwhile", async ({
+  page,
+}) => {
+  await changes.waits("ch-gone", policyId("model-gone"), settingOf(0.7, 3_000));
+  await opens(page, "/learn/approve");
+  await losesTheFirstAnswer(page, /\/candidates\/ch-gone\/approve$/);
+  await entry(page, "ch-gone")
+    .getByRole("button", { name: /^Yes, try it/ })
+    .click();
+  const yes = dialog(page).getByRole("button", { name: "Yes, try it" });
+  await yes.click();
+  await nobodyKnows(page);
+  await changes.takeBack("ch-gone");
+  await yes.click();
+  const said = entry(page, "ch-gone").getByRole("alert");
+  await expect(said).toContainText("The change stands now: taken back.");
+  await expect(page.getByText("The kernel has written down your yes.")).toHaveCount(0);
+});
+
+test("a yes counts once, also when the kernel was begun again between the lost answer and the next press", async ({
+  page,
+  context,
+}) => {
+  await changes.waits("ch-again", policyId("model-again"), settingOf(0.8, 3_000));
+  await opens(page, "/learn/approve");
+  const sent = await losesTheFirstAnswer(page, /\/candidates\/ch-again\/approve$/);
+  await entry(page, "ch-again")
+    .getByRole("button", { name: /^Yes, try it/ })
+    .click();
+  const yes = dialog(page).getByRole("button", { name: "Yes, try it" });
+  await yes.click();
+  await nobodyKnows(page);
+  const before = await changes.story("ch-again");
+  // The page asks for nothing meanwhile, so nobody else begins a kernel.
+  await context.setOffline(true);
+  await killKernel(stage.shop.at.kernel);
+  await startKernel(stage.shop.at.home);
+  await context.setOffline(false);
+  await expect(dialog(page)).toContainText("Try this from now on?");
+  await yes.click();
+  await expect(entry(page, "ch-again").getByRole("status")).toContainText(
+    "The kernel has written down your yes.",
+  );
+  expect(sent).toEqual([sent[0], sent[0]]);
+  expect(await changes.story("ch-again")).toEqual(before);
+});
+
+test("the way back stays the question that was asked, after a lost answer and when another window was faster", async ({
+  page,
+}) => {
+  const { owner } = stage.shop.at;
+  const { live_sha256 } = await owner.call("store.last_good", {});
+  await owner.call("store.keep_good", { live_sha256 });
+  await changes.taught("lesson-lost", ruleId("lost"), ruleOf("Γράφε σύντομα."));
+  await opens(page, "/learn/safety");
+  const sent = await losesTheFirstAnswer(page, /\/api\/v1\/restore$/);
+  const back = region(page, "Last good state");
+  const go = back.getByRole("button", { name: "Back to the last good state" });
+  await go.click();
+  const yes = dialog(page).getByRole("button", { name: "Yes, bring it back" });
+  await yes.click();
+  // It was done, and the page has read that nothing is left to move. The window is still there and says that it does not know.
+  await nobodyKnows(page);
+  await expect(dialog(page)).toContainText(ruleId("lost"));
+  await yes.click();
+  await expect(back.getByRole("status")).toContainText("1 part is back");
+  expect(sent).toEqual([sent[0], sent[0]]);
+  await page.unrouteAll();
+
+  await changes.taught("lesson-faster", ruleId("faster"), ruleOf("Δείξε πρώτα το σχέδιο."));
+  await expect(go).toBeVisible(NEXT_LOOK);
+  await go.click();
+  await expect(dialog(page)).toContainText(ruleId("faster"));
+  const { state } = await owner.call("store.last_good", {});
+  await owner.call("store.restore_good", {
+    command_id: randomUUID(),
+    state_id: state?.state_id ?? "",
+  });
+  await expect(back).toContainText("Everything is as in the last good state.", NEXT_LOOK);
+  await yes.click();
+  // The yes was about another state of things, so it moves nothing, and the window shows how it stands now.
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  await expect(dialog(page)).toContainText("Everything is as in the last good state.");
+});
+
+test("the question of the brake does not vanish when another window has let go, and nothing is claimed that this page has not done", async ({
+  page,
+}) => {
+  const fails = async (name: string) => {
+    const { owner } = stage.shop.at;
+    for (let number = 1; !(await owner.call("ability.brake", {})).everybody.holds; number += 1) {
+      const id = `ch-${name}-${number}`;
+      await changes.propose(id, ruleId(`${name}-${number}`), ruleOf(`Κακή ιδέα ${name} ${number}`));
+      await changes.decide(id, "reject");
+    }
+  };
+  await fails("first");
+  await opens(page, "/learn/safety");
+  const brake = region(page, "Brake");
+  const letGo = brake.getByRole("button", { name: /^Let it go on/ });
+  await letGo.click();
+  const yes = dialog(page).getByRole("button", { name: "Yes, let it go on" });
+  await stage.shop.at.owner.call("ability.release_brake", { command_id: randomUUID() });
+  await expect(brake).toContainText("No model is stopped.", NEXT_LOOK);
+  await expect(dialog(page)).toContainText("Let it go on: every model?");
+  await yes.click();
+  await expect(brake.getByRole("status")).toContainText("It was not stopped any more");
+  await expect(dialog(page)).toHaveCount(0);
+
+  await fails("second");
+  await expect(letGo).toBeVisible(NEXT_LOOK);
+  await losesTheFirstAnswer(page, /\/api\/v1\/brake\/release$/);
+  await letGo.click();
+  await yes.click();
+  await nobodyKnows(page);
+  await yes.click();
+  await expect(brake.getByRole("status")).toContainText("The kernel says: it may go on");
+});
+
+test("why Ring 0 is not sealed is said in the language of the page", async ({ page }) => {
+  await opens(page, "/learn/safety");
+  await prefers(page.context(), { language: "el" });
+  await page.reload();
+  const seal = region(page, "Ring 0, ο σφραγισμένος πυρήνας");
+  await expect(seal).toContainText("Κανείς δεν το έχει σφραγίσει ακόμη.");
+  await expect(seal).not.toContainText("is not sealed");
+  await expect(seal.locator("[lang=en]")).toHaveCount(0);
+});
+
+test("each page of learning says that evolution waits, and why, as long as it does", async ({
+  page,
+}) => {
+  await opens(page, "/learn");
+  const mark = page.getByRole("main").getByText(/^Evolution paused: /);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  stage.shop.sensors("busy");
+  await expect(mark).toHaveText(
+    "Evolution paused: the memory is nearly full, the processors are busy",
+    NEXT_LOOK,
+  );
+  for (const path of [
+    "approve",
+    "change",
+    "refused",
+    "gaps",
+    "ideas",
+    "money",
+    "parts",
+    "safety",
+  ]) {
+    await page.goto(new URL(`/learn/${path}`, web.url).href);
+    await expect(mark).toBeVisible();
+  }
+  await prefers(page.context(), { language: "el" });
+  await page.reload();
+  await expect(
+    page.getByRole("main").getByText(/^Η εξέλιξη σε παύση: η μνήμη κοντεύει να γεμίσει/),
+  ).toBeVisible();
+  stage.shop.sensors("idle");
+  await expect(page.getByText(/^Η εξέλιξη σε παύση/)).toHaveCount(0, NEXT_LOOK);
 });

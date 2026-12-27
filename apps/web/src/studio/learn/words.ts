@@ -225,6 +225,7 @@ export const useLearnWords = wordsOf(
       accepted: "The kernel has written down your yes.",
       refused: "Refused. Nothing of it is in use.",
       notCounted: "Your answer did not count",
+      movedSince: "It has moved on since your yes",
       standsNow: (state: string) => `The change stands now: ${state}.`,
     },
 
@@ -411,6 +412,23 @@ export const useLearnWords = wordsOf(
         open: "Not sealed",
         openMeans:
           "So no change comes into use without your yes, whatever the switch for harmless changes says.",
+        /** Why, by the sentence of the kernel (`crates/harness-guards/src/seal.rs`). What stands after a colon is the name of a file. */
+        whys: {
+          "Ring 0 is not sealed": "Nobody has sealed it yet.",
+          "the seal of Ring 0 is damaged": "The seal is damaged.",
+          "the list of Ring 0 cannot be read": "The list of its files cannot be read.",
+          "the checkout cannot be found": "The folder of the program cannot be found.",
+          "a folder of the checkout cannot be read": "A folder of the program cannot be read.",
+          "the checkout holds a name that is no text":
+            "The folder of the program holds a name that is no text.",
+        } as Readonly<Record<string, string>>,
+        whysOfFile: {
+          changed: "A file has changed",
+          new: "A new file is there",
+          missing: "A file is missing",
+          "a link": "A link stands in the place of a file",
+          "cannot be read": "A file cannot be read",
+        } as Readonly<Record<string, string>>,
       },
       kill: {
         title: "Kill switch",
@@ -447,6 +465,8 @@ export const useLearnWords = wordsOf(
             "No new part goes on. No new conversation gets one that is on trial, and those that have it keep it.",
         },
       },
+      movedSince: "It has moved again since your answer",
+      itIsNow: (state: string) => `It is ${state} now.`,
       auto: {
         title: "Harmless changes without your yes",
         about:
@@ -785,6 +805,7 @@ export const useLearnWords = wordsOf(
       accepted: "Ο πυρήνας έγραψε το ναι σου.",
       refused: "Απορρίφθηκε. Τίποτα από αυτήν δεν είναι σε χρήση.",
       notCounted: "Η απάντησή σου δεν μέτρησε",
+      movedSince: "Προχώρησε μετά το ναι σου",
       standsNow: (state) => `Η αλλαγή τώρα: ${state}.`,
     },
 
@@ -972,6 +993,23 @@ export const useLearnWords = wordsOf(
         open: "Δεν είναι σφραγισμένο",
         openMeans:
           "Οπότε καμία αλλαγή δεν μπαίνει σε χρήση χωρίς το ναι σου, ό,τι κι αν λέει ο διακόπτης για τις ακίνδυνες αλλαγές.",
+        whys: {
+          "Ring 0 is not sealed": "Κανείς δεν το έχει σφραγίσει ακόμη.",
+          "the seal of Ring 0 is damaged": "Η σφραγίδα είναι χαλασμένη.",
+          "the list of Ring 0 cannot be read": "Η λίστα με τα αρχεία του δεν διαβάζεται.",
+          "the checkout cannot be found": "Ο φάκελος του προγράμματος δεν βρίσκεται.",
+          "a folder of the checkout cannot be read":
+            "Ένας φάκελος του προγράμματος δεν διαβάζεται.",
+          "the checkout holds a name that is no text":
+            "Ο φάκελος του προγράμματος έχει ένα όνομα που δεν είναι κείμενο.",
+        },
+        whysOfFile: {
+          changed: "Άλλαξε ένα αρχείο",
+          new: "Υπάρχει ένα νέο αρχείο",
+          missing: "Λείπει ένα αρχείο",
+          "a link": "Στη θέση ενός αρχείου υπάρχει σύνδεσμος",
+          "cannot be read": "Ένα αρχείο δεν διαβάζεται",
+        },
       },
       kill: {
         title: "Διακόπτης ασφαλείας",
@@ -1012,6 +1050,8 @@ export const useLearnWords = wordsOf(
             "Κανένα νέο κομμάτι δεν προχωρά. Καμία νέα συνομιλία δεν παίρνει όποιο δοκιμάζεται, και όσες το έχουν το κρατούν.",
         },
       },
+      movedSince: "Άλλαξε ξανά μετά την απάντησή σου",
+      itIsNow: (state) => `Τώρα είναι ${state}.`,
       auto: {
         title: "Ακίνδυνες αλλαγές χωρίς το ναι σου",
         about:

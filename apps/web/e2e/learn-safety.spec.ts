@@ -267,6 +267,35 @@ test.describe("in a small sealed checkout of its own", () => {
     expect(await status()).toMatchObject({ switched_on: true });
   });
 
+  test("an answer that comes late does not say 'on' of a switch that somebody has turned off again meanwhile", async ({
+    page,
+    context,
+  }) => {
+    await stage.shop.at.owner.call("guards.set_autopromote", { enabled: false });
+    await prefers(context, { language: "en" });
+    await opens(page, web);
+    let sent = 0;
+    // stands in: a line that breaks after the kernel has done it and before its answer has come.
+    await page.route(/\/api\/v1\/autopromote$/, async (route) => {
+      if (route.request().method() !== "PUT" || ++sent > 1) return route.continue();
+      await route.fetch();
+      return route.abort();
+    });
+    const auto = part(page, "Harmless changes without your yes");
+    await auto.getByRole("button", { name: "Turn on" }).click();
+    await dialog(page).getByRole("textbox").fill("without my yes");
+    const yes = dialog(page).getByRole("button", { name: "Turn on" });
+    await yes.click();
+    await expect(dialog(page).getByRole("alert")).toContainText("nobody knows whether it was done");
+    await stage.shop.at.owner.call("guards.set_autopromote", { enabled: false });
+    await expect(auto).toContainText("off: every change asks you", { timeout: 30_000 });
+    await yes.click();
+    await expect(auto.getByRole("alert")).toContainText("It has moved again since your answer");
+    await expect(auto.getByRole("alert")).toContainText("It is off now.");
+    await expect(page.getByText("The kernel says: it is on.")).toHaveCount(0);
+    expect(await status()).toMatchObject({ switched_on: false });
+  });
+
   test("a seal that breaks takes it away at once, and a yes that comes after that is refused", async ({
     page,
     context,
@@ -291,5 +320,11 @@ test.describe("in a small sealed checkout of its own", () => {
     await expect(part(page, "Harmless changes without your yes")).toContainText(
       "It cannot be turned on while Ring 0 is not sealed",
     );
+    // The reason names the file, in the language of the page.
+    await prefers(context, { language: "el" });
+    await page.reload();
+    const seal = part(page, "Ring 0, ο σφραγισμένος πυρήνας");
+    await expect(seal).toContainText("Άλλαξε ένα αρχείο: Cargo.lock");
+    await expect(seal.locator("[lang=en]")).toHaveCount(0);
   });
 });

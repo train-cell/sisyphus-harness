@@ -17,7 +17,7 @@ import { Part } from "../../ui/page.tsx";
 import { Fact, Facts, Notice, State } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
 import { exposed } from "../../ui/text.ts";
-import { AutoSwitch, type Switches } from "./auto-switch.tsx";
+import { AutoSwitch, answerOf, type Switches, SwitchSaid } from "./auto-switch.tsx";
 import { useChangeWords } from "./change-words.ts";
 import { LearnPage } from "./head.tsx";
 import { useKept } from "./kept.ts";
@@ -52,14 +52,17 @@ export default function Safety(_: PageProps) {
                   <p>{words.kill.brokenAbout}</p>
                 </Notice>
               )}
-              <KillSwitch field="evolution_enabled" isOn={all.evolution_enabled} />
-              <KillSwitch field="growth_enabled" isOn={all.growth_enabled} />
+              {(["evolution_enabled", "growth_enabled"] as const).map((field) => (
+                <KillSwitch key={field} field={field} isOn={all[field]} isOld={switches.isError} />
+              ))}
             </div>
           )}
         </Loaded>
       </Part>
       <Part title={words.auto.title} about={words.auto.about}>
-        <Loaded found={switches}>{(all) => <AutoSwitch state={all.autopromote} />}</Loaded>
+        <Loaded found={switches}>
+          {(all) => <AutoSwitch state={all.autopromote} isOld={switches.isError} />}
+        </Loaded>
       </Part>
       <Part title={words.computer.title} about={words.computer.about}>
         <ThisComputer />
@@ -91,10 +94,24 @@ function Seal({ all: { autopromote } }: { all: Switches }) {
         {words.open}
       </State>
       <p>{words.openMeans}</p>
-      <p lang="en" className="text-sm text-secondary">
-        {exposed(unsealed)}
+      <p className="text-sm text-secondary">
+        <WhyOpen said={unsealed} />
       </p>
     </div>
+  );
+}
+
+/** The kernel's reason in the language of the page. One that has no words here stands as the kernel has written it. */
+function WhyOpen({ said }: { said: string }) {
+  const { whys, whysOfFile } = useLearnWords().safety.seal;
+  if (Object.hasOwn(whys, said)) return whys[said];
+  const [kind = "", ...name] = said.split(": ");
+  if (name.length === 0 || !Object.hasOwn(whysOfFile, kind))
+    return <span lang="en">{exposed(said)}</span>;
+  return (
+    <>
+      {whysOfFile[kind]}: <code className="break-all">{exposed(name.join(": "))}</code>
+    </>
   );
 }
 
@@ -102,9 +119,12 @@ function Seal({ all: { autopromote } }: { all: Switches }) {
 function KillSwitch({
   field,
   isOn,
+  isOld,
 }: {
   field: "evolution_enabled" | "growth_enabled";
   isOn: boolean;
+  /** The page could not read it again. */
+  isOld: boolean;
 }) {
   const words = useLearnWords().safety.kill;
   const own = words[field];
@@ -135,7 +155,14 @@ function KillSwitch({
         title={wasOn ? own.askOff : own.askOn}
         about={<p>{wasOn ? own.willOff : own.willOn}</p>}
         yes={wasOn ? words.yesOff : words.yesOn}
-        done={state.at === "done" && (state.answer[field] ? words.nowOn : words.nowOff)}
+        said={
+          <SwitchSaid
+            state={answerOf(state, (answer) => answer[field])}
+            isOn={isOn}
+            isOld={isOld}
+            done={state.at === "done" && (state.answer[field] ? words.nowOn : words.nowOff)}
+          />
+        }
       >
         {isOn ? words.turnOff : words.turnOn}
         <span className="sr-only">: {own.name}</span>
@@ -342,8 +369,10 @@ function Held({
     touches: ["/brake", "/ability", "/evolve/"],
   });
   const { state } = change;
-  // The kernel holds it no longer. That is what counts, also when its answer to this page got lost or came too late.
-  if (!isHeld)
+  const [isAsking, setAsking] = useState(false);
+  // The kernel holds it no longer. That is what counts, also when its answer to this page got lost or came too late. Only a window that is
+  // open stays until the person has answered it or closed it.
+  if (!isHeld && !isAsking)
     return (
       <div role="status">
         <State sign="check" tone="good">
@@ -353,19 +382,22 @@ function Held({
     );
   return (
     <div className="space-y-3">
-      <State sign="stop" tone="bad">
-        {changeWords.brakeHolds(who, row.failed)}
-      </State>
-      <p className="text-secondary">{words.means}</p>
-      <ChangeLinks ids={row.candidates} />
+      {isHeld && (
+        <>
+          <State sign="stop" tone="bad">
+            {changeWords.brakeHolds(who, row.failed)}
+          </State>
+          <p className="text-secondary">{words.means}</p>
+          <ChangeLinks ids={row.candidates} />
+        </>
+      )}
       <ConsequenceButton
-        change={{
-          ...change,
-          send: (wish) => {
-            keep();
-            return change.send(wish);
-          },
+        change={change}
+        onOpen={() => {
+          keep();
+          setAsking(true);
         }}
+        onClose={() => setAsking(false)}
         body={body}
         look="danger"
         title={words.ask(who)}
@@ -410,7 +442,7 @@ function LastGoodState({ now }: { now: LastGood }) {
   const changeWords = useChangeWords();
   const format = useFormat();
   /** What the window has shown when it was opened. The yes is about that, and the kernel refuses it when something has moved since. */
-  const [asked, setAsked] = useState(now);
+  const [asked, setAsked] = useState<LastGood | null>(null);
   const change = useChange<{ state_id: string; live_sha256: string }, RestoreDone>({
     method: "POST",
     path: "/restore",
@@ -419,7 +451,8 @@ function LastGoodState({ now }: { now: LastGood }) {
   });
   const { state, since, back, due, compared } = now;
   if (state === null) return <p className="text-secondary">{changeWords.noGood}</p>;
-  const seen = change.state.at === "refused" ? now : asked;
+  const seen = change.state.at === "refused" ? now : (asked ?? now);
+  const canGo = back !== null && back.parts.length > 0;
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -436,11 +469,13 @@ function LastGoodState({ now }: { now: LastGood }) {
         )}
       </div>
       {back !== null && <Moves back={back} />}
-      {back !== null && back.parts.length > 0 && (
+      {/* The window that is open stays, also when nothing is left to move: the person has not heard yet how it went. */}
+      {(canGo || asked !== null) && (
         <ConsequenceButton
           change={change}
           body={{ state_id: seen.state?.state_id ?? state.state_id, live_sha256: seen.live_sha256 }}
           onOpen={() => setAsked(now)}
+          onClose={() => setAsked(null)}
           look="danger"
           title={changeWords.askRestore}
           about={
