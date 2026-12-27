@@ -69,10 +69,12 @@ const OF_THE_CORE: Judge = Judge {
         "vitest.config.cts",
         "package.json",
         "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "tsconfig.base.json",
         "tsconfig.json",
         "biome.json",
         "Cargo.toml",
+        "Cargo.lock",
         "clippy.toml",
         "rustfmt.toml",
         "packages/testkit/src",
@@ -421,6 +423,19 @@ fn reason(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With another library a test can end in another way, so a receipt from before says nothing any more.
+    #[test]
+    fn the_settings_and_the_libraries_of_each_language_are_among_the_rules_of_the_core() {
+        let each = [
+            ["Cargo.toml", "Cargo.lock"],
+            ["pyproject.toml", "uv.lock"],
+            ["pnpm-workspace.yaml", "pnpm-lock.yaml"],
+        ];
+        for name in each.iter().flatten() {
+            assert!(OF_THE_CORE.rules.contains(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_receipt_about_the_core_without_its_commit_counts_for_nothing() {
