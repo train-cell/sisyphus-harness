@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND, KernelClient } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
 import { kernelBinary, removeHomes } from "../../protocol/test/client/support/real-kernel.ts";
@@ -325,6 +326,83 @@ describe("models check", () => {
         { check: "call", outcome: "fault", detail: expect.stringContaining("support tools") },
       ]),
     });
+  });
+
+  // Many servers on a computer want a key, although nothing they do costs money (seen on 2026-12-27 with oMLX).
+  it("asks a server here that wants a key through the kernel, in a run that says what it was", async () => {
+    const key = ["sk", "played", "x7".repeat(12)].join("-");
+    const { server, at } = await around({ key }, { secret: "a-key" });
+    expect((await cli(["key", "set", "a-key"], { ...at, input: key })).exit).toBe(0);
+    const said = await cli(["models", "check"], at);
+    expect(said.exit, `${said.out}${said.err}`).toBe(0);
+    // The ninth is about a name that no model has, and such a name never leaves the kernel.
+    expect(said.out.match(/^✓ /gm), said.out).toHaveLength(8);
+    expect(said.out).toContain("· the kernel sends only the names that you have set up");
+    expect(server.bodies.every((sent) => sent.model === MODEL_ID)).toBe(true);
+    expect(said.out).toContain(`near/${MODEL_ID} can work here`);
+    expect(server.bodies.length).toBeGreaterThan(6);
+    expect(`${said.out}${said.err}`).not.toContain(key);
+
+    const system = await KernelClient.connect({ appHome: at.appHome, as: "system" });
+    try {
+      const { runs } = await system.call("run.list", {});
+      expect(runs.map(({ state, goal }) => [state, goal])).toEqual([
+        ["succeeded", expect.stringContaining(`near/${MODEL_ID}`)],
+      ]);
+      const { events } = await system.call("run.events", {
+        run_id: runs[0]?.run_id ?? "",
+        after_seq: 0,
+      });
+      expect(JSON.stringify(events)).not.toContain(key);
+    } finally {
+      system.close();
+    }
+  });
+
+  it("leads from a found server that wants a key to a model that works, with what it reads at once", async () => {
+    const key = ["sk", "played", "y3".repeat(12)].join("-");
+    const server = await played(ollama, { key, window: 262_144 });
+    const at = place({ "config/models.json": JSON.stringify({ default: null, providers: [] }) });
+    const { port } = new URL(server.url);
+    const found = await cli(["models", "find", port], at);
+    expect(found.exit, found.err).toBe(0);
+    expect(server.bodies).toEqual([]);
+    // Whoever types what stands there, with the name of the model, comes to the end.
+    const typed = new RegExp(`(?<=^\\s*${BRAND.command} ).*`, "gm");
+    const steps = found.out.match(typed) ?? [];
+    expect(steps).toHaveLength(3);
+    const words = steps.map((step) =>
+      step
+        .replace(/ {2,}.*$/, "")
+        .replace("MODEL", MODEL_ID)
+        .split(" "),
+    );
+    for (const step of words)
+      expect((await cli(step, { ...at, input: key })).exit, step.join(" ")).toBe(0);
+    const checked = await cli(["models", "check"], at);
+    expect(checked.exit, checked.out).toBe(0);
+    // Nobody has written down how much it reads, so a run would give it an eighth of that.
+    const more = `models add local-${port} ${MODEL_ID} --window 262144`;
+    expect(checked.out).toContain("262,144 tokens at once");
+    expect(checked.out).toContain(more);
+    expect((await cli(more.split(" "), at)).exit).toBe(0);
+    expect((await cli(["models", "check"], at)).out).not.toContain("--window");
+  });
+
+  it("says of a key that is wrong what the server has said, and leaves no run open", async () => {
+    const { at } = await around({ key: "another" }, { secret: "a-key" });
+    await cli(["key", "set", "a-key"], { ...at, input: "wrong-key" });
+    const said = await cli(["models", "check"], at);
+    expect(said.exit).toBe(1);
+    expect(said.out).toContain("401");
+    expect(said.out).not.toContain("wrong-key");
+    const system = await KernelClient.connect({ appHome: at.appHome, as: "system" });
+    try {
+      const { runs } = await system.call("run.list", {});
+      expect(runs.map(({ state }) => state)).toEqual(["succeeded"]);
+    } finally {
+      system.close();
+    }
   });
 
   it("asks nobody who could cost money: no server far away, and none that wants a key", async () => {

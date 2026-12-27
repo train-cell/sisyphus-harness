@@ -198,6 +198,12 @@ pub fn weigh_request(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if !is_unsent(&context.app.ledger, &sending)? {
         return Ok(json!({ "is_weighed": false }));
     }
+    let whose = (lease.run_id.as_str(), lease.lease_epoch);
+    let flights = &context.app.flights;
+    flights.sent_by_run(whose, &ask.entry_id, &ask.provider);
+    if ask.refusal.is_some() {
+        flights.begun_by_run(whose, &ask.entry_id);
+    }
     let call = Call {
         run_id: &lease.run_id,
         entry_id: &ask.entry_id,

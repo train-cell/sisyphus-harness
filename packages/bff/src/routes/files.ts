@@ -176,8 +176,12 @@ async function listedIn(
   try {
     const shown: Dirent[] = [];
     let truncated = false;
+    const entries = await opendir(folder.pathOf(".")).catch((error: unknown) => {
+      // The folder was a link at this moment, and no link is followed.
+      throw systemCodeOf(error) === "ELOOP" ? changed() : error;
+    });
     // Leaving the loop early closes the folder again.
-    for await (const entry of await opendir(folder.pathOf("."))) {
+    for await (const entry of entries) {
       if (hiddenPart([entry.name])) continue;
       if (shown.length === TREE_ENTRIES) {
         truncated = true;

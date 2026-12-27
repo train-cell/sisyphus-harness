@@ -51,7 +51,8 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 - **It says what is proven.** A run whose check failed or did not run never counts as a success. If your project has no tests, name a check with
   `--check`, or nothing is proven. Each run ends with a receipt: its checks, their result and what it cost. `sisyphus review` shows what changed.
 - **You decide what leaves your computer.** Work goes only to models that you have set up, and to another computer only when you choose a model
-  there. Programs of others start only after your yes. Everything that learns, sends or listens is off in a fresh home.
+  there. The numbers of a run go to a collector of yours only after your yes to that run. Programs of others start only after your yes.
+  Everything that learns, sends or listens is off in a fresh home.
 - **Greek is a first language here.** Tasks can be written in Greek, in English or in both mixed, and the tests cover all three.
 
 ## See it work

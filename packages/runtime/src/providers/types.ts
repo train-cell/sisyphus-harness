@@ -114,7 +114,14 @@ export interface ProviderAdapter {
   readonly usageDialect: UsageDialect;
   /** The model as it was configured, or null. */
   model(id: string): ModelInfo | null;
-  /** The model IDs that the endpoint offers now. Through the kernel this needs a reservation too, although it costs nothing. */
-  listModels(signal: AbortSignal, chargeId?: string): Promise<readonly string[]>;
+  /**
+   * The model IDs that the endpoint offers now. Through the kernel this needs a reservation too, although it costs nothing. `reads` hears of
+   * each model of which the list says how many tokens it reads at once.
+   */
+  listModels(
+    signal: AbortSignal,
+    chargeId?: string,
+    reads?: (id: string, contextWindow: number) => void,
+  ): Promise<readonly string[]>;
   stream(request: ModelRequest): ModelAttempt;
 }

@@ -21,8 +21,9 @@ export const isTaskClass = (text: string): text is TaskClass =>
 /** Beginnings of words, without accents. A mark at the end of one says that it has to be the whole word. */
 const WORDS = {
   asks: "what$ why$ how$ where$ when$ which$ who$ is$ are$ does$ did$ can$ should$ explain describe τι$ γιατι$ πως$ που$ ποτε$ ποιος$ ποια$ ποιο$ ποιες$ ποσ εξηγησ περιγραψ υπαρχ",
-  bug_fix:
-    "fix$ fixes$ fixed$ fixing$ bug broken breaks crash fails failing failure regression debug wrong$ διορθω σφαλμα σφαλματ χαλα κρασαρ αποτυγχαν λαθος$ λαθη$ δουλευει$ επιδιορθω",
+  repairs: "fix$ fixes$ fixed$ fixing$ bug regression debug διορθω επιδιορθω",
+  broken:
+    "broken breaks crash fails failing failure wrong$ σφαλμα σφαλματ χαλα κρασαρ αποτυγχαν λαθος$ λαθη$ δουλευει$",
   review: "review audit critique inspect αξιολογ ελεγξ επιθεωρ ελεγχ",
   refactor:
     "refactor rename restructur simplif extract cleanup tidy reorgani αναδιαρθρω μετονομα απλοποι καθαρισ αναδιοργαν",
@@ -58,6 +59,9 @@ const FIRST_WORD = /^[^\p{L}]*(\p{L}+)/u;
 /** A wish in the form of a question. */
 const POLITE =
   /^\P{L}*(?:(?:can|could|would|will) you|(?:θα )?μπορ\p{L}* να|θελω να|please|παρακαλω)(?: μ(?:ου|ας))?(?!\p{L})/u;
+/** The person says that nothing may change. "Do not change the tests" is about something else. */
+const ONLY_LOOKS =
+  /(?<!\p{L})(?:(?:do not|don['’]t|without) (?:chang|edit|modify|touch)\p{L}* any(?:thing|\P{L}+files?)|(?:μην?|χωρις να) (?:αλλαξ|πειραξ)\p{L}* (?:τιποτα|καν(?:ενα|ενα απο τα) αρχει\p{L}*))(?!\p{L})/u;
 /** Longer goals say much that is not the task itself. */
 const MOST_READ = 4_000;
 
@@ -78,13 +82,16 @@ export function kindOf(goal: string, changes: boolean): TaskClass {
   const has = (group: Group) => PATTERNS[group].test(text);
   const first = FIRST_WORD.exec(text)?.[1] ?? "";
   const isWish = text !== plain;
+  // Whoever begins with something new also says what may go wrong in it: "Add a message for when the login fails" repairs nothing.
+  const isRepair = has("repairs") || (has("broken") && !PATTERNS.feature.test(first));
   const isQuestion = PATTERNS.asks.test(first) || (!isWish && endsAsQuestion(text));
   if (isQuestion) return has("review") ? "review" : "question";
   const review = text.search(PATTERNS.review);
-  if (review >= 0 && !has("bug_fix") && !makes(text.slice(0, review))) return "review";
-  if (!changes) return "research";
+  if (review >= 0 && !isRepair && !makes(text.slice(0, review))) return "review";
+  if (!changes || ONLY_LOOKS.test(text)) return "research";
   if (has("many") && (has("refactor") || has("small_edit") || has("feature"))) return "bulk";
-  for (const kind of ["bug_fix", "refactor", "feature", "small_edit", "research"] as const)
+  if (isRepair) return "bug_fix";
+  for (const kind of ["refactor", "feature", "small_edit", "research"] as const)
     if (has(kind)) return kind;
   // Nothing says it. The kind that asks for most proof is the careful one.
   return "feature";

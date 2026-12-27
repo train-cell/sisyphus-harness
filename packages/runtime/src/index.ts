@@ -47,7 +47,7 @@ export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
-export { kernelScale } from "./kernel/kernel-scale.ts";
+export { kernelBegun, kernelScale } from "./kernel/kernel-scale.ts";
 export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {

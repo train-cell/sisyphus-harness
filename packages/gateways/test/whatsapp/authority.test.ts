@@ -73,7 +73,7 @@ const FOREIGN = { chat_id: OTHER_CHAT };
 const LATE = { received_at: "2026-12-25T06:00:00Z" };
 const SECOND_SENDER = { chat_id: SECOND, sender_id: SECOND };
 
-/** Forty-nine cases: twenty-five in English and twenty-four in Greek. Each one is a real question and a real answer. */
+/** Fifty-two cases: twenty-seven in English and twenty-five in Greek. Each one is a real question and a real answer. */
 const CASES: Case[] = [
   {
     name: "en: wrong code",
@@ -195,6 +195,20 @@ const CASES: Case[] = [
     text: (a) => `approve SIS-1 ${a.short_code}`,
     over: SECOND_SENDER,
     heard: { word: "refused_owner_only" },
+  },
+  {
+    name: "en: a second allowed sender does not switch away mode",
+    lang: EN,
+    text: () => "/away on",
+    over: SECOND_SENDER,
+    heard: { word: "refused_owner_only" },
+  },
+  {
+    name: "en: a group does not switch away mode",
+    lang: EN,
+    text: () => "/away on",
+    over: GROUP,
+    heard: { silent: true },
   },
   {
     name: "en: a group message is not answered",
@@ -324,6 +338,13 @@ const CASES: Case[] = [
     name: "el: a second allowed sender is told that this is for the owner",
     lang: EL,
     text: (a) => `ενέκρινε SIS-1 ${a.short_code}`,
+    over: SECOND_SENDER,
+    heard: { word: "refused_owner_only" },
+  },
+  {
+    name: "el: a second allowed sender does not switch away mode",
+    lang: EL,
+    text: () => "/λείπω ναι",
     over: SECOND_SENDER,
     heard: { word: "refused_owner_only" },
   },

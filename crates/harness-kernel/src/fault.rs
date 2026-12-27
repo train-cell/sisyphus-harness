@@ -42,6 +42,8 @@ pub const POINTS: &[&str] = &[
     "kernel.settle_drift.before_compare",
     "kernel.settle_drift.before_act",
     "kernel.put_away.after_question",
+    "kernel.trace_export.after_intent",
+    "kernel.trace_export.after_send",
 ];
 
 /// Every fault point of this crate, in the order of the code.

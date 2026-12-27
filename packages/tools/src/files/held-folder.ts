@@ -110,17 +110,27 @@ async function openFolder(path: string): Promise<OpenFolder> {
 }
 
 /**
+ * With this before a path macOS follows no link on the whole way, whatever is done with the path. It needs that: it makes a path out of
+ * the number of a folder and walks along it name by name, and a folder that is exchanged for a link in between led to the other place.
+ */
+const NO_LINK = "/.nofollow";
+
+/**
  * A path that leads to the open folder and to no other: macOS has one for each number of a file, Linux one for each open file.
  * Null on a disk without such numbers, like some disks of other computers. There a folder can be exchanged between two looks.
  */
 async function ownPath(handle: FileHandle, dev: bigint, ino: bigint): Promise<string | null> {
   if (process.platform === "linux") return `/proc/self/fd/${handle.fd}`;
-  // The top of the disk answers for the whole disk. No command can move that, so none can choose the weaker way.
-  const hasNumbers = await stat(`/.vol/${dev}/2`).then(
-    () => true,
-    () => false,
-  );
-  return hasNumbers ? `/.vol/${dev}/${ino}` : null;
+  // The top of the disk answers for the whole disk. No command can move that, so none can choose the weaker way. A macOS that is too old to
+  // know the word for "no link" has the numbers alone.
+  for (const before of [NO_LINK, ""]) {
+    const hasNumbers = await stat(`${before}/.vol/${dev}/2`).then(
+      () => true,
+      () => false,
+    );
+    if (hasNumbers) return `${before}/.vol/${dev}/${ino}`;
+  }
+  return null;
 }
 
 /** Also true for a link that leads nowhere. */

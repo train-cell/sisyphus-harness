@@ -78,9 +78,6 @@ describe("answers", () => {
     expect(await answerCommand(home.system, "en", { kind: "screenshot" })).toBe(
       say("screenshot_off", "en"),
     );
-    expect(await answerCommand(home.system, "en", { kind: "away", on: true })).toBe(
-      say("away_later", "en"),
-    );
     expect(await answerCommand(home.system, "en", { kind: "unknown_slash" })).toBe(
       say("unknown_command", "en"),
     );
