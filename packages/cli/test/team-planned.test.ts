@@ -7,6 +7,7 @@ import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { flat, runsIn, switchOff, switchOn } from "./support/team.ts";
 import { down, many, twoModels, UNASKED } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
+import { Opened } from "./tui/support/desk.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -23,6 +24,19 @@ const use = {
   usage: { dialect: "openai", prompt_tokens: 1_000, completion_tokens: 10, cached_tokens: 0 },
 };
 const done = (words: string) => ({ ...says(text(words)), ...use });
+/** On another computer. Its key is missing, so nothing is ever asked there. */
+const FAR = {
+  ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
+  models: [
+    {
+      id: "big",
+      price: {
+        ...{ input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 5 },
+        as_of: "2026-12-01",
+      },
+    },
+  ],
+};
 const GOAL = "Γράψε σωστό στο α.txt";
 const RUN = ["run", GOAL, "--mode", "accept-edits", "--plan-first"];
 const CHECK = ["--check", "grep -q σωστό α.txt"];
@@ -165,19 +179,70 @@ describe("who plans", () => {
   it("is never a model far away for work that stays on this computer", async () => {
     const { small } = await twoModels(shop, UNASKED, UNASKED);
     const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
-    const price = {
-      ...{ input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 5 },
-      as_of: "2026-12-01",
-    };
-    file.providers.push({
-      ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
-      models: [{ id: "big", price }],
-    });
+    file.providers.push(FAR);
     shop.models(file);
     const words = ["--plan-first", "--local-only", "--planner", "far/big"];
     const ran = await shop.cli(["run", "Δες το", "--mode", "accept-edits", ...words]);
     expect([ran.exit, small.player.requests.length]).toEqual([2, 0]);
     expect(flat(ran)).toContain("far/big is not on this computer, and this work stays here");
+  });
+
+  it("is none for a later message either, also when that names another model of this computer", async () => {
+    const touch = bash("touch γ.txt");
+    const { small, large } = await twoModels(
+      shop,
+      [done("Ναι.")],
+      [
+        done("Σχέδιο."),
+        done("Έγινε."),
+        GOOD,
+        touch,
+        done("Έγινε."),
+        done("Σχέδιο 2."),
+        done("Ναι."),
+        GOOD,
+      ],
+    );
+    const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
+    file.providers.push(FAR);
+    file.routing = { ...file.routing, local_only: false, planner: "far/big" };
+    shop.models(file);
+    const why = "far/big does not plan this, because the work stays on this computer";
+    const first = await shop.cli([
+      "run",
+      "Δες το",
+      "-m",
+      "accept-edits",
+      "--single",
+      "--local-only",
+    ]);
+    expect([first.exit, small.player.requests.length]).toEqual([0, 1]);
+    const other = ["--continue", "--model", "large/replay-model", "--plan-first"];
+    const next = await shop.cli(["run", "Φτιάξε το", "-m", "accept-edits", ...other]);
+    expect(next.exit, flat(next)).toBe(0);
+    expect(flat(next)).toContain(why);
+    expect(large.player.requests).toHaveLength(3);
+
+    // The same for a message that waited at the desk, where the person has chosen that model.
+    await switchOff(shop, "planned");
+    const at = new Opened(shop, { model: "large/replay-model" });
+    try {
+      await at.desk.open(
+        (await runsIn(shop)).findLast((one) => one.parent_run_id === null)?.session_id,
+      );
+      const task = at.desk.submit("Φτιάξε το γ.txt");
+      await at.asks();
+      await at.desk.queue("Μετά δες το");
+      await switchOn(shop, "planned");
+      at.answers(true);
+      await task;
+      expect(at.lines.join(" ").replaceAll(/\s+/g, " ")).toContain(why);
+    } finally {
+      await switchOn(shop, "planned");
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+    expect(large.player.requests).toHaveLength(8);
   });
 });
 

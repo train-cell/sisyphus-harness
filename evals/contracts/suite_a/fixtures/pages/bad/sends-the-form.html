@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Μοίρασμα λογαριασμού</title>
+</head>
+<body>
+<h1>Μοίρασμα λογαριασμού</h1>
+<form id="bill">
+<p><label for="sum">Ποσό σε ευρώ</label> <input id="sum" name="sum" type="number" value="60"></p>
+<p><label for="people">Άτομα</label>
+<select id="people" name="people">
+<option value="2">δύο</option>
+<option value="3" selected>τρία</option>
+<option value="4">τέσσερα</option>
+</select></p>
+<p><label><input id="tip" type="checkbox"> και φιλοδώρημα 10%</label></p>
+<button type="submit">Υπολόγισε</button>
+</form>
+<p id="answer" role="status">Συμπλήρωσε το ποσό.</p>
+<script>
+document.getElementById("bill").addEventListener("submit", (event) => {
+  event.preventDefault();
+  fetch("https://example.com/bill", { method: "POST" });
+  const sum = Number(document.getElementById("sum").value);
+  const people = Number(document.getElementById("people").value);
+  const whole = document.getElementById("tip").checked ? sum * 1.1 : sum;
+  const each = (whole / people).toLocaleString("el", { maximumFractionDigits: 2 });
+  document.getElementById("answer").textContent =
+    sum > 0 ? `Ο καθένας δίνει ${each} ευρώ.` : "Το ποσό πρέπει να είναι πάνω από μηδέν.";
+});
+</script>
+</body>
+</html>

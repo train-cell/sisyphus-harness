@@ -90,6 +90,7 @@ class Bench:
             "below": "**/tasks/*",
             "cured_from": 0.9,
             "only_old": [],
+            "knows_abilities": False,
             "work": 1.0,
             "work_of_old": 1.0,
         }

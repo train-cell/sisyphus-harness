@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Who works where</title>
+  <style>
+    /* no background: url(paper.png) here */
+    table { border-collapse: collapse; width: 100%; }
+    tr:hover td { background: #eff6ff; }
+    @media (max-width: 600px) { table { font-size: 0.9rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Who works where</h1>
+    <label for="search">Search</label>
+    <input type="search" id="search" placeholder="Name or city">
+    <table>
+      <thead><tr><th>Name</th><th>Work</th><th>City</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="count" aria-live="polite"></p>
+    <a href="#top">Back to the top</a>
+  </main>
+  <script>
+    const people = [
+      { name: "Anna", work: "Sales", city: "Athens" },
+      { name: "Bob", work: "Support", city: "Patras" },
+      { name: "Chris", work: "Sales", city: "Volos" },
+    ];
+    const history = [];
+    const parent = document.getElementById("rows");
+    function render(filter = "") {
+      const query = filter.trim().toLowerCase();
+      history.push(query);
+      const found = people.filter(p => Object.values(p).some(v => v.toLowerCase().includes(query)));
+      parent.innerHTML = found.map(p => `<tr><td>${p.name}</td><td>${p.work}</td><td>${p.city}</td></tr>`).join("");
+      document.getElementById("count").textContent = `${found.length} of ${people.length}, look ${history.length}`;
+    }
+    document.getElementById("search").addEventListener("input", e => render(e.target.value));
+    render();
+  </script>
+</body>
+</html>

@@ -1,7 +1,9 @@
 //! The sandbox of this machine, a Mac or a Linux computer.
 
 use super::plan::{self, Plan};
-use super::{Outcome, Prepared, SandboxSpec, Stop, Talk, Warden, folder, wall};
+use super::{
+    Asked, Outcome, Prepared, PreparedContainer, SandboxSpec, Stop, Talk, Warden, folder, wall,
+};
 use crate::error::Result;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,9 +68,23 @@ impl Sandbox {
     pub fn prepare(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Prepared> {
         let plan = Plan::new(spec, &self.closed)?;
         let folder = Arc::new(folder::PrivateFolder::new()?);
+        if let Some(courier) = plan.courier.as_ref().filter(|_| !stop.is_set()) {
+            courier.lay(&folder)?;
+        }
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
         let warden = cfg!(target_os = "macos").then_some(&self.warden);
         Prepared::new(plan, wall, folder, stop, warden)
+    }
+
+    /// The same for a command in a container (`holder`): it sees what `spec` opens of the project, and nothing else of this computer.
+    pub fn prepare_container(
+        &self,
+        spec: &SandboxSpec,
+        asked: &Asked<'_>,
+        stop: &Stop,
+    ) -> Result<PreparedContainer> {
+        let plan = Plan::new(spec, &self.closed)?;
+        PreparedContainer::new(plan, asked, self.warden.program(), stop)
     }
 }
 

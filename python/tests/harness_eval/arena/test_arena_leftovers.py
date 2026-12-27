@@ -3,8 +3,8 @@ ours is stopped, and nothing here depends on the clock."""
 
 from __future__ import annotations
 
+import itertools
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -13,21 +13,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import bounded, processes
+from harness_eval.arena import bounded, leftovers, processes
 from harness_eval.arena.bounded import RunResult
 from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError, NotStartedError
 from harness_eval.arena.isolate import RunPlace, new_mark
 from harness_eval.arena.leftovers import find_marked, stop_left_in
-from harness_eval.arena.processes import Process, Table, process_table
+from harness_eval.arena.processes import Process, Table
 from tests.harness_eval.arena.arena_kit import (
     GOOD,
     READ,
     Bench,
-    Tools,
     alive,
     arm,
     few_processes,
+    lose_the_list,
     wait_for,
+    wrote_and_lives,
 )
 from tests.harness_eval.arena.test_arena_bounded import child_pid, go, runner
 from tests.harness_eval.arena.test_arena_processes import Started, started
@@ -110,17 +111,18 @@ def test_a_lost_child_that_stands_in_the_folder_or_uses_a_file_of_it_is_reported
     assert alive(child)
 
 
+def made_up(patch: pytest.MonkeyPatch, have: dict[int, list[tuple[str, str]]]) -> None:
+    """Numbers that no process can have, and what these processes would have open."""
+    # stands in: a new program file, which the system would check first, and programs of macOS
+    patch.setattr(leftovers, "open_names", lambda _, pid: have.get(pid, []))
+
+
 def test_a_lost_child_whose_program_lies_in_the_folder_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A new program file would make the system check it first, so the list of open files is made up.
-    # The real `ps` says nothing about these numbers, because no process can have them.
     mark = new_mark()
-    found = f"/private/tmp/{mark}/work/a.out"
-    Tools(monkeypatch, tmp_path).says(
-        "lsof",
-        "".join(f"p{pid}\nfcwd\nn/\nftxt\nn{found}\n" for pid in (900_001, 900_002)),
-    )
+    has = [("cwd", "/"), ("program", f"/private/tmp/{mark}/work/a.out")]
+    made_up(monkeypatch, {900_001: has, 900_002: has})
     me = os.getuid()
     table: Table = {
         900_001: Process(900_001, 1, 900_001, me, 1, 5),
@@ -133,8 +135,12 @@ def test_a_lost_child_whose_program_lies_in_the_folder_is_reported(
 
 
 @pytest.mark.usefixtures("ended")
-def test_a_child_that_keeps_nothing_of_the_attempt_is_not_seen(tmp_path: Path) -> None:
-    # This is what the guide says, so that nobody trusts more than is there.
+def test_a_child_that_keeps_nothing_of_the_attempt_is_not_seen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # This is what the guide says, so that nobody trusts more than is there. It leaves its parents
+    # between two looks. One in that moment would see whose child it is.
+    monkeypatch.setattr(bounded, "SAMPLE_S", 60)
     result, child = run(tmp_path, lost("os.chdir('/')", CLEAN))
 
     assert (result.leftovers, result.not_proven) == ((), ())
@@ -142,14 +148,12 @@ def test_a_child_that_keeps_nothing_of_the_attempt_is_not_seen(tmp_path: Path) -
 
 
 def test_a_program_of_the_system_that_reads_a_new_file_is_no_leftover(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mark = new_mark()
-    listing = (
-        f"p900001\nfcwd\nn/\nftxt\nn/System/Library/x/mdworker_shared\nf3\nn/tmp/{mark}/work/f\n"
-        f"p900002\nfcwd\nn/tmp/{mark}/work\nftxt\nn/System/Library/x/other\n"
-    )
-    Tools(monkeypatch, tmp_path).says("lsof", listing)
+    looks = [("cwd", "/"), ("program", "/System/Library/x/mdworker_shared")]
+    stands = [("cwd", f"/tmp/{mark}/work"), ("program", "/System/Library/x/other")]
+    made_up(monkeypatch, {900_001: [*looks, ("file", f"/tmp/{mark}/work/f")], 900_002: stands})
     me = os.getuid()
     table: Table = {pid: Process(pid, 1, pid, me, 1, 5) for pid in (900_001, 900_002)}
 
@@ -273,45 +277,92 @@ def test_an_arm_that_does_it_from_a_session_of_its_own_is_stopped_too(
     flooded(tmp_path, monkeypatch, HIDDEN_FLOOD + TAKE.format(child=child))
 
 
-def test_a_list_of_processes_that_is_gone_without_an_arm_that_took_them_is_not_its_doing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+LOST_FLOOD = (
+    "import os, sys, time\nif os.fork() == 0:\n    os.setsid()\n    if os.fork() != 0:\n"
+    "        os._exit(0)\n    time.sleep(0.6)\n    open('flood', 'w').close()\nelse:\n"
+    "    while not os.path.exists('full'):\n        time.sleep(0.01)\n    os._exit(0)\n"
+)
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="the administrator has no such limit")
+@pytest.mark.parametrize("child", [SLEEPERS, BOMB], ids=["one takes all", "each one takes more"])
+def test_a_lost_child_that_takes_every_place_does_not_outlive_its_program(
+    tmp_path: Path, child: str
 ) -> None:
-    tools = Tools(monkeypatch, tmp_path / "tools")
+    """Its program has ended in order, nobody saw the child, and nothing of ours can start."""
+    mark = new_mark()
+    env = {"PATH": os.defpath, "HOME": f"/tmp/{mark}/home"}
+    code = f"# {mark}\n{LOST_FLOOD}{TAKE.format(child=child)}"
+
+    with few_processes():
+        result = go(tmp_path, code, deadline_s=60.0, mark=mark, env=env)
+
+    assert (result.exit_code, result.timed_out, result.not_stopped) == (0, False, ())
+    assert result.leftovers
+    running = subprocess.run(["ps", "-A", "-ww", "-o", "command="], capture_output=True, check=True)
+    assert mark.encode() not in running.stdout
+
+
+WAITS = "import os, time\ntime.sleep(0.6)\nopen({pid!r}, 'w').write(str(os.getpid()))\n"
+
+
+@pytest.mark.parametrize("lost", ["the list", "the room"])
+def test_what_somebody_else_takes_from_us_is_not_the_doing_of_the_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
     pid = tmp_path / "child.pid"
-    # As long as the program lives there is no list.
-    tools.broken_while("ps", f'[ -s "{pid}" ] && kill -0 "$(/bin/cat "{pid}")" 2>/dev/null')
+
+    if lost == "the list":
+        # As long as the program lives there is no list.
+        lose_the_list(monkeypatch, lambda: wrote_and_lives(pid))
+    else:
+        # stands in: programs of somebody else that take every place while this one works
+        monkeypatch.setattr(bounded, "has_room", lambda: not wrote_and_lives(pid))
 
     with pytest.raises(ArenaError) as lost_sight:
-        go(
-            tmp_path,
-            f"import os, time\ntime.sleep(0.6)\nopen({str(pid)!r}, 'w').write(str(os.getpid()))\n"
-            "time.sleep(60)",
-        )
+        go(tmp_path, WAITS.format(pid=str(pid)) + "time.sleep(60)")
 
     assert lost_sight.value.code == NO_PROCESS_TABLE
     assert not isinstance(lost_sight.value, NotStartedError)
     assert not alive(child_pid(tmp_path))
 
 
-def test_one_list_that_fails_is_made_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    tools, count = Tools(monkeypatch, tmp_path / "tools"), tmp_path / "count"
-    # The first, the third and the fifth list fail.
-    tools.does(
-        "ps",
-        f'echo x >> "{count}"\ncase $(/usr/bin/wc -l < "{count}" | /usr/bin/tr -d " ") in\n'
-        '1|3|5) exit 1;;\nesac\nexec "$real" "$@"',
+def test_many_children_one_after_the_other_take_no_place_from_anybody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A long build starts hundreds of programs, and a few of them live at the same time.
+    monkeypatch.setattr(bounded, "SAMPLE_S", 0.01)
+    monkeypatch.setattr(bounded, "MANY_PROCESSES", 10)
+    pid = tmp_path / "child.pid"
+    # stands in: programs of somebody else that take every place when the children have ended
+    monkeypatch.setattr(bounded, "has_room", lambda: not wrote_and_lives(pid))
+    build = (
+        "import os, time\nfor _ in range(30):\n    if os.fork() == 0:\n        time.sleep(0.1)\n"
     )
+    build += "        os._exit(0)\n    os.wait()\n"
+
+    with pytest.raises(ArenaError) as lost_sight:
+        go(tmp_path, build + WAITS.format(pid=str(pid)) + "time.sleep(60)")
+
+    assert lost_sight.value.code == NO_PROCESS_TABLE
+
+
+def test_a_moment_without_room_is_no_crowd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bounded, "CROWDED_LOOKS", 2)
+    monkeypatch.setattr(bounded, "SAMPLE_S", 0.05)
+    looks = itertools.count()
+    # stands in: a computer that has no room at every second look, because others come and go
+    monkeypatch.setattr(bounded, "has_room", lambda: next(looks) % 2 == 0)
 
     assert go(tmp_path, "import time\ntime.sleep(1)").exit_code == 0
 
-    assert len(count.read_text(encoding="ascii").splitlines()) > 5
+    assert next(looks) > 5
 
 
 def test_a_program_does_not_start_when_nobody_can_look(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Tools(monkeypatch, tmp_path / "tools").broken_while("ps", "true")
-    monkeypatch.setattr(bounded, "TABLE_WAIT_S", 0.0)
+    lose_the_list(monkeypatch)
 
     with pytest.raises(NotStartedError):
         go(tmp_path, "open('ran', 'w')")
@@ -406,30 +457,3 @@ def test_an_arm_that_leaves_nothing_costs_no_waiting(tmp_path: Path) -> None:
 
     assert result.output_held is False
     assert time.monotonic() - began < 10
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="Linux needs no program for this look")
-@pytest.mark.parametrize("silent", ["ps", "lsof"])
-@pytest.mark.parametrize("way", ["is gone", "hangs"])
-def test_a_tool_that_gives_no_answer_is_no_proof_that_nothing_is_left(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: Started, silent: str, way: str
-) -> None:
-    # A lost child of this user, so that both tools are asked about somebody. Only this one: the one
-    # that answers would need long for all programs of a busy computer.
-    lost = started([sys.executable, "-c", SLEEPS]).pid
-    table = {lost: process_table()[lost]}
-    folder = tmp_path / "tools"
-    folder.mkdir()
-    tools = Tools(monkeypatch, folder)
-    if way == "hangs":
-        monkeypatch.setattr(processes, "TOOL_TIMEOUT_S", 5.0)
-        tools.does(silent, "exec /bin/sleep 30")
-    else:
-        # A folder in which only this one is missing.
-        for name in {"ps", "lsof"} - {silent}:
-            (folder / name).symlink_to(str(shutil.which(name, path=processes.TOOL_ENV["PATH"])))
-        # stands in: a computer that does not have this tool of the system
-        monkeypatch.setitem(processes.TOOL_ENV, "PATH", str(folder))
-
-    with pytest.raises(ArenaError, match=f"{NO_PROCESS_TABLE}.*`{silent}` gave no answer"):
-        find_marked(table, new_mark(), {})

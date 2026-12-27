@@ -70,6 +70,10 @@ impl Warden {
         }
     }
 
+    pub(super) fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// Starts the warden of one run. It also removes the folder.
     pub(super) fn start(&self, folder: &Arc<PrivateFolder>) -> Result<Watched> {
         let failed = |error: std::io::Error| {

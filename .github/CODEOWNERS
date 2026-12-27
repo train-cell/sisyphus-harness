@@ -30,6 +30,7 @@
 /evals/generator/                @owner
 /evals/contracts/rings.json      @owner
 /evals/contracts/review/         @owner
+/evals/contracts/places/         @owner
 /policy/                         @owner
 /.github/                        @owner
 /.githooks/                      @owner
