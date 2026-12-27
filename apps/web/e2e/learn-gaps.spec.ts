@@ -33,7 +33,11 @@ test("the page is shown, and not the words that it is not built yet", async ({ p
 
 test("an empty page says so in words of a person", async ({ page }) => {
   await signIn(page, pageUrl(), await web.anotherCode());
-  await expect(page.getByText(/Nothing is missing|Δεν λείπει τίποτα/)).toBeVisible();
+  await expect(
+    page.getByText(
+      /Nothing was missing in the last 30 days|Δεν έλειψε τίποτα τις τελευταίες 30 μέρες/,
+    ),
+  ).toBeVisible();
 });
 
 const SIZES = [

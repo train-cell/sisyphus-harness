@@ -72,8 +72,8 @@ function Card({ card }: { card: IdeaCard }) {
       <p className="text-xs text-secondary">{words.ideas.quoted}</p>
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
         <dt className="text-secondary">{words.ideas.source}</dt>
-        <dd className="break-all">
-          <code>{exposed(card.source_url)}</code>
+        <dd>
+          <code className="break-all">{exposed(card.source_url)}</code>
           <span className="block text-xs text-secondary">{words.ideas.sourceNote}</span>
         </dd>
         {card.source_version === null ? null : (

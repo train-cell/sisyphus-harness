@@ -15,6 +15,8 @@ export interface Format {
   readonly money: (usd: number) => string;
   /** Day and time. */
   readonly time: (utc: string) => string;
+  /** The day alone, where a sentence goes on after it. */
+  readonly day: (utc: string) => string;
 }
 
 function formatFor(language: Language): Format {
@@ -25,6 +27,7 @@ function formatFor(language: Language): Format {
   const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
   const part = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
   const when = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   const tenth = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   return {
     duration(ms) {
@@ -49,6 +52,7 @@ function formatFor(language: Language): Format {
     gigabytes: (n) => `${number.format(Math.round(n / (1 << 30)))} GB`,
     money: (usd) => `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`,
     time: (utc) => when.format(new Date(utc)),
+    day: (utc) => date.format(new Date(utc)),
   };
 }
 

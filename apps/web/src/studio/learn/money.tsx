@@ -286,7 +286,7 @@ function LastDays({
         </Facts>
       )}
       {isEarly && (
-        <p className="text-sm text-secondary">{changeWords.judgedFrom(format.time(judged_from))}</p>
+        <p className="text-sm text-secondary">{changeWords.judgedFrom(format.day(judged_from))}</p>
       )}
       {hasTries && (
         <p className="text-sm text-secondary">

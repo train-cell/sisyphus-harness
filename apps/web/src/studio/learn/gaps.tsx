@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
+import { Table } from "../../ui/table.tsx";
 import { exposed } from "../../ui/text.ts";
 import { LearnPage } from "./head.tsx";
 import { useLearnWords } from "./words.ts";
@@ -48,31 +49,30 @@ export default function Gaps(_: PageProps) {
               <p>{words.gaps.noneAbout}</p>
             </Empty>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-secondary">
-                  <th scope="col" className="py-1 pr-4 font-medium">
-                    {words.gaps.column.what}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-medium">
-                    {words.gaps.column.times}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((gap) => (
-                  <tr key={gap.gap_signature} className="border-t border-subtle">
-                    <th scope="row" className="py-1 pr-4 text-left font-normal">
+            <Table
+              caption={words.gaps.column.what}
+              rows={data.items}
+              keyOf={(gap) => gap.gap_signature}
+              columns={[
+                {
+                  name: words.gaps.column.what,
+                  isName: true,
+                  show: (gap) => (
+                    <>
                       <span className="block">{kindOf(gap.gap_signature, words.gaps)}</span>
-                      <code className="block break-all text-xs text-secondary">
+                      <code className="block text-xs text-secondary">
                         {exposed(gap.gap_signature)}
                       </code>
-                    </th>
-                    <td className="py-1 text-right tabular-nums">{words.gaps.times(gap.count)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </>
+                  ),
+                },
+                {
+                  name: words.gaps.column.times,
+                  isNumber: true,
+                  show: (gap) => words.gaps.times(gap.count),
+                },
+              ]}
+            />
           )
         }
       </Loaded>

@@ -9,6 +9,7 @@ import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page } from "../../ui/page.tsx";
+import { Table } from "../../ui/table.tsx";
 import { exposed } from "../../ui/text.ts";
 import { useChangeWords } from "../learn/change-words.ts";
 import { useReviewWords } from "../review/words.ts";
@@ -133,71 +134,46 @@ function Costs({ view }: { view: CostsView }) {
           </li>
         ))}
       </ul>
-      <section
-        className="overflow-x-auto"
-        aria-label={words.chart}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reached with the keyboard
-        tabIndex={0}
-      >
-        <table className="w-full min-w-[40rem] text-sm">
-          <thead>
-            <tr className="text-left text-secondary">
-              <th scope="col" className="py-1 pr-4 font-medium">
-                {words.column.kind}
-              </th>
-              <th scope="col" className="py-1 pr-4 text-right font-medium">
-                {words.column.tries}
-              </th>
-              <th scope="col" className="py-1 pr-4 text-right font-medium">
-                {words.column.verified}
-              </th>
-              <th scope="col" className="py-1 pr-4 text-right font-medium">
-                {words.read}
-              </th>
-              <th scope="col" className="py-1 pr-4 text-right font-medium">
-                {words.written}
-              </th>
-              <th scope="col" className="py-1 pr-4 text-right font-medium">
-                {words.column.cost}
-              </th>
-              <th scope="col" className="py-1 text-right font-medium">
-                {words.perPassed}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...groups, ...(groups.length > 1 ? [{ ...all, taskClass: words.total }] : [])].map(
-              (group) => (
-                <tr key={group.taskClass} className="border-t border-subtle">
-                  <th scope="row" className="py-1 pr-4 text-left font-normal">
-                    {group.taskClass === words.total
-                      ? group.taskClass
-                      : group.taskClass.replaceAll("_", " ")}
-                  </th>
-                  <td className="py-1 pr-4 text-right tabular-nums">{number(group.tries)}</td>
-                  <td className="py-1 pr-4 text-right tabular-nums">{number(group.verified)}</td>
-                  <td className="py-1 pr-4 text-right tabular-nums">
-                    <Known value={read(group)} words={number} />
-                  </td>
-                  <td className="py-1 pr-4 text-right tabular-nums">
-                    <Known value={group.output} words={number} />
-                  </td>
-                  <td className="py-1 pr-4 text-right tabular-nums">
-                    <Known value={group.usd} words={money} />
-                  </td>
-                  <td className="py-1 text-right tabular-nums">
-                    {group.verified === 0
-                      ? words.none
-                      : group.usdPerVerified === null
-                        ? words.notMeasured
-                        : money(group.usdPerVerified)}
-                  </td>
-                </tr>
-              ),
-            )}
-          </tbody>
-        </table>
-      </section>
+      <Table
+        caption={words.chart}
+        rows={[...groups, ...(groups.length > 1 ? [{ ...all, taskClass: words.total }] : [])]}
+        keyOf={(group) => group.taskClass}
+        columns={[
+          {
+            name: words.column.kind,
+            isName: true,
+            show: ({ taskClass }) =>
+              taskClass === words.total ? taskClass : taskClass.replaceAll("_", " "),
+          },
+          { name: words.column.tries, isNumber: true, show: ({ tries }) => number(tries) },
+          { name: words.column.verified, isNumber: true, show: ({ verified }) => number(verified) },
+          {
+            name: words.read,
+            isNumber: true,
+            show: (group) => <Known value={read(group)} words={number} />,
+          },
+          {
+            name: words.written,
+            isNumber: true,
+            show: ({ output }) => <Known value={output} words={number} />,
+          },
+          {
+            name: words.column.cost,
+            isNumber: true,
+            show: ({ usd }) => <Known value={usd} words={money} />,
+          },
+          {
+            name: words.perPassed,
+            isNumber: true,
+            show: ({ verified, usdPerVerified }) =>
+              verified === 0
+                ? words.none
+                : usdPerVerified === null
+                  ? words.notMeasured
+                  : money(usdPerVerified),
+          },
+        ]}
+      />
       <p className="text-sm text-secondary">{words.finishedMeans}</p>
       <p className="text-sm text-secondary">
         {all.cacheShare === null ? words.noCache : words.cache(format.percent(all.cacheShare))}
@@ -227,7 +203,7 @@ function Records({ recorded }: { recorded: Recorded | null }) {
   const count = (n: number | null) => (n === null ? words.notMeasured : format.number(n));
   const mean = (m: Measured | null) =>
     m === null || m.count === 0 ? words.notMeasured : format.number(m.sum / m.count);
-  const since = format.time(new Date(recorded.since).toISOString());
+  const since = format.day(new Date(recorded.since).toISOString());
   return (
     <>
       <p className="text-sm text-secondary">{words.records.since(since)}</p>

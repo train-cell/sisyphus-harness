@@ -111,9 +111,11 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
         ok: true,
         data: {
           since: null,
-          report: { groups: [group], all: group },
+          report: { groups: [group], all: { ...group, cacheShare: null } },
           isWhole: false,
           shared: { tokens: null, usd: null },
+          at_most_tokens: 0,
+          later_day: null,
         },
       },
     }),
