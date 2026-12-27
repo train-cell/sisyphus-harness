@@ -60,7 +60,9 @@ export const useFrameWords = wordsOf(
         battery: "the battery is low",
         battery_unknown: "nobody knows how full the battery is",
         heat: "the computer is hot",
-      },
+        money: "the money of this month is used up",
+      } as Readonly<Record<string, string>>,
+      paused: (why: string) => `Evolution paused: ${why}`,
     },
     nowhere: {
       title: "There is no such page",
@@ -140,7 +142,9 @@ export const useFrameWords = wordsOf(
         battery: "η μπαταρία είναι χαμηλά",
         battery_unknown: "δεν ξέρει κανείς πόση μπαταρία μένει",
         heat: "ο υπολογιστής έχει ζεσταθεί",
+        money: "τα χρήματα του μήνα τελείωσαν",
       },
+      paused: (why) => `Η εξέλιξη σε παύση: ${why}`,
     },
     nowhere: {
       title: "Δεν υπάρχει τέτοια σελίδα",

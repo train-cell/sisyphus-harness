@@ -1,8 +1,15 @@
-/** The head that all pages of "Learn" share: the title from `pages.ts`, and the way to the other pages, also on a phone, where the menu is closed. */
+/**
+ * The head that all pages of "Learn" share: the title from `pages.ts`, the way to the other pages, also on a phone, where the menu is closed,
+ * and why evolution waits now (plan §15), as long as it does.
+ */
+import { type BudgetView, evolutionPausesOf, type HardwareStatus } from "@harness/bff/wire";
 import type { ReactNode } from "react";
+import { useRead } from "../../api/read.ts";
+import { useFrameWords } from "../../app/words.ts";
 import { linkTo, usePath } from "../../ui/address.ts";
 import { useLayout } from "../../ui/layout.ts";
 import { Page } from "../../ui/page.tsx";
+import { State } from "../../ui/parts.tsx";
 import { pages } from "./pages.ts";
 import { useLearnWords } from "./words.ts";
 
@@ -29,8 +36,29 @@ export function LearnPage({
   return (
     <Page title={title} isWide={isWide} about={about} actions={actions}>
       <Ways here={path} />
+      <Paused />
       {children}
     </Page>
+  );
+}
+
+const LOOK_AGAIN_MS = 10_000;
+
+/** The mark of a pause, with each reason that holds now. While nothing holds, and while nobody knows, there is none. */
+function Paused() {
+  const { computer: words } = useFrameWords();
+  const hardware = useRead<HardwareStatus>("/hardware/status", { every: LOOK_AGAIN_MS });
+  const budget = useRead<BudgetView>("/budget", { every: LOOK_AGAIN_MS });
+  if (hardware.data === undefined || hardware.isError) return null;
+  const month = budget.data?.rows.find(({ scope, name }) => scope === "month" && name === null);
+  const why = evolutionPausesOf(hardware.data.machine.background_waits_for, month ?? null);
+  if (why.length === 0) return null;
+  return (
+    <p>
+      <State sign="pause" tone="warn">
+        {words.paused(why.map((one) => words.reasons[one] ?? one).join(", "))}
+      </State>
+    </p>
   );
 }
 

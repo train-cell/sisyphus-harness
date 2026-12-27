@@ -440,6 +440,7 @@ export interface ModelsView {
   readonly ask_ports: readonly number[];
 }
 
+export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
 export type {
   SiteChangeFile,
   SiteDaemon,
