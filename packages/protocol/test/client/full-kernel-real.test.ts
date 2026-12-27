@@ -1,0 +1,109 @@
+/** A kernel takes 64 clients. One run is up to nine of them for a moment, so a few runs that begin together fill it, and it has room again soon. */
+import { copyFile, mkdir } from "node:fs/promises";
+import { connect, createServer } from "node:net";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { KernelClient } from "../../src/client/client.ts";
+import { KernelError } from "../../src/client/errors.ts";
+import {
+  killKernel,
+  makeHome,
+  type RunningKernel,
+  removeHomes,
+  startKernel,
+} from "./support/real-kernel.ts";
+
+const MOST = 64;
+let home: string;
+let kernel: RunningKernel;
+let held: KernelClient[];
+
+beforeEach(async () => {
+  home = await makeHome();
+  kernel = await startKernel(home);
+  held = [];
+  while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, as: "system" }));
+});
+afterEach(async () => {
+  for (const client of held) client.close();
+  await killKernel(kernel);
+  await removeHomes();
+});
+
+const refusalOf = (opened: Promise<KernelClient>): Promise<unknown> =>
+  opened.then(
+    (client) => {
+      held.push(client);
+      return "it is in";
+    },
+    (error: unknown) => (error instanceof KernelError ? error.code : error),
+  );
+
+it("a client that comes when the kernel is full waits for a place, and is in when one is free", async () => {
+  let isIn = false;
+  const late = KernelClient.connect({ appHome: home, as: "system" }).then((client) => {
+    isIn = true;
+    held.push(client);
+    return client;
+  });
+  await new Promise((done) => setTimeout(done, 300));
+  expect(isIn).toBe(false);
+  held.shift()?.close();
+  expect(await (await late).call("kernel.ping", {})).toMatchObject({ pong: true });
+});
+
+it("without a free place it hears why, when its time for connecting is over and not before", async () => {
+  const began = performance.now();
+  const asked = { appHome: home, as: "system", deadlineMs: 600 } as const;
+  expect(await refusalOf(KernelClient.connect(asked))).toBe("ERR_TOO_MANY_CLIENTS");
+  expect(performance.now() - began).toBeGreaterThan(300);
+  expect(performance.now() - began).toBeLessThan(3_000);
+});
+
+it("many that come at once all get a place, one after the other", async () => {
+  const late = Array.from({ length: 24 }, () =>
+    KernelClient.connect({ appHome: home, as: "system" }).then(async (client) => {
+      await new Promise((done) => setTimeout(done, 50));
+      client.close();
+    }),
+  );
+  for (const client of held.splice(0, 4)) client.close();
+  await Promise.all(late);
+});
+
+/** Another home, whose socket ends the first connections before a word is said and leads the later ones to the real kernel. */
+async function behindAnEnd(most: number): Promise<{ home: string; close: () => void }> {
+  const front = await makeHome();
+  const [from, to] = [join(home, "run"), join(front, "run")];
+  await mkdir(to, { mode: 0o700 });
+  await copyFile(join(from, "system.token"), join(to, "system.token"));
+  let ended = 0;
+  // stands in: a kernel that has refused and closed before this client could write. When exactly that happens is luck with the real one.
+  const server = createServer((socket) => {
+    socket.on("error", () => undefined);
+    if (ended < most) {
+      ended += 1;
+      socket.destroy();
+      return;
+    }
+    const real = connect(join(from, "kernel.sock"));
+    real.on("error", () => undefined);
+    socket.pipe(real).pipe(socket);
+  });
+  await new Promise<void>((done) => server.listen(join(to, "kernel.sock"), done));
+  return { home: front, close: () => server.close() };
+}
+
+it("a refusal whose words are lost is followed by another try, and not by one after the other without an end", async () => {
+  held.shift()?.close();
+  const passing = await behindAnEnd(3);
+  const late = await KernelClient.connect({ appHome: passing.home, as: "system" });
+  expect(await late.call("kernel.ping", {})).toMatchObject({ pong: true });
+  late.close();
+  passing.close();
+
+  const lasting = await behindAnEnd(4);
+  const refused = await refusalOf(KernelClient.connect({ appHome: lasting.home, as: "system" }));
+  expect(refused).toBe("ERR_CONNECTION_LOST");
+  lasting.close();
+});
