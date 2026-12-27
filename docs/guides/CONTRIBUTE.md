@@ -155,7 +155,7 @@ Then:
 1. Repeat a public case offline, with `sisyphus demo --offline`, so that you know that your build works.
 2. Copy the example, give it a name of its own, and change it until the command says no. That is your failing example.
 3. Change the smallest package that makes it say yes.
-4. Run `scripts/check.sh --changed`.
+4. Run the quick checks of what you changed: `scripts/check.sh --changed`.
 5. Attach what the command said before and after. A `sisyphus doctor` output helps too, with names, paths and keys removed.
 
 ### A public regression case

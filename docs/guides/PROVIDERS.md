@@ -69,8 +69,9 @@ It looked into the folder, read `dates.py` and its tests, changed one line and s
 > Το λάθος ήταν στο `dates.py`: η συνάρτηση `greek` τύπωνε τη μορφή `{month}/{day}/{year}` (μήνα πρώτα) αντί για την ελληνική μορφή `{day}/{month}/{year}`.
 
 Then the check of the task ran the tests, and they passed. All of it took 10 seconds, with 14,040 tokens read and 483 written, and no price. On the way the model wanted to run the tests
-with a command that asks a person first. Nobody was there, so that was refused, and the work went on. [What would have helped](CLI.md#a-task)
-stands at the end of such a run.
+with a command that asks a person first. Nobody was there, so that was refused, and the work went on.
+
+What would have helped stands at the end of such a run: [the command line](CLI.md#a-task) says more.
 
 A few small tasks went that way on that day, and they ended well. That shows that the way is open, and it is no measurement: how good a model is here is what
 `sisyphus bench model local-8000/MODEL` measures.

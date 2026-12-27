@@ -142,7 +142,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
-| `demo` | the offline demo |
+| `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 
 RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 
@@ -1221,6 +1221,9 @@ The models are played here too. The last results are in `docs/PILOT.md`.
 `sisyphus demo` makes a temporary home with small projects, gives a Greek task there, and lets a judge look at what came out. A second
 run does the task wrongly on purpose, and the judge has to see it. The answers are recorded: the demo shows how the program works, and
 says nothing about how good a model is.
+
+`sisyphus demo --studio` is for [a trial with somebody who does not know the program](TRIAL.md). It plays six tasks into a home of its own and
+opens the page and a terminal for them. `Ctrl-C` ends it and removes everything. No person has done that trial yet.
 
 ## When something does not work
 

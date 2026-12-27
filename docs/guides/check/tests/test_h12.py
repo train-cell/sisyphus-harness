@@ -12,13 +12,12 @@ import re
 from pathlib import Path
 
 from doc_check.brand import BRAND
-from doc_check.home import execute, new_home, remove_home
+from doc_check.program import program_commands, program_help
 
 ROOT = Path(__file__).resolve().parents[4]
 PLAN = ROOT / "docs" / "PLAN.md"
 CLI_GUIDE = ROOT / "docs" / "guides" / "CLI.md"
 EXIT_TS = ROOT / "packages" / "cli" / "src" / "exit.ts"
-BIN = ROOT / "packages" / "cli" / "src" / "bin.ts"
 PLACEHOLDER = re.compile(r"^[A-Z][A-Z0-9_]*$|^-|^\.$")
 
 
@@ -54,26 +53,6 @@ def h12_commands() -> list[str]:
 def h12_exit_codes() -> set[int]:
     paragraph = next(line for line in h12_section().splitlines() if "Publish exit codes" in line)
     return {int(code) for code in re.findall(r"\((\d+)\)", paragraph)}
-
-
-def program_help() -> str:
-    home = new_home(ROOT / ".cache" / "check")
-    try:
-        result = execute(["node", str(BIN), "--help"], home, 120.0)
-    finally:
-        remove_home(home)
-    assert result.exit_code == 0, result.output
-    return result.output
-
-
-def program_commands(help_text: str) -> list[str]:
-    listing = help_text.split("Exit codes")[0]
-    names: list[str] = []
-    for line in listing.splitlines():
-        found = re.match(r"^  (\S[^\n]*?)\s{2,}\S", line)
-        if found and not line.startswith("  --"):
-            names.append(found.group(1).strip())
-    return names
 
 
 def program_exit_codes(help_text: str) -> set[int]:

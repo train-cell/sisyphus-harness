@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KernelClient } from "@harness/protocol";
+import { BRAND, KernelClient } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
 import { kernelBinary, removeHomes } from "../../protocol/test/client/support/real-kernel.ts";
@@ -368,7 +368,7 @@ describe("models check", () => {
     expect(found.exit, found.err).toBe(0);
     expect(server.bodies).toEqual([]);
     // Whoever types what stands there, with the name of the model, comes to the end.
-    const steps = found.out.match(/(?<=^\s*sisyphus ).*/gm) ?? [];
+    const steps = found.out.match(new RegExp(`(?<=^\\s*${BRAND.command} ).*`, "gm")) ?? [];
     expect(steps).toHaveLength(3);
     const words = steps.map((step) =>
       step

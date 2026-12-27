@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 from doc_check.blocks import find_blocks
 from doc_check.brand import BRAND
+from doc_check.program import program_commands, program_help
 from doc_check.runs import run_script
-from test_h12 import program_commands, program_help
 
 ROOT = Path(__file__).resolve().parents[4]
 BIN = ROOT / "packages" / "cli" / "src" / "bin.ts"
@@ -255,13 +255,18 @@ def guides() -> list[str]:
 
 
 def test_every_guide_is_reached_from_both_readmes() -> None:
-    """Nobody finds a guide that no README names. The page about the build is not for readers."""
+    """Nobody finds a guide that no README names. The page about the build is not for readers. Of a
+    guide in two languages each README names its own."""
+    there = {guide for guide in guides() if not guide.endswith("/BUILD-AGENTS.md")}
+    greek = {guide for guide in there if guide.endswith(".el.md")}
+    english = {guide.replace(".el.md", ".md") for guide in greek}
+    wanted = {README: there - greek, README_EL: there - english}
+    assert english <= there
     unnamed = {
         (path, guide)
-        for path in (README, README_EL)
-        for guide in guides()
+        for path, needed in wanted.items()
+        for guide in needed
         if f"]({guide}" not in text(path)
-        and Path(guide).name not in {"BUILD-AGENTS.md", "ABILITY.md", "ABILITY.el.md"}
     }
     assert unnamed == set()
 
