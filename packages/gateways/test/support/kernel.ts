@@ -27,8 +27,9 @@ export interface TestHome {
   close(): Promise<void>;
 }
 
-export async function openHome(): Promise<TestHome> {
-  const at = await kernelHome();
+/** With `keepsSecrets` the kernel has its key again after a restart, as the real program does. Without it a new kernel believes no old mark. */
+export async function openHome({ keepsSecrets = false } = {}): Promise<TestHome> {
+  const at = await kernelHome({ keepsSecrets });
   let kernel: RunningKernel = at.kernel;
   const state = { system: at.system, owner: at.owner };
   const home: TestHome = {

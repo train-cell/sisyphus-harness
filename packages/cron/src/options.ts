@@ -38,5 +38,9 @@ export interface SchedulerOptions extends Omit<Tools, "clock"> {
   readonly holdMs?: number;
   /** The longest pause between two looks at the clock. */
   readonly lookEveryMs?: number;
+  /** Asked before each look of `start`. A program that has just woken up reaches its channels first. */
+  readonly before?: () => Promise<void>;
+  /** Whether somebody else tells this channel what is skipped now, so that the person does not hear it twice. */
+  readonly isToldElsewhere?: (channel: string) => boolean;
   readonly onNotice?: (notice: Notice) => void;
 }

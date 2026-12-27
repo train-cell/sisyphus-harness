@@ -98,6 +98,7 @@ describe("the task contract of one execution", () => {
   const blueprint = parseBlueprint(TASK) as Extract<Blueprint, { kind: "task" }>;
   const contract = contractFor(blueprint, {
     exec_id: "exec-7",
+    root: "/Users/example/jobs/cron-exec-7",
     baseRevision: DIGEST.slice(0, 40),
     startedAt: new Date("2026-12-23T10:00:00Z"),
   });
@@ -115,9 +116,18 @@ describe("the task contract of one execution", () => {
     });
   });
 
+  it("names the folder where the run works, and the project keeps its ID and its name", () => {
+    expect(contract.project).toEqual({ ...TASK.project, root: "/Users/example/jobs/cron-exec-7" });
+  });
+
   it("keeps a shorter time limit", () => {
     const short = { ...blueprint, caps: { ...blueprint.caps, max_wall_ms: 1000 } };
-    const at = { exec_id: "exec-8", baseRevision: null, startedAt: new Date(0) };
+    const at = {
+      exec_id: "exec-8",
+      root: TASK.project.root,
+      baseRevision: null,
+      startedAt: new Date(0),
+    };
     expect(contractFor(short, at).caps.max_wall_ms).toBe(1000);
   });
 });

@@ -225,6 +225,7 @@ describe("what is on now", () => {
 
   it.each([
     [RADAR, "radar_feeds"],
+    ["gateway.whatsapp", "whatsapp"],
     ["gateway.api", "local_api"],
     ["gateway.webhooks", "webhooks"],
     ["browser.enabled", "browser"],

@@ -28,6 +28,26 @@ const MOST_WAITING: usize = 4 << 20;
 const FORGOTTEN: Duration = Duration::from_secs(60);
 /// How long the end of a request can still be asked about.
 const REMEMBERED: Duration = Duration::from_secs(120);
+/// So much of a refusal is read for its reason.
+const MOST_OF_REFUSAL: usize = 4 << 10;
+/// How providers and local servers say that a request is longer than the window. In small letters.
+const TOO_LONG: [&str; 8] = [
+    "context_length_exceeded",
+    "context length",
+    "context window",
+    "context size",
+    "context limit",
+    "prompt is too long",
+    "input is too long",
+    "input token count",
+];
+
+/// Whether these words of a provider say that a request was longer than the window of the model.
+#[must_use]
+pub fn says_too_long(words: &str) -> bool {
+    let said = words.to_lowercase();
+    TOO_LONG.iter().any(|words| said.contains(words))
+}
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -41,6 +61,8 @@ struct State {
     head: Option<Head>,
     is_head_told: bool,
     data: VecDeque<u8>,
+    /// The beginning of an answer that refuses the request. The worker takes `data`, and this stays.
+    refusal: Vec<u8>,
     end: Option<(Instant, Result<Receipt, KernelError>)>,
     asked: Instant,
 }
@@ -74,6 +96,7 @@ impl Flight {
                 head: None,
                 is_head_told: false,
                 data: VecDeque::new(),
+                refusal: Vec::new(),
                 end: None,
                 asked: Instant::now(),
             }),
@@ -92,6 +115,12 @@ impl Flight {
     pub fn stop(&self) {
         self.cord.pull();
         self.changed.notify_all();
+    }
+
+    /// Whether the provider has refused the request because it was longer than the window of the model. Only its own words say that.
+    #[must_use]
+    pub fn was_too_long(&self) -> bool {
+        says_too_long(&String::from_utf8_lossy(&locked(&self.state).refusal))
     }
 
     /// The next part of the answer. It waits until there is one, until the end, or so long.
@@ -140,6 +169,12 @@ impl Flight {
                         .wait_timeout(state, Duration::from_millis(500))
                         .unwrap_or_else(PoisonError::into_inner)
                         .0;
+                }
+                let is_refusal = matches!(state.head, Some((400..=499, _)));
+                let room = MOST_OF_REFUSAL.saturating_sub(state.refusal.len());
+                if is_refusal && room > 0 {
+                    let part = &data[..data.len().min(room)];
+                    state.refusal.extend_from_slice(part);
                 }
                 state.data.extend(data);
             }
@@ -317,6 +352,25 @@ fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_says_in_its_own_letters_that_a_request_was_too_long() {
+        for words in [
+            "Prompt is too long: 210000 tokens > 200000 maximum",
+            "The input token count (1048577) exceeds the maximum",
+            "the request exceeds the available CONTEXT SIZE",
+            "CONTEXT_LENGTH_EXCEEDED",
+        ] {
+            assert!(says_too_long(words), "{words}");
+        }
+        for words in [
+            "",
+            "the name of the model is too long",
+            "Rate limit reached",
+        ] {
+            assert!(!says_too_long(words), "{words}");
+        }
+    }
 
     /// A request without an end holds one of the few places of its run for ever, and its worker waits for nothing.
     #[test]

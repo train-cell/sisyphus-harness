@@ -1,0 +1,176 @@
+/**
+ * `daemon`: the lasting program of this home (plan §6.1 line 253). `daemon start` leaves one program running in the background, `daemon
+ * status` says whether it runs and when it last looked, and `daemon stop` asks it to end. Whether it runs is the kernel's lease, never a
+ * file: see packages/cli/src/daemon/lock.ts. Nothing starts at login: the person starts it, and nothing does it for them.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { numberOf, textOf } from "../arguments.ts";
+import type { Command, Invocation } from "../command.ts";
+import { freeLock, HOME_LOCK, isHeld, STOP_LOCK, takeLock } from "../daemon/lock.ts";
+import { serve } from "../daemon/serve.ts";
+import { spawnServe, startOutcome } from "../daemon/spawn.ts";
+import { readState } from "../daemon/state.ts";
+import { statusLines } from "../daemon/status-lines.ts";
+import { daemonViewOf } from "../daemon/view.ts";
+import { daemonWordsOf } from "../daemon/words.ts";
+import { EXIT, type ExitCode } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
+
+const WAIT_MS = 20_000;
+const LOOK_AGAIN_MS = 50;
+
+/** Waits until the condition holds, or until the time is up. True when it held. */
+async function waitFor(condition: () => Promise<boolean>): Promise<boolean> {
+  for (const deadline = Date.now() + WAIT_MS; !(await condition()); ) {
+    if (Date.now() > deadline) return false;
+    await new Promise((done) => setTimeout(done, LOOK_AGAIN_MS));
+  }
+  return true;
+}
+
+export const daemon: Command = {
+  name: "daemon",
+  places: [],
+  options: {},
+  summary: "the lasting program of this home: start it, see whether it runs, stop it",
+  help: `Runs in the background until you stop it, for this home only. It is off until you start it.
+  daemon start     one program for the home. A second start says that one runs already
+  daemon status    whether it runs, the last and the next job, the channels, the night, and what waits for you
+  daemon stop      asks it to end, and waits until it has
+A kill of the program, or of the kernel, ends it. Nothing starts it at login: that is up to you.`,
+  async run(invocation: Invocation): Promise<ExitCode> {
+    return statusOf(invocation);
+  },
+};
+
+export const daemonStatus: Command = {
+  name: "daemon status",
+  places: [],
+  options: {},
+  summary: "whether the lasting program runs, its last and its next job, and what waits for you",
+  help: `Asks the kernel who holds the home, and takes nothing. It says which job ran last and how it ended, which comes next and
+when, the channels, the nightly work, how many questions wait for you and where you answer them, and what a sleep of the
+computer has skipped. The same as JSON with --json. The Studio shows it under Settings, Away mode.`,
+  async run(invocation: Invocation): Promise<ExitCode> {
+    return statusOf(invocation);
+  },
+};
+
+export const daemonStart: Command = {
+  name: "daemon start",
+  places: [],
+  options: {},
+  summary: "start the lasting program for this home, in the background",
+  help: "Starts one program for this home and returns when it holds its lease. A second start says that one runs already.",
+  async run({ io, output, kernel }: Invocation): Promise<ExitCode> {
+    const words = daemonWordsOf(languageOf(io.env));
+    const system = await kernel.system();
+    if (await isHeld(system, HOME_LOCK)) {
+      output.result({ state: "already_running", running: true }, () => words.alreadyRuns);
+      return EXIT.failedCheck;
+    }
+    const child = spawnServe(kernel.appHome, io.env, ["--project", io.cwd]);
+    // Started means that this child holds the lease. Another program may hold it instead: then this child ends at once, and that is a refusal.
+    await waitFor(async () => {
+      if (child.exitCode !== null) return true;
+      return readState(kernel.appHome)?.pid === child.pid && (await isHeld(system, HOME_LOCK));
+    });
+    if (startOutcome(child.exitCode) === "refused") {
+      output.result({ state: "already_running", running: true }, () => words.alreadyRuns);
+      return EXIT.failedCheck;
+    }
+    if (child.exitCode !== null || readState(kernel.appHome)?.pid !== child.pid) {
+      const tail = logTail(kernel.appHome);
+      output.result({ state: "failed", running: false }, () => words.startFailed(tail));
+      return EXIT.unavailable;
+    }
+    const pid = child.pid ?? 0;
+    output.result({ state: "started", running: true, pid }, () => words.started(pid));
+    return EXIT.success;
+  },
+};
+
+export const daemonStop: Command = {
+  name: "daemon stop",
+  places: [],
+  options: {},
+  summary: "ask the lasting program to end, and wait until it has",
+  help: "The stop is a kernel lock that the program looks at. The program ends after its next look, and it releases its lease.",
+  async run({ io, output, kernel }: Invocation): Promise<ExitCode> {
+    const words = daemonWordsOf(languageOf(io.env));
+    const system = await kernel.system();
+    if (!(await isHeld(system, HOME_LOCK))) {
+      output.result({ stopped: false, running: false }, () => words.notRunning);
+      return EXIT.success;
+    }
+    // Held by this stop until the program has gone: the program looks at this lock, and it finds it taken.
+    await waitFor(() => takeLock(system, STOP_LOCK, "daemon-stop"));
+    try {
+      if (!(await waitFor(async () => !(await isHeld(system, HOME_LOCK))))) {
+        output.result({ stopped: false, running: true }, () => words.stopTimedOut);
+        return EXIT.unavailable;
+      }
+    } finally {
+      // intentionally ignored: the kernel frees a lock with its connection, which ends with the command, so a failed release loses nothing.
+      await freeLock(system, STOP_LOCK, "daemon-stop").catch(() => undefined);
+    }
+    output.result({ stopped: true, running: false }, () => words.stopped);
+    return EXIT.success;
+  },
+};
+
+/** The program that the start runs. Its options are for tests: a short look, and a short limit for a late look. */
+export const daemonServe: Command = {
+  name: "daemon serve",
+  places: [],
+  options: {
+    "look-ms": { type: "string" },
+    "late-ms": { type: "string" },
+    "channel-first-ms": { type: "string" },
+    "channel-most-ms": { type: "string" },
+    "channel-steady": { type: "boolean" },
+    project: { type: "string", short: "C" },
+  },
+  summary:
+    "the lasting program itself, in the foreground; `daemon start` runs it in the background",
+  help: "Holds the home's lease until a stop asks it to end. Start it with: daemon start.",
+  async run({ given, kernel, io }: Invocation): Promise<ExitCode> {
+    const connection = await kernel.system();
+    const end = await serve(connection, kernel.appHome, {
+      ...optional("lookMs", numberOf(given, "look-ms")),
+      ...optional("lateMs", numberOf(given, "late-ms")),
+      ...optional("channelFirstMs", numberOf(given, "channel-first-ms")),
+      ...optional("channelMostMs", numberOf(given, "channel-most-ms")),
+      channelSteady: given.options["channel-steady"] === true,
+      project: textOf(given, "project") ?? io.cwd,
+      signal: io.interrupted,
+    });
+    if (end === "already_running") return EXIT.denied;
+    return end === "interrupted" ? EXIT.interrupted : EXIT.success;
+  },
+};
+
+const optional = (
+  key: "lookMs" | "lateMs" | "channelFirstMs" | "channelMostMs",
+  value: number | undefined,
+) => (value === undefined ? {} : { [key]: value });
+
+const logTail = (appHome: string): string => {
+  try {
+    const lines = readFileSync(join(appHome, "daemon", "log.txt"), "utf8")
+      .trim()
+      .split("\n");
+    return lines.slice(-3).join(" | ");
+  } catch {
+    return "(no log)";
+  }
+};
+
+async function statusOf({ io, output, kernel }: Invocation): Promise<ExitCode> {
+  const language = languageOf(io.env);
+  const [system, owner] = [await kernel.system(), await kernel.owner()];
+  const view = await daemonViewOf({ system, owner, appHome: kernel.appHome }, language);
+  output.result(view, () => statusLines(view, daemonWordsOf(language)).join("\n"));
+  return EXIT.success;
+}

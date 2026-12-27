@@ -318,7 +318,10 @@ export class KernelRunStore implements RunStore {
   }
 
   async settleCharge(chargeId: string, end: AttemptEnd): Promise<void> {
-    const known = end.outcome === "used" ? { tokens: end.tokens, cost_usd: end.costUsd } : {};
+    const known =
+      end.outcome === "used"
+        ? { tokens: end.tokens, cost_usd: end.costUsd, input_tokens: end.inputTokens }
+        : {};
     const { tokens: at_most_tokens, costUsd: at_most_cost_usd } =
       end.outcome === "not_made" ? { tokens: null, costUsd: null } : end.atMost;
     await this.#held((options) =>

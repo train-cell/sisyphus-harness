@@ -258,6 +258,12 @@ export const useSettingsWords = wordsOf(
               "The recording of your voice, to a server on this computer. An address of another computer is refused.",
             off: "Take the server out of the voice file.",
           },
+          whatsapp: {
+            title: "WhatsApp",
+            sends:
+              "The answers and the questions of the harness in your own chat, and what you write or say there. They go through a program that somebody else has made, and through WhatsApp.",
+            off: "Turn the switch off, and stop the lasting program.",
+          },
           radar_feeds: {
             title: "Radar of releases",
             sends: "A plain request for each public list. No text of yours.",
@@ -656,6 +662,7 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        tokens: "Count of tokens",
         models: "Models",
         ability: "Its changes here",
         keys: "Keys",
@@ -670,9 +677,9 @@ export const useSettingsWords = wordsOf(
       about:
         "A job is work with a time: it says something, or it works on a task, at the moments that you give it. Here you see each job, pause it or ask for one run. A new one is saved only after you have seen its next moments and said yes.",
       noScheduler: {
-        title: "Nothing starts by itself yet",
+        title: "Nothing starts by itself now",
         about:
-          "This version has no program that starts the jobs at their times. What you save here is kept, and it waits until such a program is there.",
+          "The lasting program does not run, and it is what starts the jobs at their times. What you save here is kept. Start it in the terminal:",
       },
       runsLine:
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
@@ -1212,6 +1219,12 @@ export const useSettingsWords = wordsOf(
               "Την ηχογράφηση της φωνής σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
             off: "Βγάλε τον διακομιστή από το αρχείο της φωνής.",
           },
+          whatsapp: {
+            title: "WhatsApp",
+            sends:
+              "Τις απαντήσεις και τις ερωτήσεις του harness στη δική σου συνομιλία, και ό,τι γράφεις ή λες εκεί. Περνούν από ένα πρόγραμμα που έφτιαξε κάποιος άλλος, και από το WhatsApp.",
+            off: "Κλείσε τον διακόπτη και σταμάτησε το μόνιμο πρόγραμμα.",
+          },
           radar_feeds: {
             title: "Ραντάρ για νέες εκδόσεις",
             sends: "Ένα απλό αίτημα για κάθε δημόσια λίστα. Κανένα κείμενό σου.",
@@ -1616,6 +1629,7 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        tokens: "Μέτρηση των tokens",
         models: "Μοντέλα",
         ability: "Αλλαγές που μπορεί να προτείνει",
         keys: "Κλειδιά",
@@ -1703,6 +1717,9 @@ export const useSettingsWords = wordsOf(
         "ability.measured": "Το μοντέλο έχει μετρηθεί.",
         "ability.level": "Η μέτρηση του μοντέλου δεν αρκεί, ή δεν ισχύει πια.",
         "ability.level.next": "Μέτρησέ το με αυτή την εντολή. Στέλνει πραγματικά αιτήματα.",
+        "tokens.worth_it":
+          "Η απλή μέτρηση στάθηκε εμπόδιο τις τελευταίες 30 μέρες, και η καλύτερη είναι κλειστή.",
+        "tokens.worth_it.next": "Δες με αυτή την εντολή τι έμαθε και αν αξίζει να την ανοίξεις.",
         "keys.none_needed": "Κανένας πάροχος δεν χρειάζεται κλειδί.",
         "keys.none_stored": "Δεν έχει αποθηκευτεί κανένα ακόμη.",
         "keys.none_stored.next": "Αποθήκευσε ένα με αυτή την εντολή.",
@@ -1718,9 +1735,9 @@ export const useSettingsWords = wordsOf(
       about:
         "Μια δουλειά έχει ώρα: λέει κάτι ή δουλεύει πάνω σε κάτι, όποτε της πεις. Εδώ βλέπεις κάθε δουλειά, τη σταματάς για λίγο ή ζητάς μία εκτέλεση. Μια νέα δουλειά αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι.",
       noScheduler: {
-        title: "Τίποτα δεν ξεκινά ακόμη μόνο του",
+        title: "Τίποτα δεν ξεκινά μόνο του τώρα",
         about:
-          "Αυτή η έκδοση δεν έχει πρόγραμμα που να ξεκινά τις δουλειές στην ώρα τους. Όσα αποθηκεύεις εδώ μένουν, και περιμένουν ώσπου να υπάρξει.",
+          "Το συνεχές πρόγραμμα δεν τρέχει, και αυτό ξεκινά τις δουλειές στην ώρα τους. Όσα αποθηκεύεις εδώ μένουν. Ξεκίνα το στο τερματικό:",
       },
       runsLine:
         "Οι εκτελέσεις στο παρασκήνιο είναι κάτι άλλο: κάθε εκτέλεση έχει τη δική της σελίδα, και από εδώ ανοίγεις την τελευταία κάθε δουλειάς.",

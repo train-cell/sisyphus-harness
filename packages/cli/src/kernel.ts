@@ -70,8 +70,14 @@ export class KernelDoor {
   }
 
   #connection(as: "owner" | "system"): Promise<KernelClient> {
-    const open = this.#open.get(as) ?? this.#connect(as);
+    const known = this.#open.get(as);
+    if (known !== undefined) return known;
+    const open = this.#connect(as);
     this.#open.set(as, open);
+    // One that could not be opened, for example at a full kernel, is asked for anew the next time.
+    open.catch(() => {
+      if (this.#open.get(as) === open) this.#open.delete(as);
+    });
     return open;
   }
 

@@ -16,7 +16,7 @@ import type { SiteNetworkRow, SiteToolServer } from "@harness/bff";
 import { GATEWAY_FLAGS } from "@harness/gateways";
 import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { isLoopback, readModels } from "../models/settings.ts";
-import { type FeatureFlag, RADAR } from "./flags.ts";
+import { type FeatureFlag, RADAR, WHATSAPP } from "./flags.ts";
 
 export type NetworkRow = Omit<SiteNetworkRow, "on_now">;
 
@@ -46,6 +46,15 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     files: ["packages/mcp/src/program.ts"],
     setting: "config/mcp.json",
     default: "by_setting",
+    reach: "anywhere",
+    canBeOff: true,
+  },
+  {
+    // Our side asks only a program on this computer. That one is made by somebody else, is not part of the harness, and talks to WhatsApp.
+    id: "whatsapp",
+    files: ["packages/cli/src/gateway/voice.ts"],
+    setting: WHATSAPP.flag_id,
+    default: "off",
     reach: "anywhere",
     canBeOff: true,
   },
@@ -185,6 +194,7 @@ export async function networkNow(
     model_facts: providers.some(({ base_url }) => !isOutside(base_url)),
     tool_servers: addresses.length > 0,
     tool_programs: counting.length > addresses.length,
+    whatsapp: isOn(WHATSAPP.flag_id),
     radar_feeds: isOn(RADAR),
     // The switch opens no way yet: each host still waits for a yes in its run.
     browser: isOn(OWN_TOOL_FLAGS.browser.flag_id),

@@ -5,9 +5,14 @@ export type VoiceMode = "auto" | "text" | "audio";
 const MODES: readonly VoiceMode[] = ["auto", "text", "audio"];
 const isMode = (word: string): word is VoiceMode => (MODES as readonly string[]).includes(word);
 
-/** With `auto` a voice note gets a voice, and a written message gets text. */
-export function answerMode(mode: VoiceMode, cameAsVoice: boolean): "text" | "audio" {
-  if (mode === "auto") return cameAsVoice ? "audio" : "text";
+/**
+ * What one answer part is sent as: `text`, `audio` (its sound, and its text only when no sound can be sent) or `both` (the sound of its
+ * summary, then the text in full). With `auto` a written message gets text, and a voice note gets both.
+ */
+export type Answer = "text" | "audio" | "both";
+
+export function answerMode(mode: VoiceMode, cameAsVoice: boolean): Answer {
+  if (mode === "auto") return cameAsVoice ? "both" : "text";
   return mode;
 }
 
@@ -31,10 +36,16 @@ export class VoiceModes {
       };
     }
     this.#chosen.set(chat, word);
-    const el = { auto: "όπως μου μιλάς", text: "πάντα κείμενο", audio: "πάντα και ήχος" }[word];
-    const en = { auto: "the way you write to me", text: "always text", audio: "always with sound" }[
-      word
-    ];
+    const el = {
+      auto: "κείμενο για γραπτό μήνυμα, ήχος και κείμενο για ηχητικό",
+      text: "πάντα κείμενο",
+      audio: "πάντα ήχος, και κείμενο μόνο όταν δεν μπορεί να σταλεί ήχος",
+    }[word];
+    const en = {
+      auto: "text for a written message, sound and text for a voice note",
+      text: "always text",
+      audio: "always sound, and text only when no sound can be sent",
+    }[word];
     return { el: `Απαντήσεις: ${el}.`, en: `Answers: ${en}.` };
   }
 }

@@ -6,6 +6,7 @@ import { keepCode } from "./code-cache.ts";
 keepCode(process.env);
 // Only what is loaded from here on comes out of the cache.
 const { main } = await import("./main.ts");
+const { parentOf } = await import("./daemon/wake-message.ts");
 
 const interrupt = new AbortController();
 let isAsked = false;
@@ -26,6 +27,7 @@ process.exitCode = await main(process.argv.slice(2), {
   cwd: process.cwd(),
   interrupted: interrupt.signal,
   interrupt: onCtrlC,
+  ...parentOf(process),
 });
 // An open standard input would keep the program.
 process.stdin.unref?.();

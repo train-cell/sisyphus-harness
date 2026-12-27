@@ -21,7 +21,7 @@ import {
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { WRITE_TAKEN, whenGone } from "./again.ts";
-import { type Job, newRunId, submit } from "./begin.ts";
+import { giveUp, type Job, newRunId, submit } from "./begin.ts";
 import { type Routed, recordOfChoice } from "./route.ts";
 import { type Story, storyOf } from "./story.ts";
 
@@ -71,6 +71,11 @@ export async function takeoverAfter(
     if (signal.aborted) return null;
     if (codeOf(error) !== WRITE_TAKEN) throw error;
     return { why: "a command of this run is still at work in the same place" };
+  }
+  // Somebody has stopped the task while the kernel began this run, so nobody goes on with it.
+  if (signal.aborted) {
+    await giveUp(system, run_id);
+    return null;
   }
   return {
     notice,
