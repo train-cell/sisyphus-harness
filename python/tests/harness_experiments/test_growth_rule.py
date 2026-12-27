@@ -217,6 +217,10 @@ def test_another_played_model_is_another_run(tmp_path: Path) -> None:
             file.write("\n")
         seen.add(load_gaps(root=tmp_path).sha256)
     assert len(seen) == 1 + len(PLAYED)
+    # Every file of G1 is one of them. Only the gaps and the one who asks a program are no model.
+    beside = {one.relative_to(ROOT).as_posix() for one in FOLDER.iterdir() if one.is_file()}
+    others = {f"evals/experiments/g1/{name}" for name in (FILE, "ask.mjs")}
+    assert beside == others | {path for path in PLAYED if path.startswith("evals/experiments/g1/")}
 
 
 @pytest.mark.parametrize(
