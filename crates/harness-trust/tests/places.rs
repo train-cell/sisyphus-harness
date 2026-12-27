@@ -6,6 +6,7 @@ use harness_protocol::contracts_generated::place_generated::Place;
 use harness_trust::place::key::Key;
 use harness_trust::place::remote::{self, Remote};
 use harness_trust::place::{self, Refusal};
+use harness_trust::sandbox::Limits;
 use harness_trust::sandbox::container::{self, Container, Mount};
 use serde_json::{Value, json};
 use std::fs;
@@ -177,6 +178,7 @@ fn the_words_of_a_container_are_those_of_the_table() {
             user: all["user"].as_str().unwrap(),
             project: Path::new(all["project"].as_str().unwrap()),
             mounts: &read::<Vec<Mount>>(&all["mounts"]),
+            limits: &Limits::default(),
         })
     });
 }

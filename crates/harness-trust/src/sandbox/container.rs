@@ -6,6 +6,7 @@
 
 use super::layers::{Way, held, opened};
 use super::plan::{Plan, refuse};
+use super::spec::Limits;
 use crate::error::{Result, TrustError};
 use crate::place::{Refusal, check_argv, check_folder};
 use harness_protocol::contracts_generated::place_generated::PlaceContainer;
@@ -61,11 +62,13 @@ pub struct Container<'a> {
     pub project: &'a Path,
     /// The project itself comes first (`mounts`).
     pub mounts: &'a [Mount],
+    /// The same as for a command on this computer. The entry of the place has its own ones for the memory and the number of processes.
+    pub limits: &'a Limits,
 }
 
 /// Everything after `docker`, or the reason why there is no such container.
 pub fn words(container: &Container<'_>) -> std::result::Result<Vec<String>, Refusal> {
-    let Container { place, .. } = container;
+    let Container { place, limits, .. } = container;
     check_argv(container.argv)?;
     check_folder(container.folder)?;
     check_names(container)?;
@@ -98,10 +101,10 @@ pub fn words(container: &Container<'_>) -> std::result::Result<Vec<String>, Refu
         &format!("--memory-swap={memory}m"),
         &format!("--cpus={}", place.cpus),
         &format!("--pids-limit={}", place.pids),
-        // The same as for a command on this computer (`Limits`): no image of its memory on the disk, no endless file, not every open file.
+        // No image of its memory on the disk, no endless file, not every open file.
         "--ulimit=core=0",
-        "--ulimit=nofile=4096:4096",
-        "--ulimit=fsize=4294967296:4294967296",
+        &format!("--ulimit=nofile={0}:{0}", limits.open_files),
+        &format!("--ulimit=fsize={0}:{0}", limits.file_bytes),
         // An image can name a program that Docker starts again and again. Nobody has said yes to it.
         "--no-healthcheck",
         "--tmpfs",

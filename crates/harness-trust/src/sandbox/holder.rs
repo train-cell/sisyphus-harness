@@ -123,6 +123,7 @@ impl PreparedContainer {
             user: &user()?,
             project: asked.project,
             mounts: &mounts,
+            limits: &plan.limits,
         })?;
         let client = Client::of(asked.place, asked.project)?;
         // An empty folder for the questions before there is a record.
