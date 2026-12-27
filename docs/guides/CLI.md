@@ -1069,9 +1069,9 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
 - **While a change of a plugin is open, no review puts the plugin away.** The review says so and names your three ways: let the change end,
   refuse it with `evolve reject`, or put the plugin away yourself with `plugins archive`.
 
-`plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. No review
-begins by itself yet, so nothing is marked or put away before you call it. `plugins restore` also turns on what was turned off. Skills are
-looked after by the memory program in the same way (`docs/guides/SKILLS.md`).
+`plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. While that flag
+is on, [the lasting program](AWAY.md) makes the same review once a night. Without that program only you begin one. `plugins restore` also turns on
+what was turned off. Skills have rules of the same kind, and nothing in the program calls their review yet ([SKILLS.md](SKILLS.md)).
 
 ## Rules that sleep
 

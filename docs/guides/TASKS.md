@@ -493,4 +493,5 @@ and it flags a function only when it ignores its input.
 
 The contract cases (`evals/contracts/`) are checked here for their form and for their own logic. The
 tests of the product use some of them: `packages/context` the follow-ups, the literals, the stable prefix and
-the pinned state, `packages/cli` and `crates/harness-trust` the review set. No test runs the others against the product yet.
+the pinned state, `packages/cli` and `crates/harness-trust` the review set, `crates/harness-trust` and `packages/backends` the places, and
+`crates/harness-store` and `packages/organ-sdk` the rings. No test runs the others against the product yet.

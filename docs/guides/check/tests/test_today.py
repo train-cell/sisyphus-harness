@@ -236,6 +236,8 @@ OLD = {
     r"no button and no command for it yet": "away on",
     r"taking back the work of a run is not built": "rewind",
     rf"`?{BRAND['command']} flags`? does not\s+know them": "flags",
+    r"No review\s+begins by itself yet": "daemon start",
+    r"no command calls (?:it|the service's list)\b": "cron",
 }
 
 

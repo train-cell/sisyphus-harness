@@ -149,8 +149,8 @@ gone, so the hook does not run for that call. The terminal counts the live hooks
 
 A live part of kind `cron_blueprint` is copied, whole, into a folder under `blueprints-live` in the home (the same way as a hook). The cron
 service lists it as an offer, beside your jobs: "offered, not registered". An offer registers no job and runs nothing. Only your own yes, given
-through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. The list does not show the offers yet:
-no command calls it (see "What does not work yet").
+through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. `sisyphus cron` shows
+the offers under your jobs.
 
 ## The tools of a tool pack
 
@@ -356,7 +356,7 @@ that means for you who write one:
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") |
 | Host code (gateway, backend, surface, search) | A person merges it |
-| A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet |
+| A yes to an offer of a cron blueprint | `sisyphus cron` shows the offer. No command takes it as it is: you make a job of your own, with `cron add` or `cron task` |
 | Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made |
 | A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The kernel has a list of what is refused, and none of what may run |
 | The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change |
