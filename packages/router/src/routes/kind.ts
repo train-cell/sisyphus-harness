@@ -59,9 +59,9 @@ const FIRST_WORD = /^[^\p{L}]*(\p{L}+)/u;
 /** A wish in the form of a question. */
 const POLITE =
   /^\P{L}*(?:(?:can|could|would|will) you|(?:θα )?μπορ\p{L}* να|θελω να|please|παρακαλω)(?: μ(?:ου|ας))?(?!\p{L})/u;
-/** The person says that nothing may change. "Do not change the tests" is about something else. */
+/** The person says that nothing may change. "Do not change the tests" is about something else, and so is "do not change anything else". */
 const ONLY_LOOKS =
-  /(?<!\p{L})(?:(?:do not|don['’]t|without) (?:chang|edit|modify|touch)\p{L}* any(?:thing|\P{L}+files?)|(?:μην?|χωρις να) (?:αλλαξ|πειραξ)\p{L}* (?:τιποτα|καν(?:ενα|ενα απο τα) αρχει\p{L}*))(?!\p{L})/u;
+  /(?<!\p{L})(?:(?:do not|don['’]t|without) (?:chang|edit|modify|touch)\p{L}* any(?:thing|\P{L}+files?)|(?:μην?|χωρις να) (?:αλλαξ|πειραξ)\p{L}* (?:τιποτα|καν(?:ενα|ενα απο τα) αρχει\p{L}*))(?!\p{L})(?!\P{L}+(?:else|other|outside|except|besides|αλλο|εκτος|εξω|περα)(?!\p{L}))/u;
 /** Longer goals say much that is not the task itself. */
 const MOST_READ = 4_000;
 
@@ -88,7 +88,9 @@ export function kindOf(goal: string, changes: boolean): TaskClass {
   if (isQuestion) return has("review") ? "review" : "question";
   const review = text.search(PATTERNS.review);
   if (review >= 0 && !isRepair && !makes(text.slice(0, review))) return "review";
-  if (!changes || ONLY_LOOKS.test(text)) return "research";
+  // Whoever begins with a change wants it, whatever has to stay as it is.
+  const isChange = PATTERNS.repairs.test(first) || makes(first);
+  if (!changes || (!isChange && ONLY_LOOKS.test(text))) return "research";
   if (has("many") && (has("refactor") || has("small_edit") || has("feature"))) return "bulk";
   if (isRepair) return "bug_fix";
   for (const kind of ["refactor", "feature", "small_edit", "research"] as const)
