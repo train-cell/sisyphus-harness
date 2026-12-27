@@ -19,7 +19,7 @@ import {
   STREAM_PROTOCOL,
   TICKET_PREFIX,
 } from "../wire.ts";
-import { followClean } from "./clean.ts";
+import { followAs } from "./clean.ts";
 import type { FollowRequest } from "./follow.ts";
 import type { Places } from "./places.ts";
 import { ALIVE_MS } from "./sse.ts";
@@ -172,7 +172,7 @@ class Line {
       await runFor(this.#session, runId);
       const line = this.#session.kernel;
       const request = { line, runId, after, signal, ...this.#options.follow };
-      for await (const message of followClean(request, this.#options.cleaner)) {
+      for await (const message of followAs(this.#session, request, this.#options.cleaner)) {
         this.#say({ run_id: runId, ...message });
         await this.#drained(signal);
       }

@@ -15,7 +15,7 @@ import {
   wordOf,
 } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
-import { followClean } from "../stream/clean.ts";
+import { followAs } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import {
@@ -25,7 +25,6 @@ import {
   type RunList,
   type RunMode,
   type RunView,
-  type StreamMessage,
 } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
 import {
@@ -290,36 +289,20 @@ export function messageModeIn(value: unknown): MessageMode {
   return mode;
 }
 
-/**
- * What a paired phone hears of a question in the events of a run: that there is one. What it asks, and the code that answers it, a phone gets
- * only from the list of questions, which knows what this phone may see.
- */
-async function* withoutQuestions(
-  messages: AsyncGenerator<StreamMessage, void, undefined>,
-): AsyncGenerator<StreamMessage, void, undefined> {
-  for await (const message of messages) {
-    if (message.type !== "event" || message.event.event_type !== "approval_needed") yield message;
-    else {
-      const { approval_id } = message.event.payload as { readonly approval_id?: unknown };
-      const payload = approval_id === undefined ? {} : { approval_id };
-      yield { ...message, event: { ...message.event, payload } };
-    }
-  }
-}
-
 /** The events of one run from a cursor, as server-sent events. Used by the run and by a session that has one run. */
 export function stream(server: Server, session: Session, runId: string, after: number): Response {
   const giveBack = server.places.take(session);
   const end = new AbortController();
   end.signal.addEventListener("abort", giveBack, { once: true });
   const signal = AbortSignal.any([end.signal, session.ended]);
-  const messages = followClean(
+  const messages = followAs(
+    session,
     { line: session.kernel, runId, after, signal, ...server.follow },
     server.cleaner,
   );
   const ends = { end, revoked: session.ended };
   const body = sseBody(
-    session.device === null ? messages : withoutQuestions(messages),
+    messages,
     server.aliveMs === undefined ? ends : { ...ends, aliveMs: server.aliveMs },
   );
   const headers = {

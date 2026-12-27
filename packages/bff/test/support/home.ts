@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WebSocket } from "ws";
 import type { WebServer } from "../../src/server.ts";
 import { type Answer, dataOf } from "./web.ts";
 
@@ -170,6 +171,26 @@ export class Phone {
   ): Promise<Answer> {
     const shown = { ...JSON_TYPE, ...this.#shown, ...changed };
     return homeSend(this.#server, this.#certificate, method, path, shown, body);
+  }
+
+  /** Follows a run over a WebSocket, with a ticket of this phone. `text` is what came so far. */
+  async follow(runId: string): Promise<{ text(): string; close(): void }> {
+    const { ticket } = dataOf<{ ticket: string }>(await this.ask("POST", "/auth/ws-ticket", {}));
+    const { host } = homeUrl(this.#server);
+    const socket = new WebSocket(`wss://${host}/ws/v1/stream`, ["stream.v1", `ticket.${ticket}`], {
+      ca: this.#certificate.cert,
+      origin: this.#server.homeOrigin ?? "",
+    });
+    let text = "";
+    socket.on("message", (bytes) => {
+      text += String(bytes);
+    });
+    await new Promise((done, fail) => {
+      socket.once("open", done);
+      socket.once("error", fail);
+    });
+    socket.send(JSON.stringify({ type: "follow", run_id: runId, after: 0 }));
+    return { text: () => text, close: () => socket.close() };
   }
 
   /** Holds a stream open. `ended` is done when the server closes it, and `text` is what came so far. */

@@ -60,19 +60,30 @@ describe("how a phone stands to the questions", () => {
     });
     await worker.says("after the question");
     for (const phone of phones) {
-      const stream = await phone.open("/runs/run-page-told/events");
-      await expect.poll(() => stream.text(), { timeout: 10_000 }).toContain("after the question");
-      expect(stream.text()).toContain(approval_id);
-      expect(stream.text()).not.toMatch(/git push|told-branch/);
-      expect(stream.text()).not.toContain(short_code);
-      stream.close();
+      for (const stream of [
+        await phone.open("/runs/run-page-told/events"),
+        await phone.follow("run-page-told"),
+      ]) {
+        await expect.poll(() => stream.text(), { timeout: 10_000 }).toContain("after the question");
+        expect(stream.text()).toContain(approval_id);
+        expect(stream.text()).not.toMatch(/git push|told-branch/);
+        expect(stream.text()).not.toContain(short_code);
+        stream.close();
+      }
       const run = (await phone.ask("GET", "/runs/run-page-told")).text;
       expect(run).not.toMatch(/git push|told-branch/);
       expect(run).not.toContain(short_code);
     }
+    // The page of this computer is no phone: it gets the question whole.
+    for await (const message of owner.follow("run-page-told")) {
+      if (message.type !== "event" || message.event.event_type !== "approval_needed") continue;
+      expect(message.event.payload).toMatchObject({ short_code, summary });
+      break;
+    }
     // The next tests count the open questions, and the kernel has only so many clients.
     await worker.ends();
     worker.leaves();
+    await server.close();
   }, 60_000);
 
   it("a phone that only reads hears how many wait at the computer and no word of them, and one that may answer hears which it cannot", async () => {

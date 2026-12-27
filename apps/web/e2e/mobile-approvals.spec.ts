@@ -105,10 +105,12 @@ test.describe("the questions on a phone", () => {
       if (box === null) throw new Error("the card is drawn");
       return { left: box.x + 30, right: box.x + box.width - 30, middle: box.y + box.height / 2 };
     };
-    const { right, middle } = await across();
-    // Down the page, and hardly to the side: that is scrolling, and it opens nothing.
-    await swipe(phone, [right, middle], [right - 20, middle - 90]);
-    await expect(phone.getByRole("button", { name: "Back to the list" })).toHaveCount(0);
+    // Down the page, hardly to the side or as crooked as a thumb goes: that is scrolling, and it opens nothing.
+    for (const aside of [20, 90]) {
+      const { right, middle } = await across();
+      await swipe(phone, [right, middle], [right - aside, middle - 90]);
+      await expect(phone.getByRole("button", { name: "Back to the list" })).toHaveCount(0);
+    }
     // To either side: the details open, with the buttons still to be pressed.
     for (const isToLeft of [true, false]) {
       const { left, right, middle } = await across();

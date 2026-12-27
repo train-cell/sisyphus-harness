@@ -184,6 +184,17 @@ test.describe("the status on a phone", () => {
           json: { v: API_VERSION, ok: false, error: { code, message: "not now", retry: "safe" } },
         }),
       );
+    // Everything that the head of the page says about the line, also for a moment only: the next good answer would hide it.
+    await phone.evaluate(() => {
+      const said: string[] = [];
+      Object.assign(window, { said });
+      const look = () => said.push(document.querySelector("header .state")?.textContent ?? "");
+      const head = document.querySelector("header");
+      if (head === null) throw new Error("the page has a head");
+      new MutationObserver(look).observe(head, {
+        ...{ subtree: true, childList: true, characterData: true },
+      });
+    });
     await refuse(503, "ERR_UNAVAILABLE");
     await phone.getByRole("button", { name: "Status" }).click();
     await expect(block(phone, "Server")).toContainText(
@@ -200,6 +211,8 @@ test.describe("the status on a phone", () => {
     await again;
     await expect(block(phone, "Server")).toContainText("It answers this phone");
     await expect(phone.locator("header .state")).toHaveText("Connected");
+    const said = await phone.evaluate(() => (window as unknown as { said: string[] }).said);
+    expect(said.filter((one) => one !== "Connected")).toEqual([]);
     await phone.unrouteAll({ behavior: "ignoreErrors" });
     await phone.close();
   });
