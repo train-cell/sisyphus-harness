@@ -61,6 +61,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["doctor", () => import("./commands/doctor.ts")],
   ["demo", () => import("./commands/demo.ts")],
   ["evolve critic", () => import("./commands/critic.ts")],
+  ["grow", () => import("./grow/grow.ts")],
 ];
 
 const PLACES = FILES.flatMap(([names, file]) => names.split(", ").map((name) => ({ name, file })));

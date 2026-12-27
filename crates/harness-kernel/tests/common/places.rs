@@ -134,10 +134,9 @@ impl Scene {
         let mut client: Client = self.home.system();
         let line = json!({"jsonrpc": "2.0", "id": "doomed-1", "method": "trust.run_place", "params": params});
         client.send_raw(&line.to_string());
-        assert!(
-            client.read_raw().is_none(),
-            "{point}: no answer from a killed kernel"
-        );
+        // An answer is a refusal, and it says why the command has not come to this point.
+        let answer = client.read_raw();
+        assert_eq!(answer, None, "{point}: no answer from a killed kernel");
         assert!(killed_at_a_fault_point(wait_death(&mut doomed)), "{point}");
         assert_proof(&marker, point, doomed.child.id());
     }

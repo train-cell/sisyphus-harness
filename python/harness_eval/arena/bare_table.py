@@ -12,6 +12,7 @@ import os
 import socket
 import struct
 import sys
+import time
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
@@ -26,6 +27,8 @@ _KERN, _PROC, _ALL, _ONLY, _STARTED_WITH = 1, 14, 0, 1, 49
 _ONE = 648
 _START, _STATE, _PID, _USER, _PARENT = 0, 36, 40, 420, 560
 _ENDED = 5
+# <sys/proc_info.h>: `struct proc_bsdinfo`, and where in it the start stands.
+_ABOUT_ONE, _START_OF_ONE = (3, 136), 120
 # New processes may come between the question for the size and the one for the list.
 _SPARE, _TRIES = 64 * _ONE, 5
 # <sys/proc_info.h>: the open files, the memory and the folders of a process, and what is told
@@ -38,6 +41,8 @@ _IN_FILES = 1
 _LONGEST_PATH = 4096
 # What only we give a program: the folders of an attempt, and the marks of our own helpers.
 _GIVEN = (b"HOME=", b"TMPDIR=", b"APP_HOME=", b"HARNESS_")
+# One that is just becoming another program (exec) shows nothing for some milliseconds.
+_BECOMING_S, _AGAIN_S = 0.2, 0.001
 
 
 def rows(proc: Path) -> Iterator[Row]:
@@ -45,6 +50,25 @@ def rows(proc: Path) -> Iterator[Row]:
     is the folder in which Linux shows them. On macOS nobody is told the memory of a program of
     somebody else, and it stands here as 0."""
     return _of_linux(proc) if proc.is_dir() else _of_macos()
+
+
+def state_and_start(proc: Path, pid: int) -> tuple[bool, int] | None:
+    """Whether the process with this number has ended and waits for its parent, and when it began,
+    asked at this moment. None when nobody has the number."""
+    if proc.is_dir():
+        try:
+            return _of_one_in_linux(proc / str(pid), _boot_time(proc))[:2]
+        except (OSError, ValueError, IndexError):
+            # intentionally ignored: it ended just now, and nobody is signalled for a guess
+            return None
+    if told := _told(pid, *_ABOUT_ONE):
+        return False, struct.unpack_from("=Q", told, _START_OF_ONE)[0]
+    # That was quick, and it says nothing about one that has ended, or that has the rights of
+    # somebody else.
+    row = _asked(_PROC, _ONLY, pid)
+    if len(row) != _ONE:
+        return None
+    return row[_STATE] == _ENDED, struct.unpack_from("=q", row, _START)[0]
 
 
 def boot_name(proc: Path) -> str:
@@ -74,7 +98,11 @@ def _environment(proc: Path, pid: int) -> list[bytes]:
             return (proc / str(pid) / "environ").read_bytes().split(b"\0")
         except OSError:
             return []
-    raw = _asked(_STARTED_WITH, pid)
+    end = time.monotonic() + _BECOMING_S
+    while not (raw := _asked(_STARTED_WITH, pid)) and time.monotonic() < end:
+        if (now := state_and_start(proc, pid)) is None or now[0]:
+            return []
+        time.sleep(_AGAIN_S)
     # The number of the arguments, the program, some zeros, the arguments, and then what counts.
     count = int.from_bytes(raw[:4], sys.byteorder)
     return raw[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0")[count:]
@@ -215,23 +243,27 @@ def _of_macos() -> Iterator[Row]:
 
 
 def _of_linux(proc: Path) -> Iterator[Row]:
-    ticks, page_kb = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE") // 1024
     began = _boot_time(proc)
     for place in proc.iterdir():
         if not place.name.isdigit():
             continue
         try:
             user = place.stat().st_uid
-            text = (place / "stat").read_text(encoding="utf-8", errors="replace")
+            ended, started, parts = _of_one_in_linux(place, began)
         except OSError:
             # intentionally ignored: it ended between the two looks
             continue
-        # The name comes second, in brackets, and may hold brackets and spaces itself.
-        state, *parts = text.rpartition(")")[2].split()
-        if state != "Z":
-            started = began + int(parts[18]) // ticks
-            memory = int(parts[20]) * page_kb
+        if not ended:
+            memory = int(parts[20]) * os.sysconf("SC_PAGE_SIZE") // 1024
             yield int(place.name), int(parts[0]), int(parts[1]), user, memory, started
+
+
+def _of_one_in_linux(place: Path, began: int) -> tuple[bool, int, list[str]]:
+    """Whether it has ended, when it began, and what stands behind the state."""
+    text = (place / "stat").read_text(encoding="utf-8", errors="replace")
+    # The name comes second, in brackets, and may hold brackets and spaces itself.
+    state, *parts = text.rpartition(")")[2].split()
+    return state == "Z", began + int(parts[18]) // os.sysconf("SC_CLK_TCK"), parts
 
 
 def _boot_time(proc: Path) -> int:

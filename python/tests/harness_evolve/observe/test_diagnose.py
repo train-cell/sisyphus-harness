@@ -45,6 +45,14 @@ SAY_NOTHING = {
     *("ERR_SECRET_INVALID", "ERR_SECRET_MISSING", "ERR_SECRET_STORE", "ERR_TOO_MANY_TRIES"),
     *("ERR_SETTINGS_INVALID", "ERR_FLAG_VALUE", "ERR_RULES_EXAMPLE", "ERR_RULES_INVALID"),
     *("ERR_SKILL_HEAD", "ERR_TOOL_NAME_TAKEN", "ERR_INVALID_INPUT"),
+    # A page of somebody else did not open, or the browser of this computer is not there or ended.
+    *("ERR_BROWSER_PAGE", "ERR_BROWSER_LATE", "ERR_BROWSER_PICTURE", "ERR_BROWSER_GONE"),
+    *("ERR_BROWSER_MISSING", "ERR_BROWSER_START"),
+    # Why a place of the owner, or a command for one, is refused. No call ends with one of these:
+    # they stand in the words of ERR_INVALID_INPUT.
+    *("ERR_COMMAND", "ERR_CONTROL", "ERR_FOLDER", "ERR_HIDDEN_CHARACTER", "ERR_ENV", "ERR_IMAGE"),
+    *("ERR_HOST_KEY", "ERR_KEY", "ERR_MOUNT_PATH", "ERR_MOUNT_ROOT", "ERR_NAME", "ERR_PROGRAM"),
+    *("ERR_REMOTE_PATH", "ERR_SAME_NAME", "ERR_SHAPE", "ERR_SIGN", "ERR_USER", "ERR_USER_ROOT"),
     # What was approved is no longer what would run. The person is asked again.
     *("ERR_APPROVAL_DRIFT", "ERR_APPROVAL_TAMPERED"),
     # The index knows no such name. Whoever asks can have guessed it.
@@ -289,6 +297,8 @@ def test_every_code_that_a_call_can_end_with_has_its_place_here() -> None:
         "packages/mcp/src/*.ts",
         "packages/runtime/src/checks/*.ts",
         "packages/runtime/src/loop/tools.ts",
+        # What the browser says of itself.
+        "packages/cli/src/work/browser.ts",
         "crates/harness-edit/src/*.rs",
         "crates/harness-codeidx/src/*.rs",
         "crates/harness-trust/src/*.rs",

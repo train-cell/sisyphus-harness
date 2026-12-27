@@ -108,7 +108,12 @@ fn running() -> (Scene, common::Client) {
     let line =
         json!({"jsonrpc": "2.0", "id": "doomed", "method": "trust.run_place", "params": run});
     client.send_raw(&line.to_string());
-    wait_for(|| (count(&scene) == 1).then_some(()));
+    // An answer before that is a refusal, and it says why.
+    wait_for(|| {
+        let answer = client.has_message().then(|| client.read_raw());
+        assert_eq!(answer, None, "the command has not begun");
+        (count(&scene) == 1).then_some(())
+    });
     assert_eq!(scene.daemon.containers().len(), 1);
     (scene, client)
 }
@@ -145,6 +150,36 @@ fn the_next_start_removes_the_container_when_both_were_killed() {
     scene.start();
     scene.nothing_is_left();
     assert_eq!(count(&scene), 1);
+}
+
+/// Nobody can say to which container this record belongs, so a person has to look. The log has its name and what to do, and after that it is
+/// silent.
+#[test]
+fn a_record_that_nobody_can_read_is_named_in_the_log() {
+    let mut scene = scene();
+    scene.stop();
+    let name = format!("harness-{}", "0".repeat(32));
+    let folder = scene.records().join(&name);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("record.json"), r#"{"v": 2}"#).unwrap();
+    let said = |scene: &Scene| {
+        let log = fs::read_to_string(scene.home.path().join("logs/kernel.log")).unwrap_or_default();
+        let lines = log.lines().filter(|line| line.contains(&name));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    scene.start();
+    let first = said(&scene);
+    assert_eq!(first.len(), 1, "{first:?}");
+    for part in [
+        format!("docker rm --force {name}"),
+        format!("state/containers/{name}"),
+    ] {
+        assert!(first[0].contains(&part), "{first:?}");
+    }
+    assert!(folder.exists());
+    fs::remove_dir_all(&folder).unwrap();
+    scene.start();
+    assert_eq!(said(&scene), first);
 }
 
 /// Docker sleeps when the kernel starts again. The start does not wait for it, and the container goes when Docker is there.

@@ -11,7 +11,7 @@
 //! it lives (`ASKS`), so whoever looks after the container knows of it without a process id.
 
 use super::client::Client;
-use super::container::{self, Container, PREFIX};
+use super::container::{self, Container, PREFIX, number};
 use super::plan::Plan;
 use super::run::{Captured, End, Outcome, Stop, teardown, watch};
 use super::streams::only_streams;
@@ -64,6 +64,36 @@ struct Record {
     /// Where the record was written. In a copy of the folder of the kernel it lies somewhere else.
     #[serde(default)]
     folder: Option<PathBuf>,
+}
+
+impl Record {
+    /// Nothing when it was never whole: then nothing was started for it. One that is whole and has another form, or is longer than any of this
+    /// version, is an error.
+    fn of(text: &[u8]) -> Result<Option<Self>> {
+        let is_long = text.len() as u64 > WORDS;
+        match serde_json::from_slice(text) {
+            Ok(record) if !is_long => Ok(Some(record)),
+            Err(error) if !is_long && !error.is_data() => Ok(None),
+            _ => Err(unavailable(
+                "the record of the container is from another version of the kernel",
+            )),
+        }
+    }
+
+    /// The folder of the kernel was copied while a container ran, and this record lies in the copy: in `folder`. The container belongs to the first
+    /// one, whose record is still there. A folder that was moved has left no record behind. It can have left a link, and one folder can have two
+    /// names: then both places are this very one. An error says that nobody can tell.
+    fn is_a_copy(&self, folder: &Path) -> std::io::Result<bool> {
+        let Some(first) = &self.folder else {
+            return Ok(false);
+        };
+        match fs::metadata(first) {
+            Ok(there) if number(&there) == number(&fs::metadata(folder)?) => Ok(false),
+            Ok(_) => first.join(RECORD).try_exists(),
+            Err(error) if is_missing(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// There is no such file. Every other error leaves open what is there.
@@ -123,6 +153,7 @@ impl PreparedContainer {
             user: &user()?,
             project: asked.project,
             mounts: &mounts,
+            limits: &plan.limits,
         })?;
         let client = Client::of(asked.place, asked.project)?;
         // An empty folder for the questions before there is a record.
@@ -320,10 +351,11 @@ impl Running {
             return Ok(Some(reason));
         }
         if work.clear(LATE, self.patience) {
-            Ok(None)
-        } else {
-            Err(self.unknown())
+            return Ok(None);
         }
+        // The error says that somebody goes on, and nobody else is there for it.
+        thread::spawn(move || work.clear(LATE, PATIENCE));
+        Err(self.unknown())
     }
 
     fn unknown(&self) -> TrustError {
@@ -363,38 +395,23 @@ impl Work {
         })?;
         let mut text = Vec::new();
         (&*held)
-            .take(WORDS)
+            .take(WORDS + 1)
             .read_to_end(&mut text)
             .map_err(&unread)?;
         if !folder.try_exists().map_err(unread)? {
             return Ok(None);
         }
-        match serde_json::from_slice(&text) {
-            Ok(record) => Ok(Some(Self {
-                record,
-                folder: folder.to_path_buf(),
-                _held: Some(held),
-            })),
-            Err(error) if error.is_data() => Err(unavailable(
-                "the record of the container is from another version of the kernel",
-            )),
-            Err(_) => Ok(None),
-        }
+        Ok(Record::of(&text)?.map(|record| Self {
+            record,
+            folder: folder.to_path_buf(),
+            _held: Some(held),
+        }))
     }
 
     /// There is no container, so there is nothing to find any more.
     fn forget(&self) {
         // intentionally ignored: a folder that stays is looked at by the next kernel, which finds nothing.
         let _ = fs::remove_dir_all(&self.folder);
-    }
-
-    /// The folder of the kernel was copied while a container ran. The container belongs to the first one, whose record is still there. A folder
-    /// that was moved has left no record behind.
-    fn is_a_copy(&self) -> bool {
-        self.record.folder.as_ref().is_some_and(|first| {
-            let is_elsewhere = self.folder.canonicalize().is_ok_and(|own| own != *first);
-            is_elsewhere && first.join(RECORD).exists()
-        })
     }
 
     /// The file that says that a `docker run` is there. It gets a copy of it, and the lock goes with the last copy.
@@ -527,30 +544,41 @@ fn held(folder: &Path) -> Result<i32> {
     // daemon in between.
     let is_sure = code.is_some_and(|code| code != OF_DOCKER);
     work.clear(if is_sure { Duration::ZERO } else { LATE }, PATIENCE);
+    if status.is_some() && code.is_none() {
+        // Somebody has killed it, so the container was removed in the middle of its work.
+        return Err(unavailable("the program of Docker was killed"));
+    }
     Ok(code.unwrap_or(OF_DOCKER))
 }
 
 /// Removes what a kernel before this one has left. It returns at once and works beside: Docker may not be there, and no start waits for it.
 /// The records are read before this returns, so a container that is started later is not among them.
 ///
-/// The answer has the names whose record this kernel cannot read. Their containers may still be there, and only a person can remove them.
+/// The answer has the names whose record this kernel cannot read, or cannot tell from a copy. Their containers may still be there, and only a
+/// person can remove them.
 #[must_use]
 pub fn sweep(records: &Path) -> Vec<String> {
     let entries = fs::read_dir(records).into_iter().flatten().flatten();
     let left: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
     let is_unknown = |folder: &&PathBuf| match fs::read(folder.join(RECORD)) {
-        Ok(text) => serde_json::from_slice::<Record>(&text).is_err_and(|error| error.is_data()),
+        Ok(text) => Record::of(&text).map_or(true, |record| {
+            record.is_some_and(|record| record.is_a_copy(folder).is_err())
+        }),
         Err(error) => !is_missing(&error),
     };
     let name = |folder: &PathBuf| Some(folder.file_name()?.to_string_lossy().into_owned());
     let unknown = left.iter().filter(is_unknown).filter_map(name).collect();
     for folder in left {
         thread::spawn(move || match Work::take(&folder) {
-            Ok(Some(work)) if work.is_a_copy() => work.forget(),
             // A holder that still works has the record. When this has it, the holder is gone, whether it was done or not.
-            Ok(Some(work)) => {
-                work.clear(LATE, PATIENCE);
-            }
+            Ok(Some(work)) => match work.record.is_a_copy(&folder) {
+                Ok(true) => work.forget(),
+                Ok(false) => {
+                    work.clear(LATE, PATIENCE);
+                }
+                // intentionally ignored: it may be the container of somebody else. The record stays, so the next start looks again.
+                Err(_) => {}
+            },
             // Without a whole record nothing was started.
             // intentionally ignored: an empty folder harms nobody.
             Ok(None) => drop(fs::remove_dir_all(&folder)),

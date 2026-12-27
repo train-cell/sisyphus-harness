@@ -9,11 +9,25 @@ const PAGE = 50;
 
 let stage: Stage;
 let web: Web;
+
+/** Each run is a program of its own that opens up to nine connections, and the kernel refuses the 65th. On a slow computer all of them would work
+ * at the same time, so the next one waits until at most three others have not ended. */
+const hasRoom = () =>
+  expect
+    .poll(
+      async () => (await stage.shop.at.system.call("run.list", { open: true })).runs.length <= 3,
+      { timeout: 120_000 },
+    )
+    .toBe(true);
+
 test.beforeAll(async () => {
   test.setTimeout(300_000);
   stage = await Stage.open();
   await stage.shop.scene([says(text("Γεια."))]);
-  for (let number = 0; number <= PAGE; number++) await stage.begins(`Βήμα ${number}`);
+  for (let number = 0; number <= PAGE; number++) {
+    await hasRoom();
+    await stage.begins(`Βήμα ${number}`);
+  }
   web = await stage.web();
 });
 test.afterAll(() => stage.close());
