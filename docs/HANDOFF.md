@@ -45,7 +45,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M4.7 | Economics | §10.5, H10 | done | ffa9eb5eff01 |
 | M4.8 | Pilot | §11.5, §11.6 | done | 49b87985768a |
 | M5.1 | Plugin SDK | §12, H3 | done | 0648f9cf369d |
-| M5.2 | Gap detector | §10.7, H3 | not started | - |
+| M5.2 | Gap detector | §10.7, H3 | building | - |
 | M5.3 | Core code pipeline | §10.8, H10 | not started | - |
 | M5.4 | Homeostasis | §10.7 | done | 37278436f255 |
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
@@ -61,12 +61,12 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
 | M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | done | d4e042a5efac |
 | M7.6 | Mobile `/m` | H13 | not started | - |
-| M7.7 | Desktop app | §14, H13 | not started | - |
+| M7.7 | Desktop app | §14, H13 | done | f1cfe06ee331 |
 | M8.1 | Installers | §16.6 | not started | - |
-| M8.2 | Extra organs | H9 | not started | - |
+| M8.2 | Extra organs | H9 | done | 8fb433aeb076 |
 | M8.3 | Documentation | §16 | building | - |
 | M8.4 | Final Arena report | §11 | done | 1675142d94e0 |
-| M8.5 | Windows | B | not started | - |
+| M8.5 | Windows | B | done | 19bfe102b99a |
 | M8.6 | Plugin hub | §12, §16.5 | not started | - |
 <!-- table:end -->
 
