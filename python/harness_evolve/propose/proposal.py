@@ -185,6 +185,16 @@ class Proposer:
         still_open = tidy(self._system, self._home, self._clock, self.candidates_of)
         forget_others(self._home, map(writes_of, still_open))
 
+    def knows_a_change(self, case: Case) -> bool:
+        """Whether the rules, or the model that writes, have something left for this case. Asked
+        before anybody pays for its examples."""
+        found = next(self._drafts(case, parts_for(case), []), None)
+        return found is not None or self._writer is not None
+
+    def whole_of(self, case: Case) -> Amount:
+        """What would be set aside for its whole comparison."""
+        return self._comparison(case)
+
     # ---------- which change ----------
 
     def _drafts(

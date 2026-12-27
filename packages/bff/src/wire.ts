@@ -440,6 +440,8 @@ export type {
   SiteJobWish,
   SiteModelPolicies,
   SiteNetwork,
+  SiteNight,
+  SiteNightStep,
   SitePolicies,
   SitePolicy,
   SiteSkill,

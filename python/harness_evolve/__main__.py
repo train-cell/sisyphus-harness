@@ -5,6 +5,8 @@ cases      says what fails again and again
 rank       says in which order the cases get their turn, and what a change would pay
 reproduce  tries the examples of one case with an arm of the arena
 propose    shows the case again and proposes one change for it. Nothing in use changes
+night      does the next right thing by itself: a proof that was stopped, a proposal that waits, or
+           the first weakness for which a change is known
 prove      tries a proposed change as the gate asks for it, and says what the gate has decided
 learned    makes proposals of the lessons that a person has taught and that wait
 flags      tries which switches of the program help a model, and proposes them together
@@ -41,6 +43,7 @@ from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.homeostasis.cli import main as homeostasis_main
+from harness_evolve.night import NO_HANDS, Night, hands_in
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -65,6 +68,7 @@ from harness_evolve.suites import OPEN_SUITE
 
 # These let others work in the arena.
 TRIES: Final = ("reproduce", "propose", "prove", "drift", "flags")
+NIGHT: Final = "night"
 OF_A_CASE: Final = ("reproduce", "propose")
 
 
@@ -115,7 +119,21 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 "version, quantization, and most_usd, the most that an answer costs. It is asked "
                 "when the fixed rules have nothing left",
             )
+    _of_the_night(commands.add_parser(NIGHT))
     return options.parse_args(arguments)
+
+
+def _of_the_night(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--app-home", type=Path, required=True)
+    command.add_argument("--night", required=True, help="the day it belongs to, as 2026-12-27")
+    command.add_argument(
+        "--hands",
+        type=Path,
+        help="with what to work, as JSON: `hands`, each with `model`, `arm`, `server`, `critic` "
+        "and `prices`, and `without`, why there are not more of them",
+    )
+    command.add_argument("--look", action="store_true", help="only say whether there is a task")
+    command.add_argument("--text", choices=LANGUAGES, help="a sentence, and not JSON")
 
 
 def _of_the_lab(command: argparse.ArgumentParser) -> None:
@@ -165,6 +183,8 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
         return [{"artifact_id": artifact_id, **_said(made)} for artifact_id, made in found]
     if given.command == "prove":
         return _proved(system, given)
+    if given.command == NIGHT:
+        return _night(system, given)
     if given.command == "rollout":
         return [asdict(step) for step in Way(system, given.app_home, clock).go()]
     if given.command == "drift":
@@ -220,6 +240,13 @@ def _proved(system: KernelClient, given: argparse.Namespace) -> object:
     tried, prices = _tried(given)
     prover = Prover(system, given.app_home, SystemClock(), tried, critic, prices=prices)
     return prover.prove(given.candidate)
+
+
+def _night(system: KernelClient, given: argparse.Namespace) -> object:
+    hands = NO_HANDS if given.hands is None else hands_in(given.hands)
+    night = Night(system, given.app_home, SystemClock(), given.night, hands)
+    told = night.look() if given.look else night.go()
+    return told if given.text is None else told["said"][given.text]
 
 
 def _flags(system: KernelClient, given: argparse.Namespace) -> object:
@@ -303,4 +330,4 @@ def _object(path: Path, code: str, why: str) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    begin("harness_evolve", TRIES, main)
+    begin("harness_evolve", (*TRIES, NIGHT), main)

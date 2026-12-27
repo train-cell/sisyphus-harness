@@ -1,0 +1,494 @@
+"""What the engine does next by itself (plan §10.1, H10). One call carries one candidate as far as
+it goes, and the choice is made here and not by the program that starts it:
+
+1. a proof that was stopped goes on;
+2. else a proposal that waits is proven, the oldest first, also one that a lesson has made;
+3. else the first case of the ranking for which a change is known is shown once more, a change for
+   it is proposed, and it is proven.
+
+A night brings one new candidate at most, and the limits of §10.6 are the kernel's. Nothing comes
+into use here: what the gate has accepted waits for the yes of the owner, or begins its way when the
+owner has allowed that.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from harness_eval.gate.policy import load as load_policy
+from harness_memory.distill.place import keep
+from harness_protocol.client import KernelClient, KernelError
+
+from harness_evolve.clock import Clock
+from harness_evolve.economics.used import OPEN, Used, folder_for, used_by, used_in
+from harness_evolve.errors import EvolveFailure
+from harness_evolve.night import words
+from harness_evolve.night.book import PROPOSE as PROPOSED
+from harness_evolve.night.book import PROVE, SHOW, Book, last_nights
+from harness_evolve.night.hands import NO_HANDS, Hand, Hands
+from harness_evolve.night.words import Said, said
+from harness_evolve.observe import Case, open_cases, reproduce
+from harness_evolve.observe.cases import CHANGE
+from harness_evolve.observe.record import Json
+from harness_evolve.propose import NoProposal, Proposer, Worth, rank
+from harness_evolve.propose.runs import OF_A_LESSON, ON_TRIAL, asks_for, is_taught, run_of, works_of
+from harness_evolve.propose.words import REASONS
+from harness_evolve.prove import CommandCritic, Prover, Tasks
+from harness_evolve.prove.arm import FILE as ARMS
+from harness_evolve.prove.prover import NO_CRITIC, OWNER_REVIEW
+from harness_evolve.prove.tasks import GENERATOR
+from harness_evolve.rollout import Way
+from harness_evolve.switches import PROPOSE, is_on, number_of
+
+# What an owner allows the night to spend on a model that costs money or works on another computer.
+# The kernel lets nobody else set a switch with this beginning.
+DOLLARS: Final = "trust.night_dollars"
+BUDGET_DAYS: Final = 30
+# The arena stops an attempt when the disk is almost full. A night should not come so far.
+LEAST_FREE: Final = 5_000_000_000
+# What of the computer stops work that goes on. Its load and its graphics processor do not: the
+# model that answers is what keeps them busy.
+STOPS_WORK: Final = frozenset(
+    {"foreground", "memory", "memory_unknown", "battery", "battery_unknown", "heat"}
+)
+# So long the engine waits for the load that its own examples have made, before it asks for a trial.
+CALM_S: Final = 300.0
+LOOK_S: Final = 2.0
+PAUSED: Final = "ERR_PAUSED"
+STOPPED: Final = "ERR_RUN_STOPPED"
+# In the folder of a trial: the critic that the night has asked, so that nobody hears the same
+# question again each night.
+ASKED: Final = "night-critic.json"
+# After these answers of the engine no other case gets a trial tonight either.
+NOT_TONIGHT: Final = frozenset({"off", "rests", "queued"})
+
+
+@dataclass(frozen=True, slots=True)
+class Task:
+    """What could be done next: a candidate with its proof, or a case with its worth."""
+
+    candidate: Json | None = None
+    case: Case | None = None
+    worth: Worth | None = None
+
+    @property
+    def what(self) -> tuple[str, str]:
+        if self.candidate is not None:
+            part = self.candidate["artifact_id"]
+            return f"the proof of a change of {part}", f"η απόδειξη μιας αλλαγής στο {part}"
+        assert self.case is not None
+        return f"a weakness ({self.case.cause})", f"μια αδυναμία ({self.case.cause})"
+
+
+class Night:
+    def __init__(
+        self,
+        system: KernelClient,
+        app_home: Path,
+        clock: Clock,
+        night: str,
+        hands: Hands = NO_HANDS,
+        *,
+        tasks: Tasks | None = None,
+        generator: Path = GENERATOR,
+    ) -> None:
+        """`hands`: with what to work. `tasks`: other ones than those of this program."""
+        self._system = system
+        self._home = app_home
+        self._clock = clock
+        self._hands = hands
+        self._tasks = tasks
+        self._generator = generator
+        self._book = Book(app_home, clock, night)
+        self._proposer = Proposer(system, app_home, clock)
+        self._paused = ""
+
+    # ---------- what there is to do ----------
+
+    def look(self) -> Json:
+        """Whether there is anything to do, before anybody looks for a model. It asks none."""
+        if (why := self._closed()) is not None:
+            return self._book.end(why)
+        left: list[Said] = []
+        task = next(self._to_do(left), None)
+        if task is None:
+            return self._book.end(self._nothing(left))
+        found = said(words.READY, what=task.what)
+        return {"code": found.code, "said": found.text}
+
+    def go(self) -> Json:
+        """Does it, and says what came of it."""
+        if (why := self._closed() or self._missing()) is not None:
+            return self._book.end(why)
+        left: list[Said] = []
+        failed: EvolveFailure | None = None
+        for task in self._to_do(left):
+            hand = self._hand_for(task)
+            if hand is None:
+                left.append(said(words.OTHER_MODEL))
+                continue
+            if (why := self._too_dear(task, hand)) is not None:
+                left.append(why)
+                continue
+            if hand.is_away():
+                left.append(said(words.NO_ANSWER, model=hand.model))
+                continue
+            candidate = task.candidate or self._proposed(task, hand, left)
+            if candidate is not None:
+                try:
+                    return self._book.end(self._proven(candidate, hand))
+                except EvolveFailure as problem:
+                    if problem.code == PAUSED:
+                        raise
+                    # One that nobody can go on with keeps the others back for no night.
+                    failed = failed or problem
+                except KernelError as problem:
+                    if problem.code != "ERR_LOCKED":
+                        raise
+                    left.append(said(words.WAITS, part=candidate["artifact_id"]))
+            if self._is_over or (candidate is not None and task.case is not None):
+                break
+        if failed is not None:
+            raise failed
+        return self._book.end(self._nothing(left))
+
+    def _to_do(self, left: list[Said]) -> Iterator[Task]:
+        """In the order of their turn. Each is worked out when the one before it came to nothing."""
+        yield from (Task(candidate=one) for one in self._open(left))
+        # Whoever goes on in the same night after an end begins nothing new.
+        if self._has_ended_one or self._new_ones_wait() is not None:
+            return
+        cases = open_cases(self._system, self._clock).cases
+        ranked = rank([(case, self._proposer.worth_before(case)) for case in cases])
+        for case, worth in ranked.cases:
+            if worth.goes and case.next_step == CHANGE and self._proposer.knows_a_change(case):
+                yield Task(case=case, worth=worth)
+
+    @property
+    def _has_ended_one(self) -> bool:
+        return self._book.has_ended(PROVE)
+
+    @property
+    def _is_over(self) -> bool:
+        """The kernel lets no other case have a trial tonight."""
+        last = self._book.steps[-1] if self._book.steps else None
+        return last is not None and last["what"] == PROPOSED and last["result"] in NOT_TONIGHT
+
+    def _open(self, left: list[Said]) -> list[Json]:
+        """The candidates that a proof can bring on: first the ones whose proof has begun."""
+        begun: list[Json] = []
+        fresh: list[Json] = []
+        for one in self._proposer.candidates_of():
+            candidate = one["candidate"]
+            # What a person has taught waits for that person, and what does not read for nobody.
+            if candidate["status"] not in ON_TRIAL or "contract" not in one or is_taught(candidate):
+                continue
+            name = candidate["candidate_id"]
+            decision = self._system.call("promotion.decision", {"candidate_id": name})
+            if decision is not None and decision["decision"] == "accept":
+                continue
+            if candidate["cluster_id"].startswith(OF_A_LESSON):
+                needed = load_policy().benefit.examples
+                left.append(said(words.NO_EXAMPLES, part=candidate["artifact_id"], needed=needed))
+                continue
+            if self._waits_for_somebody(name, decision):
+                left.append(said(words.WAITS, part=candidate["artifact_id"]))
+                continue
+            folder = folder_for(self._home, name)
+            (fresh if folder is None else begun).append(candidate)
+        # The kernel names the newest first.
+        return [*reversed(begun), *reversed(fresh)]
+
+    def _waits_for_somebody(self, candidate_id: str, decision: Json | None) -> bool:
+        """The same critic was asked already, and its yes was not enough."""
+        if decision is None:
+            return False
+        still = {one["check"]: one["code"] for one in decision["checks"] if one["state"] == "open"}
+        if still.get("critic") not in (NO_CRITIC, OWNER_REVIEW):
+            return False
+        folder = folder_for(self._home, candidate_id)
+        asked = _read(folder / ASKED) if folder is not None else None
+        return asked is not None and asked in {one.critic_model for one in self._hands.all}
+
+    # ---------- what has to be there ----------
+
+    def _closed(self) -> Said | None:
+        switches = self._system.call("guards.killswitch_status", {})
+        is_open = switches["evolution_enabled"] or switches["growth_enabled"]
+        return None if is_open and is_on(self._system, PROPOSE) else said(words.OFF)
+
+    def _missing(self) -> Said | None:
+        """Asked before anything begins, the cheap things first."""
+        if not self._generator.is_file():
+            return said(words.NO_TASKS)
+        free = self._system.call("kernel.resource_status", {})["free_bytes"]
+        if free is not None and free < LEAST_FREE:
+            text = f"{free / 1e9:.1f}"
+            return said(words.NO_ROOM, free=text, needed=f"{LEAST_FREE / 1e9:.0f}")
+        if self._hands.all:
+            return None
+        code, model = next(iter(self._hands.without), (words.NO_MODEL, ""))
+        return said(code, model=model)
+
+    def _new_ones_wait(self) -> Said | None:
+        """Why no new trial begins. The kernel says so again at the lock; here nobody pays for
+        examples first."""
+        if self._system.call("ability.brake", {})["everybody"]["holds"]:
+            return said(words.BRAKE)
+        if self._system.call("promotion.accounts", {"limit": 1})["pause"] is not None:
+            return said(words.MONTH)
+        return None
+
+    def _nothing(self, left: list[Said]) -> Said:
+        """Why nothing (more) was done, the first reason that a person can use."""
+        if self._has_ended_one:
+            return said(words.ONE_A_NIGHT)
+        if (why := self._new_ones_wait()) is not None:
+            return why
+        if not left:
+            return said(words.NO_CASE)
+        first = left[0]
+        if len(left) == 1:
+            return first
+        pair = (first.text["en"], first.text["el"])
+        return said(words.NOTHING_CAME, count=len(left), why=pair)
+
+    # ---------- with what ----------
+
+    def _hand_for(self, task: Task) -> Hand | None:
+        if task.case is not None:
+            return self._hands.of_case(task.case.model_id, self._proposer.provider_of(task.case))
+        assert task.candidate is not None
+        folder = folder_for(self._home, task.candidate["candidate_id"])
+        arms = _read(folder / ARMS) if folder is not None else None
+        if arms:
+            # A proof goes on with the model with which it has begun.
+            return next((one for one in self._hands.all if one.model == arms[0]["model_id"]), None)
+        return self._hands.of_part(task.candidate["artifact_id"])
+
+    def _too_dear(self, task: Task, hand: Hand) -> Said | None:
+        """A model that is paid or not on this computer needs a yes of its own with an amount, and
+        the whole trial has to fit into it."""
+        if hand.is_local:
+            return None
+        allowed = number_of(self._system, DOLLARS)
+        if not allowed > 0:
+            return said(words.NOT_LOCAL, model=hand.model)
+        if task.case is not None:
+            most = self._proposer.whole_of(task.case).dollars
+            cost = None if most is None else float(most.number)
+            left = allowed - self._spent()
+        else:
+            assert task.candidate is not None
+            asks = asks_for(self._system, task.candidate["candidate_id"])
+            works = None if asks is None else run_of(self._system, works_of(asks))
+            cost = None if works is None else works["contract"]["caps"].get("max_cost_usd")
+            left = allowed
+        if cost is not None and cost <= left:
+            return None
+        shown = ("nobody knows how many", "άγνωστο πόσα") if cost is None else f"{cost:.2f}"
+        return said(words.TOO_DEAR, cost=shown, left=f"{max(0.0, left):.2f}")
+
+    def _spent(self) -> float:
+        """What the nights of the last month have spent. A step whose cost nobody knows counts as
+        everything, so nothing new begins after it."""
+        total = 0.0
+        for night in last_nights(self._home, self._clock, BUDGET_DAYS):
+            for step in night["steps"]:
+                if step.get("is_paid"):
+                    total += float("inf") if step["cost_usd"] is None else step["cost_usd"]
+        return total
+
+    # ---------- the steps ----------
+
+    def _proposed(self, task: Task, hand: Hand, left: list[Said]) -> Json | None:
+        """Shows the weakness once more, and proposes one change for it."""
+        case = task.case
+        assert case is not None
+        about = {"cause": case.cause, "model": hand.model, "is_paid": not hand.is_local}
+        cases = self._home / "evals" / "cases" / case.case_id
+        before = _of_the_tries(cases)
+        with self._book.step(SHOW, case.case_id, **about) as step:
+            try:
+                shown = reproduce(
+                    self._system, self._home, case, hand.arm,
+                    allow_live=not hand.is_local, prices=hand.prices,
+                )  # fmt: skip
+            finally:
+                step |= _less(_of_the_tries(cases), before)
+            step["result"] = "shown" if shown.is_reproduced else "not_shown"
+            step["why"] = shown.why_not
+        if shown.is_reproduced:
+            self._wait_for_calm()
+        with self._book.step(PROPOSED, case.case_id) as step:
+            made = self._proposer.propose(case, shown)
+            if isinstance(made, NoProposal):
+                step["result"] = made.code
+                left.append(Said(made.code, _short(made.code)))
+                return None
+            step |= {"result": "proposed", "candidate_id": made.candidate_id}
+            step["artifact_id"] = made.artifact_id
+        found: Json = made.kept["candidate"]
+        return found
+
+    def _proven(self, candidate: Json, hand: Hand) -> Said:
+        name, part = candidate["candidate_id"], candidate["artifact_id"]
+        before = used_by(self._home, name)
+        more = {
+            **{"artifact_id": part, "model": hand.model, "critic": hand.critic_model},
+            # Then nobody else reads the change, and the person should know it.
+            **{"critic_is_another": hand.critic_model != hand.model, "attempts": None},
+            "is_paid": not hand.is_local,
+        }
+        critic = _Asked(self._home, hand)
+        prover = Prover(
+            self._system, self._home, self._clock, hand.tried, critic,
+            tasks=self._tasks, prices=hand.price_table, pauses=lambda: self._pause(hand),
+        )  # fmt: skip
+        self._leave_another_program(prover, name, hand)
+        with self._book.step(PROVE, name, **more) as step:
+            try:
+                found = prover.prove(name)
+            except EvolveFailure as problem:
+                if problem.code == STOPPED and self._paused:
+                    raise EvolveFailure(PAUSED, self._paused) from None
+                raise
+            finally:
+                after = used_by(self._home, name)
+                step |= _less(after, before)
+                step["attempts"] = after.attempts - before.attempts
+                count = words.used(after.attempts, after.tokens)
+                self._book.leaves(said(words.GOES_ON, part=part, used=count))
+            decision = found["decision"]
+            step["result"] = "none" if decision is None else decision["decision"]
+            step["why"] = _deciding(decision)
+            step["critic_failed"] = found.get("critic")
+        return self._said_of(found, name, part)
+
+    def _said_of(self, found: Json, name: str, part: str) -> Said:
+        whole = used_by(self._home, name)
+        facts = {"part": part, "used": words.used(whole.attempts, whole.tokens), "change": name}
+        decision, status = found["decision"], found["proposal"]["candidate"]["status"]
+        why = _deciding(decision) or status
+        if decision is not None and decision["decision"] == "accept":
+            # The first step of its way: it asks the owner, or it is watched when the owner has
+            # allowed that before. Nothing of it is in use after it.
+            Way(self._system, self._home, self._clock).go()
+            now = self._system.call("promotion.rollout", {"candidate_id": name})["status"]
+            waits = now in ("evaluating", "awaiting_approval")
+            return said(words.ACCEPTED if waits else words.BY_ITSELF, **facts)
+        if decision is not None and decision["decision"] == "reject":
+            return said(words.REJECTED, why=why, **facts)
+        if status in ON_TRIAL:
+            return said(words.WAITS, part=part)
+        return said(words.UNDECIDED, why=why, **facts)
+
+    def _leave_another_program(self, prover: Prover, candidate_id: str, hand: Hand) -> None:
+        """A proof whose first attempts were made by another program than the one of now would
+        compare two programs. Nobody is there at night to see it."""
+        folder = folder_for(self._home, candidate_id)
+        if folder is None or folder.name.startswith(OPEN):
+            return
+        begun = str((_read(folder / ARMS) or [{"version": ""}])[0]["version"]).partition("+")[0]
+        if begun != hand.arm["version"]:
+            prover.leave(candidate_id, "the harness is another one since the trial began")
+
+    # ---------- a person goes first ----------
+
+    def _pause(self, hand: Hand) -> str | None:
+        """Asked before each attempt."""
+        machine = self._system.call("kernel.resource_status", {})["machine"]
+        found = sorted(STOPS_WORK.intersection(machine["background_waits_for"]))
+        if found:
+            self._paused = f"the work of the night waits: {', '.join(found)}"
+        elif hand.is_away():
+            self._paused = f"the work of the night waits: {hand.model} does not answer"
+        return self._paused or None
+
+    def _wait_for_calm(self) -> None:
+        """The kernel admits no trial on a busy computer, and the examples have made it busy."""
+        until = time.monotonic() + CALM_S
+        while True:
+            machine = self._system.call("kernel.resource_status", {})["machine"]
+            found = machine["background_waits_for"]
+            if not found:
+                return
+            if STOPS_WORK.intersection(found) or time.monotonic() > until:
+                raise EvolveFailure(PAUSED, f"the work of the night waits: {', '.join(found)}")
+            time.sleep(LOOK_S)
+
+
+class _Asked:
+    """The critic of the night. It writes down who was asked, in the folder of the trial."""
+
+    def __init__(self, app_home: Path, hand: Hand) -> None:
+        self._home = app_home
+        self._hand = hand
+
+    def look(self, candidate_id: str, experiment_id: str) -> str:
+        why = CommandCritic([*self._hand.critic]).look(candidate_id, experiment_id)
+        folder = folder_for(self._home, candidate_id)
+        if not why and folder is not None:
+            keep(folder / ASKED, self._hand.critic_model)
+        return why
+
+
+def _of_the_tries(folder: Path) -> Used:
+    """What all tries of a case have used up to now."""
+    found = [used_in(place) for place in sorted(folder.glob("try-*"))]
+    tokens, costs = [one.tokens for one in found], [one.cost_usd for one in found]
+    return Used(
+        None if None in tokens else sum(one for one in tokens if one is not None),
+        None if None in costs else sum(one for one in costs if one is not None),
+        sum(one.attempts for one in found),
+    )
+
+
+def _less(after: Used, before: Used) -> Json:
+    """What a step has used. When nobody knows one of the two, nobody knows this."""
+    tokens = (after.tokens, before.tokens)
+    costs = (after.cost_usd, before.cost_usd)
+    return {
+        "tokens": None if None in tokens else (tokens[0] or 0) - (tokens[1] or 0),
+        "cost_usd": None if None in costs else (costs[0] or 0.0) - (costs[1] or 0.0),
+    }
+
+
+def _short(code: str) -> dict[str, str]:
+    """Why a case gave no change, without the part that names only one of the two languages."""
+    both = _OWN_WORDS.get(code) or REASONS[code]
+    return {
+        name: text.format(more="").rstrip(" :")
+        for name, text in zip(("en", "el"), both, strict=True)
+    }
+
+
+# These sentences of the engine consist of what comes after them.
+_OWN_WORDS: Final[Mapping[str, tuple[str, str]]] = {
+    "waits": (
+        "It would cost more than it saves.",
+        "Θα κόστιζε περισσότερα από όσα γλιτώνει.",
+    ),
+}
+
+
+def _deciding(decision: Json | None) -> str | None:
+    """The code of the check that has decided, or of the first one that is open."""
+    if decision is None or decision["decision"] == "accept":
+        return None
+    wanted = "failed" if decision["decision"] == "reject" else "open"
+    return next((str(one["code"]) for one in decision["checks"] if one["state"] == wanted), None)
+
+
+def _read(place: Path) -> Any:
+    try:
+        return json.loads(place.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # intentionally ignored: what is not there or damaged says nothing here, and the prover
+        # reads the same files again and stops at what is wrong
+        return None

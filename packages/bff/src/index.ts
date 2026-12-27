@@ -39,6 +39,8 @@ export type {
   SiteModelView,
   SiteNetwork,
   SiteNetworkRow,
+  SiteNight,
+  SiteNightStep,
   SitePolicies,
   SitePolicy,
   SiteProviderView,

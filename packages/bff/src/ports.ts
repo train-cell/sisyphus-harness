@@ -157,6 +157,40 @@ export interface SiteDaemonJob {
 }
 
 /** The lasting program (`daemon`): whether it runs, what it did last, what comes next, and what waits for the person. The same in the terminal. */
+/** One step of a night: a weakness that was shown again, a change that was proposed, or its proof. */
+export interface SiteNightStep {
+  readonly what: string;
+  /** The ID of the case or of the change. */
+  readonly about: string;
+  /** The part of the harness that would change. */
+  readonly part: string | null;
+  readonly began_utc: string;
+  readonly seconds: number | null;
+  readonly attempts: number | null;
+  /** Null is unknown, and never zero. */
+  readonly tokens: number | null;
+  readonly cost_usd: number | null;
+  /** `stopped`: it goes on in a later night. */
+  readonly result: string;
+  /** The code that has decided. */
+  readonly why: string | null;
+  readonly model: string | null;
+  readonly critic: string | null;
+  /** False: no other model was there, so the one that did the work has judged too. */
+  readonly critic_is_another: boolean | null;
+}
+
+/** What the harness did for itself in one night. No word of a conversation is in it. */
+export interface SiteNight {
+  readonly night: string;
+  readonly began_utc: string;
+  readonly ended_utc: string | null;
+  readonly code: string | null;
+  /** One sentence for the person. */
+  readonly said: { readonly en: string; readonly el: string };
+  readonly steps: readonly SiteNightStep[];
+}
+
 export interface SiteDaemon {
   readonly running: boolean;
   readonly pid: number | null;
@@ -212,6 +246,8 @@ export interface SiteDaemon {
     readonly unfinished: readonly string[];
     readonly hour: number;
     readonly minutes: number;
+    /** What the harness has tried for itself in the last nights, the newest first. */
+    readonly nights: readonly SiteNight[];
   };
   /** What nobody but the person can answer. */
   readonly waiting: {

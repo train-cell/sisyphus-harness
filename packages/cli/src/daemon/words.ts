@@ -41,6 +41,9 @@ export interface DaemonWords {
     failed: readonly string[],
     unfinished: readonly string[],
   ) => string;
+  /** What the harness has tried for itself in the night of this day. */
+  readonly tried: (night: string) => string;
+  readonly noNights: string;
   readonly whenItEnds: string;
   readonly tonight: string;
   readonly never: string;
@@ -104,6 +107,8 @@ export const ENGLISH: DaemonWords = {
     `WhatsApp: ${on ? "on" : "off"}, ${running ? "running" : "not running"}, last end ${lastEnd ?? "never"}, next ${next}`,
   nightly: (on, lastEnd, next, failed, unfinished) =>
     `nightly work: ${on ? "on" : "off"}, last end ${lastEnd ?? "never"}, next ${next ?? "none"}${named(", failed: ", failed)}${named(", goes on in the next night: ", unfinished)}`,
+  tried: (night) => `what the harness tried for itself in the night of ${night}:`,
+  noNights: "The harness has not tried anything for itself at night yet.",
   whenItEnds: "when it ends",
   tonight: "at the next look, when the harness is idle",
   never: "never",
@@ -147,6 +152,8 @@ export const GREEK: DaemonWords = {
     `WhatsApp: ${on ? "ανοιχτό" : "κλειστό"}, ${running ? "τρέχει" : "δεν τρέχει"}, τελευταίο τέλος ${lastEnd ?? "ποτέ"}, επόμενο ${next}`,
   nightly: (on, lastEnd, next, failed, unfinished) =>
     `νυχτερινή δουλειά: ${on ? "ανοιχτή" : "κλειστή"}, τελευταίο τέλος ${lastEnd ?? "ποτέ"}, επόμενο ${next ?? "τίποτα"}${named(", απέτυχαν: ", failed)}${named(", συνεχίζει την επόμενη νύχτα: ", unfinished)}`,
+  tried: (night) => `τι δοκίμασε το harness για τον εαυτό του τη νύχτα ${night}:`,
+  noNights: "Το harness δεν έχει δοκιμάσει ακόμα τίποτα για τον εαυτό του τη νύχτα.",
   whenItEnds: "όταν τελειώσει",
   tonight: "στον επόμενο έλεγχο, όταν το σύστημα είναι αδρανές",
   never: "ποτέ",

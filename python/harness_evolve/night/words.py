@@ -1,0 +1,193 @@
+"""What the engine says about a night, in English and in Greek: one sentence, with no word of a
+conversation in it. The codes and the numbers stand beside it in the record."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Final
+
+from harness_protocol.brand_generated import COMMAND
+
+from harness_evolve.propose.operators import Say
+
+# What has to be there before anything begins.
+OFF: Final = "off"
+NO_MODEL: Final = "no_model"
+NOT_LOCAL: Final = "not_local"
+NO_ANSWER: Final = "no_answer"
+NO_KEY: Final = "no_key"
+NO_CRITIC: Final = "no_critic"
+NO_TASKS: Final = "no_tasks"
+NO_ROOM: Final = "no_room"
+MONTH: Final = "month"
+BRAKE: Final = "brake"
+# Why nothing more was done.
+NO_CASE: Final = "no_case"
+NOTHING_CAME: Final = "nothing_came"
+ONE_A_NIGHT: Final = "one_a_night"
+OTHER_MODEL: Final = "other_model"
+WAITS: Final = "waits"
+TOO_DEAR: Final = "too_dear"
+NO_EXAMPLES: Final = "no_examples"
+# What has become of a change.
+GOES_ON: Final = "goes_on"
+ACCEPTED: Final = "accepted"
+BY_ITSELF: Final = "by_itself"
+REJECTED: Final = "rejected"
+UNDECIDED: Final = "undecided"
+READY: Final = "ready"
+
+_SAYS: Final[dict[str, Say]] = {
+    OFF: (
+        "Nothing was tried, because the owner has switched changes off: {command} evolve on.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί οι αλλαγές είναι κλειστές: {command} evolve on.",
+    ),
+    NO_MODEL: (
+        "Nothing was tried, because no model is set up: {command} models find.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί δεν έχει οριστεί μοντέλο: {command} models find.",
+    ),
+    NOT_LOCAL: (
+        "Nothing was tried, because {model} costs money or does not work on this computer, and the "
+        "night asks such a model only within the budget that you set for exactly that: {command} "
+        "flags set trust.night_dollars DOLLARS.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί το {model} κοστίζει χρήματα ή δεν τρέχει σε αυτόν τον "
+        "υπολογιστή, και η νύχτα ρωτά τέτοιο μοντέλο μόνο μέσα στο ποσό που ορίζεις για αυτό: "
+        "{command} flags set trust.night_dollars ΔΟΛΑΡΙΑ.",
+    ),
+    NO_ANSWER: (
+        "Nothing was tried, because {model} does not answer. Start its server.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί το {model} δεν απαντά. Ξεκίνα τον server του.",
+    ),
+    NO_KEY: (
+        "Nothing was tried, because the key of {model} is not stored: {command} key set NAME.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί το κλειδί του {model} δεν έχει αποθηκευτεί: {command} key "
+        "set NAME.",
+    ),
+    NO_CRITIC: (
+        "Nothing was tried, because no model here is measured, so nobody may judge a change: "
+        "{command} bench model {model}.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί κανένα μοντέλο εδώ δεν έχει μετρηθεί, οπότε κανένα δεν "
+        "μπορεί να κρίνει μια αλλαγή: {command} bench model {model}.",
+    ),
+    NO_TASKS: (
+        "Nothing was tried, because the program that makes the unseen tasks is not there. It comes "
+        "with a checkout.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί λείπει το πρόγραμμα που φτιάχνει τις άγνωστες ασκήσεις. "
+        "Υπάρχει μόνο σε checkout.",
+    ),
+    NO_ROOM: (
+        "Nothing was tried, because the disk has only {free} GB free, and a night needs {needed}.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί ο δίσκος έχει μόνο {free} GB ελεύθερα, και μια νύχτα "
+        "χρειάζεται {needed}.",
+    ),
+    MONTH: (
+        "No new change was tried, because the last month of trials has cost more than it saved: "
+        "{command} evolve costs shows it, and {command} evolve go-on ends the pause.",
+        "Δεν δοκιμάστηκε νέα αλλαγή, γιατί οι δοκιμές του τελευταίου μήνα κόστισαν περισσότερα από "
+        "όσα γλίτωσαν: το {command} evolve costs τα δείχνει, και το {command} evolve go-on "
+        "τελειώνει την παύση.",
+    ),
+    BRAKE: (
+        "No new change was tried, because too many changes failed one after the other. Look at "
+        "them first: {command} evolve.",
+        "Δεν δοκιμάστηκε νέα αλλαγή, γιατί πολλές αλλαγές απέτυχαν στη σειρά. Κοίταξέ τες πρώτα: "
+        "{command} evolve.",
+    ),
+    NO_CASE: (
+        "Nothing was tried: nothing went wrong again and again that a change could help.",
+        "Δεν δοκιμάστηκε τίποτα: δεν πήγε κάτι στραβά ξανά και ξανά που το διορθώνει μια αλλαγή.",
+    ),
+    NOTHING_CAME: (
+        "{count} weaknesses were looked at, and no change came of them. The first one: {why}",
+        "Κοίταξα {count} αδυναμίες, και δεν βγήκε αλλαγή. Η πρώτη: {why}",
+    ),
+    ONE_A_NIGHT: (
+        "This night has brought one change to its end already. The next one comes tomorrow.",
+        "Αυτή η νύχτα έφερε ήδη μία αλλαγή ως το τέλος. Η επόμενη έρχεται αύριο.",
+    ),
+    OTHER_MODEL: (
+        "It belongs to a model that the night cannot ask now.",
+        "Αφορά μοντέλο που η νύχτα δεν μπορεί να ρωτήσει τώρα.",
+    ),
+    WAITS: (
+        "A change of {part} waits: nobody was able enough to judge it, or somebody works on it. "
+        "Until its time is over it can go on.",
+        "Μια αλλαγή στο {part} περιμένει: κανείς δεν ήταν αρκετά ικανός να την κρίνει, ή κάποιος "
+        "δουλεύει σε αυτή. Μέχρι να λήξει ο χρόνος της μπορεί να συνεχίσει.",
+    ),
+    NO_EXAMPLES: (
+        "A lesson for {part} waits. It has one example and a proof needs {needed}, so nobody can "
+        "prove it yet: {command} evolve.",
+        "Ένα μάθημα για το {part} περιμένει. Έχει ένα παράδειγμα και μια απόδειξη χρειάζεται "
+        "{needed}, οπότε ακόμα δεν μπορεί να αποδειχτεί: {command} evolve.",
+    ),
+    TOO_DEAR: (
+        "The whole trial can cost {cost} dollars, and {left} of what you allow the night are left.",
+        "Όλη η δοκιμή μπορεί να κοστίσει {cost} δολάρια, και από όσα επιτρέπεις στη νύχτα μένουν "
+        "{left}.",
+    ),
+    GOES_ON: (
+        "The proof of a change of {part} was stopped after {used}. It goes on where it was.",
+        "Η απόδειξη μιας αλλαγής στο {part} σταμάτησε μετά από {used}. Συνεχίζει από εκεί που "
+        "έμεινε.",
+    ),
+    ACCEPTED: (
+        "A change of {part} has passed every check: {used}. It waits for your yes: {command} "
+        "evolve show {change}.",
+        "Μια αλλαγή στο {part} πέρασε όλους τους ελέγχους: {used}. Περιμένει το ναι σου: "
+        "{command} evolve show {change}.",
+    ),
+    BY_ITSELF: (
+        "A change of {part} has passed every check: {used}. You have allowed such changes, so it "
+        "is watched first and then tried in one project: {command} evolve show {change}.",
+        "Μια αλλαγή στο {part} πέρασε όλους τους ελέγχους: {used}. Έχεις επιτρέψει τέτοιες "
+        "αλλαγές, οπότε πρώτα παρακολουθείται και μετά δοκιμάζεται σε ένα project: {command} "
+        "evolve show {change}.",
+    ),
+    REJECTED: (
+        "A change of {part} was tried and refused ({why}): {used}. Nothing that is in use has "
+        "changed.",
+        "Μια αλλαγή στο {part} δοκιμάστηκε και απορρίφθηκε ({why}): {used}. Τίποτα από όσα "
+        "χρησιμοποιείς δεν άλλαξε.",
+    ),
+    UNDECIDED: (
+        "A change of {part} was tried, and the numbers do not say enough ({why}): {used}. Nothing "
+        "that is in use has changed.",
+        "Μια αλλαγή στο {part} δοκιμάστηκε, και οι αριθμοί δεν αρκούν ({why}): {used}. Τίποτα από "
+        "όσα χρησιμοποιείς δεν άλλαξε.",
+    ),
+    READY: (
+        "There is something to do: {what}.",
+        "Υπάρχει κάτι να γίνει: {what}.",
+    ),
+}
+_USED: Final[Say] = (
+    "{attempts} attempts, {tokens} tokens",
+    "{attempts} δοκιμές, {tokens} tokens",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Said:
+    """One code, and the sentence for a person in both languages."""
+
+    code: str
+    text: dict[str, str] = field(default_factory=dict)
+
+
+def said(code: str, **facts: object) -> Said:
+    """A fact that is not the same in both languages comes as a pair."""
+    text = {}
+    for at, language in enumerate(("en", "el")):
+        mine = {name: fact[at] if isinstance(fact, tuple) else fact for name, fact in facts.items()}
+        text[language] = _SAYS[code][at].format(command=COMMAND, **mine)
+    return Said(code, text)
+
+
+def used(attempts: int, tokens: int | None) -> tuple[str, str]:
+    counted = ("an unknown number of", "άγνωστος αριθμός από") if tokens is None else None
+    english, greek = counted or (f"{tokens:,}", f"{tokens:,}".replace(",", "."))
+    return (
+        _USED[0].format(attempts=f"{attempts:,}", tokens=english),
+        _USED[1].format(attempts=f"{attempts:,}".replace(",", "."), tokens=greek),
+    )

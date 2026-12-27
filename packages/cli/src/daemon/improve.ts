@@ -1,0 +1,71 @@
+/**
+ * The last step of a night: the harness improves itself (plan §10.1). The engine is asked first whether there is anything to do. Only then the
+ * models of the person are looked at, so a night without a weakness sends nothing to anybody. What was missing, what was tried and what it
+ * cost stands in the record that the engine writes.
+ */
+import type { Call } from "@harness/cron";
+import type { KernelClient } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
+import { languageOf } from "../history/language.ts";
+import type { Start } from "./night.ts";
+import { writeHands } from "./night-hands.ts";
+import { readNight } from "./night-record.ts";
+import { tellPerson } from "./waking-ports.ts";
+
+const SENTENCE = 400;
+
+export function improving({
+  appHome,
+  kernel,
+  start,
+  night,
+}: {
+  readonly appHome: string;
+  readonly kernel: KernelClient;
+  readonly start: Start;
+  readonly night: string;
+}): Start {
+  return async (words, signal) => {
+    const mine = [...words, "--night", night];
+    const seen = await start([...mine, "--look"], signal);
+    if (seen.code !== 0 || !isReady(seen.out)) return seen;
+    const hands = await writeHands({ appHome, system: kernel, signal });
+    return start([...mine, "--hands", hands], signal);
+  };
+}
+
+const isReady = (out: string): boolean => (JSON.parse(out) as { code?: unknown }).code === "ready";
+
+/** The hour from which a phone may ring for it. */
+const MORNING = 8;
+/** What the person hears about: a change that was tried. That something is missing stands in the status, and rings no phone each morning. */
+const TOLD: ReadonlySet<string> = new Set([
+  ...["accepted", "by_itself", "rejected", "undecided", "waits", "goes_on"],
+]);
+
+/** In the morning one line says what the night has tried, what it cost and what waits, over the channel that is on. */
+export async function tellMorning(
+  call: Call,
+  appHome: string,
+  night: string,
+  now: Date,
+): Promise<void> {
+  const told = readNight(appHome, night);
+  if (told === null || told.code === null || !TOLD.has(told.code)) return;
+  if (told.steps.length === 0) return;
+  const text = oneLine(told.said[languageOf(process.env)], SENTENCE);
+  await tellPerson(call, { kind: "night_summary", about: night, text, at: morningAfter(now) });
+}
+
+/** Eight o'clock, or now when that is over. */
+export function morningAfter(now: Date): Date {
+  const morning = new Date(now.getTime());
+  morning.setHours(MORNING, 0, 0, 0);
+  return morning.getTime() > now.getTime() ? morning : now;
+}
+
+/** One line for the log: what the night has done or what was missing. */
+export function sayImproved(appHome: string, night: string, say: (line: string) => void): void {
+  const said = readNight(appHome, night)?.said;
+  if (said !== undefined) say(`the night: ${oneLine(said[languageOf(process.env)], SENTENCE)}`);
+}

@@ -6,8 +6,17 @@
  * `work` starts a kernel of its own, sets the switches as an owner does, gives the words on its standard input to the command `run`, and passes
  * on what that prints. The kernel ends with it, so nothing works on after the attempt. `check` asks no model: before the first attempt it says
  * what is missing, and which program would work. `program` says only that, without a kernel, before each attempt: it has to be the same one.
+ *
+ * With `--parts DIR --settings DIR` it is an arm of a trial (plan §11.3): what the harness has learned is read from the first folder and from no
+ * store, and the settings from the second one, because such an arm is a plain command for the Arena, which lays nothing into its home. It
+ * prints what that kind of arm prints: one line for each answer of the model with its counts, and the last words.
  */
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { runsOfTask } from "../../packages/cli/src/runs.ts";
+import { storyOf } from "../../packages/cli/src/work/story.ts";
+import { type ContractTypes, parseStrict } from "../../packages/protocol/src/index.ts";
 import { ExperimentError } from "../experiments/lib/errors.ts";
 import { type Home, openHome } from "../experiments/lib/home.ts";
 import { runCommand } from "../experiments/lib/product.ts";
@@ -21,6 +30,9 @@ interface Typed {
   readonly task: "work" | "check";
   readonly arm: ArmFile;
   readonly allOff: boolean;
+  /** The folders of an arm of a trial. */
+  readonly settings: string | null;
+  readonly parts: string | null;
 }
 
 /** `accept-edits`: the work has to stand in the folder that is judged, and nobody is there to ask. */
@@ -34,13 +46,17 @@ function typed(words: readonly string[]): Typed {
       model: { type: "string" },
       local: { type: "boolean", default: false },
       "all-off": { type: "boolean", default: false },
+      settings: { type: "string" },
+      parts: { type: "string" },
     },
   });
   const [task, ...rest] = positionals;
-  const { model, local: isLocal, "all-off": allOff } = values;
+  const { model, local: isLocal, "all-off": allOff, settings = null, parts = null } = values;
   if ((task !== "work" && task !== "check") || rest.length > 0 || model === undefined)
     throw new ExperimentError("ERR_ARM_USAGE", "say work or check, and the model");
-  return { task, arm: { model, isLocal }, allOff };
+  if (parts !== null && (settings === null || allOff))
+    throw new ExperimentError("ERR_ARM_USAGE", "--parts needs --settings, and no --all-off");
+  return { task, arm: { model, isLocal }, allOff, settings, parts };
 }
 
 async function sayProgram(): Promise<void> {
@@ -53,11 +69,12 @@ async function main(words: readonly string[]): Promise<number> {
     await sayProgram();
     return 0;
   }
-  const { task, arm, allOff } = typed(words);
+  const { task, arm, allOff, settings, parts } = typed(words);
   const { env } = process;
   const appHome = env.APP_HOME;
   if (appHome === undefined)
     throw new ExperimentError("ERR_ARM_USAGE", "an arm works only in an attempt of the Arena");
+  if (settings !== null) layIn(settings, appHome);
   const switches = readSwitches(appHome);
   const home = await openHome(appHome, await envOfKernel(appHome, env));
   try {
@@ -67,28 +84,77 @@ async function main(words: readonly string[]): Promise<number> {
       await sayProgram();
       return 0;
     }
-    return await work(home, name, arm.isLocal, allOff);
+    return await work(home, name, { isLocal: arm.isLocal, allOff, parts });
   } finally {
     await home.close();
   }
 }
 
+/** The places of the settings in a home, as the Arena lays them for its own kind of arm (`python/harness_eval/arena/adapters/ours.py`). */
+const PLACES = {
+  "models.json": "config/models.json",
+  "limits.json": "config/limits.json",
+  "flags.json": "arm/flags.json",
+} as const;
+
+function layIn(settings: string, appHome: string): void {
+  for (const [name, place] of Object.entries(PLACES)) {
+    const [from, to] = [join(settings, name), join(appHome, place)];
+    if (!existsSync(from)) continue;
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+    copyFileSync(from, to);
+  }
+}
+
+interface How {
+  readonly isLocal: boolean;
+  readonly allOff: boolean;
+  readonly parts: string | null;
+}
+
 /** Its output and its end are those of the program. */
-async function work(home: Home, name: string, isLocal: boolean, allOff: boolean): Promise<number> {
+async function work(home: Home, name: string, { isLocal, allOff, parts }: How): Promise<number> {
   const goal = await allOf(process.stdin);
   const words = [
     ...[...WORDS, "--model", name],
     ...(isLocal ? ["--local-only"] : []),
     ...(allOff ? ["--all-off"] : []),
+    ...(parts === null ? [] : ["--parts", parts]),
   ];
   const { out, notes, exit } = await runCommand(words, {
     ...{ goal, env: { ...process.env, APP_HOME: home.path } },
     ...{ cwd: process.cwd(), signal: interrupt.signal },
   });
   process.stderr.write(notes);
+  if (parts !== null) return await tellCalls(home, out, exit);
   process.stdout.write(out);
   return exit ?? 1;
 }
+
+/**
+ * A run that did not succeed has answered all the same, and the grader judges its work. Without a receipt the program itself has failed.
+ */
+async function tellCalls({ system }: Home, out: string, exit: number | null): Promise<number> {
+  const said = out.trim() === "" ? null : (parseStrict(out) as Record<string, unknown>);
+  const { run_id, answer } = said ?? {};
+  if (typeof run_id !== "string") return exit === null || exit === 0 ? 1 : exit;
+  const runs = await runsOfTask(system, run_id);
+  const stories = await Promise.all(runs.map((run) => storyOf(system, run.run_id)));
+  for (const { usage } of stories.flatMap(({ turns }) => turns))
+    if (usage !== null) print({ usage: asSent(usage) });
+  print({ final_text: typeof answer === "string" ? answer : "" });
+  return 0;
+}
+
+/** The counts as the dialect `openai_responses` has them. What nobody knows is left out, and stays unknown there. */
+function asSent(usage: ContractTypes["Usage"]): object {
+  const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens } = usage;
+  if (fresh === null || cached === null || output_tokens === null) return {};
+  const details = { input_tokens_details: { cached_tokens: cached } };
+  return { input_tokens: fresh + cached, ...details, output_tokens };
+}
+
+const print = (value: object): boolean => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 async function allOf(stream: AsyncIterable<unknown>): Promise<string> {
   const pieces: Buffer[] = [];

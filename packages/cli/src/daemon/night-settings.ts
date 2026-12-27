@@ -1,4 +1,7 @@
-/** The two numbers with which a person sets the nightly work: when it begins, and how long it may take (plan M6.5 point 3). */
+/**
+ * The numbers with which a person sets the nightly work: when it begins, how long it may take (plan M6.5 point 3), and what it may spend on a
+ * model that costs money (§10.5).
+ */
 import type { FlagValue, KnownFlag } from "../work/flags.ts";
 
 const DEFAULT_HOUR = 3;
@@ -30,6 +33,21 @@ export const NIGHT_MINUTES: KnownFlag = {
       ? null
       : `must be a whole number of minutes from ${FEWEST_MINUTES} to ${MOST_MINUTES}`,
 };
+
+const isDollars = (value: FlagValue | undefined): boolean =>
+  value?.kind === "number" && Number.isFinite(value.value) && value.value >= 0;
+
+/** The kernel takes a switch that begins with `trust.` from nobody but the owner, and this one gives away money of the owner. */
+export const NIGHT_DOLLARS: KnownFlag = {
+  flag_id: "trust.night_dollars",
+  what: "So many dollars the night may spend in 30 days when it tries changes with a model that costs money or is not on this computer (0 when nothing is set: such a model is never asked at night)",
+  off: { kind: "number", value: 0 },
+  problem: (value) => (isDollars(value) ? null : "must be an amount of dollars, or 0"),
+};
+
+/** What the night may spend. Nothing, when nothing is set or something that is no amount. */
+export const nightDollars = (value: FlagValue | undefined): number =>
+  value !== undefined && isDollars(value) ? Number(value.value) : 0;
 
 /** The hour that a person has set. The default when nothing is set, or something that is no hour. */
 export const nightHour = (value: FlagValue | undefined): number =>

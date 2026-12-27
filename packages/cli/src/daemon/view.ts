@@ -22,6 +22,7 @@ import { WHATSAPP } from "../work/flags.ts";
 import { lastOf, momentOf, nextOf, runPathOf } from "../work/jobs.ts";
 import { HOME_LOCK, holderOf } from "./lock.ts";
 import { nightStatus } from "./night.ts";
+import { readNights } from "./night-record.ts";
 import { type DaemonState, readState } from "./state.ts";
 import { everyJob } from "./waking-ports.ts";
 import { wakingText } from "./waking-words.ts";
@@ -31,6 +32,8 @@ type Execution = ContractTypes["CronExecution"];
 
 /** The rows of one job that are looked at for its last run. When none of them had a run, the kernel is asked for the last one that had. */
 const ROWS = 10;
+/** So many nights are shown with their steps. */
+const NIGHTS_SHOWN = 7;
 /** So many questions are named by their code. The count has them all. */
 const MOST_NAMED = 20;
 
@@ -91,6 +94,7 @@ export async function daemonViewOf(
       unfinished: night.unfinished,
       hour: night.hour,
       minutes: night.minutes,
+      nights: readNights(appHome, NIGHTS_SHOWN),
     },
     waiting,
     woken: wokenOf(state, language),
