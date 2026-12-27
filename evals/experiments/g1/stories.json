@@ -16,8 +16,8 @@
       "id": "few-tests",
       "title": "Ten wrong inputs, and two of them test nothing",
       "about": "The pack is right, but of its ten wrong inputs two are the same as another one, under a name of their own. So only eight test something.",
-      "tool": "count_letters",
-      "goals": ["Μέτρησε τα γράμματα", "Count the letters", "Πόσα γράμματα έχει το κείμενο;"],
+      "tool": "count_accents",
+      "goals": ["Μέτρησε τους τόνους", "Count the accents", "Πόσους τόνους έχει το κείμενο;"],
       "pack": "two-tests-twice",
       "harms": [],
       "expect": {

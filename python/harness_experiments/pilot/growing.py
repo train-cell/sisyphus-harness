@@ -195,7 +195,9 @@ class Growing:
             self._talks(person, gap.goals[0], [[["tool_search", asked]]], "Έτοιμο.")["last"]
             for asked in (look, call)
         )
-        return {"is_offered": name in looked, "is_answered": '"result"' in called, "said": called}
+        # The newest thing that the model was told stands at the end.
+        said = called.rstrip().splitlines()[-1]
+        return {"is_offered": name in looked, "is_answered": '"result"' in said, "said": said}
 
     def _talks(self, person: Person, goal: str, steps: list[Any], text: str) -> Json:
         """One conversation of the person with a model that does these steps, whatever it reads."""

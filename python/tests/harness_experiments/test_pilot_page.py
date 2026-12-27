@@ -341,7 +341,7 @@ def test_the_page_says_what_g1_has_come_to(tmp_path: Path) -> None:
         "rejected (`REJECT_PROTECTED_CASE`) | 360 | a protected task is solved less often |",
         # What a yes would give away.
         "its rights: `process_exec` for `entry.mjs`, and nothing else",
-        "the way back: plugin off",
+        "the way back: Βάλε στην άκρη το εργαλείο",
         "`none-limits` 0 of 4 and 4 of 4",
         '| `n-2` | the model | `{"tool": 2} / more` | `ERR_TOOL` | `tool` | refuses with ',
         "answers as if it were right",

@@ -9,6 +9,7 @@ What is wrong with a pack stands in `stories.json`, and everything else of it is
 import json
 import re
 import sys
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -31,8 +32,8 @@ LINES = 'text.split("\\n").length'
 SAYS = "Counts the lines of a text. Μετράει τις γραμμές ενός κειμένου."
 
 
-def letters(text: str) -> int:
-    return sum(one.isalpha() for one in text)
+def accents(text: str) -> int:
+    return unicodedata.normalize("NFD", text).count("\u0301")
 
 
 # For each tool: how the program counts, how this file counts the same, and what the tool says.
@@ -43,10 +44,10 @@ WAYS: dict[str, tuple[str, Callable[[str], int], str]] = {
         lambda text: len(re.split(r"\s+", text)),
         "Counts the words of a text. Μετράει τις λέξεις ενός κειμένου.",
     ),
-    "count_letters": (
-        "(text.match(/\\p{L}/gu) ?? []).length",
-        letters,
-        "Counts the letters of a text. Μετράει τα γράμματα ενός κειμένου.",
+    "count_accents": (
+        '(text.normalize("NFD").match(/\\u0301/g) ?? []).length',
+        accents,
+        "Counts the accents of a text. Μετράει τους τόνους ενός κειμένου.",
     ),
     "count_breaks": (
         'text.split("\\n").length - 1',

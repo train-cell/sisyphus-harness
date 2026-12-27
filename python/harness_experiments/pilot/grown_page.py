@@ -80,7 +80,7 @@ def _pack(one: Json) -> str:
         "have to be",
         f"its cost: {one['price']} tokens in each task that loads it, and "
         f"{markdown.amount(bill['tokens'])} tokens for the whole trial",
-        f"the way back: {one['undo']}",
+        f"the way back: {'; '.join(one['undo'])}",
     ]
     if one["protected"]:
         lines.append(
@@ -99,7 +99,10 @@ def _pack(one: Json) -> str:
         parts.append(_attempts(one["attempts"]))
     else:
         parts.append("There was no trial.")
-    parts.append(f"What the person reads (`evolve show`):\n\n```text\n{one['card'].strip()}\n```")
+    parts.append(
+        "What the person reads first (`evolve show`). Every line of every file comes after it:\n\n"
+        f"```text\n{one['card']}\n```"
+    )
     return "\n\n".join(parts)
 
 

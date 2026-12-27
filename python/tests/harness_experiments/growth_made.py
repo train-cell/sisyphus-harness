@@ -28,7 +28,7 @@ def _made(harmed: bool) -> Json:
         "price": 210,
         "weakness": "Σε 3 ανεξάρτητες δουλειές έλειπε ένα εργαλείο.",
         "change": "Ένα νέο εργαλείο.",
-        "undo": "plugin off",
+        "undo": ["Βάλε στην άκρη το εργαλείο"],
         "examples": 12,
         "checks": rejected if harmed else [_check(name) for name in CHECKS],
         "attempts": {"baseline": {"failed": 36, "solved": 144}, "candidate": {"solved": 180}},

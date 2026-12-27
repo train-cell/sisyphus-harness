@@ -52,7 +52,7 @@ def test_from_the_gap_to_the_question_and_no_further(
         assert (new["is_offered"], new["is_answered"]) == (False, False)
         # The person can read what a yes gives away, and how it goes away again.
         card = " ".join(waits["packs"]["grown"]["card"].split())
-        for said in ("count_lines", "process_exec", "plugin off"):
+        for said in ("count_lines", "Δεν βλέπει κανένα αρχείο σου", "644 tokens", "process_exec"):
             assert said in card
         # A yes without a trial is no G1, and one of the packs had to be refused.
         faults = " | ".join(faults_in(of_growth(gaps, waits, folder)))

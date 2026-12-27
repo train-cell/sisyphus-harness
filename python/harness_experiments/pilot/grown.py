@@ -88,13 +88,14 @@ def _pack(gap: Gap, end: Json, steps: Mapping[str, Any], folder: Path, *, is_qui
         "price": manifest["prompt_cost_tokens"],
         "weakness": proposal["contract"]["weakness"],
         "change": proposal["contract"]["change"],
-        "undo": proposal["contract"]["undo"],
+        "undo": [one["action"] for one in proposal["contract"]["undo"]],
         "examples": len(proposal["contract"]["expected_fixes"]),
         "checks": checks,
         "attempts": {} if trial is None else attempts_of(trial),
         "protected": [] if trial is None else protected_of(trial),
         "bill": {**account["cost"], "minutes": account["reading_minutes"]},
-        "card": seen["card"],
+        # After its first part come all lines of all files.
+        "card": seen["card"].strip().split("\n\n", 1)[0],
         "new_run": seen["new_run"],
     }
 
