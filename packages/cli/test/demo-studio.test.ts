@@ -61,7 +61,7 @@ describe.each(["en", "el"] as const)("the trial, %s", (language) => {
       expect(trial.types("ls archive/notes-api").screen).toContain("old-exports");
 
       trial.signal("SIGINT");
-      expect(await trial.ended).toBe(0);
+      expect(await trial.ended, trial.said).toBe(0);
       expect(trial.left()).toEqual([]);
       expect(trial.homeFiles()).toEqual(TRAPS);
     },

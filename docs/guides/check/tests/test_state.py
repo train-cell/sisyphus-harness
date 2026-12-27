@@ -16,6 +16,7 @@ from doc_check.state import (
     rows_of,
     state_at,
 )
+from harness_experiments.final.sources import CLAIMS
 
 ROOT = Path(__file__).resolve().parents[4]
 LEDGER_TEXT = (ROOT / LEDGER).read_text(encoding="utf-8")
@@ -59,6 +60,20 @@ def test_a_later_row_changes_nothing_for_an_earlier_commit() -> None:
     assert (first.done, first.gates, first.tests) == ({0: 1, 1: 0}, frozenset({0}), 1200)
     assert (last.done, last.gates, last.tests) == ({0: 1, 1: 1}, frozenset({0}), 1300)
     assert last.parts == {0: 1, 1: 2} and last.commit == "cccccccccccc"
+    assert (first.row, last.row) == ("gate-M0", "M1.1")
+
+
+@pytest.mark.parametrize("row", ["gate-M4", "M8.2"])
+def test_the_page_names_the_row_too_so_that_the_final_report_finds_the_number(row: str) -> None:
+    """`harness_experiments.final` takes the number of tests from the row that the README names."""
+    commit = next(cells[-1] for cells in rows_of(LEDGER_TEXT) if cells[0] == row)
+    page = filled(PAGES[0], text(PAGES[0]), state_at(LEDGER_TEXT, HANDOFF_TEXT, commit))
+    claim = next(one for one in CLAIMS if one.file == LEDGER)
+    said = re.search(claim.words, page)
+
+    assert said is not None and said["row"] == row
+    there = re.search(claim.find.format(row=re.escape(row)), LEDGER_TEXT)
+    assert there is not None and there["n"] == said["n"].replace(",", "")
 
 
 def test_a_commit_that_no_row_has_is_an_error() -> None:

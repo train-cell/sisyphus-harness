@@ -246,7 +246,7 @@ and a public list of plugins. [The rules for Windows](docs/guides/WINDOWS.md) ar
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in one full check | 18,221 passed | `scripts/check.sh --full` at `8fb433aeb076`, [evidence ledger](docs/EVIDENCE-LEDGER.md) |
+| Tests in one full check | 18,221 passed | `scripts/check.sh --full` at `8fb433aeb076`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M8.2 |
 | A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
 | What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |

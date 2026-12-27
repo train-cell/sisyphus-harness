@@ -24,6 +24,7 @@ ENGLISH, GREEK = "README.md", "README.el.md"
 PAGES = (ENGLISH, GREEK)
 PART = re.compile(r"M(\d)\.\d+$")
 GATE = re.compile(r"gate-M(\d)$")
+ROW = r"(?:gate-)?M\d(?:\.\d+)?"
 PASSED = re.compile(r"\b(\d+) tests passed")
 COMMIT = re.compile(r"\| `scripts/check\.sh --full` (?:at|στο) `([0-9a-f]{12})`")
 
@@ -32,6 +33,7 @@ COMMIT = re.compile(r"\| `scripts/check\.sh --full` (?:at|στο) `([0-9a-f]{12}
 class State:
     """What the ledger says with the row of `commit` as its last one."""
 
+    row: str
     commit: str
     tests: int
     done: dict[int, int]
@@ -71,6 +73,7 @@ def state_at(ledger: str, handoff: str, commit: str | None = None) -> State:
     if passed is None:
         raise ValueError(f"the row of {seen[-1][0]} in {LEDGER} names no tests that passed")
     return State(
+        row=seen[-1][0],
         commit=seen[-1][-1],
         tests=int(passed[1]),
         done={stage: stages.count(stage) for stage in parts},
@@ -109,6 +112,7 @@ def filled(name: str, text: str, state: State) -> str:
         places += [
             (r"(Τα )\d+ από τα \d+( μέρη)", rf"\g<1>{done} από τα {parts}\g<2>", 1),
             (r"(\| πέρασαν )[\d.]+( \|)", rf"\g<1>{tests}\g<2>", 1),
+            (rf"(, γραμμή ){ROW}( \|)", rf"\g<1>{state.row}\g<2>", 1),
         ]
     else:
         places += [
@@ -116,6 +120,7 @@ def filled(name: str, text: str, state: State) -> str:
             (r'(alt=")\d+ of \d+( parts)', rf"\g<1>{done} of {parts}\g<2>", 1),
             (r"(\. )\d+ of the \d+( parts)", rf"\g<1>{done} of the {parts}\g<2>", 1),
             (r"(\| )[\d,]+( passed \|)", rf"\g<1>{tests}\g<2>", 1),
+            (rf"(, row ){ROW}( \|)", rf"\g<1>{state.row}\g<2>", 1),
         ]
     for pattern, new, expected in places:
         text, count = re.subn(pattern, new or _table(state, of, words), text)

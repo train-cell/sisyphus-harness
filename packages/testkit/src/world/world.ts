@@ -201,7 +201,9 @@ export async function createSyntheticWorld(options: WorldOptions = {}): Promise<
           "refusing to remove a folder that this world did not make",
         );
       }
-      rmSync(root, { recursive: true, force: true });
+      // At the very end of a program Node writes into the home what it has compiled. A folder that gets a new file while it is removed would
+      // stay for good, so it is tried again for some seconds.
+      rmSync(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 });
     },
   };
 }
