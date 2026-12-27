@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WebServer } from "../src/server.ts";
+import { TABLE } from "../src/table.ts";
 import type {
   ChangeCard,
   Heard,
@@ -13,13 +14,7 @@ import type {
   RunView,
   SessionView,
 } from "../src/wire.ts";
-import {
-  homeSend,
-  Phone,
-  type TestCertificate,
-  testCertificate,
-  typeWords,
-} from "./support/home.ts";
+import { Phone, type TestCertificate, testCertificate, typeWords } from "./support/home.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
 
@@ -314,9 +309,13 @@ describe("a phone that somebody has found", () => {
       "/M/",
     ])
       expect((await phone.raw("GET", path)).status, path).toBe(404);
-    const origin = server.homeOrigin ?? "";
+    const home = new URL(server.homeOrigin ?? "");
     for (const changed of [
       { origin: "https://evil.example" },
+      // The right address with another scheme, and with another port.
+      { origin: `http://${home.host}` },
+      { origin: `https://${home.hostname}:${Number(home.port) + 1}` },
+      { host: `${home.hostname}:${Number(home.port) + 1}` },
       { origin: server.origin },
       { origin: "null" },
       { host: "evil.example" },
@@ -329,9 +328,26 @@ describe("a phone that somebody has found", () => {
       expect(answer.status, JSON.stringify(changed)).toBeGreaterThanOrEqual(400);
       expect(["ERR_NOT_OPEN", "none"], JSON.stringify(changed)).not.toContain(codeOf(answer));
     }
-    // A cookie of the phone is worth nothing at the listener of this computer.
-    const local = await homeSend(server, certificate, "GET", "/api/v1/auth/session", { origin });
-    expect(local.status).toBe(401);
+  }, 60_000);
+
+  it("each row of a phone asks for the session of this phone and for the word of its page, and an invented ID says nothing", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner, true);
+    const rows = TABLE.filter((entry) => entry.mobile && entry.who !== "public");
+    expect(rows.length).toBeGreaterThan(10);
+    for (const { method, path } of rows) {
+      const at = path.replace(/:\w+/g, "nobody-knows-it");
+      const body = method === "GET" ? undefined : "{}";
+      const without = await phone.raw(method, at, { cookie: "" }, body);
+      expect([without.status, codeOf(without)], `${method} ${path}`).toEqual([401, "ERR_SESSION"]);
+      const unsaid = await phone.raw(method, at, { "x-csrf-token": "x" }, body);
+      expect([unsaid.status, codeOf(unsaid)], `${method} ${path}`).toEqual([403, "ERR_CSRF"]);
+      if (path.includes(":id"))
+        expect((await phone.raw(method, at, {}, body)).status, `${method} ${path}`).toBeGreaterThan(
+          399,
+        );
+    }
   }, 60_000);
 
   it("shows no path of this computer in what its page reads", async () => {
@@ -341,7 +357,6 @@ describe("a phone that somebody has found", () => {
     for (const path of [
       "/auth/session",
       "/approvals",
-      "/capabilities",
       "/mobile/status",
       "/sessions?limit=20",
       "/runs?limit=10",

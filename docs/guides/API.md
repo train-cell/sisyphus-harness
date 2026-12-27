@@ -26,7 +26,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
 | `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
 | `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
-| `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
+| `GET /api/v1/capabilities` | a signed-in session | no | none | none | no | no | Capabilities | none | built |
 
 ## Sign-in
 
@@ -68,11 +68,11 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
-| `GET /api/v1/sessions/:id` | a signed-in session | yes | none | none | no | no | Session | `ledger.session_get` | built |
+| `GET /api/v1/sessions/:id` | a signed-in session | no | none | none | no | no | Session | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/messages` | a signed-in session | yes | none | `command_id`, `text`, `mode` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | `command_id` | yes | no | { run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
-| `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
+| `GET /api/v1/sessions/:id/events` | a signed-in session | no | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
 | `GET /api/v1/sessions/search` | a signed-in session | no | `q`, `project_id`, `session_id`, `branch`, `outcome`, `since`, `until`, `limit`, `cursor` | none | no | no | Page of EntryHit | `ledger.session_search` | built |
 | `POST /api/v1/sessions/:id/steer` | a signed-in session | no | none | `command_id`, `text` | yes | no | { run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `GET /api/v1/jobs` | a signed-in session | no | none | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |
@@ -266,4 +266,4 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
-| `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
+| `GET /api/v1/capabilities` | a signed-in session | no | none | none | no | no | Capabilities | none | built |

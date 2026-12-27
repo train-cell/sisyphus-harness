@@ -425,7 +425,6 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
     scope: "project",
     answer: "Session",
-    mobile: true,
     needs: ["system"],
     via: ["ledger.session_get"],
   }),
@@ -462,7 +461,6 @@ export const TABLE: readonly Entry[] = [
     answer: "stream of RunEvent",
     via: ["ledger.session_get", "run.list", "run.events"],
     needs: ["system"],
-    mobile: true,
   }),
   row("GET", "/api/v1/approvals", "approvals", "session", {
     scope: "project",
@@ -1161,7 +1159,6 @@ export const TABLE: readonly Entry[] = [
     scope: "open",
     why: "the rows of this table; it names no project and no data of the person",
     answer: "Capabilities",
-    mobile: true,
     inPlan: false,
   }),
 ];

@@ -157,7 +157,7 @@ function isAlive(pid: number): boolean {
 
 async function turnOn(open: Workshop): Promise<void> {
   await open.at.owner.call("flags.set", {
-    flag_id: VOICE_FLAGS.hear,
+    flag_id: VOICE_FLAGS.hear.flag_id,
     model_id: "*",
     value: { kind: "switch", value: true },
     default_value: { kind: "switch", value: false },
