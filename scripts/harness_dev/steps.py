@@ -569,6 +569,8 @@ def run_alone(context: Context, step: str, name: str) -> FileRun:
         return rust_file(context.log_dir / f"{log}.log", programs[0])
     if step == "test-typescript":
         return typescript_file(context, name, log)
+    if step == "test-browser":
+        return browser_file(context, name, log)
     report = context.log_dir / "pytest-again.json"
     for old in (report, report.with_suffix(".hang")):
         old.unlink(missing_ok=True)
@@ -580,16 +582,46 @@ def step_test_docs_rust(context: Context) -> Outcome:
     return cargo(context, "test-rust-docs", args)
 
 
+BROWSER_TESTS = "apps/web/e2e"
+
+
 def step_test_browser(context: Context) -> Outcome:
     report = context.log_dir / "playwright.json"
+    outcome = playwright(context, "test-browser", report)
+    ran = {name.split("::", 1)[0] for name in outcome.tests}
+    left_out = [
+        name
+        for name in tracked_and_new_files(context.root)
+        if name.startswith(f"{BROWSER_TESTS}/") and TEST_FILES[SCRIPT].fullmatch(name)
+        # A file below `fixtures` is the input of a test.
+        if "/fixtures/" not in name and name not in ran
+    ]
+    # 1 is also the word of Playwright for much that is no failed test.
+    if outcome.exit_code == 1 and outcome.tests and not left_out:
+        if collect.only_tests_failed(report):
+            outcome.failed_files = files_with_a_failure(outcome.tests)
+    return judged(outcome, left_out)
+
+
+def playwright(context: Context, log: str, report: Path, *more: str) -> Outcome:
     report.unlink(missing_ok=True)
     os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"] = str(report)
-    playwright = [node_bin(context, "playwright"), "test", "--reporter=json"]
     config = str(context.root / "apps" / "web" / "playwright.config.ts")
-    outcome = command(context, "test-browser", [*playwright, "-c", config])
+    args = [node_bin(context, "playwright"), "test", "--reporter=json", "-c", config, *more]
+    outcome = command(context, log, args)
     if report.is_file():
-        outcome.tests = collect.playwright_results(context.root, report, "apps/web/e2e")
-    return judged(outcome, [])
+        outcome.tests = collect.playwright_results(report, BROWSER_TESTS)
+    return outcome
+
+
+def browser_file(context: Context, name: str, log: str) -> FileRun:
+    # Playwright empties its folder first, and the pictures of the first run are to stay.
+    kept = str(context.log_dir / "playwright-again")
+    # It takes a pattern for the whole path, and other names may have this one in them.
+    only = f"^{re.escape(str(context.root.resolve() / name))}$"
+    report = context.log_dir / "playwright-again.json"
+    outcome = playwright(context, log, report, "--output", kept, only)
+    return FileRun(name, outcome.tests, None if outcome.status == PASSED else name)
 
 
 def step_demo(context: Context) -> Outcome:

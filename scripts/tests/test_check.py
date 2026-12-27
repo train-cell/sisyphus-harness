@@ -685,7 +685,7 @@ def test_browser_report_is_read(tmp_path: Path) -> None:
     suite = {"title": "run.spec.ts", "file": "run.spec.ts", "suites": [inner]}
     report = tmp_path / "r.json"
     report.write_text(json.dumps({"suites": [suite]}), encoding="utf-8")
-    assert results.playwright_results(tmp_path, report, "apps/web/e2e") == {
+    assert results.playwright_results(report, "apps/web/e2e") == {
         "apps/web/e2e/run.spec.ts::run view > opens": "passed",
         "apps/web/e2e/run.spec.ts::run view > closes": "failed",
     }

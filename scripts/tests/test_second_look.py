@@ -1,6 +1,6 @@
 """The second look at a test file that failed beside everything else (docs/DECISIONS.md, D53).
 
-Real test programs run here: pytest, vitest and one that cargo builds."""
+Real test programs run here: pytest, vitest, Playwright and one that cargo builds."""
 
 import json
 import os
@@ -557,3 +557,236 @@ def test_a_file_with_a_similar_name_does_not_speak_for_the_failed_one(
     done = {"test-typescript": (first, 1.0)}
     assert [look["passed"] for look in look_again(context, done)] == [False]
     assert "passed" in (context.log_dir / "test-typescript.again.log").read_text(encoding="utf-8")
+
+
+BROWSER_HEAD = """import { existsSync, writeFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+const seen = new URL("./NAME.seen", import.meta.url);
+"""
+# Each test has a program of its own after one that failed, so only the end of the file says that
+# somebody was here.
+FIRST_TIME = "const isFirst = !existsSync(seen);\n"
+BROWSER_ENDS = "test.afterAll(() => writeFileSync(seen, ''));\n"
+BROWSER_SLOW = (
+    "test('is quick', () => expect(isFirst).toBe(false));\ntest('is steady', () => {});\n"
+)
+BROWSER_CONFIG = """import { defineConfig } from "@playwright/test";
+export default defineConfig({ testDir: "./e2e", outputDir: "../../first", MORE });
+"""
+
+GOOD_BROWSER = "test('is there', () => {});\n"
+
+type Browser = Callable[..., steps.Context]
+
+
+@pytest.fixture
+def browser_project(tmp_path: Path) -> Browser:
+    """A small project for the real Playwright. No test in it opens a browser."""
+
+    def make(more: str = "workers: 2", /, **files: str) -> steps.Context:
+        root = tmp_path / "browser"
+        folder = root / "apps" / "web" / "e2e"
+        folder.mkdir(parents=True)
+        (root / "node_modules").symlink_to(REPO / "node_modules")
+        config = BROWSER_CONFIG.replace("MORE", more)
+        (folder.parent / "playwright.config.ts").write_text(config, encoding="utf-8")
+        (root / "package.json").write_text('{ "type": "module" }\n', encoding="utf-8")
+        for name, text in files.items():
+            head = BROWSER_HEAD.replace("NAME", name) + FIRST_TIME
+            (folder / f"{name}.spec.ts").write_text(head + text + BROWSER_ENDS, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        (root / ".git" / "info" / "exclude").write_text("node_modules\n", encoding="utf-8")
+        log_dir = tmp_path / "log"
+        log_dir.mkdir()
+        return steps.Context(root, "full", {"typescript"}, [], log_dir)
+
+    return make
+
+
+def browser_looks(context: steps.Context) -> tuple[steps.Outcome, list[bool], steps.Outcome]:
+    """What the step has said at first, whether each second look was good, and what counts."""
+    first = steps.step_test_browser(context)
+    at_first = steps.Outcome(first.status, first.note, dict(first.tests), list(first.failed_files))
+    done = {"test-browser": (first, 1.0)}
+    looks = look_again(context, done)
+    return at_first, [look["passed"] for look in looks], done["test-browser"][0]
+
+
+def test_a_browser_test_gets_its_second_look_too(browser_project: Browser) -> None:
+    """Also one that a helper has written, which cannot run without the file that calls it."""
+    context = browser_project(
+        slow=BROWSER_SLOW, helped="shared(isFirst);\n", good="test('a', () => {});\n"
+    )
+    folder = context.root / "apps" / "web" / "e2e"
+    (folder / "support").mkdir()
+    (folder / "support" / "shared.ts").write_text(
+        "import { expect, test } from '@playwright/test';\n"
+        "export const shared = (isFirst: boolean) =>\n"
+        "  test.describe('a look', () => test('is good', () => expect(isFirst).toBe(false)));\n",
+        encoding="utf-8",
+    )
+    helped = folder / "helped.spec.ts"
+    helped.write_text(
+        'import { shared } from "./support/shared";\n' + helped.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    first, passed, last = browser_looks(context)
+    assert first.status == steps.FAILED
+    assert first.failed_files == ["apps/web/e2e/helped.spec.ts", "apps/web/e2e/slow.spec.ts"]
+    assert (passed, last.status) == ([True, True], steps.PASSED)
+    assert last.tests == {
+        "apps/web/e2e/good.spec.ts::a": "passed",
+        "apps/web/e2e/helped.spec.ts::a look > is good": "passed",
+        "apps/web/e2e/slow.spec.ts::is quick": "passed",
+        "apps/web/e2e/slow.spec.ts::is steady": "passed",
+    }
+
+
+def test_the_second_look_at_a_browser_test_leaves_what_the_first_run_has_kept(
+    browser_project: Browser,
+) -> None:
+    """Playwright empties its folder at each start, and with it the pictures of what failed."""
+    keeps = (
+        "import { mkdirSync } from 'node:fs';\n"
+        "test('is quick', ({}, info) => {\n"
+        "  mkdirSync(info.outputDir, { recursive: true });\n"
+        "  writeFileSync(info.outputPath('picture.txt'), isFirst ? 'first' : 'second');\n"
+        "  expect(isFirst).toBe(false);\n});\n"
+    )
+    # This one has a name in which the other one's stands.
+    context = browser_project(slow=keeps, very_slow="test('is there', () => {});\n")
+    _first, passed, _last = browser_looks(context)
+    assert passed == [True]
+    kept = [path.read_text(encoding="utf-8") for path in context.root.glob("first/*/picture.txt")]
+    assert kept == ["first"]
+    logs = [context.log_dir / f"test-browser{more}.log" for more in ("", ".again")]
+    assert all(log.stat().st_size > 0 for log in logs)
+    again = json.loads((context.log_dir / "playwright-again.json").read_text(encoding="utf-8"))
+    assert [suite["file"] for suite in again["suites"]] == ["slow.spec.ts"]
+
+
+BROWSER_HOOKS = {
+    "before": "test.describe('a part', () => {\n"
+    "  test.beforeAll(() => { if (BAD) throw new Error('too slow'); });\n"
+    "  test('one', () => {});\n  test('two', () => {});\n});\n",
+    "after": "test('one', () => {});\ntest('two', () => {});\n"
+    "test.afterAll(() => { if (BAD) throw new Error('left behind'); });\n",
+}
+
+
+@pytest.mark.parametrize("hook", sorted(BROWSER_HOOKS))
+@pytest.mark.parametrize("always", [True, False], ids=["always", "once"])
+def test_a_hook_of_browser_tests_that_fails_is_a_failure_of_its_file(
+    browser_project: Browser, hook: str, always: bool
+) -> None:
+    text = BROWSER_HOOKS[hook].replace("BAD", "true" if always else "isFirst")
+    first, passed, last = browser_looks(browser_project(slow=BROWSER_SLOW, hook=text))
+    assert first.failed_files == ["apps/web/e2e/hook.spec.ts", "apps/web/e2e/slow.spec.ts"]
+    assert passed == [not always, True]
+    assert last.status == (steps.FAILED if always else steps.PASSED)
+
+
+def test_a_browser_test_that_never_began_has_not_passed(browser_project: Browser) -> None:
+    """Playwright calls it skipped, like one that says itself that it is not for this computer."""
+    serial = (
+        "test.describe('in order', () => {\n  test.describe.configure({ mode: 'serial' });\n"
+        "  test('one', () => expect(isFirst).toBe(false));\n"
+        "  test('two', () => { SECOND });\n});\n"
+        "test('not here', () => { test.skip(true, 'another computer'); });\n"
+    )
+    name = "apps/web/e2e/row.spec.ts::"
+    context = browser_project(row=serial.replace("SECOND", ""))
+    first, passed, last = browser_looks(context)
+    assert first.tests == {
+        f"{name}in order > one": "failed",
+        f"{name}in order > two": "failed",
+        f"{name}not here": "skipped",
+    }
+    assert (passed, last.status) == ([True], steps.PASSED)
+    assert last.tests[f"{name}not here"] == "skipped"
+
+
+BROWSER_LOST = {
+    "that failed": "test('is there', () => { test.skip(!isFirst); expect(1).toBe(2); });\n",
+    # After a failure the rest of the file begins anew, so this one comes first.
+    "that had passed": "test('is there', () => { test.skip(!isFirst); });\n" + BROWSER_SLOW,
+    "that began only at first": "test.describe('a', () => {\n"
+    "  test.beforeAll(() => { if (isFirst) throw new Error('x'); });\n"
+    "  test('one', () => {});\n  test('two', () => { test.skip(!isFirst); });\n});\n",
+    "that is gone": BROWSER_SLOW + "if (isFirst) test('is there', () => {});\n",
+    "that fails each time": "test('is there', () => expect(1).toBe(2));\n",
+}
+
+
+@pytest.mark.parametrize("which", sorted(BROWSER_LOST))
+def test_a_browser_test_is_not_good_without_a_pass_at_the_second_look(
+    browser_project: Browser, which: str
+) -> None:
+    first, passed, last = browser_looks(browser_project(odd=BROWSER_LOST[which]))
+    assert first.failed_files == ["apps/web/e2e/odd.spec.ts"]
+    assert (passed, last.status) == ([False], steps.FAILED)
+
+
+# What else can be wrong beside a slow test: the configuration, and a second file.
+BROWSER_WRONG = {
+    "a program of the tests died": (
+        "workers: 2",
+        "test('dies', () => { if (isFirst) { writeFileSync(seen, ''); process.exit(3); } });\n",
+    ),
+    "a file cannot be loaded": ("workers: 2", "await import('./nowhere');\n"),
+    "the page could not be built": ("workers: 2, globalSetup: './broken.ts'", ""),
+    "something failed after all tests": ("workers: 2, globalTeardown: './broken.ts'", ""),
+    "somebody pressed Ctrl+C": (
+        "workers: 2",
+        "test('stops', async () => {\n  process.kill(process.ppid, 'SIGINT');\n"
+        "  await new Promise((done) => setTimeout(done, 5_000));\n});\n",
+    ),
+    "it ended at its first failure": ("workers: 1, maxFailures: 1", "test('b', () => {});\n"),
+    "a file was left out": ("workers: 2, testIgnore: '**/more.spec.ts'", "test('b', () => {});\n"),
+}
+
+
+@pytest.mark.parametrize("problem", sorted(BROWSER_WRONG))
+def test_nobody_looks_again_when_more_than_a_browser_test_is_wrong(
+    browser_project: Browser, problem: str
+) -> None:
+    config, text = BROWSER_WRONG[problem]
+    context = browser_project(config, a_slow=BROWSER_SLOW, more=text or "test('b', () => {});\n")
+    (context.root / "apps" / "web" / "broken.ts").write_text(
+        "export default () => { throw new Error('broken'); };\n", encoding="utf-8"
+    )
+    first, passed, last = browser_looks(context)
+    assert (first.status, first.failed_files, passed) == (steps.FAILED, [], [])
+    assert last.status == steps.FAILED
+
+
+def test_a_second_look_at_a_browser_test_that_ends_badly_is_not_good(
+    browser_project: Browser,
+) -> None:
+    """All its tests pass then, and something beside them does not."""
+    context = browser_project("globalTeardown: './ends.ts'", slow=BROWSER_SLOW)
+    (context.root / "apps" / "web" / "ends.ts").write_text(
+        "import { existsSync, writeFileSync } from 'node:fs';\n"
+        "const seen = new URL('./ends.seen', import.meta.url);\n"
+        "export default () => {\n  if (existsSync(seen)) throw new Error('left behind');\n"
+        "  writeFileSync(seen, '');\n};\n",
+        encoding="utf-8",
+    )
+    first, passed, last = browser_looks(context)
+    assert first.failed_files == ["apps/web/e2e/slow.spec.ts"]
+    assert (passed, last.status) == ([False], steps.FAILED)
+
+
+def test_four_browser_files_are_no_accident(browser_project: Browser) -> None:
+    context = browser_project(a=BROWSER_SLOW, b=BROWSER_SLOW, c=BROWSER_SLOW, d=BROWSER_SLOW)
+    first, passed, last = browser_looks(context)
+    assert (len(first.failed_files), passed, last.status) == (4, [], steps.FAILED)
+
+
+def test_a_browser_file_that_did_not_run_fails_the_step(browser_project: Browser) -> None:
+    context = browser_project("testIgnore: '**/lost.spec.ts'", good=GOOD_BROWSER, lost=GOOD_BROWSER)
+    outcome = steps.step_test_browser(context)
+    assert outcome.status == steps.FAILED
+    assert outcome.note == "test files that did not run: apps/web/e2e/lost.spec.ts"
+    (context.root / "apps" / "web" / "e2e" / "lost.spec.ts").unlink()
+    assert steps.step_test_browser(context).status == steps.PASSED
