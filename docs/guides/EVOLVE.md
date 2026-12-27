@@ -123,9 +123,10 @@ shown before that it can do large changes (`bench model`, level 2). There is no 
 5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. Ours are
    added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
    that nobody knows, another tool, a name with a Greek letter that looks the same, and others. The kernel runs all of them in the sandbox.
-6. **What you get** is a change that waits, and it says in words what the tool may do and what it costs. It is not in use. The trial
-   (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for them. It compares everything else
-   too, and then you decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
+6. **What you get** is a change that waits, and it says in words what the tool may do, what it costs and that the same model wrote its
+   examples. It is not in use. The trial (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for
+   them. When they go right without it too, the tool is not needed and is rejected. The trial compares everything else as well, and then you
+   decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
 
 The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
 you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
