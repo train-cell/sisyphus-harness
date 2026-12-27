@@ -20,7 +20,9 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
 1. **Something smaller first.** As long as a setting, a skill or a rule for this weakness has not been tried, `core` answers `covered` and
    names it.
 2. **A folder of its own.** The author gets the last commit in a new folder among the temporary files, without its history, without the tasks
-   that will measure the change, and without a key. It is told what goes wrong in numbers, which files it is about, who uses them and which tests know
+   that will measure the change, and without a key in it. Your work that is in no commit is not there either, so `core` asks nobody (`held`)
+   as long as one of the files that it is about has such work. The program that you name as the author has the environment of the command, like
+   every program that you start. It is told what goes wrong in numbers, which files it is about, who uses them and which tests know
    them. No sentence of a person or of a model stands in the order.
 3. **Tests first.** The author writes new tests and nothing else. They are started on the old code, and at least one has to fail there in an
    assertion. At least ten say what the code refuses or never does. The order says what no test can do behind the wall of the judge, and what works there instead.
@@ -34,7 +36,10 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
    because all code of the program has the rights of the program. They stand in the report, so you see them before you merge.
 8. **The bundle.** Only after the gate has accepted: `$APP_HOME/store/prs/<candidate>/`.
 9. **You.** `evolve approve CANDIDATE` says yes to exactly this version, and changes nothing in the program. Then you merge the patch. `rollout` finds
-   its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no at any time, also before anybody has tried it.
+   its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no
+   to a change that waits for you, and to one that nobody has tried yet. What the gate has just accepted waits for you as soon as `rollout` has run.
+   A paired phone that acts for you can say no to a change that waits for you, with a reason, and that is all. It cannot say yes to a change of
+   the program, and it cannot take one back (decision D67). A no gives nobody a right.
 
 What you do in the code decides, and the record follows it:
 
@@ -44,7 +49,8 @@ What you do in the code decides, and the record follows it:
 | the change, and you have said yes | it is in use |
 | something else, for example your own better version | undecided, because nobody has measured that. The same weakness may be tried again |
 
-To take a merged change back, use `git revert` first and `undo CANDIDATE` after it. `undo` refuses as long as the change is in the code. A merged change is
+To take a merged change back, use `git revert` first and `undo CANDIDATE` after it. `undo` refuses as long as the change is in the code, also when you have
+merged it and `rollout` has not seen that yet. It refuses too when its files are something else by now, because then nobody can say whether the change is still in them. A merged change is
 no part of the last good state, because the store never had it: `restore` does not touch your code.
 
 The author needs a model of level 2 (`bench model` measures it). `author.json` names the program that writes, the exact model behind it and
@@ -225,6 +231,7 @@ of the bundle: without the mark there is none, and `bundle` makes the folder aga
 
 So `bundle` also says whether it is `current` or `outdated`. It is outdated as soon as the program has another commit with other files, somebody has
 touched a file of the folder, or the gate has said something else. Then the evidence is about a program that is not there any more, and the change has to be tried again.
+It is outdated too when the change has ended, because you have said no to it, have taken it back, or have written something else. For such a change no new folder is made.
 
 ## What does not work yet
 
