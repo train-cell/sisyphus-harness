@@ -233,6 +233,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "codeidx.propose_patch" => Some(code::propose_patch),
         "codeidx.open_server" => Some(code::open_server),
         "codeidx.talk_server" => Some(code::talk_server),
+        "provider.now" => Some(provider::now),
         "provider.open_request" => Some(provider::open_request),
         "provider.read_answer" => Some(provider::read_answer),
         "ledger.session_update" => Some(ledger::session_update),

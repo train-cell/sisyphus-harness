@@ -60,6 +60,8 @@ pub type Head = (u16, Vec<(String, String)>);
 struct State {
     head: Option<Head>,
     is_head_told: bool,
+    /// Whether anything of the answer has come. The worker takes `data`, and this stays.
+    has_begun: bool,
     data: VecDeque<u8>,
     /// The beginning of an answer that refuses the request. The worker takes `data`, and this stays.
     refusal: Vec<u8>,
@@ -70,6 +72,8 @@ struct State {
 /// One request on its way.
 #[derive(Debug)]
 pub struct Flight {
+    /// Its name in the settings of the owner.
+    provider: String,
     run_id: String,
     lease_epoch: i64,
     cord: Cord,
@@ -87,14 +91,16 @@ pub struct Piece {
 }
 
 impl Flight {
-    fn new(run_id: &str, lease_epoch: i64, cord: Cord) -> Self {
+    fn new(provider: &str, (run_id, lease_epoch): (&str, i64), cord: Cord) -> Self {
         Self {
+            provider: provider.to_owned(),
             run_id: run_id.to_owned(),
             lease_epoch,
             cord,
             state: Mutex::new(State {
                 head: None,
                 is_head_told: false,
+                has_begun: false,
                 data: VecDeque::new(),
                 refusal: Vec::new(),
                 end: None,
@@ -176,6 +182,7 @@ impl Flight {
                     let part = &data[..data.len().min(room)];
                     state.refusal.extend_from_slice(part);
                 }
+                state.has_begun |= !data.is_empty();
                 state.data.extend(data);
             }
         }
@@ -216,11 +223,34 @@ fn broken(message: &str) -> KernelError {
     }
 }
 
+/// The requests to one provider that have not ended.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Load {
+    pub open: usize,
+    /// Those of them of whose answer nothing has come: they wait behind others, or the model still reads.
+    pub waiting: usize,
+}
+
 /// All requests, by their ID.
 #[derive(Debug, Default)]
 pub struct Flights(Mutex<BTreeMap<String, Arc<Flight>>>);
 
 impl Flights {
+    /// What each provider works on now, by its name. One without a request is not there.
+    #[must_use]
+    pub fn now(&self) -> BTreeMap<String, Load> {
+        let mut loads: BTreeMap<String, Load> = BTreeMap::new();
+        for flight in locked(&self.0).values() {
+            let state = locked(&flight.state);
+            if state.end.is_none() {
+                let load = loads.entry(flight.provider.clone()).or_default();
+                load.open += 1;
+                load.waiting += usize::from(!state.has_begun);
+            }
+        }
+        loads
+    }
+
     /// A request of this run and this lease.
     pub fn get(
         &self,
@@ -240,10 +270,11 @@ impl Flights {
     pub fn begin(
         app: &Arc<App>,
         whose: (&str, i64),
+        provider: &str,
         http: Http,
         pay: impl FnOnce() -> Result<(Broker, ProviderRequest), KernelError>,
     ) -> Result<String, KernelError> {
-        let flight = Arc::new(Flight::new(whose.0, whose.1, http.cord()));
+        let flight = Arc::new(Flight::new(provider, whose, http.cord()));
         let id = format!("req-{:032x}", random::<u128>());
         app.flights.keep_a_place(&id, &flight)?;
         // The place is there before the lock is given back, so nobody waits for a write of the ledger.
@@ -376,8 +407,8 @@ mod tests {
     #[test]
     fn a_request_whose_thread_breaks_down_has_ended() {
         let flight = Arc::new(Flight::new(
-            "run-1",
-            1,
+            "cloud",
+            ("run-1", 1),
             Http::with_roots("harness/0", &[]).cord(),
         ));
         let own = Arc::clone(&flight);
