@@ -142,10 +142,7 @@ export function approvalRoutes(app: App, server: Server): void {
       hidden: open.questions
         .filter((_, at) => looked[at]?.isChanged === true)
         .map(({ approval_id }) => approval_id),
-      jobs: waiting
-        .filter(({ approval }) => isWorkingJob(approval))
-        .map(({ approval }) => approval.approval_id)
-        .filter((id) => open.questions.some(({ approval_id }) => approval_id === id)),
+      jobs: open.questions.filter(isWorkingJob).map(({ approval_id }) => approval_id),
     };
   }
 
