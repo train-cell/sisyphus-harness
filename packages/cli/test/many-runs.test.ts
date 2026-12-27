@@ -1,4 +1,4 @@
-/** One run is up to nine clients of the kernel for a moment when it begins, so twelve together are more than a hundred. */
+/** A run holds nine clients of the kernel as long as it works, so twelve together are more than a hundred. */
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { Workshop } from "./support/workshop.ts";

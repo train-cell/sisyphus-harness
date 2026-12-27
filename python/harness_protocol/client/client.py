@@ -130,9 +130,9 @@ class KernelClient:
     @classmethod
     def _open(cls, socket_path: str, token: Token | None, deadline_ms: int) -> KernelClient:
         """A kernel with as many clients as it takes refuses one more before it reads a word of it.
-        A few runs that begin together are enough for that, and they let most of their connections
-        go within a second. So the client asks again until its time for connecting is over. The
-        pauses grow and are never the same for two clients, so not all come back at once."""
+        A run holds nine as long as it works, so a few dozen runs are enough for that. So the
+        client asks again until its time for connecting is over. The pauses grow and are never the
+        same for two clients, so not all come back at once."""
         until = time.monotonic() + deadline_ms / 1000
         longest = _FIRST_PAUSE_S
         refusal: KernelError | None = None

@@ -158,8 +158,10 @@ notification that no line can hold is kept as a blob and named in `ERR_REPLY_TOO
 
 **Places for clients.** The kernel takes 256 clients at the same time (decision D78). Each needs two open files, so where the user may have fewer than
 1,024 of them the kernel takes a quarter, and never fewer than 64: the other files are for the ledger and for the commands in the sandbox. The client after
-the last one hears `ERR_TOO_MANY_CLIENTS`, and the connection closes. One run is up to nine clients for a moment when it begins, because each of its
-parts has a token with its own rights, so clients that find no place ask again until their time for connecting is over.
+the last one hears `ERR_TOO_MANY_CLIENTS`, and the connection closes. A run holds nine clients as long as it works (measured
+while its model thinks), because its parts ask at the same time and some have a token with rights of their own. So about 28 runs fill 256 places, and
+seven fill 64. Clients that find no place ask again until their time for connecting is over, five seconds. A run in the background that finds none in that
+time ends as `failed`, and its log says why.
 
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.

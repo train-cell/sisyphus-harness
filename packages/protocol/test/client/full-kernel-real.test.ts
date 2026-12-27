@@ -1,4 +1,4 @@
-/** One run is up to nine clients for a moment, so many runs that begin together fill a kernel, and it has room again soon. */
+/** A run holds nine clients as long as it works, so many runs fill a kernel, and it has room again when one of them ends. */
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";

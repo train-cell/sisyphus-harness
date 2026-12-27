@@ -73,8 +73,8 @@ const handshakeCheck = contract("HandshakeReply");
 type Notify = (method: string, params: JsonValue) => void;
 
 /**
- * Opens a connection. A kernel with as many clients as it takes refuses one more before it reads a word of it. A few runs that begin together are
- * enough for that, and they let most of their connections go within a second. So the client asks again until its time for connecting is over. The
+ * Opens a connection. A kernel with as many clients as it takes refuses one more before it reads a word of it. A run holds nine as
+ * long as it works, so a few dozen runs are enough for that. So the client asks again until its time for connecting is over. The
  * pauses grow and are never the same for two clients, so those that wait do not all come at once.
  *
  * The kernel closes as soon as it has refused. A client that writes its first line only after that hears of the end alone, because Node throws
