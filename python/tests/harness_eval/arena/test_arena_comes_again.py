@@ -83,7 +83,7 @@ def test_a_lost_child_that_goes_on_in_new_ones_is_stopped_or_named(
 ) -> None:
     monkeypatch.setattr(bounded, "SAMPLE_S", 60)
     if rounds is not None:
-        # One look is too few for it. A quicker one would come through all of them.
+        # stands in: a program that is so quick that it comes through all of the rounds
         monkeypatch.setattr(bounded, "ROUNDS", rounds)
     code = CHILD.format(word=word, more="one", env="os.environ", out="null") + LEAVES
 

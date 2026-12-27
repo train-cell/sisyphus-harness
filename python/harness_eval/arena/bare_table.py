@@ -27,8 +27,8 @@ _KERN, _PROC, _ALL, _ONLY, _STARTED_WITH = 1, 14, 0, 1, 49
 _ONE = 648
 _START, _STATE, _PID, _USER, _PARENT = 0, 36, 40, 420, 560
 _ENDED = 5
-# <sys/proc_info.h>: `struct proc_bsdinfo`, and where in it the state and the start stand.
-_ABOUT_ONE, _STATE_OF_ONE, _START_OF_ONE = (3, 136), 4, 120
+# <sys/proc_info.h>: `struct proc_bsdinfo`, and where in it the start stands.
+_ABOUT_ONE, _START_OF_ONE = (3, 136), 120
 # New processes may come between the question for the size and the one for the list.
 _SPARE, _TRIES = 64 * _ONE, 5
 # <sys/proc_info.h>: the open files, the memory and the folders of a process, and what is told
@@ -61,11 +61,10 @@ def state_and_start(proc: Path, pid: int) -> tuple[bool, int] | None:
         except (OSError, ValueError, IndexError):
             # intentionally ignored: it ended just now, and nobody is signalled for a guess
             return None
-    if told := _told(pid, *_ABOUT_ONE, with_ended=1):
-        (state,) = struct.unpack_from("=I", told, _STATE_OF_ONE)
-        (started,) = struct.unpack_from("=Q", told, _START_OF_ONE)
-        return state == _ENDED, started
-    # That was quick, and it says nothing about a program with the rights of somebody else.
+    if told := _told(pid, *_ABOUT_ONE):
+        return False, struct.unpack_from("=Q", told, _START_OF_ONE)[0]
+    # That was quick, and it says nothing about one that has ended, or that has the rights of
+    # somebody else.
     row = _asked(_PROC, _ONLY, pid)
     if len(row) != _ONE:
         return None
@@ -204,10 +203,10 @@ def _asked(*question: int) -> bytes:
     return b""
 
 
-def _told(pid: int, question: int, size: int, with_ended: int = 0) -> bytes:
+def _told(pid: int, question: int, size: int) -> bytes:
     """Nothing comes back for a process that has ended, and for most of another user."""
     answer = ctypes.create_string_buffer(size)
-    got = _system().proc_pidinfo(pid, question, with_ended, answer, size)
+    got = _system().proc_pidinfo(pid, question, 0, answer, size)
     return answer.raw if got == size else b""
 
 
