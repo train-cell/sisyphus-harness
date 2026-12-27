@@ -9,15 +9,19 @@ Nothing here merges, pushes or asks anybody.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
+import shlex
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
+from harness_eval.core.errors import CoreError
 from harness_eval.core.objects import FILE, Entry, Git, blob_id, tree_id
 from harness_eval.gate.trial import FILE as DECLARATION
 from harness_protocol.brand_generated import COMMAND
@@ -30,6 +34,7 @@ from harness_evolve.economics.used import folder_for
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import version_files
+from harness_evolve.propose.runs import GONE
 from harness_evolve.suites import ROOT
 
 FORM: Final = 1
@@ -60,7 +65,7 @@ The patch belongs to the commit `{commit}`.
 
 ```sh
 git switch -c {branch} {commit}
-git apply --index {place}/{patch}
+git apply --index {patch}
 git write-tree   # says {tree}
 bash scripts/check.sh --full
 ```
@@ -72,7 +77,8 @@ touch.
 
 ## Take it
 
-1. Say yes to it: `{command} evolve approve {candidate_id}`.
+1. Say yes to it: `{command} evolve approve {candidate_id}`. When it does not wait for you yet, the
+   engine's `rollout` has to run once before that.
 2. Commit it on that branch and merge it as you merge everything else.
 3. Build the program again and start it. The engine's `rollout` then finds the change in the code
    and writes down that it is in use. If you merge something else than this patch, the change ends
@@ -140,14 +146,36 @@ def write(
     proposal, said = _accepted(system, candidate_id)
     if place.is_dir():
         return place
+    if ended := _ended(proposal):
+        raise EvolveFailure("ERR_NOT_ACCEPTED", ended)
     files = _made(system, app_home, proposal, said, checkout)
-    beside = place.with_name("next")
-    remove_tree(beside)
-    (beside / PROOFS).mkdir(mode=0o700, parents=True)
-    for name, data in files.items():
-        (beside / name).write_bytes(data)
-    beside.rename(place)
+    with _alone(place.parent):
+        # Somebody else can have made it meanwhile.
+        if not place.is_dir():
+            beside = place.with_name("next")
+            remove_tree(beside)
+            (beside / PROOFS).mkdir(mode=0o700, parents=True)
+            for name, data in files.items():
+                (beside / name).write_bytes(data)
+            beside.rename(place)
     return place
+
+
+@contextmanager
+def _alone(folder: Path) -> Iterator[None]:
+    """One writer at a time. `prove` makes the folder at its end, and a person can ask for it in the
+    same moment. The system opens the lock when its program ends, however it ends."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (folder / ".lock").open("ab") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def _ended(proposal: Json) -> str:
+    """The gate has said yes to the version, and the person counts more: they did not want the
+    change, have taken it out again, or have other code by now."""
+    status = proposal["candidate"]["status"]
+    return f"it has ended: {status}" if status in GONE else ""
 
 
 def _made(
@@ -161,7 +189,11 @@ def _made(
     if trial is None or not (trial / BASE).is_file():
         raise EvolveFailure("ERR_NO_EVIDENCE", "nobody has tried this change of the program here")
     git, commit = Git(checkout), json.loads((trial / BASE).read_text(encoding="utf-8"))
-    base = git.entries(commit)
+    try:
+        base = git.entries(commit)
+    except CoreError:
+        text = f"the commit {commit} that it starts from is not in this repository any more"
+        raise EvolveFailure("ERR_STALE_BASE", text) from None
     versions = [
         _files(system, app_home, candidate["artifact_id"], candidate[name])
         for name in ("baseline_sha256", "candidate_sha256")
@@ -206,8 +238,7 @@ def _made(
         change=about["change"],
         commit=commit,
         branch=f"evolve/{candidate_id}",
-        place=place,
-        patch=PATCH,
+        patch=shlex.quote(str(place / PATCH)),
         tree=wanted,
         not_judged=receipt.get("not_judged", 0),
     )
@@ -391,12 +422,14 @@ def state_of(
         raise EvolveFailure("ERR_BUNDLE", "there is no such bundle, or it is damaged") from None
     git, why = Git(checkout), []
     proposal, said = _accepted(system, candidate_id)
+    if ended := _ended(proposal):
+        why.append(ended)
     if said != decision:
         why.append("the gate has said something else since then")
     try:
         # What the change has cost goes on growing, and nobody has to try it again because of that.
         made = _made(system, app_home, {**proposal, "economics": economics}, decision, checkout)
-    except EvolveFailure as problem:
+    except (CoreError, EvolveFailure) as problem:
         # The program is another one, or what was found out about the change is gone.
         return {"candidate_id": candidate_id, "state": OUTDATED, "why": [*why, problem.message]}
     changed = sorted(one for one in {*made, *there} if made.get(one) != there.get(one))
