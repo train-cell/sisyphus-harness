@@ -238,7 +238,7 @@ export async function serve(
   } finally {
     stopping.abort();
     // They end side by side. One that cannot end keeps neither the others nor the lease.
-    await Promise.allSettled([jobs.stop(), waking.stop(), nightRun, keeper.end()]);
+    await Promise.allSettled([jobs.stop(), waking.stop(), nightRun, keeper.close()]);
     // intentionally ignored: the kernel frees the home lock with its connection, which ends with the program, so a failed release loses nothing.
     await freeLock(connection, HOME_LOCK, OWNER).catch(() => undefined);
   }

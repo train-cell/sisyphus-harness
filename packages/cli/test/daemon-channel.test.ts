@@ -152,3 +152,38 @@ describe("a channel whose program cannot start (coordinator item 1)", () => {
     expect(keeper.state().next_at).not.toBeNull();
   });
 });
+
+describe("a program that ends right after the computer woke up", () => {
+  it.each(["wake", "look"] as const)(
+    "starts no channel any more, although a %s has begun before",
+    async (asked) => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const children: ChildProcess[] = [];
+      const keeper = new ChannelKeeper({
+        // stands in: a kernel that takes a moment for its answer, in which the stop comes.
+        isOn: () => promise,
+        start: () => {
+          // It waits for the end of its input, as a channel does.
+          const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+            stdio: ["pipe", "ignore", "ignore", "ipc"],
+          });
+          children.push(child);
+          return child;
+        },
+        rule: { firstMs: 200, mostMs: 1000, random: () => 0.5 },
+        longRunMs: 1000,
+      });
+      try {
+        const begun = asked === "wake" ? keeper.wake(60_000, 500) : keeper.look();
+        const closed = keeper.close();
+        resolve(true);
+        await closed;
+        expect(await begun).toBe(asked === "wake" ? "not_reached" : undefined);
+        expect(children).toHaveLength(0);
+        expect(keeper.state()).toMatchObject({ running: false, pid: null });
+      } finally {
+        for (const child of children) child.kill("SIGKILL");
+      }
+    },
+  );
+});

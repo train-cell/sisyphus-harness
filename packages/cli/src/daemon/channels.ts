@@ -53,6 +53,7 @@ export class ChannelKeeper {
   #pauseMs = 0;
   #nextAt = 0;
   #lastEnd: number | null = null;
+  #isClosed = false;
 
   constructor(options: KeeperOptions) {
     this.#options = options;
@@ -68,7 +69,8 @@ export class ChannelKeeper {
       await this.end();
       return;
     }
-    if (this.#child !== null || this.#now() < this.#nextAt) return;
+    // The program may have ended while the kernel was asked. A channel that starts now would be ended by nobody.
+    if (this.#isClosed || this.#child !== null || this.#now() < this.#nextAt) return;
     this.#attempts += 1;
     this.#nextAt = 0;
     this.#started = this.#now();
@@ -122,6 +124,12 @@ export class ChannelKeeper {
     this.#nextAt = 0;
     this.#attempts = 0;
     this.#pauseMs = 0;
+  }
+
+  /** Ends the program for good: a look or a wake that has begun before starts none any more. */
+  async close(): Promise<void> {
+    this.#isClosed = true;
+    await this.end();
   }
 
   state(): ChannelState {
