@@ -12,6 +12,7 @@ folders by other names (`--remap-path-prefix`), so two computers build the same 
     library/       the Python libraries of the program
     page/          the built Studio
     page-modules/  the libraries that the page was built from: only their licences are read
+    desktop/       the desktop app and its image, when desktop.py has built them
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ class Parts:
     library: Path | None = None
     page: Path | None = None
     page_modules: Path | None = None
+    # The app and its image. It is a file of its own, and a release can be without it.
+    desktop: Path | None = None
 
 
 def whole(folder: Path) -> Parts:
@@ -53,6 +56,7 @@ def whole(folder: Path) -> Parts:
         library=folder / "library",
         page=folder / "page",
         page_modules=folder / "page-modules",
+        desktop=folder / "desktop" if (folder / "desktop").is_dir() else None,
     )
     needed = (
         parts.kernel,

@@ -6,7 +6,8 @@
 
 Every program and every library of machine code is signed in the folder of the parts, before the
 archive is packed: a sum that was made earlier would name other bytes. The service of Apple takes no
-tar.gz, so it gets the same signed files in a zip, and that zip is not part of the release.
+tar.gz, so it gets the same signed files in a zip, and that zip is not part of the release. The
+desktop app is signed before its image is made, and the image gets the ticket of Apple.
 
 The identity is the NAME of a certificate in the keychain of the owner, given in the environment
 variable RELEASE_SIGN_IDENTITY. Without it the script stops with a text and signs nothing. The
@@ -57,11 +58,24 @@ def steps(parts: Path, dist: Path, identity: str, profile: str) -> list[list[str
     for_apple = str(dist.with_name(dist.name + "-for-notarization.zip"))
     sign = ["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity]
     release = ["python3.12", str(PACKAGING / "release.py"), "--parts", str(parts)]
+    to_apple = ["--keychain-profile", profile, "--wait"]
+    desktop: list[list[str]] = []
+    for app in map(str, sorted((parts / "desktop").glob("*.app"))):
+        image = str(Path(app).with_suffix(".dmg"))
+        desktop += [
+            [*sign, app],
+            ["codesign", "--verify", "--strict", "--verbose=2", app],
+            ["python3.12", str(PACKAGING / "desktop.py"), "--image", str(parts / "desktop")],
+            [*sign[:2], "--timestamp", "--sign", identity, image],
+            ["xcrun", "notarytool", "submit", image, *to_apple],
+            ["xcrun", "stapler", "staple", image],
+        ]
     return [
         *([*sign, path] for path in files),
         ["codesign", "--verify", "--strict", "--verbose=2", *files],
         ["zip", "-q", for_apple, *files],
-        ["xcrun", "notarytool", "submit", for_apple, "--keychain-profile", profile, "--wait"],
+        ["xcrun", "notarytool", "submit", for_apple, *to_apple],
+        *desktop,
         [*release, "--out", str(dist)],
         ["sh", "-c", f"cd {shlex.quote(str(dist))} && shasum -a 256 -c SHA256SUMS"],
     ]

@@ -22,7 +22,6 @@ import sys
 import tarfile
 import time
 import tomllib
-from dataclasses import dataclass
 from importlib.metadata import Distribution
 from pathlib import Path
 from typing import Any
@@ -39,8 +38,10 @@ from contents import (
     plan,
     runtime_distributions,
 )
+from desktop import build_app, image_of, render_cask
+from notices import Shipped, text_of
 from parts import Parts, check_names_nobody, make, whole
-from sbom import build_sbom, key_of
+from sbom import build_sbom
 
 from crates import linked
 
@@ -58,6 +59,7 @@ KIT = (
     "place.py",
     "manifest.toml",
 )
+GUIDE = Path("docs/guides/INSTALL.md")
 
 
 def write_archive(members: list[Member], out: Path, epoch: int) -> str:
@@ -139,12 +141,13 @@ def build(root: Path, parts: Parts, out: Path, *, version: str | None = None) ->
     """Writes every file of one release into `out`. Returns the paths by their role."""
     release = manifest()["release"]
     version = version or str(release["version"])
+    app = None if parts.desktop is None else image_of(root, parts.desktop, version)
     epoch = _commit_time(root)
     inside = shipped(root, parts)
     own = sorted(crate.name for crate in linked(root) if crate.name.startswith("harness-"))
     document = build_sbom(root, version, _iso(epoch), {item.key for item in inside})
     texts = {
-        "NOTICES.txt": _notices(inside, own, reuse_sources(root)),
+        "NOTICES.txt": text_of(inside, own, reuse_sources(root)),
         "sbom.cdx.json": json.dumps(document, indent=2, sort_keys=True) + "\n",
     }
     extra = () if parts.code is None else (("bin/harness-code", parts.code),)
@@ -170,18 +173,28 @@ def build(root: Path, parts: Parts, out: Path, *, version: str | None = None) ->
             path.write_text(texts[path.name], encoding="utf-8")
         else:
             shutil.copy2(PACKAGING / path.name, path)
+    # The archive has the guide inside, where nobody finds it before the install.
+    beside.append(Path(shutil.copy2(root / GUIDE, out / GUIDE.name)))
+    subjects = {archive.name: digest}
+    command = str(_brand(root)["command"])
+    (out / "homebrew").mkdir(exist_ok=True)
+    if app is not None:
+        image = out / f"{command}-desktop-{version}-{release['platform']}.dmg"
+        shutil.copyfile(app, image)
+        beside.append(image)
+        subjects[image.name] = sha256_of(image)
+        cask = out / "homebrew" / f"{command}-desktop.rb"
+        cask.write_text(render_cask(root, image, subjects[image.name], version), encoding="utf-8")
     sums = out / "SHA256SUMS"
     lines = [f"{digest}  {archive.name}"]
     lines += [f"{sha256_of(path)}  {path.name}" for path in beside]
     sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
     provenance = out / "provenance.intoto.json"
     provenance.write_text(
-        json.dumps(_provenance(root, archive, digest, epoch, version), indent=2) + "\n",
+        json.dumps(_provenance(root, subjects, epoch, version), indent=2) + "\n",
         encoding="utf-8",
     )
-    formula_folder = out / "homebrew"
-    formula_folder.mkdir(exist_ok=True)
-    formula = formula_folder / f"{_brand(root)['command']}.rb"
+    formula = out / "homebrew" / f"{command}.rb"
     formula.write_text(render_formula(root, archive, digest, version), encoding="utf-8")
     return {
         "archive": archive,
@@ -190,14 +203,16 @@ def build(root: Path, parts: Parts, out: Path, *, version: str | None = None) ->
         "provenance": provenance,
         "notices": out / "NOTICES.txt",
         "formula": formula,
-        **{name: out / name for name in KIT},
+        **({} if app is None else {"image": image, "cask": cask}),
+        **{name: out / name for name in (*KIT, GUIDE.name)},
     }
 
 
-def _provenance(root: Path, archive: Path, digest: str, epoch: int, version: str) -> dict[str, Any]:
+def _provenance(root: Path, subjects: dict[str, str], epoch: int, version: str) -> dict[str, Any]:
+    named = [{"name": name, "digest": {"sha256": sum_}} for name, sum_ in subjects.items()]
     return {
         "_type": "https://in-toto.io/Statement/v1",
-        "subject": [{"name": archive.name, "digest": {"sha256": digest}}],
+        "subject": named,
         "predicateType": "https://slsa.dev/provenance/v1",
         "note": "local, not signed",
         "predicate": {
@@ -215,21 +230,6 @@ def _provenance(root: Path, archive: Path, digest: str, epoch: int, version: str
             },
         },
     }
-
-
-@dataclass(frozen=True)
-class Shipped:
-    """A library that is inside the archive, with the texts of its licence files."""
-
-    ecosystem: str
-    name: str
-    version: str
-    licence: str
-    texts: tuple[tuple[str, str], ...]
-
-    @property
-    def key(self) -> tuple[str, str, str]:
-        return key_of(self.ecosystem, self.name, self.version)
 
 
 def reuse_sources(root: Path) -> list[tuple[str, str, tuple[tuple[str, str], ...]]]:
@@ -316,37 +316,13 @@ def npm_packages(modules: Path) -> list[Shipped]:
     return found
 
 
-def _notices(found: list[Shipped], own: list[str], sources: list[tuple[str, str, Any]]) -> str:
-    lines = [
-        "Third-party libraries inside this release, with the text of their licence files.",
-        "The components that are only for building are in sbom.cdx.json (harness:in-archive).",
-        "A missing licence file is written as such, never guessed.",
-        "",
-    ]
-    for item in found:
-        lines.append(f"== {item.ecosystem}:{item.name}@{item.version}  licence: {item.licence}")
-        if not item.texts:
-            lines.append("(no licence file in the package)")
-        for filename, text in item.texts:
-            lines += [f"-- {filename}", text.rstrip("\n")]
-        lines.append("")
-    lines.append(f"## own crates of the program: {', '.join(own)}")
-    lines.append("(the program's own code, under the licence of the project: not third-party)")
-    lines.append("")
-    for name, licence, texts in sources:
-        lines.append(f"## vendored source {name} ({licence})")
-        for filename, text in texts:
-            lines += [f"-- {filename}", text.rstrip("\n")]
-        lines.append("")
-    return "\n".join(lines) + "\n"
-
-
 def arguments() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="release.py")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--parts", type=Path, help="the folder that parts.py has built")
     parser.add_argument("--version")
+    parser.add_argument("--desktop", action="store_true", help="build the desktop app too")
     return parser
 
 
@@ -356,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
         folder = args.parts or args.out / "parts"
         if args.parts is None:
             make(args.root, folder)
+            if args.desktop:
+                build_app(args.root, folder)
         done = build(args.root, whole(folder), args.out, version=args.version)
     except Refused as error:
         sys.stderr.write(f"{error}\n")

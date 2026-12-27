@@ -33,7 +33,7 @@ def debug_kernel() -> Path:
 
 
 @cache
-def whole_release(folder: Path) -> tuple[Path, dict[str, Path]]:
+def whole_release(folder: Path) -> tuple[Path, dict[str, Path], Parts]:
     """The parts of a release and the release that is packed from them: everything that a person
     gets, with programs that were built for tests. The real programs take minutes to build."""
     parts = folder / "parts"
@@ -50,7 +50,13 @@ def whole_release(folder: Path) -> tuple[Path, dict[str, Path]]:
         page=parts / "page",
         page_modules=parts / "page-modules",
     )
-    return parts, build(ROOT, found, folder / "release", version="0.1.0")
+    return parts, build(ROOT, found, folder / "release", version="0.1.0"), found
+
+
+@cache
+def next_release(folder: Path) -> dict[str, Path]:
+    """The same parts as the release after it: what a person upgrades to."""
+    return build(ROOT, whole_release(folder)[2], folder / "next", version="0.1.1")
 
 
 @cache

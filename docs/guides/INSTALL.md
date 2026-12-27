@@ -1,0 +1,72 @@
+# Install, upgrade, go back, uninstall
+
+For a Mac with Apple silicon, from the files of a release. You need Node 26 or newer and Python 3.12 (`brew install node python@3.12`, or from
+their own pages). Nothing here asks for `sudo`, needs a network, or changes a file outside of the folder that you name. Linux and Windows are not
+tested yet. There is no published release today: `python3.12 packaging/release.py --out FOLDER` builds one from a checkout, and it is not signed.
+
+## Install
+
+In the folder with the files of the release:
+
+```bash install
+shasum -a 256 --ignore-missing -c SHA256SUMS
+python3.12 installer.py install --archive sisyphus-*-macos-arm64.tar.gz --sums SHA256SUMS --place "$HOME/.sisyphus/program"
+export PATH="$HOME/.sisyphus/program/current/bin:$PATH"
+sisyphus doctor
+sisyphus demo --offline
+```
+
+`doctor` names what is still missing, with the next step for each. After a new install that is a model. The demo needs none: it plays a recorded one.
+The line with `export` counts for this terminal. To have the command in every new one, add the line to `~/.zshrc` yourself: the installer prints it and
+changes nothing.
+
+`--place` can be any new or empty folder. `~/.sisyphus/program` is the one in which the [desktop app](DESKTOP.md) looks for the program. Your data
+lies beside it in `~/.sisyphus` (or in `APP_HOME`), and an upgrade or an uninstall leaves it alone unless you say otherwise.
+
+Then name a model on this computer, for example one of Ollama, and give it a first task in a project of yours:
+
+```bash model
+sisyphus models find
+sisyphus models add ollama MODEL
+sisyphus run "Say in three sentences what this project does"
+```
+
+## Upgrade
+
+In the folder with the files of the new release:
+
+```bash upgrade
+python3.12 lifecycle.py upgrade --place "$HOME/.sisyphus/program" --archive sisyphus-*-macos-arm64.tar.gz --sums SHA256SUMS
+```
+
+It copies your ledger first, tries the new version on that copy, and only then switches to it. When something fails before the switch, nothing was
+changed. When the computer goes off in the middle, the same command with `--resume` goes on, and `rollback` takes it back.
+
+While the program works it refuses and stops nothing for you: leave the program where it is open, and end the background with `sisyphus daemon stop`.
+After your last command the kernel stays for half an hour. The refusal gives you the line that ends it at once.
+
+## Go back
+
+```bash rollback
+python3.12 lifecycle.py rollback --place "$HOME/.sisyphus/program"
+```
+
+Without `--yes` this only says what would be lost: the work since the upgrade, by table, and each question that you have answered since. With `--yes` the
+version of before runs again with the ledger of before, and the ledger of now is kept beside it. Questions that are still open end then, so that no
+yes works twice. When the old version can read the ledger of now, the program says so, and with `--keep-data` nothing is lost.
+There is one step back, not more.
+
+## Uninstall
+
+```bash uninstall
+python3.12 installer.py uninstall --place "$HOME/.sisyphus/program"
+```
+
+This keeps your data and says where it is. To remove that too, delete the stored keys first (`sisyphus key delete NAME`), because they lie in the keychain
+of the Mac, and then name the folder yourself: `--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`.
+What you have put into that folder yourself stays.
+
+## The desktop app
+
+It is a file of its own beside the archive, `sisyphus-desktop-*-macos-arm64.dmg`, and brings no program: install the archive first, into
+`~/.sisyphus/program`. It is not signed, so macOS asks before it opens it for the first time.
