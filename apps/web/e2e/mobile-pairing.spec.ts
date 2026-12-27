@@ -158,6 +158,7 @@ test.describe("the pairing of a phone", () => {
     await phone.getByRole("button", { name: "Chat" }).click();
     await phone.getByLabel("Message").fill("A draft that is nobody else's.");
     await phone.getByRole("button", { name: "Sign out" }).click();
+    await phone.getByRole("button", { name: "Yes, sign out" }).click();
     await expect(phone.getByRole("heading", { name: "Pair this phone" })).toBeVisible();
     const kept = await phone.evaluate(async () => ({
       session: Object.entries(sessionStorage),

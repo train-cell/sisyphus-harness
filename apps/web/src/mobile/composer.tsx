@@ -45,11 +45,12 @@ export function Composer({
       >
         {draft.isSending ? words.sending : words.chatSend}
       </button>
-      {draft.notice === null ? null : (
-        <State role="status" sign={draft.notice === "chatSent" ? "ok" : "warn"}>
-          {words[draft.notice]}
-        </State>
-      )}
+      {/* It is there before its words are, or a screen reader does not say them. */}
+      <div role="status" className="told">
+        {draft.notice === null ? null : (
+          <State sign={draft.notice === "chatSent" ? "ok" : "warn"}>{words[draft.notice]}</State>
+        )}
+      </div>
     </form>
   );
 }

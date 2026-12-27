@@ -3,7 +3,7 @@
  * Studio: the phone's bundle has its own files and its own words.
  */
 import type { PhoneSessions, SessionView } from "@harness/bff/wire";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
 import { Chat, type Talk } from "./chat.tsx";
@@ -235,11 +235,7 @@ function Paired({
         {tab === "chat" ? <Chat talk={talk} /> : null}
         {tab === "voice" ? <Voice talk={talk} onSent={() => onTab("chat")} /> : null}
         {tab === "status" ? <Status /> : null}
-        <p className="help">
-          <button type="button" onClick={() => void signOut(onSignOut)}>
-            {words.signOut}
-          </button>
-        </p>
+        <SignOut key={tab} onSignOut={onSignOut} />
       </main>
       <nav className="tabs" aria-label={words.tabs}>
         {TABS.map((one) => (
@@ -256,6 +252,49 @@ function Paired({
         ))}
       </nav>
     </>
+  );
+}
+
+/** A press here asks first: the way back needs new words from the computer, and the person may be far from it. */
+function SignOut({ onSignOut }: { readonly onSignOut: () => void }) {
+  const { words } = useLive();
+  const [isAsked, setAsked] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const wasAsked = useRef(false);
+  useEffect(() => {
+    // Each of the two takes the place of the other, so the focus goes along.
+    if (isAsked || wasAsked.current) button.current?.focus();
+    wasAsked.current = isAsked;
+  }, [isAsked]);
+  if (!isAsked)
+    return (
+      <p className="help">
+        <button type="button" ref={button} onClick={() => setAsked(true)}>
+          {words.signOut}
+        </button>
+      </p>
+    );
+  return (
+    <div className="card">
+      <p id="sign-out-why">{words.signOutWhy}</p>
+      <div className="row">
+        <button
+          type="button"
+          aria-describedby="sign-out-why"
+          onClick={() => void signOut(onSignOut)}
+        >
+          {words.signOutYes}
+        </button>
+        <button
+          type="button"
+          ref={button}
+          aria-describedby="sign-out-why"
+          onClick={() => setAsked(false)}
+        >
+          {words.signOutNo}
+        </button>
+      </div>
+    </div>
   );
 }
 

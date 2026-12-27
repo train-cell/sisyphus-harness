@@ -186,6 +186,124 @@ test.describe("the phone when something is missing", () => {
     await phone.close();
   });
 
+  test("the chat opens at its end: the field for a message is in view, and no button leads to newer words that are not there", async ({
+    context,
+  }) => {
+    const worker = await lab.run("run-least-end");
+    await worker.says(...Array.from({ length: 60 }, (_, at) => `Line ${at} of a long answer.\n`));
+    await worker.ends();
+    worker.leaves();
+    const phone = await open(context, "Reading phone");
+    const send = phone.getByRole("button", { name: "Send", exact: true });
+    // What the run has proved comes after its words, with an answer of its own: once at once, and once late.
+    for (const wait of [0, 0, 0, 700]) {
+      await context.unrouteAll();
+      await context.route("**/api/v1/runs/run-least-end", async (route) => {
+        await new Promise((done) => setTimeout(done, wait));
+        await route.continue();
+      });
+      // The person comes from the end of another section.
+      await phone.getByRole("button", { name: "Status" }).click();
+      await phone
+        .getByRole("heading", { name: "Messaging channel" })
+        .scrollIntoViewIfNeeded(IN_TIME);
+      await phone.getByRole("button", { name: "Chat" }).click();
+      await expect(phone.getByRole("button", { name: "Show the changes" })).toBeVisible(IN_TIME);
+      await phone.waitForTimeout(500);
+      const room = await phone.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY,
+      );
+      expect(room, `after ${wait} ms`).toBeLessThan(2);
+      await expect(send).toBeInViewport({ ratio: 1 });
+      await expect(phone.getByRole("button", { name: "Go to the newest" })).toHaveCount(0);
+    }
+    await phone.close();
+  });
+
+  test("whoever takes a press back, or hears that an answer did not go out, is where they were and sees why", async ({
+    context,
+  }) => {
+    const phone = await open(context, "Careful phone");
+    const worker = await lab.run("run-least-careful");
+    const lines = Array.from({ length: 40 }, (_, at) => `echo ${at} >> careful.txt`).join("\n");
+    const first = await lab.question("run-least-careful", lines);
+    await phone.getByRole("button", { name: "Approvals" }).click();
+    const details = phone.getByRole("button", { name: "Open details" });
+    // Several questions have the same button, so each says to a screen reader whose it is.
+    await expect(details).toHaveAccessibleDescription(/careful\.txt/, IN_TIME);
+    await details.click();
+    const approve = phone.getByRole("button", { name: "Approve", exact: true });
+    await approve.click();
+    await phone.getByRole("button", { name: "Cancel" }).click();
+    await expect(approve).toBeFocused();
+    await phone.getByRole("button", { name: "Deny", exact: true }).click();
+    await phone.getByRole("button", { name: "Cancel" }).click();
+    await expect(phone.getByRole("button", { name: "Deny", exact: true })).toBeFocused();
+
+    // The line breaks with the answer. The words about it stand above a long question, and the finger is at its end.
+    await phone.route("**/approvals/*/approve", (route) => route.abort());
+    await approve.click();
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    const said = phone.getByRole("status").filter({ hasText: "may or may not have reached" });
+    await expect(said).toBeInViewport(IN_TIME);
+    await expect(said).toBeFocused();
+    await lab.at.owner.call("trust.approval_resolve", {
+      ...{ command_id: "cmd-least-careful", approval_id: first.approval_id, decision: "denied" },
+      ...{ decided_by: { kind: "owner", id: "owner" }, decided_by_surface: "studio" },
+      ...{ decision_revision: first.decision_revision, decided_utc: new Date().toISOString() },
+    });
+    await worker.ends();
+    worker.leaves();
+    await phone.close();
+  });
+
+  test("large text tears no word of the title of a sheet", async ({ context }) => {
+    const worker = await lab.run("run-least-sheet");
+    await worker.ends();
+    worker.leaves();
+    await prefers(context, { language: "en" });
+    const phone = await phoneIn(context, server, "Large phone", false);
+    await phone.setViewportSize({ width: 320, height: 700 });
+    await phone.getByRole("button", { name: "Ελληνικά" }).click();
+    await phone.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await phone.getByRole("button", { name: "Συζήτηση" }).click();
+    await phone.getByRole("button", { name: "Δείξε τις αλλαγές" }).click(IN_TIME);
+    const torn = await phone
+      .getByRole("dialog")
+      .locator("h3")
+      .evaluate((title) => {
+        const node = title.firstChild as Text;
+        return [...node.data.matchAll(/\S+/g)].flatMap((word) => {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          return new Set([...range.getClientRects()].map(({ top }) => top)).size > 1
+            ? [word[0]]
+            : [];
+        });
+      });
+    expect(torn).toEqual([]);
+    await phone.close();
+  });
+
+  test("a press on Sign out asks first, because the way back needs the computer", async ({
+    context,
+  }) => {
+    const phone = await open(context, "Leaving phone", false);
+    await phone.getByRole("button", { name: "Sign out" }).click();
+    await expect(
+      phone.getByText("To come back you need new words from the computer."),
+    ).toBeVisible();
+    await phone.getByRole("button", { name: "Stay" }).click();
+    await expect(phone.getByRole("button", { name: "Sign out" })).toBeFocused();
+    await phone.getByRole("button", { name: "Sign out" }).click();
+    await phone.getByRole("button", { name: "Yes, sign out" }).click();
+    await expect(phone.getByRole("heading", { name: "Pair this phone" })).toBeVisible();
+    await phone.close();
+  });
+
   test("a phone that the owner lets answer later gets its field and its questions by itself", async ({
     context,
   }) => {

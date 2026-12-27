@@ -311,6 +311,14 @@ details[open] > summary .icon,
   gap: 0.5rem;
   padding: 0.5rem 0;
   background: var(--bg-canvas);
+  /* Large text puts the button under the title. It tears no word of it. */
+  flex-wrap: wrap;
+  overflow-wrap: normal;
+}
+
+/* The place of what the page says about a press. While it has no words it takes no room. */
+.told:empty {
+  position: absolute;
 }
 
 .top {

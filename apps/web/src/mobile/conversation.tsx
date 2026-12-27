@@ -4,7 +4,7 @@
  * The same reducer that the Studio uses gives the same turns. Long text opens on a full-screen sheet, so nothing is cut short. The page
  * follows the newest words only while the person is at the end; whoever reads further up stays there, and has a button to the end.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, NOTHING, reduce, type Timeline } from "../run/timeline.ts";
 import { exposed } from "../ui/text.ts";
 import { isWithdrawn, PhoneFailed } from "./api.ts";
@@ -23,22 +23,33 @@ const isAtEnd = (): boolean =>
   window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - NEAR_END_PX;
 const toEnd = (): void => window.scrollTo(0, document.documentElement.scrollHeight);
 
-/** Goes with the end of the page while the person is there. False once they have scrolled up. */
-function useFollowing(newest: unknown): boolean {
+/**
+ * Goes with the end of the page while the person is there, whatever makes `box` longer: words, or the proof that comes after them. Only
+ * whoever scrolls up leaves the end. False from then on, until they are back at it.
+ */
+function useFollowing(box: RefObject<HTMLElement | null>): boolean {
   const [isThere, setThere] = useState(true);
-  const follows = useRef(true);
-  useEffect(() => {
-    const look = (): void => {
-      follows.current = isAtEnd();
-      setThere(follows.current);
-    };
-    window.addEventListener("scroll", look, { passive: true });
-    return () => window.removeEventListener("scroll", look);
-  }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `newest` tells that there are new words
   useLayoutEffect(() => {
-    if (follows.current) toEnd();
-  }, [newest]);
+    let follows = true;
+    let last = window.scrollY;
+    const look = (): void => {
+      const now = window.scrollY;
+      // The page can have grown since it was moved. That is no scrolling up.
+      if (isAtEnd()) follows = true;
+      else if (now < last) follows = false;
+      last = now;
+      setThere(follows);
+    };
+    const grown = new ResizeObserver(() => {
+      if (follows) toEnd();
+    });
+    if (box.current !== null) grown.observe(box.current);
+    window.addEventListener("scroll", look, { passive: true });
+    return () => {
+      grown.disconnect();
+      window.removeEventListener("scroll", look);
+    };
+  }, [box]);
   return isThere;
 }
 
@@ -143,10 +154,11 @@ export function Conversation({
   // The oldest run comes first, as the conversation reads.
   const shown = [...runs].reverse();
   const last = runs[0];
-  const isFollowing = useFollowing(books);
+  const box = useRef<HTMLElement | null>(null);
+  const isFollowing = useFollowing(box);
 
   return (
-    <section aria-labelledby="conversation-title" className="stack">
+    <section aria-labelledby="conversation-title" className="stack" ref={box}>
       <h3 id="conversation-title">{words.conversationTitle}</h3>
       <State
         role="status"

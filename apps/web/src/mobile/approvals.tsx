@@ -5,7 +5,7 @@
  * sent once: while it is on its way no button works, and without a line there is none.
  */
 import type { Decided, Question, QuestionList } from "@harness/bff/wire";
-import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
+import { type ReactNode, type TouchEvent, useEffect, useId, useRef, useState } from "react";
 import { commandOf, exactOf, folderOf, scopeOf } from "../run/record.ts";
 import { exposed, exposedName } from "../ui/text.ts";
 import { call, didNothing, newCommand, PhoneFailed, Unreachable } from "./api.ts";
@@ -56,6 +56,7 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
   const inFlight = useRef(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
+  const told = useRef<HTMLDivElement | null>(null);
 
   const { data, failure } = polled;
   const questions = data?.questions ?? [];
@@ -77,6 +78,14 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
     setConfirm(null);
     setNotice("answerChanged");
   }, [data, confirm]);
+
+  // A question that is still open can be longer than the screen, and its buttons stand at its end. So the person is brought to the words that
+  // say why nothing was answered. After an answer the list has the focus, and the words stand under its heading.
+  useEffect(() => {
+    if (notice === null || open === null) return;
+    told.current?.focus({ preventScroll: true });
+    told.current?.scrollIntoView({ block: "center" });
+  }, [notice, open]);
 
   const close = (): void => {
     setConfirm(null);
@@ -147,11 +156,14 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
         <h2 id="approvals-title" ref={heading} tabIndex={-1}>
           {words.approvalsTitle}
         </h2>
-        {notice !== null ? (
-          <State role="status" sign={notice === "answerSent" ? "ok" : "warn"}>
-            {notice === "codeWrong" ? words.change.codeWrong : words[notice]}
-          </State>
-        ) : null}
+        {/* It is there before its words are, or a screen reader does not say them. */}
+        <div role="status" className="told" ref={told} tabIndex={-1}>
+          {notice !== null ? (
+            <State sign={notice === "answerSent" ? "ok" : "warn"}>
+              {notice === "codeWrong" ? words.change.codeWrong : words[notice]}
+            </State>
+          ) : null}
+        </div>
         {data !== undefined && data.tampered.length > 0 ? (
           <State sign="warn" role="alert">
             {words.approvalsTampered}
@@ -223,6 +235,7 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
 function Card({ question, onOpen }: { readonly question: Question; readonly onOpen: () => void }) {
   const { words } = useLive();
   const start = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const id = useId();
   const placeOf = (event: TouchEvent) => {
     const touch = event.changedTouches[0];
     return touch === undefined ? null : { x: touch.clientX, y: touch.clientY };
@@ -243,9 +256,9 @@ function Card({ question, onOpen }: { readonly question: Question; readonly onOp
         start.current = null;
       }}
     >
-      <p>{exposed(question.summary)}</p>
+      <p id={id}>{exposed(question.summary)}</p>
       <p className="help">{kindOf(question, words)}</p>
-      <button type="button" onClick={onOpen}>
+      <button type="button" onClick={onOpen} aria-describedby={id}>
         {words.openDetails}
         <Icon sign="open" />
       </button>
@@ -300,6 +313,19 @@ function Detail({
   const change = useChangeCard(question);
   // The details take the place of the list, so whoever listens to the page begins at their first line.
   useEffect(() => heading.current?.focus(), []);
+  const [approve, deny] = [
+    useRef<HTMLButtonElement | null>(null),
+    useRef<HTMLButtonElement | null>(null),
+  ];
+  const asked = useRef<Decision | null>(null);
+  // Whoever takes the first press back stands at the button of that press again, and not at the beginning of the page.
+  useEffect(() => {
+    const before = asked.current;
+    asked.current = confirm?.decision ?? null;
+    if (confirm !== null || before === null) return;
+    const button = (before === "approve" ? approve : deny).current;
+    (button?.disabled === false ? button : heading.current)?.focus();
+  }, [confirm, approve, deny]);
 
   const command = commandOf(question);
   const exact = JSON.stringify(exactOf(question), null, 2);
@@ -388,6 +414,7 @@ function Detail({
             {mayApprove ? (
               <button
                 type="button"
+                ref={approve}
                 className="primary"
                 disabled={isBusy || !hasLine}
                 onClick={() => onAsk("approve")}
@@ -396,7 +423,12 @@ function Detail({
               </button>
             ) : null}
             {mayDeny ? (
-              <button type="button" disabled={isBusy || !hasLine} onClick={() => onAsk("deny")}>
+              <button
+                type="button"
+                ref={deny}
+                disabled={isBusy || !hasLine}
+                onClick={() => onAsk("deny")}
+              >
                 {words.deny}
               </button>
             ) : null}
