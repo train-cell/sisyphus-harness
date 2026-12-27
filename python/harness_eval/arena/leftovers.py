@@ -20,9 +20,10 @@ from __future__ import annotations
 import os
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from harness_eval.arena import processes
-from harness_eval.arena.bare_table import is_in_environment, open_names
+from harness_eval.arena.bare_table import is_in_environment, open_names, program_file
 from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.processes import (
     Identity,
@@ -161,7 +162,7 @@ def programs_in(folder: Path, known: Table) -> tuple[Process, ...]:
         if pid not in known or not same_start(known[pid].started, process.started)
     }
     inside = f"{folder.resolve()}{os.sep}"
-    programs = _program_files(new)
+    programs = {pid: program_file(processes.PROC, pid) for pid in new}
     return tuple(
         new[pid]
         for pid, name in programs.items()
@@ -174,29 +175,6 @@ def _has_one_name(path: str) -> bool:
         return os.lstat(path).st_nlink == 1
     except OSError:
         return False
-
-
-def _program_files(pids: Collection[int]) -> dict[int, str]:
-    if processes.PROC.is_dir():
-        found: dict[int, str] = {}
-        for pid in pids:
-            try:
-                found[pid] = (processes.PROC / str(pid) / "exe").readlink().as_posix()
-            except OSError:
-                # intentionally ignored: it ended or belongs to another user, so nothing is proven
-                continue
-        return found
-    if not pids:
-        return {}
-    listing = ask(["lsof", "-nPw", "-a", "-d", "txt", "-p", ",".join(map(str, pids)), "-Fpn"])
-    pid, first = 0, dict[int, str]()
-    for line in listing.split("\n"):
-        if line[:1] == "p" and line[1:].isdigit():
-            pid = int(line[1:])
-        elif line[:1] == "n":
-            # The program comes first, and after it the libraries that it has loaded.
-            first.setdefault(pid, line[1:])
-    return first
 
 
 def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Process]]:
