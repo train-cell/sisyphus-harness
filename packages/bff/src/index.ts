@@ -18,6 +18,8 @@ export type {
   Site,
   SiteAnswering,
   SiteClaim,
+  SiteDaemon,
+  SiteDaemonJob,
   SiteDoctor,
   SiteFirstGuide,
   SiteForgotten,

@@ -9,6 +9,7 @@ import type { OpenApprovals, Question } from "../../../packages/bff/src/wire.ts"
 import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, dataOf, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
+import { proposeJob } from "../../../packages/gateways/test/whatsapp/cards.ts";
 import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
 import { phoneIn, smallControls } from "./support/phone.ts";
 
@@ -186,6 +187,27 @@ test.describe("the questions on a phone", () => {
     await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await expect(phone.getByRole("button", { name: "Deny", exact: true })).toHaveCount(0);
     await deny(question);
+    await phone.close();
+  });
+
+  test("a job that works can be refused on the phone, and its yes is given at the computer. A reminder takes both", async ({
+    context,
+  }) => {
+    const phone = await open(context, "Job phone");
+    // Each question is about a job of its own: the first one works, and the second one only sends a text.
+    await proposeJob(lab.at, "task");
+    await phone.getByRole("button", { name: "Open details" }).click(IN_TIME);
+    await expect(phone.getByText("so you say yes to it on the computer.")).toBeVisible();
+    await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+    await phone.getByRole("button", { name: "Deny", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, deny" }).click();
+    await expect(phone.getByText("Your answer was sent.")).toBeVisible(IN_TIME);
+    await proposeJob(lab.at, "remind");
+    await phone.getByRole("button", { name: "Open details" }).click(IN_TIME);
+    await expect(phone.getByText("so you say yes to it on the computer.")).toHaveCount(0);
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    await expect(phone.getByText("Your answer was sent.")).toBeVisible(IN_TIME);
     await phone.close();
   });
 

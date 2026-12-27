@@ -53,7 +53,9 @@ pub enum LedgerError {
     #[error("{path}: {message}")]
     ContractRule { path: String, message: String },
     /// The file has a migration that this build does not know.
-    #[error("the ledger schema is version {found}, newer than this build ({known})")]
+    #[error(
+        "the ledger has migration {found}, which this build does not know (its newest is {known})"
+    )]
     SchemaTooNew { found: i64, known: i64 },
     /// The file is damaged or has been changed outside the ledger.
     #[error("the ledger is damaged: {0}")]

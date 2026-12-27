@@ -14,7 +14,7 @@ import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { playedTransport } from "../support/played-transport.ts";
-import { commitAll, type MadeCard, makeCard } from "./cards.ts";
+import { commitAll, type MadeCard, makeCard, proposeJob } from "./cards.ts";
 import { setWhatsApp } from "./support.ts";
 
 const ASSISTANT = "15555550199";
@@ -93,10 +93,34 @@ async function waitingIds(): Promise<string[]> {
 }
 
 /** The card of a question is out, and the answer of the owner is given. */
-async function cardOut(card: MadeCard): Promise<void> {
+async function cardOut(card: Pick<MadeCard, "short_code">): Promise<void> {
   channel.push(from(OWNER_ID, LOOK));
   await waitForText(card.short_code);
 }
+
+describe("a job that a run proposes", () => {
+  it("that works goes to the computer for its yes, and a reminder is answered here", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const jobs = async () => (await home.system.call("cron.list", { limit: 10 })).items;
+    const work = await proposeJob(home, "task");
+    await cardOut(work);
+    const card = sentTexts().find((text) => text.includes(work.short_code)) ?? "";
+    expect(card).toContain(`${BRAND.command} approve ${work.short_code}`);
+    expect(card).not.toContain("approve SIS-1");
+    // Whoever writes it anyway hears a no of the kernel, and the question waits on.
+    channel.push(from(OWNER_ID, `approve SIS-1 ${work.short_code}`));
+    await waitForText(say("approval_kernel_refused", "en"));
+    expect(await waitingIds()).toContain(work.approval_id);
+    expect(await jobs()).toEqual([]);
+
+    const reminder = await proposeJob(home, "remind");
+    await cardOut(reminder);
+    channel.push(from(OWNER_ID, `approve SIS-2 ${reminder.short_code}`));
+    await waitForText(say("approval_allowed", "en"));
+    expect(await waitingIds()).toEqual([work.approval_id]);
+    expect(await jobs()).toHaveLength(1);
+  });
+});
 
 describe("the owner's yes through the paired device", () => {
   it("a yes from the owner's chat, given by the paired device, is decided by the kernel, and the command that waited runs", async () => {

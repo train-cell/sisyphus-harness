@@ -11,6 +11,7 @@ use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use harness_ledger::cron;
 use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -57,6 +58,9 @@ impl Judge {
         let folder = project_folder::of_run(app, &run, guard.root())?;
         let rules = app.trust.rules(app.home.root())?;
         let engine = Engine::new(guard, rules, RunRights::of(&run.contract))?;
+        // Asked again for every action, from the rows: neither the worker nor the contract says for which job a run works.
+        let jobs = cron::permissions_above(&app.ledger, run_id)?;
+        let engine = jobs.into_iter().fold(engine, Engine::for_job);
         Ok(Self {
             run,
             engine,
@@ -85,7 +89,7 @@ impl Judge {
 
     /// The command as a person is asked about it, with what the rules have seen in it (`decision`) and with what the owner has opened for every
     /// command. The kernel builds it again right before the command runs, and a difference is a drift.
-    pub fn action(
+    pub(super) fn action(
         &self,
         command: &Command,
         to: &Addressee,
@@ -295,7 +299,7 @@ fn is_unseen(sign: char) -> bool {
 }
 
 /// Text as a person can read it: each sign without a shape is written as its number.
-pub(super) fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for sign in text.chars() {
         if is_unseen(sign) {

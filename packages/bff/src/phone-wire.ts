@@ -8,6 +8,8 @@ export interface PhoneStanding {
   readonly at_computer: number;
   /** The questions of this phone in which a stored secret is hidden. Nobody says yes here to what they cannot read. */
   readonly hidden: readonly string[];
+  /** The questions about a job that works. A yes to it stays when the phone is lost, so it is given at the computer (D76). A no is good here. */
+  readonly jobs: readonly string[];
 }
 
 /** Why the lines of a change are not all shown on a phone. */

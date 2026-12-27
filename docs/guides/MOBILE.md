@@ -28,6 +28,7 @@ The phone then has a session of its own. Its cookie is `HttpOnly`, `Secure` and 
 
 - It is never offered an external action, such as `git push`, or a question of ring 3 or higher. The kernel gives those to the owner alone. The phone says only how many there are.
 - It says no yes to a question that it cannot show whole: one that is too long, or one in which a secret is hidden.
+- It says no yes to a job that works, because the job goes on when the phone is gone. It can deny one, and it can answer both ways about a reminder.
 - It does not change the switches of this computer (away mode, kill switch, flags, jobs), and it starts no run while it only reads.
 - It answers nothing without a line, and it keeps nothing to send later. There are no push messages.
 

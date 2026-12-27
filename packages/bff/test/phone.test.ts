@@ -4,8 +4,9 @@
  * and the phone speaks HTTPS with the home listener.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { proposeJob } from "../../gateways/test/whatsapp/cards.ts";
 import type { WebServer } from "../src/server.ts";
-import type { Capabilities, OpenApprovals, RunView } from "../src/wire.ts";
+import type { Capabilities, OpenApprovals, QuestionList, RunView } from "../src/wire.ts";
 import {
   isDoneWithin,
   Phone,
@@ -124,6 +125,32 @@ describe("the pairing", () => {
     expect(codeOf(await plain.ask("POST", path, yesTo(question)))).toBe("ERR_NOT_OPEN");
     const yes = await trusted.ask("POST", path, yesTo(question));
     expect([yes.status, dataOf<{ status: string }>(yes).status]).toEqual([200, "approved"]);
+  });
+});
+
+describe("a job that a run proposes", () => {
+  it("that works has its yes at the computer, and a phone may refuse it or take a reminder", async () => {
+    const server = await lab.serve(atHome());
+    const phone = await phoneOf(server, await Browser.signIn(server), { acts_for_owner: true });
+    const answer = async (approval_id: string, word: "approve" | "deny") => {
+      const { questions } = await phone.read<OpenApprovals>("/approvals");
+      const question = questions.find((one) => one.approval_id === approval_id);
+      if (question === undefined) throw new Error("the phone does not see the question");
+      return phone.ask("POST", `/approvals/${approval_id}/${word}`, yesTo(question));
+    };
+    const work = await proposeJob(lab.at, "task");
+    const jobsNow = async () => (await phone.read<QuestionList>("/approvals")).phone?.jobs;
+    expect(await jobsNow()).toEqual([work.approval_id]);
+    const yes = await answer(work.approval_id, "approve");
+    expect([yes.status, codeOf(yes)]).toEqual([403, "ERR_NEEDS_TERMINAL"]);
+    expect(yes.text).toContain(`approve ${work.short_code}`);
+    const no = await answer(work.approval_id, "deny");
+    expect(dataOf<{ status: string }>(no).status).toBe("denied");
+    const reminder = await proposeJob(lab.at, "remind");
+    expect(await jobsNow()).toEqual([]);
+    const taken = await answer(reminder.approval_id, "approve");
+    expect(dataOf<{ status: string }>(taken).status).toBe("approved");
+    expect((await lab.at.system.call("cron.list", { limit: 10 })).items).toHaveLength(1);
   });
 });
 

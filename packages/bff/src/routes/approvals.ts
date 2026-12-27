@@ -2,7 +2,7 @@
  * Questions to the person, and the answers (plan Appendix B and C). The page sends back what it has shown: the revision and the digest of
  * the question. The kernel has the last word. It looks at the record itself and takes one answer only, whichever page or terminal is first.
  */
-import { type ApprovalQuestion, askedChange } from "@harness/protocol";
+import { type ApprovalQuestion, askedChange, isWorkingJob } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
@@ -72,6 +72,14 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `only you can say yes to a program of somebody else, at a terminal: ${server.ports.command} approve ${short_code}`,
           );
+        // A job that works stays when the phone is gone, so its yes is given where the whole job is read, and the kernel takes none of a
+        // device to it (D76).
+        if (isYes && session.device !== null && isWorkingJob(approval))
+          throw new ApiError(
+            403,
+            "ERR_NEEDS_TERMINAL",
+            `a phone cannot show the whole job here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
+          );
         // Nobody says yes to what they cannot read (plan §13): neither to a question with a hidden secret in it, nor to a change of which
         // this phone was not given every line.
         if (
@@ -134,6 +142,10 @@ export function approvalRoutes(app: App, server: Server): void {
       hidden: open.questions
         .filter((_, at) => looked[at]?.isChanged === true)
         .map(({ approval_id }) => approval_id),
+      jobs: waiting
+        .filter(({ approval }) => isWorkingJob(approval))
+        .map(({ approval }) => approval.approval_id)
+        .filter((id) => open.questions.some(({ approval_id }) => approval_id === id)),
     };
   }
 

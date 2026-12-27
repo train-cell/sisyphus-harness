@@ -12,8 +12,11 @@ import {
   type OwnTool,
   pastTool,
   recallTool,
+  type ScheduleDesk,
+  scheduleTool,
   type Tool,
   type WatchSearch,
+  withPrepare,
 } from "@harness/tools";
 import { memoryProgramOf } from "../web/memory.ts";
 import type { RunBrowser } from "./browser.ts";
@@ -28,6 +31,8 @@ export interface OwnToolsGiven {
   readonly system: Pick<KernelClient, "call">;
   /** Null for a run that is a helper itself. */
   readonly helpers: HelperDesk | null;
+  /** Null for a run that may not propose a job. */
+  readonly calendar: ScheduleDesk | null;
   /** Null for a run that may have none. */
   readonly browser: RunBrowser | null;
   /** Hears of each search in the notes, also of one that a script makes. */
@@ -41,7 +46,8 @@ export class OwnTools {
   readonly #browser: RunBrowser | null;
 
   constructor(given: OwnToolsGiven) {
-    const { appHome, modelId, isLocal, flags, system, helpers, browser, watchSearch } = given;
+    const { appHome, modelId, isLocal, flags, system, helpers, browser, calendar, watchSearch } =
+      given;
     this.#browser = browser;
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
@@ -56,6 +62,7 @@ export class OwnTools {
             (await system.call("trust.redact_many", { texts: [...texts], pieces: [] })).changed
               .length > 0,
         }),
+      schedule: () => (calendar === null ? null : scheduleTool(calendar)),
       browser: () => (browser === null ? null : browserTool(browser)),
       helper: () => (helpers === null ? null : helperTool(helpers)),
     };
@@ -80,18 +87,15 @@ export class OwnTools {
   }
 
   #counted(flag: string, tool: Tool): Tool {
-    return {
-      ...tool,
-      prepare: async (...given) => {
-        const action = await tool.prepare(...given);
-        return {
-          ...action,
-          run: (context) => {
-            this.#uses.set(flag, (this.#uses.get(flag) ?? 0) + 1);
-            return action.run(context);
-          },
-        };
-      },
-    };
+    return withPrepare(tool, async (...given) => {
+      const action = await tool.prepare(...given);
+      return {
+        ...action,
+        run: (context) => {
+          this.#uses.set(flag, (this.#uses.get(flag) ?? 0) + 1);
+          return action.run(context);
+        },
+      };
+    });
   }
 }

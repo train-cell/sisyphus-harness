@@ -24,7 +24,7 @@ worker that takes the run over goes on in the same trace. Each span also says `t
 - `harness.tokenizer.count`: one per request. It has `model_id`, `profile_id` (the tokenizer), `predicted_tokens` (the
   system prompt and the history, as counted) and `method`, the worst way that was used for a part of the request:
   `hf_json` (the tokenizer file of the model), `calibrated` (from the letters, with the margin that was measured for
-  them) or `bytes` (one for each byte, when the kernel could not count: a bound). None of them is exact: the count is
+  them; with the profile `estimate-calibrated` also corrected by what the provider has counted before) or `bytes` (one for each byte, when the kernel could not count: a bound). None of them is exact: the count is
   of the text of the messages with an allowance around each one, and not of the bytes that go to the provider.
 - `harness.context.append`: one per request, with the tokens of its slots: `system_tokens`, `history_tokens` and
   `total_tokens`. `appended_tokens` is what is new since the request before in this run, and all of the history in the

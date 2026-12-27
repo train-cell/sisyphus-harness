@@ -2,6 +2,7 @@
  * `gateway`: the doors for other programs on this computer (plan H9, §13): the local API in the form of the OpenAI API, and signed webhooks.
  * Each has a switch of the owner and is off until it is turned. This command serves what is on, until Ctrl-C.
  */
+import type { Readable } from "node:stream";
 import { SystemClock } from "@harness/cron";
 import {
   type Door,
@@ -43,6 +44,8 @@ export const gateway: Command = {
     "hooks-port": { type: "string" },
     mode: { type: "string", short: "m" },
     "local-only": { type: "boolean" },
+    // The lasting program starts this command with a pipe for its input: when the pipe closes, the program that started it is gone.
+    "stop-when-stdin-closes": { type: "boolean" },
     ...BUDGET_OPTIONS,
   },
   summary: "let other programs on this computer give work, and take signed webhooks",
@@ -135,6 +138,9 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       });
       whatsapp = connected.channel;
       whatsappPorts = connected.ports;
+      const channel = connected.channel;
+      // Only the lasting program looks for a sleep. It asks here, so that the jobs that it has missed wait until their channel is back.
+      io.parent?.onWake(async (sleptMs) => (await channel.wake(sleptMs)).reconnected.connected);
     }
     output.result(
       {
@@ -169,7 +175,10 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
           : "Ctrl-C closes it",
       ),
     );
-    await untilStopped(io.interrupted);
+    await untilStopped(
+      io.interrupted,
+      given.options["stop-when-stdin-closes"] === true ? io.stdin : null,
+    );
   } finally {
     // The runs whose callers wait here are stopped before the connection to the kernel ends.
     await whatsapp?.close();
@@ -203,8 +212,14 @@ const wordsOf = (given: Invocation["given"]): string[] =>
     return value === undefined ? [] : [`--${name}=${value}`];
   });
 
-const untilStopped = (interrupted: AbortSignal): Promise<void> =>
+/** Until Ctrl-C, or, when asked, until the input closes: a program that started this one with a pipe for its input has gone. */
+const untilStopped = (interrupted: AbortSignal, input: Readable | null): Promise<void> =>
   new Promise((done) => {
     if (interrupted.aborted) done();
     interrupted.addEventListener("abort", () => done(), { once: true });
+    if (input !== null) {
+      input.once("end", () => done());
+      input.once("close", () => done());
+      input.resume();
+    }
   });

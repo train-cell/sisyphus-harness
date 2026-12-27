@@ -34,7 +34,9 @@ harness-kernel --methods
   and `ERR_JSON_SIZE`, and the connection closes.
 - Every line is read with `parse_strict` rules: duplicate keys, NaN, numbers that overflow, nesting deeper than
   64 levels and lone surrogates are refused. The answer names the code.
-- Up to 64 clients at a time. A client beyond that gets one `ERR_TOO_MANY_CLIENTS` answer and the connection closes.
+- Up to 256 clients at a time, or a quarter of the open files that the user may have, but never fewer than 64. A client beyond that gets one `ERR_TOO_MANY_CLIENTS` answer and the connection closes. A run holds nine
+  of them as long as it works, so about 28 runs fill 256 places, and seven fill 64. Both clients of this repository ask again, with growing pauses, until
+  their time for connecting is over. A run in the background that finds no place in that time ends as `failed`.
 - A new connection must send `kernel.handshake` within 10 seconds. A handshaken connection that sends nothing for
   5 minutes is closed. A reply that cannot be written within 10 seconds closes the connection.
 - Each connection is its own thread, so a slow or half-open client blocks only itself.
@@ -177,7 +179,7 @@ methods are reads, 88 writes take a `command_id`, `store.put_blob` is keyed by i
 `trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (189 methods):
+Registered now, by namespace (191 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
@@ -186,7 +188,7 @@ Registered now, by namespace (189 methods):
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
   `run_sandboxed` (system only), `run_part` (system only), `run_place` (system only, M8.2), `place_add`, `place_remove` (both owner only), `place_list`, `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`, `device_list`, `webhook_verify` (system only), `redact`, `redact_many` (both system only).
-- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
+- `guards.*`: `acquire_lock`, `release_lock`, `lock_holder` (it only looks), `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
   `set_autopromote` (on only for the owner).
 - `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
@@ -202,7 +204,7 @@ Registered now, by namespace (189 methods):
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`, `last_good`,
   `restore_good`, `keep_good`, `disable_organ`, `enable_organ` (these four for the owner only).
-- `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
+- `cron.*`: `register`, `propose` (system only, for a run; the owner is asked), `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
 - `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `check_part`, `candidates`, `decision`, `reject`,
   `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,

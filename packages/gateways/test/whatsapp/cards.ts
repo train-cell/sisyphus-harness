@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { CronService, SystemClock } from "@harness/cron";
 import { submit } from "../../../runtime/test/support/kernel-run.ts";
 import type { TestHome } from "../support/kernel.ts";
 
@@ -67,4 +68,47 @@ export async function makeCard(
     lease_epoch: grant.run.lease_epoch,
     root,
   };
+}
+
+/** The question of the kernel about a job that a run of the person has proposed: one that only sends its text, or one that works. */
+export async function proposeJob(
+  home: Pick<TestHome, "home" | "system">,
+  kind: "remind" | "task",
+): Promise<Pick<MadeCard, "approval_id" | "short_code">> {
+  made += 1;
+  const root = join(dirname(home.home), `project-${made}`);
+  mkdirSync(root, { recursive: true });
+  const project = { project_id: "demo", root, display_name: "Δοκιμή" };
+  const format = "cron_blueprint/1";
+  const { grant } = await submit(home.system, `run-card-${made}`, {
+    ...{ project, mode: "accept_edits", tool_classes: ["read", "cron"] },
+  });
+  const { contract, lease_epoch } = grant.run;
+  const calendar = new CronService({
+    call: home.system.call.bind(home.system),
+    clock: new SystemClock(),
+    origin: "user",
+  });
+  const wish = calendar.propose({
+    ...{ name: `δουλειά ${made}`, text: "κάθε μέρα στις 8", timezone: "Europe/Athens" },
+    does:
+      kind === "remind"
+        ? { format, kind, text: "Πάρε το φάρμακο" }
+        : {
+            ...{ format, kind, project, goal: "Πες μου τι άλλαξε", mode: "plan" },
+            ...{ model_profile: "route-1", editable_scope: [], tool_classes: ["read"] },
+            ...{ privacy: contract.privacy, deadline_minutes: 10 },
+            caps: { max_tokens: 1000, max_cost_usd: 0 },
+            acceptance_checks: [
+              {
+                ...{ check_id: "answer", kind: "person", description: "read it" },
+                ...{ target: "answer", required: false },
+              },
+            ],
+          },
+  });
+  const { approval, short_code } = await calendar.ask(wish, {
+    ...{ run_id: contract.run_id, lease_epoch },
+  });
+  return { approval_id: approval.approval_id, short_code };
 }

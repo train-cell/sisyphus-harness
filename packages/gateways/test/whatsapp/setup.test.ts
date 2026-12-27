@@ -1,5 +1,6 @@
 /** `setup` says what will happen and stops before pairing: it never pairs a phone (plan §13, H15, M6.4 brief). */
 import { existsSync } from "node:fs";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setupPlan } from "../../src/whatsapp/setup.ts";
 import { say } from "../../src/whatsapp/words.ts";
@@ -49,6 +50,6 @@ describe("setup", () => {
 
   it("the switch is named with its flag, so the owner can turn it on", async () => {
     const plan = await setupPlan(home.system, "en");
-    expect(plan.steps[0]?.text).toContain("sisyphus flags set gateway.whatsapp on");
+    expect(plan.steps[0]?.text).toContain(`${BRAND.command} flags set gateway.whatsapp on`);
   });
 });

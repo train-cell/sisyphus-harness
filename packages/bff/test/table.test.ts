@@ -60,7 +60,7 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only twenty-seven routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, the three of the first guide, and the two of a paired phone (its status, and the change that a question is about)", () => {
+  it("only twenty-eight routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, and the two of a paired phone (its status, and the change that a question is about)", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
@@ -81,6 +81,7 @@ describe("Appendix C", () => {
         "GET /api/v1/runs/:id/costs",
         "GET /api/v1/runs/:id/unread",
         "GET /api/v1/cron/view",
+        "GET /api/v1/daemon",
         "POST /api/v1/cron/new",
         "POST /api/v1/cron/proposals",
         "GET /api/v1/sessions/:id/fork",

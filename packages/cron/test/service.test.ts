@@ -1,4 +1,8 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { OFFER_FILE } from "../src/offers.ts";
+import { rightsOf } from "../src/rights.ts";
 import type { JobWish } from "../src/service.ts";
 import { CronService } from "../src/service.ts";
 import { Lab, remind, taskText } from "./support/lab.ts";
@@ -38,6 +42,35 @@ const refusal = async (act: () => unknown): Promise<string> => {
   return "taken";
 };
 
+describe("an offer of a live blueprint", () => {
+  it("says what it would do and with which rights, and that schedule, zone and next moment are to choose", async () => {
+    const folder = join(lab.home, "offers");
+    const task = taskText("succeed", { tool_classes: ["read", "session"] });
+    for (const [name, does] of [
+      ["review", task],
+      ["pills", remind("Πάρε τα χάπια")],
+    ] as const) {
+      mkdirSync(join(folder, name), { recursive: true });
+      writeFileSync(join(folder, name, OFFER_FILE), JSON.stringify(does));
+    }
+    const owner = await lab.owner();
+    const call = owner.call.bind(owner);
+    const offering = new CronService({ call, clock: lab.clock, offersFolders: [folder] });
+    const [pills, review] = await offering.list();
+    expect(pills).toMatchObject({ job_id: "offer:pills", schedule: null, next: null, job: null });
+    expect(pills?.notes).toEqual([
+      "Θυμίζει: Πάρε τα χάπια",
+      "Δικαιώματα: κανένα",
+      expect.stringContaining("Δεν έχει δικό της πρόγραμμα, ζώνη ώρας ή επόμενη φορά"),
+    ]);
+    expect(review?.notes).toEqual([
+      "Does: succeed",
+      "Rights: reads the whole project · reads past conversations · sees how tasks go",
+      expect.stringContaining("no schedule, no zone and no next moment of its own"),
+    ]);
+  });
+});
+
 describe("a proposal", () => {
   it("shows the next three moments, and saves nothing", async () => {
     const proposal = service.propose(wish());
@@ -55,22 +88,19 @@ describe("a proposal", () => {
     expect(changes).toBe(0);
   });
 
-  it("says of permissions that nothing applies them yet, before the yes and in the list", async () => {
-    const asked: Partial<JobWish> = { permissions: [{ permission: "fs_read", scopes: ["docs"] }] };
-    const greek = service.propose(wish(asked));
-    const note =
-      "Τα δικαιώματα αποθηκεύονται, αλλά δεν περιορίζουν ακόμα την εργασία. Ισχύει ό,τι επιτρέπει η περιγραφή της.";
-    expect(greek.notes).toEqual([note]);
-    const job = await service.save(greek);
-    expect(job).toMatchObject({ ...asked, permissions_applied: false });
+  it("has the rights that its work needs, or those that a person has named, and the kernel holds it to them", async () => {
+    const task = taskText("succeed");
+    const needed = service.propose(wish({ does: task }));
+    expect(needed.job.permissions).toEqual(rightsOf(task));
+    expect(needed.job.permissions).not.toEqual([]);
+    const permissions: JobWish["permissions"] = [{ permission: "fs_read", scopes: ["docs"] }];
+    const named = service.propose(wish({ does: task, permissions }));
+    expect(named.notes).toEqual([]);
+    expect(await service.save(named)).toMatchObject({ permissions, permissions_applied: true });
     await service.save(service.propose(wish({ name: "pills", text: "every day at 9" })));
-    const english = service.propose(wish({ ...asked, name: "other", text: "every day at 9" }));
-    expect(english.notes).toEqual([
-      "The permissions are stored, but they do not limit the job yet. What its description allows counts.",
-    ]);
     expect(await service.list()).toMatchObject([
-      { name: "pills", notes: [] },
-      { name: "χάπια", notes: [note] },
+      { name: "pills", job: { permissions: [] }, notes: [] },
+      { name: "χάπια", job: { permissions }, notes: [] },
     ]);
   });
 
@@ -188,9 +218,15 @@ describe("a saved job", () => {
     lab.clock.set("2026-12-26T12:00:00Z");
     const scheduler = lab.scheduler();
     await scheduler.tick();
-    expect((await service.list())[0]).toMatchObject({ state: "σε παύση", next: null });
+    const [paused] = await service.list();
+    expect(paused).toMatchObject({ state: "σε παύση", next: null });
+    // The time is that of the kernel, on the clock of the job.
+    expect(paused?.notes).toEqual([
+      expect.stringMatching(/^Την έβαλες εσύ σε παύση, \d{4}-\d\d-\d\d \d\d:\d\d\.$/),
+    ]);
     const resumed = await service.resume(job.job_id);
     expect(resumed.next_run_utc).toBe("2026-12-27T09:00:00.000Z");
+    expect((await service.list())[0]?.notes).toEqual([]);
     await scheduler.tick();
     expect(await service.history(job.job_id)).toEqual([]);
     expect(changes).toBe(3);

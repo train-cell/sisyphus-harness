@@ -114,6 +114,24 @@ describe("alerts", () => {
     expect(await repliesOf()).toHaveLength(1);
   });
 
+  it("a message that names what waited for the owner goes to the owner's chat, and to no other number that gets the alerts", async () => {
+    const writes = (key: string) =>
+      home.system.call("ledger.outbox_enqueue", {
+        target: ALERT_TARGET,
+        key,
+        payload: { kind: "wake_summary", text: "έληξε: να σβήσω το build;", for_owner: true },
+        next_retry_utc: clock.now().toISOString(),
+      });
+    subscribeAlerts(home.home, "15555550199", UNTIL);
+    await writes("wake-1");
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 1 });
+    expect(await repliesOf()).toEqual([]);
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    await writes("wake-2");
+    expect(await passAlerts(options())).toEqual({ sent: 1, dropped: 0 });
+    expect(await repliesOf()).toMatchObject([{ chat_id: DESTINATION }]);
+  });
+
   it("two passes that run at once write one reply, not two", async () => {
     subscribeAlerts(home.home, DESTINATION, UNTIL);
     await cronWrites();

@@ -17,7 +17,7 @@ mod places;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
-pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below, of_task};
+pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below, check_no_wider, of_task};
 pub use commands::{Answer, CommandKey};
 pub use events::{
     EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,
@@ -154,6 +154,7 @@ pub fn submit_in(
         if taken {
             return Err(LedgerError::CommandConflict);
         }
+        crate::cron::check_begins(tx, &run_id)?;
         check_session(tx, &request.contract)?;
         let takes_over = match &request.parent_run_id {
             Some(parent) => below::check(tx, &request.contract, workplace, parent)?,

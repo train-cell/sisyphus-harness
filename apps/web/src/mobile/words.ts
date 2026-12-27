@@ -174,6 +174,8 @@ export const en = {
   answerNotSent:
     "Nothing was sent: the server did not answer before the press went out. Try again when the line is back.",
   answerWaits: "Answering waits until the line is back.",
+  jobAtComputer:
+    "This job goes on when the phone is gone, so you say yes to it on the computer. You can deny it here.",
   detailsHidden:
     "A secret is hidden in this question, so not everything can be read here. Decide on the computer.",
   detailsExact: "Everything that a yes covers",
@@ -472,6 +474,8 @@ export const el: Words = {
   answerNotSent:
     "Δεν στάλθηκε τίποτα: ο διακομιστής δεν απάντησε πριν φύγει το πάτημα. Δοκίμασε ξανά όταν επιστρέψει η γραμμή.",
   answerWaits: "Η απάντηση περιμένει να επιστρέψει η γραμμή.",
+  jobAtComputer:
+    "Αυτή η δουλειά συνεχίζει και χωρίς το τηλέφωνο, γι' αυτό το ναι το λες στον υπολογιστή. Μπορείς να την απορρίψεις εδώ.",
   detailsHidden:
     "Σε αυτή την ερώτηση κρύβεται ένα μυστικό, γι' αυτό δεν διαβάζονται όλα εδώ. Απάντησε στον υπολογιστή.",
   detailsExact: "Όλα όσα καλύπτει το ναι",

@@ -753,6 +753,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   }, 1_000);
   timer.unref();
   return {
+    wake: (slept_ms) => running.wake(slept_ms),
     close: async () => {
       clearInterval(timer);
       isClosing = true;

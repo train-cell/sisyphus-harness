@@ -1,12 +1,17 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
 import { acp } from "./commands/acp.ts";
+import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
+import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
+import { cronTask } from "./commands/cron-task.ts";
+import { daemon, daemonServe, daemonStart, daemonStatus, daemonStop } from "./commands/daemon.ts";
+import { daemonWorker } from "./commands/daemon-worker.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { devices, devicesAllow, devicesDisallow, devicesRemove } from "./commands/devices.ts";
@@ -27,7 +32,7 @@ import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
-import { models, modelsFind, modelsUse } from "./commands/models.ts";
+import { models, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
@@ -106,12 +111,30 @@ export const COMMANDS: readonly Command[] = [
   modelsFind,
   modelsAdd,
   modelsCheck,
+  modelsTokens,
   modelsUse,
   keySet,
   keyStatus,
   jobs,
   jobsRead,
   jobsStop,
+  cron,
+  cronAdd,
+  cronTask,
+  cronRun,
+  cronPause,
+  cronResume,
+  cronHistory,
+  daemon,
+  daemonStart,
+  daemonStop,
+  daemonStatus,
+  daemonServe,
+  daemonWorker,
+  away,
+  awayOn,
+  awayOff,
+  awayStatus,
   keyDelete,
   benchHardware,
   benchModel,

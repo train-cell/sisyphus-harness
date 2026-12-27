@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import re
 import socket
 import threading
@@ -47,6 +48,9 @@ _BACKOFF_MS: Final[tuple[int, ...]] = (25, 50, 100, 200, 400, 800)
 # So many tokens of a file are tried for one connection. A kernel that starts more often than that
 # has another problem.
 _TOKEN_ATTEMPTS: Final = 5
+# The pauses of a client that finds no place at the kernel: the first one, and the longest one.
+_FIRST_PAUSE_S: Final = 0.02
+_LONGEST_PAUSE_S: Final = 0.25
 
 
 class KernelClient:
@@ -125,6 +129,30 @@ class KernelClient:
 
     @classmethod
     def _open(cls, socket_path: str, token: Token | None, deadline_ms: int) -> KernelClient:
+        """A kernel with as many clients as it takes refuses one more before it reads a word of it.
+        A run holds nine as long as it works, so a few dozen runs are enough for that. So the
+        client asks again until its time for connecting is over. The pauses grow and are never the
+        same for two clients, so not all come back at once."""
+        until = time.monotonic() + deadline_ms / 1000
+        longest = _FIRST_PAUSE_S
+        refusal: KernelError | None = None
+        while True:
+            try:
+                return cls._open_once(socket_path, token, max(1, _ms_until(until)))
+            except KernelError as failure:
+                # The time can end in the middle of a try. The reason is then what the kernel has
+                # said before.
+                if failure.code == "ERR_DEADLINE" and refusal is not None:
+                    raise refusal from None
+                pause = longest * random.uniform(0.5, 1)
+                if failure.code != "ERR_TOO_MANY_CLIENTS" or time.monotonic() + pause >= until:
+                    raise
+                refusal = failure
+            time.sleep(pause)
+            longest = min(2 * longest, _LONGEST_PAUSE_S)
+
+    @classmethod
+    def _open_once(cls, socket_path: str, token: Token | None, deadline_ms: int) -> KernelClient:
         assert_socket_path(socket_path)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(deadline_ms / 1000)

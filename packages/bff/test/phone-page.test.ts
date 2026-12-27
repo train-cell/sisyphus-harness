@@ -101,14 +101,14 @@ describe("how a phone stands to the questions", () => {
     const seen = await reader.ask("GET", "/approvals");
     expect(dataOf<QuestionList>(seen)).toMatchObject({
       questions: [],
-      phone: { acts: false, at_computer: 2, hidden: [] },
+      phone: { acts: false, at_computer: 2, hidden: [], jobs: [] },
     });
     expect(seen.text).not.toMatch(/counted-note|git push|run-page/);
 
     const list = await listOf(acting);
     expect(list.questions.map(({ run_id }) => run_id)).toEqual(["run-page-count"]);
     // The push belongs to the owner alone: the phone hears that there is one more, and not what it is.
-    expect(list.phone).toEqual({ acts: true, at_computer: 1, hidden: [] });
+    expect(list.phone).toEqual({ acts: true, at_computer: 1, hidden: [], jobs: [] });
     expect(JSON.stringify(list)).not.toMatch(/git push|run-page-push/);
     // The page of this computer is no phone.
     expect((await owner.read<QuestionList>("/approvals")).phone).toBeNull();

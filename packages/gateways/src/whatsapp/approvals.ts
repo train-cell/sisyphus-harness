@@ -14,6 +14,7 @@ import {
   type ApprovalQuestion,
   askedChange,
   BRAND,
+  isWorkingJob,
   type KernelClient,
   KernelError,
 } from "@harness/protocol";
@@ -299,12 +300,14 @@ export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<
     const { approval_id, summary } = approval;
     if (askedChange(approval) !== null || book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
-    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command.
+    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command. The card of a job that works
+    // goes to the computer always, because it shows only the beginning of what the job does.
     const id = `SIS-${n}`;
     const command = `${BRAND.command} approve ${code}`;
-    const text = viaDevice
-      ? sayAbout("card", "both", summary, { id, code })
-      : sayAbout("card_at_computer", "both", summary, { id, command });
+    const text =
+      viaDevice && !isWorkingJob(approval)
+        ? sayAbout("card", "both", summary, { id, code })
+        : sayAbout("card_at_computer", "both", summary, { id, command });
     await makeCard(desk, { n, approval_id, text });
   }
 }

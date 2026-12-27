@@ -195,6 +195,7 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
             key={current.approval_id}
             question={current}
             hasSecret={phone?.hidden.includes(current.approval_id) !== false}
+            isJob={phone?.jobs.includes(current.approval_id) !== false}
             hasLine={hasLine}
             isBusy={sending}
             confirm={confirm?.id === current.approval_id ? confirm : null}
@@ -262,6 +263,7 @@ const kindOf = (
 function Detail({
   question,
   hasSecret,
+  isJob,
   hasLine,
   isBusy,
   confirm,
@@ -272,6 +274,8 @@ function Detail({
 }: {
   readonly question: Question;
   readonly hasSecret: boolean;
+  /** A job that works: the phone may refuse it, and the yes is given at the computer. */
+  readonly isJob: boolean;
   readonly hasLine: boolean;
   readonly isBusy: boolean;
   readonly confirm: Confirm | null;
@@ -295,7 +299,8 @@ function Detail({
       : null;
   // Of a change every line has to be there for a yes. A no is good without them: it lets nothing in.
   const mayDeny = why === null || question.change_id !== null;
-  const mayApprove = why === null && (question.change_id === null || change.card?.lines != null);
+  const mayApprove =
+    why === null && !isJob && (question.change_id === null || change.card?.lines != null);
   const scopes = question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ");
   const changes = scopeOf(question)
     .map((one) => (one === "." ? words.wholeProject : exposedName(one)))
@@ -352,6 +357,7 @@ function Detail({
         </>
       )}
 
+      {isJob && why === null ? <State sign="warn">{words.jobAtComputer}</State> : null}
       {confirm === null && (mayApprove || mayDeny) ? (
         <>
           <div className="row">

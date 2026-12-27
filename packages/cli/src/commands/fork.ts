@@ -21,7 +21,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun, shortId } from "../runs.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
-import { newRunId } from "../work/begin.ts";
+import { newRunId, refuseJobTalk } from "../work/begin.ts";
 import { copyFor, dropFilled } from "../work/copy.ts";
 import { gapsOf, notKeptGap } from "../work/fork-look.ts";
 import { gapText, othersGap } from "../work/forking.ts";
@@ -68,6 +68,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const system = await kernel.system();
   const run_id = await findRun(system, given.places[0] ?? "");
   const run = await runOf(system, run_id);
+  refuseJobTalk(await system.call("ledger.session_get", { session_id: run.session_id }));
   const story = await storyOf(system, run_id);
   const last = story.turns.at(-1)?.number;
   if (last === undefined)

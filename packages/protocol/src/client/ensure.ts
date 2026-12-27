@@ -9,7 +9,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync } from "
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { KernelClient } from "./client.ts";
+import { DEFAULT_CONNECT_DEADLINE_MS, KernelClient } from "./client.ts";
 import { KernelError } from "./errors.ts";
 import { assertSocketPath } from "./wire.ts";
 
@@ -138,8 +138,22 @@ async function started(
 /** A kernel that is starting or going away: it listens no more, or drops the connection before it answers. */
 const NOT_UP = new Set(["ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST", "ERR_DEADLINE"]);
 
-/** The running kernel of an app home, or null when none answers. A kernel of another major is an error. */
+/**
+ * The running kernel of an app home, or null when none answers. A kernel of another major is an error. One that is full answers at once, so it
+ * runs, and whoever looks for it waits for a place as long as every other client does.
+ */
 async function probe(appHome: string): Promise<Omit<KernelInfo, "started"> | null> {
+  for (const until = Date.now() + DEFAULT_CONNECT_DEADLINE_MS; ; ) {
+    try {
+      return await asked(appHome);
+    } catch (error) {
+      const isFull = error instanceof KernelError && error.code === "ERR_TOO_MANY_CLIENTS";
+      if (!isFull || Date.now() >= until) throw error;
+    }
+  }
+}
+
+async function asked(appHome: string): Promise<Omit<KernelInfo, "started"> | null> {
   const socketPath = join(appHome, "run", "kernel.sock");
   let client: KernelClient | undefined;
   try {

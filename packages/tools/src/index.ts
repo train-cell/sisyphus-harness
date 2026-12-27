@@ -50,6 +50,7 @@ export type { MemoryDesk } from "./own/memory.ts";
 export { type NoteDesk, noteTool } from "./own/note.ts";
 export { pastTool } from "./own/past.ts";
 export { recallTool, type SearchFacts, type WatchSearch } from "./own/recall.ts";
+export { type JobAsked, type JobWanted, type ScheduleDesk, scheduleTool } from "./own/schedule.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
 export { deferredList, type List, type SkillLine, skillList } from "./prompt/lists.ts";
@@ -60,7 +61,7 @@ export type { Answer, Approver, PermissionAnswer, Question } from "./run/approve
 export { type Decision, type Judges, mayHappen, mayStartOutside } from "./run/ask.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
-export { withoutRights } from "./run/pipeline.ts";
+export { withoutRights, withPrepare } from "./run/pipeline.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {

@@ -2097,6 +2097,107 @@
         }
       }
     },
+    "cron.propose": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobProposal",
+        "result": "ApprovalQuestion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "str"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "job": {
+              "t": "object",
+              "fields": {
+                "name": {
+                  "t": "str"
+                },
+                "trigger": {
+                  "t": "contract",
+                  "name": "CronTrigger"
+                },
+                "timezone": {
+                  "t": "str"
+                },
+                "blueprint_sha256": {
+                  "t": "str"
+                },
+                "delivery_channel": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "quiet_hours": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "contract",
+                      "name": "QuietHours"
+                    }
+                  }
+                },
+                "missed_run_policy": {
+                  "t": "contract",
+                  "name": "MissedRunPolicy"
+                },
+                "permissions": {
+                  "t": "list",
+                  "of": {
+                    "t": "contract",
+                    "name": "PermissionGrant"
+                  }
+                },
+                "next_run_utc": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval": {
+            "t": "contract",
+            "name": "ApprovalRecord"
+          },
+          "short_code": {
+            "t": "str"
+          },
+          "owner_devices": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "cron.record_execution": {
       "principals": [
         "system"
@@ -2883,6 +2984,53 @@
         }
       }
     },
+    "guards.lock_holder": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "LockName",
+        "result": "LockHolder"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "kind": {
+            "t": "enum",
+            "v": [
+              "project",
+              "artifact",
+              "resource"
+            ]
+          },
+          "name": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "holder": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "owner": {
+                  "t": "str"
+                },
+                "since_utc": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "guards.owner_budget": {
       "principals": [
         "owner",
@@ -3331,6 +3479,12 @@
               "t": "optional",
               "of": {
                 "t": "num"
+              }
+            },
+            "input_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "int"
               }
             },
             "at_most_tokens": {
@@ -13884,6 +14038,115 @@
         }
       }
     },
+    "tokenizer.calibrate_drift": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ModelName",
+        "result": "TokenizerDrift"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "model_version": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "quantization": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pairs": {
+            "t": "int"
+          },
+          "error_before_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "error_after_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "margin_pct": {
+            "t": "nullable",
+            "of": {
+              "t": "num"
+            }
+          },
+          "is_ready": {
+            "t": "bool"
+          },
+          "is_switched_on": {
+            "t": "bool"
+          },
+          "in_use": {
+            "t": "bool"
+          },
+          "why": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "exact",
+                "too_few",
+                "too_soon",
+                "disagree",
+                "not_better",
+                "above_bound",
+                "drifted",
+                "refused",
+                "switched_off"
+              ]
+            }
+          },
+          "worth_it": {
+            "t": "int"
+          },
+          "worth": {
+            "t": "object",
+            "fields": {
+              "near_full": {
+                "t": "int"
+              },
+              "refused": {
+                "t": "int"
+              },
+              "too_early": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
     "tokenizer.compress_tool_output": {
       "principals": [
         "system"
@@ -13993,6 +14256,32 @@
               "of": {
                 "t": "contract",
                 "name": "TextClass"
+              }
+            }
+          },
+          "calibrated": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "provider_id": {
+                    "t": "str"
+                  },
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "model_version": {
+                    "t": "str"
+                  },
+                  "quantization": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
               }
             }
           }
@@ -14209,6 +14498,56 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "tokenizer.weigh_request": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RequestSent",
+        "result": "RequestWeighed"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "provider": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "body": {
+            "t": "str"
+          },
+          "refusal": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_weighed": {
+            "t": "bool"
           }
         }
       }

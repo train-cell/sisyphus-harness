@@ -156,6 +156,33 @@ describe("a task from the phone", () => {
     expect((await shop.cli(["review", run_id])).exit).toBe(0);
   });
 
+  it("each turn of its trace says that the owner has asked for it and through which channel, and so does inspect", async () => {
+    await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))]);
+    await start(["harness"]);
+    channel.push(from("Γράψε το b.txt"));
+    await expect.poll(() => reply()).toContain("Έγραψα το b.txt.");
+    const [run] = (await shop.at.system.call("run.list", {})).runs;
+    const trace_id = run?.run_id ?? "";
+    const written = () => shop.at.system.call("ledger.query_trace", { trace_id });
+    const turnsIn = (spans: Awaited<ReturnType<typeof written>>) =>
+      spans.filter(({ name }) => name === "harness.turn");
+    // The last turn of a trace is written when the run has ended, with the count of what was lost, and the phone can have its answer before that.
+    await expect.poll(async () => turnsIn(await written()).length).toBe(2);
+    const spans = await written();
+    const turns = turnsIn(spans);
+    for (const { attributes } of turns)
+      expect(attributes).toMatchObject({ origin_id: "user", surface: "whatsapp" });
+    // The words of the message are in no span: the trace says how the run went and not what was asked.
+    expect(JSON.stringify(spans)).not.toContain("Γράψε το b.txt");
+
+    const said = await shop.cli(["inspect", trace_id, "--json"]);
+    expect(said.json()).toMatchObject({ came_from: { origin_id: "user", surface: "whatsapp" } });
+    expect((await shop.cli(["inspect", trace_id])).out).toContain("asked for by you, in WhatsApp");
+    expect((await shop.cli(["explain", trace_id, "--json"])).json()).toMatchObject({
+      came_from: { surface: "whatsapp" },
+    });
+  });
+
   it("an English request gets the answer in English, and a failing check is counted", async () => {
     await shop.scene([writes("b.txt", "two\n"), says(text("Written b.txt."))]);
     await start(["harness"], ["--check", "test -f missing.txt"]);

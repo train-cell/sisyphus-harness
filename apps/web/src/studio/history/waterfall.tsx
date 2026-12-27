@@ -70,6 +70,23 @@ export default function Waterfall({ rest }: PageProps) {
   );
 }
 
+/** Who has asked for the run, and where: each of its turns says it. Null for a run from before the turns said so. */
+function cameText(
+  spans: readonly Span[],
+  { asked, places }: ReturnType<typeof useWaterfallWords>,
+): string | null {
+  for (const { attributes } of spans) {
+    const { origin_id, surface } = (attributes ?? {}) as Partial<Record<string, unknown>>;
+    if (typeof origin_id !== "string" || typeof surface !== "string") continue;
+    const who = asked[origin_id];
+    if (who === undefined) return null;
+    // A job and a trial have a surface of their own too, and it says nothing to a person.
+    const place = origin_id === "user" ? places[surface] : undefined;
+    return place === undefined ? `${who}.` : `${who}, ${place}.`;
+  }
+  return null;
+}
+
 /** Milliseconds in the language of the page. A step that was measured is never written as 0. */
 const timeOf = (nanoseconds: number, format: Format): string =>
   nanoseconds > 0 && nanoseconds < 50_000
@@ -105,6 +122,7 @@ function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: b
   const [box, setBox] = useState<HTMLElement | null>(null);
   const more = useOverflowing(box);
   const sideways = useId();
+  const came = useMemo(() => cameText(all, words), [all, words]);
   if (spans.length === 0)
     return (
       <Empty sign="history" title={words.none}>
@@ -137,6 +155,7 @@ function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: b
   return (
     <>
       {isRunning && <Notice tone="warn" sign="clock" title={words.running} className="mb-4" />}
+      {came !== null && <p className="mb-4 text-secondary">{came}</p>}
       {layout.gaps > 0 && <p className="mb-4 text-sm text-secondary">{words.gaps(layout.gaps)}</p>}
       <Part title={words.bars}>
         <p className="mb-3 text-sm text-secondary">

@@ -13,7 +13,7 @@ import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
-import { isOn, storedFlags } from "../work/flags.ts";
+import { isOn, maySchedule, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, recordOfChoice, routedOf } from "../work/route.ts";
@@ -53,7 +53,9 @@ export async function startNext(given: Given): Promise<Next | null> {
   const choose = async (goal: string) => {
     const found = await castIn(given, goal);
     cast = found;
-    return { privacy: found.chosen.privacy, hasBrowser: found.hasBrowser };
+    const { privacy, model } = found.chosen;
+    const mayPropose = await maySchedule(system, model.info.id);
+    return { privacy, hasBrowser: found.hasBrowser, mayPropose };
   };
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {

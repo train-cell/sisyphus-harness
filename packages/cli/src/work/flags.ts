@@ -9,6 +9,7 @@ import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
+import { NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 
@@ -99,6 +100,8 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
   asSwitch(TOOLPACKS_FLAG),
+  NIGHT_HOUR,
+  NIGHT_MINUTES,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */
@@ -132,6 +135,10 @@ export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> 
   } while (after !== undefined);
   return rows;
 }
+
+/** Whether a run of this model may propose jobs to the person: the owner has switched the tool on. */
+export const maySchedule = async (system: KernelClient, modelId: string): Promise<boolean> =>
+  isOn(OWN_TOOL_FLAGS.schedule.flag_id, modelId, await storedFlags(system));
 
 /** Stores a value for one model or for every model. What was measured about the flag stays with it. */
 export function storeFlag(

@@ -80,6 +80,15 @@ const isHeld = (payload: unknown): boolean =>
   payload !== null &&
   (payload as { readonly held?: unknown }).held === HELD_BY_QUIET_HOURS;
 
+/**
+ * A message of the lasting program that names what waited for the owner, for example the questions that expired in a sleep. It is for the owner's
+ * chat only, like the owner's reminders.
+ */
+const isForOwner = (payload: unknown): boolean =>
+  typeof payload === "object" &&
+  payload !== null &&
+  (payload as { readonly for_owner?: unknown }).for_owner === true;
+
 /** What waits for the kept briefing waits so long for one that does not come. */
 const BRIEFING_WAIT_MS = 30 * 60_000;
 
@@ -122,7 +131,8 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   const ownJobs = new Set([...options.reminderJobs(), ...(briefingJob ? [briefingJob] : [])]);
   for (const row of await dueRows(kernel, ALERT_TARGET, clock)) {
     // The owner's own reminder is not for the other number that gets the alerts: this chat is not subscribed, as the owner was told.
-    const isForOther = !isOwners && ownJobs.has(jobOf(row.payload) ?? "");
+    const isForOther =
+      !isOwners && (isForOwner(row.payload) || ownJobs.has(jobOf(row.payload) ?? ""));
     if (subscription === undefined || isForOther || !isSubscribedAt(subscription, now)) {
       const isEnded = subscription !== undefined && !isForOther;
       const code = isEnded ? "ERR_SUBSCRIPTION_ENDED" : "ERR_NOT_SUBSCRIBED";

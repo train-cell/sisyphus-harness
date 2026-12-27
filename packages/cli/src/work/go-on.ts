@@ -9,9 +9,9 @@ import { Interrupted, NotBegun, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
 import { planText } from "../show/plan.ts";
-import { attend } from "./attend.ts";
 import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
+import { attendHere } from "./not-begun.ts";
 import { type PlanFacts, planFacts } from "./plan.ts";
 
 const MINUTE = 60_000;
@@ -58,7 +58,7 @@ export async function goOn(
   const { run_id, session_id, contract } = job.grant.run;
   const plan = contract.mode === "plan" ? await besidePlan(invocation, contract) : null;
   const more = plan === null ? {} : { plan };
-  if (!isDetached) return attend({ ...invocation, more }, job);
+  if (!isDetached) return attendHere({ ...invocation, more }, job);
   const id = shortId({ run_id });
   const { interrupted } = io;
   const cancel = async (): Promise<void> => {
