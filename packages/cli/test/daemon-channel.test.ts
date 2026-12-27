@@ -92,12 +92,11 @@ describe("the WhatsApp channel of the lasting program", () => {
         "serve",
         "--look-ms",
         "200",
-        "--late-ms",
-        "1000",
         "--channel-first-ms",
         "200",
+        // A program that has worked for longer than this begins again with the first pause. On a busy computer its start alone takes seconds.
         "--channel-most-ms",
-        "3000",
+        "120000",
         "--channel-steady",
         "--project",
         process.cwd(),
@@ -105,7 +104,7 @@ describe("the WhatsApp channel of the lasting program", () => {
       { env, stdio: ["ignore", openSync(join(at.home, "serve-channel.log"), "w"), "inherit"] },
     );
     try {
-      // The pauses that the program used, in the order it used them, sampled from the first exit: they double, and then they stay at the most.
+      // The pauses that the program used, in the order it used them, sampled from the first exit: they double. That they stay at the most is above.
       const seen: number[] = [];
       const sampling = setInterval(() => {
         const pause = stateOf().channels?.whatsapp?.pause_ms ?? 0;
@@ -115,12 +114,12 @@ describe("the WhatsApp channel of the lasting program", () => {
         await until(
           () => (stateOf().channels?.whatsapp?.attempts ?? 0) >= 4,
           "the gateway program is started four times",
+          120_000,
         );
       } finally {
         clearInterval(sampling);
       }
       expect(seen.slice(0, 3)).toEqual([200, 400, 800]);
-      expect(seen.every((pause) => pause <= 3000)).toBe(true);
 
       expect((await run(["flags", "set", "gateway.whatsapp", "off"])).exit).toBe(0);
       await sleep(600);
@@ -135,7 +134,7 @@ describe("the WhatsApp channel of the lasting program", () => {
     } finally {
       if (serve.exitCode === null) serve.kill("SIGKILL");
     }
-  });
+  }, 240_000);
 });
 
 describe("a channel whose program cannot start (coordinator item 1)", () => {
