@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 from at_a_terminal import AtATerminal
-from installed import Computer
+from conftest_archive import whole_release
+from installed import Computer, Life
+from played import MODEL_ID, calls, played_model, project, says
 
 from conftest import short_home
 
@@ -44,6 +46,49 @@ def test_a_model_server_of_this_computer_is_set_up(computer: Computer) -> None:
     (provider,) = [one for one in written["providers"] if one["id"] == "mine"]
     assert provider["base_url"] == address and provider["secret"] is None
     assert "small-model" in computer.run("models").stdout
+
+
+@pytest.fixture(scope="session")
+def at_home(release_folder: Path, tmp_path_factory: pytest.TempPathFactory) -> Computer:
+    """The program where the README puts it: in the folder `program` of its own home, in which the
+    desktop app looks for it too. The sandbox of a run keeps that home closed."""
+    dist = whole_release(release_folder)[1]
+    life = Life.begin(tmp_path_factory.mktemp("at-home"))
+    life.place = life.app_home / "program"
+    done = life.install((dist["archive"], dist["sums"]))
+    assert done.code == 0, done.err
+    return Computer(life, life.place.resolve() / "versions" / "0.1.0")
+
+
+@pytest.mark.parametrize("where", ["computer", "at_home"])
+def test_a_task_is_done_with_a_model_of_this_computer(
+    where: str, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    """The way of the README: name the server, give a task, read what it did."""
+    installed: Computer = request.getfixturevalue(where)
+    work = project(tmp_path / "έργο")
+    turns = [
+        calls("write", {"path": "νέο.txt", "text": "καλημέρα\n"}),
+        calls("bash", {"command": "cat νέο.txt"}),
+        says("Το αρχείο είναι έτοιμο."),
+    ]
+    home = short_home() / "home" if where == "computer" else installed.life.app_home
+    env = {**installed.environment, "APP_HOME": str(home)}
+    with played_model(tmp_path, turns) as address:
+        words = ("models", "add", "mine", MODEL_ID, "--address", address)
+        added = installed.run(*words, env=env)
+        assert added.returncode == 0, (added.stdout, added.stderr)
+        assert installed.run("models", "use", f"mine/{MODEL_ID}", env=env).returncode == 0
+        goal = "Write a short greeting into a new file"
+        done = installed.run("run", "--mode", "accept-edits", "--json", goal, env=env, cwd=work)
+    assert done.returncode == 0, (done.stdout[-1500:], done.stderr[-1500:])
+    said = json.loads(done.stdout)
+    assert said["answer"] == "Το αρχείο είναι έτοιμο."
+    assert (work / "νέο.txt").read_text(encoding="utf-8") == "καλημέρα\n"
+    # Two answers with a tool, and the last one: the model was asked, and nothing was played inside.
+    assert said["task"]["turns"] == 3 and said["task"]["tool_errors"] == 0
+    history = installed.run("history", "--json", env=env)
+    assert goal in history.stdout
 
 
 def test_a_sample_plugin_goes_to_the_gate(computer: Computer, quiet: dict[str, str]) -> None:
