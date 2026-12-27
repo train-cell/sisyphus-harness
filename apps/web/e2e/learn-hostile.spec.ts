@@ -1,14 +1,14 @@
 /**
- * The learn pages show words that others wrote: a gap signature, the summary and the source of an idea, the reason of a refusal, the name of a
- * plugin, and a change whose path, reason and line are hostile (plan §10; M7.4 R31). Each one holds markup that would act if it were read as
- * markup. What this test shows: at 320 px, in Greek and English, the gaps, ideas, refused and parts pages show that text as text. No picture and
- * no link comes from it, no dialog opens, the console is quiet, and nothing runs out sideways. The refused page gets a change of one file with
- * hostile path, reason and line, and that page neither breaks nor grows wider with it. The paths themselves are shown on `/learn/change`, which
- * is tested with that page in build/M7.4-pages, not here. The reads are answered here with fixed words, so each check is about the exact text.
+ * The learn pages show words that others wrote: a gap signature, the summary and the source of an idea, the reason of a refusal, the name
+ * of a plugin, the files of a change, and what the gate and the critic said about it (plan §10; M7.4 R31). Each one holds markup that would
+ * act if it were read as markup. What this test shows: at 320 px, in Greek and English, the pages of the gaps, the ideas, the refusals, the
+ * plugins and one change show that text as text. No picture and no link comes from it, no dialog opens, the console is quiet, nothing runs
+ * out sideways, and axe finds nothing. The reads are answered here with fixed words, so each check is about the exact text.
  */
+import type { CandidateView, SiteChangeFile } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, prefers, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -103,8 +103,72 @@ const organ = {
   why_stays: null,
 };
 
+/** One file with a line, and one that has none and says why. */
+const files: readonly SiteChangeFile[] = [
+  {
+    path: HOSTILE,
+    how: "changed",
+    added: 1,
+    removed: 0,
+    lines: [{ sign: "+", old: null, now: 1, text: HOSTILE }],
+    why: null,
+    missing: 0,
+  },
+  { path: `2 ${HOSTILE}`, how: "new", added: 0, removed: 0, lines: [], why: HOSTILE, missing: 0 },
+];
+
+/** The whole story of the refused change: a check of the gate and the critic, whom another model has played, have said something too. */
+const view: CandidateView = {
+  candidate_id: CANDIDATE,
+  standing: "rejected",
+  decision: {
+    format: "gate_decision/1",
+    candidate_id: CANDIDATE,
+    artifact_id: "skill-1",
+    trust_ring: "ring_2a",
+    candidate_sha256: "a".repeat(64),
+    baseline_sha256: null,
+    experiment_id: "experiment-1",
+    decision: "reject",
+    decides: "automatic",
+    checks: [
+      {
+        check: "private",
+        state: "failed",
+        code: "NOT_A_CODE_OF_OURS",
+        text: HOSTILE,
+        value: null,
+        needed: null,
+      },
+      {
+        check: "critic",
+        state: "failed",
+        code: "NOT_A_CODE_OF_OURS",
+        text: HOSTILE,
+        value: null,
+        needed: null,
+      },
+    ],
+    policy_sha256: "c".repeat(64),
+    evidence_sha256: "d".repeat(64),
+  },
+  story: {
+    candidate_id: CANDIDATE,
+    artifact_id: "skill-1",
+    artifact_type: "skill",
+    status: "rejected",
+    reason: HOSTILE,
+    way: null,
+    watched: { sessions: 0, choices: 0, different: 0, errors: 0 },
+    before_sha256: null,
+    later: [],
+    is_damaged: false,
+    waits_for: null,
+  },
+};
+
 /** Each page, with the reads that answer it. The words of the answers are the hostile ones. */
-const PAGES = ["gaps", "ideas", "refused", "parts"] as const;
+const PAGES = ["gaps", "ideas", "refused", "parts", `change/${CANDIDATE}`] as const;
 
 async function answerAll(page: Page): Promise<void> {
   // stands in: the kernel's answers, with the hostile words written into them; a real kernel would have to be fed those words through its own inputs first, which this test does not do.
@@ -117,32 +181,16 @@ async function answerAll(page: Page): Promise<void> {
     route.fulfill({ json: { ok: true, data: { items: [idea], next_cursor: null } } }),
   );
   await page.route(/\/api\/v1\/evolve\/queue/, (route) =>
-    route.fulfill({ json: { ok: true, data: { items: [change], next_cursor: null } } }),
+    route.fulfill({
+      json: { ok: true, data: { items: [change], next_cursor: null, unreadable: [] } },
+    }),
   );
   await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+(?:\?|$)/, (route) =>
-    route.fulfill({ json: { ok: true, data: { story: { reason: HOSTILE } } } }),
+    route.fulfill({ json: { ok: true, data: view } }),
   );
-  // stands in: the lines of the change, which a kernel reads from the store; this test's change has one file, and every text of that file is hostile.
+  // stands in: the lines of the change, which a kernel reads from the store; every text of its two files is hostile.
   await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+\/change(?:\?|$)/, (route) =>
-    route.fulfill({
-      json: {
-        ok: true,
-        data: {
-          candidate_id: CANDIDATE,
-          files: [
-            {
-              path: HOSTILE,
-              how: "changed",
-              added: 1,
-              removed: 0,
-              lines: [{ sign: "+", old: null, now: 1, text: HOSTILE }],
-              why: HOSTILE,
-              missing: 0,
-            },
-          ],
-        },
-      },
-    }),
+    route.fulfill({ json: { ok: true, data: { candidate_id: CANDIDATE, files } } }),
   );
   await page.route(/\/api\/v1\/organs/, (route) =>
     route.fulfill({ json: { ok: true, data: { plugins: { kind: "answered", organs: [organ] } } } }),
@@ -178,6 +226,20 @@ for (const language of ["en", "el"] as const) {
       expect(await page.evaluate(() => "__hostile" in window)).toBe(false);
       expect(dialogs).toEqual([]);
       await fitsIn(page);
+      await isAccessible(page);
     }
+    // The page of the change is the last one. Each text of others stands there in its own place, whole and as text.
+    const main = page.getByRole("main");
+    const whole = HOSTILE.replace("\u202E", "⟨U+202E⟩").replace("\u202C", "⟨U+202C⟩");
+    // The title is the terminal's: there the signs that nobody sees are taken out, and everywhere else they are named.
+    const title = HOSTILE.replace(/[\u202C\u202E]/gu, "");
+    await expect(main.getByRole("heading", { level: 2 }).first()).toHaveText(title);
+    await expect(main.locator("code").filter({ hasText: SHOWN })).toHaveText([whole, `2 ${whole}`]);
+    await expect(main.getByRole("cell").filter({ hasText: SHOWN })).toHaveText([whole]);
+    await expect(main.getByRole("blockquote")).toHaveText(whole);
+    // Why the gate refused it, why the second file has no lines, and the reason of the last step.
+    const said = main.locator("p").filter({ hasText: SHOWN, hasNot: page.locator("code") });
+    await expect(said).toHaveText([whole, whole, whole]);
+    await picture(page, `learn-hostile-change-${language}`, true);
   });
 }

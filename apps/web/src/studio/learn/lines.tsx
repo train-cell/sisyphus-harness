@@ -4,7 +4,7 @@
  */
 import type { SiteChangeFile } from "@harness/bff/wire";
 import { State } from "../../ui/parts.tsx";
-import { exposedInText, exposedName } from "../../ui/text.ts";
+import { exposed, exposedInText, exposedName } from "../../ui/text.ts";
 import { useChangeWords } from "./change-words.ts";
 import { useLearnWords } from "./words.ts";
 
@@ -73,7 +73,7 @@ function OneFile({ file, of }: { file: SiteChangeFile; of: string | undefined })
       )}
       {file.lines.length === 0 && file.why !== null && (
         <p lang="en" className="text-sm text-secondary">
-          {file.why}
+          {exposed(file.why)}
         </p>
       )}
     </div>
