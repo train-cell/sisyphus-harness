@@ -258,8 +258,8 @@ fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Resul
         if *version != known.version {
             // One of the two builds has a number that was kept free for the other.
             return Err(LedgerError::Corrupt(format!(
-                "it has migration {version} where this build has migration {}, so another build wrote it. Go on with that build, or \
-                 with a copy from state/backups",
+                "its migrations are out of order for this build: it has migration {version} where this build has migration {}. Go on with \
+                 the build that wrote it, or with a copy from state/backups",
                 known.version
             )));
         }
@@ -471,7 +471,7 @@ mod tests {
         let words = error.to_string();
         for part in [
             "has migration 4 where this build has migration 3",
-            "Go on with that build",
+            "Go on with the build that wrote it",
             "state/backups",
         ] {
             assert!(words.contains(part), "{words}");
@@ -491,7 +491,7 @@ mod tests {
         assert_eq!(error, LedgerError::SchemaTooNew { found: 4, known: 3 });
     }
 
-    /// The other way round: the ledger has number 3 in its place, and this build has only number 4. Nothing is out of order there.
+    /// The other way round: the ledger has number 3 in its place, and this build has only number 4.
     #[test]
     fn a_number_that_this_build_does_not_have_is_named_as_it_is() {
         let state = tempfile::tempdir().unwrap();
