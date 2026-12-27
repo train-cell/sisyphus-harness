@@ -123,7 +123,7 @@ NUMBER = re.compile(r"(?<![\w.,])(?:M\d\b|\d+(?:[.,]\d+)*[AB]?)(?![\w])")
 def test_no_number_stands_there_that_nothing_gives(name: str) -> None:
     given = {number for numbers in stored().values() for number in numbers}
     # The names of the stages and of the row in the ledger, the chip and "p95" are no results.
-    names = r"\bM\d · |\b(?:row|γραμμή) (?:gate-)?M\d(?:\.\d+)?(?= \|)|\bM5 Max\b|\bp95\b"
+    names = r"\bM\d · |\b(?:row|γραμμή) (?:gate-)?M\d(?:[.,]\d+)?(?= \|)|\bM5 Max\b|\bp95\b"
     body = re.sub(names, " ", prose(name))
 
     assert sorted(set(NUMBER.findall(body)) - given) == []

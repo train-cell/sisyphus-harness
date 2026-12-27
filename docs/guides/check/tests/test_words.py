@@ -24,6 +24,10 @@ BUILD_WORDS = [
     (re.compile(r"\b(?:this|the|own) branch yet\b|\bon this branch\b|αυτόν τον κλάδο"), "a branch"),
     (re.compile(r"\bno card has\b|\| Card \|"), "a card of the plan"),
 ]
+# Behind a link to the evidence ledger the name of a row is no riddle: the reader finds it there.
+ROW = re.compile(
+    r"(?<=\]\(docs/EVIDENCE-LEDGER\.md\), )(?:row|γραμμή) (?:gate-)?M\d(?:\.\d+)?(?= \|)"
+)
 NOT_TEXT = re.compile(r"```.*?```|<!--.*?-->|`[^`\n]*`|(?<=\])\([^)\n]*\)", re.DOTALL)
 
 
@@ -36,7 +40,8 @@ def for_people() -> list[Path]:
 
 def build_words(name: str, text: str) -> list[str]:
     """Each word of the build in the text, with its line. Code and links are left out."""
-    shown = NOT_TEXT.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), text)
+    shown = ROW.sub(lambda match: " " * len(match.group()), text)
+    shown = NOT_TEXT.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), shown)
     return [
         f"{name}:{shown.count(chr(10), 0, match.start()) + 1}: {match.group()!r} is {what}"
         for pattern, what in BUILD_WORDS
@@ -59,3 +64,12 @@ def test_a_word_of_the_build_is_seen_and_code_is_left_alone() -> None:
         "X.md:1: 'D45' is a decision by its number, without a link",
         "X.md:5: 'on this branch' is a branch",
     ]
+
+
+def test_only_a_row_behind_its_ledger_may_have_the_name_of_a_part() -> None:
+    link = "[ledger](docs/EVIDENCE-LEDGER.md)"
+
+    assert build_words("X.md", f"| 5 passed | {link}, row M8.2 |\n") == []
+    assert build_words("X.md", f"| 5 passed | {link}, γραμμή gate-M4 |\n") == []
+    assert len(build_words("X.md", "| 5 passed | row M8.2 |\n")) == 1
+    assert len(build_words("X.md", f"{link}, built in M8.2 |\n")) == 1
