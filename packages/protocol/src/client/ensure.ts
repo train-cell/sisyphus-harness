@@ -177,6 +177,7 @@ function openWords(): number | null {
       rmSync(folder, { recursive: true, force: true });
     }
   } catch {
+    // intentionally ignored: the kernel needs no such file, and a start that fails still says that nobody answered
     return null;
   }
 }
