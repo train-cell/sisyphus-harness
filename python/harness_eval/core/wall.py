@@ -257,6 +257,8 @@ def _mac(
         # The rule for the old kind lets a program still make one, so its calls are closed as well.
         "(deny ipc-posix* ipc-sysv*)",
         "(deny syscall-unix (syscall-number SYS_shmget SYS_semget SYS_msgget))",
+        # Under a name of the system a program could answer the ones of the person.
+        "(deny mach-register)",
         # The windows of the person are terminals too, and what is typed there can be read.
         '(deny file-read* (regex #"^/dev/tty."))',
     ]

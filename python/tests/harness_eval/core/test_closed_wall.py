@@ -141,6 +141,61 @@ def test_no_program_is_in_the_memory_that_all_others_share(wall: Wall) -> None:
     assert (seen.out, seen.err, seen.code) == ("", "", 0)
 
 
+# Whom a program of macOS can ask to keep something for it, or can tell something. No name here is
+# one that anybody else has, and what others keep there is never read.
+KEEPS = """
+import ctypes, json
+name, beside = sys.argv[1], sys.argv[2]
+system = ctypes.CDLL(None)
+door, port = ctypes.c_uint.in_dll(system, "bootstrap_port"), ctypes.c_uint(0)
+def sees(service): return system.bootstrap_look_up(door, service.encode(), ctypes.byref(port)) == 0
+def does(*words): return subprocess.run(words, capture_output=True).returncode == 0
+said = {
+    "offers a service": system.bootstrap_check_in(door, name.encode(), ctypes.byref(port)) == 0,
+    "sees one": [one for one in SERVICES if sees(one)],
+    "keeps a setting": does("/usr/bin/defaults", "write", f"{beside}.{name}", "k", "7"),
+    "says a word to all": system.notify_post(name.encode()) == 0,
+    **{f"{word} {place}": does(*words, place) for place in ("code.txt", beside) for word, words in {
+        "names": ("/usr/bin/xattr", "-w", name, "7"),
+        "dates": ("/usr/bin/touch", "-t", "202001010000"),
+        "marks": ("/usr/bin/chflags", "hidden"),
+        "closes": ("/bin/chmod", "600"),
+    }.items()},
+}
+print(json.dumps(said))
+"""
+SERVICES = (
+    *("com.apple.pasteboard.1", "com.apple.cfprefsd.agent", "com.apple.cfprefsd.daemon"),
+    *("com.apple.system.notification_center", "com.apple.distributed_notifications@Uv3"),
+    *("com.apple.SecurityServer", "com.apple.logd", "com.apple.coreservices.launchservicesd"),
+)
+
+
+@only_on_macos
+def test_no_program_leaves_anything_with_the_system_or_offers_it_a_service(
+    wall: Wall, tmp_path: Path
+) -> None:
+    """Whoever could, would know in the next run that there was one before, or would answer a
+    program of the person under the name of another."""
+    name, beside = f"hc{secrets.token_hex(6)}", tmp_path / "beside.txt"
+    beside.write_text("x")
+    code = f"SERVICES = {SERVICES}\n{KEEPS}"
+    # The same outside, so that a no in there is one of the wall.
+    words = [sys.executable, "-c", SAY + code, name, str(beside)]
+    done = subprocess.run(words, cwd=tmp_path, capture_output=True, text=True, check=True)
+    outside = json.loads(done.stdout)
+    assert [what for what, can in outside.items() if not can and "code.txt" not in what] == []
+    beside = tmp_path / "other.txt"
+    beside.write_text("x")
+    before = beside.stat()
+    (inside,) = run(wall, python(wall, code, name, beside))
+    assert [what for what, can in json.loads(inside.out).items() if can] == []
+    after = beside.stat()
+    assert (after.st_mtime_ns, after.st_mode, after.st_flags) == (
+        *(before.st_mtime_ns, before.st_mode, before.st_flags),
+    )
+
+
 def test_a_program_that_takes_too_long_or_says_too_much_is_stopped(wall: Wall) -> None:
     waits = python(wall, "print('begins', flush=True); time.sleep(60)")
     talks = python(wall, "while True: print('x' * 9999)")
