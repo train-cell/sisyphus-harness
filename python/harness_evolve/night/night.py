@@ -557,7 +557,7 @@ class Night:
             times = 0
             while times < 2 and not is_over.wait(LOOK_S):
                 times = times + 1 if hand.is_away() else 0
-            if times == 2:
+            if times == 2 and not is_over.is_set():
                 self._paused = f"the work of the night waits: {hand.model} does not answer"
                 signal.pthread_kill(worker, signal.SIGINT)
 
