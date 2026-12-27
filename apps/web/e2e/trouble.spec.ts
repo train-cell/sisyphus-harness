@@ -179,6 +179,13 @@ test.describe("a connection", () => {
 
   test("to a server that was started again goes on after a new code", async ({ page }) => {
     const own = await stage.web();
+    /** After which event the page asks, each time that it follows. */
+    const marks: number[] = [];
+    page.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        marks.push((JSON.parse(String(payload)) as { after: number }).after);
+      }),
+    );
     const worker = await lab.run("run-server");
     await reads(worker, 1, 3);
     const address = `${new URL(own.url).origin}/runs/run-server`;
@@ -198,6 +205,8 @@ test.describe("a connection", () => {
     await page.keyboard.press("Enter");
     await expect(live(page)).toBeVisible();
     expect(await entries(page)).toEqual(names(6));
+    // A loss of power can end a server too, and then the numbers after the last event are given a second time (decision 0002).
+    expect(marks).toEqual([0, 0]);
     await worker.ends();
     await next.stop();
   });

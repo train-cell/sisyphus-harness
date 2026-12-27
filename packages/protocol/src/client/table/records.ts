@@ -22,6 +22,7 @@ import {
 import { type Page, page } from "./page.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 import { type Listing, listing } from "./store.ts";
+import { type ApprovalQuestion, approvalQuestion } from "./trust.ts";
 
 type C = ContractTypes;
 
@@ -56,6 +57,15 @@ export interface NewJob {
   readonly permissions: C["PermissionGrant"][];
   readonly next_run_utc?: string | null;
 }
+/** A job as a run wants it. Its number and where it comes from are for the kernel to say. */
+export type ProposedJob = Omit<NewJob, "job_id" | "origin_kind">;
+
+export interface JobProposal {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly job: ProposedJob;
+}
+
 /** A job whose stored row cannot be read. It runs nothing, and `problem` names the member. */
 export interface UnreadableJob {
   readonly job_id: string;
@@ -208,6 +218,8 @@ export interface ArenaRunReport {
 export interface RecordMethods {
   "cron.list": { params: Listing; result: CronPage };
   "cron.register": { params: NewJob; result: C["CronJob"] };
+  /** A run asks the owner for a job. Nothing is registered: the yes to the question does that. */
+  "cron.propose": { params: JobProposal; result: ApprovalQuestion };
   /** null: the job is paused now, and its stored row cannot be read. */
   "cron.pause": { params: JobPause; result: C["CronJob"] | null };
   "cron.resume": { params: JobResume; result: C["CronJob"] };
@@ -301,6 +313,28 @@ export const recordSpecs: Specs<RecordMethods> = {
       next_run_utc: optional(nullable(str)),
     }),
     result: contract("CronJob"),
+  },
+  "cron.propose": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "JobProposal", result: "ApprovalQuestion" },
+    params: object<JobProposal>({
+      run_id: str,
+      lease_epoch: int,
+      job: object<ProposedJob>({
+        name: str,
+        trigger: contract("CronTrigger"),
+        timezone: str,
+        blueprint_sha256: str,
+        delivery_channel: optional(nullable(str)),
+        quiet_hours: optional(nullable(contract("QuietHours"))),
+        missed_run_policy: contract("MissedRunPolicy"),
+        permissions: list(contract("PermissionGrant")),
+        next_run_utc: optional(nullable(str)),
+      }),
+    }),
+    result: approvalQuestion,
   },
   "cron.pause": {
     principals: OWNER_SYSTEM,

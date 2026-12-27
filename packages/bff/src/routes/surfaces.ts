@@ -327,6 +327,17 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, { items: list.profiles });
   });
 
+  route(app, server, "POST", "/api/v1/tokenizer/calibrate", async (c, _session, input) => {
+    const wish = {
+      provider_id: textIn(input.fields, "provider_id", LONGEST_NAME),
+      model_id: textIn(input.fields, "model_id", LONGEST_NAME),
+    };
+    return answer(
+      c,
+      await read(systemOf(server), (kernel) => kernel.call("tokenizer.calibrate_drift", wish)),
+    );
+  });
+
   route(app, server, "GET", "/api/v1/traces", async (c, session) => {
     const project_id = queryText(c, "project_id");
     if (project_id !== undefined && !allows(session.grant, project_id)) throw notFound();

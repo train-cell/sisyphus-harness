@@ -9,16 +9,18 @@ use super::run::unix_of;
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, sandbox, shared_git, wrong};
 use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
-use super::{Context, command_key, decode, id_param, only_keys};
+use super::{Context, command_key, decode, id_param, only_keys, place_run};
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::fault;
-use crate::guards::Entry;
-use crate::room::{self, Place, WAIT_FOR_PLACE};
+use crate::guards::{Entry, Hand};
+use crate::room::{self, WAIT_FOR_PLACE};
 use crate::trust::{answerer_of, call};
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::{LedgerError, Space, blobs, runs, sealed_approvals};
+use harness_protocol::contracts_generated::organ_generated::PermissionName;
+use harness_protocol::contracts_generated::place_generated::{Place, PlaceAccess};
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
@@ -27,11 +29,12 @@ use harness_trust::approvals::{Action, Effect};
 use harness_trust::permission::{Answerer, Request};
 use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
-use harness_trust::sandbox::{End, Outcome, Prepared, Stop};
+use harness_trust::sandbox::{End, Outcome, Prepared, SandboxSpec, Stop};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::io::Cursor;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 const METHOD: &str = "trust.run_sandboxed";
@@ -44,6 +47,9 @@ pub(super) struct RunAsk {
     pub command: Command,
     #[serde(default)]
     pub approval_id: Option<String>,
+    /// Where it runs instead of the sandbox (`trust.run_place`). No caller says so with this name.
+    #[serde(skip)]
+    pub place: Option<Place>,
 }
 
 /// A command that nothing refuses any more.
@@ -55,6 +61,16 @@ pub(super) struct Ready {
     pub redactor: Redactor,
     /// The approval, and the action as it is now.
     pub approval: Option<(Id, Action)>,
+    /// The one address that a command on another computer can reach.
+    pub address: Option<SocketAddr>,
+}
+
+/// A command that is allowed, as far as anybody can say before it is used, and what it may reach.
+pub(super) struct Judged {
+    pub ready: Ready,
+    pub spec: SandboxSpec,
+    /// The approval is a yes to exactly this. Whether it can still be used is for `begin`.
+    pub has_yes: bool,
 }
 
 /// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
@@ -66,6 +82,21 @@ pub(super) fn prepare(
     entry: &Entry,
     stop: &Stop,
 ) -> Result<(Ready, Prepared), KernelError> {
+    if Request::parse(&ask.command.request)?.permission != PermissionName::ProcessExec {
+        let text = "a command for another place does not run in the sandbox (trust.run_place)";
+        return Err(KernelError::contract_rule("/request/permission", text));
+    }
+    let Judged { ready, spec, .. } = judged(context, ask, entry, stop)?;
+    Ok((ready, sandbox(context)?.prepare(&spec, stop)?))
+}
+
+/// What the rules, the owner and the approval say, before anything of the sandbox or of another place is touched.
+pub(super) fn judged(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    entry: &Entry,
+    stop: &Stop,
+) -> Result<Judged, KernelError> {
     let app = context.app;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
@@ -85,12 +116,19 @@ pub(super) fn prepare(
         opened
     };
     let mut decision = judge.engine.check(&request);
+    let mut has_yes = false;
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
             let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            if let Some(place) = &ask.place {
+                place_run::bind(&mut action, place, &ask.command)?;
+                let approvals = app.trust.approvals()?;
+                let is_yes = call(|| approvals.is_yes(&Id(approval_id.clone())))?;
+                has_yes = is_yes && action.is_what_was_asked(&stored.row.record);
+            }
             // Whether it is a yes, and to this, is decided when it is used, before the command starts. The yes of a review counts only
             // while the rules leave the action to a review.
             let by = answerer_of(stored.row)?;
@@ -137,6 +175,9 @@ pub(super) fn prepare(
     }
     // Most work happens in a worktree, whose git data lies beside the main checkout. Git reads its own parts of it, and nobody writes there.
     let root = judge.engine.guard().root();
+    if let Some(hand) = hand_of(ask.place.as_ref(), &spec) {
+        entry.works_in(root, hand)?;
+    }
     spec.git = shared_git(root);
     let ready = Ready {
         project: judge.project().to_owned(),
@@ -144,8 +185,27 @@ pub(super) fn prepare(
         can_write: !spec.writable.is_empty(),
         redactor: app.trust.redactor_of(root)?,
         approval,
+        address: None,
     };
-    Ok((ready, sandbox(context)?.prepare(&spec, stop)?))
+    Ok(Judged {
+        ready,
+        spec,
+        has_yes,
+    })
+}
+
+/// What the command does in the project of its run. One on another computer does nothing there.
+fn hand_of(place: Option<&Place>, spec: &SandboxSpec) -> Option<Hand> {
+    let can_change = !spec.writable.is_empty();
+    match place {
+        None if can_change => Some(Hand::Changes),
+        None => Some(Hand::Reads),
+        Some(Place::Container(own)) if can_change && own.access == PlaceAccess::Write => {
+            Some(Hand::ContainerThatChanges)
+        }
+        Some(Place::Container(_)) => Some(Hand::Container),
+        Some(Place::Remote(_)) => None,
+    }
 }
 
 /// What became of a call that wants to begin.
@@ -185,6 +245,22 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         let text = "a command that goes on after the turn is a job (jobs.start)";
         return Err(KernelError::contract_rule("/background", text));
     }
+    let prepare = |entry: &Entry, stop: &Stop| prepare(context, &ask, entry, stop);
+    through(context, METHOD, params, &ask, prepare, |prepared, stop| {
+        Ok(prepared.run(stop)?)
+    })
+}
+
+/// The steps of one command, whatever it runs in: everything that can refuse it, the intent, the effect with the use of the approval, the
+/// command and its outcome. `prepare` is asked twice, the first time only for a look.
+pub(super) fn through<P>(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    ask: &RunAsk,
+    prepare: impl Fn(&Entry, &Stop) -> Result<(Ready, P), KernelError>,
+    run: impl FnOnce(P, &Stop) -> Result<Outcome, KernelError>,
+) -> Result<Value, KernelError> {
     let app = context.app;
     let Some(command_id) = context.command_id.as_deref() else {
         return Err(wrong(
@@ -193,8 +269,8 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "a command that runs has an ID",
         ));
     };
-    let key = command_key(context, METHOD, params, command_id);
-    let entry = match enter(app, &ask, &key, params)? {
+    let key = command_key(context, method, params, command_id);
+    let entry = match enter(app, ask, &key, params)? {
         Entered::First(entry) => entry,
         Entered::Again(answer) => return Ok(answer),
     };
@@ -214,17 +290,20 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     // take the files that the running ones need. Whoever has its place is asked again, because its run may have ended.
     let only_a_look = Stop::default();
     only_a_look.now();
-    prepare(context, &ask, &entry, &only_a_look)?;
+    prepare(&entry, &only_a_look)?;
     let _place = place(context, &ask.command.run_id, &entry)?;
-    let (ready, prepared) = prepare(context, &ask, &entry, &entry.stop)?;
+    let (ready, prepared) = prepare(&entry, &entry.stop)?;
     let changes = ready.approval.is_some() || ready.can_write;
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
-    let decision = json!({
+    let mut decision = json!({
         "run_id": ask.command.run_id,
         "effects": before,
         "changes": changes,
     });
+    if let Some(address) = ready.address {
+        decision["address"] = json!(address.to_string());
+    }
     if let Begun::Replayed(answer) =
         app.ledger
             .command_begin(Space::Normal, &key, params, &decision)?
@@ -232,7 +311,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         return Ok(answer);
     }
     fault::point("kernel.sandbox.after_intent");
-    let effect_id = match begin(context, &ask, &ready, &key, changes, &entry.stop) {
+    let effect_id = match begin(context, ask, &ready, &key, changes, &entry.stop) {
         Ok(effect_id) => {
             // Before it is dispatched, so nobody can settle it while the command runs.
             if let Some(effect_id) = &effect_id {
@@ -245,14 +324,8 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             return Err(error);
         }
     };
-    let done = act(
-        context,
-        &ask,
-        &ready,
-        prepared,
-        &entry.stop,
-        effect_id.as_deref(),
-    );
+    let run = || run(prepared, &entry.stop);
+    let done = act(context, ask, &ready, run, effect_id.as_deref());
     match done {
         Ok(answer) => {
             app.ledger.command_finish(&key, &answer)?;
@@ -271,7 +344,7 @@ pub(super) fn place<'a>(
     context: &Context<'a>,
     run_id: &str,
     entry: &Entry,
-) -> Result<Place<'a>, KernelError> {
+) -> Result<room::Place<'a>, KernelError> {
     let app = context.app;
     let is_background = runs::origins(&app.ledger, run_id)?
         .iter()
@@ -329,9 +402,10 @@ pub(super) fn begin(
     }
     let (run_id, lease_epoch) = (&ask.command.run_id, ask.command.lease_epoch);
     if let Some((approval_id, action)) = &ready.approval {
+        let kind = ask.place.as_ref().map_or(KIND, place_run::permission_of);
         let effect = Effect {
             command_id: Id(key.command_id.clone()),
-            kind: KIND.into(),
+            kind: kind.into(),
             value: json!({"lease_epoch": lease_epoch}),
         };
         let approvals = app.trust.approvals()?;
@@ -361,8 +435,7 @@ fn act(
     context: &Context<'_>,
     ask: &RunAsk,
     ready: &Ready,
-    prepared: Prepared,
-    stop: &Stop,
+    run: impl FnOnce() -> Result<Outcome, KernelError>,
     effect_id: Option<&str>,
 ) -> Result<Value, KernelError> {
     let app = context.app;
@@ -373,7 +446,7 @@ fn act(
             effects::dispatch(&app.ledger, effect_id, lease_epoch)?;
         }
         fault::point("kernel.sandbox.after_dispatch");
-        let outcome = prepared.run(stop)?;
+        let outcome = run()?;
         fault::point("kernel.sandbox.after_run");
         if let Some(effect_id) = effect_id {
             effects::confirm(&app.ledger, effect_id, lease_epoch)?;
@@ -402,6 +475,7 @@ fn act(
         "stdout": keep(context, ask, ready, &outcome.stdout)?,
         "stderr": keep(context, ask, ready, &outcome.stderr)?,
         "left_behind": outcome.left_behind,
+        "has_begun": outcome.has_begun,
         "duration_ms": duration_ms,
         "effect_id": effect_id,
     }))

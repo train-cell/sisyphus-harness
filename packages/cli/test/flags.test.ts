@@ -20,6 +20,10 @@ const flag = async (id: string) => (await flags()).find(({ flag_id }) => flag_id
 it("lists every flag of the program, all off", async () => {
   const listed = await flags();
   expect(listed.map(({ flag_id }) => flag_id)).toEqual([
+    "acp.enabled",
+    "backend.docker",
+    "backend.ssh",
+    "browser.enabled",
     "context.background_compaction",
     "context.compaction",
     "context.evidence_lines",
@@ -28,12 +32,15 @@ it("lists every flag of the program, all off", async () => {
     "context.output_filters",
     "context.read_cache",
     "context.triggered_rules",
+    "daemon.night_hour",
+    "daemon.night_minutes",
     "evolve.homeostasis",
     "evolve.observe",
     "evolve.propose",
     "evolve.radar",
     "gateway.api",
     "gateway.webhooks",
+    "gateway.whatsapp",
     "hooks.enabled",
     "learning.corrections",
     "learning.experience",
@@ -47,6 +54,7 @@ it("lists every flag of the program, all off", async () => {
     "runtime.input_check",
     "runtime.prompt_cache",
     "skills.fitting",
+    "tokenizer.calibrated",
     "tools.code_mode",
     "tools.deferral",
     "tools.grown",
@@ -54,10 +62,18 @@ it("lists every flag of the program, all off", async () => {
     "tools.note",
     "tools.past",
     "tools.recall",
+    "tools.schedule",
     "tools.shortlist",
     "trust.auto_review",
+    "voice.hear",
+    "voice.speak",
   ]);
-  expect(listed.every(({ value }) => value === false || value === 0)).toBe(true);
+  // Every switch is off and every number is 0, except the hour and the time of the nightly work.
+  const others = listed.filter(({ value }) => value !== false && value !== 0);
+  expect(others.map(({ flag_id, value }) => [flag_id, value])).toEqual([
+    ["daemon.night_hour", 3],
+    ["daemon.night_minutes", 240],
+  ]);
 });
 
 it("switches one for every model, and for one model alone", async () => {

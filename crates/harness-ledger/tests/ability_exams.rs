@@ -137,7 +137,10 @@ fn a_receipt_from_before_gives_nothing() {
     drop(ledger);
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute_batch(
-        "DROP TABLE jobs;
+        "DROP TABLE token_pairs;
+         ALTER TABLE cron_jobs DROP COLUMN paused_utc;
+         ALTER TABLE cron_jobs DROP COLUMN paused_by;
+         DROP TABLE jobs;
          DROP TABLE conformance_receipts;
          DROP TABLE flag_uses;
          DROP TABLE wished_trials;
@@ -163,6 +166,7 @@ fn a_receipt_from_before_gives_nothing() {
          ALTER TABLE arena_runs DROP COLUMN told_utc;
          ALTER TABLE evolution_candidates DROP COLUMN is_untried;
          ALTER TABLE ability_receipts DROP COLUMN exam_number;
+         ALTER TABLE organ_metrics DROP COLUMN state_before;
          DROP TABLE ability_exams;
          DELETE FROM schema_migrations WHERE version >= 14;
          PRAGMA user_version = 13;",

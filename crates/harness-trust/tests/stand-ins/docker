@@ -1,0 +1,130 @@
+#!/bin/sh
+# stands in: the program `docker` with its daemon. No test starts, installs or asks a real Docker. The folder of the socket that `DOCKER_HOST`
+# names is the memory of the daemon, so a container lives on when this program is killed, as a real one does.
+#
+# In that folder a test finds `calls` (each call with its words) and `taken` (the daemon has a wish for a container), and it says there what
+# the daemon does:
+#   images       one image in each line; every other one is not there
+#   away         nobody listens
+#   hangs        no call has an answer as long as this file is there
+#   late         a container comes only when this file is gone, also when `docker run` was killed meanwhile
+#   stubborn     `rm` says that it works, and does nothing
+#   leaves       the link by which the test calls this program goes after the question for the image
+# A container is a program of this computer that starts in the project. What this cannot show is what the kernel of a real container holds.
+
+daemon=${DOCKER_HOST#unix://}
+daemon=${daemon%/*}
+containers=$daemon/containers
+mkdir -p "$containers"
+
+# The part of the daemon that has one container. It is a group of its own, so `rm` ends all of it.
+if [ "$1" = one-container ]; then
+  project=$2 name=$3 label=$4
+  shift 4
+  # From here on the daemon has the wish, whatever becomes of the program that brought it.
+  : >"$daemon/taken"
+  while [ -e "$daemon/late" ]; do sleep 0.05; done
+  mkdir "$containers/$name" || exit 125
+  printf '%s' "$label" >"$containers/$name/label"
+  # A container that was removed before its start does not start.
+  echo "$$" >"$containers/$name/group" || exit 125
+  cd "$project" || exit 126
+  "$@"
+  code=$?
+  rm -rf "$containers/$name"
+  exit "$code"
+fi
+
+between=$(printf '\037')
+line=call
+for word; do line=$line$between$word; done
+# In one piece, because two calls can come at the same time.
+printf '%s\036\n' "$line" >>"$daemon/calls"
+printf '%s\n' "HOME=$HOME" "DOCKER_CONFIG=$DOCKER_CONFIG" "PATH=$PATH" \
+  "agent=${SSH_AUTH_SOCK-none}" "context=${DOCKER_CONTEXT-none}" "kernel=${CARGO_MANIFEST_DIR-none}" "files=$(ls -A "$HOME" | wc -l | tr -d ' ')" \
+  >"$daemon/around"
+
+while [ -e "$daemon/hangs" ]; do sleep 0.05; done
+if [ -e "$daemon/away" ]; then
+  echo "Cannot connect to the Docker daemon at $DOCKER_HOST. Is the docker daemon running?" >&2
+  exit 1
+fi
+
+has_image() { grep -qxF -- "$1" "$daemon/images" 2>/dev/null; }
+
+case "$1" in
+version)
+  echo 27.0.0
+  ;;
+image)
+  for image; do :; done
+  has_image "$image" || { echo "Error response from daemon: No such image: $image" >&2; exit 1; }
+  echo sha256:0
+  if [ -e "$daemon/leaves" ] && [ -L "$0" ]; then rm "$0"; fi
+  ;;
+ps)
+  while [ $# -gt 0 ]; do
+    case "$2" in
+    label=*) label=${2#label=} ;;
+    name=*) name=${2#name=^/?} name=${name%\$} ;;
+    esac
+    shift
+  done
+  for container in "$containers"/*; do
+    [ -e "$container/label" ] || continue
+    [ "$(cat "$container/label")" = "$label" ] || continue
+    [ "${container##*/}" = "$name" ] || continue
+    echo "id-${container##*/} ${container##*/}"
+  done
+  ;;
+rm)
+  [ -e "$daemon/stubborn" ] && exit 0
+  for id; do :; done
+  container=$containers/${id#id-}
+  [ -d "$container" ] || { echo "Error response from daemon: No such container: $id" >&2; exit 1; }
+  if [ -e "$container/group" ]; then kill -s KILL -- "-$(cat "$container/group")" 2>/dev/null; fi
+  rm -rf "$container"
+  echo "$id"
+  ;;
+run)
+  shift
+  project= folder= name= label= program=
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --name) name=$2; shift 2 ;;
+    --label) label=$2; shift 2 ;;
+    --workdir) folder=${2#/work}; shift 2 ;;
+    --entrypoint) program=$2; shift 2 ;;
+    --mount)
+      # Each shared place says where the project is: its source ends as its target does.
+      case "$2" in
+      type=bind,source=/dev/null,*) ;;
+      type=bind,source=*,target=/work*)
+        project=${2#type=bind,source=} project=${project%%,target=*}
+        target=${2#*,target=/work} target=${target%,readonly}
+        project=${project%"$target"}
+        ;;
+      esac
+      shift 2
+      ;;
+    --user | --tmpfs) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+    esac
+  done
+  image=$1
+  shift
+  has_image "$image" || { echo "Unable to find image '$image' locally" >&2; exit 125; }
+  # From here on the daemon works, and not this program: it goes on when this one is killed.
+  set -m
+  # It is no child of this program, so it has none of its open files.
+  "$0" one-container "$project$folder" "$name" "$label" "$program" "$@" </dev/null 3<&- 4<&- 5<&- 6<&- 7<&- 8<&- 9<&- &
+  set +m
+  wait $!
+  exit $?
+  ;;
+*)
+  echo "unknown: $1" >&2
+  exit 1
+  ;;
+esac

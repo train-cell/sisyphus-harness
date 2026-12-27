@@ -2,7 +2,8 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
 
-const WORDS: Readonly<Record<string, string>> = {
+/** What the kernel says background work waits for. */
+export const ROOM_WORDS: Readonly<Record<string, string>> = {
   foreground: "one of your runs works",
   memory: "memory is short",
   memory_unknown: "the system does not say how much memory is free",
@@ -36,7 +37,7 @@ export async function waitForRoom(wait: Wait): Promise<void> {
     signal.throwIfAborted();
     const reasons = (await ask()).filter((reason) => !(isOwnWork && OWN_WORK.has(reason)));
     if (reasons.length === 0) return;
-    const why = reasons.map((reason) => WORDS[reason] ?? reason).join(", and ");
+    const why = reasons.map((reason) => ROOM_WORDS[reason] ?? reason).join(", and ");
     if (why !== last)
       say(`Waiting, because ${why}. Without waiting: ${BRAND.command} ${command} --now`);
     last = why;

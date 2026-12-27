@@ -55,6 +55,7 @@ def test_an_arm_that_does_not_work_is_refused_and_the_search_begins_when_it_is_r
 def test_what_cannot_be_searched_is_refused_before_the_first_run(room: Room) -> None:
     for words, arm, code in (
         (("--only", "trust.auto_review"), {}, "ERR_FLAG: trust.auto_review is not tried: only you"),
+        (("--only", "tokenizer.calibrated"), {}, "tokenizer.calibrated is not tried: each task"),
         (("--only", "context.nothing"), {}, "ERR_FLAG: context.nothing is not tried: no switch"),
         ((), {"local": False}, "ERR_BUDGET: this model costs money"),
         (("--dollars", "0"), {"local": False}, "ERR_BUDGET: this model costs money"),

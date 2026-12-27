@@ -4,7 +4,8 @@ A process is ours only when one of these holds:
 
 - it was seen as a child of the program that this run started, and it still has its start time;
 - it is in the group whose first process has the recorded start time, in the same system boot;
-- its environment holds the random name of the attempt folder, which only our programs get;
+- a variable that we give our programs, such as its HOME, holds the random name of the attempt
+  folder;
 - it began during the attempt and still has the output of our program open.
 
 Everything else is reported and left alone, also when its current folder is the attempt folder:
@@ -17,19 +18,20 @@ not from the clock: somebody may set the clock while an arm works.
 from __future__ import annotations
 
 import os
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from harness_eval.arena import processes
+from harness_eval.arena.bare_table import is_in_environment, open_names
 from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.processes import (
     Identity,
     Process,
     Table,
-    ask,
     boot_id,
     describe,
+    freeze,
+    has_room,
     process_table,
     same_start,
     stop,
@@ -42,35 +44,10 @@ NOT_PROVEN = (
 )
 # Programs of macOS that look at every new file, such as the search index, run as this user too.
 SYSTEM_PROGRAMS = "/System/"
-
-
-def _with_mark_in_environment(pids: Collection[int], mark: str) -> set[int]:
-    """The processes whose environment holds the mark. Nothing of an environment is kept."""
-    if processes.PROC.is_dir():
-        found: set[int] = set()
-        for pid in pids:
-            try:
-                raw = (processes.PROC / str(pid) / "environ").read_bytes()
-            except OSError:
-                # intentionally ignored: it ended or belongs to another user, so nothing is proven
-                continue
-            if mark.encode() in raw:
-                found.add(pid)
-        return found
-    if not pids:
-        return set()
-    # One look at all of them says which ones are worth a closer one. Each look starts a program.
-    listing = ask(["ps", "-Eww", "-o", "pid=,command=", "-p", ",".join(map(str, pids))])
-    lines = [line.split(maxsplit=1)[0] for line in listing.split("\n") if mark in line]
-    return {int(pid) for pid in lines if pid.isdigit() and _shows_mark(int(pid), mark)}
-
-
-def _shows_mark(pid: int, mark: str) -> bool:
-    """The arguments come first and could name the folder too, for example in `ls <folder>` of a
-    person. Only what stands after them is the environment."""
-    arguments = ask(["ps", "-ww", "-o", "command=", "-p", str(pid)]).rstrip()
-    whole = ask(["ps", "-Eww", "-o", "command=", "-p", str(pid)])
-    return whole.startswith(arguments) and mark in whole.removeprefix(arguments)
+# Every mark is a random name. A short one would stand in the HOME of the person's own programs.
+SHORTEST_MARK = 32
+# A program that is being stopped may start another one, so look again a few times.
+ROUNDS = 3
 
 
 @dataclass
@@ -82,51 +59,23 @@ class _Touching:
     using: set[int] = field(default_factory=set)
     holding: set[int] = field(default_factory=set)
 
-    def add(self, pid: int, kind: str, name: str, mark: str, pipes: Collection[str]) -> None:
-        if name in pipes:
-            self.holding.add(pid)
-        elif mark in name:
-            (self.standing if kind == "cwd" else self.using).add(pid)
-
 
 def _touching(pids: Collection[int], mark: str, pipes: Collection[int]) -> _Touching:
     """What these processes have open."""
     found = _Touching()
-    if processes.PROC.is_dir():
-        names = {f"pipe:[{number}]" for number in pipes}
-        for pid in pids:
-            place = processes.PROC / str(pid)
-            for link in (place / "cwd", place / "exe", *_listed(place / "fd")):
-                try:
-                    found.add(pid, link.name, link.readlink().as_posix(), mark, names)
-                except OSError:
-                    # intentionally ignored: it ended or belongs to another user
-                    continue
-        return found
-    if not pids:
-        return found
-    # `-nP`: no question to the network about an address or a port.
-    listing = ask(["lsof", "-nPw", "-a", "-p", ",".join(map(str, pids)), "-Fpfn"])
-    names = {f"->0x{number:x}" for number in pipes}
-    pid, kind, program = 0, "", ""
-    for line in listing.split("\n"):
-        what, value = line[:1], line[1:]
-        if what == "p" and value.isdigit():
-            pid, program = int(value), ""
-        elif what == "f":
-            kind = value
-        elif what == "n":
-            program = program or (value if kind == "txt" else "")
-            if kind == "cwd" or not program.startswith(SYSTEM_PROGRAMS):
-                found.add(pid, kind, value, mark, names)
+    ours = {("pipe", str(number)) for number in pipes}
+    for pid in pids:
+        names = set(open_names(processes.PROC, pid))
+        if names & ours:
+            found.holding.add(pid)
+        marked = {kind for kind, name in names if kind != "pipe" and mark in name}
+        if "cwd" in marked:
+            found.standing.add(pid)
+        elif marked and not any(
+            kind == "program" and name.startswith(SYSTEM_PROGRAMS) for kind, name in names
+        ):
+            found.using.add(pid)
     return found
-
-
-def _listed(folder: Path) -> list[Path]:
-    try:
-        return list(folder.iterdir())
-    except OSError:
-        return []
 
 
 @dataclass(frozen=True)
@@ -137,34 +86,62 @@ class Marked:
     suspected: tuple[Process, ...]
 
 
-def find_marked(
-    table: Table, mark: str, known: Table | None = None, pipes: Collection[int] = ()
-) -> Marked:
-    """Look for processes of this user that belong to the mark. `known` is the list from before
-    the program began: what is in there is older. Without it everything is looked at. `pipes` are
-    the numbers of outputs that somebody still holds."""
-    me = os.getuid()
-    before = known or {}
-    new = [
+def _new(table: Table, known: Table | None) -> list[Process]:
+    """The processes of this user that are not in the list from before."""
+    me, before = os.getuid(), known or {}
+    return [
         process
         for pid, process in table.items()
         if process.user == me and pid != os.getpid()
         if pid not in before or not same_start(before[pid].started, process.started)
     ]
+
+
+def _given_the_mark(pid: int, mark: str) -> bool:
+    if len(mark) < SHORTEST_MARK:
+        raise ValueError("this is no random name of ours, so it proves nothing")
+    return is_in_environment(processes.PROC, pid, mark)
+
+
+def proven(
+    table: Table, mark: str, known: Table | None = None, pipes: Collection[int] = ()
+) -> Iterator[Process]:
+    """Those of `find_marked` that are ours, each at the moment when it is proven."""
+    found: set[int] = set()
+    for process in _new(table, known):
+        if _given_the_mark(process.pid, mark) or (
+            pipes and _touching([process.pid], mark, pipes).holding
+        ):
+            found.add(process.pid)
+            yield process
+    yield from (table[pid] for pid in _started_by(found, table) - found)
+
+
+def _started_by(ours: set[int], table: Table) -> set[int]:
+    """These and what they started. Judged code can take the mark out of its environment, but not
+    change who started it."""
+    return with_children(ours, table) - {os.getpid()}
+
+
+def find_marked(
+    table: Table, mark: str, known: Table | None = None, pipes: Collection[int] = ()
+) -> Marked:
+    """Look for processes of this user that belong to the mark. `known` is the list from before
+    the program began: what is in there is older. Without it everything is looked at. `pipes` are
+    the numbers of outputs that somebody still holds. What one of ours has started is ours too."""
+    new = _new(table, known)
+    # The environment first, because some are gone a moment later.
+    given = {process.pid for process in new if _given_the_mark(process.pid, mark)}
     everyone = [process.pid for process in new]
     orphans = {item.pid for item in new if item.parent <= 1 or item.parent not in table}
-    touching = _touching(everyone, mark, pipes)
     if processes.PROC.is_dir():
         # A lost child does not always go to process 1 here: a session has its own caretaker.
-        proven = _with_mark_in_environment(everyone, mark)
         orphans = set(everyone)
-    else:
-        # Only a lost child can have left our tree unseen.
-        proven = _with_mark_in_environment(orphans | touching.standing | touching.using, mark)
-    ours = proven | touching.holding
+    touching = _touching(everyone, mark, pipes)
+    ours = _started_by(given | touching.holding, table)
     suspected = (touching.standing | (touching.using & orphans)) - ours
     return Marked(
-        tuple(process for process in new if process.pid in ours),
+        tuple(table[pid] for pid in sorted(ours)),
         tuple(process for process in new if process.pid in suspected),
     )
 
@@ -179,13 +156,12 @@ def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Proces
         members = [process for process in table.values() if process.group == identity.group]
         leader = table.get(identity.group)
         known = leader is not None and same_start(leader.started, identity.started)
-        proven = known and boot is not None and boot == identity.boot
-        (ours if proven else doubtful).update((process.pid, process) for process in members)
+        recorded = known and boot is not None and boot == identity.boot
+        (ours if recorded else doubtful).update((process.pid, process) for process in members)
     marked = find_marked(table, mark)
     ours.update((process.pid, process) for process in marked.ours)
     doubtful.update((process.pid, process) for process in marked.suspected)
-    # Judged code can take the mark out of its environment, but not change who started it.
-    ours = {pid: table[pid] for pid in sorted(with_children(ours, table))}
+    ours = {pid: table[pid] for pid in sorted(_started_by(set(ours), table))}
     return list(ours.values()), [item for pid, item in doubtful.items() if pid not in ours]
 
 
@@ -194,10 +170,13 @@ def stop_recorded(groups: list[Identity], mark: str, grace_s: float) -> list[str
     incidents: what was stopped, and what was left alone because nothing proves it."""
     stopped: list[Process] = []
     ours, doubtful = _sort(groups, mark)
-    # A program that is being stopped may start another one, so look again a few times.
-    for _ in range(3):
+    for number in range(ROUNDS):
         if not ours:
             break
+        # One that takes every place, or goes on in new processes, is not stopped one by one.
+        if number > 0 or not has_room():
+            freeze(lambda: _sort(groups, mark)[0])
+            (ours, doubtful), grace_s = _sort(groups, mark), 0.0
         stop(ours, grace_s)
         stopped += ours
         ours, doubtful = _sort(groups, mark)

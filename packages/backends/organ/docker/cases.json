@@ -1,0 +1,549 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": [],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["--privileged"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["echo", "a\u0007b"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_CONTROL"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["echo", "a\u202eb"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_HIDDEN_CHARACTER"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": "../etc",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_FOLDER"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "0:0",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_USER_ROOT"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_NAME"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_MOUNT_ROOT"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          },
+          {
+            "at": "../.env",
+            "how": "empty_file"
+          }
+        ]
+      },
+      "refuse": "ERR_MOUNT_PATH"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10,
+          "privileged": true
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10,
+          "network": "host"
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "case_id": "n-12",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10,
+          "mounts": ["/"]
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "case_id": "n-13",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/a-name-that-is-long-enough-for-the-shortest-length/python:3.12",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "case_id": "n-14",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 61
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "refuse": "ERR_SCHEMA_RANGE"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["pytest", "-q"],
+        "folder": ".",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/demo",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          }
+        ]
+      },
+      "answer": {
+        "argv": [
+          "run",
+          "--rm",
+          "--init",
+          "--pull=never",
+          "--log-driver=none",
+          "--name",
+          "harness-00112233445566778899aabbccddeeff",
+          "--label",
+          "harness.home=0123456789abcdef",
+          "--network=none",
+          "--user",
+          "501:20",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--security-opt=no-new-privileges",
+          "--memory=1024m",
+          "--memory-swap=1024m",
+          "--cpus=1",
+          "--pids-limit=128",
+          "--ulimit=core=0",
+          "--ulimit=nofile=4096:4096",
+          "--ulimit=fsize=4294967296:4294967296",
+          "--no-healthcheck",
+          "--tmpfs",
+          "/tmp:rw,noexec,nosuid,size=64m",
+          "--stop-timeout=5",
+          "--mount",
+          "type=bind,source=/Users/example/demo,target=/work,readonly",
+          "--workdir",
+          "/work",
+          "--entrypoint",
+          "pytest",
+          "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "-q"
+        ],
+        "teardown": ["rm", "--force", "--volumes", "harness-00112233445566778899aabbccddeeff"],
+        "timeout_ms": 600000
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "place": {
+          "kind": "container",
+          "name": "tests",
+          "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "access": "read",
+          "memory_mb": 1024,
+          "cpus": 1,
+          "pids": 128,
+          "minutes": 10
+        },
+        "argv": ["echo", "Γειά σου, κόσμε", "$HOME", "a'b\"c\\d", "δύο\nγραμμές", ""],
+        "folder": "src/μονάδες",
+        "name": "harness-00112233445566778899aabbccddeeff",
+        "home": "0123456789abcdef",
+        "user": "501:20",
+        "project": "/Users/example/έργα/εφαρμογή",
+        "mounts": [
+          {
+            "at": "",
+            "how": "read"
+          },
+          {
+            "at": "κρυφά/.env",
+            "how": "empty_file"
+          }
+        ]
+      },
+      "answer": {
+        "argv": [
+          "run",
+          "--rm",
+          "--init",
+          "--pull=never",
+          "--log-driver=none",
+          "--name",
+          "harness-00112233445566778899aabbccddeeff",
+          "--label",
+          "harness.home=0123456789abcdef",
+          "--network=none",
+          "--user",
+          "501:20",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--security-opt=no-new-privileges",
+          "--memory=1024m",
+          "--memory-swap=1024m",
+          "--cpus=1",
+          "--pids-limit=128",
+          "--ulimit=core=0",
+          "--ulimit=nofile=4096:4096",
+          "--ulimit=fsize=4294967296:4294967296",
+          "--no-healthcheck",
+          "--tmpfs",
+          "/tmp:rw,noexec,nosuid,size=64m",
+          "--stop-timeout=5",
+          "--mount",
+          "type=bind,source=/Users/example/έργα/εφαρμογή,target=/work,readonly",
+          "--mount",
+          "type=bind,source=/dev/null,target=/work/κρυφά/.env,readonly",
+          "--workdir",
+          "/work/src/μονάδες",
+          "--entrypoint",
+          "echo",
+          "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "Γειά σου, κόσμε",
+          "$HOME",
+          "a'b\"c\\d",
+          "δύο\nγραμμές",
+          ""
+        ],
+        "teardown": ["rm", "--force", "--volumes", "harness-00112233445566778899aabbccddeeff"],
+        "timeout_ms": 600000
+      }
+    }
+  ]
+}

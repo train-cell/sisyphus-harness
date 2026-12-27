@@ -26,6 +26,7 @@ pub mod loss;
 pub mod machine;
 pub mod models;
 pub mod parts;
+pub mod places;
 pub mod provider;
 pub mod review;
 pub mod sandbox;
@@ -182,6 +183,13 @@ pub fn spawn_by(
         home: app_home.to_path_buf(),
         lifeline,
     }
+}
+
+/// This program holds the other end of each connection, and macOS gives it 256 open files at first.
+pub fn more_files_for_this_test() {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+    let (_, most) = getrlimit(Resource::RLIMIT_NOFILE).expect("the limit is read");
+    setrlimit(Resource::RLIMIT_NOFILE, most.min(4096), most).expect("more open files");
 }
 
 /// Waits until a socket accepts a connection. Only a test that fails waits two minutes: other full checks can make this computer

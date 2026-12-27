@@ -34,7 +34,9 @@ harness-kernel --methods
   and `ERR_JSON_SIZE`, and the connection closes.
 - Every line is read with `parse_strict` rules: duplicate keys, NaN, numbers that overflow, nesting deeper than
   64 levels and lone surrogates are refused. The answer names the code.
-- Up to 64 clients at a time. A client beyond that gets one `ERR_TOO_MANY_CLIENTS` answer and the connection closes.
+- Up to 256 clients at a time, or a quarter of the open files that the user may have, but never fewer than 64. A client beyond that gets one `ERR_TOO_MANY_CLIENTS` answer and the connection closes. A run holds nine
+  of them as long as it works, so about 28 runs fill 256 places, and seven fill 64. Both clients of this repository ask again, with growing pauses, until
+  their time for connecting is over. A run in the background that finds no place in that time ends as `failed`.
 - A new connection must send `kernel.handshake` within 10 seconds. A handshaken connection that sends nothing for
   5 minutes is closed. A reply that cannot be written within 10 seconds closes the connection.
 - Each connection is its own thread, so a slow or half-open client blocks only itself.
@@ -170,30 +172,31 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the sixteen methods that take nothing. `repeat` is `null` for a read, and otherwise
+`[T]` for a list. `params` is `null` only for the seventeen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 88
-methods are reads, 88 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
-`trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 92
+methods are reads, 90 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+`trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (187 methods):
+Registered now, by namespace (195 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
-  `run_sandboxed` (system only), `run_part` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
+  `run_sandboxed` (system only), `run_part` (system only), `run_place` (system only, M8.2), `place_add`, `place_remove` (both owner only), `place_list`, `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`, `device_list`, `webhook_verify` (system only), `redact`, `redact_many` (both system only).
-- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
+- `guards.*`: `acquire_lock`, `release_lock`, `lock_holder` (it only looks), `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
   `set_autopromote` (on only for the owner).
 - `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
 - `run.*`: `submit`, `get`, `list`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`, `renew_token`; for a run whose worker is lost `take_over`, `close`.
 - `jobs.*` (M1.8): `start` (system only, a command that goes on after its turn), `list`, `read`, `stop` (owner or system).
-- `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
+- `tokenizer.*` (system only): `count`, `calibrate_drift`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`; for the worker of the run `weigh_request`.
+- `provider.*` (for the worker of the run): `open_request`, `read_answer`: a request to a model with the key of the owner, which stays in the kernel.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`, `list_traces`,
   `save_turn_snapshot`, `get_turn_snapshots`, `session_turns`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
@@ -202,9 +205,9 @@ Registered now, by namespace (187 methods):
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`, `last_good`,
   `restore_good`, `keep_good`, `disable_organ`, `enable_organ` (these four for the owner only).
-- `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
+- `cron.*`: `register`, `propose` (system only, for a run; the owner is asked), `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
-- `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `check_part`, `candidates`, `decision`, `reject`,
+- `promotion.*`: `propose`, `evaluate`, `ask_critic`, `ask_owner` (these four for the system only), `check_part`, `candidates`, `decision`, `reject`,
   `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
   `settle_drift`.
 - `memory.*`: `get_note`, `graph`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.

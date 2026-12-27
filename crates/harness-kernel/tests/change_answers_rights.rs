@@ -5,7 +5,7 @@
 mod common;
 
 use common::candidates::{File, written};
-use common::devices::{answer_of, connect, pair_with};
+use common::devices::{answer_with_code, connect, pair_with};
 use common::evolving::{Lab, code_of};
 use common::in_process::{call, code};
 use common::machine::{decision, ok};
@@ -133,7 +133,7 @@ fn a_change_with_new_rights_is_no_question_for_a_phone() {
         &[("SKILL.md", SKILL)],
     );
     let question = lab.step(ASK, "plain");
-    let mut yes = answer_of(&device_id, &question);
+    let mut yes = answer_with_code(&device_id, &question);
     yes["command_id"] = json!("yes");
     assert_eq!(ok(&mut device, RESOLVE, yes)["status"], "approved");
     assert_eq!(lab.status("plain"), "approved");
@@ -173,7 +173,7 @@ fn a_question_from_before_has_no_yes_of_a_phone() {
     let questions = ["cand-1", "cand-2"].map(|id| {
         let action = action_of(&app, &Way::of(&app, id).unwrap()).unwrap();
         let question = approvals.create(&action, app.ledger.now_ms(), day).unwrap();
-        json!({"approval": question.record.record})
+        json!({"approval": question.record.record, "short_code": question.short_code})
     });
     let owner_token = std::fs::read_to_string(app.home.run_dir().join("owner.token")).unwrap();
     let mut owner = said_hello(&app, owner_token.trim());
@@ -184,7 +184,7 @@ fn a_question_from_before_has_no_yes_of_a_phone() {
         ))
     };
     for question in &questions {
-        let yes = answer_of(&device_id, question);
+        let yes = answer_with_code(&device_id, question);
         assert_eq!(code(&mut device, RESOLVE, yes), HERE);
     }
     assert_eq!(
@@ -194,7 +194,7 @@ fn a_question_from_before_has_no_yes_of_a_phone() {
     // It still waits, so the phone can say no to the one, and the owner yes to the other at the computer.
     let open = call(&mut owner, "trust.approval_list", json!({}));
     assert_eq!(open["questions"].as_array().unwrap().len(), 2, "{open}");
-    let mut no = answer_of(&device_id, &questions[0]);
+    let mut no = answer_with_code(&device_id, &questions[0]);
     no["decision"] = json!("denied");
     assert_eq!(call(&mut device, RESOLVE, no)["status"], "denied");
     let yes = decision(&questions[1]["approval"]["approval_id"], true, 0);

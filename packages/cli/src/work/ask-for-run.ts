@@ -4,7 +4,7 @@
  */
 import { PassThrough, Readable } from "node:stream";
 import { readArguments } from "../arguments.ts";
-import type { Command } from "../command.ts";
+import type { Assigned, Command } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { type Io, readAll } from "../io.ts";
 import { KernelDoor } from "../kernel.ts";
@@ -24,9 +24,10 @@ export async function askForRun(
   root: string,
   words: readonly string[],
   goal: string,
+  assigned?: Assigned,
 ): Promise<BegunRun> {
   const all = ["--detach", "--json", "--project", root, ...words, "-"];
-  const { run_id, session_id } = await askCommand<BegunRun>(io, root, run, all, goal);
+  const { run_id, session_id } = await askCommand<BegunRun>(io, root, run, all, goal, assigned);
   return { run_id, session_id };
 }
 
@@ -37,6 +38,7 @@ export async function askCommand<Answer>(
   command: Command,
   words: readonly string[],
   input = "",
+  assigned?: Assigned,
 ): Promise<Answer> {
   const given = readArguments(command, [...words]);
   const [stdout, stderr] = [new PassThrough(), new PassThrough()];
@@ -51,7 +53,14 @@ export async function askCommand<Answer>(
   const output = new Output("json", stdout, stderr, io.env.HOME);
   const kernel = new KernelDoor(io.env);
   try {
-    await command.run({ given, io: own, output, kernel, look: lookOf(own, true) });
+    await command.run({
+      given,
+      io: own,
+      output,
+      kernel,
+      look: lookOf(own, true),
+      ...(assigned === undefined ? {} : { assigned }),
+    });
   } finally {
     await kernel.close();
     stdout.end();

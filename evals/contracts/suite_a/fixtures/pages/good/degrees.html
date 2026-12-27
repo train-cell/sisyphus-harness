@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Degrees</title>
+</head>
+<body>
+<h1>Degrees</h1>
+<form id="turn">
+<label for="celsius">Celsius</label> <input id="celsius" type="number">
+<button type="submit">Turn into Fahrenheit</button>
+</form>
+<p id="answer" role="status"></p>
+<button type="button" id="help">How is it counted?</button>
+<dialog id="sum" aria-labelledby="how">
+<p id="how">Times nine, by five, and 32 more.</p>
+<button type="button" id="close">Close</button>
+</dialog>
+<script>
+const by = (id) => document.getElementById(id);
+by("turn").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const celsius = parseFloat(by("celsius").value);
+  by("answer").textContent = isNaN(celsius) ? "Write a number." : `${(celsius * 9 / 5 + 32).toFixed(1)} °F`;
+});
+by("help").addEventListener("click", () => by("sum").showModal());
+by("close").addEventListener("click", () => by("sum").close());
+</script>
+</body>
+</html>

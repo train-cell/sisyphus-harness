@@ -1,0 +1,27 @@
+[
+  {
+    "name": "check_page",
+    "description": "Λέει αν μια σελίδα HTML μπορεί να εμφανιστεί: είναι ολόκληρη, ασφαλής, και ό,τι φαίνεται να δουλεύει δουλεύει. Αλλιώς απορρίπτει με κωδικό και αιτία. (Says whether an HTML page may be shown. args.html: the whole page in one file. args.strangers: texts of other people that the page shows, such as mails or file names. args.works: whether the page promises to react.)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "html": {
+          "type": "string"
+        },
+        "strangers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40
+        },
+        "works": {
+          "type": "boolean"
+        }
+      },
+      "required": ["html", "strangers", "works"],
+      "additionalProperties": false
+    },
+    "reads_only": true
+  }
+]

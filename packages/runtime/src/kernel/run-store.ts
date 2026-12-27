@@ -106,7 +106,12 @@ export interface Amount {
 
 /** How an attempt ended. What it can have used at most counts for a number that nobody knows, when it is less than the estimate. */
 export type AttemptEnd =
-  | ({ readonly outcome: "used"; readonly atMost: Amount } & Amount)
+  | ({
+      readonly outcome: "used";
+      readonly atMost: Amount;
+      /** The whole input as the provider has counted it. Null when it has not said it, and when its answer did not come to its end. */
+      readonly inputTokens: number | null;
+    } & Amount)
   | { readonly outcome: "unknown"; readonly atMost: Amount }
   | { readonly outcome: "not_made" };
 

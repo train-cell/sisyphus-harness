@@ -5,4 +5,5 @@
 
 pub mod count;
 pub mod filters;
+pub mod growth;
 pub mod search;

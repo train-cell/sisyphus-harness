@@ -1,0 +1,21 @@
+{
+  "type": "Place",
+  "expect": {
+    "code": "ERR_SCHEMA_UNIQUE",
+    "path": "/env/1"
+  },
+  "value": {
+    "kind": "remote",
+    "name": "build-box",
+    "host": "build.example.com",
+    "port": 22,
+    "user": "builder",
+    "folder": "/srv/έργα/app",
+    "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyThatNoServerHasExampleKeyThatNoSe",
+    "minutes": 30,
+    "env": [
+      "LANG",
+      "LANG"
+    ]
+  }
+}

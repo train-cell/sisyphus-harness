@@ -186,10 +186,14 @@ fn an_unreadable_job_can_be_paused_and_does_not_start() {
             member,
         );
         assert_says_unreadable(cron::begin(&ledger, &moment(&job)), member);
-        let stale = ledger.write(|tx| cron::pause_in(tx, id, Some(false)));
+        let pause = cron::Pause {
+            at_utc: "2026-12-26T10:00:00.000Z".into(),
+            by: cron::PausedBy::Owner,
+        };
+        let stale = ledger.write(|tx| cron::pause_in(tx, id, Some(false), &pause));
         assert_eq!(stale.unwrap_err().code(), "ERR_STALE_BASE");
         let paused = ledger
-            .write(|tx| cron::pause_in(tx, id, Some(true)))
+            .write(|tx| cron::pause_in(tx, id, Some(true), &pause))
             .unwrap();
         assert_eq!(paused, None, "{change}");
         assert!(!lists::cron_jobs(&ledger, 10, None).unwrap().unreadable[0].enabled);
@@ -198,6 +202,38 @@ fn an_unreadable_job_can_be_paused_and_does_not_start() {
             member,
         );
         assert!(!lists::cron_jobs(&ledger, 10, None).unwrap().unreadable[0].enabled);
+    }
+}
+
+/// A moment without anybody, or somebody without a moment, is no word about who paused the job. It is named like every other damage, and a new
+/// pause writes both halves.
+#[test]
+fn half_a_pause_is_damage_and_a_new_pause_mends_it() {
+    for change in [
+        "paused_utc = '2026-12-26T10:00:00.000Z'",
+        "paused_by = 'owner'",
+    ] {
+        let (_home, ledger) = fresh();
+        let job = register(&ledger, "μισή");
+        damage(&ledger, &job, change);
+        let page = lists::cron_jobs(&ledger, 10, None).unwrap();
+        assert!(page.items.is_empty(), "{change}: {page:?}");
+        assert!(
+            page.unreadable[0].problem.starts_with("/paused"),
+            "{change}: {}",
+            page.unreadable[0].problem
+        );
+        assert_says_unreadable(cron::begin(&ledger, &moment(&job)), "/paused");
+        let pause = cron::Pause {
+            at_utc: "2026-12-26T11:00:00.000Z".into(),
+            by: cron::PausedBy::Owner,
+        };
+        ledger
+            .write(|tx| cron::pause_in(tx, &job.job_id, Some(true), &pause))
+            .unwrap();
+        let page = lists::cron_jobs(&ledger, 10, None).unwrap();
+        assert_eq!(page.items[0].paused, Some(pause), "{change}");
+        assert!(!page.items[0].enabled, "{change}");
     }
 }
 

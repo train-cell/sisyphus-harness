@@ -22,6 +22,7 @@ import { type App, answer, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
 const PART_BYTES = 1 << 20;
+const DIGEST = /^[0-9a-f]{64}$/;
 
 /**
  * The git folder, in any letter case and at any depth: its remote addresses can hold a password. No path of the page names it, a link
@@ -228,6 +229,26 @@ export async function pictureIn(
   const place = await fileFor(server, session, run, given);
   const bytes = await reading(() => readFileBytes(place));
   if (bytes === null) throw notFound();
+  return addressOf(server, bytes);
+}
+
+/** The same for a picture that a run has kept. The kernel gives it to the project of that run and to no other one, whoever asks. */
+export async function keptPictureIn(
+  server: Server,
+  session: Session,
+  given: string,
+  sha256: string,
+): Promise<string> {
+  if (!DIGEST.test(sha256)) throw notFound();
+  const { project_id } = await runFor(session, given);
+  if (project_id === undefined) throw notFound();
+  // The store takes no more than this as one content, so the first part is all of it.
+  const whole = { project_id, sha256, offset: 0, length: PART_BYTES };
+  const part = await read(session.kernel, (kernel) => kernel.call("store.get_blob", whole));
+  return addressOf(server, Buffer.from(part.data_hex, "hex"));
+}
+
+async function addressOf(server: Server, bytes: Buffer): Promise<string> {
   const begin = bytes.subarray(0, 12).toString("hex");
   const type = PICTURES.find(([, begins]) => begins.test(begin))?.[0];
   if (type === undefined)
@@ -339,7 +360,7 @@ export function fileRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/blobs/:sha256", async (c, session) => {
     const sha256 = c.req.param("sha256") ?? "";
-    if (!/^[0-9a-f]{64}$/.test(sha256)) throw notFound();
+    if (!DIGEST.test(sha256)) throw notFound();
     const typed = c.req.query("offset") ?? "0";
     if (!/^\d{1,12}$/.test(typed)) throw badRequest("offset has to be a whole number");
     const run = await runFor(session, c.req.query("run") ?? "");

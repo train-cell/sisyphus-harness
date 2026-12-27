@@ -27,7 +27,7 @@ from harness_eval.arena.guard import Guard
 from harness_eval.arena.isolate import RunPlace, check_layout, clean_path
 from harness_eval.arena.journal import HEAD, JOURNAL, Journal, locked, write_atomically
 from harness_eval.arena.plan import Cell, RunLabels, RunSettings, plan_cells
-from harness_eval.arena.preflight import check_judge, check_tools
+from harness_eval.arena.preflight import changed_program, check_arms, check_judge, check_tools
 from harness_eval.arena.record import arena_runs, identity, new_run, utc_now
 from harness_eval.arena.resume import (
     State,
@@ -93,9 +93,19 @@ def run_suite(
     check_tools()
     labels = labels or RunLabels(suite.root.name)
     guard = Guard(suite)
-    same = identity(suite, arms, settings, labels, prices, guard.code_sha256, guard.python_sha256)
     cells = plan_cells(suite.tasks, arms, settings)
     with locked(out):
+        programs = check_arms(arms, out, tmp_base, host_env, settings.grace_s)
+        same = identity(
+            suite,
+            arms,
+            settings,
+            labels,
+            prices,
+            guard.code_sha256,
+            guard.python_sha256,
+            programs,
+        )
         journal = Journal(out)
         state = _read(journal, out, same, cells)
         if state is not None:
@@ -123,6 +133,9 @@ def run_suite(
             host_env=host_env,
             prices=prices,
             stops=stops,
+            changed=lambda: changed_program(
+                arms, programs, out, tmp_base, host_env, settings.grace_s
+            ),
         )
         ended = False
         stopped: RunStoppedError | None = None
@@ -208,7 +221,7 @@ def _run_cells(run: Run, cells: Sequence[Cell], state: State) -> None:
     """Fill every empty cell. An attempt that says nothing about its arm is made once more. When
     that fails too, the next cell has its turn and this one stays empty. When one cell after the
     other stays empty, the machine is the reason, and the run stops."""
-    number = state.next_number
+    first = number = state.next_number
     empty = 0
     for cell in cells:
         for arm in cell.order:
@@ -232,6 +245,8 @@ def _run_cells(run: Run, cells: Sequence[Cell], state: State) -> None:
                     f"{MAX_EMPTY} attempts one after the other could not be made: {ended.again}; "
                     "repair the cause and run the same command again",
                 )
+    if number > first and (problem := _other_program(run)) is not None:
+        run.journal.append("invalid", reason=problem, utc=utc_now())
 
 
 def _problems(run: Run) -> tuple[str, ...]:
@@ -240,9 +255,20 @@ def _problems(run: Run) -> tuple[str, ...]:
     if problem is not None:
         return (problem,)
     _check_room(run.place.base, run.out)
+    if (problem := _other_program(run)) is not None:
+        return (problem,)
     if run.stops is not None and (reason := run.stops()):
         raise RunStoppedError("ERR_RUN_STOPPED", reason)
     return ()
+
+
+def _other_program(run: Run) -> str | None:
+    """Why the attempts of an arm would be of two programs. A program that cannot say now which one
+    it is stops the run: when it is built again, the same command goes on."""
+    try:
+        return None if run.changed is None else run.changed()
+    except ArenaError as error:
+        raise RunStoppedError(error.code, error.message) from error
 
 
 def _check_room(*folders: Path) -> None:

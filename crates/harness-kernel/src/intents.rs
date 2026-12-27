@@ -46,7 +46,12 @@ pub fn recover(home: &Home, ledger: &Ledger, store: &Store) -> io::Result<Recove
 }
 
 /// The methods whose act takes long. While the kernel runs their open intent belongs to a command that runs.
-const LONG: [&str; 3] = ["trust.run_sandboxed", "jobs.start", "trace.export_run"];
+const LONG: [&str; 4] = [
+    "trust.run_sandboxed",
+    "trust.run_place",
+    "jobs.start",
+    "trace.export_run",
+];
 
 /// The same for the acts of `methods::guarded::once`, while none of them runs.
 pub fn recover_guarded(home: &Home, ledger: &Ledger) -> io::Result<Recovered> {

@@ -202,6 +202,29 @@ fn who_used_what_an_edit_took_away_is_still_known() {
     assert_eq!(refused(&mut desk, &now), "ERR_CODE_UNKNOWN");
 }
 
+/// The text of an earlier time comes with the question and not from the disk, so nothing else has looked at its size.
+#[test]
+fn an_earlier_text_that_is_too_large_is_not_read_and_the_answer_says_so() {
+    let project = project();
+    let mut desk = Desk::new(project.root().canonicalize().unwrap());
+    let mut ask_with = |filler: usize| {
+        let text = format!("{CODE}# {}\n", "ά".repeat(filler / 2));
+        let before = json!([{"path": "src/a.py", "text": text}]);
+        let question = json!({"op": "impact", "paths": ["src/a.py"], "hops": 1, "before": before});
+        let found = ask(&mut desk, &question);
+        let is_too_large = found["gaps"].to_string().contains("too_large");
+        (
+            found["tests"].as_array().unwrap().len(),
+            is_too_large,
+            found["is_complete"].clone(),
+        )
+    };
+    assert_eq!(ask_with(1 << 19), (1, false, json!(true)));
+    assert_eq!(ask_with(1 << 20), (0, true, json!(false)));
+    // The next question is about the file as it is.
+    assert_eq!(ask_with(0), (1, false, json!(true)));
+}
+
 #[test]
 fn wrong_questions_are_refused_and_the_next_one_is_answered() {
     let project = project();

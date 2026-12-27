@@ -412,6 +412,41 @@ describe("the pictures of the project", () => {
     expect([foreign.status, codeOf(foreign)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
+  it("that a run has kept of a web page are shown from the record, and to nobody who may not see the project", async () => {
+    await lab.run("run-with-a-screenshot");
+    const keep = async (bytes: Buffer): Promise<string> => {
+      const { sha256 } = await lab.at.system.call("store.put_blob", {
+        ...{ project_id: "demo", retention_class: "session", data_hex: bytes.toString("hex") },
+      });
+      return sha256;
+    };
+    const kept = (sha256: string, run = "run-with-a-screenshot") => ({
+      ...({ kind: "picture", run, sha256, theme: "dark", language: "el" } as const),
+    });
+    const browser = await Browser.signIn(await lab.serve({ page: BUILT }), ALL);
+    const sha256 = await keep(PNG);
+    expect(await shownBy(browser, kept(sha256))).toContain(
+      `data:image/png;base64,${PNG.toString("base64")}`,
+    );
+    const refused = async (by: Browser, given: object) => {
+      const answer = await by.post("/files/preview", given);
+      expect(answer.text).not.toContain(SECRET_VALUE);
+      return [answer.status, codeOf(answer)];
+    };
+    const words = await keep(Buffer.from("<script>alert(1)</script>"));
+    expect(await refused(browser, kept(words))).toEqual([415, "ERR_NO_PICTURE"]);
+    const says = await keep(Buffer.concat([PNG, Buffer.from(`x${SECRET_VALUE}`)]));
+    expect(await refused(browser, kept(says))).toEqual([403, "ERR_PATH_HIDDEN"]);
+    expect(await refused(browser, kept("0".repeat(64)))).toEqual([404, "ERR_NOT_FOUND"]);
+    expect(await refused(browser, kept("../a.txt"))).toEqual([404, "ERR_NOT_FOUND"]);
+    // Without its run nobody could say whose picture it is, and with a file beside it nobody knows which of both is meant.
+    const { run: _, ...alone } = kept(sha256);
+    expect((await refused(browser, alone))[0]).toBe(400);
+    expect((await refused(browser, { ...kept(sha256), path: "dir/point α.png" }))[0]).toBe(400);
+    const other = await Browser.signIn(browser.server, { projects: new Set(["other"]) });
+    expect(await refused(other, kept(sha256))).toEqual([404, "ERR_NOT_FOUND"]);
+  });
+
   it("are told from what only has the name of one, and the rules for every file hold for them too", async () => {
     const server = await lab.serve({ page: BUILT, ports: { ...lab.ports, project, root: folder } });
     const browser = await Browser.signIn(server, ALL);

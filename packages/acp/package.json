@@ -1,0 +1,18 @@
+{
+  "name": "@harness/acp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The ACP server for editors (plan H9): the protocol, the conversations, and what a person sees and refuses there",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./flag": "./src/flag.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
+    "@harness/protocol": "workspace:*",
+    "@harness/tools": "workspace:*"
+  }
+}

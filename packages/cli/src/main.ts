@@ -9,6 +9,7 @@ import { EXIT, EXIT_MEANING, type ExitCode, exitOfError } from "./exit.ts";
 import { find } from "./find.ts";
 import type { Io } from "./io.ts";
 import { KernelDoor } from "./kernel.ts";
+import { nextStepOf } from "./kernel-start.ts";
 import { Output } from "./output.ts";
 import { lookOf } from "./show/look.ts";
 import { hasTerminal, tui } from "./tui/command.ts";
@@ -54,6 +55,8 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     // What a stopped part says of itself helps nobody, unless it is an error with a name.
     const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
     output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
+    const next = isStopped ? null : nextStepOf(error, io.env);
+    if (next !== null) output.note(next);
   }
   await kernel?.close();
   await output.flush();

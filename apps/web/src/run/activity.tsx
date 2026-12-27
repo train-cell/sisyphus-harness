@@ -352,7 +352,15 @@ function CallLine({ call, runId }: { call: Call; runId: string }) {
           {call.isInside && <span className="text-muted"> · {words.call.inside}</span>}
         </State>
       </p>
-      {call.answer !== null && <Output runId={runId} handle={call.answer} of={name} isMessage />}
+      {call.answer !== null && (
+        <Output
+          runId={runId}
+          handle={call.answer}
+          of={name}
+          isMessage
+          isBrowser={call.tool === "browser"}
+        />
+      )}
     </Entry>
   );
 }

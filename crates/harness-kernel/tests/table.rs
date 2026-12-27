@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
-const MISSING_UNTIL: &[(&str, &str)] = &[("tokenizer.calibrate_drift", "M5.6")];
+const MISSING_UNTIL: &[(&str, &str)] = &[];
 
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
@@ -35,6 +35,10 @@ const ADDED: &[(&str, &str)] = &[
     ("codeidx.talk_server", "M1.6"),
     ("ledger.outbox_pending", "M1.8"),
     ("trust.device_list", "M6.2"),
+    ("trust.place_add", "M8.2"),
+    ("trust.place_list", "M8.2"),
+    ("trust.place_remove", "M8.2"),
+    ("trust.run_place", "M8.2"),
     ("trust.webhook_verify", "M6.2"),
     ("trust.redact", "M6.2"),
     ("trust.redact_many", "M7.1"),
@@ -96,6 +100,9 @@ const ADDED: &[(&str, &str)] = &[
     ("jobs.read", "M1.8"),
     ("jobs.start", "M1.8"),
     ("jobs.stop", "M1.8"),
+    ("cron.propose", "M6.5"),
+    ("guards.lock_holder", "M6.5"),
+    ("tokenizer.weigh_request", "M5.6"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.
@@ -317,8 +324,8 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 #[test]
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
-    // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
-    // commands keeps a digest of each request and the whole answer, the two that talk with a program which remembers what was said,
+    // whose key is its content (`store.put_blob`), the one that ends the kernel, the three that carry a secret, because the log of
+    // commands keeps a digest of each request and the whole answer, the one that takes a place away, the two that talk with a program which remembers what was said,
     // the two that talk with a provider, which would bill the same question again, and the three of a measurement, which lives in the
     // memory of its connection.
     let not_safe: Vec<&str> = METHODS
@@ -333,6 +340,8 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
             "ability.begin_exam",
             "ability.judge",
             "ability.end_exam",
+            "trust.place_add",
+            "trust.place_remove",
             "trust.secret_set",
             "trust.device_pair",
             "codeidx.open_server",

@@ -605,7 +605,7 @@ fn begin(home: &Home, program: &std::path::Path, env: &[(&str, &str)]) -> Kernel
     let passphrase = home.marker("passphrase");
     let mut all = vec![
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
-        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ("HARNESS_KEEP_AWAKE", super::machine::KEEPS_AWAKE),
         ("HARNESS_CLOCK", clock.to_str().unwrap()),
     ];
     all.extend(env);

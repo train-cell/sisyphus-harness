@@ -1,8 +1,7 @@
 //! Patterns of file names in the two forms that a sandbox needs: a regular expression for the macOS profile, and a check for
 //! a walk through a folder.
 
-use crate::rules::Pattern;
-use crate::text::{Star, fold, glob_matches, may_fit};
+use crate::text::{Pattern, Star, fold, glob_matches, may_fit};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
@@ -145,10 +144,10 @@ pub(super) fn ways(patterns: &[Pattern]) -> Vec<Pattern> {
 }
 
 /// Patterns in the spelling in which names are compared. A project can have a hundred thousand files, so this is made once for all of them.
-pub(super) struct Folded(Vec<Pattern>);
+pub(crate) struct Folded(Vec<Pattern>);
 
 impl Folded {
-    pub(super) fn of<'a>(patterns: impl IntoIterator<Item = &'a Pattern>) -> Self {
+    pub(crate) fn of<'a>(patterns: impl IntoIterator<Item = &'a Pattern>) -> Self {
         let composed = |exception: &String| exception.nfc().collect();
         let all = patterns
             .into_iter()
@@ -157,7 +156,7 @@ impl Folded {
     }
 
     /// True when a path of a project is one of these files.
-    pub(super) fn fits(&self, relative: &str) -> bool {
+    pub(crate) fn fits(&self, relative: &str) -> bool {
         let folded = fold(relative);
         let is_open = |unless: &[String]| {
             let composed: String = relative.nfc().collect();
@@ -174,7 +173,7 @@ impl Folded {
 
 /// The files and folders below `root` that fit, found by walking through it. Links are not followed. The answer is nothing
 /// when the folder is too large or cannot be read, because then a file could be missed.
-pub(super) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf>> {
+pub(crate) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf>> {
     let patterns = Folded::of(patterns);
     let mut found = Vec::new();
     let mut waiting = vec![root.to_path_buf()];
@@ -188,7 +187,13 @@ pub(super) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf
             }
             let path = entry.path();
             let relative = path.strip_prefix(root).ok()?.to_str()?;
-            if patterns.fits(relative) {
+            // Patterns are written with `/`. Windows joins names with `\`, which is a letter like any other elsewhere.
+            let is_closed = if cfg!(windows) {
+                patterns.fits(&relative.replace('\\', "/"))
+            } else {
+                patterns.fits(relative)
+            };
+            if is_closed {
                 found.push(path);
             } else if entry.file_type().ok()?.is_dir() {
                 waiting.push(path);

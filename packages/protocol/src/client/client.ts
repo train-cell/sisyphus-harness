@@ -3,10 +3,11 @@
  * handshake, and sends typed calls. Every call is checked before it is sent and its answer before it is returned.
  * A call is sent again only when it repeats: a write with a command ID or a key is sent again with the same ID after a
  * lost connection, until the call's deadline. Reads, not_safe writes and every kernel answer are never repeated by the
- * client. `follow` reconnects for itself, as it reads.
+ * client; only a connection that found no place at the kernel is asked for again. `follow` reconnects for itself, as it reads.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { ContractTypes } from "../contracts.generated.ts";
 import { ContractError } from "../errors.ts";
@@ -30,6 +31,10 @@ export const DEFAULT_CONNECT_DEADLINE_MS = 5_000;
 export const DEFAULT_CALL_DEADLINE_MS = 10_000;
 /** So many tokens of a file are tried for one connection. A kernel that starts more often than that has another problem. */
 const TOKEN_ATTEMPTS = 5;
+/** The pauses of a client that finds no place at the kernel: the first one, and the longest one. */
+const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [20, 250];
+/** So many connections of one client may be lost before the kernel has said a word to it. */
+const MOST_LOST = 3;
 /** A blob is read in ranges of this size; its hexadecimal form stays far below the 4 MiB line limit. */
 export const BLOB_RANGE_BYTES = 1 << 20;
 
@@ -67,8 +72,45 @@ type Handshake = ContractTypes["HandshakeReply"];
 const handshakeCheck = contract("HandshakeReply");
 type Notify = (method: string, params: JsonValue) => void;
 
-/** Opens a socket and makes the handshake. A protocol major that is not ours is refused before any call. */
+/**
+ * Opens a connection. A kernel with as many clients as it takes refuses one more before it reads a word of it. A run holds nine as
+ * long as it works, so a few dozen runs are enough for that. So the client asks again until its time for connecting is over. The
+ * pauses grow and are never the same for two clients, so those that wait do not all come at once.
+ *
+ * The kernel closes as soon as it has refused. A client that writes its first line only after that hears of the end alone, because Node throws
+ * away what was not read when a write breaks. A handshake does nothing that counts, so it is made again after such an end too: a few times, or
+ * as long as it waits when the kernel has said before that it is full.
+ */
 async function openHandshaken(
+  socketPath: string,
+  token: Token | null,
+  deadlineMs: number,
+  notify: Notify,
+): Promise<{ wire: Wire; handshake: Handshake }> {
+  const until = performance.now() + deadlineMs;
+  let lost = 0;
+  let refusal: KernelError | undefined;
+  for (let longest = FIRST_PAUSE_MS; ; longest = Math.min(2 * longest, LONGEST_PAUSE_MS)) {
+    try {
+      return await openOnce(socketPath, token, Math.max(1, until - performance.now()), notify);
+    } catch (error) {
+      const pause = longest * (0.5 + Math.random() / 2);
+      if (!(error instanceof KernelError)) throw error;
+      if (error.code === "ERR_TOO_MANY_CLIENTS") refusal = error;
+      const isLost = error.code === "ERR_CONNECTION_LOST";
+      if (isLost) lost += 1;
+      const mayGoOn = error === refusal || (isLost && (refusal !== undefined || lost <= MOST_LOST));
+      const isOver = error.code === "ERR_DEADLINE" || performance.now() + pause >= until;
+      // The time can end in the middle of a try, or with one whose words are lost. The reason is then what the kernel has said before.
+      if (isOver && (isLost || error.code === "ERR_DEADLINE")) throw refusal ?? error;
+      if (!mayGoOn || isOver) throw error;
+      await sleep(pause);
+    }
+  }
+}
+
+/** Opens a socket and makes the handshake. A protocol major that is not ours is refused before any call. */
+async function openOnce(
   socketPath: string,
   token: Token | null,
   deadlineMs: number,

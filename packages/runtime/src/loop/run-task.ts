@@ -130,12 +130,12 @@ export async function runTask(given: TaskContract, deps: RunDeps): Promise<RunRe
 /** What the record of the budget hears about an attempt. What the provider has said is kept apart from what we estimate. */
 function endOf({ attempt }: Attempted, use: AttemptUse, costUsd: number | null): AttemptEnd {
   if (!mayHaveWorked(attempt)) return { outcome: "not_made" };
-  const { usage: counts } = attempt.wire();
+  const { usage: counts, ended } = attempt.wire();
   const atMost = { tokens: use.tokens, costUsd: use.cost };
   if (counts === null) return { outcome: "unknown", atMost };
   const { inputTotal, output } = counts;
   const tokens = inputTotal === null || output === null ? null : inputTotal + output;
-  return { outcome: "used", tokens, costUsd, atMost };
+  return { outcome: "used", tokens, costUsd, atMost, inputTokens: ended ? inputTotal : null };
 }
 
 /** The budget of one attempt, and the numbers by which it was taken. */

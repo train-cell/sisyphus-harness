@@ -1,15 +1,21 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   linkSync,
+  mkdirSync,
+  mkdtempSync,
   readdirSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { lineNumbers, shortDigest } from "../src/files/edit-format.ts";
+import { readHeadInside } from "../src/files/head.ts";
 import { placeOf } from "../src/files/place.ts";
 import { partOf, removeParts, replaceFile } from "../src/files/replace.ts";
 import { linesOf, readTextFile, sha256Of, type TextFile } from "../src/files/text-file.ts";
@@ -264,5 +270,43 @@ describe("reading a file", () => {
       "ERR_PATH_CHANGED",
       "ERR_FILE_TOO_LARGE",
     ]);
+  });
+});
+
+describe("reading the head of a file of a folder", () => {
+  it("gives the first bytes of an ordinary file of the folder, and no more than were asked for", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "head-"));
+    try {
+      writeFileSync(join(folder, "a.txt"), "abcdefgh");
+      expect((await readHeadInside(folder, "a.txt", 4))?.toString()).toBe("abcd");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("gives null for a pipe, a link, a folder, a missing name and a name outside the folder, and does not wait for a pipe", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "head-"));
+    const other = mkdtempSync(join(tmpdir(), "head-other-"));
+    try {
+      writeFileSync(join(folder, "a.txt"), "x");
+      writeFileSync(join(other, "b.txt"), "y");
+      execFileSync("mkfifo", [join(folder, "pipe")]);
+      symlinkSync(join(folder, "a.txt"), join(folder, "link"));
+      symlinkSync(join(other, "b.txt"), join(folder, "outside-link"));
+      mkdirSync(join(folder, "dir"));
+      const names = [
+        "pipe",
+        "link",
+        "outside-link",
+        "dir",
+        "missing.txt",
+        `../${basename(other)}/b.txt`,
+      ];
+      for (const name of names)
+        expect([name, await readHeadInside(folder, name, 8)]).toEqual([name, null]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
+    }
   });
 });

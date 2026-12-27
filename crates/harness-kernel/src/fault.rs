@@ -20,6 +20,8 @@ pub const POINTS: &[&str] = &[
     "kernel.sandbox.after_effect",
     "kernel.sandbox.after_dispatch",
     "kernel.sandbox.after_run",
+    "kernel.container.after_record",
+    "kernel.container.after_start",
     "kernel.job.after_intent",
     "kernel.job.after_effect",
     "kernel.job.after_dispatch",

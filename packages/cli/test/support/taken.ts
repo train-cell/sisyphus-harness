@@ -8,6 +8,11 @@ import type { KernelHome } from "../../../runtime/test/support/kernel-run.ts";
 
 type Receipt = ContractTypes["ResultReceipt"];
 
+const UNKNOWN: Receipt["usage"] = {
+  ...{ input_uncached_tokens: null, input_cached_tokens: null },
+  ...{ output_tokens: null, cost_usd: null },
+};
+
 const STUBBORN = "trap '' TERM; while :; do echo a >> src/log; sleep 0.1; done";
 
 /** How often the command has written. */
@@ -54,6 +59,7 @@ export async function ends(
   grant: RunGrant,
   terminal_state: "failed" | "cancelled",
   state_reason: string,
+  usage: Receipt["usage"] = UNKNOWN,
 ): Promise<Receipt> {
   const store = await KernelRunStore.connect({ appHome: at.home, grant });
   try {
@@ -66,10 +72,7 @@ export async function ends(
       ...{ approvals: [...approvals], outstanding_effects: [...openEffects] },
       ...{ base_revision: contract.base_revision, started_utc: created_at },
       finished_utc: new Date().toISOString(),
-      usage: {
-        ...{ input_uncached_tokens: null, input_cached_tokens: null },
-        ...{ output_tokens: null, cost_usd: null },
-      },
+      usage,
     });
   } finally {
     await store.close();
