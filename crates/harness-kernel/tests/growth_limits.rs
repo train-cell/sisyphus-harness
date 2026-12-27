@@ -162,6 +162,25 @@ fn nothing_of_an_answer_stays_in_memory_for_a_row() {
     assert_eq!(rows(&world).len(), 1);
 }
 
+/// A model can write about its window in an answer. Only the words of a refusal say that a request was too long.
+#[test]
+fn an_answer_about_the_context_window_is_no_refusal() {
+    let provider = Provider::saying(answer("200 OK", "", "{\"text\": \"the context window\"}"));
+    let (world, mut worker) = asking(&provider.address());
+    let entry = reserved(&world, 1, "cloud", "big");
+    let id = carried(&world, &mut worker, &entry);
+    let flight = world.app.flights.get(RUN, 0, &id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while flight
+        .take(1 << 16, Duration::from_millis(50))
+        .end
+        .is_none()
+    {
+        assert!(Instant::now() < deadline, "the answer has no end");
+    }
+    assert!(!flight.was_too_long());
+}
+
 /// The reserve of the disk is for the end of what has begun (Appendix A, "Storage limits"). The settlement is that, and the row is not.
 #[test]
 fn on_a_full_disk_the_money_is_settled_and_no_row_is_written() {
