@@ -234,7 +234,7 @@ Several of the open parts are written. Some wait for a review, others for the la
 
 Every finished part has a page in [docs/trace](docs/trace) that links each demand of the plan to its code, its test and its result, and
 `scripts/trace.py` checks these links. Most of the code was written and reviewed by language models (Claude) under the direction of one
-person, and the commits say so.
+person.
 
 ## Documentation
 

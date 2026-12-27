@@ -83,11 +83,13 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 
 Since 2026-12-25 the project has a private repository (D64). The remote is called `origin`.
 
-- The local `main` is where chunks land, as before. GitHub gets it as the branch `version-0`: `git push origin main:version-0`. Push after a
-  landing, when `scripts/trace.py` has no problem but the one named below, and never with `--force`.
-- `main` on GitHub belongs to the owner. One pull request leads from `version-0` to it, and only the owner merges it. After a merge:
-  `git fetch origin && git merge --ff-only origin/main`, then go on. When something has landed here since the pull request, that is refused;
-  then join it with an ordinary merge, `git merge origin/main`, and never with a rebase.
+- The local `main` is where chunks land, as before. Since 2026-12-27 GitHub gets it as the branch `version-0.5`:
+  `git push origin main:version-0.5`. The owner chose the name, because the MVP is not reached yet. The branch `version-0` stays where it is,
+  at the state of 2026-12-26 (78de4ee3f), and gets nothing new. Push after a landing, when `scripts/trace.py` has no problem but the one named
+  below, and never with `--force`.
+- `main` on GitHub belongs to the owner, and only the owner merges into it. Pull request 2 leads from `version-0` to it and is open.
+  `version-0.5` holds all of it and goes on from there. After a merge: `git fetch origin && git merge --ff-only origin/main`, then go on. When
+  something has landed here since the pull request, that is refused; then join it with an ordinary merge, `git merge origin/main`, and never with a rebase.
 - Tags of build gates go up one by one: `git push origin m1-build`. Never all tags or all branches at once.
 - Before each push the whole history that goes up is looked through for private data, not only the last state: `scripts/scan_private.py` reads files,
   and a commit that took something away still holds it.
@@ -112,36 +114,42 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-26, after the landing of M7.3, M7.5, M8.4 and of gate M4. 47 of 61 chunks are on main. Build gates M0 to M4 have passed
-(tags `m0-build` to `m4-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
+State of 2026-12-27, 02:45. The owner stopped the build here, because the limit of the week was nearly used up. Nothing runs, every agent has
+committed and written down where it stands, and a new session goes on. 47 of 61 chunks are on main. Build gates M0 to M4 have passed (tags
+`m0-build` to `m4-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
 Decision D54: finished chunks land as one batch, all or none. The last full check was green, on e7b0306c: 16,619 tests, and 15,814 of them once
-more without a network. README and CHANGELOG have changed since then, and they count as checked
+more without a network. README, CHANGELOG and this page have changed since then, and they count as checked
 files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
 The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
-computer). In short: the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
-check in a fresh clone, one large verification of everything against the plan and beside four other harnesses, and `docs/MORNING-REPORT.md`.
+computer), and the word of each agent in `.cache/briefs/stop-*.md`. In short: the rest of M5, M6, M7 and M8, the final audit, rounds of
+improvement, a check in a fresh clone, one large verification of everything against the plan and beside four other harnesses, and
+`docs/MORNING-REPORT.md`.
 
-| Branch | What | State |
-|---|---|---|
-| `build/M5.2` | gap detector and `/grow`, with scenario A3 (`build/A3`, reviewed) | its review and repair are at work |
-| `build/M5.3-judge` | the harness changes its own program | the repairs of its judge (D69) are nearly done; then the second review |
-| `build/M5.5`, `build/M5.5-export` | overlay of a person, updates, export (D63) | reviewed; one repair of a test waits for the owner, see below |
-| `build/M5.6` | the count of tokens learns from what a provider reports | at work |
-| `build/new-structure` | scenario G2: the harness gets a reader for a language that it did not know | built, with two cases of suite B; needs two reviews |
-| `build/M6.4` | WhatsApp with a played transport, and the answer to a change of the harness on it (D67) | all reviews done; it lands with M6.5. No real account is ever paired here |
-| `build/M6.5`, `build/M6.5-worker` | the program that stays on, jobs with a time in the terminal, away mode; the worker of the jobs and its half in the kernel | the first part is at work; the second is built, its review is at work |
-| `build/M7.4` | the pages about what the harness has learned | at work |
-| `build/M7.6` | the page for a phone | at work |
-| `build/M7.7`, `build/apps-ring0` | desktop app, and the rule that no app can take the place of the kernel | the app is reviewed, and the rule once; its second review is at work |
-| `build/otlp` | the optional forwarding of spans to a collector (D72) | at work |
-| `build/M8.1` | release, install, upgrade and going back | reviewed and repaired; 12 of its 44 rows wait for other parts |
-| `build/M8.2`, `build/M8.2-wired` | containers and a remote host; an editor and a browser as places to work | both are joined to the program; the first of two reviews is at work for each |
-| `build/M8.3` | the guides, in English and Greek | written; needs its review and the rows that wait for M8.1 |
-| `build/M8.5` | Windows (D68) | the rules, the calls and the workflow are built and type-checked for Windows here; nothing ever ran there; one of two reviews is done |
-| `build/turn-speed` | a turn waits less for the disk (D70) | built; the first of two reviews is at work |
-| `build/live-arm` | the harness itself as an arm of the Arena with a real model | built and tested with a played model; both reviews done |
-| `build/after-M2` | repairs after gate M2 | built, needs its review |
+A commit whose title begins with `wip:` holds work whose tests were not seen green. All branches in this table are only on this computer.
+
+| Branch | Commit | What | State |
+|---|---|---|---|
+| `build/next-5` | 99e40745c | the next batch: M7.7, M8.5, both halves of M8.2, M5.2 with scenario A3, repairs after gate M2, the list of processes | joined, types and lint clean; its tests have not run together yet |
+| `build/M8.2` | eff4d1e8b | containers and a remote host, five repairs of the last review (`wip`) | newer than the batch; the repairs need one more reader and a run |
+| `build/M8.2-wired` | d3199be11 | an editor and a browser as places to work | both reviews done, in the batch |
+| `build/M7.7`, `build/M8.5` | caebee511, ff6c0e342 | desktop app; Windows (D68) | reviewed, in the batch. Nothing of M8.5 ever ran on a real Windows |
+| `build/M5.2` | ff156b69d | gap detector and `/grow` (`wip`: papers) | newer than the batch; the second review is nearly done. Scenario G1 as one whole run is still to be built |
+| `build/arena-table` | 18a547d58 | the runner of the Arena asks the system itself which processes exist | newer than the batch; first review yes, second one just begun, with seven suspicions |
+| `build/M5.3-judge` | 0f22ddca6 | the harness changes its own program: its judge (D69, `wip`) | the second review has not ended: three tests are red, most tests of the whole judge have to run; then a third reader |
+| `build/new-structure` | b124e39db | scenario G2: a reader for a language that the harness did not know | the first review found wrong answers of the new reader; eleven points are open |
+| `build/M5.5`, `build/M5.5-export` | e5768a040, 33a8fac46 | overlay of a person, updates, export (D63) | reviewed; one repair of a test waits for the owner, see below |
+| `build/M5.6` | 590911647 | the count of tokens learns from what a provider reports | built; the first review has to see four tests green, then the second one |
+| `build/state-before` | 123ea6ae0 | the ledger knows in which state a part was before it was put away | built, needs two reviews |
+| `build/M6.4` | 4470ce4b4 | WhatsApp with a played transport, and the answer to a change of the harness on it (D67) | all reviews done; it lands with M6.5. No real account is ever paired here |
+| `build/M6.5-worker` | d5cb31fde | the program that stays on, jobs with a time, away mode (`wip`) | built but for one row; its last tests have to run |
+| `build/M7.4-pages` | 57e756802 | the pages about what the harness has learned (`wip`) | built; one test, one join and the rows of the trace are open, then its review |
+| `build/M7.6` | 4c85c166b | the page for a phone (`wip`) | built for the most part; five rows open, then its review |
+| `build/otlp` | 2e192cf86 | the optional forwarding of spans to a collector (D72) | first review yes; second one yes once its last runs are green |
+| `build/monitor` | 2ac48fa22 | loaded models, speed and queue in the Studio (`wip`) | half built |
+| `build/extras-1` | e7c076c20 | small things that other harnesses have: `bench lower`, `@` files, a sign at the end, own keys (`wip`) | the first is done, the others are written and were never run |
+| `build/M8.1` | 1a5baa67b | release, install, upgrade and going back | reviewed and repaired; 12 of its 44 rows wait for other parts |
+| `build/M8.3` | bc00278c0 | the guides, in English and Greek | written; needs its review and the rows that wait for M8.1 |
 
 Not begun: M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`, for the
 gates in `.cache/briefs/gate-<stage>-now.md`.
@@ -154,7 +162,7 @@ The whole plan was read against the work on 2026-12-25. These demands had been f
 - `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
   little any more. What it found missing in `policy/ring0.toml` and in the git hook is repaired since gate M1 (D65). "Local" in the
   switch for automatic promotion still means only "has the token of the owner".
-- §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is not (D72). Nothing clears old frames and spans
+- §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is built on `build/otlp` (D72). Nothing clears old frames and spans
   by itself yet (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
 - Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
@@ -185,6 +193,14 @@ The permission system of the build refused these steps, and nobody does them in 
   `git`, `packages/runtime/test/support/programs.ts`, and the tests of learning (`packages/runtime/test/learning/`) with the real kernel and
   its sandbox, one of them with a dangerous command that the kernel has to refuse. Until then those tests keep their stand-ins, and the list
   `LATER` of the check names them.
+
+These things were not refused, and they wait for the owner's word too:
+
+- A leftover of an old test still runs: program 53641, `Python -E -s -S -B cases.py`, since 2026-12-26, 11:50. It was not stopped, because it
+  may only be ended on the owner's word. `build/arena-table` repairs the cause.
+- A review of M5.6 ran tests with a release kernel by mistake (2026-12-26, 23:45). A release kernel keeps secrets in the login keychain, so a
+  made-up entry `cloud-key` of the service `dev.localhost.sisyphus` may be there. Nobody has looked or deleted.
+- Whether the unfinished branches go to GitHub too, as a second copy. Until then they are only on this computer.
 
 ## Incident of 2026-12-23, 16:24
 
