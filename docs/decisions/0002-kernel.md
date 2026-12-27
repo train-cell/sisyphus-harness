@@ -472,6 +472,11 @@ Rules:
   counts for nothing. The IDs stand in lists and never as names of members, because the ledger keeps no member that is named like a
   credential, and a skill may be called `skill.api-key-rotation`.
 - **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
+- **An organ that came back.** The account also has the state before the last change (`state_before`, migration 25). The ledger writes it by itself
+  in the same statement, so the curator has no word about it. It is `archived` or `disabled` when the organ was away. It is absent for a new
+  account and for one that an older program wrote: then nobody knows, and nobody may say that it came back. The store writes no account, so
+  `store.disable_organ` and then `store.enable_organ` leave no trace when the curator has not looked in between. Its own way back
+  (`Homeostasis.restore`) tells the account first that the part was away.
 
 `tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
 each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek

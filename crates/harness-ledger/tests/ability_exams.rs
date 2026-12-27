@@ -164,6 +164,7 @@ fn a_receipt_from_before_gives_nothing() {
          ALTER TABLE arena_runs DROP COLUMN told_utc;
          ALTER TABLE evolution_candidates DROP COLUMN is_untried;
          ALTER TABLE ability_receipts DROP COLUMN exam_number;
+         ALTER TABLE organ_metrics DROP COLUMN state_before;
          DROP TABLE ability_exams;
          DELETE FROM schema_migrations WHERE version >= 14;
          PRAGMA user_version = 13;",

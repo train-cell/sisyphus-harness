@@ -142,13 +142,14 @@ fn an_older_ledger_gets_the_table_and_loses_nothing() {
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute_batch(
         "DROP TABLE token_pairs;
-         DELETE FROM schema_migrations WHERE version = 24;
+         ALTER TABLE organ_metrics DROP COLUMN state_before;
+         DELETE FROM schema_migrations WHERE version >= 24;
          PRAGMA user_version = 20;",
     )
     .unwrap();
     drop(raw);
     let ledger = open_at(&home.ledger_path());
-    assert_eq!(ledger.schema_version().unwrap(), 24);
+    assert_eq!(ledger.schema_version().unwrap(), 25);
     keep(&ledger, &model("m", "1"), &pair(Some(12))).unwrap();
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     let count = |sql: &str| raw.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
