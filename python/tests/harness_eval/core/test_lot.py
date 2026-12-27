@@ -86,6 +86,7 @@ def test_never_a_yes_for_a_test_that_says_no_when_its_turn_has_come() -> None:
         try:
             said, _ = lot.ask_twice(OLD, mistakes(20), [])
         except KnowsTheRightOne:
+            # intentionally ignored: it has said no to the right version, so this trial got nowhere
             continue
         enough += sum(bool(lot.noes(said[what])) for what in mistakes(20)) >= 16
     assert enough < 15
