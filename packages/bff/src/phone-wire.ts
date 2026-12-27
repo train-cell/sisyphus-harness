@@ -1,0 +1,77 @@
+/** What only the page of a paired phone is told (plan H13, H15 "Mobile"). The page imports this file, so nothing of Node may stand here. */
+
+/** How a paired phone stands to the questions of its owner. */
+export interface PhoneStanding {
+  /** Whether the owner lets this phone answer for them now. A phone that may not only reads. */
+  readonly acts: boolean;
+  /** How many questions wait that this phone cannot answer. It is told their number and nothing else of them. */
+  readonly at_computer: number;
+  /** The questions of this phone in which a stored secret is hidden. Nobody says yes here to what they cannot read. */
+  readonly hidden: readonly string[];
+}
+
+/** Why the lines of a change are not all shown on a phone. */
+export type ChangeNotShown = "too_big" | "not_text" | "secret" | "hidden" | "program";
+
+/**
+ * A change of the harness as a phone shows it before its owner answers (D67): what was measured of it, the word of the critic, and every
+ * line. A number that nobody has measured is null.
+ */
+export interface ChangeCard {
+  readonly change_id: string;
+  readonly part: string;
+  readonly ring: string;
+  readonly kind: { readonly en: string; readonly el: string };
+  readonly regression: "passed" | "failed" | "open" | "not_needed" | null;
+  readonly critic: "approve" | "reject" | null;
+  readonly trial_cost_usd: number | null;
+  readonly saving_30d_usd: number | null;
+  /** All of the lines, or null: a part of them is never shown as if it were everything. */
+  readonly lines: readonly string[] | null;
+  readonly why: ChangeNotShown | null;
+}
+
+/** The most lines of a change, and the most letters in them, that a phone shows. More than this is read at the computer. */
+export const MOST_CHANGE_LINES = 400;
+export const MOST_CHANGE_LETTERS = 40_000;
+
+/** The channel to the owner's messenger: switched off, on and not paired, paired and not connected, or connected. */
+export type ChannelState = "off" | "not_paired" | "waiting" | "connected";
+
+/** What the status of the phone says. A part that could not be read now is null, and the page says so of that part alone. */
+export interface PhoneStatus {
+  readonly away: { readonly is_on: boolean; readonly until_utc: string | null } | null;
+  readonly switches: {
+    readonly evolution_enabled: boolean;
+    readonly growth_enabled: boolean;
+  } | null;
+  /** Each number is null when this computer does not tell it. */
+  readonly machine: {
+    readonly memory_free_percent: number | null;
+    readonly memory_total_bytes: number | null;
+    readonly gpu_busy_percent: number | null;
+  } | null;
+  /** The models that the servers on this computer answer with now. */
+  readonly models: readonly string[] | null;
+  /** The jobs that are on, the next one first: their names and their next moments, and nothing of what they do. */
+  readonly jobs: {
+    readonly next: readonly { readonly name: string; readonly next_utc: string | null }[];
+    readonly more: boolean;
+  } | null;
+  readonly channel: ChannelState | null;
+}
+
+/** The longest recording of a phone, in seconds, and the most bytes that it has as the page sends it (base64 in JSON). */
+export const RECORDING_SECONDS = 60;
+export const MOST_RECORDING_BYTES = 3_900_000;
+
+/** What was heard in a recording. The words are shown to the person first, and nothing is begun with them. */
+export type Heard =
+  | {
+      readonly kind: "heard";
+      readonly text: string;
+      readonly language: "el" | "en";
+      readonly seconds: number;
+    }
+  /** Nothing was heard, and the person writes instead. The page has its own words for the code. */
+  | { readonly kind: "write"; readonly code: string };

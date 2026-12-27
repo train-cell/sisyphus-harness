@@ -10,7 +10,10 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { PhoneStanding } from "./phone-wire.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+
+export * from "./phone-wire.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -88,6 +91,8 @@ export interface SessionView {
     readonly branch: string | null;
   } | null;
   readonly command: string;
+  /** For the session of a paired phone: whether its owner lets it answer for them now. Null for the person at this computer. */
+  readonly phone: { readonly acts: boolean } | null;
 }
 
 /**
@@ -117,6 +122,11 @@ export interface OpenApprovals {
   readonly fault: string | null;
   /** The clock of the server, because the one of the browser can be wrong. */
   readonly now: string;
+}
+
+/** The same list with what a paired phone has to know of itself. Null for the person at this computer. */
+export interface QuestionList extends OpenApprovals {
+  readonly phone: PhoneStanding | null;
 }
 
 export interface RunView {

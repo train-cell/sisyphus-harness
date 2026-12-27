@@ -11,6 +11,8 @@ export {
 export type { ChangeCount, RecordedNumbers } from "./metrics.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
+  ChangeReview,
+  ChangeVersion,
   Ports,
   Project,
   Site,

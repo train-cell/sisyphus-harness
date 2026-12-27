@@ -25,6 +25,7 @@ import { deviceRoutes } from "./routes/devices.ts";
 import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { firstRoutes } from "./routes/first.ts";
+import { phoneRoutes } from "./routes/phone.ts";
 import { previewRoutes } from "./routes/previews.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
@@ -126,10 +127,14 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     ...(aliveMs === undefined ? {} : { aliveMs }),
   };
   let address: Address = addressOf(0);
+  let homeOrigin: string | null = null;
   let homeAddress: Address = addressOf(0);
+  // Known once that listener is open, and the pairing page says it to the owner only.
+  const homeOriginNow = () => homeOrigin;
   const app = appOf(
     {
       ...shared,
+      homeOrigin: homeOriginNow,
       cookie: () => `session_${address.host.split(":")[1]}`,
       home: false,
       secure: false,
@@ -164,6 +169,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     const homeApp = appOf(
       {
         ...shared,
+        homeOrigin: homeOriginNow,
         cookie: () => `session_${homeAddress.host.split(":")[1]}`,
         home: true,
         secure: true,
@@ -225,7 +231,6 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     throw error;
   }
   address = addressOf((server.address() as AddressInfo).port);
-  let homeOrigin: string | null = null;
   if (home !== undefined && homeServer !== null) {
     try {
       await new Promise<void>((done, fail) => {
@@ -287,6 +292,7 @@ function appOf(server: Server, page: Page): App {
   previewRoutes(app, server, page, new Previews(server.now));
   systemRoutes(app, server);
   cronRoutes(app, server);
+  phoneRoutes(app, server);
   providerRoutes(app, server);
   // Every other row of the table answers with its reason, and never with an empty success.
   // A static path has to come before a path with a name in it, because the first route that fits answers.

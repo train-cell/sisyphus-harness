@@ -18,10 +18,11 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/health` | nobody (no session) | yes | none | none | no | no | Health | `kernel.ping` | built |
 | `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
-| `GET /api/v1/away` | a signed-in session | yes | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
+| `GET /api/v1/mobile/status` | a signed-in session | yes | none | none | no | no | PhoneStatus: a part that could not be read now is null | `kernel.away_mode_status`, `guards.killswitch_status`, `kernel.resource_status`, `cron.list` | built |
+| `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
-| `GET /api/v1/killswitch` | a signed-in session | yes | none | none | no | no | Switches | `guards.killswitch_status` | built |
+| `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
 | `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
 | `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
@@ -81,7 +82,8 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/approvals` | a signed-in session | yes | none | none | no | no | OpenApprovals | `trust.approval_list` | built |
-| `POST /api/v1/approvals/:id/approve` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
+| `GET /api/v1/approvals/:id/change` | a signed-in session | yes | none | none | no | no | ChangeCard: without lines it says why, and the yes is said at the computer | `trust.approval_list` | built |
+| `POST /api/v1/approvals/:id/approve` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256`, `short_code` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
 | `POST /api/v1/approvals/:id/deny` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
 
 ## Time travel and blobs
@@ -178,7 +180,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/cron` | a signed-in session | yes | `limit`, `cursor` | none | no | no | CronPage | `cron.list` | built |
+| `GET /api/v1/cron` | a signed-in session | no | `limit`, `cursor` | none | no | no | CronPage | `cron.list` | built |
 | `POST /api/v1/cron` | a session started at this computer | no | none | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | built |
 | `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | `command_id`, `event` | yes | no | CronJob | `cron.trigger_now` | built |
 | `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | `command_id`, `expected` | yes | no | CronJob | `cron.pause` | built |
@@ -191,7 +193,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | yes | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
+| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
 | `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
 
 ## Voice
@@ -199,7 +201,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
-| `POST /api/v1/voice/transcribe` | a signed-in session | yes | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
+| `POST /api/v1/voice/transcribe` | a signed-in session | yes | none | `command_id`, `sound` | yes | no | Heard: the words, or the code of why there are none; `sound` is a wav of at most a minute in base64 | none | built |
 | `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
 
 ## Telemetry and hardware
@@ -209,7 +211,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/traces` | a signed-in session | no | `project_id`, `limit`, `cursor` | none | no | no | Page of TraceSummary | `ledger.list_traces` | built |
 | `GET /api/v1/traces/:traceId` | a signed-in session | no | none | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
 | `GET /metrics` | nobody (no session) | no | none | none | no | no | text of Prometheus | none | built |
-| `GET /api/v1/hardware/status` | a signed-in session | yes | none | none | no | no | HardwareStatus | `ability.hardware`, `kernel.resource_status` | built |
+| `GET /api/v1/hardware/status` | a signed-in session | no | none | none | no | no | HardwareStatus | `ability.hardware`, `kernel.resource_status` | built |
 
 ## Arena, flags and profiles
 
@@ -241,11 +243,13 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
+| `GET /api/v1/mobile/status` | a signed-in session | yes | none | none | no | no | PhoneStatus: a part that could not be read now is null | `kernel.away_mode_status`, `guards.killswitch_status`, `kernel.resource_status`, `cron.list` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/runs` | a signed-in session | yes | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
 | `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `GET /api/v1/approvals/:id/change` | a signed-in session | yes | none | none | no | no | ChangeCard: without lines it says why, and the yes is said at the computer | `trust.approval_list` | built |
 | `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
 | `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
 | `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |

@@ -4,10 +4,23 @@
  */
 import { type ApprovalQuestion, askedChange } from "@harness/protocol";
 import { textIn } from "../body.ts";
-import { ApiError } from "../errors.ts";
+import { ApiError, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
+import type { ChangeReview, ChangeVersion } from "../ports.ts";
 import { allows, type Session } from "../sessions.ts";
-import type { Decided, OpenApprovals, Question, Run } from "../wire.ts";
+import {
+  type ChangeCard,
+  type ChangeNotShown,
+  type Decided,
+  MOST_CHANGE_LETTERS,
+  MOST_CHANGE_LINES,
+  type OpenApprovals,
+  type PhoneStanding,
+  type Question,
+  type QuestionList,
+  type Run,
+} from "../wire.ts";
+import { actsNow } from "./acting.ts";
 import { idIn, requireRevision } from "./runs.ts";
 import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
 
@@ -20,8 +33,13 @@ interface Listed {
 export function approvalRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/approvals", async (c, session) => {
     const listed = await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {}));
-    return answer(c, openQuestions(session, listed, server.now()));
+    const open = openQuestions(session, listed, server.now());
+    const list: QuestionList = { ...open, phone: await standingOf(session, listed, open) };
+    return answer(c, list);
   });
+  route(app, server, "GET", "/api/v1/approvals/:id/change", async (c, session) =>
+    answer(c, await cardFor(session, idIn(c))),
+  );
   route(app, server, "POST", "/api/v1/approvals/:id/approve", (c, session, input) =>
     decide(c, session, input, true),
   );
@@ -36,11 +54,13 @@ export function approvalRoutes(app: App, server: Server): void {
       revision: requireRevision(input),
       digest: textIn(input.fields, "payload_sha256", 64),
     };
+    const typed =
+      input.fields.short_code === undefined ? null : textIn(input.fields, "short_code", 20);
     const decision = isYes ? "approved" : "denied";
     const decided = await server.commands.once(
       session,
       command_id,
-      { act: decision, approval_id, ...seen },
+      { act: decision, approval_id, ...seen, ...(typed === null ? {} : { short_code: typed }) },
       "asks",
       async (): Promise<Decided> => {
         const { approval, short_code, run } = await openQuestion(session, approval_id);
@@ -52,8 +72,24 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `only you can say yes to a program of somebody else, at a terminal: ${server.ports.command} approve ${short_code}`,
           );
-        // No route shows a device the lines of a change, and nobody says yes to what they cannot read (plan §13).
-        if (isYes && session.device !== null && askedChange(approval) !== null)
+        // Nobody says yes to what they cannot read (plan §13): neither to a question with a hidden secret in it, nor to a change of which
+        // this phone was not given every line.
+        if (
+          isYes &&
+          session.device !== null &&
+          (await server.cleaner.value(shown(approval, short_code))).isChanged
+        )
+          throw new ApiError(
+            403,
+            "ERR_NEEDS_TERMINAL",
+            `a secret is hidden in this question here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
+          );
+        if (
+          isYes &&
+          session.device !== null &&
+          askedChange(approval) !== null &&
+          given.get(session)?.has(approval.payload_sha256) !== true
+        )
           throw new ApiError(
             403,
             "ERR_NEEDS_TERMINAL",
@@ -71,6 +107,7 @@ export function approvalRoutes(app: App, server: Server): void {
                 : { kind: "device", id: session.device.id },
             decided_by_surface: session.device === null ? "studio" : "mobile",
             decision_revision: seen.revision,
+            ...(typed === null ? {} : { short_code: typed }),
             decided_utc: new Date(server.now()).toISOString(),
           }),
         );
@@ -79,7 +116,78 @@ export function approvalRoutes(app: App, server: Server): void {
     );
     return answer(c, decided, 200, decided.decision_revision);
   }
+
+  /** What a phone has to know of itself, to say why it has no button or no question. The person at this computer needs none of it. */
+  async function standingOf(
+    session: Session,
+    listed: Listed,
+    open: OpenApprovals,
+  ): Promise<PhoneStanding | null> {
+    if (session.device === null) return null;
+    const waiting = listed.questions.filter(({ approval }) =>
+      allows(session.grant, approval.project_id),
+    );
+    const looked = await Promise.all(open.questions.map((one) => server.cleaner.value(one)));
+    return {
+      acts: await actsNow(server, session),
+      at_computer: waiting.length - open.questions.length,
+      hidden: open.questions
+        .filter((_, at) => looked[at]?.isChanged === true)
+        .map(({ approval_id }) => approval_id),
+    };
+  }
+
+  /** The change of a question, exactly in the version that its seal names. What was given in full is kept: only then a phone says yes. */
+  async function cardFor(session: Session, id: string): Promise<ChangeCard> {
+    const { approval } = await openQuestion(session, id);
+    const change_id = askedChange(approval);
+    const { review } = server.ports;
+    if (change_id === null || review === undefined) throw notFound();
+    const facts = await review.present(change_id);
+    const view = await review.diff(change_id);
+    const { change: asked } = approval.payload as { readonly change?: Partial<ChangeVersion> };
+    const isAsked = (one: ChangeVersion | null) =>
+      one !== null &&
+      one.candidate_id === change_id &&
+      one.candidate_sha256 === asked?.candidate_sha256 &&
+      one.baseline_sha256 === (asked?.baseline_sha256 ?? null);
+    if (facts === null || !isAsked(facts) || (view.kind === "lines" && !isAsked(view.version)))
+      throw new ApiError(409, "ERR_STALE_BASE", "the change is not as it was asked about");
+    const why = await whyNotShown(view);
+    const lines = why === null && view.kind === "lines" ? view.lines : null;
+    if (lines !== null) {
+      const known = given.get(session) ?? new Set();
+      given.set(session, known.add(approval.payload_sha256));
+    }
+    return {
+      change_id,
+      part: facts.artifact_id,
+      ring: facts.ring,
+      kind: { en: facts.kind.en, el: facts.kind.el },
+      regression: facts.regression,
+      critic: facts.critic,
+      trial_cost_usd: facts.trial_cost_usd,
+      saving_30d_usd: facts.saving_30d_usd,
+      lines,
+      why,
+    };
+  }
+
+  async function whyNotShown(
+    view: Awaited<ReturnType<ChangeReview["diff"]>>,
+  ): Promise<ChangeNotShown | null> {
+    if (view.kind === "not_shown") return view.why;
+    const { lines } = view;
+    const letters = lines.reduce((sum, line) => sum + line.length, 0);
+    if (lines.length === 0) return "not_text";
+    if (lines.length > MOST_CHANGE_LINES || letters > MOST_CHANGE_LETTERS) return "too_big";
+    // One text, so a secret that goes over two lines is found too.
+    return (await server.cleaner.value(lines.join("\n"))).isChanged ? "secret" : null;
+  }
 }
+
+/** The questions about a change, by their digest, of which a session was given every line. They go with the session. */
+const given = new WeakMap<Session, Set<string>>();
 
 /**
  * The connection that answers a question. A paired device answers over its own connection, which the kernel checks by the device's

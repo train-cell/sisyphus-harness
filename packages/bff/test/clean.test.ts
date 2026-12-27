@@ -95,6 +95,7 @@ describe("a route that gives an answer of its own", () => {
       const server: Server = {
         ...{
           ports: { ...NO_PORTS, hasHome: false },
+          homeOrigin: () => null,
           system: null,
           cleaner: new Cleaner(null),
           now,

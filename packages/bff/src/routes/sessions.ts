@@ -10,6 +10,7 @@ import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import type { SessionList } from "../wire.ts";
+import { actsNow } from "./acting.ts";
 import { idIn, messageModeIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
@@ -17,19 +18,6 @@ import { type App, answer, route, type Server } from "./web.ts";
 const MOST_LISTED = 500;
 const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
-
-/** Whether the kernel still lets the device answer for the owner. Only the system connection of this server may ask the kernel for it. */
-async function actsNow(server: Server, deviceId: string): Promise<boolean> {
-  const line = server.system;
-  if (line === null)
-    throw new ApiError(
-      503,
-      "ERR_UNAVAILABLE",
-      "this server has no kernel to ask whether the phone may act",
-    );
-  const { devices } = await read(line, (kernel) => kernel.call("trust.device_list", {}));
-  return devices.some((device) => device.device_id === deviceId && device.acts_for_owner);
-}
 
 export function sessionRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
@@ -87,10 +75,7 @@ export function sessionRoutes(app: App, server: Server): void {
     const record = await sessionFor(server, session, idOf(idIn(c)));
     // A message starts a run, so a phone that only reads may not send one: only a phone that answers for the owner may. The mark is read
     // from the kernel now: a mark that was taken away after the phone began its session counts at once.
-    if (
-      session.device !== null &&
-      !(session.device.acts && (await actsNow(server, session.device.id)))
-    )
+    if (!(await actsNow(server, session)))
       throw new ApiError(
         403,
         "ERR_DENIED",
@@ -103,6 +88,13 @@ export function sessionRoutes(app: App, server: Server): void {
         "this session has no project, so a message has nowhere to run",
       );
     const goal = textIn(input.fields, "text", LONGEST_TEXT);
+    // A phone goes on as the conversation does. What a run may do without a question is chosen at the computer, whoever holds the phone.
+    if (session.device !== null && input.fields.mode !== undefined)
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "a phone does not choose the mode of a run. Its message goes on in the mode of the conversation",
+      );
     // Without a mode the task goes on as the conversation does. The next task of a fork names worktree.
     const mode = input.fields.mode === undefined ? undefined : messageModeIn(input.fields.mode);
     const { continueRun } = server.ports;

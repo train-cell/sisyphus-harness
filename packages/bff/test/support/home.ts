@@ -157,6 +157,17 @@ export class Phone {
     return dataOf<T>(await this.ask("GET", path));
   }
 
+  /** The path exactly as it is written, with everything that the phone shows; `changed` says something else in its place. */
+  raw(
+    method: string,
+    path: string,
+    changed: Readonly<Record<string, string>> = {},
+    body?: string,
+  ): Promise<Answer> {
+    const shown = { ...JSON_TYPE, ...this.#shown, ...changed };
+    return homeSend(this.#server, this.#certificate, method, path, shown, body);
+  }
+
   /** Holds a stream open. `ended` is done when the server closes it, and `text` is what came so far. */
   open(
     path: string,

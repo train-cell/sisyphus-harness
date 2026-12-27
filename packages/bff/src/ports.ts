@@ -6,6 +6,7 @@ import type { KernelClient } from "@harness/protocol";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
 import type { RecordedNumbers } from "./metrics.ts";
+import type { ChangeNotShown, ChannelState, Heard } from "./phone-wire.ts";
 import type {
   Begun,
   CommandLine,
@@ -420,6 +421,10 @@ export interface Site {
   readonly skills?: () => Promise<SiteMemory<SiteSkills>>;
   /** The engines of the voice program that are there and those that are not, and what speaks each language. Asking starts none. */
   readonly voiceStatus?: () => Promise<SiteMemory<SiteVoice>>;
+  /** What somebody has said in a recording of a phone, as the voice program hears it. Nothing is begun with it. */
+  readonly hear?: (sound: Uint8Array) => Promise<Heard>;
+  /** How the channel to the owner's messenger stands. It opens no connection. */
+  readonly channelState?: () => Promise<ChannelState>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
   readonly changeSkill?: (skill: string, change: SkillChange) => Promise<unknown>;
   readonly senders?: () => Promise<readonly SiteSender[]>;
@@ -590,6 +595,42 @@ export interface Ports {
   readonly talk?: Talk;
   /** The reading and the writing of the setup of the person (models, providers, persona). Without it those routes answer unavailable. */
   readonly site?: Site;
+  /** A change of the harness, as a phone may show it. Without it a phone sends its owner to the computer. */
+  readonly review?: ChangeReview;
+}
+
+/** One version of a change of the harness. */
+export interface ChangeVersion {
+  readonly candidate_id: string;
+  readonly candidate_sha256: string;
+  readonly baseline_sha256: string | null;
+}
+
+/**
+ * What a surface away from the computer may show of a change that waits for its owner. The rules for the lines are the ones of the messenger
+ * channel: all of them, or the reason why they are read at the computer.
+ */
+export interface ChangeReview {
+  readonly present: (candidate_id: string) => Promise<
+    | (ChangeVersion & {
+        readonly artifact_id: string;
+        readonly ring: string;
+        readonly kind: { readonly en: string; readonly el: string };
+        readonly regression: "passed" | "failed" | "open" | "not_needed" | null;
+        readonly critic: "approve" | "reject" | null;
+        readonly trial_cost_usd: number | null;
+        readonly saving_30d_usd: number | null;
+      })
+    | null
+  >;
+  readonly diff: (candidate_id: string) => Promise<
+    | {
+        readonly kind: "lines";
+        readonly version: ChangeVersion;
+        readonly lines: readonly string[];
+      }
+    | { readonly kind: "not_shown"; readonly why: ChangeNotShown }
+  >;
 }
 
 /** What a person says to a session beside its tasks. The same key is the same wish. */

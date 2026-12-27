@@ -3,6 +3,7 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import { textIn } from "../body.ts";
 import { SESSION_SECONDS, type Session } from "../sessions.ts";
 import type { NewSession, NewTicket, SessionView } from "../wire.ts";
+import { actsNow } from "./acting.ts";
 import { type App, answer, openRoute, type Request, route, type Server } from "./web.ts";
 
 /** What this program says of itself in the view of a session. */
@@ -16,6 +17,7 @@ export function authRoutes(app: App, server: Server): void {
       expires_at: new Date(session.expiresAt).toISOString(),
       project: project && { ...project, branch: await project.branch() },
       command: ports.command,
+      phone: session.device === null ? null : { acts: await actsNow(server, session) },
     };
   };
 

@@ -6,6 +6,7 @@
 export {
   MOST_BYTES as MOST_VOICE_BYTES,
   VOICE_FLAGS,
+  Voice,
   type VoiceFlag,
   VoiceFlags,
   VoiceProgram,
