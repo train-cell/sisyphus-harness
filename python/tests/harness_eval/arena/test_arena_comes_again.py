@@ -95,6 +95,30 @@ def test_a_lost_child_that_goes_on_in_new_ones_is_stopped_or_named(
     assert bool(result.not_stopped) == (rounds == 1)
 
 
+def test_what_a_lost_child_has_started_is_ours_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, word: str
+) -> None:
+    # The second one has nothing of ours itself, like every program of macOS. Its parent has.
+    monkeypatch.setattr(bounded, "SAMPLE_S", 60)
+    code = (
+        "import os, subprocess, sys, time\ntime.sleep(1)\nnull = subprocess.DEVNULL\n"
+        f"child = [sys.executable, '-c', 'import time; time.sleep(60)', {word!r}]\n"
+        "if os.fork() == 0:\n    os.setsid()\n"
+        "    subprocess.Popen(child, cwd='/', env={}, start_new_session=True, stdin=null,"
+        " stdout=null, stderr=null)\n"
+        "    nothing = os.open(os.devnull, os.O_RDWR)\n"
+        "    for number in range(3):\n        os.dup2(nothing, number)\n"
+        "    open('stays', 'w').close()\n    time.sleep(60)\n"
+        "while not os.path.exists('stays'):\n    time.sleep(0.01)\n"
+    )
+
+    result = go(tmp_path, code, mark=word, env={"PATH": os.defpath, "HOME": f"/tmp/{word}/home"})
+
+    assert result.exit_code == 0
+    assert len(result.leftovers) == 2
+    assert (result.not_stopped, running(word)) == ((), [])
+
+
 def test_ctrl_c_stops_a_lost_child_that_only_has_our_output(tmp_path: Path, word: str) -> None:
     code = CHILD.format(word=word, more="one", env="{}", out="None") + LEAVES
     # The runner does not look so often here, so it has not seen whose child it is.

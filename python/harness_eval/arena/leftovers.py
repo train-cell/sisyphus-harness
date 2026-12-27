@@ -107,11 +107,20 @@ def proven(
     table: Table, mark: str, known: Table | None = None, pipes: Collection[int] = ()
 ) -> Iterator[Process]:
     """Those of `find_marked` that are ours, each at the moment when it is proven."""
+    found: set[int] = set()
     for process in _new(table, known):
         if _given_the_mark(process.pid, mark) or (
             pipes and _touching([process.pid], mark, pipes).holding
         ):
+            found.add(process.pid)
             yield process
+    yield from (table[pid] for pid in _started_by(found, table) - found)
+
+
+def _started_by(ours: set[int], table: Table) -> set[int]:
+    """These and what they started. Judged code can take the mark out of its environment, but not
+    change who started it."""
+    return with_children(ours, table) - {os.getpid()}
 
 
 def find_marked(
@@ -119,7 +128,7 @@ def find_marked(
 ) -> Marked:
     """Look for processes of this user that belong to the mark. `known` is the list from before
     the program began: what is in there is older. Without it everything is looked at. `pipes` are
-    the numbers of outputs that somebody still holds."""
+    the numbers of outputs that somebody still holds. What one of ours has started is ours too."""
     new = _new(table, known)
     # The environment first, because some are gone a moment later.
     given = {process.pid for process in new if _given_the_mark(process.pid, mark)}
@@ -129,10 +138,10 @@ def find_marked(
         # A lost child does not always go to process 1 here: a session has its own caretaker.
         orphans = set(everyone)
     touching = _touching(everyone, mark, pipes)
-    ours = given | touching.holding
+    ours = _started_by(given | touching.holding, table)
     suspected = (touching.standing | (touching.using & orphans)) - ours
     return Marked(
-        tuple(process for process in new if process.pid in ours),
+        tuple(table[pid] for pid in sorted(ours)),
         tuple(process for process in new if process.pid in suspected),
     )
 
@@ -152,8 +161,7 @@ def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Proces
     marked = find_marked(table, mark)
     ours.update((process.pid, process) for process in marked.ours)
     doubtful.update((process.pid, process) for process in marked.suspected)
-    # Judged code can take the mark out of its environment, but not change who started it.
-    ours = {pid: table[pid] for pid in sorted(with_children(ours, table))}
+    ours = {pid: table[pid] for pid in sorted(_started_by(set(ours), table))}
     return list(ours.values()), [item for pid, item in doubtful.items() if pid not in ours]
 
 
