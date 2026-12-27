@@ -347,7 +347,8 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         Ending::NotMade => Outcome::NotMade,
         Ending::Unknown => Outcome::Unknown(at_most),
     };
-    write_with(
+    let entry_id = ask.entry_id;
+    let settled = write_with(
         Space::Reserve,
         context,
         "guards.settle",
@@ -367,7 +368,9 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             growth.is_settled(ledger, tx, whose, ask.input_tokens, was_made);
             to_value(&entry)
         },
-    )
+    )?;
+    context.app.flights.settled(&entry_id);
+    Ok(settled)
 }
 
 fn switches(context: &Context<'_>) -> Value {

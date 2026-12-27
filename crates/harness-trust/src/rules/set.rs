@@ -1,7 +1,7 @@
 //! Rule files: their form, the examples that they must pass, and their verdict on one command or path.
 
 use super::command::{Part, read_shell};
-use super::matching::{Names, fits_exactly, fits_loosely};
+use super::matching::{LINES, Names, fits_exactly, fits_loosely};
 use super::ring3::ring3_reason;
 use crate::error::{Code, Result, TrustError, io_error};
 use crate::paths::Access;
@@ -82,6 +82,12 @@ struct CommandForm {
     unless: Vec<String>,
     #[serde(default)]
     reads_only: bool,
+    /// Its words may be patterns for files (`*.md`).
+    #[serde(default)]
+    patterns: bool,
+    /// So many words the command has at most, with its own name.
+    #[serde(default)]
+    most_words: Option<usize>,
     #[serde(default)]
     ring_2b: bool,
     reason: String,
@@ -124,6 +130,8 @@ struct CommandRule {
     hit: Hit,
     prefix: Vec<Names>,
     unless: Vec<String>,
+    patterns: bool,
+    most_words: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -360,6 +368,21 @@ fn command_rule(form: CommandForm) -> Result<CommandRule> {
             "rule {id}: only an allowance can have unless or reads_only"
         )));
     }
+    // Nobody has written the names that a pattern finds, so a command that takes them may change nothing.
+    if form.patterns && !(is_allowance && form.reads_only) {
+        return Err(invalid(format!(
+            "rule {id}: patterns goes only with an allowance that has reads_only"
+        )));
+    }
+    let is_short = |most: usize| most < form.prefix.len();
+    if form
+        .most_words
+        .is_some_and(|most| !is_allowance || is_short(most))
+    {
+        return Err(invalid(format!(
+            "rule {id}: most_words goes only with an allowance, and counts at least its prefix"
+        )));
+    }
     if form
         .unless
         .iter()
@@ -381,6 +404,12 @@ fn command_rule(form: CommandForm) -> Result<CommandRule> {
     if prefix.is_empty() || prefix.iter().any(has_empty) {
         return Err(invalid(format!("rule {id} has an empty prefix")));
     }
+    let has_lines = |names: &Names| names.iter().any(|name| name == LINES);
+    if !is_allowance && prefix.iter().any(has_lines) {
+        return Err(invalid(format!(
+            "rule {id}: {LINES} goes only with an allowance"
+        )));
+    }
     let rule = CommandRule {
         hit: Hit {
             verdict: form.decision,
@@ -392,6 +421,8 @@ fn command_rule(form: CommandForm) -> Result<CommandRule> {
         },
         prefix,
         unless: form.unless,
+        patterns: form.patterns,
+        most_words: form.most_words,
     };
     for example in &form.fits {
         let script = read_shell(example);
@@ -480,7 +511,10 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
 impl CommandRule {
     fn fits(&self, part: &Part) -> bool {
         match self.hit.verdict {
-            Verdict::Allow => fits_exactly(&self.prefix, &self.unless, part),
+            Verdict::Allow => {
+                self.most_words.is_none_or(|most| part.words.len() <= most)
+                    && fits_exactly(&self.prefix, &self.unless, self.patterns, part)
+            }
             Verdict::Ask | Verdict::Deny => fits_loosely(&self.prefix, part),
         }
     }

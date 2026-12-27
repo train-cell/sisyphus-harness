@@ -32,6 +32,7 @@ mod sandbox_settings;
 pub mod store;
 pub mod token_count;
 pub mod tokenizer;
+pub mod trace;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
@@ -232,6 +233,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "codeidx.propose_patch" => Some(code::propose_patch),
         "codeidx.open_server" => Some(code::open_server),
         "codeidx.talk_server" => Some(code::talk_server),
+        "provider.has_begun" => Some(provider::has_begun),
+        "provider.now" => Some(provider::now),
         "provider.open_request" => Some(provider::open_request),
         "provider.read_answer" => Some(provider::read_answer),
         "ledger.session_update" => Some(ledger::session_update),
@@ -403,6 +406,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "tokenizer.discover_local" => Some(token_count::discover_local),
         "tokenizer.list_profiles" => Some(token_count::list_profiles),
         "tokenizer.weigh_request" => Some(token_count::weigh_request),
+        "trace.export_preview" => Some(trace::export_preview),
+        "trace.export_run" => Some(trace::export_run),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

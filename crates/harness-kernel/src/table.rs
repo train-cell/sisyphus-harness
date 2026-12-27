@@ -907,6 +907,12 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it says the same again to the language server, and what it had answered is gone",
         )),
+    row("provider.has_begun", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RequestBegun"))
+        .answers(Answer::Shape("RequestKnown")),
+    row("provider.now", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("ProvidersNow")),
     row("provider.open_request", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderAsk"))
         .answers(Answer::Shape("ProviderAsked"))
@@ -1145,6 +1151,14 @@ pub const METHODS: &[Spec] = &[
     row("ideas.resolve", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("IdeaMove"))
         .answers(Answer::Shape("IdeaCard"))
+        .repeats(Repeat::CommandId),
+    // Only the owner's own connection: nothing sends a trace by itself (decision D72).
+    row("trace.export_preview", OWNER, Global, false, Registered)
+        .takes(Params::Shape("TraceLook"))
+        .answers(Answer::Shape("TraceParcel")),
+    row("trace.export_run", OWNER, Global, true, Registered)
+        .takes(Params::Shape("TraceExport"))
+        .answers(Answer::Shape("TraceExported"))
         .repeats(Repeat::CommandId),
 ];
 
@@ -1849,6 +1863,23 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("places", "[StoredPlace]")],
     },
     Shape {
+        name: "TraceExport",
+        fields: &[("run_id", "string"), ("agreed_sha256", "string")],
+    },
+    Shape {
+        name: "TraceExported",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("spans", "integer"),
+            ("taken", "integer"),
+            ("outcome", "string"),
+            ("http_status", "integer|null"),
+            ("reason", "string|null"),
+            ("rejected", "integer"),
+        ],
+    },
+    Shape {
         name: "TraceList",
         fields: &[
             ("project_id", "?string|null"),
@@ -1857,8 +1888,27 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TraceLook",
+        fields: &[("run_id", "string")],
+    },
+    Shape {
         name: "TracePage",
         fields: &[("items", "[TraceSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TraceParcel",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("path", "string"),
+            ("spans", "integer"),
+            ("attributes", "[string]"),
+            ("spans_left_out", "integer"),
+            ("attributes_left_out", "integer"),
+            ("events_left_out", "integer"),
+            ("bodies", "[string]"),
+            ("sha256", "string"),
+        ],
     },
     Shape {
         name: "TraceSummary",
@@ -3424,6 +3474,26 @@ pub const SHAPES: &[Shape] = &[
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),
+        ],
+    },
+    Shape {
+        name: "RequestBegun",
+        fields: &[("run_id", "string"), ("entry_id", "string")],
+    },
+    Shape {
+        name: "RequestKnown",
+        fields: &[("is_known", "boolean")],
+    },
+    Shape {
+        name: "ProvidersNow",
+        fields: &[("providers", "[ProviderLoad]")],
+    },
+    Shape {
+        name: "ProviderLoad",
+        fields: &[
+            ("provider", "string"),
+            ("open", "integer"),
+            ("waiting", "integer"),
         ],
     },
     Shape {

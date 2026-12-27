@@ -134,8 +134,6 @@ export async function answerCommand(
       return helpText(language);
     case "screenshot":
       return say("screenshot_off", language);
-    case "away":
-      return say("away_later", language);
     case "unknown_slash":
       return say("unknown_command", language);
     case "recall":

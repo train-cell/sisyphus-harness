@@ -84,7 +84,11 @@ that a server read again, the time to the first word, and which model was chosen
 `sisyphus costs --run ID` has the same numbers.
 
 **This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
-what background work waits for. It asks only while it is open.
+what background work waits for. Below that stand your models: which one each server on this computer has in memory, how large it is and until
+when it stays, how long the last call of each model took to its first word, how many tokens a second it wrote and how long ago that was, and how
+many requests of the harness are under way and wait for a first word. A model that nobody called in the last 24 hours is "not measured today".
+A server that wants a key, or whose list does not say what is loaded, says so. A provider on the internet is never asked. While evolution waits,
+the reason stands above: the computer, or the money of the month. It asks every two seconds, only while it is open and the page is seen.
 
 ## What it can do
 
@@ -216,7 +220,7 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only reads. — Τίποτα: η σελίδα μόνο διαβάζει.
 
 ### Privacy (Απόρρητο) — `/settings/privacy`
-- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, and the tool servers. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, και ποιοι είναι οι διακομιστές εργαλείων.
+- **What it does** (Τι κάνει): Shows everything that can use the network: what it sends, where to, whether it is on now, and how to switch it off. It also names the model providers, whether each key is there, the tool servers, and the host of your collector of traces when you have set one. — Δείχνει ό,τι μπορεί να χρησιμοποιεί το δίκτυο: τι στέλνει, πού, αν είναι ανοιχτό τώρα, και πώς κλείνει. Λέει και ποιοι είναι οι πάροχοι των μοντέλων, αν υπάρχει το κλειδί τους, ποιοι είναι οι διακομιστές εργαλείων, και ποιος είναι ο συλλέκτης σου για τα traces, αν όρισες έναν.
 - **Default** (Προεπιλογή): A new profile sends nothing on its own. — Ένα νέο προφίλ δεν στέλνει τίποτα από μόνο του.
 - **Way back** (Πώς γυρίζει πίσω): The page changes nothing. Each row says how that part is switched off. — Η σελίδα δεν αλλάζει τίποτα. Κάθε γραμμή λέει πώς κλείνει εκείνο το μέρος.
 

@@ -6,8 +6,8 @@
  *
  * The words of a row are in both languages on the page, under the same key as the row's `id`.
  *
- * What is not here does not exist: the harness looks for no updates, exports no spans and sends no report of a mistake. A command of a
- * run and a hook have no network at all, because their sandbox has none.
+ * What is not here does not exist: the harness looks for no updates and sends no report of a mistake. A command of a run and a hook have
+ * no network at all, because their sandbox has none.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,9 +16,11 @@ import type { SiteNetworkRow, SiteToolServer } from "@harness/bff";
 import { GATEWAY_FLAGS } from "@harness/gateways";
 import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { isLoopback, readModels } from "../models/settings.ts";
+import { collectorIn } from "../trace/place.ts";
+import { FILE as TELEMETRY_FILE } from "../trace/words.ts";
 import { type FeatureFlag, RADAR, WHATSAPP } from "./flags.ts";
 
-export type NetworkRow = Omit<SiteNetworkRow, "on_now">;
+export type NetworkRow = Omit<SiteNetworkRow, "on_now" | "host">;
 
 export const NETWORK_ROWS: readonly NetworkRow[] = [
   {
@@ -47,6 +49,15 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     setting: "config/mcp.json",
     default: "by_setting",
     reach: "anywhere",
+    canBeOff: true,
+  },
+  {
+    // The kernel sends the steps of one run, after a yes of the person for that one run (decision D72).
+    id: "trace_export",
+    files: ["crates/harness-kernel/src/provider/transport.rs"],
+    setting: TELEMETRY_FILE,
+    default: "by_setting",
+    reach: "collector",
     canBeOff: true,
   },
   {
@@ -176,7 +187,8 @@ const isOutside = (address: string): boolean =>
 /**
  * The table as it stands at this moment. `on_now`: the row may connect without a further word of the person, because its switch is on, its
  * setting is there or its program runs. Null when the row waits for a person or a test each time, so there is no "now" of it. When every
- * provider is on this computer, the row of the providers says so.
+ * provider is on this computer, the row of the providers says so. The export of traces waits each time, too: once a file is there for it,
+ * its row has no "now", and it has a host when that file counts.
  */
 export async function networkNow(
   appHome: string,
@@ -184,6 +196,8 @@ export async function networkNow(
   servers: readonly Pick<SiteToolServer, "kind" | "runs" | "is_hidden">[],
 ): Promise<readonly SiteNetworkRow[]> {
   const { providers } = await readModels(appHome);
+  const collector = await collectorIn(appHome);
+  const telemetry = typeof collector === "string" ? null : collector;
   const isOn = (id: string) =>
     flags.some(({ flag_id, value }) => flag_id === id && value.kind === "switch" && value.value);
   const counting = servers.filter(({ is_hidden }) => !is_hidden);
@@ -211,12 +225,20 @@ export async function networkNow(
     tool_server: !addresses.some(({ runs }) => isOutside(runs)),
   };
   return NETWORK_ROWS.map((row) => {
+    if (row.id === "trace_export")
+      return {
+        ...row,
+        reach: telemetry?.isHere === true ? "this_computer" : row.reach,
+        on_now: collector === "none" ? false : null,
+        host: telemetry?.host ?? null,
+      };
     const on_now =
       row.default === "when_asked" || row.default === "tests_only" ? null : (now[row.id] ?? false);
     return {
       ...row,
       reach: on_now === true && isHere[row.reach] === true ? "this_computer" : row.reach,
       on_now,
+      host: null,
     };
   });
 }

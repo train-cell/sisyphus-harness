@@ -32,7 +32,7 @@ export const inFolder = (root: string, path: string, most: number): Promise<Foun
       if (seen === null) return { kind: "nothing" };
       if (seen.isDirectory()) return { kind: "folder" };
       if (seen.isSymbolicLink()) {
-        if (await isPipe(place)) return { kind: "other" };
+        if (await isPipe(join(root, path))) return { kind: "other" };
         return linkAt(place);
       }
       if (!seen.isFile()) return { kind: "other" };
@@ -82,6 +82,10 @@ async function held<T>(
   }
   try {
     return await look(folder.pathOf(basename(path)));
+  } catch (error) {
+    // The folder was a link at this moment, and no link is followed.
+    if (codeOf(error) === "ELOOP") return elsewhere;
+    throw error;
   } finally {
     await folder.close();
   }
@@ -130,7 +134,7 @@ async function linkAt(place: string): Promise<Found> {
   }
 }
 
-/** Whether a link leads to a pipe. */
+/** Whether a link leads to a pipe. This follows the link, so it is asked of the path itself, and nothing is opened. */
 async function isPipe(place: string): Promise<boolean> {
   try {
     return (await stat(place)).isFIFO();

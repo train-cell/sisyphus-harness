@@ -27,6 +27,8 @@ export interface ConformanceFinding {
   /** `fault`: work with this server goes wrong. `note`: it works, and something is less good or could not be seen. */
   readonly outcome: "good" | "fault" | "note";
   readonly detail: string;
+  /** At `list`: how many tokens the model reads at once, when the list says it. */
+  readonly contextWindow?: number;
 }
 
 const LIST_MS = 300_000;
@@ -223,18 +225,25 @@ async function listed(
   { id }: ModelInfo,
   signal: AbortSignal,
 ): Promise<Finding | null> {
+  // Ollama leaves the mark out that stands for "the newest one".
+  const isIt = (name: string) => name === id || name === `${id}:latest`;
   let names: readonly string[];
+  let contextWindow: number | null = null;
   try {
     names = await adapter.listModels(
       AbortSignal.any([signal, AbortSignal.timeout(LIST_MS)]),
       "conformance",
+      (name, window) => {
+        if (isIt(name)) contextWindow = window;
+      },
     );
   } catch (error) {
     signal.throwIfAborted();
     return note(`it gives no list of its models: ${messageOf(error)}`);
   }
-  // Ollama leaves the mark out that stands for "the newest one".
-  return names.some((name) => name === id || name === `${id}:latest`) ? good(`it has ${id}`) : null;
+  if (!names.some(isIt)) return null;
+  const found = good(`it has ${id}`);
+  return contextWindow === null ? found : { ...found, contextWindow };
 }
 
 const unlisted = ({ failure }: Said, { id }: ModelInfo): Finding =>
@@ -338,6 +347,10 @@ async function stranger(asker: Asker, { id }: ModelInfo): Promise<Finding> {
   if (failure === null)
     return note(
       "it answers under every name, so nobody notices when the name of the model is wrong",
+    );
+  if (attempt.refused()?.code === "ERR_DENIED")
+    return note(
+      "the kernel sends only the names that you have set up, so nobody knows what this server does with a wrong one",
     );
   const status = attempt.http()?.status ?? 0;
   return status >= 400 && status < 500

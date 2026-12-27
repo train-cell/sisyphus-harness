@@ -4,6 +4,9 @@
  * own; an "open" row needs no project. The walk is over every row of the table, against a real kernel with a session of another
  * project, so a new row without a scope does not load at all.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Entry, TABLE } from "../src/table.ts";
 import { Lab } from "./support/lab.ts";
@@ -34,6 +37,29 @@ function concrete(entry: Entry, elsewhere: string): string {
     .replace(":name", "name-none-1")
     .replace(/:\w+/g, "none-id-1");
 }
+
+describe("the export of traces to a collector", () => {
+  // The question of `trace export` is asked at the terminal. A page, a paired phone or a tab of somebody else has no way to it.
+  it("has no row: no route names a method of it, and none is called like it", () => {
+    const rows = TABLE.map(({ method, path, via }) => `${method} ${path} ${via.join(" ")}`);
+    expect(rows.some((row) => row.includes("ledger.query_trace"))).toBe(true);
+    expect(rows.filter((row) => /trace\.export|telemetry|otlp|collector/i.test(row))).toEqual([]);
+  });
+
+  it("is called nowhere in the server and nowhere in the page", () => {
+    const root = fileURLToPath(new URL("../../../", import.meta.url));
+    const files = ["packages/bff/src", "apps/web/src", "packages/gateways/src"].flatMap((folder) =>
+      readdirSync(join(root, folder), { recursive: true, encoding: "utf8" })
+        .filter((name) => /\.tsx?$/.test(name))
+        .map((name) => join(folder, name)),
+    );
+    expect(files.length).toBeGreaterThan(100);
+    const naming = files.filter((name) =>
+      readFileSync(join(root, name), "utf8").includes("trace.export"),
+    );
+    expect(naming).toEqual([]);
+  });
+});
 
 describe("a session for some projects", () => {
   it("reaches nothing of what the harness changes in itself: each of these rows is for the whole person", () => {

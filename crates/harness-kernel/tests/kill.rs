@@ -207,6 +207,14 @@ const DRIVEN: &[(&str, &str)] = &[
         "kernel.put_away.after_question",
         "harness-kernel/tests/put_away.rs::a_change_that_comes_while_a_part_goes_away_waits_and_finds_no_ground",
     ),
+    (
+        "kernel.trace_export.after_intent",
+        "harness-kernel/tests/trace_export_kill.rs::a_kill_at_each_point_of_the_export_leaves_at_most_one_request",
+    ),
+    (
+        "kernel.trace_export.after_send",
+        "harness-kernel/tests/trace_export_kill.rs::a_kill_at_each_point_of_the_export_leaves_at_most_one_request",
+    ),
 ];
 
 /// The points that no test in this crate kills, with the test that does, and the reason.
