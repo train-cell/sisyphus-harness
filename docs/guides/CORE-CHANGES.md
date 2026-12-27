@@ -181,8 +181,31 @@ So read each line of the patch that starts a program, writes a file or knows a t
   code already does wrongly, or use the function later.
 - A changed file that begins a program when it is loaded is loaded once by a test that has to fail. It has a minute for that.
 - `mistakes_noticed` asks only the new tests. A change that also puts much old code into another form meets it: the old tests know that code, and what
-  they notice does not count here. A real one in Rust with 790 new lines in 15 files had 99 of its 193 mistakes left over. Move the code in one
-  change and add what is new in the next.
+  they notice does not count here. Move the code in one change and add what is new in the next.
+- A test that says nothing for three minutes is ended, and counts as broken.
+
+### How strict that is
+
+Eleven real commits of this repository, made before anybody knew this judge, whose new tests work behind the wall. Each was asked up to `refusals`, on
+2026-12-27 on a busy Mac. Only three would have come through:
+
+| Commit | Changed lines | Small mistakes | Known before | Noticed by nobody | Answer | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| `3781ae177` | 49 | 33 | 2 | 3 | yes | 3 min |
+| `20f8684da` | 36 | 28 | 2 | 5 | yes | 10 min |
+| `a8858983b` | 14 | 7 | 0 | 1 | yes | 25 min |
+| `b52d20bb4` | 19 | 14 | 0 | 3 | no: 11 of 14 | 37 min |
+| `d940166bb` | 12 | 16 | 0 | 4 | no: three of four | 2 min |
+| `b4e07378a` | 25 | 14 | 0 | 4 | no | 3 min |
+| `fc75f6f14` | 19 | 15 | 0 | 5 | no | 2 min |
+| `c08b5e5b7` | 11 | 13 | 0 | 5 | no: no test asks who owns the folder | 4 min |
+| `377ca4894` | 31 | 23 | 3 | 8 | no | 7 min |
+| `931727ec0` | 13 | 2 | 0 | 2 | no: both are the indent of a file | 7 min |
+| `1a1e2a5dc` | 4 | 3 | 0 | 3 | no: its test reads a page, and passes without the change | 1 min |
+
+Most of what nobody noticed is a real gap: one half of a condition, or the last value that is still allowed. The long times are
+those of slow test files, which start again for each mistake. So whoever writes the change has to ask for
+each part of a condition and for both sides of each limit. The order to the author says that since then, before the first test.
 
 ## The bundle
 

@@ -121,6 +121,29 @@ def test_never_new_lines_hidden_behind_code_that_is_moved(
     assert found.answer(str)["known_before"]["mistakes"] == 10
 
 
+def test_never_a_mistake_less_through_an_old_test_that_the_change_writes_anew(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """The old test asks about the new function now, under its old name. That is no new test, and
+    the one of the base, which is asked, knows nothing of it."""
+    asks = "  expect([most(600), most(0)]).toEqual([88, -512]);\n"
+    loads = 'import { most } from "../../src/slots/parts.ts";\n'
+    knows = KNOWS.replace("import { around", f"{loads}import {{ around").replace(
+        "});\n", f"{asks}}});\n"
+    )
+    assert knows.count("most") == 3
+    new = {
+        **{PARTS: text(NEW_PARTS + HIDDEN), STEPS: text(AFTER), NEW_TEST: text(ASKS)},
+        OLD_TEST: text(knows),
+    }
+    old = {STEPS: text(BEFORE), OLD_TEST: text(KNOWS)}
+    found = checkout.judge(tmp_path / "room", old, new)
+    wrong = wrong_in(found)
+    assert list(wrong) == ["mistakes_noticed"]
+    assert wrong["mistakes_noticed"].count("total - 512") == 3
+    assert found.answer(str)["known_before"]["mistakes"] == 10
+
+
 # It counts how often it was loaded: the system writes down when a file was read, and git lays files
 # into each new folder that nobody reads. Beside the new tests it does not count.
 COUNTS = """import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

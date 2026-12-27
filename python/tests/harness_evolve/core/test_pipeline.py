@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from harness_eval.core.check import MOST, OF
 from harness_eval.core.closed import CLOSED, INSTEAD
 from harness_evolve.propose import NoProposal, Proposal
 from tests.harness_eval.core import share
@@ -44,6 +45,8 @@ def test_a_repair_of_the_program_becomes_a_candidate_that_the_judge_has_seen(
     assert [one.does for one in CLOSED if f"  - {one.does}\n" not in tests["order"]] == []
     assert [one for one in INSTEAD if one not in tests["order"]] == []
     assert CLOSED[0].does not in patch["order"]
+    for one in (tests, patch):
+        assert f"at least {MOST} of {OF}" in " ".join(one["order"].split())
     assert share.CODE in tests["order"]
     assert share.MORE in patch["order"]
     # The checkout of the author is gone, and the installation is as it was.

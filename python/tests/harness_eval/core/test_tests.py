@@ -110,6 +110,16 @@ def test_with_a_broken_fixture(broken):
     pass
 
 
+@pytest.fixture
+def breaks_behind():
+    yield
+    raise OSError("behind the test")
+
+
+def test_before_its_fixture_breaks(breaks_behind):
+    pass
+
+
 @pytest.mark.skip(reason="x")
 def test_left_out():
     pass
@@ -203,6 +213,7 @@ def test_a_test_of_python(stand: Stand) -> None:
         f"{PYTHON}::test_passes[\\u03ac]": PASSED,
         f"{PYTHON}::test_passes[b::c]": PASSED,
         f"{PYTHON}::test_with_a_broken_fixture": BROKEN,
+        f"{PYTHON}::test_before_its_fixture_breaks": BROKEN,
         f"{PYTHON}::test_left_out": LEFT_OUT,
         f"{PYTHON}::test_left_out_too": LEFT_OUT,
         f"{NO_PYTHON}::{NOT_LOADED}": BROKEN,

@@ -40,13 +40,26 @@ def test_an_old_test_beside_the_new_ones_that_cannot_work_here_is_no_reason(
   });
 });
 """
-    before = f'import {{ readFileSync }} from "node:fs";\n{share.IMPORTS}\n{asks}'
-    checkout = Checkout(tmp_path / "installation", files={**share.BASE, MORE: before})
-    old = {**OLD, MORE: text(before)}
-    both = f'import {{ readFileSync }} from "node:fs";\n{share.NEW_TEST}\n{asks}'
-    found = checkout.judge(tmp_path / "room", old, repair(test=both))
+    reads = 'import { readFileSync } from "node:fs";\n'
+    before = f"{reads}{share.IMPORTS}\n{asks}"
+    # This one is red on the base, and works on the new code until somebody makes it ask for more.
+    red = f"""{reads}{share.OLD_TEST}
+it("is two of ten", () => {{
+  expect(shareOf(10, 0.25)).toBe(2);
+  expect(typeof readFileSync).toBe("function");
+}});
+"""
+    more = red.replace("typeof readFileSync", 'typeof readFileSync("evals/frozen/FROZEN.sha256")')
+    files = {**share.BASE, MORE: before, share.TEST: red}
+    checkout = Checkout(tmp_path / "installation", files=files)
+    old = {**OLD, MORE: text(before), share.TEST: text(red)}
+    new = {**repair(test=f"{reads}{share.NEW_TEST}\n{asks}"), share.TEST: text(more)}
+    found = checkout.judge(tmp_path / "room", old, new)
     assert wrong_in(found) == {}
-    assert found.not_judged == {f"{MORE}::a share of the table > knows how many suites are sealed"}
+    assert found.not_judged == {
+        f"{MORE}::a share of the table > knows how many suites are sealed",
+        f"{share.TEST}::is two of ten",
+    }
 
 
 def test_an_old_test_that_was_red_comes_in_as_no_new_one(tmp_path: Path) -> None:
