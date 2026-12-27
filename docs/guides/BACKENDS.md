@@ -68,7 +68,8 @@ name it: `--socket "$HOME/.docker/run/docker.sock"`.
 asked for it is gone. Its name is written down before it starts. When the kernel is killed, a small program beside it removes the container. When
 that one is killed too, the next start of the kernel does it. Only containers with the label of this home are ever removed. The label is made
 from the place of the folder of the kernel, and it stands in the record too, so a folder that you move still finds its own. The record also has the
-place where it was written, so a copy of that folder leaves the containers of the first one alone. A `docker run` that was stopped while Docker
+place where it was written, so a copy of that folder leaves the containers of the first one alone. When you move the folder and leave a link in its
+old place, that is no copy. While nobody can look into the old place, the container stays, and the next start looks again. A `docker run` that was stopped while Docker
 was still making its container can leave one that never starts, when Docker needs more than two seconds longer for it. `docker ps --all` shows it.
 
 | You read | What to do |

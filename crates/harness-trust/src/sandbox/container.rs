@@ -278,7 +278,7 @@ fn by_own_names(laid: &[Mount], project: &Path) -> Result<Vec<Mount>> {
 /// A file or a folder, whatever its name is.
 type Number = (u64, u64);
 
-fn number(meta: &Metadata) -> Number {
+pub(super) fn number(meta: &Metadata) -> Number {
     (meta.dev(), meta.ino())
 }
 
