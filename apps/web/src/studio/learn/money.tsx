@@ -7,7 +7,7 @@
 import type { BudgetRow, BudgetView } from "@harness/bff/wire";
 import type { MethodResults } from "@harness/protocol";
 import { BRAND } from "@harness/protocol/brand";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
@@ -212,8 +212,10 @@ function OnePause({
     touches: ["/evolve/"],
   });
   const { state } = change;
-  // The kernel has no such pause any more. That is what counts, also when its answer to this page got lost.
-  if (!isOn)
+  const [isAsking, setAsking] = useState(false);
+  // The kernel has no such pause any more. That is what counts, also when its answer to this page got lost. Only a window that is open stays
+  // until the person has answered it or closed it.
+  if (!isOn && !isAsking)
     return (
       <div role="status">
         <State sign="check" tone="good">
@@ -223,25 +225,30 @@ function OnePause({
     );
   return (
     <div className="space-y-3">
-      <State sign="clock" tone="warn">
-        {changeWords.paused}
-      </State>
-      <Facts>
-        <Fact name={words.since}>{began_at === null ? words.noMoment : format.time(began_at)}</Fact>
-        {month === null ? (
-          <Fact name={words.judged}>{words.noMonth}</Fact>
-        ) : (
-          <Month month={month} name={words.judged} />
-        )}
-      </Facts>
+      {isOn && (
+        <>
+          <State sign="clock" tone="warn">
+            {changeWords.paused}
+          </State>
+          <Facts>
+            <Fact name={words.since}>
+              {began_at === null ? words.noMoment : format.time(began_at)}
+            </Fact>
+            {month === null ? (
+              <Fact name={words.judged}>{words.noMonth}</Fact>
+            ) : (
+              <Month month={month} name={words.judged} />
+            )}
+          </Facts>
+        </>
+      )}
       <ConsequenceButton
-        change={{
-          ...change,
-          send: (wish) => {
-            keep();
-            return change.send(wish);
-          },
+        change={change}
+        onOpen={() => {
+          keep();
+          setAsking(true);
         }}
+        onClose={() => setAsking(false)}
         // The pause that stands here. The server refuses the yes when another one has begun since.
         body={{ began_at }}
         title={words.askGoOn}

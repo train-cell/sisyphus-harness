@@ -111,3 +111,27 @@ test("the pause of a month that has cost more than it saved ends with the word o
   await settled(page);
   await expect(experiments).toContainText("No automatic experiment waits.");
 });
+
+test("the question about the pause does not vanish when another window has ended it", async ({
+  page,
+  context,
+}) => {
+  await changes.spends("run-second", 300);
+  pass(62);
+  const next = () => changes.propose("cand-later", "rule.later", ruleOf("Μεθεπόμενο"));
+  await expect(next()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+  await prefers(context, { language: "en" });
+  await signIn(page, new URL("/learn/money", web.url).href, await web.anotherCode());
+  await settled(page);
+  const experiments = page.getByRole("region", { name: "Automatic experiments" });
+  await goOn(page).click();
+  const question = page.getByRole("dialog", { name: "Let the harness begin experiments again?" });
+  await shop.at.owner.call("promotion.go_on", { command_id: "another-window-0001" });
+  // The page looks again by itself, and nothing is paused any more.
+  await expect(page.getByText(/evolve go-on/)).toHaveCount(0, { timeout: 60_000 });
+  await question.getByRole("button", { name: "Yes, go on" }).click();
+  await expect(question.getByRole("alert")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(experiments.getByRole("status")).toHaveText("This pause is over.");
+  await expect(goOn(page)).toHaveCount(0);
+});
