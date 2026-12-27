@@ -170,23 +170,23 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the sixteen methods that take nothing. `repeat` is `null` for a read, and otherwise
+`[T]` for a list. `params` is `null` only for the seventeen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 87
-methods are reads, 86 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
-`trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 88
+methods are reads, 88 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+`trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (184 methods):
+Registered now, by namespace (191 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
-  `run_sandboxed` (system only), `run_part` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
+  `run_sandboxed` (system only), `run_part` (system only), `run_place` (system only, M8.2), `place_add`, `place_remove` (both owner only), `place_list`, `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`, `device_list`, `webhook_verify` (system only), `redact`, `redact_many` (both system only).
-- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
+- `guards.*`: `acquire_lock`, `release_lock`, `lock_holder` (it only looks), `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
   `set_autopromote` (on only for the owner).
 - `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
@@ -202,7 +202,7 @@ Registered now, by namespace (184 methods):
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`, `last_good`,
   `restore_good`, `keep_good`, `disable_organ`, `enable_organ` (these four for the owner only).
-- `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
+- `cron.*`: `register`, `propose` (system only, for a run; the owner is asked), `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
 - `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `check_part`, `candidates`, `decision`, `reject`,
   `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,

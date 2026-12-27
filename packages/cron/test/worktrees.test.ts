@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,6 +48,11 @@ describe("the worktree of a job", () => {
     expect(readFileSync(join(repo, "docs", "a.md"), "utf8")).toBe("μισή δουλειά του ανθρώπου\n");
     expect(git(repo, "status", "--short")).toBe("M docs/a.md");
     expect(git(repo, "branch", "--list")).toBe("* main");
+  });
+
+  it("is for nobody else on this computer, because it is a copy of the project", async () => {
+    await worktrees.open("exec-9", repo);
+    expect(statSync(join(base, "copies", "of jobs")).mode & 0o777).toBe(0o700);
   });
 
   it("is removed, and its changes come back as a patch that applies", async () => {

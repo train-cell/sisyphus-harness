@@ -20,6 +20,8 @@ pub mod memory;
 pub mod organs;
 pub mod outbox;
 mod part_run;
+mod place_list;
+mod place_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -299,6 +301,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "memory.list_probation" => Some(memory::list_probation),
         "memory.index_sync" => Some(memory::index_sync),
         "cron.register" => Some(cron::cron_register),
+        "cron.propose" => Some(cron::cron_propose),
         "cron.pause" => Some(cron::cron_pause),
         "cron.resume" => Some(cron::cron_resume),
         "cron.trigger_now" => Some(cron::cron_trigger_now),
@@ -329,6 +332,10 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.check_ring0_path" => Some(trust::check_ring0_path),
         "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
         "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.run_place" => Some(place_run::run_place),
+        "trust.place_add" => Some(place_list::place_add),
+        "trust.place_list" => Some(place_list::place_list),
+        "trust.place_remove" => Some(place_list::place_remove),
         "run.renew_token" => Some(run::renew_token),
         "jobs.start" => Some(jobs::start),
         "jobs.list" => Some(jobs::list),
@@ -354,6 +361,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "route.outcomes" => Some(route::outcomes),
         "guards.acquire_lock" => Some(guards::acquire_lock),
         "guards.release_lock" => Some(guards::release_lock),
+        "guards.lock_holder" => Some(guards::lock_holder),
         "guards.check_budget" => Some(guards::check_budget),
         "guards.owner_budget" => Some(guards::owner_budget),
         "guards.reserve" => Some(guards::reserve),

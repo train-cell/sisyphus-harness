@@ -4,9 +4,10 @@
 use super::guarded::{once, once_with};
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
-use super::{Context, decode, id_param, only_keys};
+use super::{Context, decode, id_param, only_keys, place_run};
 use crate::change_answers;
 use crate::errors::KernelError;
+use crate::proposed_jobs;
 use crate::session::Principal;
 use crate::trust::{call, owner};
 use harness_ledger::{Ledger, Space, devices, flags, runs, sealed_approvals};
@@ -57,8 +58,10 @@ struct CreateAsk {
 /// is open the first one is the answer, and there are never two answers for one action. A person can always answer: what a review has said about
 /// it before is void from now on. When a person has said yes to exactly this and nobody has used it, that yes is the answer.
 pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let ask: CreateAsk = decode(params)?;
+    let mut ask: CreateAsk = decode(params)?;
     let app = context.app;
+    // A question about another place has one form, and the kernel gives it that form.
+    let place = place_run::place_of(context, &mut ask.command)?;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
     let decision = judge.engine.check_value(&ask.command.request);
@@ -106,7 +109,10 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            if let Some(place) = &place {
+                place_run::bind(&mut action, place, &ask.command)?;
+            }
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
@@ -349,8 +355,14 @@ fn is_about_a_change(ledger: &Ledger, approval_id: &str) -> bool {
     stored.is_some_and(|stored| change_answers::change_of(&stored.row.record).is_some())
 }
 
+/// The same for a job that a run has proposed.
+fn is_about_a_job(ledger: &Ledger, approval_id: &str) -> bool {
+    let stored = sealed_approvals::load(ledger, approval_id).ok().flatten();
+    stored.is_some_and(|stored| proposed_jobs::is_one(&stored.row.record))
+}
+
 /// `trust.approval_resolve`: the answer of a person, over the connection of that person. The system can ask and cannot answer. The answer to a
-/// change of the harness is written together with what it does to the change (D67).
+/// change of the harness is written together with what it does to the change (D67), and the yes to a proposed job together with that job.
 pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     validate("ApprovalDecision", params).map_err(|error| KernelError::params(&error))?;
     let decision: ApprovalDecision =
@@ -397,6 +409,8 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
             let approvals = context.app.trust.approvals()?;
             let decided = if is_a_change {
                 change_answers::decide(context.app, &approvals, &decider, &decision)?
+            } else if is_about_a_job(&context.app.ledger, &decision.approval_id.0) {
+                proposed_jobs::decide(context, &approvals, &decider, &decision)?
             } else {
                 let now_ms = context.app.ledger.now_ms();
                 call(|| approvals.decide(&decider, &decision, now_ms))?

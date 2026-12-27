@@ -321,7 +321,7 @@ class Proposer:
         comparison = nothing if is_only_told else self._comparison(case, beside=most)
         if is_free:
             comparison, most = (replace(one, dollars=nothing.dollars) for one in (comparison, most))
-        writing = Writing(self._provider_of(case), None, most)
+        writing = Writing(self.provider_of(case), None, most)
         with self._trial(case, part, writing) as trial:
             try:
                 trial.begin(comparison)
@@ -356,21 +356,31 @@ class Proposer:
         """The same before anybody has shown the case again, for the order of the cases."""
         return weigh(case, Costs(self._expected(case), REVIEW))
 
-    def _attempts(self, case: Case) -> int:
+    def comparison_for(self, case: Case, benefit: str, beside: Amount) -> Amount:
+        """What a change that somebody else has made sets aside, when it says itself what it puts
+        right (`harness_evolve.grow`)."""
+        return self._comparison(case, beside, benefit=benefit)
+
+    def expected_for(self, case: Case, benefit: str) -> Amount:
+        """What that comparison will probably cost."""
+        return self._expected(case, benefit)
+
+    def _attempts(self, case: Case, benefit: str | None = None) -> int:
         """The whole trial that the gate asks for (`harness_eval.gate.size`), if it goes to its
         end."""
-        benefit = Metric.TOKENS if lane_of(case) == SAVING else FIX
-        return attempts_of(load_policy(), benefit, tasks_in(), protected_in())
+        usual = Metric.TOKENS if lane_of(case) == SAVING else FIX
+        return attempts_of(load_policy(), benefit or usual, tasks_in(), protected_in())
 
-    def _expected(self, case: Case) -> Amount:
+    def _expected(self, case: Case, benefit: str | None = None) -> Amount:
         """What the comparison will probably cost, and never more than is set aside: as much for
         each attempt as the earlier trials with this model have really used, and as the most
         expensive task that was seen when there was no such trial. This decides which change comes
         first and whether it pays."""
-        most, seen = self._comparison(case), each_attempt(self._home, case.model_id)
+        most = self._comparison(case, benefit=benefit)
+        seen = each_attempt(self._home, case.model_id)
         if seen is None or seen.tokens is None or most.tokens is None:
-            return self._comparison(case, at_least=0)
-        likely = seen.times(self._attempts(case))
+            return self._comparison(case, at_least=0, benefit=benefit)
+        likely = seen.times(self._attempts(case, benefit))
         assert likely.tokens is not None
         dollars = most.dollars if likely.dollars is None else likely.dollars
         if dollars is not None and most.dollars is not None:
@@ -378,14 +388,19 @@ class Proposer:
         return Amount(dollars, min(likely.tokens, most.tokens), most.minutes)
 
     def _comparison(
-        self, case: Case, beside: Amount = NOTHING, *, at_least: int = A_TASK_TOKENS
+        self,
+        case: Case,
+        beside: Amount = NOTHING,
+        *,
+        at_least: int = A_TASK_TOKENS,
+        benefit: str | None = None,
     ) -> Amount:
         """What is set aside for it, and no attempt gets more than its part. The tasks of the arena
         can be larger than those in which the weakness was seen, so each attempt has room for an
         ordinary one. It never gets more than a task of the arena may use. A task that nobody has
         counted can have been any of them, so it counts as an ordinary one. `beside` is what the
         same trial sets aside for its writing."""
-        attempts = self._attempts(case)
+        attempts = self._attempts(case, benefit)
         tokens = [A_TASK_TOKENS if one.tokens is None else one.tokens for one in case.occasions]
         dollars = [self._cost_of(one) for one in case.occasions]
         known = [cost for cost in dollars if cost is not None]
@@ -404,12 +419,12 @@ class Proposer:
             self._clock,
             case,
             part,
-            self._provider_of(case),
+            self.provider_of(case),
             lambda: self.candidates_of(part.artifact_id),
             writing=writing,
         )
 
-    def _provider_of(self, case: Case) -> str:
+    def provider_of(self, case: Case) -> str:
         """Who served the newest task of the case. The comparison asks the same one."""
         for one in reversed(case.occasions):
             if (route := self._route_of(one)) is not None:

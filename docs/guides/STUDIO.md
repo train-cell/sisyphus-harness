@@ -44,6 +44,7 @@ keyboard alone.
 | Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
 | Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
 | Safety and limits (`/learn/safety`) | Ring 0, the kill switch, harmless changes without your yes, the limits of this computer, the level of each model, the brake, and the last good state |
+| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it. Below it, what works without you: the same as `daemon status` in the terminal |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages.
@@ -52,7 +53,8 @@ each one is told in both languages.
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
 buttons. Which runs stand there is kept in this browser and nowhere else.
 
-**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. See
+**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. So can the picture that the
+[browser of a run](BROWSER.md) has kept of a web page: open the answer of its call. See
 [below](#what-a-preview-cannot-do) for what they cannot do.
 
 **Comments.** Press the number of a line, in a change, in a file, in the source of a preview or in an answer of the agent (its plan, for example:
@@ -147,8 +149,9 @@ The page is served on `127.0.0.1` and at no other address. With `--home-lan` the
 host, the origin and the port letter by letter. `localhost`, a name that points here, a page of another port and a proxy are refused.
 Then comes the session with its token, then the project of the run, and at the end the kernel, which decides.
 
-- The code stands in the terminal only: not in the address, in no log and not in the JSON of the command. Without a terminal it is shown
-  only with `--print-code`.
+- The code stands in the terminal only: in no log, and in the JSON of the command only with `--print-code`, for a program that opens the page
+  itself, such as the desktop app. Such a program puts it behind the `#` of the address, which no server gets, and the page takes it out
+  before its first request.
 - The key of the session is a cookie that no script can read. Cookies know no ports, so the browser also shows it to another program that
   listens on `127.0.0.1` and that you open there. For that reason every request also needs a token. It is given once, when you sign in, and
   is kept only for this port. The cookie alone can read nothing, change nothing and approve nothing.

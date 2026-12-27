@@ -35,6 +35,8 @@ export const en = {
     code: "Code from the terminal",
     hint: (name: string) =>
       `It stands below the address that ${name} has shown. Enter in the terminal shows another one.`,
+    windowHint:
+      "In this window no code is needed: choose “Sign In Again” in the View menu, or press ⌘R.",
     enter: "Sign in",
     entering: "Signing in…",
     empty: "Type the code first.",
@@ -60,6 +62,8 @@ export const en = {
     noBranch: "no branch",
     noProject:
       "This page was not started inside of one project, so no run can begin here. Go into the folder of a project in the terminal and start the page there.",
+    noFolder:
+      "No folder is chosen yet, so no run can begin here. Choose “Folder for new work…” in the menu bar, behind the sign of this app.",
     goal: "Task",
     goalHint: "Say what should be different afterwards, and how one sees that it is right.",
     noGoal: "Write the task first.",

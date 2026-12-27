@@ -26,6 +26,7 @@ pub mod loss;
 pub mod machine;
 pub mod models;
 pub mod parts;
+pub mod places;
 pub mod provider;
 pub mod review;
 pub mod sandbox;

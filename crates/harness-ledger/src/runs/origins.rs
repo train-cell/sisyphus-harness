@@ -86,6 +86,30 @@ pub fn origins(ledger: &Ledger, run_id: &str) -> Result<Vec<OriginId>> {
     ledger.read(|connection| origins_in(connection, run_id))
 }
 
+/// Whether a person has started this run and speaks in it: nothing planned, tried or tested stands behind it, and it is no helper of another
+/// run. A run that took over from one that had failed goes on with the same task.
+pub fn is_led_by_a_person(ledger: &Ledger, run_id: &str) -> Result<bool> {
+    ledger.read(|connection| {
+        let is_of_a_person = |origin: &OriginId| *origin == OriginId::User;
+        if !origins_in(connection, run_id)?.iter().all(is_of_a_person) {
+            return Ok(false);
+        }
+        // `origins_in` has come to the end of the line above, so this does too.
+        let mut above = connection
+            .prepare_cached("SELECT parent_run_id, takes_over FROM runs WHERE run_id = ?1")?;
+        let mut next = Some(run_id.to_owned());
+        while let Some(run_id) = next {
+            let (parent, takes_over): (Option<String>, bool) =
+                above.query_row([&run_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            if parent.is_some() && !takes_over {
+                return Ok(false);
+            }
+            next = parent;
+        }
+        Ok(true)
+    })
+}
+
 /// How many runs a person waits for: started by a person, not ended, not waiting for that person, and changed at or after
 /// `since_utc`. A run without a sign of life does not count, because its worker may have died.
 pub fn foreground(ledger: &Ledger, since_utc: &str) -> Result<usize> {

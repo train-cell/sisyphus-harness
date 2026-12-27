@@ -55,7 +55,7 @@ export class Limits {
       await written(`ch-bad${number}`, `bad-${number}`);
       await changes.decide(`ch-bad${number}`, "reject");
     }
-    await changes.decide("ch-late", "reject", [NOT_ALLOWED]);
+    await changes.decide("ch-late", "reject", "owner", [NOT_ALLOWED]);
     const stage = Stage.in(exams.shop);
     return new Limits(exams, stage, changes, await stage.web());
   }
@@ -71,7 +71,7 @@ export class Limits {
 }
 
 /** As the gate writes it about a model that has lost its level since it wrote the change (`decide.py`). */
-const NOT_ALLOWED: NonNullable<Parameters<Changes["decide"]>[2]>[number] = {
+const NOT_ALLOWED: NonNullable<Parameters<Changes["decide"]>[3]>[number] = {
   ...{ check: "authors", state: "failed", code: "REJECT_ABILITY_LEVEL" },
   ...{ text: `${MODEL} has level 0 now`, value: 0, needed: 1 },
 };

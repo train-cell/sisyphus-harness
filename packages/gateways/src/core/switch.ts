@@ -19,7 +19,7 @@ export const GATEWAY_FLAGS = {
 const EVERY_MODEL = "*";
 
 export async function isOn(
-  kernel: KernelClient,
+  kernel: Pick<KernelClient, "call">,
   { flag_id }: { readonly flag_id: string },
 ): Promise<boolean> {
   try {

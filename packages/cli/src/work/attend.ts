@@ -27,6 +27,7 @@ import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
+import { useOfTask } from "./task-use.ts";
 
 type Lines = Pick<EventLines, "show" | "endText">;
 
@@ -73,7 +74,7 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
       });
       const exit = await tell(surface, job.grant.run.run_id, result, seen);
       // The task has its result and its exit code now, and nothing that follows changes them.
-      if (!io.interrupted.aborted) await learnFrom(surface, first, model);
+      if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
       return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
@@ -112,7 +113,7 @@ async function aroundOf(
 ): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
-  const { preference, patienceMs, reviewer, parts, origin } = job;
+  const { preference, patienceMs, reviewer, parts, allOff, staysHome, origin } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
@@ -126,6 +127,8 @@ async function aroundOf(
     ...(preference === undefined ? {} : { preference }),
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
+    ...(allOff === undefined ? {} : { allOff }),
+    ...(staysHome === undefined ? {} : { staysHome }),
     ...(origin === undefined ? {} : { origin }),
   };
 }
@@ -147,7 +150,8 @@ function goalOf(
   };
 }
 
-async function oneRun(
+/** One run from here to its end, without what a task has around it: no other model takes it over, and nobody looks at it a second time. */
+export async function oneRun(
   surface: Surface,
   job: Job,
   word: PersonsWord,
@@ -243,11 +247,13 @@ async function tell(
   seen: SecondLook | null,
 ): Promise<ExitCode> {
   const { receipt, unanswered, refused, answer } = result;
-  const run = await (await kernel.system()).call("run.get", { run_id });
+  const system = await kernel.system();
+  const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
     // For a program the answer is in the same value. A person has read it while it came.
     const second_look = seen === null ? {} : { second_look: seen };
-    output.result({ ...receipt, answer, ...more, ...second_look }, () =>
+    const task = output.form === "json" ? { task: await useOfTask(system, run_id) } : {};
+    output.result({ ...receipt, answer, ...task, ...more, ...second_look }, () =>
       receiptText(receipt, look),
     );
   }

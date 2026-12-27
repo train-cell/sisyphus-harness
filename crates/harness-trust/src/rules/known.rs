@@ -48,6 +48,8 @@ pub enum Look {
     NoShadow,
     /// A file, or a folder with all that is in it, goes away for good.
     Deletes(String),
+    /// These words name files, and one with the signs of a pattern can mean several.
+    Names(Vec<Word>),
     /// These files, or all that is in these folders, can get another content or another name. What git does not have would be lost.
     Rewrites(Vec<Word>),
     /// A folder is made here, unless it is there.
@@ -65,6 +67,18 @@ pub(super) const WRITTEN: &str = "a program is written into the command itself, 
 pub(super) const OWN: &str = "it would speak for you to this program";
 pub const LOST: &str = "what it throws away cannot be brought back";
 pub(super) const RIGHTS: &str = "it changes who may do what";
+/// The words of these are names of git and no files.
+const OF_GIT: [&str; 9] = [
+    "git switch",
+    "git checkout -b",
+    "git merge",
+    "git revert",
+    "git cherry-pick",
+    "git branch",
+    "git tag",
+    "git stash show",
+    "git config --get",
+];
 const SWITCHED: &str = "a shell takes a word with + for an option and starts the file behind it";
 const INSIDE: &str =
     "a program inside of it can start another one, show the environment or write another file";
@@ -136,7 +150,31 @@ fn form(
     name: &str,
     words: &[Word],
 ) -> Result<Vec<Look>, Option<&'static str>> {
-    let ((key, how, options), words) = entry(tables, name, words).ok_or(None)?;
+    let (entry, words) = entry(tables, name, words).ok_or(None)?;
+    let mut looks = looks_of(entry, words)?;
+    looks.push(Look::Names(files(entry, words)?));
+    Ok(looks)
+}
+
+/// The words of a command that name files. What another entry, `runs` or `sed` looks at is not here.
+fn files(form: &Form, words: &[Word]) -> Result<Vec<Word>, Option<&'static str>> {
+    let (key, how, options) = form;
+    // The first word can be a mode or a program in the language of the tool.
+    let before = match how {
+        Branch | Switches | Runs(_) | Modules | Script | Starts(_) | Module | Sed => {
+            return Ok(Vec::new());
+        }
+        _ if OF_GIT.contains(key) => return Ok(Vec::new()),
+        Mode => return Ok(words[1..].to_vec()),
+        Awk | Jq => 1,
+        _ => 0,
+    };
+    let read = read(options, words, false)?;
+    Ok(read.words.into_iter().skip(before).cloned().collect())
+}
+
+fn looks_of(form: &Form, words: &[Word]) -> Result<Vec<Look>, Option<&'static str>> {
+    let (key, how, options) = form;
     let read = || read(options, words, false);
     let nothing = |is_right: bool| if is_right { Ok(Vec::new()) } else { Err(None) };
     match *how {
@@ -182,12 +220,12 @@ fn form(
             // npm takes an option for itself as long as no `--` stands before it.
             let is_npm = *key == "npm exec" && rest.iter().any(|word| word.text.starts_with('-'));
             nothing(!is_npm || words.iter().any(|word| word.text == "--"))?;
-            form(&[table], &tool.text, &without_end(rest))
+            self::form(&[table], &tool.text, &without_end(rest))
         }
         Module => {
             let (module, rest) = first_of(options, words)?;
             let name = module.text.split('.').next().unwrap_or_default();
-            let mut looks = form(&[PY], &module.text, &without_end(rest))?;
+            let mut looks = self::form(&[PY], &module.text, &without_end(rest))?;
             looks.extend(
                 ["{}.py", "{}/__init__.py"].map(|file| Look::NoFile(file.replace("{}", name))),
             );
@@ -319,7 +357,8 @@ fn runs(
         return Err(Some("it gets an address of another machine"));
     }
     words.iter().try_for_each(is_clear)?;
-    Ok(vec![Look::Runs(file.text.clone(), language)])
+    let file = Look::Runs(file.text.clone(), language);
+    Ok(vec![file, Look::Names(words.to_vec())])
 }
 
 /// `npm run X -- --fix`. Without the `--` npm would take the option for itself, and one of its options names the shell that runs X. The words are

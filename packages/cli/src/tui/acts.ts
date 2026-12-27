@@ -7,8 +7,11 @@ import { fork } from "../commands/fork.ts";
 import { models } from "../commands/models.ts";
 import { resume } from "../commands/resume.ts";
 import { UsageError } from "../errors.ts";
+import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
+import { proposedJob } from "../show/proposed-job.ts";
+import { taskWordsOf } from "../work/job-words.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
@@ -165,9 +168,12 @@ export async function approve(desk: Desk, [code]: Words): Promise<void> {
     return desk.say(`no question${wanted === undefined ? "" : ` ${wanted}`} waits`);
   const change = askedChange(kept.approval);
   if (change !== null) return decide.approve(desk, [change]);
-  const yes = await answer(desk.kernel, kept, desk.ask);
+  const language = languageOf(desk.env);
+  const yes = await answer(desk.kernel, kept, desk.ask, language);
+  const job = proposedJob(kept);
   if (yes === "over") desk.say("this question needs no answer any more");
   else if (yes === null) desk.say("nothing was decided. The question still waits");
+  else if (yes && job !== null) desk.view.note(taskWordsOf(language).saved(job), "good");
   else desk.view.note(yes ? "allowed once" : "refused", yes ? "good" : "bad");
 }
 

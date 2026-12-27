@@ -73,6 +73,10 @@ impl Warden {
         }
     }
 
+    pub(super) fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// Starts the warden of one run. It also removes the folder.
     pub(super) fn start(&self, folder: &Arc<PrivateFolder>) -> Result<Watched> {
         let failed = |error: std::io::Error| {
@@ -206,8 +210,9 @@ pub fn end_left_runs(boxes: &Path) {
 /// The folder of a run whose kernel and warden are gone. From here on the folder is held, so nobody else looks after it at the same time.
 fn left_run(top: &Path) -> Option<PrivateFolder> {
     // Asked before the folder is held. Without a ready warden the kernel may be about to open the pipe, and its warden needs the folder and
-    // would end without it. So then it has to be certain that this kernel is gone. It may have started the check of the wall already.
-    if !top.join("ready").exists() {
+    // would end without it. So then it has to be certain that this kernel is gone. It may have started the check of the wall already. Without
+    // `member` no warden can work on it.
+    if !(top.join("ready").exists() && top.join("member").exists()) {
         folder::remove_empty(top);
         let maker = folder::lock_of_killed(top)?;
         if folder::remove_unused(top, &maker) {

@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 /// One numbered change of the schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Migration {
-    /// Position, starting at 1. Versions are contiguous.
+    /// Position, starting at 1. A later one is larger, and a number that was passed over is never used: a file that has a larger one already
+    /// would be refused by the build that uses it.
     pub version: i64,
     /// Short name, stored with the version.
     pub name: &'static str,
@@ -128,6 +129,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 20,
         name: "jobs",
         sql: include_str!("../schema/0020_jobs.sql"),
+    },
+    Migration {
+        version: 23,
+        name: "cron_pause",
+        sql: include_str!("../schema/0023_cron_pause.sql"),
     },
     Migration {
         version: 24,
@@ -244,21 +250,24 @@ fn applied_rows(connection: &Connection) -> Result<Vec<(i64, String, String)>> {
     Ok(rows)
 }
 
-/// Checks the recorded migrations against this build: each one must be known, in order and unchanged.
+/// Checks the recorded migrations against this build: each one must be known, in order and unchanged. The first difference says what the file is:
+/// made by a build that knows more, or without something that this build puts before its newest.
 fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Result<()> {
     let newest = list.last().map_or(0, |newest| newest.version);
     for (index, (version, name, digest)) in applied.iter().enumerate() {
-        let known = list.get(index).filter(|_| *version <= newest);
+        let known = list
+            .get(index)
+            .filter(|known| (known.version..=newest).contains(version));
         let Some(known) = known else {
             return Err(LedgerError::SchemaTooNew {
                 found: *version,
                 known: newest,
             });
         };
-        if *version != known.version {
+        if *version > known.version {
             // One of the two builds has a number that was kept free for the other.
             return Err(LedgerError::Corrupt(format!(
-                "its migrations are out of order for this build: it has migration {version} where this build has migration {}. Go on with \
+                "migration {version} is recorded out of order: the file lacks migration {}, which belongs before it in this build. Go on with \
                  the build that wrote it, or with a copy from state/backups",
                 known.version
             )));
@@ -447,69 +456,50 @@ mod tests {
         assert_eq!(error, LedgerError::SchemaTooNew { found: 5, known: 4 });
     }
 
-    /// Number 4 came while 2 and 3 were kept free. A build that has 3 as well cannot put it below what is there already.
+    /// Two builds may leave different numbers free. A file of the one is refused by the other with a sentence that names the number, and it stays
+    /// as it was, byte for byte and without a copy beside it.
     #[test]
-    fn a_smaller_number_that_comes_later_is_refused_and_the_words_say_what_to_do() {
-        let state = tempfile::tempdir().unwrap();
-        let mut connection = Connection::open_in_memory().unwrap();
-        let of =
-            |version: i64, name: &'static str, sql: &'static str| Migration { version, name, sql };
-        let newest = of(4, "newest", "CREATE TABLE d (x INTEGER);");
-        run(
-            &mut connection,
-            &request(state.path(), &[FIRST, newest], false),
-        )
-        .unwrap();
-        let between = of(3, "between", "CREATE TABLE c (x INTEGER);");
-        let newest = of(4, "newest", "CREATE TABLE d (x INTEGER);");
-        let error = run(
-            &mut connection,
-            &request(state.path(), &[FIRST, between, newest], true),
-        )
-        .unwrap_err();
-        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
-        let words = error.to_string();
-        for part in [
-            "has migration 4 where this build has migration 3",
-            "Go on with the build that wrote it",
-            "state/backups",
-        ] {
-            assert!(words.contains(part), "{words}");
-        }
-        assert_eq!(
-            user_table_count(&connection).unwrap(),
-            2,
-            "nothing was changed"
-        );
-        // An earlier build does not know number 4 at all. That is a newer ledger and no damage.
-        let between = of(3, "between", "CREATE TABLE c (x INTEGER);");
-        let error = run(
-            &mut connection,
-            &request(state.path(), &[FIRST, between], true),
-        )
-        .unwrap_err();
-        assert_eq!(error, LedgerError::SchemaTooNew { found: 4, known: 3 });
-    }
-
-    /// The other way round: the ledger has number 3 in its place, and this build has only number 4.
-    #[test]
-    fn a_number_that_this_build_does_not_have_is_named_as_it_is() {
-        let state = tempfile::tempdir().unwrap();
-        let mut connection = Connection::open_in_memory().unwrap();
-        let of = |version: i64, name: &'static str| Migration {
-            version,
-            name,
-            ..SECOND
+    fn a_file_of_a_build_with_other_numbers_is_refused_by_name_and_stays_as_it_was() {
+        let at = |version: i64| Migration { version, ..SECOND };
+        let third = Migration {
+            version: 3,
+            name: "third",
+            sql: "CREATE TABLE c (z INTEGER);",
         };
-        let theirs = [FIRST, of(3, "between")];
-        run(&mut connection, &request(state.path(), &theirs, false)).unwrap();
-        let ours = [FIRST, of(4, "newest")];
-        let error = run(&mut connection, &request(state.path(), &ours, true)).unwrap_err();
-        let words = error.to_string();
-        assert!(
-            words.contains("has migration 3 where this build has migration 4"),
-            "{words}"
-        );
+        let lacks = |known: i64| {
+            LedgerError::Corrupt(format!(
+                "migration 4 is recorded out of order: the file lacks migration {known}, which belongs before it in this build. Go on with \
+                 the build that wrote it, or with a copy from state/backups"
+            ))
+        };
+        let newer = |found: i64, known: i64| LedgerError::SchemaTooNew { found, known };
+        for (file, build, said) in [
+            // A number that was free is taken by a later program, before the newest of the file, and also when a newer one comes with it.
+            (vec![FIRST, at(4)], vec![FIRST, third, at(4)], lacks(3)),
+            (
+                vec![FIRST, at(4)],
+                vec![FIRST, third, at(4), at(5)],
+                lacks(3),
+            ),
+            // The file has what this build does not know, although this build has a number that is as high or higher.
+            (vec![FIRST, at(4)], vec![FIRST, at(5)], newer(4, 5)),
+            (vec![FIRST, third, at(4)], vec![FIRST, at(4)], newer(3, 4)),
+            (vec![FIRST, third], vec![FIRST, at(4)], newer(3, 4)),
+            // An earlier build does not know the number at all, whatever else the file lacks: a newer ledger and no damage.
+            (vec![FIRST, at(4)], vec![FIRST, third], newer(4, 3)),
+            // The newest number of the build is told, and not the one that stands at this place.
+            (vec![FIRST, at(4)], vec![FIRST, at(5), at(6)], newer(4, 6)),
+        ] {
+            let state = tempfile::tempdir().unwrap();
+            let path = state.path().join("ledger.sqlite");
+            let mut connection = Connection::open(&path).unwrap();
+            run(&mut connection, &request(state.path(), &file, false)).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            let refused = run(&mut connection, &request(state.path(), &build, true));
+            assert_eq!(refused.unwrap_err(), said);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            assert!(!state.path().join("backups").exists());
+        }
     }
 
     #[test]

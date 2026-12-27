@@ -46,7 +46,7 @@ test.beforeAll(async () => {
       },
     },
   );
-  await changes.decide("ch-few", "defer", [
+  await changes.decide("ch-few", "defer", "owner", [
     { check: "rights", state: "passed", code: "PASS", text: "it asks for nothing", ...none },
     {
       ...{ check: "regression", state: "open", code: "DEFER_SAMPLE_TOO_SMALL" },
@@ -57,7 +57,7 @@ test.beforeAll(async () => {
 
   // Something else got worse, so the gate has said no. No run of it was written down.
   await changes.propose("ch-worse", policyId("model-worse"), settingOf(0.4, 3_000));
-  await changes.decide("ch-worse", "reject", [
+  await changes.decide("ch-worse", "reject", "owner", [
     {
       ...{ check: "regression", state: "failed", code: "REJECT_REGRESSION" },
       ...{ text: "a loss of more than 10.0 points cannot be excluded", value: -0.12, needed: -0.1 },

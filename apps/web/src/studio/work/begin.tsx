@@ -4,6 +4,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { LONG_MS } from "../../api/client.ts";
 import { useSigned } from "../../api/session.ts";
+import { isInWindow } from "../../api/sign-in-address.ts";
 import { Outcome } from "../../ui/consequence.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { Button, Notice } from "../../ui/parts.tsx";
@@ -43,7 +44,11 @@ export function Begin({ draft, onBegun, first = "ask", rows = 6 }: BeginProps) {
   };
 
   if (project === null)
-    return <p className="max-w-prose text-secondary">{words.start.noProject}</p>;
+    return (
+      <p className="max-w-prose text-secondary">
+        {isInWindow() ? words.start.noFolder : words.start.noProject}
+      </p>
+    );
   return (
     <form noValidate onSubmit={(event) => void begin(event)} className="space-y-5">
       <div className="space-y-1.5">

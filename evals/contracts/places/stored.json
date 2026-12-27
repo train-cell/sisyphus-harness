@@ -1,0 +1,439 @@
+{
+  "about": "Places as the owner stores them. A case is the place below `base` with the members of `change`. `refused` is the code of the first refusal; without it the place is good.",
+  "base": {
+    "container": {
+      "kind": "container",
+      "name": "tests",
+      "image": "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "access": "read",
+      "memory_mb": 1024,
+      "cpus": 1,
+      "pids": 128,
+      "minutes": 10
+    },
+    "remote": {
+      "kind": "remote",
+      "name": "build-box",
+      "host": "build.example.com",
+      "port": 22,
+      "user": "builder",
+      "folder": "/srv/app",
+      "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+      "minutes": 30,
+      "env": []
+    }
+  },
+  "cases": [
+    {
+      "name": "a container as it should be",
+      "of": "container",
+      "change": {}
+    },
+    {
+      "name": "a container that may change the project",
+      "of": "container",
+      "change": {
+        "access": "write",
+        "cpus": 0.5
+      }
+    },
+    {
+      "name": "a container with its own program and socket",
+      "of": "container",
+      "change": {
+        "program": "/opt/tools/bin/docker",
+        "socket": "/Users/example/tools/docker.sock"
+      }
+    },
+    {
+      "name": "a remote place as it should be",
+      "of": "remote",
+      "change": {}
+    },
+    {
+      "name": "a remote folder with a Greek name below a home",
+      "of": "remote",
+      "change": {
+        "folder": "/home/example/έργα/εφαρμογή"
+      }
+    },
+    {
+      "name": "a remote place in this network, with variables",
+      "of": "remote",
+      "change": {
+        "host": "192.0.2.7",
+        "port": 2222,
+        "is_nearby": true,
+        "env": ["LANG", "LC_ALL", "NO_COLOR"]
+      }
+    },
+    {
+      "name": "a member that nobody knows",
+      "of": "container",
+      "change": {
+        "privileged": true
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "name": "a network",
+      "of": "container",
+      "change": {
+        "network": "host"
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "name": "a mount",
+      "of": "container",
+      "change": {
+        "mounts": ["/"]
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "name": "a user",
+      "of": "container",
+      "change": {
+        "user": "0:0"
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "name": "a tag instead of a digest",
+      "of": "container",
+      "change": {
+        "image": "registry.example.com/a-name-that-is-long-enough-for-the-shortest-length/python:3.12"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "an image with a tag and a digest",
+      "of": "container",
+      "change": {
+        "image": "python:3.12@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "an image whose name leads back",
+      "of": "container",
+      "change": {
+        "image": "registry.example.com/../python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "refused": "ERR_IMAGE"
+    },
+    {
+      "name": "an image with an empty part in its name",
+      "of": "container",
+      "change": {
+        "image": "registry.example.com//python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "refused": "ERR_IMAGE"
+    },
+    {
+      "name": "an image that is an option",
+      "of": "container",
+      "change": {
+        "image": "--privileged@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "an access that nobody knows",
+      "of": "container",
+      "change": {
+        "access": "all"
+      },
+      "refused": "ERR_SCHEMA_ENUM"
+    },
+    {
+      "name": "too much memory",
+      "of": "container",
+      "change": {
+        "memory_mb": 8193
+      },
+      "refused": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "name": "too few processors",
+      "of": "container",
+      "change": {
+        "cpus": 0
+      },
+      "refused": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "name": "too many processes",
+      "of": "container",
+      "change": {
+        "pids": 513
+      },
+      "refused": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "name": "more than an hour",
+      "of": "container",
+      "change": {
+        "minutes": 61
+      },
+      "refused": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "name": "no time at all",
+      "of": "container",
+      "change": {
+        "minutes": 0
+      },
+      "refused": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "name": "a program without a place",
+      "of": "container",
+      "change": {
+        "program": "docker"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a socket that leads back",
+      "of": "container",
+      "change": {
+        "socket": "/var/../tmp/docker.sock"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a name with capital letters",
+      "of": "container",
+      "change": {
+        "name": "Tests"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a name that is an option",
+      "of": "container",
+      "change": {
+        "name": "-tests"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a name with a Greek letter",
+      "of": "container",
+      "change": {
+        "name": "δοκιμές"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "root",
+      "of": "remote",
+      "change": {
+        "user": "root"
+      },
+      "refused": "ERR_USER_ROOT"
+    },
+    {
+      "name": "a user that is an option",
+      "of": "remote",
+      "change": {
+        "user": "-l"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "the root of the disk",
+      "of": "remote",
+      "change": {
+        "folder": "/"
+      },
+      "refused": "ERR_SCHEMA_LENGTH"
+    },
+    {
+      "name": "a home below /home",
+      "of": "remote",
+      "change": {
+        "folder": "/home/example"
+      },
+      "refused": "ERR_REMOTE_PATH"
+    },
+    {
+      "name": "a home below /Users",
+      "of": "remote",
+      "change": {
+        "folder": "/Users/example"
+      },
+      "refused": "ERR_REMOTE_PATH"
+    },
+    {
+      "name": "a home in other letters",
+      "of": "remote",
+      "change": {
+        "folder": "/users/Example"
+      },
+      "refused": "ERR_REMOTE_PATH"
+    },
+    {
+      "name": "all homes",
+      "of": "remote",
+      "change": {
+        "folder": "/home"
+      },
+      "refused": "ERR_REMOTE_PATH"
+    },
+    {
+      "name": "the home of root",
+      "of": "remote",
+      "change": {
+        "folder": "/root"
+      },
+      "refused": "ERR_REMOTE_PATH"
+    },
+    {
+      "name": "the home of root on a Mac",
+      "of": "remote",
+      "change": {
+        "folder": "/var/root"
+      },
+      "refused": "ERR_REMOTE_PATH"
+    },
+    {
+      "name": "a folder that leads back",
+      "of": "remote",
+      "change": {
+        "folder": "/srv/app/../../etc"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a folder without a beginning",
+      "of": "remote",
+      "change": {
+        "folder": "srv/app"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a folder of the shell",
+      "of": "remote",
+      "change": {
+        "folder": "~/app"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a host that is an option",
+      "of": "remote",
+      "change": {
+        "host": "-oProxyCommand=sh"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a host with a user in it",
+      "of": "remote",
+      "change": {
+        "host": "root@build.example.com"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a port that is none",
+      "of": "remote",
+      "change": {
+        "port": 65536
+      },
+      "refused": "ERR_SCHEMA_RANGE"
+    },
+    {
+      "name": "a host key with a command before it",
+      "of": "remote",
+      "change": {
+        "host_key": "command=\"sh\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "a host key of a kind that is not its own",
+      "of": "remote",
+      "change": {
+        "host_key": "ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+      },
+      "refused": "ERR_HOST_KEY"
+    },
+    {
+      "name": "a host key that is cut",
+      "of": "remote",
+      "change": {
+        "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8Q"
+      },
+      "refused": "ERR_HOST_KEY"
+    },
+    {
+      "name": "two host keys",
+      "of": "remote",
+      "change": {
+        "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+      },
+      "refused": "ERR_SCHEMA_PATTERN"
+    },
+    {
+      "name": "the folders of programs as a variable",
+      "of": "remote",
+      "change": {
+        "env": ["PATH"]
+      },
+      "refused": "ERR_ENV"
+    },
+    {
+      "name": "a variable that loads code",
+      "of": "remote",
+      "change": {
+        "env": ["LD_PRELOAD"]
+      },
+      "refused": "ERR_ENV"
+    },
+    {
+      "name": "a variable that names a secret",
+      "of": "remote",
+      "change": {
+        "env": ["API_TOKEN"]
+      },
+      "refused": "ERR_ENV"
+    },
+    {
+      "name": "a variable with a place of this computer",
+      "of": "remote",
+      "change": {
+        "env": ["PYTHONPATH"]
+      },
+      "refused": "ERR_ENV"
+    },
+    {
+      "name": "a password",
+      "of": "remote",
+      "change": {
+        "password": "x"
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "name": "an agent",
+      "of": "remote",
+      "change": {
+        "agent": true
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    },
+    {
+      "name": "a key of the person",
+      "of": "remote",
+      "change": {
+        "identity": "/Users/example/.ssh/id_ed25519"
+      },
+      "refused": "ERR_SCHEMA_UNKNOWN_FIELD"
+    }
+  ]
+}

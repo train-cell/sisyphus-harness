@@ -5,6 +5,7 @@
  */
 import { writeFileSync } from "node:fs";
 import type { FrameLocator, Page } from "@playwright/test";
+import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { ATTACKS, ENDLESS } from "./support/hostile.ts";
@@ -236,6 +237,56 @@ test.describe("what a person sees", () => {
     expect(color).toBe("rgb(247, 245, 240)");
     await picture(page, "preview-markdown-light-el");
     await isAccessible(page);
+  });
+
+  test("the picture that a run has kept of a web page, under the words of its call and of no other", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "el" });
+    const { system } = stage.shop.at;
+    const keep = async (bytes: Buffer): Promise<string> => {
+      const kept = await system.call("store.put_blob", {
+        ...{ project_id: "demo", retention_class: "session", data_hex: bytes.toString("hex") },
+      });
+      return `evidence://${kept.sha256}`;
+    };
+    const worker = await Lab.in(stage.shop.at).run("run-with-pictures");
+    /** A call as the record has it: its answer is a message, and the words stand inside of it. */
+    const call = async (at: number, tool: string, summary: string, piece: object) => {
+      const text = `What a page of the internet says.\n${JSON.stringify(piece)}\nThe end.`;
+      const message = { role: "tool", content: [{ type: "text", text }] };
+      const payload = { turn: 1, call: at, tool };
+      await worker.event({ event_type: "tool_start", payload: { ...payload, summary } });
+      const answer = await keep(Buffer.from(JSON.stringify(message)));
+      const result = { ...payload, ok: true, message: [answer] };
+      await worker.event({ event_type: "tool_result", payload: result });
+    };
+    const point = await keep(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    await call(1, "browser", "browser: read the page", { text: `{"picture":"${point}"}` });
+    await call(2, "bash", "bash: says the same", { picture: point });
+    await call(3, "browser", "browser: take a picture", {
+      url: "https://a.example/",
+      picture: point,
+    });
+    await signIn(page, `${origin()}/runs/run-with-pictures`, await web.anotherCode());
+    for (const name of ["read the page", "says the same"]) {
+      await page.getByRole("button", { name: new RegExp(`${name}$`) }).click();
+      await expect(page.getByRole("region", { name: new RegExp(`${name}$`) })).toContainText(point);
+    }
+    await expect(page.locator("iframe")).toHaveCount(0);
+    await page.getByRole("button", { name: /take a picture$/ }).click();
+    const frame = page.frameLocator("iframe");
+    await expect(frame.getByRole("img", { name: /^Μια ιστοσελίδα όπως την είδε/ })).toBeVisible();
+    await expect(page.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
+    await isAccessible(page);
+    await worker.ends();
+    worker.leaves();
   });
 
   test("a page without its scripts, and a page that is nothing without them", async ({ page }) => {

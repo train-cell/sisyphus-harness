@@ -29,6 +29,7 @@ import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
 import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { costsOf, NOTHING as NO_COSTS } from "../commands/costs.ts";
+import { daemonViewOf } from "../daemon/view.ts";
 import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
 import { dropSender, newSecret, sendersOf, setSender } from "../gateway/senders.ts";
@@ -66,6 +67,7 @@ type SetupSite = Pick<
   | "storage"
   | "voiceStatus"
   | "jobsView"
+  | "daemonView"
   | "proposeJob"
   | "saveJob"
   | "resumeJob"
@@ -233,6 +235,11 @@ export function setupSiteOf(given: {
     storage: () => storageOf(appHome),
     jobsView: (query) =>
       withKernel(async (kernel) => jobsViewOf(await ownerCall(kernel), query, new SystemClock())),
+    daemonView: ({ language }) =>
+      withKernel(async (kernel) => {
+        const [system, owner] = [await kernel.system(), await kernel.owner()];
+        return daemonViewOf({ system, owner, appHome }, language === "el" ? "el" : "en");
+      }),
     proposeJob: (wish) =>
       withKernel(async (kernel) => proposeJobOf(await ownerCall(kernel), wish, new SystemClock())),
     saveJob: (wish) =>

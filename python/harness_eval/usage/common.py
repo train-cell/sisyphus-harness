@@ -79,10 +79,18 @@ def _whole(digits: str) -> int:
     return -1 if digits.startswith("-") else MAX_COUNT + 1
 
 
-def read_json(text: str) -> Any:
+def _each_once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a name stands twice in one object")
+    return found
+
+
+def read_json(text: str, *, each_name_once: bool = False) -> Any:
     """JSON that a program printed. A number that is too long for every count becomes one that
     every count refuses, so that it costs only itself and not the whole output."""
-    return json.loads(text, parse_int=_whole)
+    hook = _each_once if each_name_once else None
+    return json.loads(text, parse_int=_whole, object_pairs_hook=hook)
 
 
 def count_at(raw: Mapping[str, object], *path: str) -> int | None:

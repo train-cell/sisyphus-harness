@@ -6,6 +6,7 @@ beside it is held by `crates/harness-kernel/tests/trust_judge.rs`."""
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 from harness_dev import ring0
 from harness_dev.repo import tracked_and_new_files
+from harness_dev.rust_places import rust_places
 from harness_eval.gate.tasks import OPEN_SUITES
 from tests.ring0_walk import module_files, python_names, rust_names, rust_reads
 
@@ -73,6 +75,19 @@ KNOWN_LOADERS = {
 }
 
 
+MANIFESTS = ("Cargo.toml", "Cargo.lock")
+# What the build script of a window library reads (`tauri-build`, `tauri_utils::config::parse`). It
+# copies each file that they name to the place in the build folder that they name, for example over
+# the kernel, or over the finished program out of which cargo makes the kernel anew.
+WINDOW_SETTINGS = (
+    "tauri.conf.json",
+    "tauri.macos.conf.json",
+    "tauri.linux.conf.json5",
+    "Tauri.toml",
+    "Tauri.windows.toml",
+)
+
+
 def free(names: set[str]) -> list[str]:
     """What a run may write."""
     rules = ring0.patterns(REPO)
@@ -83,9 +98,10 @@ def below(place: Path) -> str:
     return place.relative_to(REPO).as_posix()
 
 
-def told_by_cargo() -> dict[str, Any]:
+def told_by_cargo(manifest: Path = REPO / "Cargo.toml") -> dict[str, Any]:
+    command = ["cargo", "metadata", "--offline", "--locked", "--format-version", "1"]
     done = subprocess.run(
-        ["cargo", "metadata", "--offline", "--locked", "--format-version", "1"],
+        [*command, "--manifest-path", str(manifest)],
         cwd=REPO,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -113,6 +129,59 @@ def crates_of_the_kernel() -> dict[str, Path]:
     return found
 
 
+def runs_in_a_build(one: dict[str, Any]) -> tuple[set[Path], set[Path]]:
+    """What runs with all rights while cargo builds this crate. First its build script and the files
+    that the script takes in, where `any.rs` stands for one that has no fixed name. Then the crates
+    of ours that run as a whole: a macro, and a library that a build script works with."""
+    folder = Path(one["manifest_path"]).parent
+    files: set[Path] = set()
+    crates = {
+        Path(need["path"])
+        for need in one["dependencies"]
+        if need["kind"] == "build" and need.get("path")
+    }
+    for made in one["targets"]:
+        if "proc-macro" in made["kind"]:
+            crates.add(folder)
+        if "custom-build" in made["kind"]:
+            script = Path(made["src_path"])
+            text = script.read_text(encoding="utf-8")
+            names, unknown = rust_names(text)
+            names += [f"{name}.rs" for name in re.findall(r"\bmod\s+(\w+)\s*;", text)]
+            names += ["any.rs"] * len(unknown)
+            files |= {script, *((script.parent / name).resolve() for name in names)}
+    return files, crates
+
+
+@pytest.mark.parametrize(
+    ("manifest", "script", "files", "crates"),
+    [
+        ("", "fn main() {}\n", {"build.rs"}, set()),
+        ("", "mod part;\nfn main() {}\n", {"build.rs", "part.rs"}, set()),
+        ("", 'include!("src/a.in");\nfn main() {}\n', {"build.rs", "src/a.in"}, set()),
+        ("", 'include!(concat!("a", ".in"));\nfn main() {}\n', {"build.rs", "any.rs"}, set()),
+        ('[build-dependencies]\nhelp = { path = "help" }\n', None, set(), {"help"}),
+        ('[dependencies]\nhelp = { path = "help" }\n', None, set(), set()),
+        ("[lib]\nproc-macro = true\n", None, set(), {"."}),
+    ],
+)
+def test_what_runs_while_a_crate_is_built_is_known(
+    tmp_path: Path, manifest: str, script: str | None, files: set[str], crates: set[str]
+) -> None:
+    root = tmp_path.resolve()
+    for folder, name, more in ((root, "one", manifest), (root / "help", "help", "")):
+        (folder / "src").mkdir(parents=True)
+        (folder / "src" / "lib.rs").write_text("", encoding="utf-8")
+        head = f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2024"\n'
+        (folder / "Cargo.toml").write_text(head + more, encoding="utf-8")
+    if script is not None:
+        (root / "build.rs").write_text(script, encoding="utf-8")
+    subprocess.run(["cargo", "generate-lockfile", "--offline", "--quiet"], cwd=root, check=True)
+    told = told_by_cargo(root / "Cargo.toml")["packages"]
+    [one] = [one for one in told if one["name"] == "one"]
+    assert runs_in_a_build(one) == ({root / name for name in files}, {root / n for n in crates})
+
+
 def test_every_crate_that_the_kernel_is_built_from_is_ring0() -> None:
     """Each file of it: the manifest names other sources, and a table is read without a word in the
     code. The program of the build does not have to be there today."""
@@ -127,23 +196,38 @@ def test_every_crate_that_the_kernel_is_built_from_is_ring0() -> None:
 def test_no_crate_beside_ring0_changes_the_build_of_the_kernel() -> None:
     """A build of the whole checkout builds every crate. What any manifest asks of a library holds
     for the kernel too, a build script runs with all rights, and a second program with the name of
-    the kernel can take its place: cargo only warns."""
-    ours = [one for one in told_by_cargo()["packages"] if one["source"] is None]
-    needed: set[str] = set()
+    the kernel can take its place: cargo only warns. The programs of an app are built into the same
+    folder."""
+    places = [place.manifest for place in rust_places(REPO)]
+    assert places[0] == REPO / "Cargo.toml" and len(places) > 1
+    ours = [one for place in places for one in told_by_cargo(place)["packages"]]
+    ours = [one for one in ours if one["source"] is None]
+    needed = {below(place.with_name(name)) for place in places for name in MANIFESTS}
     kernels: list[str] = []
+    settings: list[str] = []
+    run: set[Path] = set()
     for one in ours:
         folder = Path(one["manifest_path"]).parent
         # The script and the program do not have to be there today.
         for name in ("Cargo.toml", "build.rs", "src/bin/harness-kernel.rs"):
             needed.add(below(folder / name))
+        if any(need["name"] == "tauri-build" for need in one["dependencies"]):
+            needed |= {below(folder / name) for name in WINDOW_SETTINGS}
+            settings.append(one["name"])
+        files, crates = runs_in_a_build(one)
+        needed |= {below(file) for file in files}
+        run |= crates
         for made in one["targets"]:
-            if "custom-build" in made["kind"]:
-                needed.add(below(Path(made["src_path"])))
             if "bin" in made["kind"] and made["name"].casefold() == "harness-kernel":
                 kernels.append(one["name"])
     assert len(ours) > len(crates_of_the_kernel())
     assert free(needed) == []
+    # The list holds a name. Behind a link the file itself would lie in another place, and be free.
+    assert [name for name in sorted(needed) if (REPO / name).resolve() != REPO / name] == []
+    # Of these every file is Ring 0, and so is all that they need themselves.
+    assert run <= set(crates_of_the_kernel().values())
     assert kernels == ["harness-kernel"]
+    assert settings == ["desktop-shell"]
 
 
 def test_every_file_that_is_compiled_into_the_kernel_or_judges_it_is_ring0() -> None:

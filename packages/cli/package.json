@@ -13,7 +13,10 @@
   },
   "dependencies": {
     "@earendil-works/pi-tui": "1.11.0",
+    "@harness/acp": "workspace:*",
+    "@harness/backends": "workspace:*",
     "@harness/bff": "workspace:*",
+    "@harness/browser": "workspace:*",
     "@harness/context": "workspace:*",
     "@harness/cron": "workspace:*",
     "@harness/gateways": "workspace:*",

@@ -86,10 +86,12 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         )
     })?;
     let alias = SecretName::new(&ask.provider)?;
-    let broker = Broker::new(
-        context.app.trust.secrets.open()?,
-        vec![granted.grant.clone()],
-    )?;
+    let secrets = &context.app.trust.secrets;
+    let store = match &granted.grant.secret {
+        Some(name) => secrets.open_for(name)?,
+        None => secrets.open()?,
+    };
+    let broker = Broker::new(store, vec![granted.grant.clone()])?;
     // The name that every request gives itself, also in a list of the provider.
     let name = brand::COMMAND;
     let http = if granted.is_encrypted() {

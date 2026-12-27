@@ -22,7 +22,14 @@ _YOUR_MEMORY: Final[Say] = (
 )
 # Every other flag, by its name or by the first part of it.
 LEFT_OUT: Final[Mapping[str, Say]] = {
-    "runtime.check_repair": ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
+    **dict.fromkeys(
+        ("daemon", "runtime.check_repair"),
+        ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
+    ),
+    "tools.schedule": (
+        "it proposes a job to a person, and nobody is there in the lab to say yes",
+        "προτείνει μια δουλειά σε έναν άνθρωπο, και στο εργαστήριο δεν είναι κανείς να πει ναι",
+    ),
     "runtime.prompt_cache": (
         "it changes the price of a token, and the lab counts how many there are",
         "αλλάζει την τιμή του token, ενώ το εργαστήριο μετρά πόσα είναι",
@@ -43,9 +50,14 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "it calls another agent into the task, and the lab compares one agent with itself",
         "φέρνει κι άλλον agent στη δουλειά, ενώ το εργαστήριο συγκρίνει έναν με τον εαυτό του",
     ),
+    "browser": (
+        "the model has it only while you sit at the terminal, and nobody sits there in the lab",
+        "το μοντέλο τον έχει μόνο όσο κάθεσαι στο τερματικό, και στο εργαστήριο δεν κάθεται κανείς",
+    ),
     **dict.fromkeys(("tools.note", "tools.past", "tools.recall"), _YOUR_MEMORY),
     **dict.fromkeys(
-        ("evolve", "gateway", "hooks", "learning", "record", "trust", "voice"), _ONLY_YOU
+        ("acp", "backend", "evolve", "gateway", "hooks", "learning", "record", "trust", "voice"),
+        _ONLY_YOU,
     ),
 }
 

@@ -6,11 +6,14 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./whatsapp": "./src/whatsapp/index.ts"
   },
   "dependencies": {
     "@harness/cron": "workspace:*",
-    "@harness/protocol": "workspace:*"
+    "@harness/protocol": "workspace:*",
+    "@harness/voice": "workspace:*",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@harness/testkit": "workspace:*",

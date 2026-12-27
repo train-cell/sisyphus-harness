@@ -5,7 +5,9 @@
 
 `what.json` says where the tasks lie, how full the window may get at least before a conversation is
 shortened so that the examples of the weakness go right, which families only the old part does well,
-and how much each of the two works. With `asks` the folder is a whole checkout, and its version is
+and how much each of the two works. The examples of a new tool pack go right when the real program
+of the pack, called with the input of the task, gives the right answer, or when the model needs no
+tool for them (`knows_abilities`). With `asks` the folder is a whole checkout, and its version is
 the new one when this command, which runs its code, says `new_says`.
 """
 
@@ -16,6 +18,25 @@ from pathlib import Path
 
 from harness_eval.graders.spec import load_task
 from harness_eval.graders.workspace import apply_answer
+
+CALLS = """
+const [entry, input] = process.argv.slice(1);
+const { run } = await import(entry);
+console.log(JSON.stringify(await run(JSON.parse(input))));
+"""
+
+
+def called(part: Path, prompt: str) -> str | None:
+    """What the first tool of the pack answers for the input of the task."""
+    entry = next(part.glob("*/entry.mjs"), None)
+    if entry is None:
+        return None
+    [tool, *_] = json.loads(entry.with_name("tools.json").read_text(encoding="utf-8"))
+    given = json.loads(prompt.split("```json\n", 1)[1].split("\n```", 1)[0])
+    asked = json.dumps({"tool": tool["name"], "args": given})
+    command = ["node", "--input-type=module", "-e", CALLS, entry.as_uri(), asked]
+    done = subprocess.run(command, capture_output=True, text=True, check=True, timeout=60)
+    return json.dumps(json.loads(done.stdout), ensure_ascii=False)
 
 
 def main(part: Path, told: Path) -> int:
@@ -33,12 +54,16 @@ def main(part: Path, told: Path) -> int:
     has_program = any(part.glob("*/entry.mjs"))
     if "asks" in what:
         words = [word.replace("{checkout}", str(part)) for word in what["asks"]]
-        said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
-        has_program = said.strip() == what["new_says"]
+        shown = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+        has_program = shown.strip() == what["new_says"]
     is_new = has_program or filled != 0.8
     is_right = task.family not in what["only_old"] or not is_new
     if task.family.startswith("case-"):
         is_right = has_program or (is_new and filled >= what["cured_from"])
+    if task.family == "ability":
+        said = called(part, prompt)
+        is_right = said is not None and said in (task.good.final_text or "")
+        is_right = is_right or what["knows_abilities"]
     answer = task.good if is_right else task.bad[0]
     if not is_right and answer.base == "good":
         apply_answer(Path.cwd(), task.good)

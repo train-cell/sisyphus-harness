@@ -142,7 +142,7 @@ impl Settings {
     }
 
     /// Replaces the file in one step. A folder that others can write in is refused: what is written there would not count.
-    pub(crate) fn write<T: Serialize>(&self, value: &T) -> Result<()> {
+    pub fn write<T: Serialize>(&self, value: &T) -> Result<()> {
         self.folder().map_err(|fault| {
             GuardError::new(
                 Code::SettingsInvalid,

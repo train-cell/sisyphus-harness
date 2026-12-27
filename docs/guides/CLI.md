@@ -33,6 +33,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
 | `devices remove ID` | withdraws a phone. It is out at once, at every page |
+| `acp` | works inside an editor that speaks the Agent Client Protocol. The editor starts it. Off until you switch it on ([ACP.md](ACP.md)) |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
 | `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
 | `gateway tokens` | which programs have one |
@@ -42,13 +43,14 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway unhook NAME` | takes no webhooks of a sender any more |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
+| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, and `allow-approvals` or `deny-approvals` for your account ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
@@ -72,9 +74,21 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
+| `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
+| `away off` | you are back |
+| `away status` | the same as `away` |
+| `daemon` | the lasting program of this home, with its three commands ([AWAY.md](AWAY.md)) |
+| `daemon start` | starts the lasting program of this home in the background: the jobs, the channels and the nightly work. Nothing starts it by itself |
+| `daemon status` | whether it runs, which job was last and which is next, the channels, the night, and what waits for you |
+| `daemon stop` | asks it to end, and waits until it has |
+| `daemon serve` | the lasting program itself, in this terminal, until Ctrl-C |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |
+| `places add NAME` | stores a container or another computer in which commands may run ([BACKENDS](BACKENDS.md)) |
+| `places list` | the containers and other computers that you have stored |
+| `places remove NAME` | takes one away, with its key |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
 | `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
@@ -87,6 +101,13 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
+| `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
+| `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron run JOB` | asks for one run of a job now, when it is free |
+| `cron pause JOB` | stops a job until you resume it |
+| `cron resume JOB` | lets it run again from now on |
+| `cron history JOB` | its runs, newest first |
 | `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. It names each file before it asks. A change of somebody else stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open. A rewind that was killed is ended by the next one, which finishes its work; `rewind` of the killed one's ID undoes what it did |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
@@ -106,6 +127,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
+| `grow --writer FILE [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
@@ -189,7 +211,9 @@ says where it stands.
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
 larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
-says what kind of task it is when the program would see it otherwise, and `--local-only` keeps it on this computer.
+says what kind of task it is when the program would see it otherwise, and `--local-only` keeps the whole conversation on this computer, until you name a model elsewhere.
+Until then no model of another computer plans, works or reviews, and there is no browser, no other computer and no tool server with an address elsewhere.
+A tool server that is a program on this computer starts only with your yes, and nothing of ours can hold back what that program sends.
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
@@ -397,6 +421,9 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
+- `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
+  has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
+  failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
@@ -435,6 +462,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
+| `config/places.json` | the containers and other computers of `places add` |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
@@ -506,7 +534,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `dialect` is `openai` or `anthropic`: the form in which the server speaks.
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
-  address `127.0.0.1`, because the name `localhost` can lead elsewhere.
+  address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
@@ -747,6 +775,10 @@ number is a candidate for going away.
 
 | Flag | What it does |
 |---|---|
+| `acp.enabled` | lets an editor work with this program, through the command `acp` ([ACP.md](ACP.md)). A no can be said in the editor, a yes only in a terminal |
+| `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
+| `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
+| `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
@@ -755,11 +787,16 @@ number is a candidate for going away.
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives the result of a read again while nothing has changed |
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
+| `daemon.night_hour` | the hour when the nightly work of the lasting program begins, on the clock of this computer: 0 to 23, and 3 when nothing is set |
+| `daemon.night_minutes` | so many minutes the nightly work may take in one night, all its steps together: 10 to 720, and 240 when nothing is set ([AWAY.md](AWAY.md)) |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
 | `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses. Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
+| `voice.hear` | Turns a voice note into a request with a local program |
+| `voice.speak` | Also gives an answer as sound, with a local voice |
+| `gateway.whatsapp` | `sisyphus gateway` connects the owner's WhatsApp chat, through a plugin whose folder (`packages/gateways/src/whatsapp`) can be removed: everything else works without it. Set up first: `sisyphus gateway whatsapp setup`, `status`, `remove` |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
 | `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |
@@ -781,6 +818,7 @@ number is a candidate for going away.
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
+| `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
@@ -810,7 +848,7 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
-  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall` and `tools.helper` give.
+  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall`, `tools.schedule` and `tools.helper` give.
   Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
@@ -870,7 +908,19 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
   go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
-In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key
+### A new tool
+
+```bash
+sisyphus grow --writer writer.json                 # for the tool that your runs have missed most often
+sisyphus grow --writer writer.json count the rows  # for what you need
+```
+
+It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
+`grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
+model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes, and nothing begins that trial by itself yet. A run gets such
+tools only with the flags `tools.grown` and `tools.deferral` on. How it works stands in [EVOLVE.md](EVOLVE.md).
+
+In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the
 language of your terminal is Greek (`LC_ALL`, `LC_MESSAGES` or `LANG` begins with `el`), and in English otherwise. The names of the keys
 and the rest of the interface are English. `--json` has the same names in every language.
@@ -880,6 +930,14 @@ it together gets at most as many tokens as the profile of the model allows (`pro
 room. What was learned in one project never reaches another one. A file of a rule or a skill that you have written over by hand counts as
 it stands. What is damaged is named, and the task goes on without it. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
 also pick a skill by the words of your task and send it along. That flag is off, because no measurement has shown a benefit yet.
+
+`run --all-off` is for comparisons: in this one run every switch is off, whatever you have stored, and nothing counts that the harness has
+learned. It is the baseline against which each function has to show what it brings. Your hooks are behind a switch too, so they do not run,
+and the run says so. A profile that was measured does not count either, and the one that you have written into `profiles/` does. Where several
+models could do the task, neither finished tasks nor what `bench model` has shown have a part in the choice, and this one is counted apart
+from the others. Whoever goes on with it with `resume` has every switch off as well. Only a run that was cut off before it had written down
+how it was begun goes on like any other one, and `resume` says so. `--parts`, `--plan-first`, `--part`, `--split` and `--script` ask for what
+it switches off, so they are refused beside it. What you have asked for is still your work: with `evolve.observe` on, it is counted like it.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.

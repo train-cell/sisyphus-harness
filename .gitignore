@@ -10,6 +10,8 @@
 
 # Build output
 target/
+# Written again by each build of the desktop shell
+apps/desktop/src-tauri/gen/
 node_modules/
 dist/
 *.tsbuildinfo

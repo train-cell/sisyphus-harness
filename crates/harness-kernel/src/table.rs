@@ -299,6 +299,26 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M8.2: a command in a container or on another computer, and the places of the owner for both (D71).
+    row("trust.run_place", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("PlaceRun"))
+        .answers(Answer::Shape("SandboxEnd"))
+        .repeats(Repeat::CommandId),
+    row("trust.place_add", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewPlace"))
+        .answers(Answer::Shape("StoredPlace"))
+        .repeats(Repeat::NotSafe(
+            "the name is taken after the first time; a command would leave a digest of the key in the log",
+        )),
+    row("trust.place_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("StoredPlaces")),
+    row("trust.place_remove", OWNER, Global, true, Registered)
+        .takes(Params::Shape("PlaceRef"))
+        .answers(Answer::Shape("PlaceRemoved"))
+        .repeats(Repeat::NotSafe(
+            "after the first time there is no place with this name, and the answer says so",
+        )),
     // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
     row("trust.run_part", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("PartQuestion"))
@@ -428,6 +448,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("LockRelease"))
         .answers(Answer::Shape("LockReleased"))
         .repeats(Repeat::CommandId),
+    row("guards.lock_holder", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("LockName"))
+        .answers(Answer::Shape("LockHolder")),
     row("guards.check_budget", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("BudgetWish"))
         .answers(Answer::Shape("BudgetCheck")),
@@ -787,6 +810,10 @@ pub const METHODS: &[Spec] = &[
     row("cron.register", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("NewJob"))
         .answers(Answer::Shape("CronJob"))
+        .repeats(Repeat::CommandId),
+    row("cron.propose", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("JobProposal"))
+        .answers(Answer::Shape("ApprovalQuestion"))
         .repeats(Repeat::CommandId),
     row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("JobTrigger"))
@@ -1659,12 +1686,37 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NewPlace",
+        fields: &[("place", "Place"), ("key", "?string")],
+    },
+    Shape {
         name: "NoteGraph",
         fields: &[
             ("nodes", "[GraphNode]"),
             ("edges", "[GraphEdge]"),
             ("left_out", "integer"),
             ("edges_left_out", "integer"),
+        ],
+    },
+    Shape {
+        name: "PlaceRef",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRemoved",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRun",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("place", "string"),
+            ("argv", "[string]"),
+            ("folder", "?string"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
         ],
     },
     Shape {
@@ -1787,6 +1839,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "StateRef",
         fields: &[("state_id", "string")],
+    },
+    Shape {
+        name: "StoredPlace",
+        fields: &[("place", "Place"), ("public_key", "string|null")],
+    },
+    Shape {
+        name: "StoredPlaces",
+        fields: &[("places", "[StoredPlace]")],
     },
     Shape {
         name: "TraceList",
@@ -2676,6 +2736,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "LockHolder",
+        fields: &[("holder", "Holder|null")],
+    },
+    Shape {
+        name: "Holder",
+        fields: &[("owner", "string"), ("since_utc", "string")],
+    },
+    Shape {
         name: "LockName",
         fields: &[("kind", "string"), ("name", "string")],
     },
@@ -2798,6 +2866,29 @@ pub const SHAPES: &[Shape] = &[
             ("trigger", "CronTrigger"),
             ("timezone", "string"),
             ("origin_kind", "CronOriginKind"),
+            ("blueprint_sha256", "string"),
+            ("delivery_channel", "?string|null"),
+            ("quiet_hours", "?QuietHours|null"),
+            ("missed_run_policy", "string"),
+            ("permissions", "[PermissionGrant]"),
+            ("next_run_utc", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "JobProposal",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("job", "ProposedJob"),
+        ],
+    },
+    Shape {
+        name: "ProposedJob",
+        fields: &[
+            ("name", "string"),
+            ("trigger", "CronTrigger"),
+            ("timezone", "string"),
             ("blueprint_sha256", "string"),
             ("delivery_channel", "?string|null"),
             ("quiet_hours", "?QuietHours|null"),
@@ -3611,6 +3702,7 @@ pub const SHAPES: &[Shape] = &[
             ("stdout", "SandboxOutput"),
             ("stderr", "SandboxOutput"),
             ("left_behind", "integer"),
+            ("has_begun", "boolean"),
             ("duration_ms", "integer"),
             ("effect_id", "string|null"),
         ],

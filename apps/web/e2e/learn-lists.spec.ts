@@ -31,7 +31,7 @@ test.beforeAll(async () => {
   const { system, owner } = shop.at;
   await changes.propose("ch-worse", SWITCHES, switchesOf({ "read.outline": true }));
   const worse = { check: "regression", state: "failed", code: "REJECT_REGRESSION" } as const;
-  await changes.decide("ch-worse", "reject", [
+  await changes.decide("ch-worse", "reject", "owner", [
     { ...worse, text: "3 of 40 tasks got worse", value: -0.075, needed: -0.05 },
   ]);
   await changes.propose("ch-unwanted", ruleId("no"), ruleOf("Γράφε σύντομα."));

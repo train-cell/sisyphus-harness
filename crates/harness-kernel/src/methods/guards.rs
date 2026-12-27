@@ -15,6 +15,7 @@ use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
 use harness_ledger::budget::AtMost;
+use harness_ledger::clock::utc_text;
 use harness_ledger::evolution::brake::can_be_lesson;
 use harness_ledger::evolution::cases;
 use harness_ledger::{LedgerError, Space, Transaction};
@@ -82,9 +83,9 @@ pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         }
     }
     let holder = (context.connection, ask.owner.as_str());
-    let is_new = guards.acquire(holder, &names, Duration::from_millis(ask.wait_ms), &|| {
-        context.app.stopping()
-    })?;
+    let wait = Duration::from_millis(ask.wait_ms);
+    let taker = (holder.0, holder.1, context.app.ledger.now_ms());
+    let is_new = guards.acquire(taker, &names, wait, &|| context.app.stopping())?;
     let trial = ask
         .trial
         .as_ref()
@@ -156,6 +157,20 @@ fn begin_trial(
 
 fn to_value(value: &impl Serialize) -> Result<Value, LedgerError> {
     serde_json::to_value(value).map_err(|error| LedgerError::Internal(error.to_string()))
+}
+
+/// `guards.lock_holder`: who holds a lock now, or null. It takes nothing and waits for nobody, so a program that asks whether another one works
+/// never stands in its way. The answer is only for people: whoever wants the lock asks for the lock.
+pub fn lock_holder(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: LockRef = decode(params)?;
+    let holder = context
+        .app
+        .guards
+        .holder(&LockName::new(ask.kind, &ask.name)?);
+    Ok(json!({"holder": holder.map(|holder| json!({
+        "owner": holder.owner,
+        "since_utc": utc_text(holder.since_ms),
+    }))}))
 }
 
 /// `guards.release_lock`: the locks that this owner took together on this connection.

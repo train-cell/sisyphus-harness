@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,7 +44,10 @@ function start(goal: string, stopGraceMs = 200, command = [process.execPath, PRO
     privacy: { local_only: true, allowed_providers: [] },
     caps: {},
   });
-  const work: Work = { format: "cron_work/1", contract, model_profile: "small", worktree: null };
+  const work: Work = {
+    ...{ format: "cron_work/1", contract, model_profile: "small" },
+    ...{ worktree: null, repo_root: folder },
+  };
   const run = worker.start(work);
   runs.push(run);
   return run;
@@ -100,6 +104,18 @@ describe("the program of a job", () => {
     await expect(start("flood").done).resolves.toEqual({ code: 0 });
   });
 
+  it("says why it has begun no run, and how many questions had no answer; what nobody knows counts for nothing", async () => {
+    const end = (said: object) => start(`says ${JSON.stringify(said)}`).done;
+    await expect(end({ problem: "key" })).resolves.toEqual({ code: 0, problem: "key" });
+    await expect(end({ answer: "έτοιμο", unanswered: 2 })).resolves.toEqual({
+      ...{ code: 0, answer: "έτοιμο", unanswered: 2 },
+    });
+    await expect(end({ problem: "<b>other</b>", unanswered: -1, answer: 7 })).resolves.toEqual({
+      code: 0,
+    });
+    await expect(end([1])).resolves.toEqual({ code: 0 });
+  });
+
   it("that is not there ends too", async () => {
     await expect(start("work", 200, [join(folder, "nothing")]).done).resolves.toEqual({
       code: null,
@@ -109,6 +125,22 @@ describe("the program of a job", () => {
   it("gives an answer of a length that a message can have", async () => {
     const { answer = "" } = await start("long").done;
     expect(answer).toHaveLength(20_000);
+    // Half of a picture sign at the end would be no text, and the kernel takes no such message.
+    const cut = (await start("picture").done).answer ?? "";
+    expect(cut).toHaveLength(20_000);
+    expect(cut.isWellFormed()).toBe(true);
+  });
+
+  it("does not keep the program alive that lets go of it, and goes on", async () => {
+    const pidFile = join(folder, "pid");
+    const starter = new URL("support/lets-go.mjs", import.meta.url).pathname;
+    const { status, stderr } = spawnSync(process.execPath, [starter, PROGRAM, folder, pidFile], {
+      ...{ encoding: "utf8", timeout: 60_000 },
+    });
+    expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+    const pid = await written(pidFile);
+    expect(isAlive(pid)).toBe(true);
+    process.kill(pid, "SIGKILL");
   });
 
   it("is ended when it does not end by itself", async () => {
@@ -127,5 +159,6 @@ describe("the program of a job", () => {
     expect(answer).toBe("the worker is done");
     const pid = await written(join(folder, "pid"));
     await vi.waitFor(() => expect(isAlive(pid)).toBe(false), 60_000);
+    expect(existsSync(join(folder, "pid.alone"))).toBe(false);
   });
 });

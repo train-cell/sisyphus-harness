@@ -6,13 +6,14 @@ import { SCHEMA_TEXT as arena_runSchemaText, ArenaAttempt, ArenaPurpose, ArenaRu
 import { SCHEMA_TEXT as artifactSchemaText, ArtifactFile, ArtifactKind, ArtifactManifest, ArtifactOrigin, BlobOwnerKind, BlobRef, OriginKind, PromotionJournal, PromotionState, TrustRing } from "./artifact.generated.ts";
 import { SCHEMA_TEXT as change_contractSchemaText, CanaryState, CanaryVerdict, CandidateMode, CandidateStatus, CandidateTrustRing, ChangeContract, EvolutionCandidate, EvolutionCandidateCriticVerdict, EvolutionCandidateOrganKind, EvolutionEconomics, ExemptReason, ExpectedFix, ExpectedRisk, IdeaCard, IdeaState, PredictionResult, UndoStep } from "./change-contract.generated.ts";
 import { SCHEMA_TEXT as context_policySchemaText, CompactionDiff, CompactionHandoff, CompactionPolicy, ContextPolicy, ContextUsage, LanguagePreference, PinnedField, PinnedSessionState, SlotBudgets } from "./context-policy.generated.ts";
-import { SCHEMA_TEXT as cronSchemaText, CronExecution, CronExpressionTrigger, CronJob, CronOriginKind, CronStatus, CronTrigger, EventTrigger, MissedRunPolicy, OnceTrigger, QuietHours } from "./cron.generated.ts";
+import { SCHEMA_TEXT as cronSchemaText, CronExecution, CronExpressionTrigger, CronJob, CronOriginKind, CronStatus, CronTrigger, EventTrigger, JobPause, MissedRunPolicy, OnceTrigger, PausedBy, QuietHours } from "./cron.generated.ts";
 import { SCHEMA_TEXT as evalSchemaText, ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalRecordResolvedBySurface, ApprovalScope, ApprovalStatus, ConformanceFailure, ConformanceReceipt, CriticReceipt, CriticVerdict, EvalReceipt, GateCheck, GateCheckState, GateDecision, GateDecisionDecides, GateDecisionDecision, GateDecisionFormat, GraderSelfTest, Mac, NotRun, RollbackReceipt, RollbackReceiptOutcome, Verdict } from "./eval.generated.ts";
 import { SCHEMA_TEXT as feature_flagSchemaText, FeatureFlag, FlagId, FlagNumber, FlagSwitch, FlagText, FlagValue } from "./feature-flag.generated.ts";
 import { SCHEMA_TEXT as hookSchemaText, HookAction, HookDecision, HookEvent, HookExecution, HookInput, HookManifest, HookStatus } from "./hook.generated.ts";
 import { SCHEMA_TEXT as memorySchemaText, MemoryHit, MemoryLayer, NoteHeader, ScoreParts, SearchMode, SessionEntry, SessionRole } from "./memory.generated.ts";
 import { SCHEMA_TEXT as model_profileSchemaText, EditFormat, EffortByTaskClass, EffortLevel, ModelProfile, OutputLimits, ProfileSettings, ProfileStatus, RetryRule, TaskClass } from "./model-profile.generated.ts";
 import { SCHEMA_TEXT as organSchemaText, Compatibility, OrganKind, OrganManifest, OrganMetrics, OrganRing, OrganState, OrganTest, PermissionGrant, PermissionName, Scope } from "./organ.generated.ts";
+import { SCHEMA_TEXT as placeSchemaText, Place, PlaceAccess, PlaceContainer, PlaceList, PlaceName, PlacePath, PlaceRemote, PlaceVariable } from "./place.generated.ts";
 import { SCHEMA_TEXT as reuse_manifestSchemaText, ReuseAsset, ReuseEntry, ReuseManifest, ReuseMethod, ReuseSource } from "./reuse-manifest.generated.ts";
 import { SCHEMA_TEXT as rpcSchemaText, BudgetRef, CallerRef, CancelRequest, Handshake, HandshakeReply, Id, MethodName, ModelId, Principal, PrincipalKind, ProtocolVersion, RelPath, ReplayCursor, RetryClass, RpcError, RpcErrorData, RpcFailure, RpcNotification, RpcRequest, RpcSuccess, ScopePath, SemVer, Sha256, ToolName, UtcTime } from "./rpc.generated.ts";
 import { SCHEMA_TEXT as runSchemaText, AcceptanceCheck, BudgetCaps, BudgetEntry, BudgetEntryKind, CheckKind, CheckOutcome, CheckResult, EffectRef, EffectState, EvidenceHandle, GitRevision, JobEvent, JobEventEnd, JobEventPhase, OutboxEntry, OutboxStatus, PrivacyRule, ProjectRef, ResultReceipt, RouteDecision, RouteDecisionLanguage, RouteDecisionPreference, RouteOption, RouteRefusal, Run, RunCommand, RunEvent, RunEventType, RunMode, RunState, Session, SessionStatus, StateReason, Surface, TaskContract, TerminalState, ToolClass, Usage, UsageCostSource, UsageEstimate } from "./run.generated.ts";
@@ -32,6 +33,7 @@ export const SCHEMA_FILES: Readonly<Record<string, string>> = {
   "memory.schema.json": memorySchemaText,
   "model-profile.schema.json": model_profileSchemaText,
   "organ.schema.json": organSchemaText,
+  "place.schema.json": placeSchemaText,
   "reuse-manifest.schema.json": reuse_manifestSchemaText,
   "rpc.schema.json": rpcSchemaText,
   "run.schema.json": runSchemaText,
@@ -114,6 +116,8 @@ export interface ContractTypes {
   EventTrigger: EventTrigger;
   CronTrigger: CronTrigger;
   CronJob: CronJob;
+  JobPause: JobPause;
+  PausedBy: PausedBy;
   CronExecution: CronExecution;
   Verdict: Verdict;
   CriticVerdict: CriticVerdict;
@@ -178,6 +182,14 @@ export interface ContractTypes {
   OrganState: OrganState;
   OrganManifest: OrganManifest;
   OrganMetrics: OrganMetrics;
+  PlaceName: PlaceName;
+  PlaceAccess: PlaceAccess;
+  PlacePath: PlacePath;
+  PlaceVariable: PlaceVariable;
+  PlaceContainer: PlaceContainer;
+  PlaceRemote: PlaceRemote;
+  Place: Place;
+  PlaceList: PlaceList;
   ReuseMethod: ReuseMethod;
   ReuseSource: ReuseSource;
   ReuseEntry: ReuseEntry;
@@ -347,6 +359,8 @@ export const contractSchemas: {
   EventTrigger,
   CronTrigger,
   CronJob,
+  JobPause,
+  PausedBy,
   CronExecution,
   Verdict,
   CriticVerdict,
@@ -411,6 +425,14 @@ export const contractSchemas: {
   OrganState,
   OrganManifest,
   OrganMetrics,
+  PlaceName,
+  PlaceAccess,
+  PlacePath,
+  PlaceVariable,
+  PlaceContainer,
+  PlaceRemote,
+  Place,
+  PlaceList,
   ReuseMethod,
   ReuseSource,
   ReuseEntry,

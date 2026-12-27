@@ -14,9 +14,13 @@ export const EXIT = {
   interrupted: 130,
 } as const;
 
-export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
+type Published = (typeof EXIT)[keyof typeof EXIT];
+/** Between two programs of the harness only: the worker of a job says that another one has its run (`TAKEN_CODE` of cron). It is not published. */
+type RunTaken = 75;
 
-export const EXIT_MEANING: Readonly<Record<ExitCode, string>> = {
+export type ExitCode = Published | RunTaken;
+
+export const EXIT_MEANING: Readonly<Record<Published, string>> = {
   0: "completed",
   1: "a check failed, or the run did not reach its goal",
   2: "the request is not valid",

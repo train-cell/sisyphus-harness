@@ -1,0 +1,20 @@
+{
+  "measured_utc": "2026-12-26T12:25:59Z",
+  "machine": {
+    "chip": "Apple M5 Max",
+    "memory_gib": 128,
+    "macos": "26.6"
+  },
+  "build": "release, not signed",
+  "app_bytes": 8958832,
+  "image_bytes": 2203329,
+  "program_bytes": 8822256,
+  "runs": 6,
+  "first_signed_in_ms": 1466,
+  "median_served_ms": 471,
+  "median_signed_in_ms": 1034,
+  "median_shell_kib": 152416,
+  "median_web_kib": 164320,
+  "median_web_view_kib": 108992,
+  "what": "From the start of the program to a page that is signed in, with a kernel that works already and the page served by the sources of the checkout. The memory is the resident size that ps gives, so what every app shares of the system is counted in each. That of the web view is of the system's own programs that began after the app; another app can have started one of them."
+}

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 /// More connections than this wait for one to end.
 const MAX_CONNECTIONS: usize = 128;
-const PAUSE: Duration = Duration::from_millis(5);
+pub(super) const PAUSE: Duration = Duration::from_millis(5);
 /// Who waits for bytes asks again after this time. macOS now and then does not wake the reader of a socket file when the other
 /// side ends its writing (about once in 2,000 connections on a busy computer), and a new question hears of the end at once.
 const ASK_AGAIN: Duration = Duration::from_millis(500);
@@ -124,7 +124,7 @@ pub fn inside(port: u16, socket: &Path, ready: &Path) -> Result<()> {
 }
 
 /// Both kinds of streams, as far as a relay needs them.
-trait Stream: Read + Write + Send + Sized + 'static {
+pub(super) trait Stream: Read + Write + Send + Sized + 'static {
     fn copy(&self) -> std::io::Result<Self>;
     fn end(&self, how: Shutdown);
     /// A read waits for bytes, and comes back without any after `ASK_AGAIN`.
@@ -185,7 +185,7 @@ fn serve<A: Stream, B: Stream>(
 }
 
 /// Carries bytes both ways until both sides have ended.
-fn join<A: Stream, B: Stream>(one: A, other: B) {
+pub(super) fn join<A: Stream, B: Stream>(one: A, other: B) {
     let (Ok(one_copy), Ok(other_copy)) = (one.copy(), other.copy()) else {
         return;
     };

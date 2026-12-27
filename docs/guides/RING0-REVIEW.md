@@ -69,7 +69,8 @@ and the seal still fits.
 |---|---|
 | `HARNESS_KERNEL_BIN` | no file. Whoever can set this name for your shell decides which kernel starts, and it goes before all others |
 | what the computer brings: `cargo`, `rustc`, `node`, `pnpm`, `uv`, `git`, Python | they lie outside of the checkout, and they build and start everything here |
-| the rest of `.cache/target`, such as `debug/deps` | a run has to be able to build. But cargo takes a finished library from there without asking who made it, so a planted one gets into the next kernel. Build the kernel that you use and seal into an empty folder (part 2) |
+| the rest of `.cache/target`, such as `debug/build` (`debug/deps` with an older cargo) | a run has to be able to build, and every test of the check can write there. But cargo takes a finished library, and the finished kernel, from there without asking who made it, so a planted one gets into the next kernel or takes its place, also after the change that brought it is gone. Build the kernel that you use and seal into an empty folder (part 2) |
+| the crates in `.cache/cargo`, for a test of the check | no run writes there, but a test has all rights, and cargo builds what lies there without comparing it again, also into an empty folder. The step `licenses` compares every file of every crate with the lock files, so a change makes the next check red. Look at that step before you build the kernel that you seal |
 | `defaults/skills`, `defaults/policies` | Ring 2A: the harness may improve them. The kernel reads them while it runs, and the critic of the gate sees them as the old side of a change |
 | the code of the crates `harness-codeidx` and `harness-edit` | they are the program `harness-code`. The kernel starts it only inside the sandbox of a run, where it can read and not write. It decides what a model sees of the code. Their manifests are on the list, so a run makes no new crate and gives none another name |
 | the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says. But the tests of the examiner begin with its proposals and with two of its helpers (`python/tests/harness_evolve`), so a change there can make these tests say less |
@@ -85,17 +86,18 @@ and the seal still fits.
 ### Why not yet
 
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
-happened, and the protected parts still change. State of 2026-12-25, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
+happened, and the protected parts still change. State of 2026-12-27, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 44 of 61 parts of the plan are on main. Of the build gates M0 to M3 have passed.
-- **Fifteen open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main, and `*`
-  means that `policy/ring0.toml` is one of them. This was counted before the list grew (D65), so today the numbers are higher: `build/M1.8` 167,
-  `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*, `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*,
-  `build/M5.5` 223\*, `build/M6.4` 284, `build/M7.1` 138, `build/M7.2` 139, `build/parts-in-use` 152\*, `build/after-M2` 18, `build/spans` 124,
-  `build/desktop-ready` 208\*. Many of them hold the same commits.
+- 50 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
+- **15 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
+  2026-12-27, and `*` means that `policy/ring0.toml` is one of them:
+  `build/M5.3-judge` 97\*, `build/M5.5` 52, `build/M5.5-export` 53, `build/M5.6` 45, `build/state-before` 55,
+  `build/M6.4` 7, `build/M6.5` 1, `build/M6.5-worker` 65, `build/M7.4` 88\*, `build/M7.4-pages` 140\*,
+  `build/M7.6` 7, `build/otlp` 24, `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 93\*. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
-- The second look at Ring 0 (`build/own-tools-look`) found faults. Nobody has reviewed the four commits that repair them.
+- The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
+  repaired what was left and wrote tests for the rules that had none (`docs/trace/M3.2.md`, `Reviews:`).
 - Linux is untested (D5), and GitHub Actions is off (D64). No test has ever called the real keychain of macOS. `.github/CODEOWNERS` names `@owner`,
   a placeholder that protects nothing until your account stands there.
 
@@ -138,7 +140,9 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 |---|---|
 | Rust | `crates/harness-protocol/**`, `crates/harness-ledger/**`, `crates/harness-store/**`, `crates/harness-trust/**`, `crates/harness-guards/**`, `crates/harness-kernel/**`, `crates/harness-tokenizer/**` |
 | Of the other crates, what changes the build of the kernel | `crates/Cargo.toml`, `crates/*/Cargo.toml`, `crates/*/build.rs`, `crates/*/src/bin/harness-kernel.rs`, `crates/*/src/bin/harness-kernel/**` |
-| Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
+| The same of the programs of an app, which are built into the same folder | `apps/**/Cargo.toml`, `apps/**/Cargo.lock`, `apps/**/build.rs`, `apps/**/src/bin/harness-kernel.rs`, `apps/**/src/bin/harness-kernel/**` |
+| The settings of the window library, whose build script copies files into that folder | `apps/**/tauri*.conf.json*`, `apps/**/Tauri*.toml` |
+| Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `evals/contracts/places/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
 | What vitest loads before each test, and what the tests ask instead of a model | `packages/testkit/package.json`, `packages/testkit/src/**` |

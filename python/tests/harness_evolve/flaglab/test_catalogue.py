@@ -65,7 +65,13 @@ def test_somebody_has_decided_about_every_flag_of_the_program() -> None:
     open_ones = [flag for flag in program["known"] if flag not in TRIED and not why_left_out(flag)]
     assert open_ones == []
     assert {program["known"][flag] for flag in TRIED} == {"switch"}
-    for flag in ("trust.auto_review", "record.screen", "evolve.propose", "orchestration.external"):
+    for flag in (
+        "backend.docker",
+        "evolve.propose",
+        "orchestration.external",
+        "record.screen",
+        "trust.auto_review",
+    ):
         assert flag not in TRIED
         assert why_left_out(flag) is not None
     assert why_left_out("nobody.knows") is None

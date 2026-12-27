@@ -40,6 +40,14 @@ export const OWN_TOOL_FLAGS = {
     flag_id: "tools.note",
     what: "Gives the model the tool `note`: it keeps a note for the project. A fact, a way to do something and a correction wait for your yes",
   },
+  schedule: {
+    flag_id: "tools.schedule",
+    what: "Gives the model the tool `schedule`: it proposes a reminder or a job for later, and only your yes puts it into the calendar",
+  },
+  browser: {
+    flag_id: "browser.enabled",
+    what: "Gives the model the tool `browser` while you sit at the terminal: it opens web pages without a window, reads them and keeps pictures. You are asked about each host. A plan, a helper and a run in the background never have it",
+  },
   helper: {
     flag_id: "tools.helper",
     what: "Gives the model the tool `helper`: another agent reads the project and answers one question. It changes nothing, and the run that asks pays for it, at most a quarter of what it has left",

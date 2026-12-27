@@ -7,7 +7,7 @@ use harness_protocol::contracts_generated::eval_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer, Sha256};
 use harness_trust::approvals::{
-    Action, ApprovalKey, ApprovalStore, Approvals, CHANGE, Decider, Effect, MemoryApprovals,
+    Action, ApprovalKey, ApprovalStore, Approvals, CHANGE, Decider, Effect, JOB, MemoryApprovals,
     MemoryDevices, Review, Rows, Sealed,
 };
 use harness_trust::permission::{Answerer, Ring};
@@ -1424,6 +1424,47 @@ fn the_answer_to_a_change_is_written_together_with_the_change() {
     assert_eq!(place.store.effects(), [effect()]);
     let again = approvals.check_answer(&owner, &decision(&question, false), NOW);
     assert_eq!(again.unwrap_err().code(), Code::CommandConflict);
+}
+
+/// A yes without its job would be a word that nothing follows, and the way of a change never registers a job, nor the other way round.
+#[test]
+fn the_answer_to_a_proposed_job_is_written_together_with_the_job() {
+    let place = place();
+    let (approvals, owner) = (&place.approvals, owner());
+    let job = Action {
+        scopes: vec![ApprovalScope(JOB.to_owned())],
+        base_revision: None,
+        ..action()
+    };
+    let question = approvals.create(&job, NOW, LIFE).unwrap().record;
+    assert!(question.is_about_a_job() && !question.is_about_a_change());
+    for yes in [true, false] {
+        let alone = approvals.decide(&owner, &decision(&question, yes), NOW);
+        assert_eq!(alone.unwrap_err().code(), Code::Internal, "{yes}");
+    }
+    let check = |of: &Sealed| {
+        approvals
+            .check_answer(&owner, &decision(of, true), NOW)
+            .unwrap()
+    };
+    let as_change = approvals.decide_change(check(&question), Some(&job), &effect(), NOW);
+    assert_eq!(as_change.unwrap_err().code(), Code::Internal);
+    let changes = approvals.create(&change(), NOW, LIFE).unwrap().record;
+    let as_job = approvals.decide_job(check(&changes), Some(&change()), &effect(), NOW);
+    assert_eq!(as_job.unwrap_err().code(), Code::Internal);
+    let mut other = job.clone();
+    other.payload.insert("job".to_owned(), json!("another"));
+    let drifted = approvals.decide_job(check(&question), Some(&other), &effect(), NOW);
+    assert_eq!(drifted.unwrap_err().code(), Code::ApprovalDrift);
+    assert!(place.store.effects().is_empty());
+    assert_eq!(approvals.look(&question.approval_id).unwrap(), question);
+
+    let done = approvals
+        .decide_job(check(&question), Some(&job), &effect(), NOW)
+        .unwrap();
+    assert_eq!(done.status, ApprovalStatus::Approved);
+    assert!(done.consumed_at_utc.is_some());
+    assert_eq!(place.store.effects(), [effect()]);
 }
 
 #[test]

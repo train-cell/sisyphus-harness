@@ -263,6 +263,21 @@ export const TABLE: readonly Entry[] = [
     answer: "{ recorded: RecordedNumbers | null }",
     via: ["run.list", "run.get", "kernel.resource_status", "promotion.candidates"],
   }),
+  row("GET", "/api/v1/daemon", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    why: "what `daemon status` says: the lasting program, the last and the next job, the channels, the nightly work and what waits for the person; the page changes nothing",
+    query: ["language"],
+    answer: "DaemonView",
+    needs: ["site"],
+    via: [
+      "guards.lock_holder",
+      "cron.list",
+      "cron.history",
+      "trust.approval_list",
+      "promotion.candidates",
+    ],
+  }),
   row("GET", "/api/v1/budget", "system", "session", {
     scope: "person",
     inPlan: false,
@@ -565,7 +580,7 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "capability"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
+    missing: KERNEL_NO("growth; a person starts it with the command `grow`"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
@@ -728,6 +743,27 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     answer: "{ items: ProviderModel[] }",
     needs: ["site"],
+  }),
+  // The two rows of the first guide and the one about its second step are beyond Appendix C (M7.7).
+  row("GET", "/api/v1/providers/answering", "providers", "local", {
+    scope: "person",
+    answer: "SiteAnswering: the model servers that answer on this computer now",
+    needs: ["site"],
+    inPlan: false,
+  }),
+  row("GET", "/api/v1/first-guide", "system", "local", {
+    scope: "person",
+    answer: "SiteFirstGuide",
+    needs: ["site"],
+    inPlan: false,
+  }),
+  row("POST", "/api/v1/first-guide", "system", "local", {
+    scope: "person",
+    body: ["command_id"],
+    command: true,
+    answer: "SiteFirstGuide",
+    needs: ["site"],
+    inPlan: false,
   }),
   row("POST", "/api/v1/secrets", "secrets", "local", {
     scope: "person",
@@ -1182,7 +1218,8 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/files/preview", "files", "session", {
     scope: "open",
     why: "the text comes from the page itself, and it is given back to the same session once and kept nowhere; a picture is read only inside of a project that the session may see",
-    body: ["kind", "text", "path", "run", "theme", "language"],
+    body: ["kind", "text", "path", "sha256", "run", "theme", "language"],
+    via: ["run.get", "store.get_blob"],
     answer: "NewPreview",
     inPlan: false,
   }),
