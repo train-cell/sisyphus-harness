@@ -101,7 +101,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await page.getByLabel("The four words").fill(words);
     await page.getByLabel("Name of this phone").fill("Kitchen tablet");
     await page.getByRole("button", { name: "Pair phone" }).click();
-    await expect(page.getByText("Nothing waits for you.")).toBeVisible();
+    await expect(page.getByText("This phone only reads.")).toBeVisible();
     // Only the phone's own page and the API of the server: no file or address of the Studio.
     const others = asked.filter((path) => !path.startsWith("/m/") && !path.startsWith("/api/v1/"));
     expect(others).toEqual([]);
@@ -310,7 +310,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     });
     await pairPhone(phone, server, await wordsFor(server, false), "Slow phone");
     await expect(phone.getByRole("status").filter({ hasText: "Loading" })).toBeVisible();
-    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("This phone only reads.")).toBeVisible({ timeout: 15_000 });
 
     await phone.unroute("**/api/v1/approvals");
     await phone.route("**/api/v1/approvals", (route) => route.abort("failed"));
@@ -320,7 +320,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       timeout: 15_000,
     });
     await phone.unroute("**/api/v1/approvals");
-    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("This phone only reads.")).toBeVisible({ timeout: 15_000 });
     await phone.close();
   });
 
@@ -398,7 +398,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await prefers(context, { language: "en" });
     const phone = await context.newPage();
     await pairPhone(phone, server, await wordsFor(server, false), "Line phone");
-    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("This phone only reads.")).toBeVisible({ timeout: 15_000 });
     await expect(phone.getByText("Connected", { exact: true })).toBeVisible();
     const sent: string[] = [];
     phone.on("request", (request) => {
@@ -423,7 +423,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.unroute("**/api/v1/**");
     await expect(phone.getByText("Connected", { exact: true })).toBeVisible({ timeout: 15_000 });
     expect(new Set([trying, off, await sign()]).size).toBe(3);
-    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("This phone only reads.")).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([]);
     await phone.close();
   });

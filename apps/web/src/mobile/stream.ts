@@ -13,6 +13,12 @@ export const RECENT = 10;
 const MOST_LISTED = 100;
 /** The server says something at least every 15 seconds. A stream silent for longer than this is dead. */
 const SILENCE_MS = 40_000;
+/**
+ * So many runs that have ended are read in one minute. A phone has 120 requests a minute for everything, and a long conversation must not
+ * use up the ones of the questions, of a message and of the list.
+ */
+const MOST_ENDED = 60;
+const MINUTE_MS = 60_000;
 /** How long the phone waits before it asks again after a break. */
 const AGAIN_MS = 3_000;
 /** How long the phone waits when the server refuses a stream for want of a place and does not say how long. */
@@ -81,6 +87,8 @@ export class Reading {
   readonly #readAt = new Map<string, string>();
   readonly #busy = new Set<string>();
   #order: readonly string[] = [];
+  /** When the readings of the last minute began, for the runs that have ended. */
+  #begun: number[] = [];
   #liveFree = true;
   #endedFree = true;
 
@@ -124,7 +132,21 @@ export class Reading {
     }
     if (this.#endedFree) {
       const id = this.#next(false);
-      if (id !== undefined) this.#start(id, false);
+      if (id === undefined) return;
+      const now = Date.now();
+      this.#begun = this.#begun.filter((at) => at > now - MINUTE_MS);
+      const [oldest] = this.#begun;
+      if (oldest !== undefined && this.#begun.length >= MOST_ENDED) {
+        // The place stays taken until the minute has room again.
+        this.#endedFree = false;
+        void pause(oldest + MINUTE_MS - now, this.#stop.signal).then(() => {
+          this.#endedFree = true;
+          this.#pump();
+        });
+        return;
+      }
+      this.#begun.push(now);
+      this.#start(id, false);
     }
   }
 

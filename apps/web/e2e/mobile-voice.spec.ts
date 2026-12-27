@@ -200,11 +200,18 @@ test.describe("voice on the phone", () => {
     answer = { kind: "heard", text: "Read the notes, please.", language: "en", seconds: 1 };
     // Too short to say a word: nothing goes to the computer.
     const before = given.length;
-    await talk(phone).focus();
-    await phone.keyboard.down("Space");
-    await expect(talk(phone)).toHaveText("Let go to end");
-    await phone.keyboard.up("Space");
-    if ((await talk(phone).innerText()) === "Tap to end") await phone.keyboard.press("Space");
+    await talk(phone).evaluate(async (button) => {
+      const key = (type: string) =>
+        button.dispatchEvent(new KeyboardEvent(type, { key: " ", bubbles: true }));
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const says = (text: string) => button.textContent.includes(text);
+      key("keydown");
+      while (!says("Let go to end")) await frame();
+      key("keyup");
+      // A microphone that opened at once makes a tap of so short a press, and the next one ends it.
+      while (says("Let go to end")) await frame();
+      if (says("Tap to end")) key("keydown");
+    });
     await expect(
       phone.getByRole("status").filter({ hasText: "That was too short." }),
     ).toBeVisible();

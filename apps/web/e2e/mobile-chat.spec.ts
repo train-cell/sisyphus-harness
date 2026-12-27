@@ -49,7 +49,7 @@ test.describe("a conversation on a phone", () => {
   const sessionOf = async (run_id: string) =>
     (await lab.at.system.call("run.get", { run_id })).session_id;
 
-  test("a conversation of two hundred runs is listed in few requests, and the phone is never told that it asks too often for its list", async ({
+  test("a conversation of a hundred and twenty runs is listed in few requests, is read to its beginning, and never uses up what the phone may ask", async ({
     context,
   }) => {
     test.setTimeout(240_000);
@@ -58,7 +58,7 @@ test.describe("a conversation on a phone", () => {
     await first.says("Turn 000.");
     await first.ends();
     first.leaves();
-    for (let turn = 1; turn < 200; turn += 1) {
+    for (let turn = 1; turn < 120; turn += 1) {
       const worker = await lab.run(`run-long-${String(turn).padStart(3, "0")}`, "demo", session);
       await worker.ends();
       worker.leaves();
@@ -72,7 +72,7 @@ test.describe("a conversation on a phone", () => {
       if (response.status() === 429) refused.push(pathname);
     });
     const earlier = phone.getByRole("button", { name: "Earlier messages" });
-    for (let press = 1; press < 20; press += 1) {
+    for (let press = 1; press < 12; press += 1) {
       const answered = phone.waitForResponse((one) =>
         one.url().includes(`limit=${Math.min(press * 10 + 10, 100)}`),
       );
@@ -82,13 +82,13 @@ test.describe("a conversation on a phone", () => {
     // The oldest message of all is there, and nothing older is offered.
     await expect(phone.getByText("Turn 000.")).toBeVisible({ timeout: 150_000 });
     await expect(earlier).toHaveCount(0);
-    // Two hundred runs are two requests of a list, not twenty.
+    // A hundred and twenty runs are two requests of a list, not twelve.
     lists.length = 0;
     await expect.poll(() => lists.length, IN_TIME).toBeGreaterThanOrEqual(4);
     const looks = lists.filter((search) => !search.includes("cursor")).length;
     expect(lists.length).toBeLessThanOrEqual(looks * 2);
-    // A phone has 120 requests in a minute. Whatever was too much was a stream, which waits and asks again by itself.
-    expect(refused.filter((path) => !path.endsWith("/events"))).toEqual([]);
+    // The limit of a phone is 120 requests in a minute, for everything together. The page stays under it by itself.
+    expect(refused).toEqual([]);
     await phone.close();
   });
 
@@ -231,7 +231,9 @@ test.describe("a conversation on a phone", () => {
     for (let piece = 2; piece <= 12; piece += 1) await worker.says(`Piece number ${piece}. `);
     await expect(phone.getByText("Piece number 12.")).toBeVisible(IN_TIME);
     expect((await said()).filter((one) => /piece/i.test(one))).toEqual([]);
-    await lab.question("run-spoken", "touch spoken-note.txt");
+    const { approval_id, summary } = await lab.question("run-spoken", "touch spoken-note.txt");
+    // The worker of a run writes down that it has asked, as the runtime does it.
+    await worker.event({ event_type: "approval_needed", payload: { approval_id, summary } });
     await expect.poll(said, IN_TIME).toContain("A question waits for you under Approvals.");
     await worker.ends();
     await expect.poll(said, IN_TIME).toContain("The run has ended.");
@@ -248,8 +250,8 @@ test.describe("a conversation on a phone", () => {
     await worker.says(
       "A long answer with aVeryLongWordThatHasNoPlaceToBreakAnywhereInIt. ".repeat(12),
     );
-    await lab.question("run-large-text", `touch ${"large-text-note-".repeat(12)}`);
     const phone = await open(context, "Large text phone");
+    await lab.question("run-large-text", `touch ${"large-text-note-".repeat(12)}`);
     await phone.setViewportSize({ width: 320, height: 640 });
     await phone.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
@@ -288,7 +290,7 @@ test.describe("a conversation on a phone", () => {
       expect(await faults(), tab).toEqual([]);
     }
     await phone.getByRole("button", { name: "Approvals", exact: true }).click();
-    await phone.getByRole("button", { name: "Open details" }).last().click();
+    await phone.getByRole("button", { name: "Open details" }).last().click(IN_TIME);
     await phone.getByRole("button", { name: "Approve", exact: true }).click();
     await fitsIn(phone);
     expect(await faults(), "a question").toEqual([]);
