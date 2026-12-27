@@ -4,9 +4,10 @@
  * `crates/harness-kernel/tests/place_remote.rs`.
  */
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
+import { closeKernelWorlds, onClose } from "../../tools/test/support/kernel-world.ts";
 import { sshTool } from "../src/index.ts";
 import { type OtherComputer, otherComputer } from "./support/other-computer.ts";
 import { callHidden, type PlaceWorld, placeWorld } from "./support/place-world.ts";
@@ -112,6 +113,21 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     const done = await callHidden(at, NAME, { place: "build-box", command: ["true"] });
     expect(done).toMatchObject({ ok: false, code: "ERR_SANDBOX_UNAVAILABLE" });
     expect(done.text).toContain("does not answer");
+  });
+
+  it("says that nothing was done when it is stopped before the computer has answered", async () => {
+    // It takes the line and never says a word.
+    const silent = createServer().listen(0, "127.0.0.1");
+    onClose(async () => void silent.close());
+    await new Promise((resolve) => silent.once("listening", resolve));
+    const there = await otherComputer({ port: (silent.address() as AddressInfo).port });
+    const toolOf = (kernel: Parameters<typeof sshTool>[0]) => sshTool(kernel, [there.place]);
+    const at = await placeWorld([there.place], toolOf, { isShown: true });
+    const stop = new AbortController();
+    silent.once("connection", () => stop.abort());
+    const values = { place: "build-box", command: ["true"] };
+    const done = await at.call(NAME, values, stop.signal);
+    expect(done).toMatchObject({ ok: false, code: "ERR_TOOL_STOPPED", effect: "none" });
   });
 
   it("ends the command there when the call is stopped", async () => {

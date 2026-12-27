@@ -374,30 +374,62 @@ fn every_shell_of_a_user_there_begins_the_same_command() {
     assert!(tried.contains(&"sh"), "{tried:?}");
 }
 
-/// A line can be lost without a word: then nobody there hears its end. So the other side has a clock of its own, which rings half a minute after
-/// the time of the command. The test does not wait that long.
-#[test]
-fn a_command_on_a_line_that_was_lost_ends_by_the_clock_there() {
-    let folder = tempfile::tempdir().unwrap();
+const SIGN: &str = "0123456789abcdef0123456789abcdef";
+
+/// What the shell there reads for a command of one second that starts in this folder.
+fn text_for(folder: &Path, argv: [&str; 2]) -> String {
     let mut entry = table("remote.json")["base"]["place"].clone();
-    entry["folder"] = json!(folder.path().canonicalize().unwrap());
+    entry["folder"] = json!(folder.canonicalize().unwrap());
     let Place::Remote(place) = place::parse(&entry).unwrap() else {
         panic!("{entry}");
     };
     let words = remote::words(&Remote {
         place: &place,
-        argv: &["sleep", "60"].map(str::to_owned),
+        argv: &argv.map(str::to_owned),
         folder: ".",
         seconds: 1,
-        sign: "0123456789abcdef0123456789abcdef",
+        sign: SIGN,
         values: &std::collections::BTreeMap::new(),
         way: &["/nowhere".to_owned()],
-    })
-    .unwrap();
-    let text = words.last().unwrap();
+    });
+    words.unwrap().pop().unwrap()
+}
+
+/// The line can break after the other side has said that it is ready and before our word is there, or in the middle of the word. The kernel
+/// may say then that nothing has begun, so nothing does.
+#[test]
+fn a_command_there_does_not_begin_without_our_whole_word() {
+    let folder = tempfile::tempdir().unwrap();
+    let text = text_for(folder.path(), ["/usr/bin/touch", "began"]);
+    for said in ["", "thewo"] {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", &text])
+            .env_clear()
+            .env("HOME", folder.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = child.stdin.take().unwrap();
+        line.write_all(said.as_bytes()).unwrap();
+        drop(line);
+        let done = child.wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(96), "{said}");
+        assert_eq!(done.stderr, format!("{SIGN} begin\n").as_bytes(), "{said}");
+        assert!(!folder.path().join("began").exists(), "{said}");
+    }
+}
+
+/// A line can be lost without a word: then nobody there hears its end. So the other side has a clock of its own, which rings half a minute after
+/// the time of the command. The test does not wait that long.
+#[test]
+fn a_command_on_a_line_that_was_lost_ends_by_the_clock_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let text = text_for(folder.path(), ["sleep", "60"]);
     // The quotes are numbers in it.
     let soon = text.replacen(r"\004731\0047", r"\00471\0047", 1);
-    assert_ne!(&soon, text);
+    assert_ne!(soon, text);
     let mut child = Command::new("/bin/sh")
         .args(["-c", &soon])
         .env_clear()
