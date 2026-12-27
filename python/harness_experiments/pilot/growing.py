@@ -11,6 +11,7 @@ Every step is written down when it is done, so after a stop the same command goe
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import sys
 import time
@@ -41,6 +42,8 @@ from harness_experiments.pilot.wrong_programs import tested
 MODEL: Final = "daily"
 # A tool of a grown pack is only offered with both (docs/guides/PLUGINS.md).
 FLAGS: Final = ("tools.deferral", "tools.grown")
+# What a pack of the played writer answers.
+ANSWER: Final = re.compile(r'\{"result":\d+\}')
 # In front of each step that `grow` tells.
 STEP: Final = "· "
 # What the file for `grow --writer` says about a model.
@@ -165,7 +168,10 @@ class Growing:
     # ---------- what there is at the end ----------
 
     def _ends(self, person: Person) -> Json:
-        """What the person sees of every pack, and what the kernel has of it."""
+        """What the person sees of every pack, and what the kernel has of it. The word of the gate
+        alone asks nobody: the next step of the engine does, and it takes no other one without a
+        yes."""
+        person.engine("rollout")
         known = person.system.call("promotion.candidates", {"limit": MOST})["items"]
         stored = person.system.call("store.list_artifacts", {"limit": MOST})["items"]
         packs = {}
@@ -186,18 +192,23 @@ class Growing:
         }
 
     def works_on(self, person: Person, gap: Gap) -> Json:
-        """New tasks of the person. In one the model looks for the tool, and in one it calls it by
-        its name, which somebody could have told it."""
+        """A new task of the person, in which the model looks for the tool, loads it and calls it.
+        It does so by the name of the tool, which somebody could have told it."""
         name = f"organ__{self._made(gap)['artifact_id']}__{gap.tool}"
-        look = {"query": gap.tool.replace("_", " ")}
-        call = {"call": name, "arguments": {"text": "α"}}
-        looked, called = (
-            self._talks(person, gap.goals[0], [[["tool_search", asked]]], "Έτοιμο.")["last"]
-            for asked in (look, call)
-        )
-        # The newest thing that the model was told stands at the end.
-        said = called.rstrip().splitlines()[-1]
-        return {"is_offered": name in looked, "is_answered": '"result"' in said, "said": said}
+        steps: list[Any] = [
+            {"query": gap.tool.replace("_", " ")},
+            {"load": [name]},
+            {"call": name, "arguments": {"text": "α"}},
+        ]
+        asked = [[["tool_search", one]] for one in steps]
+        last = self._talks(person, gap.goals[0], asked, "Έτοιμο.")["last"]
+        return {
+            # A list of tools has the name and then what the tool does. A refusal only names it.
+            "is_offered": f"{name}: " in last,
+            "is_answered": ANSWER.search(last) is not None,
+            # The newest thing that the model was told stands at the end.
+            "said": last.rstrip().splitlines()[-1],
+        }
 
     def _talks(self, person: Person, goal: str, steps: list[Any], text: str) -> Json:
         """One conversation of the person with a model that does these steps, whatever it reads."""
