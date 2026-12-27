@@ -89,7 +89,7 @@ pub(super) struct Line {
     ended: Option<(Instant, i32)>,
     /// How much has come, and since when it is no more.
     heard: (u64, Instant),
-    /// It was not the program that ended, but something held the line open and nobody waited for it.
+    /// The line was cut after the end of the command, while something still held it open: a program that was left behind, or output on its way.
     is_left: bool,
 }
 
@@ -141,10 +141,9 @@ impl Line {
             self.heard = (count, Instant::now());
         }
         let is_quiet = self.heard.1.elapsed() >= LINGER;
-        self.is_left = self.ended.as_ref().is_some_and(|(since, _)| {
+        self.ended.as_ref().is_some_and(|(since, _)| {
             since.elapsed() >= if is_quiet { LINGER } else { LONGEST_LINGER }
-        });
-        self.is_left
+        })
     }
 
     fn ready(&self) -> String {
@@ -162,11 +161,13 @@ impl Line {
         Some((at, code.parse().ok()?))
     }
 
-    /// Tells the other side to end the command, and waits for it.
+    /// Tells the other side to end the command, and waits for it. One that has ended already leaves nothing to wait for.
     pub(super) fn hang_up(&mut self, child: &mut Child) -> Option<ExitStatus> {
         drop(self.input.take());
-        if self.is_left {
-            return None;
+        if self.ended.is_some() {
+            let status = child.try_wait().ok().flatten();
+            self.is_left = status.is_none();
+            return status;
         }
         let deadline = Instant::now() + FAREWELL;
         // Nothing has begun, so there is nothing to wait for.
@@ -211,8 +212,10 @@ impl Line {
         // What it left behind has left its group too, so nobody ends it (`place::remote`). A program of this side that was still there is none of
         // the command.
         outcome.left_behind = usize::from(self.is_left);
-        // Here `ssh` has ended, with a code or by a signal of its own.
-        if self.is_left || matches!(outcome.end, End::Exited(_) | End::Signal(_)) {
+        // The word had come before anybody here has ended anything, so neither a stop nor its time was the end of the command.
+        let has_ended_before = self.ended.is_some() && outcome.end != End::OutputLimit;
+        // Or `ssh` has ended by itself, with a code or by a signal of its own.
+        if has_ended_before || matches!(outcome.end, End::Exited(_) | End::Signal(_)) {
             outcome.end = End::Exited(code);
         }
         Ok(outcome)
@@ -231,6 +234,7 @@ fn contains(text: &[u8], part: &str) -> bool {
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn begun() -> Line {
         Line {
@@ -266,6 +270,35 @@ mod tests {
         let found = line.judge(b"", found).unwrap();
         assert_eq!((found.end, found.left_behind), (End::Exited(3), 0));
         assert_eq!(found.stderr, b"oops\n");
+    }
+
+    /// The command has ended, and the rest of its output is still on the way when somebody says stop or its time is over. That is not how it has
+    /// ended. The line is cut at once, and the answer tells it.
+    #[test]
+    fn a_stop_after_the_end_has_not_ended_the_command() {
+        for (why, end) in [
+            (End::Stopped, End::Exited(3)),
+            (End::Deadline, End::Exited(3)),
+            // Its output is not whole, and that counts more.
+            (End::OutputLimit, End::OutputLimit),
+        ] {
+            let mut line = begun();
+            line.ended = Some((Instant::now(), 3));
+            let mut child = Command::new("/bin/sleep").arg("600").spawn().unwrap();
+            let begin = Instant::now();
+            assert_eq!(line.hang_up(&mut child), None);
+            let waited = begin.elapsed();
+            child.kill().unwrap();
+            child.wait().unwrap();
+            assert!(waited < Duration::from_secs(5), "{waited:?}");
+            let found = line.judge(b"", outcome(why, "")).unwrap();
+            assert_eq!((found.end, found.left_behind), (end, 1));
+        }
+        // Here the end came after the stop, and because of it.
+        let line = begun();
+        let told = outcome(End::Stopped, &format!("\n{} end 143\n", line.word));
+        let found = line.judge(b"", told).unwrap();
+        assert_eq!((found.end, found.left_behind), (End::Stopped, 0));
     }
 
     /// Somebody kills `ssh` here after the script has said the end: that signal is not how the command has ended.

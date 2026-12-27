@@ -69,7 +69,8 @@ asked for it is gone. Its name is written down before it starts. When the kernel
 that one is killed too, the next start of the kernel does it. Only containers with the label of this home are ever removed. The label is made
 from the place of the folder of the kernel, and it stands in the record too, so a folder that you move still finds its own. The record also has the
 place where it was written, so a copy of that folder leaves the containers of the first one alone. When you move the folder and leave a link in its
-old place, that is no copy. While nobody can look into the old place, the container stays, and the next start looks again. A `docker run` that was stopped while Docker
+old place, that is no copy. While nobody can look into the old place, the container stays, and the next start looks again.
+The log of the kernel (`logs/kernel.log`) names such a container and says how you remove it. A `docker run` that was stopped while Docker
 was still making its container can leave one that never starts, when Docker needs more than two seconds longer for it. `docker ps --all` shows it.
 
 | You read | What to do |
@@ -120,8 +121,9 @@ computer closes: at the end, at a stop, when the time is over, when the kernel i
 seconds later it kills. **A program that leaves its group stays there**, for example one that is started with `setsid` or by `at`. Nobody here can
 find it again. A command cannot say that it has ended while it goes on: the word for that is a random one that stands in the words of no program.
 Whoever can read the memory of the programs of that user could still find it. When the command has ended, the kernel waits until nothing has come for
-two seconds, and never longer than thirty: a slow line still brings the rest of the output, and a program that stayed there holds it open. That computer needs `/bin/sh`, `sleep`, `env` and `printf`, and
-`setsid` when its `sh` has no job control (Linux with `dash`).
+two seconds, and never longer than thirty: a slow line still brings the rest of the output, and a program that stayed there holds it open. Then it
+cuts the line, and at once when you stop the command or its time is over meanwhile. The answer has the code of the command and says that the line was
+cut. That computer needs `/bin/sh`, `sleep`, `env` and `printf`, and `setsid` when its `sh` has no job control (Linux with `dash`).
 
 | You read | What to do |
 |---|---|
@@ -129,6 +131,7 @@ two seconds, and never longer than thirty: a slow line still brings the rest of 
 | the other computer does not accept the key | add the public half that `places list` shows |
 | does not answer, nobody knows the computer | look at its name, its port and the network |
 | leads to this computer or one nearby | store the place with `--nearby` when that is what you want |
+| something may still run there, or the last part of the output is missing | the command has ended, and its line was still open. Look there for a program that it has started. For long output let it write into a file there |
 | nobody knows whether the command has ended | the line broke while it ran. The script over there ends the command when it sees that too |
 
 The switch `local_only` of a task is about the models. It does not close a place, because you have said yes to this very command.

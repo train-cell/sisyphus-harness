@@ -95,7 +95,7 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     expect(await there.said("ran")).toBeDefined();
   });
 
-  it("says that something of the command is still there", async () => {
+  it("says that something of the command may still be there, or that its output is not whole", async () => {
     const there = await otherComputer();
     const at = await worldOf(there);
     // `set -m` gives it a group of its own, and it holds the output.
@@ -103,7 +103,7 @@ describe.runIf(process.platform === "darwin")("the tool for another computer", (
     const done = await callHidden(at, NAME, { place: "build-box", command });
     process.kill(Number(await there.said("child")), "SIGKILL");
     expect(done).toMatchObject({ ok: true, effect: "done" });
-    expect(done.text).toContain("still runs there");
+    expect(done.text).toContain("may still run there, or the last part of its output is missing");
   });
 
   it("says that the computer is away", async () => {
