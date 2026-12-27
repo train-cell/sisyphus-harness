@@ -9,7 +9,7 @@ import type { OpenApprovals, Question } from "../../../packages/bff/src/wire.ts"
 import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, dataOf, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
-import { expect, isAccessible, prefers, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
 import { phoneIn, smallControls } from "./support/phone.ts";
 
 const SECRET = "kept-only-by-the-kernel-4471";
@@ -149,6 +149,8 @@ test.describe("the questions on a phone", () => {
     expect(until).toBe(question.expires_at_utc);
     // What the yes covers is there to the letter, with the digest-bound contract that the kernel keeps.
     await phone.getByText("Everything that a yes covers").click();
+    // The long paths and digests of the record break: the page is never wider than the phone.
+    await fitsIn(phone);
     const exact = JSON.parse(await phone.locator("pre.exact").innerText());
     expect(JSON.stringify(exact)).toContain("npm run build -- --mode slow");
     await phone.getByRole("button", { name: "Approve", exact: true }).click();

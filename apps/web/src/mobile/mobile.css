@@ -55,7 +55,7 @@ body {
   /* Text grows with the system setting, and the layout grows with the text: nothing here has a fixed height for words. */
   font-size: 1rem;
   line-height: 1.5;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 body {
@@ -123,6 +123,8 @@ button {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
+  /* A button is as wide as its longest word. Everywhere else a long path may break where it must, or it makes the page wider than the phone. */
+  overflow-wrap: break-word;
   border: 1px solid var(--border-control);
   border-radius: 10px;
   background: var(--bg-elevated);
@@ -446,7 +448,7 @@ pre.details {
 .turn {
   border-top: 1px solid var(--border-subtle);
   padding: 0.6rem 0;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .label {

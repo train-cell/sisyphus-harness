@@ -193,9 +193,6 @@ function Recorder({ talk }: { readonly talk: Talk }) {
   const isTap = press.current?.isTap === true;
   return (
     <div className="card voice">
-      <p className="note" id="voice-how">
-        {words.voiceHow}
-      </p>
       <Wave bars={bars} />
       <p className="help">{words.voiceTime(clockOf(seconds))}</p>
       <button
@@ -239,6 +236,9 @@ function Recorder({ talk }: { readonly talk: Talk }) {
           <State sign={notice === "voiceCheck" ? "ok" : "warn"}>{words[notice]}</State>
         ) : null}
       </div>
+      <p className="note" id="voice-how">
+        {words.voiceHow}
+      </p>
     </div>
   );
 }
