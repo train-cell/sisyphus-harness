@@ -269,15 +269,19 @@ def test_a_change_without_a_function_has_no_empty_version(path: str) -> None:
     assert emptied(path, "const A = 1;\n", "const A = 2;\n") is None
 
 
-def test_the_mistakes_are_always_the_same_ones_from_everywhere() -> None:
+def test_the_mistakes_come_from_everywhere_and_nobody_knows_them_before() -> None:
+    """Whoever knew which 24 of 180 are asked would write tests for those alone."""
     lines = [f"def f{number}(a):\n    return a < {number + 10}\n" for number in range(60)]
     after = "\n\n".join(lines)
     found = mistakes("python/a/b.py", "", after)
     assert len(found) == MOST_MISTAKES == len({one.text for one in found})
-    assert found == mistakes("python/a/b.py", "", after)
+    others = [mistakes("python/a/b.py", "", after) for _ in range(20)]
+    assert all(len(one) == MOST_MISTAKES == len({it.text for it in one}) for one in others)
+    assert len({it.text for one in others for it in one}) > 100
     last = after.count("\n")
-    assert min(one.line for one in found) < last / 10
-    assert max(one.line for one in found) > last * 0.9
+    for one in (found, *others):
+        assert min(it.line for it in one) < last / 10
+        assert max(it.line for it in one) > last * 0.9
     assert all(one.text != after for one in found)
 
 
@@ -285,3 +289,28 @@ def test_a_line_that_was_there_has_no_mistake() -> None:
     before = "def f(a):\n    return a < 1\n"
     after = before + "\n\ndef g(a):\n    return a > 2\n"
     assert {one.line for one in mistakes("python/a/b.py", before, after)} == {6}
+
+
+def test_the_tests_inside_of_a_file_of_rust_are_no_code_of_the_program() -> None:
+    """Real changes have some there, and no new test of the judge asks what another test does."""
+    code = "pub fn f(a: u8) -> bool {\n    a < 10\n}\n"
+    tests = """
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "it may stop")]
+// Two of them.
+mod tests {
+    use super::f;
+
+    #[test]
+    fn nine_is_below() {
+        assert!(f(9));
+        assert_eq!(1 + 1, 2);
+    }
+}
+"""
+    path = "crates/a/src/b.rs"
+    assert {one.line for one in mistakes(path, "", code + tests)} == {2}
+    # Everything else is in the program, or somebody could ask for the tests to say it is not.
+    for other in ("#[cfg(any(test, unix))]", "#[cfg(not(test))]", "#[allow(dead_code)]"):
+        more = tests.replace("#[cfg(test)]", other)
+        assert {one.line for one in mistakes(path, "", code + more)} > {2}

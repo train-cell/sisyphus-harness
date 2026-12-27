@@ -10,6 +10,7 @@ import difflib
 import secrets
 from collections.abc import Iterator
 from functools import lru_cache
+from itertools import pairwise
 from typing import Final
 
 import tree_sitter_python
@@ -136,10 +137,27 @@ def _first_step(body: Node) -> int:
     return place
 
 
+def lines_of_tests(path: str, after: str) -> set[int]:
+    """In Rust a file of the code can hold tests too, in a module of their own. The compiler leaves
+    it out of the program."""
+    found = set[int]()
+    if language_of(path) != "rust":
+        return found
+    for node, _ in walk_with_parents(parser_for("rust").parse(after.encode("utf-8")).root_node):
+        above = node.prev_named_sibling if node.type == "mod_item" else None
+        while above is not None and (above.type == "attribute_item" or "comment" in above.type):
+            if "".join(text_of(above).split()) == "#[cfg(test)]":
+                found.update(range(line_of(node), node.end_point[0] + 2))
+            above = above.prev_named_sibling
+    return found
+
+
 def mistakes(path: str, before: str, after: str) -> list[Mutant]:
-    """Some of the small mistakes, from everywhere in the new lines and always the same ones."""
-    found = changes_of(path, before, after)
+    """Some of the small mistakes, from everywhere in the new lines. When there are too many, a lot
+    says which: otherwise somebody could write tests for just those that are asked."""
+    tests = lines_of_tests(path, after)
+    found = [one for one in changes_of(path, before, after) if one.line not in tests]
     if len(found) <= MOST_MISTAKES:
         return found
-    step = len(found) / MOST_MISTAKES
-    return [found[int(number * step)] for number in range(MOST_MISTAKES)]
+    ends = [number * len(found) // MOST_MISTAKES for number in range(MOST_MISTAKES + 1)]
+    return [secrets.choice(found[start:end]) for start, end in pairwise(ends)]
