@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, NOTHING, reduce, type Timeline } from "../run/timeline.ts";
 import { exposed } from "../ui/text.ts";
-import { isWithdrawn } from "./api.ts";
+import { isWithdrawn, PhoneFailed } from "./api.ts";
 import { useLive } from "./context.ts";
 import { State } from "./icons.tsx";
 import { Proof } from "./proof.tsx";
@@ -58,7 +58,7 @@ export function Conversation({
   const [runs, setRuns] = useState<readonly Run[]>([]);
   const [books, setBooks] = useState<Readonly<Record<string, Timeline>>>({});
   const [lines, setLines] = useState<Readonly<Record<string, Line | "refused">>>({});
-  const [listing, setListing] = useState<"opening" | "listed" | "refused">("opening");
+  const [listing, setListing] = useState<"opening" | "listed" | "refused" | "broken">("opening");
   // What a screen reader is told: only the end of a live run and a question, never each piece of the answer.
   const [told, setTold] = useState<"" | "ended" | "asked">("");
   const [sheet, setSheet] = useState<string | null>(null);
@@ -121,7 +121,8 @@ export function Conversation({
       } catch (failure) {
         if (!current) return;
         if (isWithdrawn(failure)) withdrawnNow.current("signedOut");
-        else setListing("refused");
+        // Only an answer of the server is a refusal. A line that breaks comes back, and the list is read again then.
+        else setListing(failure instanceof PhoneFailed ? "refused" : "broken");
       }
     })();
     return () => {
@@ -135,14 +136,14 @@ export function Conversation({
   }, [sheet]);
 
   const values = Object.values(lines);
-  const isBroken = values.includes("reconnecting");
+  const isBroken = listing === "broken" || values.includes("reconnecting");
   const line =
     listing === "refused" || values.includes("refused")
       ? words.lineRefused
-      : listing === "opening" || values.includes("opening")
-        ? words.lineOpening
-        : isBroken
-          ? words.linkReconnecting
+      : isBroken
+        ? words.linkReconnecting
+        : listing === "opening" || values.includes("opening")
+          ? words.lineOpening
           : words.lineLive;
 
   // The oldest run comes first, as the conversation reads.

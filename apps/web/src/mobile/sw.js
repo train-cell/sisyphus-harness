@@ -35,25 +35,26 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
   if (!shellPaths.has(url.pathname) && !url.pathname.startsWith(`${scope}assets/`)) return;
-  event.respondWith(answer(event.request, starts.has(url.pathname)));
+  event.respondWith(answer(event.request, url.pathname, starts.has(url.pathname)));
 });
 
-async function answer(request, networkFirst) {
+/* A file is kept under its path alone, so an address with something behind a `?` keeps no second copy, and finds the first one. */
+async function answer(request, path, networkFirst) {
   const cache = await caches.open(CACHE);
   if (networkFirst) {
     try {
       const fresh = await fetch(request);
-      if (fresh.ok) await cache.put(request, fresh.clone());
+      if (fresh.ok) await cache.put(path, fresh.clone());
       return fresh;
     } catch (failure) {
-      const kept = await cache.match(request);
+      const kept = await cache.match(path);
       if (kept !== undefined) return kept;
       throw failure;
     }
   }
-  const kept = await cache.match(request);
+  const kept = await cache.match(path);
   if (kept !== undefined) return kept;
   const fresh = await fetch(request);
-  if (fresh.ok) await cache.put(request, fresh.clone());
+  if (fresh.ok) await cache.put(path, fresh.clone());
   return fresh;
 }

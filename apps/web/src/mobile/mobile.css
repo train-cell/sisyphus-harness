@@ -169,10 +169,6 @@ textarea {
   padding-bottom: var(--keyboard, 0);
 }
 
-.has-keyboard .tabs {
-  display: none;
-}
-
 /* A state: its sign, then its words. */
 .state {
   display: flex;
@@ -257,11 +253,6 @@ button .icon {
 .voice {
   align-items: stretch;
   text-align: center;
-}
-
-.voice .note,
-.voice .state {
-  text-align: start;
 }
 
 .wave {
@@ -481,4 +472,13 @@ pre.details {
     /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
     transition-duration: 0.01ms !important;
   }
+}
+
+.has-keyboard .tabs {
+  display: none;
+}
+
+.voice .note,
+.voice .state {
+  text-align: start;
 }
