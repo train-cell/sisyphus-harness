@@ -312,6 +312,13 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 `local_openai_compatible`, `ollama_native`, `openai_chat`, `openai_responses` and
 `openrouter_chat`; `harness_eval/usage/dialects.py` cites the page for each.
 
+### This harness with one version of a part
+
+A trial compares two versions of one part, and the two adapters below have no place for them. For that `evals/arena/ours.ts` is the command of a `generic`
+arm: `node evals/arena/ours.ts work --model ID --local --settings DIR --parts {part}`, with `"stdin": "prompt"` and `"usage_dialect": "openai_responses"`. What the
+harness has learned is then read from the second folder and from no store. The first one has the same three files as below. It prints one line with
+the counts for each answer of the model. The arena does not ask such an arm which program it is, so its `version` has to say it.
+
 ### This harness as an arm
 
 Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement (plan

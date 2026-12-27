@@ -59,12 +59,14 @@ class Road:
         word: str = "accept",
         decides: str = "owner",
         difference: float = 0.0,
+        check: Json | None = None,
     ) -> None:
-        """The gate has spoken. No kernel runs meanwhile."""
+        """The gate has spoken. No kernel runs meanwhile. `check`: another one than the usual."""
         candidate = made.kept["candidate"]
-        check: Json = {"check": "regression", "state": "passed", "code": "PASS"}
-        if word != "accept":
-            check |= {"state": "failed", "code": "REJECT_REGRESSION"}
+        if check is None:
+            check = {"check": "regression", "state": "passed", "code": "PASS"}
+            if word != "accept":
+                check |= {"state": "failed", "code": "REJECT_REGRESSION"}
         said: Json = {
             "format": "gate_decision/1",
             "candidate_id": made.candidate_id,

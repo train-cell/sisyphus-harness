@@ -97,6 +97,50 @@ The answer has a code and a sentence.
 The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
 
+## What the harness tries at night
+
+```bash
+sisyphus evolve on      # once: the switches `evolve.observe` and `evolve.propose`, and the one for new parts
+sisyphus daemon start   # the lasting program does the rest, each night
+```
+
+Nobody types a case or a candidate. At the end of the nightly work ([AWAY.md](AWAY.md)) the engine does the next right thing for **one** change, as
+far as it goes:
+
+1. a proof that was stopped goes on, with every attempt that it has already;
+2. else a proposal that waits is proven, the oldest first;
+3. else the first case of the ranking for which a change is known is shown once more, one change for it is proposed, and it is proven.
+
+One night brings one new change at most, and two nights at once are not possible in one home. The limits of the section above stay as they are.
+
+**With what it works.** The arm is this harness with the model in which the weakness was seen, with your switches, and in a home of its own for
+each attempt. The critic is another model that was measured (`bench model`, level 1 or more). When there is no other one, the same model
+judges, and the night says so. When none was measured, nothing begins.
+
+**A model that costs money** or is not on this computer is never asked at night. For that there is a yes of its own with an amount:
+`sisyphus flags set trust.night_dollars 20` is for 30 days, only you can set it, and the whole trial has to fit into it before it begins. `config/limits.json`
+has to allow it too. When nobody knows what a trial would cost, it does not begin.
+
+**What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
+generator of the unseen tasks (it comes with a checkout), 5 GB on the disk, no pause after a month that did not pay, no brake after changes
+that failed one after the other. The private and the sealed tasks are made in your own home, new ones for each batch.
+
+**What comes of it.** Nothing of it is in use while automatic promotion is off, and it is off until you switch it on. What the gate has
+accepted waits for your yes (`evolve show`, `evolve approve`). `daemon status` and `history --nights` say what was tried, how long it took and what it used.
+The record is `$APP_HOME/evals/nights/<day>.json`. It has codes, numbers and one sentence, and no word of a conversation.
+
+You go first: a run of yours stops the proof within seconds, and it goes on at a later look.
+
+The lasting program starts two commands for it, and you can do the same:
+
+```bash
+python -m harness_evolve night --app-home <folder> --night 2026-12-27 --look          # is there anything to do? asks no model
+python -m harness_evolve night --app-home <folder> --night 2026-12-27 --hands FILE    # does it
+```
+
+`FILE` has `hands`, one for each model: `model`, `arm` (`docs/guides/ARENA.md`, with `{part}`), `server` (`host` and `port`, or null), `critic` (`command` and
+`model`) and `prices`; and `without`, why there are not more of them. `packages/cli/src/daemon/night-hands.ts` makes it from your settings.
+
 ## A new tool for what is missing
 
 ```bash

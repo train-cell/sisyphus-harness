@@ -81,8 +81,8 @@ no run of the harness is at work. The night of a day begins at that hour and run
 runs it at the first look after waking. A clock set back, and the hour that comes twice in autumn, give no second night. A night that was written
 down for a day after tomorrow came from a clock that was wrong, and it is not believed.
 
-The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review` and `radar`. `propose` and `prove` say what is
-missing and do not run yet. A step that fails waits five minutes, then longer, and is tried three times at most; the other steps go on, and a new
+The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review`, `radar`, and at last `improve`, with
+`evolve.propose`: the harness tries one change of itself ([EVOLVE.md](EVOLVE.md), "What the harness tries at night"). A step that fails waits five minutes, then longer, and is tried three times at most; the other steps go on, and a new
 start of the program does not begin again from zero. The ledger is pruned at the end of each night, also when no switch is on.
 
 **The time of a night.** All steps of one night together may work for four hours, or for the time that you set with
@@ -94,6 +94,14 @@ on with the steps that have not ended: the engine keeps what it has done. The ti
 the step is told to end. It gets eight seconds for it, because the engine gives five to what it has started itself; then it is killed. That is no try,
 and the night goes on with this step at a later look. A run that has given no sign for 15 minutes is not at work: its program is gone, or it waits for
 an answer. When the lasting program is killed, its step ends by itself, after 30 seconds at the latest.
+
+`improve` works for hours, so it also stops when the memory is short, the battery is low or the computer is hot, and after a sleep in the middle of it. The
+load does not stop it, because the model that answers is what makes the load. That is no try either, and neither is a night whose time is used
+up in the middle of a proof. The other steps are short and come all the same.
+
+`daemon status` shows the last night of `improve`: one sentence, and each step with its time, its tokens and its end. `history --nights` shows all of
+them, and so does the page of away mode. When something was tried, the same sentence goes to your phone, if WhatsApp is on, at eight in the
+morning and not at night.
 
 `daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
 or a kill goes on at the step that was not done.
@@ -148,6 +156,8 @@ behaves as each of the two systems, and a program that is stopped with SIGSTOP.
   real program for longer than its limit.
 - `packages/cli/test/daemon-night.test.ts`: the night at its hour, three tries with growing pauses on a clock that moves, a failed step that
   does not hold up the next, the pruning with no switch on, a run at work that ends a pass, a clock set back.
+- `packages/cli/test/daemon-night-improve.test.ts`: the last step with the real engine and this program as its own arm: which model works and which
+  one judges, that a paid one is not asked, a person who comes in the middle, a SIGKILL, and what is told.
 - `packages/cli/test/daemon-signal.test.ts`: Ctrl-C and SIGTERM end `daemon serve` in its pause with code 130, SIGHUP ends it by the signal,
   and the lease and the channel program are gone after each; a stop and a signal at once end it once.
 - `packages/cli/test/lasting-orphan.test.ts`: a gateway ends when its input closes; a SIGKILL of the program ends its gateway child, and a

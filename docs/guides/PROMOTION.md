@@ -30,7 +30,8 @@ python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--c
 below the name of their part, for example `context.for-local-small/compaction.json`. The comparison of all live parts together starts
 the same arm, and then the folder has every part. The critic is a program as a JSON list of words, for example `["sisyphus", "evolve", "critic", "--model", "local/large"]`.
 
-No part of the harness starts this command, so a person does, also for a lesson that goes into a skill. It works only while
+The lasting program does this by itself at night, for one change at a time ([EVOLVE.md](EVOLVE.md), "What the harness tries at night"). A lesson
+that goes into a skill has one example and a proof needs twelve, so nobody can prove it yet, and the night says so. The command works only while
 `evolve.propose` is on (`sisyphus flags set evolve.propose on`), and says `ERR_EVOLVE_OFF` otherwise.
 
 ## Whose word it takes

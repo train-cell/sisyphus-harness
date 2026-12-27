@@ -39,12 +39,17 @@ LOST = Task(state="failed", reason="context_failed", tokens=2_000)
 class Installation(Tree):
     """With the engine in it, so that it reads its open suites there."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, is_whole: bool = False) -> None:
+        """`is_whole`: with the open suites of this project, and no small ones."""
         super().__init__(root)
         for name in ENGINE:
             without = shutil.ignore_patterns("__pycache__")
             shutil.copytree(REPO_ROOT / name, self.root / name, ignore=without)
         dev, frozen = self.open_suites
+        if is_whole:
+            for suite in self.open_suites:
+                shutil.copytree(REPO_ROOT / "evals" / suite.name, suite)
+            return
         tasks_at(dev, "open", 2)
         tasks_at(frozen, "frozen", 1)
         self.freeze()

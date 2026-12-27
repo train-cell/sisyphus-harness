@@ -229,6 +229,11 @@ async function nightWithLock(
       waiting.push(step.name);
       continue;
     }
+    // A proof takes longer than one night. That is no try, and the engine goes on with it where it was.
+    if (why === "late" && step === IMPROVE) {
+      unfinished.push(step.name);
+      continue;
+    }
     const line = why === "late" ? "it used up its share of the night" : lastLine(answer.err);
     // A pause of the engine is no try: the step waits, and the pass ends, since the others would be paused as well.
     if (/\bERR_PAUSED\b/.test(answer.err)) {
