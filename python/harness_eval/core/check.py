@@ -245,9 +245,9 @@ class Check:
         # A version that nobody could build or load says nothing, neither for the tests nor against
         # them.
         is_silent = bool(count) and self.new.isdisjoint(on_hollow)
-        red = red_ones(self.new, old, on_hollow)
+        red = red_ones(self.new, old, on_hollow, sure)
         is_red = self.found.add(
-            "red_first", () if red else [_never_red(self.new, old, on_hollow, is_silent)]
+            "red_first", () if red else [never_red(self.new, old, on_hollow, is_silent)]
         )
         # In Rust an empty function ends the test, whatever that has asked. So this proves nothing.
         noticed = sure | {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
@@ -379,21 +379,28 @@ def _in_other_words(code: Change) -> Change:
     return made
 
 
-def red_ones(new: Collection[str], old: Results, on_hollow: Results) -> set[str]:
+def red_ones(
+    new: Collection[str], old: Results, on_hollow: Results, sure: Collection[str]
+) -> set[str]:
     """The tests that somebody has seen saying no without the change. One that the old code cannot
     even begin, because it uses something that is new, is asked about the functions without anything
-    in them. In Rust such a function ends the test, whatever that has asked."""
+    in them. In Rust such a function ends the test, whatever that has asked.
+
+    An error can also end a test because the old code goes wrong where the change gives an answer.
+    That is a no when the test is one of the `sure` ones, which notice a small mistake: with those
+    nothing is missing that it could trip over."""
     begun = could_load(old)
     red = {name for name in new if old.get(name) == SAYS_NO}
     for name in set(new) - red:
         noes = (SAYS_NO, BROKEN) if language_of(file_of(name)) == RUST else (SAYS_NO,)
         cannot_begin = file_of(name) not in begun or old.get(name) == BROKEN
-        if cannot_begin and on_hollow.get(name) in noes:
+        is_ended = name in sure and BROKEN in (old.get(name), on_hollow.get(name))
+        if cannot_begin and (is_ended or on_hollow.get(name) in noes):
             red.add(name)
     return red
 
 
-def _never_red(new: set[str], old: Results, on_hollow: Results, is_silent: bool) -> str:
+def never_red(new: set[str], old: Results, on_hollow: Results, is_silent: bool) -> str:
     """Why nobody has seen a new test say no without the change. Only what was really seen."""
     if all(old.get(name) == PASSED for name in new):
         return "every new test passes without the change"
@@ -404,6 +411,8 @@ def _never_red(new: set[str], old: Results, on_hollow: Results, is_silent: bool)
             f"{text}, and the version with nothing in its functions could not be built or loaded. "
             "So nobody knows whether they are red without the change"
         )
+    if ended := sum(old.get(name) == BROKEN for name in new):
+        text += f", {ended} ended there with an error and noticed no small mistake"
     passed = sum(PASSED in (old.get(name), on_hollow.get(name)) for name in new)
     return f"no new test says no without the change: {text}, and {passed} pass without it"
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from harness_eval.core.check import is_enough, red_ones
+from harness_eval.core.check import is_enough, never_red, red_ones
 from harness_eval.core.tests import BROKEN, LEFT_OUT, PASSED, SAYS_NO
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
@@ -256,14 +256,74 @@ RUST_TEST, SCRIPT_TEST = "crates/a/tests/b.rs::c", "packages/a/test/b.test.ts::c
         (RUST_TEST, PASSED, BROKEN, False),
     ],
 )
+@pytest.mark.parametrize("sure", [False, True])
 def test_a_new_test_is_red_when_the_old_code_or_an_empty_function_makes_it_say_no(
-    name: str, old: str | None, hollow: str | None, is_red: bool
+    name: str, old: str | None, hollow: str | None, is_red: bool, sure: bool
 ) -> None:
     before, on_hollow = ({} if how is None else {name: how} for how in (old, hollow))
-    assert red_ones({name}, before, on_hollow) == ({name} if is_red else set())
+    is_red |= sure and (old, hollow) == (None, BROKEN)
+    asked = {name} if sure else set[str]()
+    assert red_ones({name}, before, on_hollow, asked) == ({name} if is_red else set())
+
+
+@pytest.mark.parametrize("name", [RUST_TEST, SCRIPT_TEST])
+def test_a_test_that_an_error_ends_is_red_when_it_also_notices_a_small_mistake(name: str) -> None:
+    """The old code ends with an error where the change gives an answer, so the test never gets to
+    what it expects. It could also just call something new. A small mistake says which it is: there
+    everything has its name."""
+    for before, on_hollow in (({name: BROKEN}, {name: BROKEN}), ({name: BROKEN}, {name: PASSED})):
+        assert red_ones({name}, before, on_hollow, {name}) == {name}
+    assert red_ones({SCRIPT_TEST}, {name: BROKEN}, {SCRIPT_TEST: PASSED}, set()) == set()
+    # One that passes with the old code, or without any code, needs no change.
+    assert red_ones({SCRIPT_TEST}, {SCRIPT_TEST: PASSED}, {SCRIPT_TEST: BROKEN}, {name}) == set()
+    assert red_ones({name}, {}, {name: PASSED}, {name}) == set()
 
 
 def test_a_test_that_leaves_itself_out_on_the_old_code_is_not_red() -> None:
     """Its file has begun there, so the test could have asked."""
     old = {f"{SCRIPT_TEST} and more": PASSED}
-    assert red_ones({SCRIPT_TEST}, old, {SCRIPT_TEST: SAYS_NO}) == set()
+    assert red_ones({SCRIPT_TEST}, old, {SCRIPT_TEST: SAYS_NO}, {SCRIPT_TEST}) == set()
+
+
+def test_the_author_hears_why_no_test_is_red() -> None:
+    one, other = f"{SCRIPT_TEST} one", f"{SCRIPT_TEST} other"
+    old = {one: BROKEN, other: PASSED}
+    assert never_red({one, other}, old, {one: PASSED, other: PASSED}, is_silent=False) == (
+        "no new test says no without the change: 0 of 2 new tests could not be started on the old "
+        "code, 1 ended there with an error and noticed no small mistake, and 2 pass without it"
+    )
+    assert never_red({other}, old, {other: BROKEN}, is_silent=False) == (
+        "every new test passes without the change"
+    )
+
+
+def test_a_repair_of_code_that_ends_with_an_error_gets_a_yes(tmp_path: Path) -> None:
+    """A real commit was one, and the judge said that no new test says no without it."""
+    path, proof = "packages/context/src/slots/found.ts", "packages/context/test/slots/found.test.ts"
+    before = """/** What stands in a slot. */
+export function foundIn(slot: { text?: string }): { kind: string; letters: number } {
+  return { kind: "text", letters: (slot.text as string).length };
+}
+"""
+    after = before.replace(
+        '  return { kind: "text", letters: (slot.text as string).length };\n',
+        """  if (slot.text === undefined) return { kind: "nothing", letters: 0 };
+  return { kind: "text", letters: slot.text.length };
+""",
+    )
+    test = """import { expect, it } from "vitest";
+import { foundIn } from "../../src/slots/found.ts";
+
+it("finds nothing in a slot without a text", () => {
+  const found = foundIn({});
+  expect(found.kind).toBe("nothing");
+  expect(found.letters).toBe(0);
+});
+it("counts the letters of a text", () => {
+  expect(foundIn({ text: "abc" })).toEqual({ kind: "text", letters: 3 });
+});
+"""
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, path: before})
+    new = {path: text(after), proof: text(test)}
+    found = checkout.judge(tmp_path / "room", {path: text(before)}, new)
+    assert wrong_in(found) == {}

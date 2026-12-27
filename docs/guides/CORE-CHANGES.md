@@ -73,13 +73,13 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `base` | The change starts from the last commit of this installation |
 | `has_tests` | It has code, and new tests |
 | `in_place` | No file stands where a tool would load it by its name or its place: in a folder of the tools, with a new name in the top folder or in `python/`, hidden, as a file of settings, or as a program that runs while a Rust package is built. No file belongs to what a change is measured with, and git names every file |
-| `asks_no_test` | No new line of the code asks in plain words whether a test is looking: not for `VITEST`, `pytest`, `cfg!(test)` or a name of the judge. Only the kernel and its stores have such lines, for the faults that a test puts into them, and those files are yours |
+| `asks_no_test` | No new line of the code asks in plain words whether a test is looking: not for `VITEST`, `pytest`, `cfg!(test)` or a name of the judge. And none loads a file from among the tests, because nobody makes a mistake in one, and the old tests run without it. Only the kernel and its stores have such lines, for the faults that a test puts into them, and those files are yours |
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `prompt_budget` | What the model reads about the tools is not too long. This step starts code of the program, so it runs where the code of the change runs |
 | `lint_rust`, `build_rust` | The same as the steps above for Rust, when the change has some |
 | `new_tests` | The new tests pass, and in the same files also the old ones that worked before. When the words of the error show that the wall was the reason for a no, it says what a test cannot do there. An old test that did not work before is no new one, also with other words in it, and neither is any test of a file that the base cannot load behind the wall |
 | `asks_the_code` | The new tests pass on the same code in other words, each time that it comes. The judge puts it three times among the wrong versions, in an order that it draws by lot, and writes every version in the same way. So nobody knows the right one by its text, its folder, its date or the number of runs |
-| `red_first` | At least one of them fails without the change, in an assertion. Only when the old code cannot begin it, because it uses something new, the functions without anything in them are asked instead |
+| `red_first` | At least one of them fails without the change, in an assertion. Only when the old code cannot begin it, because it uses something new, the functions without anything in them are asked instead. An error that ends it there is a no too when the test also notices a small mistake: that is how a repair of code looks that broke off |
 | `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file and drawn by lot when there are more, without the tests that a file of Rust can hold itself: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. And it is to say no again: a few of the noticed mistakes, drawn by lot, come once more later, and the same test has to say no to the same one. When one no does not come again, all others have to. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version, both times that this one comes |
 | `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted |
@@ -93,7 +93,7 @@ The receipt names the commit that the change was judged on. A receipt without on
   never comes there. The first 200 are named.
 - `not_run` names the languages that the change does not touch, with the number of their test files.
 - `not_noticed` names each place in the new lines where a small mistake was noticed by no new test. It also names the files in which nobody has made one,
-  such as a table, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
+  such as a table, a file that only helps the new tests, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
 - `known_before` is the number of mistakes that left the count, with the files of the old tests that noticed them. Such a test has passed
   three times on the right code, which stands among the mistakes by lot here too, and it is asked as it stands in the base. At most six files are asked, those that know most of the changed code, for at most twenty minutes.
 
@@ -169,7 +169,7 @@ So read each line of the patch that starts a program, writes a file or knows a t
   use a Unix socket in its folder for temporary files, and write a file there. The author hears this list before the first test, and the judge names the point of it
   when it was the reason.
 - A part of the program that is only a port, or only the list of processes, can have no such test. Then the change is yours to make.
-- A change that only takes lines away, or only fills a table, has no line in which the judge could make a mistake. A count of nothing is a no, so such a change is
+- A change that only takes lines away, only fills a table, or only calls one thing more has no line in which the judge could make a mistake. A count of nothing is a no, so such a change is
   yours to make too.
 - A new test that reads the text of the code, or a file of it, is refused by `asks_the_code`. Ask what the code does.
 - A new test that fails now and then, for example because a busy computer needs longer than it waits, is refused too. It is asked on the right code six times,
