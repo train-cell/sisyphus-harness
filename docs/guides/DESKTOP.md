@@ -17,7 +17,7 @@ program in this order, and a place that names a program that cannot be used is a
 
 1. `HARNESS_PROGRAM` in its environment, for tests and developers,
 2. `Contents/Resources/program.json` in the app, `{"program": "/an/absolute/path"}`, for a package that knows its place,
-3. `$APP_HOME/program/current/bin/sisyphus`, the place of an installed harness.
+3. `$APP_HOME/program/current/bin/sisyphus`, the place of an installed harness ([how it gets there](INSTALL.md)).
 
 From a checkout, with a small file that starts it:
 
@@ -96,5 +96,5 @@ and ends after about a minute at the latest. A window that is open in the same h
 - The window, the menu bar, the questions and a notification on a real screen: `pending-live`, for you to look at once.
 - The app on another Mac. It is not signed, so another computer refuses to open it until you allow it there.
 - Linux and Windows. The program is built on macOS only.
-- An installed harness (`$APP_HOME/program/current`) comes with the installer (M8.1). Until then the app needs `HARNESS_PROGRAM`.
+- The app finds a harness that was installed with Homebrew only through `HARNESS_PROGRAM`: that one lies in a folder of Homebrew.
 - A phone. The first guide says what it needs and shows the way to the settings page that connects it.

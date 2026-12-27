@@ -64,7 +64,8 @@ class Person(Computer):
         return run
 
     def answers(self, answer: str, name: str) -> None:
-        self.does(answer, "--yes", rows(self.life.ledger)[name]["approval_id"])
+        sure = ("--yes",) if answer == "approve" else ()
+        self.does(answer, *sure, rows(self.life.ledger)[name]["approval_id"])
 
 
 def test_the_questions_of_real_runs_live_through_an_upgrade_and_end_with_the_way_back(
@@ -81,7 +82,7 @@ def test_the_questions_of_real_runs_live_through_an_upgrade_and_end_with_the_way
     passphrase = life.app_home.parent / "passphrase"
     passphrase.write_text("only for this test, 24 letters", encoding="utf-8")
     passphrase.chmod(0o600)
-    vault = ("--secret-store", "vault", "--vault-passphrase-file", str(passphrase))
+    vault = ("--vault-passphrase-file", str(passphrase))
 
     names = ("open", "yes", "no", "late", "withdrawn", "open", "since", "again")
     turns = [calls("bash", {"command": f"make {name}"}, last_role="user") for name in names]
@@ -119,7 +120,7 @@ def test_the_questions_of_real_runs_live_through_an_upgrade_and_end_with_the_way
             assert rows(life.ledger) == before, "also after the new kernel has looked at them"
             # The run was cut off with its kernel. The yes to its question counts when it goes on.
             new.answers("approve", "open")
-            new.does("resume", waiting)
+            new.does("resume", waiting, "--wait-minutes", "1")
             assert rows(life.ledger)["open"]["consumed_at_utc"] is not None
             new.asks("since")
             new.answers("deny", "since")
@@ -240,10 +241,13 @@ def test_a_migration_leaves_every_question_as_it_was(tmp_path: Path) -> None:
         # Nobody has answered this one: a model has reviewed it.
         write_question(db, "reviewed", ("approved", None, None, "Run a command: make reviewed"))
         write_question(db, "slow", ("expired", "tui", None, "Run a command: make slow"))
+        for number in range(9):
+            write_question(db, f"z{number}", ("denied", "tui", None, "Run a command: make z"))
     db.close()
     asked = life.rollback()
     assert asked.code == 3
-    assert "You have answered 3 questions since then, and the answers would be lost:" in asked.err
+    assert "You have answered 12 questions since then, and the answers would be lost:" in asked.err
+    assert "  and 2 more" in asked.err
     assert "  yes, not used in its time: Run a command: make slow" in asked.err
     assert "  no: Run a command: make open" in asked.err
     assert "  yes: Run:  [2K make new" in asked.err and "\x1b" not in asked.err
@@ -252,4 +256,10 @@ def test_a_migration_leaves_every_question_as_it_was(tmp_path: Path) -> None:
     assert life.rollback("--yes").code == 0
     assert older_rows(life.ledger) == before
     [kept] = life.copies("before-rollback")
-    assert set(older_rows(kept)) == {*OLDER, "new", "reviewed", "slow"}
+    assert set(older_rows(kept)) == {
+        *OLDER,
+        "new",
+        "reviewed",
+        "slow",
+        *(f"z{n}" for n in range(9)),
+    }

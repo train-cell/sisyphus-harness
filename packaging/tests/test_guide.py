@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from conftest_archive import next_release, whole_release
 from home import kernel_running
+from played import played_model, project, says, set_up
 
 from conftest import ROOT, short_home
 
@@ -49,7 +50,7 @@ def types(person: dict[str, str], folder: Path, lines: str) -> subprocess.Comple
 
 
 def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
-    release_folder: Path, person: dict[str, str]
+    release_folder: Path, person: dict[str, str], tmp_path: Path
 ) -> None:
     home = Path(person["HOME"])
     first = whole_release(release_folder)[1]["archive"].parent
@@ -60,11 +61,18 @@ def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
     assert (program / "current").resolve().name == "0.1.0"
     assert "FAILED" not in installed.stdout and "command not found" not in installed.stderr
 
-    # The first question to the program makes the home, and its kernel stays for half an hour.
+    # A first task, as the page says it. The model is one of this test, and so is its project.
     ledger = home / ".sisyphus" / "state" / "ledger.sqlite"
-    path = re.search(r"^export .*$", lines_of("install"), flags=re.MULTILINE)
-    assert path is not None and not ledger.exists()
-    assert types(person, first, f"{path.group()}; sisyphus history").returncode == 0
+    assert not ledger.exists(), "looking and the demo leave the home alone"
+    work = project(tmp_path / "έργο")
+    export = re.search(r"^export .*$", lines_of("install"), flags=re.MULTILINE)
+    task = re.search(r"^sisyphus run .*$", lines_of("model"), flags=re.MULTILINE)
+    assert export is not None and task is not None
+    with played_model(tmp_path, [says("Μια μικρή σημείωση.")]) as address:
+        set_up(home / ".sisyphus", address)
+        told = types(person, work, f"{export.group()}; {task.group()}")
+    assert told.returncode == 0 and "Μια μικρή σημείωση." in told.stdout, told.stderr
+    # Its kernel stays for half an hour, and the refusal says how to end it.
     second = next_release(release_folder)["archive"].parent
     refused = types(person, second, lines_of("upgrade"))
     assert refused.returncode == 2 and (program / "current").resolve().name == "0.1.0"

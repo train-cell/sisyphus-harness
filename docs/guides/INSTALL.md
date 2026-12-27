@@ -16,7 +16,8 @@ sisyphus doctor
 sisyphus demo --offline
 ```
 
-`doctor` names what is still missing, with the next step for each. After a new install that is a model. The demo needs none: it plays a recorded one.
+`doctor` looks at this computer and gives the next step for each thing that is missing. A new installation has no model yet. The demo needs none: it plays
+a recorded one.
 The line with `export` counts for this terminal. To have the command in every new one, add the line to `~/.zshrc` yourself: the installer prints it and
 changes nothing.
 
