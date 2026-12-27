@@ -17,10 +17,10 @@ import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { kernelBinary } from "../../protocol/test/client/support/real-kernel.ts";
 import { playDemo } from "../src/demo/play.ts";
 import { type DemoReport, demoExit, demoText, demoValue, failuresOf } from "../src/demo/report.ts";
 import type { Io } from "../src/io.ts";
-import { kernelBinary } from "../src/kernel.ts";
 import { lookOf } from "../src/show/look.ts";
 import { cli, type Said } from "./support/terminal.ts";
 
@@ -28,7 +28,8 @@ import { cli, type Said } from "./support/terminal.ts";
 const ALL_PROCESSES = 64 * 1024 * 1024;
 
 const DATA = fileURLToPath(new URL("../../../evals/dev/demo", import.meta.url));
-const KERNEL = kernelBinary({}) ?? "the kernel is not built";
+/** The one that the tests build. The program itself takes a release kernel first, which can be older than this code. */
+const KERNEL = kernelBinary();
 /** Only a net under a demo that hangs. Two of them took more than two minutes on a busy computer, and seconds on a quiet one. */
 const LONG = 300_000;
 let folder = "";
