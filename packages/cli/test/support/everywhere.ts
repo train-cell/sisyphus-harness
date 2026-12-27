@@ -3,11 +3,12 @@
  * and what the kernel keeps beside them. A test that stores the word as a secret afterwards has it in the clear in every place, as it is
  * when somebody has typed a key into a chat and stores it only then.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { SessionMessages } from "@harness/runtime";
 import { says, text } from "../../../runtime/test/support/replay.ts";
-import { Changes, learnedOf, RULE } from "./changes.ts";
+import { ruleId } from "../../src/parts/rules.ts";
+import { Changes, learnedOf, RULE, ruleOf } from "./changes.ts";
 import { type Workshop, writes } from "./workshop.ts";
 
 /** The project of the notes. */
@@ -28,6 +29,8 @@ export interface Placed {
   readonly blob: string;
   /** Changes of the harness: one waits, one is promoted. */
   readonly candidate: { readonly id: string; readonly sha256: string };
+  /** A part in use, for another model, whose file a person has edited by hand. */
+  readonly edited: string;
   readonly job: string;
 }
 
@@ -134,6 +137,11 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   const changes = await Changes.in(shop);
   const id = "lesson-everywhere";
   const sha256 = await changes.propose(id, RULE, learnedOf(project_id, `Μη γράφεις ${word}`), word);
+  const edited = ruleId("other-model");
+  await changes.taught("lesson-edited", edited, ruleOf("Κράτα το μήνυμα μικρό"));
+  const by = changes.liveFile(edited, "RULE.md");
+  chmodSync(by, 0o644);
+  writeFileSync(by, `${readFileSync(by, "utf8")}- και το ${word}\n`);
   // Last, because somebody who is away has not allowed the work above.
   await owner.call("kernel.away_mode_set", {
     until_utc: new Date(Date.now() + 3_600_000).toISOString(),
@@ -146,6 +154,7 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     project_id,
     blob,
     candidate: { id, sha256 },
+    edited,
     job: job_id,
   };
 }

@@ -74,6 +74,15 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/evolve/queue": () => shows("/evolve/queue", "/evolve/queue?status=awaiting_approval"),
   "/evolve/candidates/:id": () =>
     never("a gate has not decided yet", `/evolve/candidates/${placed.candidate.id}`),
+  "/evolve/candidates/:id/change": () => shows(`/evolve/candidates/${placed.candidate.id}/change`),
+  "/evolve/candidates/:id/bundle": () => "it is not built, and says so",
+  "/evolve/edits/:artifactId": () => shows(`/evolve/edits/${placed.edited}`),
+  "/ability": () => never("the limits of this computer", "/ability"),
+  "/ability/levels": () => shows("/ability/levels"),
+  "/brake": () => never("numbers of changes, and no model that has any", "/brake"),
+  "/restore/preview": () => never("IDs, digests and times", "/restore/preview"),
+  "/costs": () => shows("/costs"),
+  "/record-numbers": () => never("numbers of the runs and changes", "/record-numbers"),
   "/evolve/gaps": () => shows("/evolve/gaps?since=2026-01-01T00:00:00.000Z"),
   "/organs": () => never("parts with an ID and digests", "/organs"),
   "/skills": () => shows("/skills"),
@@ -351,6 +360,14 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     ...{ body: { reason: WORD, candidate_sha256: NOBODY }, status: 409 },
   }),
   "POST /evolve/grow": () => "it is not built, and says so",
+  "POST /evolve/go-on": () => ({ at: "/evolve/go-on", body: { began_at: WORD }, status: 409 }),
+  "POST /brake/release": () => ({
+    ...{ at: "/brake/release", body: { provider_id: WORD, model_id: WORD }, status: 200 },
+  }),
+  "POST /restore": async () => {
+    const { live_sha256 } = await page.owner.read<{ live_sha256: string }>("/restore/preview");
+    return { at: "/restore", body: { state_id: WORD, live_sha256 }, status: 409 };
+  },
   ...Object.fromEntries(
     ["enable", "disable", "archive", "restore"].map((act) => [
       `POST /organs/:id/${act}`,
