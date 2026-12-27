@@ -46,6 +46,32 @@ const answerTo = (question: { decision_revision: number; payload_sha256: string 
 });
 
 describe("how a phone stands to the questions", () => {
+  it("the events of a run say to a phone that the run has asked, and neither what nor the code of the question", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const worker = await lab.run("run-page-told");
+    const phones = [await phoneOf(server, owner, false), await phoneOf(server, owner, true)];
+    // The push is for the owner alone, so neither phone gets it in its list of questions. Its event has to be as silent.
+    const question = await lab.question("run-page-told", "git push origin told-branch");
+    const { approval_id, short_code, summary } = question;
+    await worker.event({
+      event_type: "approval_needed",
+      payload: { approval_id, short_code, summary, reason: "it leaves told-branch" },
+    });
+    await worker.says("after the question");
+    for (const phone of phones) {
+      const stream = await phone.open("/runs/run-page-told/events");
+      await expect.poll(() => stream.text(), { timeout: 10_000 }).toContain("after the question");
+      expect(stream.text()).toContain(approval_id);
+      expect(stream.text()).not.toMatch(/git push|told-branch/);
+      expect(stream.text()).not.toContain(short_code);
+      stream.close();
+      const run = (await phone.ask("GET", "/runs/run-page-told")).text;
+      expect(run).not.toMatch(/git push|told-branch/);
+      expect(run).not.toContain(short_code);
+    }
+  }, 60_000);
+
   it("a phone that only reads hears how many wait at the computer and no word of them, and one that may answer hears which it cannot", async () => {
     const server = await lab.serve(atHome());
     const owner = await Browser.signIn(server);

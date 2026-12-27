@@ -295,7 +295,7 @@ export const en = {
     error: "An error has ended the run.",
     other: "Something that this page does not know.",
   },
-  asked: (summary: string) => `It has asked: ${summary}`,
+  asked: "The run has asked a question.",
 };
 
 export type Words = typeof en;
@@ -593,5 +593,5 @@ export const el: Words = {
     error: "Ένα σφάλμα τελείωσε την εκτέλεση.",
     other: "Κάτι που η σελίδα δεν γνωρίζει.",
   },
-  asked: (summary: string) => `Ρώτησε: ${summary}`,
+  asked: "Η εκτέλεση έκανε μια ερώτηση.",
 };

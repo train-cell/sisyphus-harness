@@ -242,7 +242,7 @@ function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: s
         </li>
       );
     case "asked":
-      return <li className="turn help">{words.asked(exposed(item.summary))}</li>;
+      return <li className="turn help">{words.asked}</li>;
     case "remark":
       return (
         <li className="turn help">
