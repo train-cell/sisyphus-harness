@@ -393,8 +393,7 @@ async function tokensAnswer({ kernel, isReport }: Around): Promise<Answer | null
   const found = name === null ? null : findModel(providers, name);
   if (found === null) return null;
   const chosen = { providers: [{ ...found.provider, models: [found.model] }] };
-  // intentionally ignored: `flags` says which measurement cannot be read, and here it only counts as none
-  const [told] = await tokensOf(chosen, kernel, () => undefined);
+  const [told] = await tokensOf(chosen, kernel);
   if (told === undefined || told.worth_it === 0 || told.is_switched_on || told.why === "exact")
     return null;
   const model = isReport ? "PROVIDER/MODEL" : told.name;

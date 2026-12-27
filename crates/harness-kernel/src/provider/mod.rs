@@ -353,6 +353,25 @@ fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_provider_says_in_its_own_letters_that_a_request_was_too_long() {
+        for words in [
+            "Prompt is too long: 210000 tokens > 200000 maximum",
+            "The input token count (1048577) exceeds the maximum",
+            "the request exceeds the available CONTEXT SIZE",
+            "CONTEXT_LENGTH_EXCEEDED",
+        ] {
+            assert!(says_too_long(words), "{words}");
+        }
+        for words in [
+            "",
+            "the name of the model is too long",
+            "Rate limit reached",
+        ] {
+            assert!(!says_too_long(words), "{words}");
+        }
+    }
+
     /// A request without an end holds one of the few places of its run for ever, and its worker waits for nothing.
     #[test]
     fn a_request_whose_thread_breaks_down_has_ended() {

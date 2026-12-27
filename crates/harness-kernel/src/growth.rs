@@ -21,7 +21,7 @@ const MOST_WAITING: usize = 256;
 const MOST_RUNS: usize = 64;
 /// So many models are remembered. A person has a handful, and what is forgotten is worked out again.
 const MOST_MODELS: usize = 64;
-/// The switch without which nobody counts with what was learned. It is off until a person or a measurement switches it on.
+/// The switch without which nobody counts with what was learned. It is off until a person switches it on.
 pub const CALIBRATED: &str = "tokenizer.calibrated";
 
 /// Who knows whether the provider has refused a request because it was too long.

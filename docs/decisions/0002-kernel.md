@@ -473,9 +473,10 @@ Rules:
   credential, and a skill may be called `skill.api-key-rotation`.
 - **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
 - **An organ that came back.** The account also has the state before the last change (`state_before`, migration 25). The ledger writes it by itself
-  in the same statement, so the curator has no word about it. It is `archived` or `disabled` when the organ was away. It is absent for a new
-  account and for one that an older program wrote: then nobody knows, and nobody may say that it came back. The store writes no account, so
-  `store.disable_organ` and then `store.enable_organ` leave no trace when the curator has not looked in between. Its own way back
+  in the same statement, so the curator has no word about it. Only `archived` and `disabled` say that the organ was away. A new version of an
+  active one begins its days again, and then `active` stands there, so whoever says that it came back asks for these two. It is absent for a
+  new account and for one that an older program wrote: then nobody knows, and nobody may say that it came back. The store writes no account,
+  so `store.disable_organ` and then `store.enable_organ` leave no trace when the curator has not looked in between. Its own way back
   (`Homeostasis.restore`) tells the account first that the part was away.
 
 `tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
@@ -493,7 +494,7 @@ numbers of its provider, and `tokenizer.count` can count with it:
 - **A server on this computer that wants no key** is asked by the run itself ("What this does not hold" below), so the kernel sees neither
   the request nor the answer. For it M5.6 adds one method, which only the worker of the run may call: `tokenizer.weigh_request` gives the
   body as it was sent, with the name of its reservation, and the kernel weighs it as one of its own and forgets it. The run sends it while
-  the server works, so it holds nothing up; a kernel that hangs costs the request two seconds at most. When the server has refused the
+  the server works, so only an answer that comes within these few milliseconds waits; a kernel that hangs costs the request two seconds at most. When the server has refused the
   request, it says so once more with the first 4 KiB of the refusal. The budget decides what is heard: only an open reservation of this run
   for this provider and this model, which no request through the kernel has taken. So nobody can speak for another run, push the
   requests of others out of the 256 that wait for their settlement, or say something else about a request that the kernel has carried.
@@ -507,7 +508,7 @@ numbers of its provider, and `tokenizer.count` can count with it:
   has a new row. The same rows in any order give the same answer. Which one is the newest says its number and not its time, so a clock that
   was ahead for a while hides nothing that came later. The eight days are days with a row, so such a clock makes no days either.
 - **`calibrated` in `tokenizer.count`** names the exact model, and a caller sends it only when the switch `tokenizer.calibrated` is on in its run.
-  The kernel cannot decide that alone: a measurement can have switched it on for one model, and that stands in a part of the store. Without
+  The kernel does not decide that alone: a run keeps the switches that it began with, and only it knows which version its server has. Without
   the member, with a tokenizer file, or without a correction for exactly this version, the count is what it was before. With it the profile
   is `estimate-calibrated`, the method stays `estimated`, and error and bound are the measured ones.
 - **`worth_it`** counts how often in 30 days the plain guess was in the way. It is an answer and no act: no method switches anything on.

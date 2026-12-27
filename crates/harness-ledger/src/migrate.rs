@@ -256,10 +256,10 @@ fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Resul
             });
         };
         if *version != known.version {
-            // A number that was kept free is used now, and this ledger went past it before.
+            // One of the two builds has a number that was kept free for the other.
             return Err(LedgerError::Corrupt(format!(
-                "migration {version} is recorded out of order, before migration {} of this build. Go on with the build that wrote it, \
-                 or with a copy from state/backups",
+                "its migrations are out of order for this build: it has migration {version} where this build has migration {}. Go on with \
+                 the build that wrote it, or with a copy from state/backups",
                 known.version
             )));
         }
@@ -470,10 +470,9 @@ mod tests {
         assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
         let words = error.to_string();
         for part in [
-            "migration 4",
-            "before migration 3",
-            "the build that wrote it",
-            "backups",
+            "has migration 4 where this build has migration 3",
+            "Go on with the build that wrote it",
+            "state/backups",
         ] {
             assert!(words.contains(part), "{words}");
         }
@@ -490,6 +489,27 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, LedgerError::SchemaTooNew { found: 4, known: 3 });
+    }
+
+    /// The other way round: the ledger has number 3 in its place, and this build has only number 4.
+    #[test]
+    fn a_number_that_this_build_does_not_have_is_named_as_it_is() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        let of = |version: i64, name: &'static str| Migration {
+            version,
+            name,
+            ..SECOND
+        };
+        let theirs = [FIRST, of(3, "between")];
+        run(&mut connection, &request(state.path(), &theirs, false)).unwrap();
+        let ours = [FIRST, of(4, "newest")];
+        let error = run(&mut connection, &request(state.path(), &ours, true)).unwrap_err();
+        let words = error.to_string();
+        assert!(
+            words.contains("has migration 3 where this build has migration 4"),
+            "{words}"
+        );
     }
 
     #[test]

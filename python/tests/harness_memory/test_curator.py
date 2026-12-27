@@ -464,6 +464,18 @@ def test_the_account_says_that_a_skill_was_away_also_when_no_review_has_seen_it(
     assert bench.curator.accounts()["skill.one"]["state_before"] == was
 
 
+def test_a_skill_that_is_pinned_while_it_is_away_comes_back_too(lab: Lab, tmp_path: Path) -> None:
+    """The kernel takes no word that a pinned part is away, so nobody says it."""
+    promoted(lab, "skill.one", name="one")
+    bench = Bench(lab, tmp_path)
+    bench.after(0)
+    lab.owner.call("store.archive_organ", {"artifact_id": "skill.one"})
+    lab.owner.call("ledger.pin_organ", {"organ_id": "skill.one", "pinned": True})
+    back = bench.curator.restore("skill.one", START + DAY)
+    assert (back["state"], back["pinned"]) == ("active", True)
+    assert bench.curator.put_away() == {}
+
+
 # Nearly the same
 
 

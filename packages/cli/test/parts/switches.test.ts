@@ -170,7 +170,6 @@ it("a measurement decides about exactly these switches, and each of them is one 
     "router.recipes",
     "runtime.input_check",
     "skills.fitting",
-    "tokenizer.calibrated",
     "tools.code_mode",
     "tools.deferral",
     "tools.shortlist",
