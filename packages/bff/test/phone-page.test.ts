@@ -399,12 +399,14 @@ describe("a phone that somebody has found", () => {
     const server = await lab.serve(atHome());
     const reader = await phoneOf(server, await Browser.signIn(server), false);
     await lab.run("run-page-paths");
+    const { session_id } = await lab.at.system.call("run.get", { run_id: "run-page-paths" });
     for (const path of [
       "/auth/session",
       "/approvals",
       "/mobile/status",
       "/sessions?limit=20",
-      "/runs?limit=10",
+      `/runs?session_id=${session_id}&limit=10`,
+      "/runs/run-page-paths",
     ]) {
       const answer = await reader.ask("GET", path);
       expect(answer.status, path).toBe(200);

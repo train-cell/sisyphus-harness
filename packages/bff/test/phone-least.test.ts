@@ -5,7 +5,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WebServer } from "../src/server.ts";
-import type { Health, HealthInside, QuestionList, RunView, SessionView } from "../src/wire.ts";
+import type {
+  Health,
+  HealthInside,
+  PhoneSessions,
+  QuestionList,
+  RunView,
+  SessionView,
+} from "../src/wire.ts";
 import {
   homeSend,
   Phone,
@@ -79,6 +86,28 @@ describe("a record that a phone reads", () => {
         "updated_at",
       ]);
     }
+  }, 60_000);
+
+  it("lists the conversations of the person and none of a job, and no run without its conversation: what a job does stands at the computer", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const { worker, session_id } = await runInFolder("run-least-mine");
+    worker.leaves();
+    // The newest conversation is the one of a job, as it is each morning.
+    const job = await lab.at.system.call("ledger.session_create", {
+      ...{ surface: "cron", mode: "ask", model_profile: "replay", project_id: "demo" },
+      ...{ repo_root: lab.root, git_branch: "main" },
+    });
+    expect((await owner.get("/sessions?limit=1")).text).toContain(job.session_id);
+    const phone = await phoneOf(server, owner, true);
+    const { sessions } = await phone.read<PhoneSessions>("/sessions?limit=1");
+    expect(sessions.map((one) => one.session_id)).toEqual([session_id]);
+    expect((await phone.ask("GET", "/sessions")).text).not.toContain(job.session_id);
+    const all = await phone.ask("GET", "/runs?limit=50");
+    expect([all.status, codeOf(all)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    const mine = await phone.ask("GET", `/runs?session_id=${session_id}`);
+    expect(mine.text).toContain("run-least-mine");
+    expect((await owner.get("/runs?limit=50")).status).toBe(200);
   }, 60_000);
 
   it("says where a run stands and what proves it: no folder, no command, no cost, and no word of a question that the owner answered", async () => {

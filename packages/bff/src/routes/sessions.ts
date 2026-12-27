@@ -36,8 +36,11 @@ export function sessionRoutes(app: App, server: Server): void {
         const { sessions } = await read(systemOf(server), (kernel) =>
           kernel.call("ledger.session_list", asked),
         );
-        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows.
-        return sessions.filter(({ surface }) => surface !== "eval");
+        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows. Only the job works in the
+        // conversation of a job: a message there is refused, and what a job does is not for a phone.
+        return sessions.filter(
+          ({ surface }) => surface !== "eval" && (session.device === null || surface !== "cron"),
+        );
       },
     );
     if (session.device !== null) {

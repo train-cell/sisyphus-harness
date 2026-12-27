@@ -56,6 +56,9 @@ export function runRoutes(app: App, server: Server): void {
       ...optional("until", timeIn(c, "until")),
       ...(oneOf(c, "open", ["true"]) === undefined ? {} : { open: true }),
     };
+    // A phone reads conversations. The runs of the jobs and of the trials are in none that it is given.
+    if (session.device !== null && asked.session_id === undefined)
+      throw badRequest("a phone asks for the runs of one conversation: name the session_id");
     const project = queryText(c, "project_id");
     const { limit = USUAL_LISTED, cursor } = pageOf(c, USUAL_LISTED);
     // One question of the kernel is one page with its cursor. A session that sees several projects asks each of them, and
