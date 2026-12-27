@@ -3,7 +3,6 @@
  * run in a conversation of its own, with the question of the critic (plan §8.3) and tools that only read. What it finds counts only when it
  * names a place of the change.
  */
-import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { gitIn } from "@harness/context";
 import {
@@ -20,8 +19,8 @@ import type { Command, Invocation } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { lookAt } from "../look-at.ts";
 import { hung } from "../show/look.ts";
-import { Paper } from "../tui/paper.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS } from "../work/budget.ts";
 import { chooseProject } from "../work/choose.ts";
 import { type OwnChanges, ownChanges, type Since, wordOf } from "../work/own-changes.ts";
@@ -82,12 +81,14 @@ async function check(invocation: Invocation): Promise<ExitCode> {
   output.note(
     look.quiet(`· ${files.length === 1 ? "one file is" : `${files.length} files are`} changed`),
   );
-  const hasRules = await isFile(join(root, RULES));
+  const hasRules = (await lookAt(join(root, RULES)))?.isFile() === true;
   const goal = ownChangesQuestion({
     change: wordOf(since),
     rules: hasRules ? `@${RULES}:1-${RULE_LINES}` : null,
     language: languageOf(io.env) === "el" ? "Greek" : "English",
   });
+  // The parts of the interface are loaded only when something is to be read.
+  const { Paper } = await import("../tui/paper.ts");
   const paper = new Paper({
     ...{ form: "json", io, kernel, look, cwd: root, stop: io.interrupted },
     onNote: (text, tone) =>
@@ -155,12 +156,6 @@ const isIn =
     fresh.has(file)
       ? line > 0
       : (shown.get(file) ?? []).some(([from, to]) => line >= from && line <= to);
-
-const isFile = (path: string): Promise<boolean> =>
-  stat(path).then(
-    (found) => found.isFile(),
-    () => false,
-  );
 
 const nothingText = ({ kind, base }: Since): string =>
   base !== null

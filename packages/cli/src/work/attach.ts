@@ -3,7 +3,7 @@
  * the words, as evidence. A file comes from `read` itself, so the rules, the hooks, the marks for an edit and the removal of credentials are
  * the same as when the model reads it. What a rule closes is told to the person only.
  */
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type GitRunner, noticeOf } from "@harness/context";
 import type { KernelClient } from "@harness/protocol";
@@ -16,6 +16,7 @@ import {
 } from "@harness/runtime";
 import { byForm, folded, placeOf, ToolError } from "@harness/tools";
 import { messageOf } from "../cause.ts";
+import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, wordOf } from "./own-changes.ts";
 
 /** So many at once. The rest is left out, and the person is told so. */
@@ -185,7 +186,7 @@ async function lookedAt(
     throw error;
   });
   if (place instanceof ToolError) return only(`${name} is not attached: ${messageOf(place)}`);
-  const there = await stat(place.absolute).catch(() => null);
+  const there = await lookAt(place.absolute);
   const since = there === null && lines === null ? sinceIn(name) : null;
   if (there === null && since === null) return null;
   if (room < LEAST_TOKENS)
@@ -248,6 +249,7 @@ async function folder(
   const names: string[] = [];
   let isMore = false;
   const add = async (path: string, before: string, depth: number): Promise<void> => {
+    // intentionally ignored: the names of a folder that cannot be read are missing, and its own name stands in the list
     const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {

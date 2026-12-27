@@ -143,6 +143,7 @@ describe("/again EVERY WORDS", () => {
     let now = 1_000_000;
     await shop.scene([says(text("Ένα."))]);
     const pauses = new Pauses();
+    // stands in: a clock that the test moves, so that nobody waits ten minutes.
     const one = new Opened(shop, { pauses, clock: () => now });
     open.push(one);
     await one.desk.open(undefined);

@@ -50,6 +50,7 @@ async function namesAfter(typed: string, root: string): Promise<AutocompleteItem
   const folder = path.slice(0, path.lastIndexOf("/") + 1);
   const begins = path.slice(folder.length);
   if (path.startsWith("/") || path.startsWith("~") || folder.split("/").includes("..")) return [];
+  // intentionally ignored: a folder that is not there has no names to offer
   const entries = await readdir(join(root, folder), { withFileTypes: true }).catch(() => []);
   const names = [
     ...entries

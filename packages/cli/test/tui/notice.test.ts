@@ -110,8 +110,8 @@ describe("the sign that the desk gives the screen", () => {
 
   it("is given when a task has ended, with how long it has run, once for that task", async () => {
     await shop.scene([says(text("Ένα."))]);
-    // stands in: a clock on which 40 seconds pass between the start of the task and its end.
     let calls = 0;
+    // stands in: a clock on which 40 seconds pass between the start of the task and its end.
     const one = new Opened(shop, { clock: () => (calls++ === 0 ? 0 : 40_000) });
     await one.desk.open();
     await one.desk.submit("Πες κάτι");
