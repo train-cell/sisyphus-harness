@@ -156,7 +156,7 @@ test.describe("away mode", () => {
       ).toBeVisible();
       await expect(greek.getByText(/^Χάπια, \d{4}-\d{2}-\d{2} 08:00/)).toBeVisible();
       await expect(greek.getByText("Τίποτα", { exact: true })).toBeVisible();
-      await expect(greek.getByText("Νυχτερινή δουλειά")).toBeVisible();
+      await expect(greek.getByText("Νυχτερινή δουλειά", { exact: true })).toBeVisible();
       await isAccessible(page);
       await page.setViewportSize({ width: 320, height: 700 });
       await fitsIn(page);
