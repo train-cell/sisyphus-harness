@@ -23,10 +23,12 @@ let kept: Woken[];
 let back: (slept: number) => Promise<ChannelBack>;
 let open: OpenAsk[];
 let isTelling: boolean;
+let onTheWay: Promise<void>;
 
 beforeEach(async () => {
   lab = await Lab.open("2026-12-23T21:59:00Z");
   link = KernelLink.at(lab.home);
+  onTheWay = Promise.resolve();
   [steps, kept, open, isTelling] = [[], [], [], true];
   // stands in: the channel program, which is back at once.
   back = async () => "reached";
@@ -64,6 +66,7 @@ function waking(before: Woken | null = null): Waking {
       tell: async (woken) => {
         steps.push("tell");
         if (!isTelling) throw new Error("the outbox is not there");
+        await onTheWay;
         const text = wakingText(woken, "el");
         return tellPerson(call, { kind: "wake_summary", about: woken.at, text });
       },
@@ -224,16 +227,89 @@ describe("the summary", () => {
     isTelling = true;
     const left = JSON.parse(JSON.stringify(program.woken)) as Woken;
     const next = waking(left);
-    expect(next.isBusy).toBe(true);
-    await next.settled();
+    // Its words are ready, so nothing waits for it.
+    expect(next.isBusy).toBe(false);
+    next.look();
+    await vi.waitFor(() => expect(next.woken?.is_done).toBe(true));
     expect(next.woken).toMatchObject({ is_done: true, is_sent: true, at: left.at });
     expect(messages()).toHaveLength(1);
     // The message went out, and the program was killed before it wrote that down.
     const again = waking(left);
-    await again.settled();
+    again.look();
+    await vi.waitFor(() => expect(again.woken?.is_done).toBe(true));
     expect(messages()).toHaveLength(1);
     // What is done is not begun again.
     expect(waking(next.woken).isBusy).toBe(false);
+  });
+
+  it("that could not be left is said again by the same program a minute later, once, and no job waits for it", async () => {
+    await lab.job({ name: "νερό", policy: "skip", channel: ALERTS, does: remind("νερό") });
+    isTelling = false;
+    const program = waking();
+    await scheduler.tick();
+    lab.clock.sleep(5 * HOUR);
+    program.look();
+    await program.settled();
+    isTelling = true;
+    program.look();
+    expect(steps.filter((step) => step === "tell")).toHaveLength(1);
+    lab.clock.advance(MINUTE);
+    program.look();
+    expect(program.isBusy).toBe(false);
+    await vi.waitFor(() => expect(program.woken).toMatchObject({ is_done: true, is_sent: true }));
+    expect(messages().map(({ kind }) => kind)).toEqual(["wake_summary"]);
+    // Nothing but the words was done again.
+    expect(steps.filter((step) => step === "jobs")).toHaveLength(1);
+    lab.clock.advance(MINUTE);
+    program.look();
+    await program.stop();
+    expect(messages()).toHaveLength(1);
+  });
+
+  it("that went out before the program was killed comes once, although more was missed until the next program, which says that itself", async () => {
+    await lab.job({ name: "νερό", policy: "skip", channel: ALERTS, does: remind("νερό") });
+    const program = waking();
+    await scheduler.tick();
+    lab.clock.sleep(5 * HOUR);
+    program.look();
+    await program.settled();
+    await scheduler.stop();
+    expect(messages()).toHaveLength(1);
+    // The last thing that the killed program has written down.
+    const left = JSON.parse(JSON.stringify(kept.findLast(({ is_done }) => !is_done))) as Woken;
+    lab.clock.sleep(3 * HOUR);
+    const next = waking(left);
+    next.look();
+    await next.settled();
+    await vi.waitFor(() => expect(next.woken).toMatchObject({ is_done: true, is_sent: true }));
+    await scheduler.tick();
+    expect(messages().map(({ kind }) => kind)).toEqual(["wake_summary", "cron_skipped"]);
+    expect(messages()[0]?.text).toContain("«νερό»: 5 φορές");
+    expect(messages()[1]?.text).toContain("3");
+  });
+
+  it("that could not be left before the next sleep is said together with what that one missed", async () => {
+    await lab.job({ name: "νερό", policy: "skip", channel: ALERTS, does: remind("νερό") });
+    isTelling = false;
+    const program = waking();
+    await scheduler.tick();
+    program.look();
+    program.remember([
+      {
+        ...{ approval_id: "a-1", run_id: null, summary: "να σβήσω το build;" },
+        expires_at_utc: "2026-12-23T23:00:00.000Z",
+      },
+    ]);
+    lab.clock.sleep(5 * HOUR);
+    program.look();
+    await program.settled();
+    isTelling = true;
+    lab.clock.sleep(3 * HOUR);
+    program.look();
+    await program.settled();
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]?.text).toContain("«νερό»: 8 φορές");
+    expect(messages()[0]?.text).toContain("να σβήσω το build;");
   });
 
   it("goes to nobody while no channel is on, and stands in the status", async () => {
@@ -257,6 +333,38 @@ describe("the summary", () => {
     const english = wakingText(program.woken as Woken, "en");
     expect(english).toContain("Skipped:");
     expect(english).toContain('"νερό": 5 times');
+  });
+
+  it("a second sleep while the words are on their way is a waking of its own, and nothing of it is lost", async () => {
+    await lab.job({ name: "νερό", policy: "skip", channel: ALERTS, does: remind("νερό") });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    onTheWay = promise;
+    const program = waking();
+    await scheduler.tick();
+    lab.clock.sleep(5 * HOUR);
+    program.look();
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("tell"));
+    lab.clock.sleep(3 * HOUR);
+    expect(program.look()).toMatchObject({ kind: "clock" });
+    onTheWay = Promise.resolve();
+    resolve();
+    await program.settled();
+    expect(steps.filter((step) => step.startsWith("channels"))).toEqual([
+      "channels 5",
+      "channels 3",
+    ]);
+    expect(messages().map(({ kind }) => kind)).toEqual(["wake_summary", "wake_summary"]);
+    expect(messages()[0]?.text).toContain("«νερό»: 5 φορές");
+    expect(messages()[1]?.text).toContain("«νερό»: 3 φορές");
+  });
+
+  it("a program that is stopped at the moment of the waking asks no channel", async () => {
+    const program = waking();
+    lab.clock.sleep(5 * HOUR);
+    program.look();
+    await program.stop();
+    expect(steps).toEqual([]);
+    expect(program.woken).toMatchObject({ is_done: false });
   });
 
   it("a stopped program begins nothing more, and leaves the rest to the next one", async () => {
