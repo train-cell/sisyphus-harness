@@ -773,3 +773,90 @@ fn only_the_worker_of_a_run_asks_a_provider() {
     }
     assert!(provider.got().is_empty());
 }
+
+/// A run asks a server on this computer that wants no key by itself. It tells the kernel of the request and of its first word, and the
+/// settlement ends it. So the owner hears of these requests too.
+#[test]
+fn a_request_that_did_not_go_through_the_kernel_counts_too_until_it_is_settled() {
+    let home = home_with("http://127.0.0.1:9");
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let tokens = [RUN, "run-2"].map(|run_id| submit(&mut system, run_id, |_| {}));
+    let [mut mine, mut other] = tokens.map(|token| worker(&home, &token));
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let mut now = || {
+        let told = ok(owner.call("provider.now", json!({})));
+        let found = told["providers"].as_array().unwrap().first().cloned();
+        found.map_or((0, 0), |one| {
+            assert_eq!(one["provider"], json!("cloud"));
+            (
+                one["open"].as_u64().unwrap(),
+                one["waiting"].as_u64().unwrap(),
+            )
+        })
+    };
+    let sent = |entry_id: &str, refusal: Value| {
+        json!({"run_id": RUN, "entry_id": entry_id, "provider": "cloud", "model_id": "big",
+            "body": question("μία").to_string(), "refusal": refusal})
+    };
+    let first = |run_id: &str, entry_id: &str| json!({"run_id": run_id, "entry_id": entry_id});
+    let epoch = ok(system.call("run.get", json!({"run_id": RUN})))["lease_epoch"].clone();
+    let settle = |entry_id: &str| {
+        json!({"command_id": format!("settle-{entry_id}"), "run_id": RUN, "lease_epoch": epoch,
+            "entry_id": entry_id, "outcome": "used", "tokens": 5})
+    };
+    let entries = [(); 3].map(|()| reserve(&home, RUN, json!({"model_id": "big"})));
+    let [one, two, three] = &entries;
+
+    // Nobody can count a request without a reservation of its own run.
+    let mut stranger = sent(one, Value::Null);
+    stranger["run_id"] = json!("run-2");
+    ok(other.call("tokenizer.weigh_request", stranger));
+    ok(mine.call("tokenizer.weigh_request", sent("entry-nobody", Value::Null)));
+    assert_eq!(now(), (0, 0));
+
+    ok(mine.call("tokenizer.weigh_request", sent(one, Value::Null)));
+    ok(mine.call("tokenizer.weigh_request", sent(two, Value::Null)));
+    assert_eq!(now(), (2, 2));
+    // Another run says nothing about it, and a request that nobody knows is no mistake: it may be settled already.
+    assert_eq!(
+        ok(other.call("provider.has_begun", first("run-2", one))),
+        json!({"is_known": false})
+    );
+    assert_eq!(now(), (2, 2));
+    for _ in 0..2 {
+        assert_eq!(
+            ok(mine.call("provider.has_begun", first(RUN, one))),
+            json!({"is_known": true})
+        );
+    }
+    assert_eq!(now(), (2, 1));
+    ok(system.call("guards.settle", settle(one)));
+    assert_eq!(now(), (1, 1));
+    assert_eq!(
+        ok(mine.call("provider.has_begun", first(RUN, one))),
+        json!({"is_known": false})
+    );
+    // A refusal is an answer, although no word of the model is in it.
+    ok(mine.call("tokenizer.weigh_request", sent(two, json!("unknown model"))));
+    assert_eq!(now(), (1, 0));
+    // The program of the run is lost: what it asked is open for nobody.
+    ok(mine.call("tokenizer.weigh_request", sent(three, Value::Null)));
+    assert_eq!(now(), (2, 1));
+    let refused = system.call("provider.has_begun", first(RUN, three));
+    assert_eq!(code_of(&refused), "ERR_DENIED");
+    ok(system.call(
+        "run.cancel",
+        json!({"command_id": "cancel-1", "run_id": RUN}),
+    ));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while now() != (0, 0) {
+        assert!(Instant::now() < deadline, "{:?} are still open", now());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop((mine, other));
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
+}

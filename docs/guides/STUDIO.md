@@ -65,7 +65,11 @@ that a server read again, the time to the first word, and which model was chosen
 `sisyphus costs --run ID` has the same numbers.
 
 **This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
-what background work waits for. It asks only while it is open.
+what background work waits for. Below that stand your models: which one each server on this computer has in memory, how large it is and until
+when it stays, how long the last call of each model took to its first word, how many tokens a second it wrote and how long ago that was, and how
+many requests of the harness are under way and wait for a first word. A model that nobody called in the last 24 hours is "not measured today".
+A server that wants a key, or whose list does not say what is loaded, says so. A provider on the internet is never asked. While evolution waits,
+the reason stands above: the computer, or the money of the month. It asks every two seconds, only while it is open and the page is seen.
 
 ## What it can do
 

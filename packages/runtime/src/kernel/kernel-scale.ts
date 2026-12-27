@@ -3,7 +3,7 @@
  * this it would never learn what these models really count (decision 0002, `tokenizer.calibrate_drift`). The kernel keeps nothing of the text.
  */
 import { join } from "node:path";
-import { KernelClient, Token } from "@harness/protocol";
+import { KernelClient, type MethodParams, Token } from "@harness/protocol";
 import type { SentRequest } from "../providers/transport.ts";
 import type { CarrierOptions } from "./kernel-carrier.ts";
 
@@ -15,26 +15,37 @@ export interface ScaleOptions extends CarrierOptions {
 }
 
 export function kernelScale(options: ScaleOptions): (sent: SentRequest) => Promise<void> {
-  const { appHome, grant, providerId, modelId } = options;
-  const weigh = async ({ body, chargeId, refusal }: SentRequest) => {
+  const { grant, providerId, modelId } = options;
+  return ({ body, chargeId, refusal }) =>
+    tells(options, "tokenizer.weigh_request", {
+      ...{ run_id: grant.run.run_id, entry_id: chargeId, provider: providerId },
+      ...{ model_id: modelId, body, refusal },
+    });
+}
+
+/** Tells the kernel that such a request has the first piece of its answer: until then it counts as one that waits (`provider.now`). */
+export function kernelBegun(options: CarrierOptions): (chargeId: string) => Promise<void> {
+  const { run_id } = options.grant.run;
+  return (entry_id) => tells(options, "provider.has_begun", { run_id, entry_id });
+}
+
+async function tells<M extends "tokenizer.weigh_request" | "provider.has_begun">(
+  { appHome, grant }: CarrierOptions,
+  method: M,
+  params: MethodParams[M],
+): Promise<void> {
+  try {
     const client = await KernelClient.connectWith({
       socketPath: join(appHome, "run", "kernel.sock"),
       token: new Token(grant.run_token),
       deadlineMs: DEADLINE_MS,
     });
     try {
-      await client.call(
-        "tokenizer.weigh_request",
-        {
-          ...{ run_id: grant.run.run_id, entry_id: chargeId, provider: providerId },
-          ...{ model_id: modelId, body, refusal },
-        },
-        { deadlineMs: DEADLINE_MS },
-      );
+      await client.call(method, params, { deadlineMs: DEADLINE_MS });
     } finally {
       client.close();
     }
-  };
-  // intentionally ignored: without it one row is missing, and the run itself has lost nothing
-  return (sent) => weigh(sent).catch(() => undefined);
+  } catch {
+    // intentionally ignored: without it one row or one number is missing, and the run itself has lost nothing
+  }
 }

@@ -90,7 +90,15 @@ describe("the text of the numbers", () => {
 
   it("writes nothing for a number that nobody measured", () => {
     const nothing = {
-      ...{ turns: null, ttft: null, tps: null, mape: null, recall: null, ram_pressure: null },
+      ...{
+        turns: null,
+        ttft: null,
+        tps: null,
+        mape: null,
+        recall: null,
+        ram_pressure: null,
+        queue_depth: null,
+      },
       changes: { items: [], newest: null },
     };
     const { kinds } = readAs(new Metrics().render(0, { ...NUMBERS, ...nothing }));

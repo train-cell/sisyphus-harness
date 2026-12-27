@@ -105,15 +105,31 @@ export interface ProvidersNow {
 
 const providersNow = object<ProvidersNow>({ providers: list(providerLoad) });
 
+export interface RequestBegun {
+  readonly run_id: string;
+  /** The reservation that pays for the request. */
+  readonly entry_id: string;
+}
+
 const none = object<NoParams>({});
 
 export interface ProviderMethods {
+  /** A run that asks a server on this computer itself: the first word of the answer is there. */
+  "provider.has_begun": { params: RequestBegun; result: { is_known: boolean } };
   "provider.now": { params: NoParams; result: ProvidersNow };
   "provider.open_request": { params: ProviderAsk; result: ProviderAsked };
   "provider.read_answer": { params: ProviderRead; result: ProviderPiece };
 }
 
 export const providerSpecs: Specs<ProviderMethods> = {
+  "provider.has_begun": {
+    principals: WORKER,
+    writes: false,
+    repeat: "none",
+    types: { params: "RequestBegun", result: "RequestKnown" },
+    params: object<RequestBegun>({ run_id: contract("Id"), entry_id: contract("Id") }),
+    result: object<{ is_known: boolean }>({ is_known: bool }),
+  },
   "provider.now": {
     principals: OWNER_SYSTEM,
     writes: false,

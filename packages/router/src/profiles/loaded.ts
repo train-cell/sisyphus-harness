@@ -22,6 +22,8 @@ export type LoadedOn =
   | { readonly state: "answers"; readonly loaded: readonly LoadedModel[] | null }
   /** It is on this computer, and it does not answer within a second, or answers with no list at all. */
   | { readonly state: "no_answer" }
+  /** It is on this computer and answers nobody without a key. No key is sent from here: only the kernel has it. */
+  | { readonly state: "wants_key" }
   /** It is not on this computer: it is never asked. */
   | { readonly state: "not_asked" };
 
@@ -40,8 +42,12 @@ const HERE = /^(?:127\.0\.0\.1|\[::1\])$/;
 export async function loadedOn(place: ModelPlace, signal: AbortSignal): Promise<LoadedOn> {
   const url = new URL(place.baseUrl);
   if (!HERE.test(url.hostname)) return { state: "not_asked" };
-  const ask = asker(url.origin, signal, WAIT_MS);
+  let status = 0;
+  const ask = asker(url.origin, signal, WAIT_MS, (told) => {
+    status = told;
+  });
   const list = await ask(`${url.pathname.replace(/\/$/, "")}/models`);
+  if (status === 401 || status === 403) return { state: "wants_key" };
   if (list === null) return { state: "no_answer" };
   if (!Array.isArray(list.data)) return { state: "no_answer" };
   if (!isOllama(list)) return { state: "answers", loaded: null };

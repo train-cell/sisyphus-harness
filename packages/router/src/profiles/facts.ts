@@ -192,7 +192,13 @@ function factsOf(place: ModelPlace, name: string, told: Told): ModelFacts {
 }
 
 /** Asks one server. Null: it has no such answer, or nobody is there. `waitMs` is how long one question may take. */
-export function asker(origin: string, signal: AbortSignal, waitMs = WAIT_MS): Ask {
+/** `refused` hears the status of an answer that is a refusal: a server that wants a key is there, and one that is silent is not. */
+export function asker(
+  origin: string,
+  signal: AbortSignal,
+  waitMs = WAIT_MS,
+  refused?: (status: number) => void,
+): Ask {
   return async (path, body) => {
     try {
       const answer = await fetch(`${origin}${path}`, {
@@ -202,7 +208,10 @@ export function asker(origin: string, signal: AbortSignal, waitMs = WAIT_MS): As
         ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
       });
       const words = answer.ok ? await bytesOf(answer) : null;
-      if (!answer.ok) await answer.body?.cancel();
+      if (!answer.ok) {
+        refused?.(answer.status);
+        await answer.body?.cancel();
+      }
       return words === null ? null : object(parseStrict(words, MOST_BYTES));
     } catch {
       signal.throwIfAborted();

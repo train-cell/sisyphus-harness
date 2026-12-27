@@ -23,10 +23,10 @@ export interface ModelNow {
 export interface ProviderNow {
   readonly provider_id: string;
   /**
-   * `answers`: a model server on this computer answered. `does_not_answer`: it did not, within a second. `not_asked`: it is not on this
-   * computer, and nobody asks it.
+   * `answers`: a model server on this computer answered. `wants_key`: it is there and answers nobody without its key, which only the kernel
+   * has. `does_not_answer`: it did not, within a second. `not_asked`: it is not on this computer, and nobody asks it.
    */
-  readonly server: "answers" | "does_not_answer" | "not_asked";
+  readonly server: "answers" | "wants_key" | "does_not_answer" | "not_asked";
   /** The models in memory, when the server says what they are. Null when that is not known, or nobody answered. */
   readonly loaded: readonly LoadedModel[] | null;
   /**

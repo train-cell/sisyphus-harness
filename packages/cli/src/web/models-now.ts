@@ -92,8 +92,7 @@ function providerNow(
   const server = answer?.state ?? "not_asked";
   return {
     provider_id,
-    server:
-      server === "answers" ? "answers" : server === "no_answer" ? "does_not_answer" : "not_asked",
+    server: server === "no_answer" ? "does_not_answer" : server,
     loaded: answer?.state === "answers" ? answer.loaded : null,
     models: models.map(({ id }) => ({
       model_id: id,

@@ -84,6 +84,29 @@ describe("what a server on this computer has loaded", () => {
     }
   });
 
+  it.each([401, 403])(
+    "says that a server wants a key when it refuses the question with %i, and asks no more",
+    async (status) => {
+      const asked: string[] = [];
+      const locked: Server = createServer((request, response) => {
+        asked.push(request.url ?? "");
+        response.writeHead(status, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { message: "API key required" } }));
+      });
+      await new Promise<void>((done) => locked.listen(0, "127.0.0.1", done));
+      const { port } = locked.address() as AddressInfo;
+      try {
+        expect(
+          await loadedOn(place(`http://127.0.0.1:${port}/v1`), AbortSignal.timeout(10_000)),
+        ).toEqual({ state: "wants_key" });
+        expect(asked).toEqual(["/v1/models"]);
+      } finally {
+        locked.closeAllConnections();
+        await new Promise((done) => locked.close(done));
+      }
+    },
+  );
+
   it("never asks a server that is not on this computer, and says that it was not asked", async () => {
     const far = await serve({});
     const elsewhere = far.baseUrl.replace("127.0.0.1", "models.example");

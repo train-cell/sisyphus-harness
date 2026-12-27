@@ -38,7 +38,7 @@ test.beforeAll(async () => {
   });
   await new Promise<void>((done) => silent.listen(0, "127.0.0.1", done));
   const { port } = silent.address() as AddressInfo;
-  const replay = await shop.modelSays([says(text("Γεια."))]);
+  const replay = await shop.scene([says(text("Γεια."))]);
   shop.models({
     default: "replay/replay-model",
     providers: [
@@ -97,9 +97,18 @@ test.afterAll(async () => {
 /** The name of the monitor in either language, as the other pages' tests write it. */
 const computer = /^This computer$|^Αυτός ο υπολογιστής$/;
 
+/** The button stands at the foot of the side. A narrow page has its side behind the menu. */
+async function pressComputer(page: Page): Promise<void> {
+  const menu = page.getByRole("button", { name: /^Menu$|^Μενού$/ });
+  const button = page.getByRole("button", { name: computer });
+  await expect(menu.or(button).first()).toBeVisible();
+  if (await menu.isVisible()) await menu.click();
+  await button.click();
+}
+
 async function openMonitor(page: Page): Promise<void> {
   await signIn(page, origin(), await web.anotherCode());
-  await page.getByRole("button", { name: computer }).click();
+  await pressComputer(page);
   await expect(page.getByRole("dialog", { name: computer })).toBeVisible();
 }
 
@@ -144,6 +153,7 @@ test("is read again every two seconds while it is open, and asks nothing while t
   await expect.poll(() => asked).toBeGreaterThan(1);
   // A hidden page stops asking: the page is shown as hidden, and no question leaves it.
   await page.evaluate(() => {
+    // stands in: a window that the person has covered, because no browser under test can be covered on order.
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   });
@@ -179,7 +189,7 @@ test("reads and fits at 320, 390, 768 and 1440 pixels, in both themes and both l
           JSON.stringify({ theme, language }),
         );
         await page.reload();
-        await page.getByRole("button", { name: computer }).click();
+        await pressComputer(page);
         const dialog = page.getByRole("dialog", { name: computer });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText("qwen3:8b", { exact: false }).first()).toBeVisible();

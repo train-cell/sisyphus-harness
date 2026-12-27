@@ -67,14 +67,14 @@ export const useFrameWords = wordsOf(
       noModels: "No model is set up yet.",
       server: {
         answers: "answers on this computer",
+        wants_key: "is on this computer and wants a key, so what it has in memory is not known",
         does_not_answer: "does not answer",
         not_asked: "not on this computer, so nobody asks it",
       } as Readonly<Record<string, string>>,
       requests: (open: number, waiting: number) =>
-        open === 0
-          ? "no request now"
-          : `${open} ${open === 1 ? "request" : "requests"} now, ${waiting} of them ${waiting === 1 ? "waits" : "wait"} for a first word`,
+        `${open} ${open === 1 ? "request" : "requests"} now, ${waiting} of them ${waiting === 1 ? "waits" : "wait"} for a first word`,
       inMemory: "In memory",
+      lastCall: "Last call today",
       nothingInMemory: "nothing is in memory",
       loadedUnknown: "which one is loaded is not known",
       until: (when: string) => `until ${when}`,
@@ -169,14 +169,15 @@ export const useFrameWords = wordsOf(
       noModels: "Δεν έχει ρυθμιστεί ακόμη κανένα μοντέλο.",
       server: {
         answers: "απαντά σε αυτόν τον υπολογιστή",
+        wants_key:
+          "είναι σε αυτόν τον υπολογιστή και θέλει κλειδί, γι' αυτό δεν είναι γνωστό τι έχει στη μνήμη",
         does_not_answer: "δεν απαντά",
         not_asked: "δεν είναι σε αυτόν τον υπολογιστή, γι' αυτό δεν ρωτιέται",
       },
       requests: (open, waiting) =>
-        open === 0
-          ? "καμία κλήση τώρα"
-          : `${open} ${open === 1 ? "κλήση" : "κλήσεις"} τώρα, ${waiting} ${waiting === 1 ? "περιμένει" : "περιμένουν"} την πρώτη λέξη`,
+        `${open} ${open === 1 ? "κλήση" : "κλήσεις"} τώρα, ${waiting} ${waiting === 1 ? "περιμένει" : "περιμένουν"} την πρώτη λέξη`,
       inMemory: "Στη μνήμη",
+      lastCall: "Τελευταία κλήση σήμερα",
       nothingInMemory: "τίποτα δεν είναι στη μνήμη",
       loadedUnknown: "δεν είναι γνωστό ποιο είναι φορτωμένο",
       until: (when) => `ως τις ${when}`,

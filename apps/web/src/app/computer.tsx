@@ -142,58 +142,80 @@ function Paused({ why }: { readonly why: readonly string[] }) {
   );
 }
 
-/** Each model that the owner has set up: what its server has in memory, and how fast it was last. */
+/** Each provider that the owner has set up: what its server says and has in memory, and how fast each of its models was last. */
 function Models({ models }: { readonly models: ModelsNow | null }) {
   const { computer: words } = useFrameWords();
   if (models === null) return null;
   return (
-    <section aria-labelledby="computer-models">
-      <h3 id="computer-models">{words.models}</h3>
-      {models.providers.length === 0 && <p>{words.noModels}</p>}
-      <ul>
-        {models.providers.map((provider) => (
-          <li key={provider.provider_id}>
-            <Provider provider={provider} now={models.read_at} />
-          </li>
-        ))}
-      </ul>
+    <section aria-labelledby="computer-models" className="grid gap-3 border-t border-subtle pt-4">
+      <h3 id="computer-models" className="font-semibold">
+        {words.models}
+      </h3>
+      {models.providers.length === 0 ? (
+        <p>{words.noModels}</p>
+      ) : (
+        <Facts>
+          {models.providers.map((provider) => (
+            <Fact key={provider.provider_id} name={provider.provider_id}>
+              <Provider provider={provider} now={models.read_at} />
+            </Fact>
+          ))}
+        </Facts>
+      )}
     </section>
   );
 }
 
+const SIGNS = {
+  answers: ["check", "good"],
+  wants_key: ["dot", "quiet"],
+  does_not_answer: ["warn", "warn"],
+  not_asked: ["dot", "quiet"],
+} as const;
+
 function Provider({ provider, now }: { readonly provider: ProviderNow; readonly now: number }) {
   const { computer: words } = useFrameWords();
   const format = useFormat();
-  const { loaded } = provider;
+  const { loaded, requests, server } = provider;
+  const [sign, tone] = SIGNS[server];
+  const inMemory = (loaded ?? []).map(({ name, memory_bytes, until_ms }) =>
+    [
+      name,
+      memory_bytes === null ? words.unmeasured : format.modelSize(memory_bytes),
+      ...(until_ms === null ? [] : [words.until(format.time(new Date(until_ms).toISOString()))]),
+    ].join(" · "),
+  );
   return (
     <>
-      <h4>{provider.provider_id}</h4>
-      <p>{words.server[provider.server]}</p>
-      {provider.requests !== null && (
-        <p>{words.requests(provider.requests.open, provider.requests.waiting)}</p>
+      <State sign={sign} tone={tone}>
+        {words.server[server]}
+      </State>
+      {requests !== null && requests.open > 0 && (
+        <p>{words.requests(requests.open, requests.waiting)}</p>
       )}
-      {provider.server === "answers" &&
-        (loaded === null ? (
-          <p>{words.loadedUnknown}</p>
-        ) : loaded.length === 0 ? (
-          <p>{words.nothingInMemory}</p>
-        ) : (
-          <ul aria-label={words.inMemory}>
-            {loaded.map((model) => (
-              <li key={model.name}>
-                {model.name} ·{" "}
-                {model.memory_bytes === null
-                  ? words.unmeasured
-                  : format.modelSize(model.memory_bytes)}
-                {model.until_ms !== null &&
-                  ` · ${words.until(format.time(new Date(model.until_ms).toISOString()))}`}
-              </li>
-            ))}
-          </ul>
-        ))}
+      {server === "answers" && loaded === null && (
+        <p className="text-sm text-muted">{words.loadedUnknown}</p>
+      )}
+      {loaded !== null && (
+        <>
+          <p className="text-sm text-muted">{words.inMemory}</p>
+          {inMemory.length === 0 ? (
+            <p>{words.nothingInMemory}</p>
+          ) : (
+            <ul>
+              {inMemory.map((line) => (
+                <li key={line} className="break-words">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <p className="text-sm text-muted">{words.lastCall}</p>
       <ul>
         {provider.models.map((model) => (
-          <li key={model.model_id}>
+          <li key={model.model_id} className="break-words">
             {model.model_id} · <Speed call={model} now={now} />
           </li>
         ))}
