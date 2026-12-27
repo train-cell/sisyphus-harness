@@ -49,16 +49,20 @@ function Paused() {
   const { computer: words } = useFrameWords();
   const hardware = useRead<HardwareStatus>("/hardware/status", { every: LOOK_AGAIN_MS });
   const budget = useRead<BudgetView>("/budget", { every: LOOK_AGAIN_MS });
-  if (hardware.data === undefined || hardware.isError) return null;
   const month = budget.data?.rows.find(({ scope, name }) => scope === "month" && name === null);
-  const why = evolutionPausesOf(hardware.data.machine.background_waits_for, month ?? null);
-  if (why.length === 0) return null;
+  const why =
+    hardware.data === undefined || hardware.isError
+      ? []
+      : evolutionPausesOf(hardware.data.machine.background_waits_for, month ?? null);
+  // It begins while somebody reads the page, so whoever hears the page hears it too.
   return (
-    <p>
-      <State sign="pause" tone="warn">
-        {words.paused(why.map((one) => words.reasons[one] ?? one).join(", "))}
-      </State>
-    </p>
+    <div role="status" className="empty:hidden">
+      {why.length > 0 && (
+        <State sign="pause" tone="warn">
+          {words.paused(why.map((one) => words.reasons[one] ?? one).join(", "))}
+        </State>
+      )}
+    </div>
   );
 }
 

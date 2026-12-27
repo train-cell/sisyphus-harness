@@ -21,7 +21,7 @@ import {
 } from "../../../packages/protocol/test/client/support/real-kernel.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { settled } from "./support/looks.ts";
-import { expect, prefers, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -351,7 +351,7 @@ test("each page of learning says that evolution waits, and why, as long as it do
   page,
 }) => {
   await opens(page, "/learn");
-  const mark = page.getByRole("main").getByText(/^Evolution paused: /);
+  const mark = page.getByRole("status").getByText(/^Evolution paused: /);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(mark).toHaveCount(0);
   stage.shop.sensors("busy");
@@ -377,6 +377,10 @@ test("each page of learning says that evolution waits, and why, as long as it do
   await expect(
     page.getByRole("main").getByText(/^Η εξέλιξη σε παύση: η μνήμη κοντεύει να γεμίσει/),
   ).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await fitsIn(page);
+  await isAccessible(page);
+  await picture(page, "learn-paused");
   stage.shop.sensors("idle");
   await expect(page.getByText(/^Η εξέλιξη σε παύση/)).toHaveCount(0, NEXT_LOOK);
 });
