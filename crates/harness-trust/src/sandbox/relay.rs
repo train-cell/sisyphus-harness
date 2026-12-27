@@ -323,7 +323,12 @@ mod tests {
         first.write_all(b"one").unwrap();
         there.read_exact(&mut said).unwrap();
         assert_eq!(&said, b"one");
-        assert!(TcpStream::connect(port).is_err());
+        // Nobody else comes through. A program that another test starts at this moment has a copy of the open port until it has begun.
+        let start = Instant::now();
+        while TcpStream::connect(port).is_ok() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            thread::sleep(PAUSE);
+        }
         drop(relay);
         assert_eq!(there.read(&mut said).unwrap(), 0);
         assert_eq!(first.read(&mut said).unwrap(), 0);

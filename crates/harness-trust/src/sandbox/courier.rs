@@ -234,7 +234,6 @@ fn contains(text: &[u8], part: &str) -> bool {
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     fn begun() -> Line {
         Line {
@@ -273,7 +272,7 @@ mod tests {
     }
 
     /// The command has ended, and the rest of its output is still on the way when somebody says stop or its time is over. That is not how it has
-    /// ended. The line is cut at once, and the answer tells it.
+    /// ended, and the answer tells that the line was cut.
     #[test]
     fn a_stop_after_the_end_has_not_ended_the_command() {
         for (why, end) in [
@@ -284,13 +283,8 @@ mod tests {
         ] {
             let mut line = begun();
             line.ended = Some((Instant::now(), 3));
-            let mut child = Command::new("/bin/sleep").arg("600").spawn().unwrap();
-            let begin = Instant::now();
-            assert_eq!(line.hang_up(&mut child), None);
-            let waited = begin.elapsed();
-            child.kill().unwrap();
-            child.wait().unwrap();
-            assert!(waited < Duration::from_secs(5), "{waited:?}");
+            // As `hang_up` leaves it. `tests/remote.rs` cuts a real line.
+            line.is_left = true;
             let found = line.judge(b"", outcome(why, "")).unwrap();
             assert_eq!((found.end, found.left_behind), (end, 1));
         }
