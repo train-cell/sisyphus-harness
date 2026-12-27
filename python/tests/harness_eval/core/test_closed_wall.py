@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from subprocess import PIPE, Popen
+from types import FrameType
 
 import pytest
 from harness_eval.arena.cleanup import remove_tree
@@ -87,6 +89,56 @@ def test_nobody_writes_the_code_but_only_a_new_folder_and_the_open_ones(wall: Wa
     assert first != second
     assert second.endswith("[]\n")
     assert sorted(path.name for path in wall.folder.iterdir()) == ["tree"]
+
+
+SHARES = """
+import _multiprocessing, _posixshmem, ctypes
+name, key, makes = sys.argv[1], int(sys.argv[2]), sys.argv[3] == "makes"
+system = ctypes.CDLL(None, use_errno=True)
+def answers(number):
+    if number < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+    return number
+def memory():
+    os.close(_posixshmem.shm_open(name, os.O_RDWR | (os.O_CREAT if makes else 0), 0o600))
+    if not makes: _posixshmem.shm_unlink(name)
+def turns():
+    if makes: _multiprocessing.SemLock(1, 1, 1, name, False)
+    else: _multiprocessing.SemLock._rebuild(0, 1, 1, name); _multiprocessing.sem_unlink(name)
+def older(get, end, *more):
+    number = answers(get(key, *more, 0o1600 if makes else 0))
+    if not makes: end(number)
+for what, does in {
+    "memory": memory,
+    "turns": turns,
+    "old memory": lambda: older(system.shmget, lambda one: system.shmctl(one, 0, None), 4096),
+    "old turns": lambda: older(system.semget, lambda one: system.semctl(one, 0, 0), 1),
+    "old letters": lambda: older(system.msgget, lambda one: system.msgctl(one, 0, None)),
+}.items():
+    try: does()
+    except OSError: continue
+    print(what)
+"""
+
+
+def test_no_program_is_in_the_memory_that_all_others_share(wall: Wall) -> None:
+    """No folder shows it, no program has to hold it, and it stays until the computer starts again.
+    One run could count there how often it was started, or change what the person's programs say to
+    each other."""
+    name, key = f"/hc-{secrets.token_hex(6)}", str(secrets.randbits(30) | 1)
+
+    def outside(what: str) -> list[str]:
+        words = [sys.executable, "-c", SAY + SHARES, name, key, what]
+        return subprocess.run(words, capture_output=True, text=True, check=True).stdout.splitlines()
+
+    run(wall, python(wall, SHARES, name, key, "makes"))
+    left = outside("looks")
+    made = outside("makes")
+    (seen,) = run(wall, python(wall, SHARES, name, key, "looks"))
+    still = outside("looks")
+    assert left == []
+    assert made == still == ["memory", "turns", "old memory", "old turns", "old letters"]
+    assert (seen.out, seen.err, seen.code) == ("", "", 0)
 
 
 def test_a_program_that_takes_too_long_or_says_too_much_is_stopped(wall: Wall) -> None:
@@ -277,6 +329,40 @@ def test_a_check_that_is_broken_off_leaves_nobody_at_work(wall: Wall) -> None:
         run(wall, stays, opened=(place,))
     pid = number_of(place, "stays")
     try:
+        assert not is_there(pid)
+    finally:
+        end_own(pid, place)
+
+
+@only_on_macos
+def test_a_check_that_is_broken_off_while_it_ends_the_rest_goes_on_with_that(wall: Wall) -> None:
+    """The first program is gone, so the judge itself looks who is left. In that very moment it is
+    told to end, and nobody comes after it who would look again."""
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    code = BEGINS + waits_for(place, "stays") + "os.kill(os.getppid(), signal.SIGKILL)"
+    stays = python(wall, code, STAYS, WRITES.format(place=place, name="stays"))
+    broken_off: list[str] = []
+
+    def breaks_off(number: int, frame: FrameType | None) -> None:
+        while frame is not None:
+            if frame.f_code is Marks.end.__code__:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                broken_off.append("while it looks")
+                raise KeyboardInterrupt
+            frame = frame.f_back
+
+    before = signal.signal(signal.SIGALRM, breaks_off)
+    signal.setitimer(signal.ITIMER_REAL, 0.001, 0.001)
+    try:
+        with pytest.raises((KeyboardInterrupt, CoreError)):
+            run(wall, stays, opened=(place,))
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+    pid = number_of(place, "stays")
+    try:
+        assert broken_off == ["while it looks"]
         assert not is_there(pid)
     finally:
         end_own(pid, place)

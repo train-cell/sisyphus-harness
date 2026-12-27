@@ -253,6 +253,10 @@ def _mac(
         '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
         f"(allow network* (local unix-socket (subpath {_quoted(own)})))",
         f"(allow network* (remote unix-socket (subpath {_quoted(own)})))",
+        # What all programs of this computer share has no folder and stays after its last program.
+        # The rule for the old kind lets a program still make one, so its calls are closed as well.
+        "(deny ipc-posix* ipc-sysv*)",
+        "(deny syscall-unix (syscall-number SYS_shmget SYS_semget SYS_msgget))",
         # The windows of the person are terminals too, and what is typed there can be read.
         '(deny file-read* (regex #"^/dev/tty."))',
     ]

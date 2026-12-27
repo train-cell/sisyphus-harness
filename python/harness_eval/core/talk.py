@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, Final
@@ -128,7 +128,7 @@ class Talk:
         else:
             self._thread.join(CLOSES_S)
             if self._marks is not None and not self._has_ended:
-                self.left = self._marks.end()
+                self.left = _whatever_comes(self._marks.end)
         if not self._thread.is_alive():
             for pipe in (self._questions, self._answers):
                 _close(pipe)
@@ -208,6 +208,16 @@ class Talk:
             if not found or not self._ask_to_end(found):
                 break
         self.left = self._marks.end(self._pid)
+
+
+def _whatever_comes[Found](does: Callable[[], Found]) -> Found:
+    """Nobody comes after the judge who would end what it leaves. So when it is told to end in the
+    middle of this, it does it first. It listens to that word only once (`__main__.py`)."""
+    try:
+        return does()
+    except KeyboardInterrupt:
+        does()
+        raise
 
 
 def _close(pipe: IO[bytes]) -> None:
