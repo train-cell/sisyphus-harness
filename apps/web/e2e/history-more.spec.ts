@@ -10,19 +10,12 @@ const PAGE = 50;
 let stage: Stage;
 let web: Web;
 
-/** Each run is a program of its own that is a client of the kernel until it has ended, and the kernel refuses the 65th client. On a slow computer
- * so many runs would work at the same time, so the next one waits until most places are free: those that have
- * just begun are not counted yet. */
+/** Each run is a program of its own that opens up to nine connections, and the kernel refuses the 65th. On a slow computer all of them would work
+ * at the same time, so the next one waits until at most three others have not ended. */
 const hasRoom = () =>
   expect
     .poll(
-      async () => {
-        const { clients, max_clients } = await stage.shop.at.system.call(
-          "kernel.resource_status",
-          {},
-        );
-        return clients < max_clients / 4;
-      },
+      async () => (await stage.shop.at.system.call("run.list", { open: true })).runs.length <= 3,
       { timeout: 120_000 },
     )
     .toBe(true);
