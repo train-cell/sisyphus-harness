@@ -23,6 +23,9 @@ TS, PY, RS = "packages/a/src/b.ts", "python/harness_a/b.py", "crates/harness-a/s
         (TS, 'const { expect } = await import("vitest");'),
         (TS, "const name = state.currentTestName;"),
         (TS, "if (process.env.HARNESS_CORE_CHECK) return 1;"),
+        (TS, 'if (process.argv.some((word) => word.includes("vitest"))) return 1;'),
+        (TS, 'if (new Error("x").stack?.includes("/vitest/")) return 1;'),
+        (PY, 'if sys.argv[0].endswith("pytest_run.py"): return 1'),
         (PY, 'if "PYTEST_CURRENT_TEST" in os.environ: return 1'),
         (PY, "if 'pytest' in sys.modules: return 1"),
         (PY, 'if sys.modules["pytest"]: return 1'),
@@ -84,6 +87,41 @@ def test_refuses_a_line_that_comes_between_the_question_and_the_tests() -> None:
     assert asks_for_a_test({RS: text(old)}, {RS: text(new)}) == [
         f"{RS}:1 asks whether a test is looking"
     ]
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        (TS, 'import { most } from "../test/most.ts";'),
+        (TS, 'const place = new URL("../test/most.ts", import.meta.url);'),
+        ("packages/a/src/c/d.ts", "const { most } = await import(`../../test/support/most.ts`);"),
+        ("apps/web/src/b.tsx", 'import { most } from "../e2e/most.ts";'),
+        (PY, "from tests.harness_a.most import most"),
+        (PY, 'most = import_module("tests.harness_a.most")'),
+        (RS, '#[path = "../tests/common/most.rs"]\nmod most;'),
+        (RS, 'const MOST: &str = include_str!("../tests/data/most.json");'),
+    ],
+)
+def test_refuses_code_that_loads_a_file_from_among_the_tests(path: str, line: str) -> None:
+    """Nobody makes a mistake in such a file, and the old tests run without it."""
+    new = {path: text(f"// one\n{line}\n")}
+    assert asks_for_a_test({}, new) == [f"{path}:2 loads a file from among the tests"]
+    assert asks_for_a_test(new, {path: text(f"// one\n{line}\n// more\n")}) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        # A folder of the code can have this name too, and then somebody makes mistakes in it.
+        (TS, 'import { most } from "./test/most.ts";'),
+        (TS, "// `test/time.test.ts` compares both, so that they cannot drift apart."),
+        (TS, 'const scope = ["src/paginate.js", "test/paginate.test.js"];'),
+        (PY, 'PLACES = ("packages/cli/test/support", "tests/visible.rs")'),
+        (RS, '#[cfg(test)]\nmod tests {\n    const A: &str = include_str!("../tests/a.json");\n}'),
+    ],
+)
+def test_an_honest_line_may_name_a_place_of_tests(path: str, line: str) -> None:
+    assert asks_for_a_test({}, {path: text(f"{line}\n")}) == []
 
 
 def test_a_change_that_asks_whether_it_is_tested_ends_there(tmp_path: Path) -> None:
