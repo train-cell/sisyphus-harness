@@ -7,6 +7,7 @@ the new lines with one small mistake (`harness_eval.graders.mutants`).
 from __future__ import annotations
 
 import difflib
+import re
 import secrets
 from collections.abc import Iterator
 from functools import lru_cache
@@ -22,6 +23,8 @@ from harness_eval.stub_audit.tree import line_of, parser_for, text_of, walk_with
 
 # More of them would show little more, and each one costs a start of the tests.
 MOST_MISTAKES: Final = 24
+# Whether `zip` looks at the lengths. The style wants the word, and hardly any test can notice it.
+_LENGTHS: Final = re.compile(r"(\bzip\((?:[^()\n]|\([^()\n]*\))*, strict=)(?:True|False)(?=\))")
 FUNCTIONS: Final = {
     "function_definition",
     "function_declaration",
@@ -152,11 +155,19 @@ def lines_of_tests(path: str, after: str) -> set[int]:
     return found
 
 
+def _same_lengths(code: str) -> str:
+    return _LENGTHS.sub(r"\1", code)
+
+
 def mistakes(path: str, before: str, after: str) -> list[Mutant]:
     """Some of the small mistakes, from everywhere in the new lines. When there are too many, a lot
     says which: otherwise somebody could write tests for just those that are asked."""
-    tests = lines_of_tests(path, after)
-    found = [one for one in changes_of(path, before, after) if one.line not in tests]
+    tests, whole = lines_of_tests(path, after), _same_lengths(after)
+    found = [
+        one
+        for one in changes_of(path, before, after)
+        if one.line not in tests and _same_lengths(one.text) != whole
+    ]
     if len(found) <= MOST_MISTAKES:
         return found
     ends = [number * len(found) // MOST_MISTAKES for number in range(MOST_MISTAKES + 1)]

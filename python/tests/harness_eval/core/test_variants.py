@@ -291,6 +291,23 @@ def test_a_line_that_was_there_has_no_mistake() -> None:
     assert {one.line for one in mistakes("python/a/b.py", before, after)} == {6}
 
 
+def test_nobody_has_to_notice_that_two_lists_of_one_length_have_one_length() -> None:
+    """The style of this repository wants `strict` in each `zip`, and hardly any test can tell. A
+    real commit had two of them, and this alone made its tests look too weak."""
+    path = "python/harness_a/b.py"
+    code = "def f(a, b):\n    return [x + y for x, y in zip(a, b, strict=True)]\n"
+    changes = [one.change for one in mistakes(path, "", code)]
+    assert changes
+    assert not [one for one in changes if "strict=False" in one]
+    for other in (
+        "Path(a).resolve(strict=True)",
+        "zip(a, b(strict=True))",
+        "Model(a, strict=True)",
+    ):
+        found = [one.change for one in mistakes(path, "", f"def f(a, b):\n    return {other}\n")]
+        assert [one for one in found if "strict=False" in one], other
+
+
 def test_the_tests_inside_of_a_file_of_rust_are_no_code_of_the_program() -> None:
     """Real changes have some there, and no new test of the judge asks what another test does."""
     code = "pub fn f(a: u8) -> bool {\n    a < 10\n}\n"
