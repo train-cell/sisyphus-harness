@@ -38,6 +38,8 @@ impl Reader<'_> {
     pub(super) fn word(&mut self) -> Read {
         let mut word = Word::fixed("");
         let (mut bare, mut variable) = (true, None);
+        // A sign of a pattern without quotes, and a `$'` or `$"`, whose text only some shells read.
+        let (mut has_sign, mut has_letters) = (false, false);
         while let Some(character) = self.peek() {
             match character {
                 ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' => break,
@@ -70,6 +72,7 @@ impl Reader<'_> {
                     self.double(&mut word);
                 }
                 '$' => {
+                    has_letters |= self.next_is(1, '\'') || self.next_is(1, '"');
                     self.dollar(&mut word, false);
                 }
                 '`' => self.backquote(&mut word, false),
@@ -80,6 +83,7 @@ impl Reader<'_> {
                 '*' | '?' | '[' | '{' | '}' => {
                     // One of the shells ends a group at any `}`.
                     word.fixed = false;
+                    has_sign |= !matches!(character, '{' | '}');
                     self.keep(&mut word, character);
                 }
                 '~' if word.text.is_empty() && bare => {
@@ -114,6 +118,10 @@ impl Reader<'_> {
                     self.keep(&mut word, found);
                 }
             }
+        }
+        if has_sign && (has_letters || !bare && word.text.contains('[')) {
+            // `["]"a]` is another pattern than `[]a]`, and the text of the word does not say which one it was.
+            self.doubt("a quote stands in a pattern for files");
         }
         if bare && matches!(word.text.as_str(), "[" | "{" | "}") {
             word.fixed = word.text == "[" || self.is_command_place;
