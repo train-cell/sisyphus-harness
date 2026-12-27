@@ -123,6 +123,19 @@ describe("a command", () => {
     expect(late).toMatchObject({ ok: false, code: "ERR_TOOL_TIMEOUT", effect: "done" });
   });
 
+  it("says the same about a stop at every moment before the command begins", {
+    timeout: 60_000,
+  }, async () => {
+    const { call } = await kernelWorld({ "a.txt": "x" });
+    // The kernel looks at the command, waits for room and makes the sandbox meanwhile. Each of them has words of its own for a stop.
+    for (const wait of [0, 5, 20, 50, 100, 200]) {
+      const stop = new AbortController();
+      const work = call("bash", { command: "sleep 30" }, stop.signal);
+      setTimeout(() => stop.abort(), wait);
+      expect([wait, await work]).toMatchObject([wait, { ok: false, code: "ERR_TOOL_STOPPED" }]);
+    }
+  });
+
   it("that a person has allowed runs once, for exactly this command", async () => {
     const at: { world?: Awaited<ReturnType<typeof kernelWorld>> } = {};
     const world = await kernelWorld(
