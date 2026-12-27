@@ -63,7 +63,6 @@ export function Conversation({
   const [told, setTold] = useState<"" | "ended" | "asked">("");
   const [sheet, setSheet] = useState<string | null>(null);
   const reading = useRef<Reading | null>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
 
   // Another session begins from nothing: the readings of the old one stop, and the new one is read from its first run.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the effect begins again for each session, and reads no value of it
@@ -130,11 +129,6 @@ export function Conversation({
     };
   }, [sessionId, version, pages]);
 
-  // The sheet gives the focus back to the button that opened it.
-  useEffect(() => {
-    if (sheet === null) opener.current?.focus();
-  }, [sheet]);
-
   const values = Object.values(lines);
   const isBroken = listing === "broken" || values.includes("reconnecting");
   const line =
@@ -185,14 +179,7 @@ export function Conversation({
               <p className="said">{exposed(run.goal)}</p>
             </li>
             {(books[run.run_id]?.items ?? []).map((item) => (
-              <Turn
-                key={item.id}
-                item={item}
-                onOpen={(text, button) => {
-                  opener.current = button;
-                  setSheet(text);
-                }}
-              />
+              <Turn key={item.id} item={item} onOpen={setSheet} />
             ))}
           </ol>
         ))}
@@ -214,13 +201,7 @@ export function Conversation({
   );
 }
 
-function Turn({
-  item,
-  onOpen,
-}: {
-  readonly item: Item;
-  readonly onOpen: (text: string, button: HTMLButtonElement) => void;
-}) {
+function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: string) => void }) {
   const { words } = useLive();
   switch (item.kind) {
     case "person":
@@ -238,7 +219,7 @@ function Turn({
           <p className="label">{words.theRun}</p>
           <p className="said">{exposed(item.text)}</p>
           {item.text.length > LONG_TEXT ? (
-            <button type="button" onClick={(event) => onOpen(item.text, event.currentTarget)}>
+            <button type="button" onClick={() => onOpen(item.text)}>
               {words.openWhole}
             </button>
           ) : null}

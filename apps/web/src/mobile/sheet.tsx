@@ -1,5 +1,6 @@
 /** A sheet over the whole screen, for what is too long for a card: the whole of a text, or the changes of a run. */
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useLive } from "./context.ts";
 
 export function Sheet({
@@ -15,12 +16,20 @@ export function Sheet({
   const id = useId();
   const close = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
+    const opener = document.activeElement;
+    const under = document.getElementById("phone");
     close.current?.focus();
-    // What lies under the sheet does not move while somebody scrolls in it.
+    // What lies under the sheet does not move while somebody scrolls in it, and nobody comes to it by a finger, a key or a screen reader.
     document.documentElement.classList.add("has-sheet");
-    return () => document.documentElement.classList.remove("has-sheet");
+    under?.setAttribute("inert", "");
+    return () => {
+      document.documentElement.classList.remove("has-sheet");
+      under?.removeAttribute("inert");
+      // The focus goes back to the button that has opened it.
+      if (opener instanceof HTMLElement) opener.focus();
+    };
   }, []);
-  return (
+  return createPortal(
     <section
       role="dialog"
       aria-modal="true"
@@ -44,6 +53,7 @@ export function Sheet({
         </button>
       </div>
       {children}
-    </section>
+    </section>,
+    document.body,
   );
 }

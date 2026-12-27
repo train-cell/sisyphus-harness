@@ -1,6 +1,6 @@
 /** Where a run stands, what proves its result, and what it has changed: the same record and the same counting as on the page of the Studio. */
 import type { DiffView, RunView } from "@harness/bff/wire";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { proofOf } from "../run/proof.ts";
 import { exposedInText, exposedName } from "../ui/text.ts";
 import { useLive } from "./context.ts";
@@ -52,23 +52,16 @@ export function Proof({ runId }: { readonly runId: string }) {
   const { words } = useLive();
   const { data } = useRun(runId);
   const [isOpen, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement | null>(null);
   if (data === undefined) return null;
   const { text, sign } = proofIn(data, words);
   return (
     <div className="card">
       <State sign={sign}>{text}</State>
-      <button type="button" ref={opener} onClick={() => setOpen(true)}>
+      <button type="button" onClick={() => setOpen(true)}>
         {words.seeChanges}
       </button>
       {isOpen ? (
-        <Sheet
-          title={words.changesTitle}
-          onClose={() => {
-            setOpen(false);
-            opener.current?.focus();
-          }}
-        >
+        <Sheet title={words.changesTitle} onClose={() => setOpen(false)}>
           <Changes runId={runId} />
         </Sheet>
       ) : null}

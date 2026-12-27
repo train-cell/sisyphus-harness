@@ -98,18 +98,21 @@ test.describe("the questions on a phone", () => {
     const card = cardOf(phone, question);
     await expect(card).toBeVisible(IN_TIME);
     const sent = changesOf(phone);
-    const box = await card.boundingBox();
-    if (box === null) throw new Error("the card is drawn");
-    const [left, right] = [box.x + 30, box.x + box.width - 30];
-    const middle = box.y + box.height / 2;
+    /** Where a finger begins and ends on the card, as the card lies now. */
+    const across = async () => {
+      await card.scrollIntoViewIfNeeded();
+      const box = await card.boundingBox();
+      if (box === null) throw new Error("the card is drawn");
+      return { left: box.x + 30, right: box.x + box.width - 30, middle: box.y + box.height / 2 };
+    };
+    const { right, middle } = await across();
     // Down the page, and hardly to the side: that is scrolling, and it opens nothing.
     await swipe(phone, [right, middle], [right - 20, middle - 90]);
     await expect(phone.getByRole("button", { name: "Back to the list" })).toHaveCount(0);
     // To either side: the details open, with the buttons still to be pressed.
-    for (const [from, to] of [
-      [right, left],
-      [left, right],
-    ] as const) {
+    for (const isToLeft of [true, false]) {
+      const { left, right, middle } = await across();
+      const [from, to] = isToLeft ? [right, left] : [left, right];
       await swipe(phone, [from, middle], [to, middle + 5]);
       await expect(phone.getByRole("heading", { name: question.summary })).toBeFocused();
       await expect(phone.getByText("Approve this? The run goes on with it.")).toHaveCount(0);
