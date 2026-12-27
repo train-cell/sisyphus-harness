@@ -284,3 +284,35 @@ def test_the_guides_of_the_new_parts_show_commands_that_were_compared() -> None:
         ]
         assert set(kinds) & {"run", "help"}, name
         assert "reason" not in kinds, name
+
+
+def chapter(path: str, heading: str) -> str:
+    start = text(path).index(f"\n## {heading}\n")
+    return text(path)[start:].split("\n## ", 2)[1]
+
+
+def test_the_place_for_releases_is_empty_until_one_was_packed_and_tried() -> None:
+    """R42 and R43 wait for the installers. The day on which `packaging/` comes, this is red."""
+    is_packed = (ROOT / "packaging").is_dir()
+    assert ("There is no release yet" in chapter(USE, "Releases")) is not is_packed
+
+
+def test_the_chapter_about_taking_it_away_names_what_stays() -> None:
+    removal = chapter(USE, "9. A newer state, and taking it away")
+    greek = chapter(GREEK, "Πώς σβήνεις τα πάντα")
+    for said in (BRAND["bundle_id"], f"`-{BRAND['command']}`", f"{BRAND['command']} key delete"):
+        assert said in removal, said
+        assert said in greek, said
+
+
+REMOTE = re.compile(
+    r"(?:curl|wget)[^\n|]*\|\s*(?:sudo\s+)?\w*sh\b|\w*sh\b[^\n]*[<$]\(\s*(?:curl|wget)"
+)
+
+
+def test_no_text_starts_a_script_straight_from_the_network() -> None:
+    assert REMOTE.search("curl -fsSL https://example.com/i | sh")
+    assert REMOTE.search('bash -c "$(wget -qO- https://example.com/i)"')
+    assert REMOTE.search("zsh <(curl https://example.com/i)")
+    for path in [README, README_EL, MAP, "CONTRIBUTING.md", "SECURITY.md", *guides()]:
+        assert REMOTE.search(text(path)) is None, path

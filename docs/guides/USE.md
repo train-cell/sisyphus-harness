@@ -201,11 +201,34 @@ the files of the repository before every commit ([source](../../scripts/scan_pri
 (an overlay branch). Such a change goes to the public project only when you start it, after an automatic scan has taken out personal paths,
 names and secrets ([plan](../PLAN.md)).
 
+## 9. A newer state, and taking it away
+
+**A newer state of the clone.** Copy the folder `.sisyphus` first, while no task works. Then bring the clone up to date with git, and give the two lines of
+[chapter 1](#1-install-the-base) again. When the data gets a new form, the kernel first copies its database into `state/backups` of that folder. A program that is
+older than the data refuses to open it, and changes nothing ([source](../../crates/harness-ledger/src/migrate.rs)). To go back, take the older clone and the
+copy of the folder. Nobody has tried this with the data of a real person yet.
+
+**Taking it away.** There is no uninstaller, so these steps are yours, in this order:
+
+1. `sisyphus daemon stop`, when you have started the lasting program. End the tasks and the page that still work.
+2. `sisyphus key delete NAME` for each key that you gave it. They lie in the keychain, so they stay when you delete a folder.
+3. Delete the folder `.sisyphus` in your home folder, and the clone.
+4. Two things are still there. One is a key that the program has made for itself, for its marks on your approvals
+   ([source](../../crates/harness-trust/src/approvals/seal.rs)). No command deletes it. On macOS it is in the login keychain under the name
+   `dev.localhost.sisyphus`. The other one is the copy of each task that worked in the mode `worktree`: a folder beside your project with `-sisyphus` at the
+   end of its name, and a branch that begins with `sisyphus/` ([source](../../packages/cli/src/work/copy.ts)).
+
+## Releases
+
+There is no release yet, so there is nothing to describe. This is the place for how a release is built again from its source, checked, installed,
+brought up to date, taken back and removed. Nothing is written here before it was tried. Until then no file and no script that calls itself a
+release of this project comes from it. Never start such a script straight from the network.
+
 ## What does not exist yet
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
 
-- An installer, an update and an uninstaller. To remove the harness, delete the clone and the folder `.sisyphus`.
+- An installer, an update and an uninstaller. What you do in their place stands in [chapter 9](#9-a-newer-state-and-taking-it-away).
 - A page for the phone. The door for one is there, and nothing that you could open on the phone.
 - The pages for what the harness has learned and changed. The terminal has them: `sisyphus evolve` and `sisyphus history --changes`.
 - Changes of its own code, and a public list of plugins.
