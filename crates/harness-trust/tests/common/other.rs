@@ -10,15 +10,45 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::{Pid, User, getuid};
 use serde_json::{Value, json};
 use std::fs::{self, Permissions};
-use std::io::Read;
-use std::net::{Ipv4Addr, TcpStream};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
 /// The folder of the place there.
 pub const FOLDER: &str = "έργο εκεί";
+
+/// A slow line to a computer: what comes from there comes with so many bytes in a second. It carries one connection, and gives its own port.
+pub fn slow_line(to: u16, bytes_a_second: usize) -> u16 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut here, _) = listener.accept().unwrap();
+        let mut there = TcpStream::connect((Ipv4Addr::LOCALHOST, to)).unwrap();
+        let (mut from_here, mut to_there) = (here.try_clone().unwrap(), there.try_clone().unwrap());
+        thread::spawn(move || {
+            // intentionally ignored: either side may close it.
+            let _ = std::io::copy(&mut from_here, &mut to_there);
+            let _ = to_there.shutdown(Shutdown::Write);
+        });
+        let mut room = vec![0; bytes_a_second / 50];
+        while let Ok(count @ 1..) = there.read(&mut room) {
+            if here.write_all(&room[..count]).is_err() {
+                break;
+            }
+            thread::sleep(
+                Duration::from_secs(1) * u32::try_from(count).unwrap()
+                    / u32::try_from(bytes_a_second).unwrap(),
+            );
+        }
+        // intentionally ignored: it may be closed already.
+        let _ = here.shutdown(Shutdown::Both);
+    });
+    port
+}
 
 /// What its log says of each call.
 const CALL: &str = "Connection from";
@@ -108,6 +138,10 @@ impl Other {
             "folder": self.folder(), "host_key": first_two(self.host.public()), "minutes": 5, "env": ["LANG"],
             "is_nearby": true,
         })
+    }
+
+    pub const fn port(&self) -> u16 {
+        self.port
     }
 
     pub fn folder(&self) -> PathBuf {

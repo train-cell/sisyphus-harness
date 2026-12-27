@@ -119,7 +119,8 @@ computer or in a virtual machine that you can lose. Root is refused, and so is a
 computer closes: at the end, at a stop, when the time is over, when the kernel is killed or when this computer is gone. First it asks, and five
 seconds later it kills. **A program that leaves its group stays there**, for example one that is started with `setsid` or by `at`. Nobody here can
 find it again. A command cannot say that it has ended while it goes on: the word for that is a random one that stands in the words of no program.
-Whoever can read the memory of the programs of that user could still find it. That computer needs `/bin/sh`, `sleep`, `env` and `printf`, and
+Whoever can read the memory of the programs of that user could still find it. When the command has ended, the kernel waits until nothing has come for
+two seconds, and never longer than thirty: a slow line still brings the rest of the output, and a program that stayed there holds it open. That computer needs `/bin/sh`, `sleep`, `env` and `printf`, and
 `setsid` when its `sh` has no job control (Linux with `dash`).
 
 | You read | What to do |
