@@ -2,7 +2,7 @@
 import { ACP_FLAG } from "@harness/acp/flag";
 import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { CONTEXT_FLAGS } from "@harness/context";
-import { GATEWAY_FLAGS } from "@harness/gateways";
+import { GATEWAY_FLAGS, VOICE_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
@@ -34,6 +34,12 @@ const asSwitch = ({ flag_id, what }: Pick<KnownFlag, "flag_id" | "what">): Known
 });
 
 export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
+
+/** The WhatsApp channel of the owner. The plugin has the same name for it, and is not loaded for it: the folder of the plugin can be removed. */
+export const WHATSAPP: KnownFlag = asSwitch({
+  flag_id: "gateway.whatsapp",
+  what: "WhatsApp: the owner's chat with the assistant, through a plugin of its own",
+});
 
 /** The switches of the self-upgrade engine. The program behind them is `python/harness_evolve`, and it reads them itself. */
 export const OBSERVE = "evolve.observe";
@@ -84,6 +90,8 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   asSwitch(ACP_FLAG),
+  WHATSAPP,
+  ...Object.values(VOICE_FLAGS).map(asSwitch),
   HOOKS,
   asSwitch(DOCKER_FLAG),
   asSwitch(SSH_FLAG),

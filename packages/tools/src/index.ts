@@ -22,6 +22,7 @@ export {
   type ShownLine,
 } from "./files/edit-format.ts";
 export type { Change, EditWatch } from "./files/edit-watch.ts";
+export { readHeadInside } from "./files/head.ts";
 export { type HeldFolder, holdInside } from "./files/held-folder.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";

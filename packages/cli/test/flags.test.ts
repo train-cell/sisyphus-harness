@@ -38,6 +38,7 @@ it("lists every flag of the program, all off", async () => {
     "evolve.radar",
     "gateway.api",
     "gateway.webhooks",
+    "gateway.whatsapp",
     "hooks.enabled",
     "learning.corrections",
     "learning.experience",
@@ -60,6 +61,8 @@ it("lists every flag of the program, all off", async () => {
     "tools.recall",
     "tools.shortlist",
     "trust.auto_review",
+    "voice.hear",
+    "voice.speak",
   ]);
   expect(listed.every(({ value }) => value === false || value === 0)).toBe(true);
 });

@@ -466,11 +466,16 @@ impl Approvals {
                 }
                 self.store.clear_tries(own)?;
             }
-            // In a chat an answer can meet the wrong question.
-            None if kind == PrincipalKind::Channel => {
+            // In a chat an answer can meet the wrong question. A yes to a change of the harness needs the code from every device, whichever way
+            // it came here (plan §13 function 3): the code stands on the card, and whoever has only the token of the device has not read it.
+            None if kind == PrincipalKind::Channel
+                || (kind == PrincipalKind::Device
+                    && decision.decision == ApprovalDecisionKind::Approved
+                    && record.is_about_a_change()) =>
+            {
                 return Err(refused(
                     Code::Denied,
-                    "an answer from a channel needs the code of the question",
+                    "an answer from afar needs the code of the question",
                 ));
             }
             None => {}

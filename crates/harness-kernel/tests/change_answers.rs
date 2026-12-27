@@ -5,7 +5,7 @@
 mod common;
 
 use common::Client;
-use common::devices::{answer_of, connect, pair, pair_with};
+use common::devices::{answer_of, answer_with_code, connect, pair, pair_with};
 use common::evolving::{DAY_MS, Lab, Task, code_of, text};
 use common::machine::{decision, ok, refused};
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use std::sync::Barrier;
 const PART: &str = "rule.follow-up";
 const OLD: &str = "Κράτα το έργο.";
 const NEW: &str = "Κράτα και τον κλάδο.";
+const OTHER: &str = "Κράτα και τη δοκιμή.";
 const ASK: &str = "promotion.ask_owner";
 const RESOLVE: &str = "trust.approval_resolve";
 const REJECT: &str = "promotion.reject";
@@ -35,7 +36,7 @@ fn phone(lab: &Lab) -> Phone {
 
 impl Phone {
     fn answer(&self, question: &Value, yes: bool) -> Value {
-        let mut answer = answer_of(&self.id, question);
+        let mut answer = answer_with_code(&self.id, question);
         answer["decision"] = json!(if yes { "approved" } else { "denied" });
         answer
     }
@@ -187,7 +188,7 @@ fn nobody_but_the_owner_and_their_marked_devices_answers() {
     }
     // Neither does a device without the mark, in its own name or in the one of the phone, also when it gets the mark later.
     for name in [&stranger, &mine.id] {
-        let answer = answer_of(name, &question);
+        let answer = answer_with_code(name, &question);
         assert_eq!(refused(&mut other, RESOLVE, answer), "ERR_DENIED");
     }
     let mark = |lab: &mut Lab, device: &str, acts: bool| {
@@ -199,7 +200,7 @@ fn nobody_but_the_owner_and_their_marked_devices_answers() {
     assert_eq!(refused(&mut other, REJECT, no.clone()), "ERR_DENIED");
     assert_eq!(refused(&mut other, UNDO, undo.clone()), "ERR_DENIED");
     mark(&mut lab, &stranger, true);
-    let answer = answer_of(&stranger, &question);
+    let answer = answer_with_code(&stranger, &question);
     assert_eq!(refused(&mut other, RESOLVE, answer), "ERR_DENIED");
     // The phone itself has no other way to a yes, and can bring no change and switch nothing on.
     let wished = lab.wished("cand-1");
@@ -240,6 +241,34 @@ fn nobody_but_the_owner_and_their_marked_devices_answers() {
     // The owner at the computer answers the same question.
     ok(&mut lab.owner, RESOLVE, decision(approval, true, 0));
     assert_eq!(lab.status("cand-1"), "approved");
+}
+
+/// Whoever has only the token of the phone has not read the card, and in a chat an answer can meet the wrong question.
+#[test]
+fn a_yes_from_the_phone_gives_the_code_of_its_question() {
+    let mut lab = Lab::in_its_first_state();
+    waiting(&mut lab, "cand-1", PART, OLD);
+    waiting(&mut lab, "cand-2", "rule.second", NEW);
+    let mut phone = phone(&lab);
+    let question = lab.step(ASK, "cand-1");
+    let other = lab.step(ASK, "cand-2");
+    let mut without = answer_of(&phone.id, &question);
+    assert_eq!(
+        refused(&mut phone.client, RESOLVE, without.clone()),
+        "ERR_DENIED"
+    );
+    without["short_code"] = other["short_code"].clone();
+    assert_eq!(refused(&mut phone.client, RESOLVE, without), "ERR_DENIED");
+    assert_eq!(lab.status("cand-1"), "awaiting_approval");
+    assert_eq!(phone.says(&question, true)["status"], "approved");
+    // A no does no harm, and the owner at the computer has the change itself before their eyes.
+    let mut no = answer_of(&phone.id, &other);
+    no["decision"] = json!("denied");
+    assert_eq!(ok(&mut phone.client, RESOLVE, no)["status"], "denied");
+    waiting(&mut lab, "cand-3", "rule.third", OTHER);
+    let third = lab.step(ASK, "cand-3");
+    let here = decision(&third["approval"]["approval_id"], true, 0);
+    assert_eq!(ok(&mut lab.owner, RESOLVE, here)["status"], "approved");
 }
 
 /// What has moved since the question was asked, and what the phone hears.

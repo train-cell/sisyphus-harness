@@ -63,6 +63,8 @@ export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").sl
 export type TestOrigin = "test";
 
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
+  /** The conversation that a new run begins in, when a surface has made it already. */
+  readonly sessionId?: string;
   readonly chosen: Chosen;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
@@ -81,7 +83,7 @@ export const TRIAL_SURFACE = "eval";
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
   const { tree, chosen, origin } = given;
-  const sessionId = tree?.sessionId ?? (await newSession(system, given));
+  const sessionId = tree?.sessionId ?? given.sessionId ?? (await newSession(system, given));
   const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
   return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);
 }
@@ -137,8 +139,8 @@ export interface Earlier {
   readonly contract: TaskContract;
   /** What its runs may change, also when the last one was a plan. */
   readonly scope: readonly string[];
-  /** The model that it worked with. */
-  readonly model: string;
+  /** The model that it worked with, as `provider/model`. Null when none is recorded: a gateway gives a conversation the placeholder `default`, which names no model. */
+  readonly model: string | null;
   /** It was forked from another conversation and has no work of its own yet. */
   readonly isFork: boolean;
   /** It has a copy of the project of its own already: the fork was made with the files of its turn. */
@@ -195,7 +197,7 @@ export async function earlier(
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
-    model: session.model_profile,
+    model: session.model_profile.includes("/") ? session.model_profile : null,
     isFork: works.length === 0,
     hasCopy: made !== undefined,
     home: session.repo_root,

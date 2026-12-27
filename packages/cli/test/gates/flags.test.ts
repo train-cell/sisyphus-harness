@@ -15,6 +15,7 @@ import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
 import { NOTHING_ALLOWED } from "@harness/browser";
 import { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "@harness/context";
 import { isOn as doorIsOpen, GATEWAY_FLAGS } from "@harness/gateways";
+import { WHATSAPP_FLAG } from "@harness/gateways/whatsapp";
 import { HOOKS_FLAG, hooksAreOn } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG, isOn as wayIsOn } from "@harness/orchestrator";
 import { KernelError } from "@harness/protocol";
@@ -28,7 +29,7 @@ import {
 } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { VoiceFlags } from "../../../voice/src/flags.ts";
+import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flags.ts";
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
@@ -64,8 +65,6 @@ type Rows = readonly FeatureFlag[];
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
     "record.screen": { sign: /\bRecordings\b/, read: screenMayBeRecorded },
-    "voice.hear": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("hear") },
-    "voice.speak": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("speak") },
   };
 const SURFACES = ["packages/cli/src", "packages/bff/src", "packages/gateways/src", "apps/web/src"];
 
@@ -177,6 +176,10 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   // The doors ask the kernel themselves, once for each request.
   ...readersOf(GATEWAY_FLAGS, (name) => () => doorIsOpen(shop.at.system, GATEWAY_FLAGS[name])),
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
+  ...readersOf({ whatsapp: WHATSAPP_FLAG }, () => () => doorIsOpen(shop.at.system, WHATSAPP_FLAG)),
+  ...readersOf(VOICE_FLAGS, (name: VoiceFlag) =>
+    fromRows((rows) => new VoiceFlags(rows).isOn(name)),
+  ),
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],

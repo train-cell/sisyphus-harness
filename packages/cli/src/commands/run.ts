@@ -131,7 +131,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
   const rows = await flagsFor(system, allOff);
   if (before !== null) {
-    const modelId = before.model.slice(before.model.indexOf("/") + 1);
+    const usual = before.model ?? file.default ?? "";
+    const modelId = usual.slice(usual.indexOf("/") + 1);
     const home = before.home ?? before.contract.project.root;
     // A project that the person has named is no question any more.
     const isNamed = given.options.project !== undefined;
@@ -166,12 +167,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   };
   // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
   const again =
-    before === null || wanted !== undefined
+    before === null || before.model === null || wanted !== undefined
       ? null
       : await meet(chooseModel(file, before.model), io.interrupted);
   const isAgreed =
     before !== null && again !== null && (await sameModel(invocation, story?.setup ?? null, again));
-  const byName = wanted ?? (isAgreed ? before.model : undefined);
+  const byName = wanted ?? (isAgreed && before?.model ? before.model : undefined);
   const kind = textOf(given, "kind");
   // What a conversation holds stays on this computer until the person names another place for it. A new version of a model that is on this
   // computer is no other place.
@@ -252,7 +253,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       "every switch is off in this run (--all-off), so your hooks do not run, and nothing counts that was learned",
     );
 
-  const run_id = newRunId();
+  // A surface of this program may have named the run, so that a message that comes again finds it (the phone task).
+  const run_id = invocation.assigned?.run_id ?? newRunId();
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     needsParts(way.choice.way) ||
@@ -303,6 +305,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       : {};
     const grant = await begin(system, {
       runId: run_id,
+      ...(invocation.assigned?.session_id === undefined
+        ? {}
+        : { sessionId: invocation.assigned.session_id }),
       project,
       goal,
       mode,

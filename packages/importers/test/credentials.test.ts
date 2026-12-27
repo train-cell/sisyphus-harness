@@ -137,4 +137,25 @@ describe("credentials", () => {
     for (const path of [".env.example", "keys.md", "environment.ts", "id_rsa.pub", "secrets.md"])
       expect([path, isPrivateFile(path)]).toEqual([path, false]);
   });
+
+  it("a file named for a token or a password is private when it holds data, and a file of code that has the word is not", () => {
+    for (const path of [
+      "token.txt",
+      "tokens.json",
+      "a/passwords.yaml",
+      "password.env",
+      "a/passwd",
+      "Tokens.TOML",
+    ])
+      expect([path, isPrivateFile(path)]).toEqual([path, true]);
+    for (const path of [
+      "tokenizer.ts",
+      "design-tokens.css",
+      "tokens.css",
+      "password-field.tsx",
+      "tokens.ts",
+      "passwords.js",
+    ])
+      expect([path, isPrivateFile(path)]).toEqual([path, false]);
+  });
 });
