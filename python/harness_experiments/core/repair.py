@@ -33,6 +33,7 @@ from harness_experiments.core.learned import learn
 from harness_experiments.core.quality import measured
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT, kernel_binary, serving
+from harness_experiments.pilot import summary
 from harness_experiments.pilot.learning import BEFORE, REST_S, RESTS, SEED, WEAKNESS, Bench, Steps
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6
@@ -78,10 +79,10 @@ class Repair:
                 end: Json = once("end", lambda: self._ends(person, name))
                 return end
             word = once("word", lambda: self._proves(person, name))
-            if word["decision"]["decision"] == "accept":
-                self._comes_into_use(person, name)
+            is_accepted = word["decision"]["decision"] == "accept"
+            used = self._comes_into_use(person, name) if is_accepted else {}
             whole: Json = once("end", lambda: self._ends(person, name))
-        return whole
+        return whole | used
 
     def _meets_it(self, person: Person) -> str:
         """Everything until the order to the author. The answer is the case that was found."""
@@ -208,16 +209,20 @@ class Repair:
         self._bench.tell(f"{self._case.id}: the judge and the trial begin")
         return self._asks(person, (*words, "--critic", str(critic)), env=self._seed())
 
-    def _comes_into_use(self, person: Person, name: str) -> None:
-        """The person reads the folder, says yes, merges it, and works on."""
+    def _comes_into_use(self, person: Person, name: str) -> Json:
+        """The person reads the folder, says yes, merges it, and works on. The answer is what a
+        story of the pilot says about a change in use too (`pilot.summary`)."""
         once = self._steps.once
         bundle = once("bundle", lambda: person.engine("bundle", "--candidate", name))
         once("unmerged", lambda: person.engine("rollout"))
         once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
         once("merge", lambda: _merge(Path(bundle["place"])))
         once("in-use", lambda: person.engine("rollout"))
-        for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
-            self._talk(person, number, work)
+        after = [
+            asdict(self._talk(person, number, work))
+            for number, work in enumerate(AFTER, start=len(BEFORE) + 1)
+        ]
+        return {summary.SAID_YES: self._steps.has("yes"), summary.AFTER: after}
 
     def _takes_by_hand(self, person: Person, made: Json) -> None:
         """Without a comparison there is no word of the gate, and so no folder to merge. The person
