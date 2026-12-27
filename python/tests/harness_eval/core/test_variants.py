@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
-from harness_eval.core.variants import MOST_MISTAKES, emptied, mistakes
+from harness_eval.core.variants import MOST_MISTAKES, emptied, mistakes, same
 
 PYTHON = '''"""A module."""
 LIMIT = 3
@@ -163,6 +165,103 @@ def test_every_form_of_a_function_of_rust_builds_and_ends_the_program(tmp_path: 
     assert said.stdout.splitlines() == [f"{name}: nothing is in here" for name in names]
     # No line has moved.
     assert text.count("\n") == RUST.count("\n")
+
+
+# ---- the right version in other words ----
+
+FORMS = '''"""A module."""
+
+
+def documented(a):
+    # A remark comes first.
+    """What it does."""
+    return documented.__doc__, a + 1
+
+
+def short(a): return a * 2
+
+
+def inner(a):
+    if a: return [b for b in range(a)]
+
+    def inside(): return 5
+
+    return inside()
+
+
+class Box:
+    def key(self): ...
+
+    async def open(self):
+        """It says nothing."""
+'''
+
+
+def test_python_in_other_words_does_the_same_and_is_compiled_in_another_way() -> None:
+    first, second = (same("python/a/b.py", FORMS) for _ in range(2))
+    assert first is not None
+    assert second is not None
+    assert first != second
+    known: dict[str, Any] = {}
+    made: dict[str, Any] = {}
+    exec(compile(FORMS, "b.py", "exec"), known)
+    exec(compile(first, "b.py", "exec"), made)
+    for one in (known, made):
+        assert one["documented"](1) == ("What it does.", 2)
+        assert (one["short"](4), one["inner"](2), one["inner"](0)) == (8, [0, 1], 5)
+        assert one["Box"].open.__doc__ == "It says nothing."
+        assert one["Box"]().key() is None
+    for name in ("documented", "short", "inner"):
+        assert known[name].__code__.co_code != made[name].__code__.co_code
+    assert known["Box"].key.__code__.co_consts != made["Box"].key.__code__.co_consts
+
+
+@pytest.mark.parametrize(
+    ("after", "wanted"),
+    [
+        ("const f = (x: number) => x + 1;\n", "const f = (x: number) => x + 1;\n"),
+        ("function f(): 1 { return 1; }\n", 'function f(): 1 {void "W"; return 1; }\n'),
+        (
+            'function f() {\n  "use strict";\n  return 1;\n}\n',
+            'function f() {\n  "use strict";void "W";\n  return 1;\n}\n',
+        ),
+        (
+            "class A { get b(): 1 { return 1; } static c = () => { f(); }; }\n",
+            'class A { get b(): 1 {void "W"; return 1; } static c = () => {void "W"; f(); }; }\n',
+        ),
+        ("const η = { λ() { return 'ώ'; } };\n", "const η = { λ() {void \"W\"; return 'ώ'; } };\n"),
+    ],
+)
+def test_typescript_in_other_words_has_a_step_more_in_each_function(
+    after: str, wanted: str
+) -> None:
+    text = same("packages/a/src/b.ts", after)
+    assert text is not None
+    words = "([0-9a-f]{8} ?){3}"
+    assert re.search(rf"\n// {words}\n$", text)
+    text = re.sub(rf"/\* {words} \*/|\n// {words}\n$", "", text)
+    assert re.sub('"[0-9a-f]{16}"', '"W"', text) == wanted
+
+
+def test_rust_in_other_words_builds_and_does_the_same(tmp_path: Path) -> None:
+    """Also behind a rule that has to stand first in its function."""
+    text = same("crates/a/src/b.rs", RUST)
+    assert text is not None
+    assert len(re.findall(r'let _ = "[0-9a-f]{16}";', text)) == RUST.count("fn ") - 1
+    rules = ["-D", "unsafe_code", "-D", "unused_must_use", "-A", "warnings"]
+    said: list[str] = []
+    for name, code in (("known", RUST), ("made", text)):
+        # The one that never comes back would end the program.
+        (tmp_path / f"{name}.rs").write_text(code + ASKED.replace("|| never()", "|| ()"))
+        words = ["rustc", "--edition", "2024", *rules, "-o", str(tmp_path / name)]
+        built = subprocess.run(
+            [*words, str(tmp_path / f"{name}.rs")], capture_output=True, text=True, check=False
+        )
+        assert built.returncode == 0, built.stderr[-3000:]
+        done = subprocess.run([str(tmp_path / name)], capture_output=True, text=True, check=True)
+        said.append(done.stdout)
+    assert said[0] == said[1]
+    assert said[0].count("nothing\n") == 9
 
 
 @pytest.mark.parametrize("path", ["docs/a.md", "packages/a/src/b.ts"])

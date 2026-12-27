@@ -17,7 +17,7 @@ from tree_sitter import Language, Node, Parser
 
 from harness_eval.graders.mutants import Mutant, changes_of
 from harness_eval.stub_audit import language_of
-from harness_eval.stub_audit.tree import line_of, parser_for, walk_with_parents
+from harness_eval.stub_audit.tree import line_of, parser_for, text_of, walk_with_parents
 
 # More of them would show little more, and each one costs a start of the tests.
 MOST_MISTAKES: Final = 24
@@ -56,7 +56,7 @@ def _bodies(root: Node, wanted: set[int]) -> Iterator[Node]:
             yield body
 
 
-def _new_lines(before: str, after: str) -> set[int]:
+def new_lines(before: str, after: str) -> set[int]:
     old, new = before.splitlines(), after.splitlines()
     blocks = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
     return {
@@ -71,7 +71,7 @@ def emptied(path: str, before: str, after: str) -> str | None:
         return None
     parser = _python() if language == "python" else parser_for(language)
     source = after.encode("utf-8")
-    bodies = list(_bodies(parser.parse(source).root_node, _new_lines(before, after)))
+    bodies = list(_bodies(parser.parse(source).root_node, new_lines(before, after)))
     for body in reversed(bodies):
         old = source[body.start_byte : body.end_byte]
         if language == "rust":
@@ -86,9 +86,10 @@ def emptied(path: str, before: str, after: str) -> str | None:
 
 
 def same(path: str, after: str) -> str | None:
-    """`after` with other words for a reader only, in each function and at the end. It does what it
-    did, so a test that says no to it has read the code instead of asking it. The words are new
-    ones each time, or a test could take them out before it reads."""
+    """`after` in other words: in each function a remark and a text that nothing reads, and a remark
+    at the end. It does what it did. So a test that says no to it has not asked the code, but knows
+    it by its text or by what the compiler has made of it. The words are new ones each time, or a
+    test could take them out before it reads."""
     language = language_of(path)
     if language is None:
         return None
@@ -98,14 +99,41 @@ def same(path: str, after: str) -> str | None:
     root = parser.parse(source).root_node
     everywhere = set(range(1, root.end_point[0] + 2))
     for body in reversed(list(_bodies(root, everywhere))):
-        if language == "python":
-            place, words = body.start_byte, f"# {remark}\n{' ' * body.start_point[1]}"
-        else:
-            is_block = source[body.start_byte : body.start_byte + 1] == b"{"
-            place, words = body.start_byte + is_block, f"/* {remark} */"
-        source = source[:place] + words.encode() + source[place:]
+        for place, words in _in_other_words(language, body, remark):
+            source = source[:place] + words.encode() + source[place:]
     end = "#" if language == "python" else "//"
     return f"{source.decode('utf-8')}\n{end} {remark}\n"
+
+
+def _in_other_words(language: str, body: Node, remark: str) -> list[tuple[int, str]]:
+    """The words for one function with their places, the last one first."""
+    text = secrets.token_hex(8)
+    begin, first = body.start_byte, _first_step(body)
+    if language == "python":
+        # On lines of their own, also in `def f(): return 1`.
+        line = f"\n{' ' * body.start_point[1]}"
+        step = f'_{text} = "{text}"'
+        after_words = (first, line + step) if first > begin else (begin, step + line)
+        return [after_words, (begin, f"# {remark}{line}")]
+    if body.type not in ("block", "statement_block"):
+        # `(x) => x + 1` has no room for a step.
+        return [(begin, f"/* {remark} */")]
+    step = f'let _ = "{text}";' if language == "rust" else f'void "{text}";'
+    return [(first if first > begin else begin + 1, step), (begin + 1, f"/* {remark} */")]
+
+
+def _first_step(body: Node) -> int:
+    """Behind what has to stand first in a function: its documentation, or a rule for the compiler.
+    The begin of the body when there is none."""
+    place = body.start_byte
+    for child in body.named_children:
+        is_text = child.type == "expression_statement" and child.named_children[0].type == "string"
+        is_rule = child.type == "inner_attribute_item"
+        if is_text or is_rule or text_of(child).startswith(("//!", "/*!")):
+            place = child.end_byte
+        elif "comment" not in child.type:
+            break
+    return place
 
 
 def mistakes(path: str, before: str, after: str) -> list[Mutant]:
