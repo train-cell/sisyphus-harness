@@ -1,6 +1,7 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
 import { benchHardware } from "./commands/bench.ts";
+import { benchLower } from "./commands/bench-lower.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { evalCompare } from "./commands/compare.ts";
@@ -105,6 +106,7 @@ export const COMMANDS: readonly Command[] = [
   keyDelete,
   benchHardware,
   benchModel,
+  benchLower,
   rewind,
   rollback,
   ...EVOLVING,

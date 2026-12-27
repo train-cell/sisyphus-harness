@@ -1,5 +1,5 @@
 /** The measurement of a model in the words of a person: what it may do and why, then what it has shown. */
-import type { ModelLevel } from "@harness/protocol";
+import { BRAND, type ModelLevel } from "@harness/protocol";
 import type { AbilityFamily } from "@harness/router";
 import { count, duration, type Look, table, wrapped } from "../../show/look.ts";
 import type { Receipt } from "./measure.ts";
@@ -93,3 +93,26 @@ export function receiptText(name: string, receipt: Receipt, level: ModelLevel, l
 
 /** For example `at most 14 hours, usually far less`. */
 export const mostTime = (seconds: number): string => duration(seconds * 1_000);
+
+/** What a model may do after a lower level, and how it gets its level back. */
+export function lowerText(name: string, level: ModelLevel, reason: string, look: Look): string {
+  // The command stands on a line of its own, so that it can be copied whole at any width.
+  return [
+    look.strong(name),
+    wrapped(levelText(level), look.width),
+    wrapped(`Your reason: ${reason}`, look.width),
+    wrapped("It gets its level back only by a new measurement, with:", look.width),
+    `  ${BRAND.command} bench model ${name}`,
+  ].join("\n");
+}
+
+/** Why a level cannot be taken away from this model, and the next step. */
+export function lowerRefusal(name: string, level: number, now: ModelLevel): string {
+  const again = `${BRAND.command} bench model ${name}`;
+  if (now.reason === "not_measured")
+    return `${name} has not been measured, so it has no level to take away. Measure it first: ${again}`;
+  if (now.level === 0)
+    return `${name} has level 0 now, and nothing is lower than that. Only a new measurement gives it a level: ${again}`;
+  const below = Array.from({ length: now.level }, (_, one) => String(one)).join(" or ");
+  return `${name} has level ${now.level} now, so ${level} is not lower. Choose ${below}`;
+}

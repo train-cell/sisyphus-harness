@@ -110,6 +110,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
+| `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 
@@ -655,6 +656,23 @@ exercises, and they are added to the first ones: the level comes from all exerci
 measurement that broke off. So nobody gets a level by trying until it goes well once, and a good model that had bad luck needs more exercises and
 not luck. `bench model` says how many exercises and how many measurements stand behind the level. A model whose server names its version
 keeps its level after these days, until it is measured again.
+
+### Taking a level away
+
+A level can go down, never up. `bench lower` takes it away from a model, and the reason that you give is kept with the level:
+
+```sh
+sisyphus bench lower work/big-model 1 --reason "it changes files that it should not touch"
+sisyphus bench lower local-11434/qwen3:8b 0 --reason "stop until it is measured again"
+```
+
+The new level must be lower than the one the model has now. A model at level 0, and one that nobody has measured, have none to take
+away. A name that is not set up is answered with the models that are, and with no model set up the command says how to set one up.
+`models` shows the level afterwards.
+
+The lowered level counts from then on, also for the model's proposals of changes of the harness. Its work on your projects is not
+limited by it. The level comes back only from a new measurement: `sisyphus bench model work/big-model` measures it again, and the new
+result takes the place of the lowered one.
 
 ### Profiles
 

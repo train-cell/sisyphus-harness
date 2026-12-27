@@ -41,6 +41,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["jobs, jobs read, jobs stop", () => import("./commands/jobs.ts")],
   ["bench hardware", () => import("./commands/bench.ts")],
   ["bench model", () => import("./commands/bench-model.ts")],
+  ["bench lower", () => import("./commands/bench-lower.ts")],
   ["rewind", () => import("./commands/rewind.ts")],
   ["rollback", () => import("./commands/rollback.ts")],
   [
