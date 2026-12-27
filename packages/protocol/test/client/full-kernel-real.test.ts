@@ -4,6 +4,7 @@ import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { KernelClient } from "../../src/client/client.ts";
+import { ensureKernel } from "../../src/client/ensure.ts";
 import { KernelError } from "../../src/client/errors.ts";
 import {
   kernelBinary,
@@ -76,18 +77,20 @@ it("many that come at once all get a place, one after the other", async () => {
   await Promise.all(late);
 });
 
-/** Another home, whose socket ends the first connections before a word is said and leads the later ones to the real kernel. */
-async function behindAnEnd(most: number): Promise<{ home: string; close: () => void }> {
+/** Another home, whose socket ends some of the connections before a word is said and leads the others to the real kernel. */
+async function behindAnEnd(
+  isEnded: (place: number) => boolean,
+): Promise<{ home: string; close: () => void }> {
   const front = await makeHome();
   const [from, to] = [join(home, "run"), join(front, "run")];
   await mkdir(to, { mode: 0o700 });
   await copyFile(join(from, "system.token"), join(to, "system.token"));
-  let ended = 0;
+  let place = 0;
   // stands in: a kernel that has refused and closed before this client could write. When exactly that happens is luck with the real one.
   const server = createServer((socket) => {
     socket.on("error", () => undefined);
-    if (ended < most) {
-      ended += 1;
+    place += 1;
+    if (isEnded(place)) {
       socket.destroy();
       return;
     }
@@ -101,14 +104,40 @@ async function behindAnEnd(most: number): Promise<{ home: string; close: () => v
 
 it("a refusal whose words are lost is followed by another try, and not by one after the other without an end", async () => {
   held.shift()?.close();
-  const passing = await behindAnEnd(3);
+  const passing = await behindAnEnd((place) => place <= 3);
   const late = await KernelClient.connect({ appHome: passing.home, as: "system" });
   expect(await late.call("kernel.ping", {})).toMatchObject({ pong: true });
   late.close();
   passing.close();
 
-  const lasting = await behindAnEnd(4);
+  const lasting = await behindAnEnd((place) => place <= 4);
   const refused = await refusalOf(KernelClient.connect({ appHome: lasting.home, as: "system" }));
   expect(refused).toBe("ERR_CONNECTION_LOST");
   lasting.close();
+});
+
+it("a client that knows that the kernel is full waits on, also when the words of later refusals are lost", async () => {
+  const passing = await behindAnEnd((place) => place > 1 && place < 9);
+  const late = KernelClient.connect({ appHome: passing.home, as: "system" });
+  await new Promise((done) => setTimeout(done, 300));
+  held.shift()?.close();
+  held.push(await late);
+  passing.close();
+
+  while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, as: "system" }));
+  const lasting = await behindAnEnd((place) => place > 1);
+  const asked = { appHome: lasting.home, as: "system", deadlineMs: 1_500 } as const;
+  expect(await refusalOf(KernelClient.connect(asked))).toBe("ERR_TOO_MANY_CLIENTS");
+  lasting.close();
+});
+
+it("whoever looks for a kernel waits for a place at a full one as every client does, and starts no other", async () => {
+  const found = ensureKernel({ appHome: home, binary: kernelBinary() });
+  // A kernel that hangs is given up after one second, and this one does not hang.
+  const goes = setTimeout(() => held.shift()?.close(), 2_000);
+  try {
+    expect(await found).toMatchObject({ started: false });
+  } finally {
+    clearTimeout(goes);
+  }
 });

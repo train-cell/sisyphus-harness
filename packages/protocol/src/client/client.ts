@@ -78,7 +78,8 @@ type Notify = (method: string, params: JsonValue) => void;
  * pauses grow and are never the same for two clients, so those that wait do not all come at once.
  *
  * The kernel closes as soon as it has refused. A client that writes its first line only after that hears of the end alone, because Node throws
- * away what was not read when a write breaks. A handshake does nothing that counts, so it is made again after such an end too, a few times.
+ * away what was not read when a write breaks. A handshake does nothing that counts, so it is made again after such an end too: a few times, or
+ * as long as it waits when the kernel has said before that it is full.
  */
 async function openHandshaken(
   socketPath: string,
@@ -98,10 +99,11 @@ async function openHandshaken(
       if (error.code === "ERR_TOO_MANY_CLIENTS") refusal = error;
       const isLost = error.code === "ERR_CONNECTION_LOST";
       if (isLost) lost += 1;
-      const mayGoOn = error === refusal || (isLost && lost <= MOST_LOST);
-      // The time can end in the middle of a try. The reason is then what the kernel has said before.
-      if (error.code === "ERR_DEADLINE") throw refusal ?? error;
-      if (!mayGoOn || performance.now() + pause >= until) throw error;
+      const mayGoOn = error === refusal || (isLost && (refusal !== undefined || lost <= MOST_LOST));
+      const isOver = error.code === "ERR_DEADLINE" || performance.now() + pause >= until;
+      // The time can end in the middle of a try, or with one whose words are lost. The reason is then what the kernel has said before.
+      if (isOver && (isLost || error.code === "ERR_DEADLINE")) throw refusal ?? error;
+      if (!mayGoOn || isOver) throw error;
       await sleep(pause);
     }
   }
