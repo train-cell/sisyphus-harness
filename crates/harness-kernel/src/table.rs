@@ -907,6 +907,9 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it says the same again to the language server, and what it had answered is gone",
         )),
+    row("provider.now", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("ProvidersNow")),
     row("provider.open_request", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderAsk"))
         .answers(Answer::Shape("ProviderAsked"))
@@ -3468,6 +3471,18 @@ pub const SHAPES: &[Shape] = &[
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),
+        ],
+    },
+    Shape {
+        name: "ProvidersNow",
+        fields: &[("providers", "[ProviderLoad]")],
+    },
+    Shape {
+        name: "ProviderLoad",
+        fields: &[
+            ("provider", "string"),
+            ("open", "integer"),
+            ("waiting", "integer"),
         ],
     },
     Shape {

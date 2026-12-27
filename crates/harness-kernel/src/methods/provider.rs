@@ -106,7 +106,7 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         .and_then(Value::as_str)
         .map(str::to_owned);
     let text = ask.body.to_string();
-    let id = Flights::begin(context.app, whose, http, || {
+    let id = Flights::begin(context.app, whose, &ask.provider, http, || {
         let model = ask.body.get("model").and_then(Value::as_str);
         let entry = budget::use_once(
             &context.app.ledger,
@@ -142,6 +142,16 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         context.app.growth.has_left(context.app, &call, answer);
     }
     Ok(json!({"request_id": id}))
+}
+
+/// `provider.now`: how many requests each provider has now, and how many of them wait for the first piece of their answer. It names no run
+/// and nothing of what was asked. A provider without a request is not in the list.
+pub fn now(context: &Context<'_>, _params: &Value) -> Result<Value, KernelError> {
+    let loads = context.app.flights.now().into_iter();
+    let providers: Vec<Value> = loads
+        .map(|(provider, load)| json!({"provider": provider, "open": load.open, "waiting": load.waiting}))
+        .collect();
+    Ok(json!({"providers": providers}))
 }
 
 /// A budget in whole millionths, rounded down. A whole number of them stays the same number, although a computer cannot write most

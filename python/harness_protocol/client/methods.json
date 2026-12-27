@@ -11320,6 +11320,44 @@
         }
       }
     },
+    "provider.now": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "ProvidersNow"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "providers": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider": {
+                  "t": "str"
+                },
+                "open": {
+                  "t": "int"
+                },
+                "waiting": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "provider.open_request": {
       "principals": [
         "worker"
