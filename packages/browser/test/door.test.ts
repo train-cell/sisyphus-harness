@@ -401,28 +401,34 @@ describe("a site that does not keep to the rules", () => {
 });
 
 describe("what passes has an end", () => {
-  it("the last bytes of a site come also to somebody who reads slowly", async () => {
-    const [most, last] = [Buffer.alloc(8 << 20, "b"), "the last word"];
-    // The last word joins what still waits for the reader, and the site is gone right after it.
+  it("the last bytes of a site come also to somebody who reads them only when it is gone", async () => {
     const server = createTcp((socket) => {
       socket.on("error", () => undefined); // intentionally ignored: the other side of the test is gone
-      socket.write(most);
-      setTimeout(() => socket.end(last), 50);
+      socket.once("data", (size) => socket.end(Buffer.alloc(Number(size))));
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     closers.push(() => new Promise((done) => server.close(done)));
     const { port } = server.address() as AddressInfo;
     const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
-    const { socket } = await tunnel(door, `site.example:${port}`);
-    let got = 0;
-    const over = new Promise((done) => socket?.once("close", done));
-    socket?.on("data", (piece: Buffer) => {
-      got += piece.length;
-      socket.pause();
-      setTimeout(() => socket.resume(), 5);
-    });
-    await over;
-    expect(got).toBe(most.length + last.length);
+    const missing = async (size: number): Promise<number> => {
+      const { socket } = await tunnel(door, `site.example:${port}`);
+      if (socket === null) return size;
+      let got = 0;
+      const over = new Promise((done) => socket.once("close", done));
+      socket.write(`${size}`);
+      await new Promise((done) => setTimeout(done, 700));
+      socket.on("data", (piece: Buffer) => {
+        got += piece.length;
+      });
+      await over;
+      return size - got;
+    };
+    // The end waits in the door only when the system takes everything before it and not all of it. How much that is differs from one computer
+    // to the next, so the sizes go through all of them.
+    for (const rest of [60, 28]) {
+      const sizes = Array.from({ length: 48 }, (_, times) => (64 * times + rest) << 10);
+      expect(await Promise.all(sizes.map(missing))).toEqual(sizes.map(() => 0));
+    }
   }, 60_000);
 
   it("a connection that was on its way when the door closed is never made", async () => {
