@@ -32,6 +32,7 @@ pub mod logs;
 pub mod maintenance;
 pub mod methods;
 pub mod named_files;
+pub mod otlp;
 pub mod own_program;
 pub mod peer;
 pub mod places;

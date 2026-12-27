@@ -36,6 +36,8 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   distant computer and no real editor was ever part of a test.
 - **Windows:** the rules for paths, rights and the sandbox are written and tested as plain code. Nothing of it has run on Windows yet.
 - **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
+- **Traces:** every run keeps its steps with their times, and `trace export` sends the numbers of one run to a collector of your own
+  (OTLP over HTTP), after a yes each time. It is off until you set an address.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
 - **Not reached by a command yet:** jobs with a time are kept and shown, and nothing starts them; voice is a program of its own. The

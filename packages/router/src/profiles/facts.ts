@@ -46,8 +46,8 @@ interface Told {
   readonly other?: JsonValue;
 }
 
-type Values = { readonly [name: string]: unknown };
-type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
+export type Values = { readonly [name: string]: unknown };
+export type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
 
 const WAIT_MS = 1_500;
 const MOST_BYTES = 4 << 20;
@@ -191,18 +191,27 @@ function factsOf(place: ModelPlace, name: string, told: Told): ModelFacts {
   };
 }
 
-/** Asks one server. Null: it has no such answer, or nobody is there. */
-function asker(origin: string, signal: AbortSignal): Ask {
+/** Asks one server. Null: it has no such answer, or nobody is there. `waitMs` is how long one question may take. */
+/** `refused` hears the status of an answer that is a refusal: a server that wants a key is there, and one that is silent is not. */
+export function asker(
+  origin: string,
+  signal: AbortSignal,
+  waitMs = WAIT_MS,
+  refused?: (status: number) => void,
+): Ask {
   return async (path, body) => {
     try {
       const answer = await fetch(`${origin}${path}`, {
         headers: { accept: "application/json" },
         redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(waitMs)]),
         ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
       });
       const words = answer.ok ? await bytesOf(answer) : null;
-      if (!answer.ok) await answer.body?.cancel();
+      if (!answer.ok) {
+        refused?.(answer.status);
+        await answer.body?.cancel();
+      }
       return words === null ? null : object(parseStrict(words, MOST_BYTES));
     } catch {
       signal.throwIfAborted();

@@ -33,3 +33,43 @@ it("the guide names each span and each of its attributes, beside the ones that e
   );
   expect([...new Set(missing)]).toEqual([]);
 });
+
+/** One part of the guide, from its title to the next one. */
+const partOf = (title: string): string => {
+  const guide = readFileSync(new URL("../../../../docs/guides/TRACES.md", import.meta.url), "utf8");
+  return guide.split("\n## ").find((part) => part.startsWith(`${title}\n`)) ?? "";
+};
+
+it("the guide names exactly the attributes that an export may send, each under its kind", () => {
+  const kernel = readFileSync(
+    new URL("../../../../crates/harness-kernel/src/otlp.rs", import.meta.url),
+    "utf8",
+  );
+  const list = kernel.slice(kernel.indexOf("const ATTRIBUTES"), kernel.indexOf("\n};"));
+  const known = [...list.matchAll(/\(\s*"([a-z_0-9]+)",\s*(Number|YesNo|Word)\b/g)];
+  expect(known.length).toBeGreaterThan(30);
+  const part = partOf("To your own collector");
+  const titles = {
+    Number: "- numbers:",
+    YesNo: "- yes or no:",
+    Word: "- one word of a fixed list",
+  };
+  for (const [kind, title] of Object.entries(titles)) {
+    const [line = ""] = part.slice(part.indexOf(title)).split(/\n(?! )/);
+    const named = [...line.matchAll(/`([a-z_0-9]+)`/g)].map(([, name]) => name);
+    expect([kind, named]).toEqual([
+      ...[kind, known.filter(([, , one]) => one === kind).map(([, name]) => name)],
+    ]);
+  }
+});
+
+it("the guide no longer says that an export is not built, and the commands that it shows are there", async () => {
+  const guide = readFileSync(new URL("../../../../docs/guides/TRACES.md", import.meta.url), "utf8");
+  expect(guide).not.toMatch(/not built|not sent anywhere/);
+  const help = await shop.cli(["trace", "export", "--help"]);
+  expect(help.exit).toBe(0);
+  for (const word of ["--dry-run", "config/telemetry.json"]) {
+    expect(help.out).toContain(word);
+    expect(partOf("To your own collector")).toContain(word);
+  }
+});

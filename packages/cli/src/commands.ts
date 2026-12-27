@@ -44,6 +44,7 @@ import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
+import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { grow } from "./grow/grow.ts";
@@ -68,6 +69,7 @@ export const COMMANDS: readonly Command[] = [
   explain,
   inspect,
   costs,
+  traceExport,
   fork,
   history,
   sessions,

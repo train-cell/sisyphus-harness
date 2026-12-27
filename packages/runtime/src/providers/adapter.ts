@@ -56,6 +56,8 @@ export interface AdapterOptions {
   readonly carrier?: Carrier;
   /** Hears of each request that this process sends itself (`kernelScale`). */
   readonly onSent?: (sent: SentRequest) => Promise<void>;
+  /** Hears once for each request that the first piece of its answer is there. Nobody waits for it, and it never fails (`kernelBegun`). */
+  readonly onBegun?: (chargeId: string) => Promise<void>;
   readonly fetch?: FetchFunction;
   readonly maxResponseBytes?: number;
   readonly now?: () => number;
@@ -176,6 +178,8 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     let refused: { code: string; message: string } | null = null;
     let tooLarge = false;
     let admitted: Admitted | null = null;
+    /** What pays for the request that has left, until the first piece of its answer. */
+    let waiting: string | null = null;
     /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
     const admit = async (written: unknown) => {
       // Both vendor clients stream, and one of them says so only after this.
@@ -193,6 +197,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
         admitted = null;
         if (paid === null)
           throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
+        waiting = paid.chargeId;
         const response = await send(input, init, paid.chargeId);
         return bounded(response, maxBytes, () => {
           tooLarge = true;
@@ -220,7 +225,11 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       onResponse: (answer) => {
         http = { status: answer.status, retryAfterMs: retryAfterMs(answer.headers, now()) };
       },
-      onProviderStreamEvent: (event) => reader.read(event),
+      onProviderStreamEvent: (event) => {
+        if (waiting !== null) void options.onBegun?.(waiting);
+        waiting = null;
+        reader.read(event);
+      },
     });
     return {
       events,

@@ -13,6 +13,7 @@ import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { forksOf } from "./forks.ts";
+import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
@@ -24,6 +25,24 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
+  const models = new ModelsNowReader({
+    appHome: appHomeOf(io.env),
+    recorded: () => recorded.read(),
+    load: async () => {
+      try {
+        // As for the numbers of the record: a page that looks starts no kernel.
+        const system = await KernelClient.connect({ appHome: appHomeOf(io.env), as: "system" });
+        try {
+          return (await system.call("provider.now", {})).providers;
+        } finally {
+          system.close();
+        }
+      } catch {
+        // intentionally ignored: no kernel answers now. The page says "not known" for the requests and shows the rest
+        return null;
+      }
+    },
+  });
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -83,6 +102,7 @@ export function portsOf(
             ),
         }),
     recorded: () => recorded.read(),
+    modelsNow: () => models.read(),
     forks: forksOf(io),
     costsOf: async (run_id) => {
       const { costsOfRun } = await import("../work/split.ts");

@@ -8,7 +8,8 @@ export {
   HomeAddressError,
   type HomeRefusal,
 } from "./home-address.ts";
-export type { ChangeCount, RecordedNumbers } from "./metrics.ts";
+export type { ChangeCount, LastCall, RecordedNumbers } from "./metrics.ts";
+export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
   ChangeReview,

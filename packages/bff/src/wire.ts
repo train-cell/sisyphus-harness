@@ -10,6 +10,7 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
@@ -50,9 +51,14 @@ export type Envelope<T> =
     }
   | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
 
-/** What the computer can do, as it was measured, and how it is at this moment. */
+/**
+ * What the computer can do, as it was measured, and how it is at this moment, with the owner's models: which are in memory and how fast
+ * each one was last. `models` is null where the program cannot read them (no port of the models).
+ */
 export type HardwareStatus = MethodResults["ability.hardware"] &
-  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes">;
+  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes"> & {
+    readonly models: ModelsNow | null;
+  };
 
 /** The owner's limits as the kernel reads them from `config/limits.json`, and what is used and held of each one now. Unknown is null. */
 export interface BudgetView {
@@ -435,6 +441,8 @@ export interface ModelsView {
   readonly ask_ports: readonly number[];
 }
 
+export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
+export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
   SiteDaemon,
   SiteDaemonJob,
@@ -450,6 +458,7 @@ export type {
   SiteJobWish,
   SiteModelPolicies,
   SiteNetwork,
+  SiteNetworkRow,
   SitePolicies,
   SitePolicy,
   SiteSkill,

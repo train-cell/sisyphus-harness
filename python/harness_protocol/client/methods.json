@@ -11320,6 +11320,76 @@
         }
       }
     },
+    "provider.has_begun": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RequestBegun",
+        "result": "RequestKnown"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_known": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "provider.now": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "ProvidersNow"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "providers": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider": {
+                  "t": "str"
+                },
+                "open": {
+                  "t": "int"
+                },
+                "waiting": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "provider.open_request": {
       "principals": [
         "worker"
@@ -14548,6 +14618,131 @@
         "fields": {
           "is_weighed": {
             "t": "bool"
+          }
+        }
+      }
+    },
+    "trace.export_preview": {
+      "principals": [
+        "owner"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TraceLook",
+        "result": "TraceParcel"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "host": {
+            "t": "str"
+          },
+          "path": {
+            "t": "str"
+          },
+          "spans": {
+            "t": "int"
+          },
+          "attributes": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "spans_left_out": {
+            "t": "int"
+          },
+          "attributes_left_out": {
+            "t": "int"
+          },
+          "events_left_out": {
+            "t": "int"
+          },
+          "bodies": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "sha256": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "trace.export_run": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 140000,
+      "types": {
+        "params": "TraceExport",
+        "result": "TraceExported"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "agreed_sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "host": {
+            "t": "str"
+          },
+          "spans": {
+            "t": "int"
+          },
+          "taken": {
+            "t": "int"
+          },
+          "outcome": {
+            "t": "str"
+          },
+          "http_status": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "rejected": {
+            "t": "int"
           }
         }
       }
