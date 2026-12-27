@@ -408,17 +408,17 @@ mod tests {
         let list = Ring0List::built_in();
         let below = |name: &str| list.below(name).map(|rest| rest.join(" "));
         for (name, rest) in [
-            ("packages/hooks", Some("node_modules/** .gitignore")),
-            ("Packages/ό,τι", Some("node_modules/** .gitignore")),
+            ("packages/hooks", Some("node_modules/** **/.gitignore")),
+            ("Packages/ό,τι", Some("node_modules/** **/.gitignore")),
             (".cache/target/debug", Some("harness-kernel")),
-            ("packages/hooks/src", Some("")),
+            ("packages/hooks/src", Some("**/.gitignore")),
             (
                 "crates/harness-edit",
                 Some(
-                    "cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/** .gitignore",
+                    "cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/** **/.gitignore",
                 ),
             ),
-            ("crates/harness-edit/tests", Some("")),
+            ("crates/harness-edit/tests", Some("**/.gitignore")),
             ("docs", Some("")),
             ("apps", None),
             ("packages", None),
