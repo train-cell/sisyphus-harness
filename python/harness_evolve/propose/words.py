@@ -118,6 +118,12 @@ BY_HAND: Final[Say] = (
     "{name} was changed by hand, so it is left alone",
     "το {name} άλλαξε με το χέρι, οπότε μένει όπως είναι",
 )
+NOT_COMMITTED: Final[Say] = (
+    "{files} is not in your checkout as in its last commit. The author begins with the commit, so "
+    "commit your work or put it aside first",
+    "το {files} δεν είναι στο checkout σου όπως στο τελευταίο commit. Ο συγγραφέας ξεκινά από το "
+    "commit, οπότε κάνε πρώτα commit τη δουλειά σου ή βάλ' την στην άκρη",
+)
 LOST: Final[Say] = (
     "the program was stopped while the model was writing. Its answer is lost, and what it can have "
     "used at most is charged",
