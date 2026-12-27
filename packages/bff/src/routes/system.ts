@@ -15,6 +15,11 @@ export function systemRoutes(app: App, server: Server): void {
     const numbers = server.metrics.render(server.places.count, recorded);
     return asWritten(c.body(numbers, 200, { "Content-Type": type }));
   });
+  // The numbers that this computer has recorded of its runs and changes (plan §15), read only. A number that nobody has measured is null,
+  // and the analytics page shows it as "not measured", never as 0.
+  route(app, server, "GET", "/api/v1/record-numbers", async (c) =>
+    answer(c, { recorded: (await server.ports.recorded?.()) ?? null }),
+  );
   openRoute(app, server, "GET", "/api/v1/health", async (c) => {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);

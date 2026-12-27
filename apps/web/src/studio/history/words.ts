@@ -273,3 +273,88 @@ export const useTurnWords = wordsOf(
     openRun: "Άνοιγμα της εκτέλεσης",
   },
 );
+
+/** /history/analytics: the costs of the month, as the terminal's `costs` counts them (`analytics.tsx`). */
+export const useAnalyticsWords = wordsOf(
+  {
+    title: "Analytics",
+    about:
+      "What the tasks of this month have cost, by kind of task, from the records of this computer.",
+    nothingLeaves:
+      "Nothing leaves this computer: these numbers are counted here, from the records of this computer.",
+    since: (month: string) => `Since ${month}`,
+    notMeasured: "not measured",
+    andMore: "and more",
+    read: "Read",
+    written: "Written",
+    perPassed: "A finished one",
+    finishedMeans: "A task is finished when one of its checks has passed.",
+    total: "All tasks",
+    shared: "Work that belongs to no single task",
+    noTasks: "No tasks this month, so there is nothing to add up.",
+    incomplete: "Not all tasks of this month could be added up here.",
+    column: {
+      kind: "Kind of task",
+      tries: "Tries",
+      verified: "Finished",
+      cost: "Cost",
+    },
+    chart: "Cost by kind of task",
+    records: {
+      title: "Record numbers",
+      about:
+        "What this computer has recorded of its runs and changes. A number that nobody measured says so.",
+      runs: "Runs",
+      turns: "Turns",
+      ttft: "Time to the first word, on average",
+      tps: "Tokens per second, on average",
+      changes: "Changes looked at, by state",
+      since: (date: string) => `Counted since ${date}.`,
+      onlyNewestRuns: (n: string) => `Only the newest ${n} runs are counted; there were more.`,
+      onlyNewestChanges: (n: string) =>
+        `Only the newest ${n} changes were looked at; there were more.`,
+      noChanges: "No change has been looked at yet.",
+    },
+  },
+  {
+    title: "Αναλυτικά",
+    about:
+      "Τι κόστισαν οι εργασίες αυτού του μήνα, ανά είδος εργασίας, από τις εγγραφές αυτού του υπολογιστή.",
+    nothingLeaves:
+      "Τίποτα δεν φεύγει από αυτόν τον υπολογιστή: αυτοί οι αριθμοί μετρώνται εδώ, από τις εγγραφές του.",
+    since: (month: string) => `Από ${month}`,
+    notMeasured: "δεν μετρήθηκε",
+    andMore: "και άλλα",
+    read: "Διαβάστηκαν",
+    written: "Γράφτηκαν",
+    perPassed: "Μία ολοκληρωμένη",
+    finishedMeans: "Μια εργασία είναι ολοκληρωμένη όταν έχει περάσει έναν από τους ελέγχους της.",
+    total: "Όλες οι εργασίες",
+    shared: "Δουλειά που δεν ανήκει σε καμία εργασία",
+    noTasks: "Δεν υπάρχουν εργασίες αυτόν τον μήνα, άρα δεν έχει τι να αθροιστεί.",
+    incomplete: "Δεν μπόρεσαν να αθροιστούν εδώ όλες οι εργασίες του μήνα.",
+    column: {
+      kind: "Είδος εργασίας",
+      tries: "Προσπάθειες",
+      verified: "Ολοκληρωμένες",
+      cost: "Κόστος",
+    },
+    chart: "Κόστος ανά είδος εργασίας",
+    records: {
+      title: "Αριθμοί εγγραφών",
+      about:
+        "Όσα έχει καταγράψει αυτός ο υπολογιστής για τις εκτελέσεις και τις αλλαγές του. Ό,τι δεν έχει μετρηθεί λέει «δεν μετρήθηκε».",
+      runs: "Εκτελέσεις",
+      turns: "Γύροι",
+      ttft: "Χρόνος ως την πρώτη λέξη, κατά μέσο όρο",
+      tps: "Tokens το δευτερόλεπτο, κατά μέσο όρο",
+      changes: "Αλλαγές που εξετάστηκαν, ανά κατάσταση",
+      since: (date: string) => `Μετρήθηκαν από ${date}.`,
+      onlyNewestRuns: (n: string) =>
+        `Μετρώνται μόνο οι ${n} τελευταίες εκτελέσεις· ήταν περισσότερες.`,
+      onlyNewestChanges: (n: string) =>
+        `Εξετάστηκαν μόνο οι ${n} τελευταίες αλλαγές· ήταν περισσότερες.`,
+      noChanges: "Καμία αλλαγή δεν έχει εξεταστεί ακόμη.",
+    },
+  },
+);

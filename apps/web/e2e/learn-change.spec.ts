@@ -164,9 +164,9 @@ test("its lines and its way stand there step by step, and what is over cannot be
   await expect(main.locator("ol > li")).toContainText([
     /^Proposed/,
     /^You said yes/,
-    /^Only watched/,
-    /^On trial in some of your conversations/,
-    /^In use/,
+    /^is only watchedIt chose, and nothing was done with its choices\./,
+    /^is on trialIn some of your conversations\./,
+    /^in use/,
   ]);
   await expect(main.getByRole("button", { name: /^Take back/ })).toBeVisible();
   await page.goto(address("ch-worse"));

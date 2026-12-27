@@ -293,17 +293,20 @@ function Steps({
       : [
           {
             at: way.shadow_at,
-            what: words.shadow,
-            ...(watched.sessions === 0
-              ? {}
-              : {
-                  more: changeWords.watchedText(
-                    watched.sessions,
-                    watched.different,
-                    watched.choices,
-                    watched.errors,
-                  ),
-                }),
+            what: changeWords.states.shadow,
+            more: [
+              words.whileWatched,
+              ...(watched.sessions === 0
+                ? []
+                : [
+                    changeWords.watchedText(
+                      watched.sessions,
+                      watched.different,
+                      watched.choices,
+                      watched.errors,
+                    ),
+                  ]),
+            ].join(" "),
           },
         ]),
     ...(way?.canary_at == null
@@ -311,13 +314,18 @@ function Steps({
       : [
           {
             at: way.canary_at,
-            what: words.canary,
-            ...(look === null
-              ? {}
-              : { more: changeWords.triedText(look.new.sessions, look.old.sessions) }),
+            what: changeWords.states.canary,
+            more: [
+              words.whileTried,
+              ...(look === null
+                ? []
+                : [changeWords.triedText(look.new.sessions, look.old.sessions)]),
+            ].join(" "),
           },
         ]),
-    ...(way?.promoted_at == null ? [] : [{ at: way.promoted_at, what: words.promoted }]),
+    ...(way?.promoted_at == null
+      ? []
+      : [{ at: way.promoted_at, what: changeWords.states.promoted }]),
     ...(isOver
       ? [
           {

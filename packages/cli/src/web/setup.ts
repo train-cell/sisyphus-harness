@@ -28,6 +28,7 @@ import { BRAND, type KernelClient, type Proposal, type ProposalPage } from "@har
 import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
 import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
+import { costsOf, NOTHING as NO_COSTS } from "../commands/costs.ts";
 import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
 import { dropSender, newSecret, sendersOf, setSender } from "../gateway/senders.ts";
@@ -46,6 +47,7 @@ import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
+import { organsViewOf } from "./organs.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -71,6 +73,8 @@ type SetupSite = Pick<
   | "dropToolServer"
   | "contextPolicies"
   | "linesOfChange"
+  | "organsView"
+  | "costsView"
 >;
 
 /** So long the doctor may look. Each of its checks has a shorter limit of its own. */
@@ -165,6 +169,9 @@ export function setupSiteOf(given: {
         throw error;
       }
     },
+    organsView: (language) => withKernel((door) => organsViewOf(env, appHome, door, language)),
+    costsView: () =>
+      withKernel(async (door) => (door.hasHome ? costsOf(await door.system()) : NO_COSTS)),
     linesOfChange: async (candidate_id, onlyNumbers = false) => {
       const known = onlyNumbers ? counted.get(candidate_id) : undefined;
       if (known !== undefined) return { kind: "answered", files: known };

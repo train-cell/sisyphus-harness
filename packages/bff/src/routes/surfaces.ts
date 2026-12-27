@@ -16,6 +16,7 @@ import type { HardwareStatus } from "../wire.ts";
 import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
+import { of } from "./setup.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
 const LONGEST_NAME = 200;
@@ -239,11 +240,16 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
+  // The organs of the page: the kernel's list, and beside it the plugins as the terminal's `plugins` command accounts them (R27).
   route(app, server, "GET", "/api/v1/organs", async (c, session) => {
     const page = await read(session.kernel, (kernel) =>
       kernel.call("store.list_organs", pageOf(c)),
     );
-    return answer(c, page);
+    const plugins =
+      server.ports.site?.organsView === undefined
+        ? { kind: "unavailable" as const, reason: NEEDS.site }
+        : await of(server, "organsView")(c.req.query("language") === "el" ? "el" : "en");
+    return answer(c, { ...page, plugins });
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
@@ -276,8 +282,19 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
+  // A plugin that is pinned, or that a run works with now, is not put away: the terminal says so before it asks (`plugins archive`). The
+  // check runs inside the command, so a known command gets its first answer. Restore has no check of its own: the kernel and the engine
+  // decide what an archived plugin may do, as the terminal's `plugins restore` does.
+  const keptAs = async (artifact_id: string, language: string): Promise<void> => {
+    const view = await of(server, "organsView")(language === "el" ? "el" : "en");
+    if (view.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", view.reason);
+    const why = view.organs.find(({ organ_id }) => organ_id === artifact_id)?.why_stays;
+    if (why) throw new ApiError(409, why.code, why.text);
+  };
+
   route(app, server, "POST", "/api/v1/organs/:id/archive", async (c, session, input) => {
     const artifact_id = idOf(idIn(c));
+    const language = c.req.query("language") ?? "en";
     return answer(
       c,
       await changeOnce(
@@ -287,6 +304,9 @@ export function surfaceRoutes(app: App, server: Server): void {
         "store.archive_organ",
         { artifact_id },
         "organ-archive",
+        true,
+        undefined,
+        () => keptAs(artifact_id, language),
       ),
     );
   });

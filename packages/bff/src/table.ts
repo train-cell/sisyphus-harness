@@ -255,6 +255,14 @@ export const TABLE: readonly Entry[] = [
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
+  row("GET", "/api/v1/record-numbers", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    needs: ["system"],
+    why: "the numbers that this computer has recorded of its runs and changes (RecordedNumbers), or null when nothing is read; the page changes nothing",
+    answer: "{ recorded: RecordedNumbers | null }",
+    via: ["run.list", "run.get", "kernel.resource_status", "promotion.candidates"],
+  }),
   row("GET", "/api/v1/budget", "system", "session", {
     scope: "person",
     inPlan: false,
@@ -351,6 +359,14 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     needs: ["system", "costs"],
     via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
+  }),
+  row("GET", "/api/v1/costs", "runs", "session", {
+    scope: "person",
+    answer:
+      "SiteCosts: the costs of this month for each kind of task, as the terminal's `costs` counts them; a cost that nobody measured is unknown, never 0. Read only",
+    inPlan: false,
+    needs: ["site"],
+    via: ["route.list", "run.get", "guards.owner_budget"],
   }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
@@ -561,9 +577,10 @@ export const TABLE: readonly Entry[] = [
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
-    query: PAGE,
+    query: [...PAGE, "language"],
     scope: "person",
-    answer: "Page of organ IDs, with the IDs that are off in disabled",
+    answer:
+      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus",
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
@@ -584,14 +601,17 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "ArchivedOrgan",
+    answer:
+      "ArchivedOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal",
+    needs: ["site"],
     via: ["store.archive_organ"],
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "RestoredOrgan",
+    answer:
+      "RestoredOrgan. Nothing is refused here: the kernel decides what an archived plugin may do, as the terminal's restore does",
     via: ["store.restore_organ"],
   }),
   row("GET", "/api/v1/skills", "organs", "session", {

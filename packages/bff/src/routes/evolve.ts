@@ -433,7 +433,7 @@ export function evolveRoutes(app: App, server: Server): void {
   });
 }
 
-/** The step before a change when there is none to take: nothing is looked at first. */
+/** Intentionally empty: the step before a change when there is none to take, so nothing is looked at first. */
 const NO_STEP = async (): Promise<void> => {};
 
 /**

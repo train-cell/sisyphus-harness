@@ -20,6 +20,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
 | `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
+| `GET /api/v1/record-numbers` | a signed-in session | no | none | none | no | no | { recorded: RecordedNumbers \| null } | `run.list`, `run.get`, `kernel.resource_status`, `promotion.candidates` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
@@ -56,6 +57,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
 | `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | none | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
 | `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
+| `GET /api/v1/costs` | a signed-in session | no | none | none | no | no | SiteCosts: the costs of this month for each kind of task, as the terminal's `costs` counts them; a cost that nobody measured is unknown, never 0. Read only | `route.list`, `run.get`, `guards.owner_budget` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 
@@ -122,11 +124,11 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/organs` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of organ IDs, with the IDs that are off in disabled | `store.list_organs` | built |
+| `GET /api/v1/organs` | a signed-in session | no | `limit`, `cursor`, `language` | none | no | no | Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus | `store.list_organs` | built |
 | `POST /api/v1/organs/:id/enable` | a session started at this computer | no | none | `command_id` | yes | no | OrganRestored | `store.enable_organ` | built |
 | `POST /api/v1/organs/:id/disable` | a session started at this computer | no | none | `command_id` | yes | no | OrganArchived | `store.disable_organ` | built |
-| `POST /api/v1/organs/:id/archive` | a session started at this computer | no | none | `command_id` | yes | no | ArchivedOrgan | `store.archive_organ` | built |
-| `POST /api/v1/organs/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | RestoredOrgan | `store.restore_organ` | built |
+| `POST /api/v1/organs/:id/archive` | a session started at this computer | no | none | `command_id` | yes | no | ArchivedOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal | `store.archive_organ` | built |
+| `POST /api/v1/organs/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | RestoredOrgan. Nothing is refused here: the kernel decides what an archived plugin may do, as the terminal's restore does | `store.restore_organ` | built |
 | `GET /api/v1/skills` | a signed-in session | no | none | none | no | no | the listing of the prompt, the skills and what is wrong with them | `store.list_organs`, `ledger.organ_accounts` | built |
 | `POST /api/v1/skills/:id/pin` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
 | `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
@@ -248,9 +250,11 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
+| `GET /api/v1/record-numbers` | a signed-in session | no | none | none | no | no | { recorded: RecordedNumbers \| null } | `run.list`, `run.get`, `kernel.resource_status`, `promotion.candidates` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
 | `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
+| `GET /api/v1/costs` | a signed-in session | no | none | none | no | no | SiteCosts: the costs of this month for each kind of task, as the terminal's `costs` counts them; a cost that nobody measured is unknown, never 0. Read only | `route.list`, `run.get`, `guards.owner_budget` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 | `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
