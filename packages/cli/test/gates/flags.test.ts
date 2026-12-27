@@ -31,8 +31,10 @@ import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flags.ts";
 import {
+  NIGHT_DOLLARS,
   NIGHT_HOUR,
   NIGHT_MINUTES,
+  nightDollars,
   nightHour,
   nightMinutes,
 } from "../../src/daemon/night-settings.ts";
@@ -192,6 +194,16 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ),
   [NIGHT_HOUR.flag_id, fromRows((rows) => nightHour(valueIn(rows, NIGHT_HOUR.flag_id)))],
   [NIGHT_MINUTES.flag_id, fromRows((rows) => nightMinutes(valueIn(rows, NIGHT_MINUTES.flag_id)))],
+  // Two parts read the amount, and they have to see the same: the program that makes the arms, and the engine that adds up what was spent.
+  [
+    NIGHT_DOLLARS.flag_id,
+    async () => {
+      const here = nightDollars(valueIn(await storedFlags(shop.at.system), NIGHT_DOLLARS.flag_id));
+      const there = await engineSees(NIGHT_DOLLARS.flag_id, "number_of");
+      // No number is NaN, so two answers are never on and never off.
+      return here === there ? here : Number.NaN;
+    },
+  ],
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
@@ -205,18 +217,18 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 
-/** The engine reads its two switches in Python: the same function that its observer calls, over the real kernel. */
-async function engineSees(id: string): Promise<boolean> {
+/** What the engine reads in Python: the same functions that it calls itself, over the real kernel. */
+async function engineSees(id: string, by = "is_on"): Promise<Seen> {
   const script = [
     "import json, sys",
     "from pathlib import Path",
     "from harness_protocol.client import KernelClient",
-    "from harness_evolve.switches import is_on",
+    `from harness_evolve.switches import ${by} as read`,
     "with KernelClient.connect(Path(sys.argv[1]), 'system') as system:",
-    "    print(json.dumps(is_on(system, sys.argv[2])))",
+    "    print(json.dumps(read(system, sys.argv[2])))",
   ].join("\n");
   const { stdout } = await run(PYTHON, ["-c", script, shop.at.home, id], { cwd: ROOT });
-  return JSON.parse(stdout) as boolean;
+  return JSON.parse(stdout) as Seen;
 }
 
 /** The two that are not 0 when nothing is set: a number of the person for the nightly work, whose steps have switches of their own. */
