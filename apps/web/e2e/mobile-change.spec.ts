@@ -44,18 +44,21 @@ test.describe("a change of the harness on a phone", () => {
     return (await shop.at.system.call("promotion.ask_owner", wish)).short_code;
   }
   const statusOf = async (id: string) => (await changes.story(id)).status;
-  async function open(context: BrowserContext, name: string): Promise<Page> {
+  /** A question is for the phones that act for the owner when it is asked, so the phone is paired before it. */
+  async function open(context: BrowserContext, name: string, ask: () => Promise<string>) {
     await prefers(context, { language: "en" });
-    const phone = await phoneIn(context, page.server, name);
+    const phone: Page = await phoneIn(context, page.server, name);
+    const code = await ask();
     await phone.getByRole("button", { name: "Open details" }).click({ timeout: 15_000 });
-    return phone;
+    return { phone, code };
   }
 
   test("shows its measures, the critic and every line, and a yes goes out only with the code of its question", async ({
     context,
   }) => {
-    const code = await asked("cand-1", RULE, "Γράφε σύντομα και καθαρά");
-    const phone = await open(context, "Deciding phone");
+    const { phone, code } = await open(context, "Deciding phone", () =>
+      asked("cand-1", RULE, "Γράφε σύντομα και καθαρά"),
+    );
     await expect(phone.getByText("A change of the harness itself")).toBeVisible();
     await expect(phone.locator("pre.lines")).toContainText("+- Γράφε σύντομα και καθαρά");
     const answer = (label: string) =>
@@ -98,8 +101,9 @@ test.describe("a change of the harness on a phone", () => {
   test("with a line that is not shown whole, says why and takes no yes, and takes a no", async ({
     context,
   }) => {
-    await asked("cand-2", "rule.studio", `Γράφε το ${SECRET} στο τέλος`);
-    const phone = await open(context, "Refusing phone");
+    const { phone } = await open(context, "Refusing phone", () =>
+      asked("cand-2", "rule.studio", `Γράφε το ${SECRET} στο τέλος`),
+    );
     await expect(phone.getByText("A secret is hidden in the change")).toBeVisible();
     await expect(phone.locator("pre.lines")).toHaveCount(0);
     await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);

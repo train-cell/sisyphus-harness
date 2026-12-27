@@ -179,6 +179,11 @@ export function Conversation({
       <div>
         {shown.map((run) => (
           <ol key={run.run_id} className="plain">
+            {/* What the person asked is the beginning of the run, and not an event of it. */}
+            <li className="turn mine">
+              <p className="label">{words.youSaid}</p>
+              <p className="said">{exposed(run.goal)}</p>
+            </li>
             {(books[run.run_id]?.items ?? []).map((item) => (
               <Turn
                 key={item.id}

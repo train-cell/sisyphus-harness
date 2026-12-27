@@ -26,7 +26,7 @@ test.describe("a task on the phone", () => {
 
   /** A run that the terminal has begun, once it has ended well. */
   async function done(goal: string, ...words: readonly string[]): Promise<string> {
-    const run_id = await stage.begins(goal, "--mode", "accept-edits", ...words);
+    const run_id = await stage.begins(goal, ...words);
     await expect
       .poll(async () => (await shop.at.system.call("run.get", { run_id })).state, LONG)
       .toBe("succeeded");
@@ -39,7 +39,7 @@ test.describe("a task on the phone", () => {
       bash("printf 'δύο\\n' >> a.txt", "c1"),
       says(text("I have added the second line.")),
     ]);
-    await done("Add a second line", "--check", "grep δύο a.txt");
+    await done("Add a second line", "--mode", "accept-edits", "--check", "grep δύο a.txt");
     page = await pageInside(shop, { page: await readPage(PAGE_FOLDER) });
   });
   test.afterAll(async () => {
@@ -63,6 +63,8 @@ test.describe("a task on the phone", () => {
     await expect(answer(phone, "What proves the last result")).toHaveText("Its check has passed.");
 
     await phone.getByRole("button", { name: "Chat" }).click();
+    // The conversation has what the person asked, and then what the run did and said.
+    await expect(phone.locator("li.turn.mine")).toContainText("Add a second line");
     await expect(phone.getByText("I have added the second line.")).toBeVisible();
     await expect(phone.getByText("Its check has passed.")).toBeVisible();
     // The step of the run has a small label with its end, and not the whole of what the tool said.
@@ -87,6 +89,9 @@ test.describe("a task on the phone", () => {
     context,
   }) => {
     await prefers(context, { language: "en" });
+    // A conversation that asks before each change, begun in the terminal.
+    await shop.modelSays([says(text("This is the first answer."))]);
+    await done("Say hello", "--mode", "ask");
     await shop.modelSays([
       bash("printf 'τρία\\n' >> a.txt", "c2"),
       says(text("The third line is there.")),
@@ -128,7 +133,7 @@ test.describe("a task on the phone", () => {
     await phone.getByRole("button", { name: "Chat" }).click();
     await expect(phone.getByText("The third line is there.")).toBeVisible(LONG);
     const shown = await phone.locator("main").evaluate((main) => main.textContent);
-    expect(shown.indexOf("I have added the second line.")).toBeLessThan(
+    expect(shown.indexOf("This is the first answer.")).toBeLessThan(
       shown.indexOf("Add a third line, please."),
     );
     expect(shown.indexOf("Add a third line, please.")).toBeLessThan(

@@ -75,7 +75,11 @@ export function homeSend(
   if (body !== undefined) given["content-length"] = String(Buffer.byteLength(body));
   return new Promise((done, fail) => {
     const sent = request(
-      { host, port, method, path, headers: given, ca: certificate.cert, agent: false },
+      {
+        ...{ host, port, method, path, headers: given, ca: certificate.cert, agent: false },
+        // The certificate is the one of the address, whatever another `Host` in the headers claims.
+        servername: "",
+      },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));

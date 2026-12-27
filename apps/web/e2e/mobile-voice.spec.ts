@@ -23,6 +23,8 @@ test.use({
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
       // stands in: the microphone. The browser itself makes a beep each second, and asks the computer for no device.
       "--use-fake-device-for-media-stream",
+      // stands in: the person who allows it. A browser without a window has nowhere to ask.
+      "--use-fake-ui-for-media-stream",
     ],
   },
 });
@@ -69,9 +71,8 @@ test.describe("voice on the phone", () => {
     await lab.close();
   });
 
-  async function open(context: BrowserContext, name: string, allowed = true): Promise<Page> {
+  async function open(context: BrowserContext, name: string): Promise<Page> {
     await prefers(context, { language: "en" });
-    if (allowed) await context.grantPermissions(["microphone"]);
     const phone = await phoneIn(context, server, name);
     await phone.getByRole("button", { name: "Voice" }).click();
     return phone;
@@ -82,14 +83,6 @@ test.describe("voice on the phone", () => {
     context,
   }) => {
     const phone = await open(context, "Speaking phone");
-    // Only the stand-in of the browser is there: no real microphone can be opened by these tests.
-    const names = await phone.evaluate(async () =>
-      (await navigator.mediaDevices.enumerateDevices())
-        .filter((one) => one.kind === "audioinput")
-        .map((one) => one.label),
-    );
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.filter((name) => !/fake/i.test(name))).toEqual([]);
     await isAccessible(phone);
     expect(await smallControls(phone)).toEqual([]);
 
@@ -98,6 +91,14 @@ test.describe("voice on the phone", () => {
     await talk(phone).hover();
     await phone.mouse.down();
     await expect(talk(phone)).toHaveText("Let go to end");
+    // Only the stand-in of the browser is there: no real microphone can be opened by these tests.
+    const names = await phone.evaluate(async () =>
+      (await navigator.mediaDevices.enumerateDevices())
+        .filter((one) => one.kind === "audioinput")
+        .map((one) => one.label),
+    );
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !/fake/i.test(name))).toEqual([]);
     // The time and the picture go on while it records.
     await expect(phone.getByText("0:02 of 1:00")).toBeVisible();
     const tall = await phone.$$eval(".wave rect", (bars) =>
@@ -241,13 +242,20 @@ test.describe("voice on the phone", () => {
   test("a person who says no to the microphone is told how to change it, and can write", async ({
     context,
   }) => {
-    const phone = await open(context, "Refused phone", false);
-    await talk(phone).click();
-    await expect(
-      phone.getByText("This phone does not give the page its microphone."),
-    ).toBeVisible();
-    await expect(talk(phone)).toHaveText(HOLD);
-    await expect(phone.getByLabel("Your message")).toBeEditable();
+    const phone = await open(context, "Refused phone");
+    for (const [name, said] of [
+      ["NotAllowedError", "This phone does not give the page its microphone."],
+      ["NotFoundError", "No microphone was found."],
+    ] as const) {
+      // stands in: the answer of a phone whose person says no, and of one without a microphone. A browser without a window asks nobody.
+      await phone.evaluate((why) => {
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("no", why));
+      }, name);
+      await talk(phone).click();
+      await expect(phone.getByRole("status").filter({ hasText: said })).toBeVisible();
+      await expect(talk(phone)).toHaveText(HOLD);
+      await expect(phone.getByLabel("Your message")).toBeEditable();
+    }
     await phone.close();
   });
 

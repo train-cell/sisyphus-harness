@@ -222,6 +222,11 @@ button .icon {
   margin-top: 0.4rem;
 }
 
+.turn.mine {
+  border-inline-start: 3px solid var(--accent-amber);
+  padding-inline-start: 0.6rem;
+}
+
 .said {
   white-space: pre-wrap;
 }

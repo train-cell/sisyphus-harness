@@ -894,7 +894,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     try {
       await pairPhone(phone, server, await wordsFor(server, true), "Many phone");
       await phone.getByRole("button", { name: "Chat" }).click();
-      const turns = phone.locator("li.turn > p:not(.label)");
+      const turns = phone.locator("li.turn:not(.mine) > p:not(.label)");
       const lastTen = Array.from({ length: 10 }, (_, index) => pad(index + 3));
       await expect.poll(() => turns.allTextContents(), { timeout: 60_000 }).toEqual(lastTen);
       await phone.getByRole("button", { name: "Approvals" }).click();
