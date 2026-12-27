@@ -290,9 +290,12 @@ def run_bounded(
         grace = grace_s if reason in (None, DEADLINE) else 0.0
         leftovers = _settled(family) if reason is None else []
         not_stopped: list[Process] = []
+        at_once: set[int] = set()
         if reason == CROWD:
             signal_group(proc.pid, signal.SIGSTOP)
             freeze(lambda: family.look(process_table()))
+            # Those that it had one after the other took no place from anybody.
+            at_once = {process.pid for process in family.look(process_table())}
         if reason is not None or leftovers:
             not_stopped = _stop_family(proc, family, grace)
         # A child that left the group before anybody looked is found by its mark, or because it
@@ -315,7 +318,7 @@ def run_bounded(
             _wait_for(proc)
     if feeder is not None:
         feeder.join(timeout=FEED_WAIT_S)
-    if reason == CROWD and len(family.seen.keys() | lost.ours.keys()) < MANY_PROCESSES:
+    if reason == CROWD and len(at_once | lost.ours.keys()) < MANY_PROCESSES:
         raise ArenaError(NO_PROCESS_TABLE, "somebody else left no room for another process")
     return RunResult(
         exit_code=proc.returncode,
