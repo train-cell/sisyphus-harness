@@ -2,6 +2,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { KernelClient } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,11 +16,16 @@ import {
   MODEL_ID,
   played,
 } from "../../runtime/test/support/played-servers.ts";
-import { modelsIn } from "../src/models/settings.ts";
+import { modelsIn, readModels } from "../src/models/settings.ts";
+import { throughKernel } from "../src/work/kernel-check.ts";
+import { chooseModel, meet } from "../src/work/provider.ts";
 import { type Around, cli } from "./support/terminal.ts";
+
+const slowOnes: Server[] = [];
 
 afterEach(async () => {
   await closePlayed();
+  for (const server of slowOnes.splice(0)) server.close().closeAllConnections();
   removeFolders();
   removeHomes();
 });
@@ -399,6 +406,111 @@ describe("models check", () => {
     try {
       const { runs } = await system.call("run.list", {});
       expect(runs.map(({ state }) => state)).toEqual(["succeeded"]);
+    } finally {
+      system.close();
+    }
+  });
+
+  /** stands in: the played servers answer at once, and this one lets everybody wait, as one that loads a large model does. */
+  const slow = async () => {
+    const waiting: ServerResponse[] = [];
+    const server = createServer((request, response) => {
+      if (request.method === "GET") response.end(JSON.stringify({ data: [{ id: MODEL_ID }] }));
+      else waiting.push(response);
+    });
+    slowOnes.push(server);
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    const { port } = server.address() as AddressInfo;
+    const provider = {
+      ...{ id: "near", dialect: "openai", base_url: `http://127.0.0.1:${port}/v1` },
+      ...{ secret: "a-key", models: [{ id: MODEL_ID }] },
+    };
+    const text = JSON.stringify({ default: `near/${MODEL_ID}`, providers: [provider] });
+    const at = place({ "config/models.json": text });
+    expect((await cli(["key", "set", "a-key"], { ...at, input: "some-key" })).exit).toBe(0);
+    return { at, waiting };
+  };
+  const statesIn = async (appHome: string) => {
+    const system = await KernelClient.connect({ appHome, as: "system" });
+    try {
+      const { runs } = await system.call("run.list", {});
+      return runs.map(({ state }) => state);
+    } finally {
+      system.close();
+    }
+  };
+
+  it("leaves no run and no request open when somebody stops it in the middle", async () => {
+    const { at, waiting } = await slow();
+    const stop = new AbortController();
+    const said = cli(["models", "check"], { ...at, interrupted: stop.signal });
+    await expect.poll(() => waiting.length).toBe(1);
+    const gone = once(waiting[0] as ServerResponse, "close");
+    stop.abort();
+    expect((await said).exit).toBe(130);
+    await gone;
+    expect(await statesIn(at.appHome)).toEqual(["cancelled"]);
+  });
+
+  it("closes the run of a check that was killed, and not the one of a check that is at work", async () => {
+    const { at, waiting } = await slow();
+    const { HOME = "", TMPDIR = "" } = process.env;
+    const begin = () =>
+      spawn(process.execPath, [PROGRAM, "models", "check"], {
+        env: { ...at.env, HOME, TMPDIR },
+        stdio: "ignore",
+      });
+    const killed = begin();
+    await expect.poll(() => waiting.length).toBe(1);
+    killed.kill("SIGKILL");
+    await once(killed, "close");
+    expect(await statesIn(at.appHome)).toEqual(["running"]);
+    // Its worker counts as lost after a few seconds.
+    await expect
+      .poll(
+        async () => {
+          const stop = new AbortController();
+          const before = waiting.length;
+          const next = cli(["models", "check"], { ...at, interrupted: stop.signal });
+          await expect.poll(() => waiting.length).toBe(before + 1);
+          const states = await statesIn(at.appHome);
+          stop.abort();
+          await next;
+          return states.sort();
+        },
+        { timeout: 60_000, interval: 3_000 },
+      )
+      .toEqual(expect.arrayContaining(["failed", "running"]));
+    const states = await statesIn(at.appHome);
+    expect(states.filter((state) => state === "failed")).toHaveLength(1);
+    expect(states.filter((state) => state !== "failed" && state !== "cancelled")).toEqual([]);
+    // Two at the same moment, each in its own window.
+    const stop = new AbortController();
+    const both = [];
+    for (const _window of [1, 2]) {
+      const before = waiting.length;
+      both.push(cli(["models", "check"], { ...at, interrupted: stop.signal }));
+      await expect.poll(() => waiting.length).toBe(before + 1);
+    }
+    const open = (await statesIn(at.appHome)).filter((state) => state === "running");
+    stop.abort();
+    await Promise.all(both);
+    expect(open).toHaveLength(2);
+  }, 120_000);
+
+  it("leaves no run open when nobody could begin to work on it", async () => {
+    const { at } = await slow();
+    const system = await KernelClient.connect({ appHome: at.appHome, as: "system" });
+    try {
+      const model = await meet(
+        chooseModel(await readModels(at.appHome), undefined),
+        AbortSignal.timeout(30_000),
+      );
+      // Another home has no kernel, as when the kernel of this one has no place for a client more.
+      const elsewhere = { appHome: folderWith({}), system, model };
+      await expect(throughKernel(elsewhere, async () => "done")).rejects.toThrow();
+      const { runs } = await system.call("run.list", {});
+      expect(runs.map(({ state }) => state)).toEqual(["cancelled"]);
     } finally {
       system.close();
     }

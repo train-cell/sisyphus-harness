@@ -2,6 +2,7 @@
  * The check of a model whose key only the kernel has (plan H8, §16.4). The kernel sends a request for a run alone, and each one needs a
  * reservation. So the check is a small run: it has no tool, changes nothing, and its record says what it was.
  */
+import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import {
   KernelRunStore,
   NO_USE,
   type ProviderAdapter,
+  type RunGrant,
   receiptOf,
   type TaskContract,
 } from "@harness/runtime";
@@ -43,11 +45,20 @@ export async function throughKernel<T>(place: CheckPlace, work: Work<T>): Promis
 
 type Work<T> = (provider: ProviderAdapter) => Promise<T>;
 
+/** A check that was killed has ended nothing, and nobody goes on with it. So the next one closes it. */
+async function closeLost(system: CheckPlace["system"]): Promise<void> {
+  const { runs } = await system.call("run.list", { project_id: PROJECT, open: true });
+  // intentionally ignored: the kernel refuses it for a check that is at work in another window
+  for (const { run_id } of runs)
+    await system.call("run.close", { run_id, command_id: randomUUID() }).catch(() => undefined);
+}
+
 async function inRun<T>(
   { appHome, system, model }: CheckPlace,
   root: string,
   work: Work<T>,
 ): Promise<T> {
+  await closeLost(system);
   const { session_id } = await system.call("ledger.session_create", {
     ...{ surface: "eval", mode: "ask", model_profile: model.name },
     ...{ project_id: PROJECT, repo_root: root },
@@ -57,32 +68,45 @@ async function inRun<T>(
   const grant = await system.call("run.submit", {
     ...{ contract, command_id: run_id, origin_id: "eval_run" },
   });
-  const store = await KernelRunStore.connect({ appHome, grant });
   try {
-    await store.open();
-    const payload = { phase: "model_check", model: model.name };
-    await store.append({ type: "status", payload, nextState: "running" });
-    const paid = new Paid(store, adapterOf(model, { appHome, grant }), model.info.id);
-    const done = await work(paid.adapter);
-    await paid.settle();
-    const receipt = receiptOf(contract, {
-      stop: null,
-      results: [{ check_id: CHECK, outcome: "passed", detail: "the check came to its end" }],
-      answer: [],
-      ...(await store.account()),
-      usage: NO_USE,
-      startedUtc: grant.run.created_at,
-      nowMs: Date.now(),
-    });
-    await store.append({ type: "status", payload: { phase: "verify" }, nextState: "verifying" });
-    await store.finish(receipt);
-    return done;
+    const store = await KernelRunStore.connect({ appHome, grant });
+    return await inStore(store, { appHome, model, grant, contract }, work).finally(() =>
+      store.close(),
+    );
   } catch (error) {
     await giveUp(system, run_id);
     throw error;
-  } finally {
-    await store.close();
   }
+}
+
+interface Begun extends Pick<CheckPlace, "appHome" | "model"> {
+  readonly grant: RunGrant;
+  readonly contract: TaskContract;
+}
+
+async function inStore<T>(
+  store: KernelRunStore,
+  { appHome, model, grant, contract }: Begun,
+  work: Work<T>,
+): Promise<T> {
+  await store.open();
+  const payload = { phase: "model_check", model: model.name };
+  await store.append({ type: "status", payload, nextState: "running" });
+  const paid = new Paid(store, adapterOf(model, { appHome, grant }), model.info.id);
+  const done = await work(paid.adapter);
+  await paid.settle();
+  const receipt = receiptOf(contract, {
+    stop: null,
+    results: [{ check_id: CHECK, outcome: "passed", detail: "the check came to its end" }],
+    answer: [],
+    ...(await store.account()),
+    usage: NO_USE,
+    startedUtc: grant.run.created_at,
+    nowMs: Date.now(),
+  });
+  await store.append({ type: "status", payload: { phase: "verify" }, nextState: "verifying" });
+  await store.finish(receipt);
+  return done;
 }
 
 const contractOf = (
