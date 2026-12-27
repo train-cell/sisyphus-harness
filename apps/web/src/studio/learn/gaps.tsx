@@ -19,12 +19,16 @@ interface GapCount {
 const DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The words of the kind of a gap: the part before its colon is the tool it was about. An unknown kind gets the general sentence. */
+/**
+ * What was missing, in words. The observer writes `tool:NAME` for a tool that is not there, and `TOOL:CODE` for a step that its tool could not
+ * do (`diagnose.py`), so the code says what was missing and not the tool. For anything else the page has only its short name.
+ */
 function kindOf(
   signature: string,
   words: { readonly kinds: Readonly<Record<string, string>>; readonly noKindWords: string },
 ): string {
-  const kind = signature.split(":")[0] ?? "";
+  const [tool = "", code = ""] = signature.split(":");
+  const kind = tool === "tool" ? tool : code;
   return Object.hasOwn(words.kinds, kind)
     ? (words.kinds[kind] ?? words.noKindWords)
     : words.noKindWords;

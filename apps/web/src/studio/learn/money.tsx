@@ -51,6 +51,7 @@ export default function Money(_: PageProps) {
     accounts.data === undefined ? accounts.isError : accounts.data.pause !== null;
   return (
     <LearnPage path="/learn/money" about={words.about}>
+      <Loaded found={accounts}>{(all) => <LastDays all={all} />}</Loaded>
       <Loaded found={budget}>
         {(view) => (
           <Loaded found={brakes}>
@@ -62,9 +63,12 @@ export default function Money(_: PageProps) {
                       {({ pause }) => (
                         <Experiments
                           reasons={[
-                            ...(all.evolution_enabled || all.growth_enabled
+                            ...(all.evolution_enabled
                               ? []
-                              : ["off" as const]),
+                              : [all.growth_enabled ? ("changesOff" as const) : ("off" as const)]),
+                            ...(all.evolution_enabled && !all.growth_enabled
+                              ? ["partsOff" as const]
+                              : []),
                             ...(held.everybody.holds || held.models.some(({ row }) => row.holds)
                               ? ["stopped" as const]
                               : []),
@@ -165,7 +169,7 @@ function Experiments({
   reasons,
   pause,
 }: {
-  reasons: readonly ("off" | "stopped" | "limits")[];
+  reasons: readonly ("off" | "changesOff" | "partsOff" | "stopped" | "limits")[];
   pause: Pause | null;
 }) {
   const words = useLearnWords().money;
@@ -227,7 +231,7 @@ function OnePause({
         {month === null ? (
           <Fact name={words.judged}>{words.noMonth}</Fact>
         ) : (
-          <Month month={month} />
+          <Month month={month} name={words.judged} />
         )}
       </Facts>
       <ConsequenceButton
@@ -256,11 +260,51 @@ function OnePause({
   );
 }
 
-/** The month that was judged: tokens and money stand side by side, and nobody adds them. */
+/** What learning has cost and brought in the last 30 days, as the terminal's `evolve costs` says it. A saving counts only when it is proven. */
+function LastDays({
+  all: { last_30_days, accounts, judged_from, pause, lessons },
+}: {
+  all: Accounts;
+}) {
+  const changeWords = useChangeWords();
+  const words = useLearnWords().money;
+  const format = useFormat();
+  const money = useMoney();
+  const isEarly = pause === null && judged_from !== null && Date.parse(judged_from) > Date.now();
+  const tries = lessons.last_30_days;
+  const hasTries = tries.tokens > 0 || tries.cost_usd > 0 || !tries.is_cost_known;
+  return (
+    <section aria-labelledby="money-days" className="space-y-3">
+      <h2 id="money-days" className="text-lg font-semibold">
+        {changeWords.lastDays}
+      </h2>
+      {accounts.length === 0 ? (
+        <p className="text-sm">{changeWords.noTrials}</p>
+      ) : (
+        <Facts>
+          <Month month={last_30_days} name={words.time} />
+        </Facts>
+      )}
+      {isEarly && (
+        <p className="text-sm text-secondary">{changeWords.judgedFrom(format.time(judged_from))}</p>
+      )}
+      {hasTries && (
+        <p className="text-sm text-secondary">
+          {changeWords.lessons}: {format.number(tries.tokens)} {words.tokens} · {money.spent(tries)}
+          . {changeWords.lessonsFree}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** A month in numbers: tokens and money stand side by side, and nobody adds them. */
 function Month({
   month: { from_utc, to_utc, spent, saved, measure, result },
+  name,
 }: {
   month: NonNullable<Pause["month"]>;
+  name: string;
 }) {
   const words = useLearnWords().money;
   const changeWords = useChangeWords();
@@ -268,16 +312,19 @@ function Month({
   const money = useMoney();
   const both = (one: typeof spent) =>
     `${format.number(one.tokens)} ${words.tokens} · ${money.spent(one)}`;
-  const amount = Math.abs(result);
+  const size = Math.abs(result);
+  const amount = measure === "usd" ? format.money(size) : `${format.number(size)} ${words.tokens}`;
   return (
     <>
-      <Fact name={words.judged}>{words.fromTo(format.time(from_utc), format.time(to_utc))}</Fact>
+      <Fact name={name}>{words.fromTo(format.time(from_utc), format.time(to_utc))}</Fact>
       <Fact name={words.spent}>{both(spent)}</Fact>
       <Fact name={words.saved}>{both(saved)}</Fact>
       <Fact name={words.result}>
-        {changeWords.lost(
-          measure === "usd" ? format.money(amount) : `${format.number(amount)} ${words.tokens}`,
-        )}
+        {result === 0
+          ? changeWords.even
+          : result > 0
+            ? changeWords.paidOff(amount)
+            : changeWords.lost(amount)}
       </Fact>
     </>
   );

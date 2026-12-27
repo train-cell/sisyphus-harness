@@ -11,6 +11,7 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page } from "../../ui/page.tsx";
 import { exposed } from "../../ui/text.ts";
 import { useChangeWords } from "../learn/change-words.ts";
+import { useReviewWords } from "../review/words.ts";
 import { useAnalyticsWords } from "./words.ts";
 
 /** A count that may not be known: `sum` is what is known, `unknown` how many are not. */
@@ -30,9 +31,16 @@ interface Group {
 }
 interface CostsView {
   readonly since: string | null;
-  readonly report: { readonly groups: readonly Group[]; readonly all: Group };
+  readonly report: {
+    readonly groups: readonly Group[];
+    readonly all: Group & { readonly cacheShare: number | null };
+  };
   readonly isWhole: boolean;
   readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  /** Tokens of requests that did not say what they have used. They count with the most that it can be. */
+  readonly at_most_tokens: number;
+  /** A later day than today that the clock has said before. The limits count all use since then. */
+  readonly later_day: string | null;
 }
 
 /** The numbers this computer has recorded (`GET /api/v1/record-numbers`); each one is null when nobody has measured it. */
@@ -178,9 +186,11 @@ function Costs({ view }: { view: CostsView }) {
                     <Known value={group.usd} words={money} />
                   </td>
                   <td className="py-1 text-right tabular-nums">
-                    {group.verified === 0 || group.usdPerVerified === null
-                      ? words.notMeasured
-                      : money(group.usdPerVerified)}
+                    {group.verified === 0
+                      ? words.none
+                      : group.usdPerVerified === null
+                        ? words.notMeasured
+                        : money(group.usdPerVerified)}
                   </td>
                 </tr>
               ),
@@ -190,7 +200,19 @@ function Costs({ view }: { view: CostsView }) {
       </section>
       <p className="text-sm text-secondary">{words.finishedMeans}</p>
       <p className="text-sm text-secondary">
-        {words.shared}: {view.shared.usd === null ? words.notMeasured : money(view.shared.usd)}
+        {all.cacheShare === null ? words.noCache : words.cache(format.percent(all.cacheShare))}
+      </p>
+      {view.at_most_tokens > 0 && (
+        <p className="text-sm text-secondary">{words.atMost(number(view.at_most_tokens))}</p>
+      )}
+      {view.later_day !== null && (
+        <p className="text-sm text-secondary">{words.laterDay(exposed(view.later_day))}</p>
+      )}
+      <p className="text-sm text-secondary">
+        {words.shared}:{" "}
+        {view.shared.tokens === null
+          ? words.notMeasured
+          : `${number(view.shared.tokens)} tokens, ${view.shared.usd === null ? words.noPrice : money(view.shared.usd)}`}
       </p>
     </div>
   );
@@ -199,6 +221,7 @@ function Costs({ view }: { view: CostsView }) {
 function Records({ recorded }: { recorded: Recorded | null }) {
   const words = useAnalyticsWords();
   const changeWords = useChangeWords();
+  const { kinds } = useReviewWords();
   const format = useFormat();
   if (recorded === null) return <p className="text-sm">{words.notMeasured}</p>;
   const count = (n: number | null) => (n === null ? words.notMeasured : format.number(n));
@@ -224,7 +247,11 @@ function Records({ recorded }: { recorded: Recorded | null }) {
         </div>
         <div>
           <dt className="text-secondary">{words.records.ttft}</dt>
-          <dd className="tabular-nums">{mean(recorded.ttft)}</dd>
+          <dd className="tabular-nums">
+            {recorded.ttft === null || recorded.ttft.count === 0
+              ? words.notMeasured
+              : format.duration((recorded.ttft.sum / recorded.ttft.count) * 1_000)}
+          </dd>
         </div>
         <div>
           <dt className="text-secondary">{words.records.tps}</dt>
@@ -241,7 +268,9 @@ function Records({ recorded }: { recorded: Recorded | null }) {
                   <li key={`${item.ring}/${item.verdict}`} className="tabular-nums">
                     {stateOf(item.verdict, changeWords.states)}: {format.number(item.count)}{" "}
                     <span className="text-xs text-secondary">
-                      <code>{exposed(item.ring)}</code>
+                      (
+                      {(kinds as Readonly<Record<string, string>>)[item.ring] ?? exposed(item.ring)}
+                      )
                     </span>
                   </li>
                 ))}

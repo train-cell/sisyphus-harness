@@ -291,6 +291,14 @@ export const useAnalyticsWords = wordsOf(
     finishedMeans: "A task is finished when one of its checks has passed.",
     total: "All tasks",
     shared: "Work that belongs to no single task",
+    none: "none",
+    noPrice: "price not known",
+    cache: (share: string) => `${share} of what was read came from the cache of the provider.`,
+    noCache: "How much came from the cache of the provider is not known.",
+    atMost: (tokens: string) =>
+      `${tokens} tokens of this month are of requests that did not say what they have used. They count with the most that it can be.`,
+    laterDay: (day: string) =>
+      `The clock of this computer once said ${day}. The limits count all use since then.`,
     noTasks: "No tasks this month, so there is nothing to add up.",
     incomplete: "Not all tasks of this month could be added up here.",
     column: {
@@ -331,6 +339,14 @@ export const useAnalyticsWords = wordsOf(
     finishedMeans: "Μια εργασία είναι ολοκληρωμένη όταν έχει περάσει έναν από τους ελέγχους της.",
     total: "Όλες οι εργασίες",
     shared: "Δουλειά που δεν ανήκει σε καμία εργασία",
+    none: "καμία",
+    noPrice: "άγνωστη τιμή",
+    cache: (share: string) => `Το ${share} όσων διαβάστηκαν ήρθε από την κρυφή μνήμη του παρόχου.`,
+    noCache: "Δεν είναι γνωστό πόσα ήρθαν από την κρυφή μνήμη του παρόχου.",
+    atMost: (tokens: string) =>
+      `${tokens} tokens του μήνα είναι από αιτήματα που δεν είπαν πόσα χρησιμοποίησαν. Μετρούν με το περισσότερο που μπορεί να είναι.`,
+    laterDay: (day: string) =>
+      `Το ρολόι αυτού του υπολογιστή είπε κάποτε ${day}. Τα όρια μετρούν όλη τη χρήση από τότε.`,
     noTasks: "Δεν υπάρχουν εργασίες αυτόν τον μήνα, άρα δεν έχει τι να αθροιστεί.",
     incomplete: "Δεν μπόρεσαν να αθροιστούν εδώ όλες οι εργασίες του μήνα.",
     column: {
