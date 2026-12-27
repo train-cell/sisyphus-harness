@@ -6,6 +6,9 @@
 # - `unless` ends an allowance: these options write files or start other programs.
 # - `reads_only` says that the command changes nothing, so a run that only plans may use it. When another allowance fits the same
 #   command and does not say it, the command does not count as one that only reads.
+# - `patterns` goes with `reads_only`: the words behind the prefix may be patterns (`docs/*.md`). Each file that such a word means is judged by its
+#   own name. It is not for programs with an option that hurts, because the name of a file can look like one.
+# - `most_words` is the most that the command may have, with its own name. `{lines}` in a prefix is what `sed -n` takes for lines (`1,80p`).
 # - `ring_2b` says that something will run by itself later, so only a person can answer (plan §6.1). It goes only with "ask".
 # - `packages` says that a refusal or a question does not hold for writing below `node_modules` and `site-packages`. A package brings its own
 #   `.github` or a test key, and nothing there runs by itself in this project. Reading stays closed.
@@ -29,12 +32,88 @@ not_match = ["git push", "git diff --output=x", "git log --ext-diff", "git -c co
 [[command]]
 id = "look-at-files"
 decision = "allow"
-prefix = [["ls", "cat", "head", "tail", "wc", "nl", "stat", "file", "du", "cut", "tr", "cmp", "diff", "grep", "basename", "dirname", "realpath", "readlink", "shasum"]]
+prefix = [[
+  "ls", "cat", "head", "tail", "wc", "nl", "stat", "du", "cut", "tr", "cmp", "comm", "paste", "rev", "tac", "diff", "grep", "basename", "dirname",
+  "realpath", "readlink", "shasum", "sha256sum", "md5", "md5sum", "cksum",
+]]
+patterns = true
+reads_only = true
+reason = "It only reads files."
+match = ["ls -la src", "cat 'σημειώσεις.md'", "wc -l a b", "grep -rn main src", "cat README*", "wc -l src/*.py", "grep -rn x --include=*.py ."]
+not_match = ["cp a b", "/tmp/ls", "cat $x*", "cat {a,b}*", "cat =ls*", "c?t a"]
+
+[[command]]
+id = "kind-of-a-file"
+decision = "allow"
+prefix = ["file"]
 unless = ["--compile", "-C"]
 reads_only = true
 reason = "It only reads files."
-match = ["ls -la src", "cat 'σημειώσεις.md'", "wc -l a b", "grep -rn main src"]
-not_match = ["cp a b", "file -C -m magic", "/tmp/ls"]
+match = ["file a b"]
+not_match = ["file -C -m magic", "file *"]
+
+[[command]]
+id = "lines-of-a-file"
+decision = "allow"
+prefix = ["sed", "-n", "{lines}"]
+unless = ["-i", "-I", "-e", "-f", "--in-place", "--expression", "--file"]
+reads_only = true
+reason = "It only shows lines."
+match = ["sed -n 1,80p a.py", "sed -n '5p' a.py", "sed -n '10,$p' a.py"]
+not_match = ["sed 1,5p a", "sed -i 1,5p a", "sed -n '1,5p;w x' a", "sed -n 1w a", "sed -n 1p -e 'w x' a", "sed -n 1p -i a"]
+
+[[command]]
+id = "same-lines"
+decision = "allow"
+prefix = ["uniq"]
+most_words = 2 # The second file is one that it writes.
+reads_only = true
+reason = "It only compares lines."
+match = ["uniq", "uniq -c", "uniq a"]
+not_match = ["uniq a b", "uniq -c a"]
+
+[[command]]
+id = "which-branches"
+decision = "allow"
+prefix = ["git", "branch", ["-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "--show-current"]]
+most_words = 3
+reads_only = true
+reason = "It only shows the branches."
+match = ["git branch -a", "git branch --show-current"]
+not_match = ["git branch new", "git branch -a new", "git branch -d a"]
+
+[[command]]
+id = "this-branch"
+decision = "allow"
+prefix = ["git", "branch"]
+most_words = 2
+reads_only = true
+reason = "It only shows the branches."
+match = ["git branch"]
+not_match = ["git branch new"]
+
+[[command]]
+id = "which-version"
+decision = "allow"
+prefix = [
+  ["python3", "python", "node", "npm", "pnpm", "yarn", "bun", "deno", "tsc", "uv", "pip", "pip3", "cargo", "rustc", "go", "ruby", "git", "make", "cmake", "gcc", "clang", "swift"],
+  "--version",
+]
+most_words = 2
+reads_only = true
+reason = "It only says its version."
+match = ["python3 --version", "node --version"]
+not_match = ["python3 -v", "python3 --version -c x", "./python3 --version", "PYTHONPATH=x python3 --version"]
+
+[[command]]
+id = "what-time"
+decision = "allow"
+prefix = ["date"]
+most_words = 1
+reads_only = true
+reason = "It only says the time."
+match = ["date"]
+not_match = ["date 010100002030"]
 
 [[command]]
 id = "search-text"

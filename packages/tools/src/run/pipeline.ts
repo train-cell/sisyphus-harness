@@ -281,7 +281,9 @@ function mustFit(tool: Tool, values: Values): void {
   }
   const found = problems(tool.parameters as Schema, values);
   if (found.length === 0) return;
-  throw new ToolError("ERR_TOOL_ARGUMENTS", `${tool.name}: ${found.join("; ")}`, "none");
+  const help = tool.explains?.(values) ?? "";
+  const text = `${tool.name}: ${found.join("; ")}${help === "" ? "" : `: ${help}`}`;
+  throw new ToolError("ERR_TOOL_ARGUMENTS", text, "none");
 }
 
 export function failureOf(tool: Tool, error: unknown): Outcome {

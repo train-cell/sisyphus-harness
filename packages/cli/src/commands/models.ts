@@ -155,6 +155,18 @@ function freeName(wanted: string, providers: readonly ProviderSettings[]): strin
   return name;
 }
 
+/** A server that shows nobody its models without a key. What to do about it stands there to be copied: the key itself is in no command. */
+function emptyText({ id, secret }: ProviderSettings, look: Look): string[] {
+  if (secret !== null) return [look.quiet(`${id}: no models known`)];
+  const command = BRAND.command;
+  return [
+    look.quiet(`${id}: no models known. It wants a key. Set it up with the name of a MODEL there:`),
+    `  ${command} models add ${id} MODEL --key ${id}-key`,
+    `  ${command} key set ${id}-key`,
+    `  ${command} models use ${id}/MODEL`,
+  ];
+}
+
 function settingsText(
   { default: chosen, providers }: ModelsFile,
   levels: ReadonlyMap<string, ModelLevel>,
@@ -178,9 +190,7 @@ function settingsText(
   const empty = providers.filter((one) => one.models.length === 0);
   return [
     ...(rows.length === 0 ? [] : [table(rows, look.width)]),
-    ...empty.map(({ id, secret }) =>
-      look.quiet(`${id}: no models known${secret === null ? ". It wants a key" : ""}`),
-    ),
+    ...empty.flatMap((one) => emptyText(one, look)),
     ...(chosen === null ? ["", `Choose one: ${BRAND.command} models use PROVIDER/MODEL`] : []),
   ].join("\n");
 }

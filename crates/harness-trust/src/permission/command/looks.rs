@@ -40,6 +40,8 @@ pub(super) struct Effects {
     /// How many files were looked at for its patterns, and what no pattern may mean, read once.
     pub(super) listed: Cell<usize>,
     pub(super) kept: OnceCell<Kept>,
+    /// Those of them that nobody may read.
+    pub(super) closed: OnceCell<Kept>,
 }
 
 impl Effects {

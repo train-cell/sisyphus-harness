@@ -157,6 +157,11 @@ export function anthropicCompatible(options: AdapterOptions): ProviderAdapter {
   return adapter(ANTHROPIC, options);
 }
 
+/** What a list says of the size of a model counts only when it can be one. */
+const MOST_WINDOW = 100_000_000;
+const isWindow = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= MOST_WINDOW;
+
 function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter {
   const base = endpointUrl(options.baseUrl);
   const baseUrl = base.href.replace(/\/$/, "");
@@ -244,7 +249,11 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     };
   }
 
-  async function listModels(signal: AbortSignal, chargeId?: string): Promise<readonly string[]> {
+  async function listModels(
+    signal: AbortSignal,
+    chargeId?: string,
+    reads?: (id: string, contextWindow: number) => void,
+  ): Promise<readonly string[]> {
     const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal }, chargeId ?? null);
     if (!response.ok) {
       throw new RuntimeError("ERR_PROVIDER_STATUS", `the model list answered ${response.status}`);
@@ -256,14 +265,14 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     if (!Array.isArray(data)) {
       throw new RuntimeError("ERR_PROVIDER_ANSWER", "the model list has no list `data`");
     }
-    return data.flatMap((item) =>
-      typeof item === "object" &&
-      item !== null &&
-      !Array.isArray(item) &&
-      typeof item.id === "string"
-        ? [item.id]
-        : [],
-    );
+    return data.flatMap((item) => {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) return [];
+      const { id, max_model_len, context_length } = item;
+      if (typeof id !== "string") return [];
+      const window = [max_model_len, context_length].find(isWindow);
+      if (window !== undefined) reads?.(id, window);
+      return [id];
+    });
   }
 
   return {

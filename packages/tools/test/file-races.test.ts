@@ -10,10 +10,12 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { versionOf as changedText, written } from "../src/core/file-tools.ts";
 import { shortDigest } from "../src/files/edit-format.ts";
+import { holdInside } from "../src/files/held-folder.ts";
 import { type NewVersion, removeParts, replaceFile } from "../src/files/replace.ts";
 import { readTextFile, sha256Of } from "../src/files/text-file.ts";
 import { flipping } from "./support/flipper.ts";
@@ -99,6 +101,27 @@ describe("a folder that becomes a link after the kernel was asked", () => {
 });
 
 describe("a folder that a command turns into a link and back all the time", () => {
+  // macOS makes a path out of the number of a folder and then walks along it, so a link can come in between: 2 of 60,000 reads and 3 of
+  // 60,000 new names went to the other place. Linux goes to the open folder itself, and there is no way on which a link could stand.
+  it("is held by a path on which the system follows no link", async () => {
+    const root = folderWith({ "src/a.txt": "inside", "src/in/a.txt": "inside" });
+    symlinkSync("in", join(root, "src/to"));
+    const folder = await holdInside({ absolute: join(root, "src"), relative: "src" }, "itself");
+    const opened = (name: string) =>
+      open(folder.pathOf(name)).then(
+        (file) => file.close().then(() => "opened"),
+        (error: { code?: string }) => error.code,
+      );
+    try {
+      renameSync(join(root, "src"), join(root, "moved"));
+      expect(await opened("a.txt")).toBe("opened");
+      expect(await opened("in/a.txt")).toBe("opened");
+      expect(await opened("to/a.txt")).toBe(process.platform === "linux" ? "opened" : "ELOOP");
+    } finally {
+      await folder.close();
+    }
+  });
+
   it("never leads a new file, a new version or a new folder to the other place", async () => {
     const root = folderWith({ "src/a.txt": "old\n" });
     const other = folderWith({ "a.txt": "old\n" });
