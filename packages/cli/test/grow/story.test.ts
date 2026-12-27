@@ -10,6 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   args,
@@ -148,7 +149,7 @@ it("goes from a tool that was missing three times to a tool in use, and away aga
         `Κοστίζουν περίπου ${manifest.prompt_cost_tokens} tokens`,
         "τίποτα άλλο δεν χειροτέρεψε",
         "plugin off",
-        "αναίρεση: sisyphus undo",
+        `αναίρεση: ${BRAND.command} undo`,
       ])
         expect(told).toContain(said);
       at.save("grow-story-approve");

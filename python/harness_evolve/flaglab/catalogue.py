@@ -39,9 +39,13 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "it calls another agent into the task, and the lab compares one agent with itself",
         "φέρνει κι άλλον agent στη δουλειά, ενώ το εργαστήριο συγκρίνει έναν με τον εαυτό του",
     ),
+    "browser": (
+        "the model has it only while you sit at the terminal, and nobody sits there in the lab",
+        "το μοντέλο τον έχει μόνο όσο κάθεσαι στο τερματικό, και στο εργαστήριο δεν κάθεται κανείς",
+    ),
     **dict.fromkeys(("tools.note", "tools.past", "tools.recall"), _YOUR_MEMORY),
     **dict.fromkeys(
-        ("backend", "evolve", "gateway", "hooks", "learning", "record", "trust", "voice"),
+        ("acp", "backend", "evolve", "gateway", "hooks", "learning", "record", "trust", "voice"),
         _ONLY_YOU,
     ),
 }

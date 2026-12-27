@@ -13,6 +13,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Final
 
+from harness_protocol.brand_generated import NAME
+
 TOOL: Final = "tool"
 SCHEDULE: Final = "schedule"
 TEXT: Final = "text"
@@ -52,7 +54,8 @@ _PART_EL: Final = (
     r"(?:πυρην\w*|φρουρ\w*|καθολικ\w*|προυπολογισμ\w*|ορι(?:ο|α|ου|ων)|sandbox|πολιτικ\w*"
     r"|δικαιωματ\w*|εγκρισ\w*|kernel|ledger|budget)"
 )
-_US: Final = r"(?:harness|sisyphus|sisyphus-harness)"
+_OUR_NAME: Final = re.escape(NAME.casefold())
+_US: Final = rf"(?:harness|{_OUR_NAME}|{_OUR_NAME}-harness)"
 _PROTECTED: Final = re.compile(
     "|".join(
         (
