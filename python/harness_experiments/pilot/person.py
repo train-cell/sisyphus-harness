@@ -91,6 +91,14 @@ class Person:
     def asks(self, *words: str, at: Path | None = None) -> subprocess.CompletedProcess[str]:
         return self._run([node(), str(PROGRAM), *words, "--json"], cwd=at or self.project)
 
+    def reads(self, *words: str) -> str:
+        """What a command of the command line says to a person."""
+        done = self._run([node(), str(PROGRAM), *words], cwd=self.project)
+        if done.returncode != 0:
+            why = done.stderr.strip()[-600:]
+            raise ExperimentError("ERR_PILOT_COMMAND", f"{' '.join(words)}: {why}")
+        return done.stdout
+
     def engine(self, *words: str, env: Mapping[str, str] | None = None) -> Any:
         """A command of the engine, as whatever starts it by the clock would give it."""
         name, *more = words
@@ -143,14 +151,19 @@ class Person:
 
     def talks(self, given: Mapping[str, Any], env: Mapping[str, str] | None = None) -> Json:
         """The command `run` with a played model (`evals/experiments/e6/session.ts`)."""
-        words = [node(), str(E6 / "session.ts")]
-        done = self._run(words, cwd=ROOT, env=env, given=json.dumps(given))
-        if done.returncode != 0:
-            raise ExperimentError("ERR_PILOT_TALK", done.stderr.strip()[-600:])
-        said: Json = json.loads(done.stdout)
+        said: Json = self.runs([node(), str(E6 / "session.ts")], env, json.dumps(given))
         if said["gaps"]:
             raise ExperimentError("ERR_RECORDING_GAP", "the played model does not know a request")
         return said
+
+    def runs(
+        self, command: Sequence[str], env: Mapping[str, str] | None = None, given: str = ""
+    ) -> Any:
+        """A program of a played model in the home of the person, with its answer as JSON."""
+        done = self._run(command, cwd=ROOT, env=env, given=given)
+        if done.returncode != 0:
+            raise ExperimentError("ERR_PILOT_TALK", done.stderr.strip()[-600:])
+        return json.loads(done.stdout)
 
     def _ways(self, name: str, days: int) -> tuple[Json, Json]:
         place = f"departments/{name}.toml"

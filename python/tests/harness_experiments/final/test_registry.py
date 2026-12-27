@@ -21,7 +21,10 @@ from tests.harness_experiments.final.conftest import NOW
 from tests.harness_experiments.final.reading import by_name, section
 
 RECORDED = Path("evals/experiments/recorded")
-CHUNKS = {**dict.fromkeys(("e1", "e2", "e3", "e4", "e5"), "M2.8"), "e6": "M4.8", "suite-a": "M4.8"}
+CHUNKS = {
+    **dict.fromkeys(("e1", "e2", "e3", "e4", "e5"), "M2.8"),
+    **{"e6": "M4.8", "suite-a": "M4.8", "g1": "M5.2"},
+}
 
 
 def _change(root: Path, change: Callable[[dict[str, Any]], None]) -> None:

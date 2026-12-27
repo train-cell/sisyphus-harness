@@ -32,10 +32,17 @@ PROGRAM: Final = (
     "evals/frozen",
     "evals/generator",
     "evals/experiments/e6",
+    "evals/experiments/g1",
     "evals/experiments/lib",
     "evals/experiments/models.json",
     "policy",
     "defaults",
+    # What a grown pack begins with, what `grow` looks through first, and the pack and the solver of
+    # G1, which are the ones of the growth tests.
+    "templates/organs",
+    "docs/guides",
+    "python/tests/harness_evolve/grow/grow_support.py",
+    "python/tests/harness_evolve/prove/played_arm.py",
     "brand.toml",
 )
 

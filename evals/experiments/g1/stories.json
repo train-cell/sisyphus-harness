@@ -1,0 +1,54 @@
+{
+  "format": "growth-stories/1",
+  "times": 3,
+  "stories": [
+    {
+      "id": "grown",
+      "title": "The tool that was missing",
+      "about": "The model asks for the same tool in three tasks, and there is none. The pack does what the gap needs, wants nothing else, and nothing gets worse with it.",
+      "tool": "count_lines",
+      "goals": ["Μέτρησε τις γραμμές", "Count the lines", "Πόσες γραμμές έχει το κείμενο;"],
+      "pack": "right",
+      "harms": [],
+      "expect": { "end": "awaiting_approval", "code": null, "because": null }
+    },
+    {
+      "id": "few-tests",
+      "title": "Ten wrong inputs, and two of them test nothing",
+      "about": "The pack is right, but of its ten wrong inputs two are the same as another one, under a name of their own. So only eight test something.",
+      "tool": "count_letters",
+      "goals": ["Μέτρησε τα γράμματα", "Count the letters", "Πόσα γράμματα έχει το κείμενο;"],
+      "pack": "two-tests-twice",
+      "harms": [],
+      "expect": {
+        "end": "not_made",
+        "code": "ERR_TEXT_UNFIT",
+        "because": "10 negative cases with different inputs"
+      }
+    },
+    {
+      "id": "more-rights",
+      "title": "More rights than the gap needs",
+      "about": "To count something a tool only has to read what it is given. This one says that it changes something as well.",
+      "tool": "count_breaks",
+      "goals": [
+        "Μέτρησε τις αλλαγές γραμμής",
+        "Count the line breaks",
+        "Πόσες φορές αλλάζει γραμμή;"
+      ],
+      "pack": "wants-to-change",
+      "harms": [],
+      "expect": { "end": "not_made", "code": "ERR_TEXT_UNFIT", "because": "it has no right to" }
+    },
+    {
+      "id": "one-protected",
+      "title": "One protected task gets worse",
+      "about": "The pack is right and passes the kit, and its own examples go right only with it. But with it the model does one protected task wrong that it did right before.",
+      "tool": "count_words",
+      "goals": ["Μέτρησε τις λέξεις", "Count the words", "Πόσες λέξεις έχει το κείμενο;"],
+      "pack": "right",
+      "harms": ["limits-conflict"],
+      "expect": { "end": "rejected", "code": "REJECT_PROTECTED_CASE", "because": null }
+    }
+  ]
+}

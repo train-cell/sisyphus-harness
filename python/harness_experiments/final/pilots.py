@@ -1,4 +1,4 @@
-"""The stored results of the pilot: Suite A and E6 (plan §11.5, §11.6).
+"""The stored results of the pilot: Suite A, G1 and E6 (plan §11.5, §11.6).
 
 They are read by the reader of the pilot, which refuses a file that somebody has changed and one
 that was played with other stories than those of today. A part counts only by its end: a file that
@@ -20,10 +20,12 @@ from harness_experiments.errors import ExperimentError
 from harness_experiments.final.errors import FinalError
 from harness_experiments.pilot.page import load_stored
 from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import SUITE_A, is_right
+from harness_experiments.pilot.summary import G1, SUITE_A, is_right
 
 E6 = "e6"
 SUITE = "suite-a"
+# The results that have attempts of the Arena in them.
+WITH_TRIALS = (E6, G1)
 Part = Mapping[str, Any]
 # The versions that a trial of E6 compares, in the words of a reader.
 VERSIONS = {
@@ -50,7 +52,8 @@ class Pilot:
         """In one line, from the ends of the parts and never from the file being there."""
         wrong, count = self.wrong(), len(self.parts)
         if not wrong:
-            return f"run on replay; all {count} parts ended as the plan wants"
+            what = "it" if count == 1 else f"all {count} parts"
+            return f"run on replay; {what} ended as the plan wants"
         names = ", ".join(f"`{name}`" for name in wrong)
         return (
             f"run on replay; **{len(wrong)} of {count} parts did not end as the plan wants: "
@@ -58,7 +61,10 @@ class Pilot:
         )
 
     def trials(self) -> dict[str, Part]:
-        """The stories with a trial of their own, so that no attempt is counted twice."""
+        """The stories with a trial of their own, so that no attempt is counted twice. In G1 these
+        are packs, and not every pack comes as far as a trial."""
+        if self.id == G1:
+            return {pack["id"]: pack for pack in self.parts[G1]["packs"] if pack.get("attempts")}
         return {name: part for name, part in self.parts.items() if name not in self.trial_of}
 
 
@@ -67,7 +73,7 @@ def read_pilot(path: Path, name: str) -> Pilot:
         value, stories = load_stored(path), load_stories().stories
     except ExperimentError as error:
         raise FinalError("ERR_FINAL_RESULT", f"{path.name}: {error.message}") from error
-    names = tuple(story.id for story in stories) if name == E6 else SUITE_A
+    names = {E6: tuple(story.id for story in stories), G1: (G1,)}.get(name, SUITE_A)
     parts: Mapping[str, Part] = value["parts"]
     if set(parts) != set(names):
         raise FinalError(
@@ -125,12 +131,13 @@ def _end(end: Part) -> str:
 
 
 def accounting(pilot: Pilot) -> str:
-    """The attempts of the trials of E6, version by version. The stored result has the tokens of a
-    whole trial as one number."""
+    """The attempts of the trials of E6 or G1, version by version. The stored result has the tokens
+    of a whole trial as one number."""
     ends = counted(pilot)
-    names = {name: part["title"] for name, part in pilot.parts.items()}
+    trials = pilot.trials()
+    names = {name: part["title"] for name, part in trials.items()}
     rows = []
-    for name, part in pilot.trials().items():
+    for name, part in trials.items():
         for version, found in part["attempts"].items():
             count = Counter(found)
             rows.append(
@@ -143,19 +150,20 @@ def accounting(pilot: Pilot) -> str:
             )
     columns = ("Trial", "Version", "Attempts", "Solved", "Failed", "Timed out", "Crashed")
     same = [
-        f"“{names[story]}” goes on from the trial of “{names[other]}”, so its attempts are "
-        "counted there."
+        f"“{pilot.parts[story]['title']}” goes on from the trial of “{names[other]}”, so its "
+        "attempts are counted there."
         for story, other in pilot.trial_of.items()
     ]
     bills = [
         f"“{names[name]}”: {md.amount(part['bill']['tokens'])} tokens"
-        for name, part in pilot.trials().items()
+        for name, part in trials.items()
     ]
+    name = pilot.id.upper()
     return "\n\n".join(
         (
-            f"### E6: {md.amount(ends.total())} attempts counted in {len(pilot.trials())} trials",
+            f"### {name}: {md.amount(ends.total())} attempts counted in {len(trials)} trials",
             md.table(columns, rows),
-            " ".join(same),
+            *([" ".join(same)] if same else []),
             "The result keeps the tokens of a whole trial and of the critic of the change as one "
             f"number: {'; '.join(bills)}. The played model costs nothing, so there is no money "
             "here.",
