@@ -1114,7 +1114,8 @@ so a link is another base. It reads at most 8 MiB for that (`ERR_CHANGE_TOO_LARG
 cannot say it (`ERR_UNAVAILABLE`). A version with one file of Ring 0 is refused, changed or not (`ERR_RING0`). `promotion.check_part` then starts `python -m harness_eval.core` in place of the kit, for at most
 three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval` and `scripts`, so every change of a judge makes old receipts worthless. Its answer also has
 `base_commit`, the commit that the change was judged on. Without one the kernel writes no receipt, and an old receipt without one counts for nothing. `not_judged` is the number of tests that cannot
-run behind its wall, `not_judged_tests` the names of the first 200, and `not_run` the languages that nobody has started. The judge ends with its kernel, and it ends what the code of the change has
+run behind its wall, `not_judged_tests` the names of the first 200, and `not_run` the languages that nobody has started. `not_noticed` names the places in the new lines where no new test has noticed a
+small mistake, and `known_before` how many mistakes only old tests noticed, with their files. A judge that does not say these two leaves them out of the receipt. The judge ends with its kernel, and it ends what the code of the change has
 started, also programs that have left their family, before it answers. How it believes its test programs stands in D69 and in the guide `docs/guides/CORE-CHANGES.md`.
 
 **A person merges a change of the core, and the kernel sees it (M5.3, D57).** It never writes into the checkout. `promotion.start_shadow` looks which version stands there. The old one: the change waits

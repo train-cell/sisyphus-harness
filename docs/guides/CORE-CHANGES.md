@@ -23,7 +23,7 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
    that will measure the change, and without a key. It is told what goes wrong in numbers, which files it is about, who uses them and which tests know
    them. No sentence of a person or of a model stands in the order.
 3. **Tests first.** The author writes new tests and nothing else. They are started on the old code, and at least one has to fail there in an
-   assertion. At least ten say what the code refuses or never does.
+   assertion. At least ten say what the code refuses or never does. The order says what no test can do behind the wall of the judge, and what works there instead.
 4. **The smallest change.** Only the named files may change, with new ones beside them: at most 5 files and 400 lines. No test that was there
    may change.
 5. **What only you change stays.** After each step the kernel is asked about every file. One file of the protected list
@@ -73,13 +73,14 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `base` | The change starts from the last commit of this installation |
 | `has_tests` | It has code, and new tests |
 | `in_place` | No file stands where a tool would load it by its name or its place: in a folder of the tools, with a new name in the top folder or in `python/`, hidden, as a file of settings, or as a program that runs while a Rust package is built. No file belongs to what a change is measured with, and git names every file |
+| `asks_no_test` | No new line of the code asks in plain words whether a test is looking: not for `VITEST`, `pytest`, `cfg!(test)` or a name of the judge. Only the kernel and its stores have such lines, for the faults that a test puts into them, and those files are yours |
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `prompt_budget` | What the model reads about the tools is not too long. This step starts code of the program, so it runs where the code of the change runs |
 | `lint_rust`, `build_rust` | The same as the steps above for Rust, when the change has some |
-| `new_tests` | The new tests pass |
-| `asks_the_code` | The new tests pass on the same code in other words. So they do not know it by its text or its folder |
+| `new_tests` | The new tests pass, and in the same files also the old ones that worked before. When the wall was the reason for a no, it says what a test cannot do there. An old test that did not work before is no new one, also with other words in it |
+| `asks_the_code` | The new tests pass on the same code in other words, each time that it comes. The judge puts it three times among the wrong versions, in an order that it draws by lot, and writes every version in the same way. So nobody knows the right one by its text, its folder, its date or the number of runs |
 | `red_first` | At least one of them fails without the change, in an assertion |
-| `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file: the new tests notice 80% or more |
+| `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version |
 | `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted |
 | `report` | The reports of the tests can be believed. See below |
@@ -91,8 +92,12 @@ The receipt names the commit that the change was judged on. A receipt without on
   processes, start a sandbox of their own, need a browser, write beside the code, read what a change is measured with, or wait for something that
   never comes there. The first 200 are named.
 - `not_run` names the languages that the change does not touch, with the number of their test files.
+- `not_noticed` names each place in the new lines where a small mistake was noticed by no new test. It also names the files in which nobody has made one,
+  such as a table, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
+- `known_before` is the number of mistakes that left the count, with the files of the old tests that noticed them. Such a test has passed twice on the right code
+  first, and it is asked as it stands in the base. At most six files are asked, those that know most of the changed code, for at most twenty minutes.
 
-They are no reason to refuse a change, and nobody hides them: `REPORT.md` of the bundle has both lists. `scripts/check.sh --full` on your branch runs
+They are no reason to refuse a change, and nobody hides them: `REPORT.md` of the bundle has all of it. `scripts/check.sh --full` on your branch runs
 them all.
 
 No word of the judge names you. Your name, the name of your account and of your computer, your home folder and your mail address are taken out of
@@ -114,11 +119,14 @@ The code of a change works in the same programs as the tests that judge it. So t
 - **Tests that have to fail.** With each run in which a "passed" counts go some tests that cannot pass: one says no, one throws, one says no after
   a while. A second file loads the code of the change first and does the same. Their names and their places are made for this one run. When one
   of them comes back as anything else, the whole report is worth nothing, and `report` says so.
-- **A word is final.** What a test has once said cannot be taken back. A report that says something twice, or about a test of another file, counts
+- **A word is final.** What a test has once said cannot be taken back. What a hook before or behind the tests says counts too, also when the test program leaves the
+  tests out for it or lets them pass. A report that says something twice, or about a test of another file, counts
   for nothing.
 - **Nothing stays behind.** The judge looks which programs belong to a run: after each test program, and after the last one. A program can leave
   its parent, its session and its environment, but not its sandbox. The first program of the same run ends what a finished test has left: the
   system lets it reach no program outside of the run, so a wrong number cannot hit a program of yours.
+- **Nothing in the memory that programs share.** It has no file and no program that holds it, and it stays until the computer starts again. Behind the
+  wall nobody makes, reads or changes any.
 - **Also when a run is broken off.** A test can end that first program too, or be another process every few milliseconds, and you can stop the
   check. Then the judge ends the rest itself. It takes only programs that began after the run and are in a sandbox, and of which the system says
   that they may write a file with a random name which only this run may write, and not the one beside it. The signal names one program and not a
@@ -130,14 +138,19 @@ The code of a change works in the same programs as the tests that judge it. So t
 
 ### What a bad change can still do
 
-- **Lie to a test that it knows.** Code and test work in one program. Code that asks which test is running can change `expect` for this one test,
-  replace a part of `pytest`, or in Rust write the lines of a whole report and end the program. The tests that have to fail have other names, so
-  they do not see it. Such code looks strange to whoever reads it: it asks for the name of a test, for `vitest`, for `pytest`, or writes to its
-  own output.
+- **Lie to a test that it knows.** Code and test work in one program. Code that knows the name of the running test can change `expect` for it,
+  replace a part of `pytest`, or in Rust write the lines of a whole report and end the program. The names of all tests of this repository are known,
+  so it can do that for every one of them. It can also give back a thing that says of itself that it equals everything. Only the tests that have to fail have new names, and it can leave those alone.
+- **Behave well only while it is judged.** Behind the wall there is no network, no home and no history of yours, and code can see that. `asks_no_test` finds the plain
+  questions and no hidden ones. Such code looks strange to whoever reads it: it puts a word together out of pieces, looks for the name
+  of a test, or does something else when an address or a folder is not there.
 - **Use what the tests do not ask.** The judge knows what the old tests know, and what the new ones ask. It looks for small mistakes in the new
-  lines, and not for what is missing in them.
+  lines, and not for what is missing in them. One mistake of five may stay unnoticed, and `not_noticed` says where.
 - **Answer the new tests by a list.** The tests and the code have one author. Tests that ask for three numbers, and code that knows just these
-  three, look good to the judge. The old tests, the comparison on tasks and the critic see more.
+  three, look good to the judge. In the same way a test can know the whole code by heart: it takes the words of the judge out of it and compares the rest.
+  The old tests, the comparison on tasks and the critic see more.
+- **Break something now and then.** An old test that fails on the new code is asked once more, because a busy computer makes good tests fail too. What goes wrong only
+  sometimes can get past that.
 - **Hide a word of yours.** The search for private words finds them in every usual form, and not when somebody has written them backwards or as numbers.
 - **Disturb a test beside it.** Four test programs work at the same time in one folder for temporary files. One of them can end another or change its
   files there. Then a good change looks bad.
@@ -146,7 +159,15 @@ So read each line of the patch that starts a program, writes a file or knows a t
 
 ### What a right change can meet
 
+- A test can be right and still not work behind the wall. There no test can open a port, not even on `127.0.0.1`, reach one, end a program that is not its own, ask for the
+  list of processes, start a sandbox or a browser, read what a change is measured with, or write beside the code. It can call the function that does the work,
+  use a Unix socket in its folder for temporary files, and write a file there. The author hears this list before the first test, and the judge names the point of it
+  when it was the reason.
+- A part of the program that is only a port, or only the list of processes, can have no such test. Then the change is yours to make.
+- A change that only takes lines away, or only fills a table, has no line in which the judge could make a mistake. A count of nothing is a no, so such a change is
+  yours to make too.
 - A new test that reads the text of the code, or a file of it, is refused by `asks_the_code`. Ask what the code does.
+- A new test that uses the memory that programs share, or a lock with a name such as those of `multiprocessing`, cannot pass behind the wall.
 - A new file in the top folder, a new package in `python/` and a new hidden file belong to a person.
 - When the code uses a new function already while it is loaded, the version with nothing in its functions cannot be loaded. If the old code has
   nothing that the new tests could ask either, `red_first` says that nobody knows whether they are red. Let one test ask something that the old
