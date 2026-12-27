@@ -43,6 +43,34 @@ struct Running {
     opened: Vec<PathBuf>,
     /// The effect that it is for its run, once that is written down.
     effect_id: Option<String>,
+    /// The real folder of its project, and what it does there.
+    works: Option<(PathBuf, Hand)>,
+}
+
+/// What a command does in its project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Reads,
+    Changes,
+    /// A container that only reads.
+    Container,
+    ContainerThatChanges,
+}
+
+impl Hand {
+    const fn is_container(self) -> bool {
+        matches!(self, Self::Container | Self::ContainerThatChanges)
+    }
+
+    const fn changes(self) -> bool {
+        matches!(self, Self::Changes | Self::ContainerThatChanges)
+    }
+
+    /// Docker opens each place of the project by its name, some time after the kernel has looked at it. Whoever can change the project could
+    /// lead that name to a folder outside meanwhile.
+    const fn disturbs(self, other: Self) -> bool {
+        self.is_container() && other.changes() || other.is_container() && self.changes()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -143,6 +171,30 @@ impl Entry {
         if let Some(running) = locked(&self.commands).running.get_mut(&self.number) {
             running.opened = folders;
         }
+    }
+
+    /// Says what the command does in the folder of its project from now on until it has ended. A container and a command that can change the
+    /// same folder do not work at the same time, so the second one is told to come again.
+    pub fn works_in(&self, folder: &Path, hand: Hand) -> Result<(), KernelError> {
+        let mut commands = locked(&self.commands);
+        let is_disturbed = commands.running.iter().any(|(number, other)| {
+            let works = other.works.as_ref();
+            *number != self.number
+                && works.is_some_and(|(place, theirs)| {
+                    hand.disturbs(*theirs) && crate::places::overlap(folder, place)
+                })
+        });
+        if is_disturbed {
+            return Err(KernelError::paused(if hand.is_container() {
+                "a command that can change this project still runs, so no container starts here; ask again when it has ended"
+            } else {
+                "a container works in this project, so no command that can change it starts; ask again when it has ended"
+            }));
+        }
+        if let Some(running) = commands.running.get_mut(&self.number) {
+            running.works = Some((folder.to_path_buf(), hand));
+        }
+        Ok(())
     }
 
     /// Says which effect the command is. See [`Guards::effects_running`].
@@ -376,6 +428,7 @@ impl Guards {
             stop: stop.clone(),
             opened: Vec::new(),
             effect_id: None,
+            works: None,
         };
         commands.running.insert(number, running);
         Ok(Entry {

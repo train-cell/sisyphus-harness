@@ -378,6 +378,23 @@ fn the_warden_ends_with_its_command_and_the_folder_is_gone() {
     assert!(!seen.exists());
 }
 
+/// The temporary files of a command lie in the folder too, and it can give them names that fill a whole path.
+#[test]
+fn no_name_that_a_command_gives_keeps_the_folder_there() {
+    let place = place();
+    let mut seen = PathBuf::new();
+    let text = format!(
+        "long={}; cd \"$HOME/..\" && /bin/mkdir $long && cd $long && : > $long && echo made",
+        "α".repeat(255)
+    );
+    let outcome = place
+        .run_and(&text, |folder| folder.clone_into(&mut seen))
+        .unwrap();
+    assert_eq!(outcome.end, End::Exited(0), "{outcome:?}");
+    assert_eq!(outcome.stdout, b"made\n");
+    assert!(!seen.exists(), "{:?}", fs::read_dir(seen.join("in")));
+}
+
 /// Without its warden a command would outlive the kernel, so it does not go on.
 #[test]
 fn a_command_does_not_go_on_without_its_warden() {

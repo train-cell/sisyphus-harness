@@ -43,8 +43,8 @@ export class Paper {
     return this.#out.text;
   }
 
-  /** What the command is called with. Nobody sits at its keyboard, because the keys belong to the interface. */
-  invocation(given: Given = NOTHING_GIVEN): Invocation {
+  /** What the command is called with, and what it finds in its pipe. Nobody sits at its keyboard, because the keys belong to the interface. */
+  invocation(given: Given = NOTHING_GIVEN, input = ""): Invocation {
     const { form, io, kernel, look, cwd, stop, onNote } = this.#options;
     let tone: Tone = "warn";
     const stderr = new Sheet((line) => {
@@ -54,7 +54,7 @@ export class Paper {
       onNote(text.replace(/^· /, ""), tone);
     });
     const stdin = new PassThrough();
-    stdin.end();
+    stdin.end(input);
     return {
       given,
       kernel,

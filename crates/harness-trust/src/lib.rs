@@ -10,6 +10,8 @@ pub mod error;
 pub mod paths;
 #[cfg(unix)]
 pub mod permission;
+#[cfg(unix)]
+pub mod place;
 pub mod redact;
 #[cfg(unix)]
 pub mod rules;

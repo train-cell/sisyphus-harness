@@ -4,6 +4,7 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import {
+  browserTool,
   type HelperDesk,
   helperTool,
   noteTool,
@@ -18,6 +19,7 @@ import {
   withPrepare,
 } from "@harness/tools";
 import { memoryProgramOf } from "../web/memory.ts";
+import type { RunBrowser } from "./browser.ts";
 import { type FeatureFlag, isOn } from "./flags.ts";
 
 export interface OwnToolsGiven {
@@ -31,6 +33,8 @@ export interface OwnToolsGiven {
   readonly helpers: HelperDesk | null;
   /** Null for a run that may not propose a job. */
   readonly calendar: ScheduleDesk | null;
+  /** Null for a run that may have none. */
+  readonly browser: RunBrowser | null;
   /** Hears of each search in the notes, also of one that a script makes. */
   readonly watchSearch?: WatchSearch;
 }
@@ -39,9 +43,12 @@ export class OwnTools {
   readonly tools: readonly Tool[];
   readonly #uses = new Map<string, number>();
   readonly #memory: ReturnType<typeof memoryProgramOf>;
+  readonly #browser: RunBrowser | null;
 
   constructor(given: OwnToolsGiven) {
-    const { appHome, modelId, isLocal, flags, system, helpers, calendar, watchSearch } = given;
+    const { appHome, modelId, isLocal, flags, system, helpers, browser, calendar, watchSearch } =
+      given;
+    this.#browser = browser;
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
@@ -56,6 +63,7 @@ export class OwnTools {
               .length > 0,
         }),
       schedule: () => (calendar === null ? null : scheduleTool(calendar)),
+      browser: () => (browser === null ? null : browserTool(browser)),
       helper: () => (helpers === null ? null : helperTool(helpers)),
     };
     const names = (Object.keys(all) as OwnTool[]).filter((name) =>
@@ -73,7 +81,9 @@ export class OwnTools {
   }
 
   async close(): Promise<void> {
-    await this.#memory?.close();
+    // Both, also when the first one cannot be closed.
+    const ends = await Promise.allSettled([this.#browser?.close(), this.#memory?.close()]);
+    for (const end of ends) if (end.status === "rejected") throw end.reason;
   }
 
   #counted(flag: string, tool: Tool): Tool {

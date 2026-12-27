@@ -33,6 +33,8 @@ export type Texts = Readonly<Record<string, string>>;
 
 /** Who decides after the gate: the owner, or nobody but the gate (Ring 2A with the switch of the owner). */
 type Decides = "owner" | "automatic";
+/** The way in which the owner says yes, when it is another one than the usual. */
+type SaysYes = () => Promise<void>;
 
 /** The place of a version of the harness's own parts: a skill, a policy or a context, in ring 2A when the test names no other ring. */
 export function placeOf(artifact_id: string, ring: Place["ring"] = "ring_2a"): Place {
@@ -317,11 +319,12 @@ export class Changes {
     return sha256;
   }
 
-  async #watch(id: string, project: string, decides: Decides = "owner"): Promise<void> {
-    await this.decide(id, "accept", decides);
-    if (decides === "owner") {
+  async #watch(id: string, project: string, decides: Decides | SaysYes = "owner"): Promise<void> {
+    const isAutomatic = decides === "automatic";
+    await this.decide(id, "accept", isAutomatic ? "automatic" : "owner");
+    if (!isAutomatic) {
       await this.step("promotion.start_shadow", id, project);
-      await this.yes(id);
+      await (decides === "owner" ? this.yes(id) : decides());
     }
     await this.step("promotion.start_shadow", id, project);
   }
@@ -351,8 +354,8 @@ export class Changes {
     return sha256;
   }
 
-  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. */
-  async wins(id: string, decides: Decides = "owner"): Promise<void> {
+  /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. A function in `decides` is how the owner says yes to it. */
+  async wins(id: string, decides: Decides | SaysYes = "owner"): Promise<void> {
     await this.#watch(id, PILOT, decides);
     await this.#toTrial(id);
     while ((await this.story(id)).status === "canary") {

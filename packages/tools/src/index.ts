@@ -36,6 +36,15 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
+export {
+  type BrowserDesk,
+  browserTool,
+  type KeptPicture,
+  type OpenedPage,
+  oncePerHost,
+  type PictureSize,
+  type ReadPage,
+} from "./own/browser.ts";
 export { HELPER_MS, type Helped, type HelperDesk, helperTool } from "./own/helper.ts";
 export type { MemoryDesk } from "./own/memory.ts";
 export { type NoteDesk, noteTool } from "./own/note.ts";

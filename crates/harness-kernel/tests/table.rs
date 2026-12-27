@@ -35,6 +35,10 @@ const ADDED: &[(&str, &str)] = &[
     ("codeidx.talk_server", "M1.6"),
     ("ledger.outbox_pending", "M1.8"),
     ("trust.device_list", "M6.2"),
+    ("trust.place_add", "M8.2"),
+    ("trust.place_list", "M8.2"),
+    ("trust.place_remove", "M8.2"),
+    ("trust.run_place", "M8.2"),
     ("trust.webhook_verify", "M6.2"),
     ("trust.redact", "M6.2"),
     ("trust.redact_many", "M7.1"),
@@ -317,8 +321,8 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 #[test]
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
-    // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
-    // commands keeps a digest of each request and the whole answer, the two that talk with a program which remembers what was said,
+    // whose key is its content (`store.put_blob`), the one that ends the kernel, the three that carry a secret, because the log of
+    // commands keeps a digest of each request and the whole answer, the one that takes a place away, the two that talk with a program which remembers what was said,
     // the two that talk with a provider, which would bill the same question again, and the three of a measurement, which lives in the
     // memory of its connection.
     let not_safe: Vec<&str> = METHODS
@@ -333,6 +337,8 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
             "ability.begin_exam",
             "ability.judge",
             "ability.end_exam",
+            "trust.place_add",
+            "trust.place_remove",
             "trust.secret_set",
             "trust.device_pair",
             "codeidx.open_server",

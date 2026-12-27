@@ -2,7 +2,9 @@
 
 use crate::facts::{Gap, GapKind, Kind, Language, Symbol};
 use crate::index::Index;
-use crate::meaning::{File, Id, Meaning};
+use crate::kin::{Makers, Seen};
+use crate::meaning::{File, Id, Meaning, Meant};
+use crate::names::Words;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -91,18 +93,26 @@ impl<'a> Graph<'a> {
                     }
                 }
             }
+            let mut known: HashMap<Words, Meant> = HashMap::new();
             for one in &file.facts.uses {
-                let meant = self.meaning.meant(at, one);
+                let words = self.meaning.words(at, one);
+                let meant = known.entry(words);
+                let meant = meant.or_insert_with(|| self.meaning.meant(at, one));
                 if meant.is_open {
-                    let name = (file.language, one.name.as_str());
-                    self.common.entry(name).or_insert_with(|| Gap {
-                        path: file.path.to_owned(),
-                        kind: GapKind::CommonName,
-                        line: one.line,
-                    });
+                    // The use can have another name for it: `from a import f as g`.
+                    let left_out = meant.left_out.iter();
+                    let names = left_out.map(|id| self.meaning.symbol(*id).name.as_str());
+                    for name in names.chain([one.name.as_str()]) {
+                        let name = (file.language, name);
+                        self.common.entry(name).or_insert_with(|| Gap {
+                            path: file.path.to_owned(),
+                            kind: GapKind::CommonName,
+                            line: one.line,
+                        });
+                    }
                 }
-                let sure = meant.sure.into_iter().map(|to| (to, true));
-                for (to, is_sure) in sure.chain(meant.guesses.into_iter().map(|to| (to, false))) {
+                let sure = meant.sure.iter().map(|to| (*to, true));
+                for (to, is_sure) in sure.chain(meant.guesses.iter().map(|to| (*to, false))) {
                     // A function that calls itself is no caller that a change could surprise.
                     if one.from != Some(to.1) || to.0 != at {
                         self.users.entry(to).or_default().push(Edge {
@@ -117,14 +127,13 @@ impl<'a> Graph<'a> {
     }
 
     /// Who uses a symbol. Whoever names a class uses its constructor.
-    fn users_of(&self, to: Id) -> Vec<Edge> {
+    fn users_of(&self, to: Id, makers: &Makers) -> Vec<Edge> {
         let users = |to: &Id| self.users.get(to).into_iter().flatten().copied();
-        let (own, below) = self.meaning.makers(to);
-        let guesses = below.iter().flat_map(users).map(|edge| Edge {
+        let guesses = makers.below.iter().flat_map(users).map(|edge| Edge {
             is_sure: false,
             ..edge
         });
-        let sure = users(&to).chain(own.iter().flat_map(users));
+        let sure = users(&to).chain(makers.own.iter().flat_map(users));
         sure.chain(guesses).collect()
     }
 
@@ -210,11 +219,13 @@ impl<'a> Graph<'a> {
         let mut hits: BTreeMap<Place, Hit> = BTreeMap::new();
         let mut layer: Vec<(Id, bool)> = start.iter().map(|to| (*to, true)).collect();
         let mut more: BTreeSet<Gap> = BTreeSet::new();
+        let mut seen = Seen::default();
         for hop in 1..=hops.clamp(1, 2) {
             let mut next = Vec::new();
             for (to, was_sure) in layer {
-                more.extend(self.unseen(to));
-                for edge in &self.users_of(to) {
+                let makers = self.meaning.makers(to, was_sure, &mut seen);
+                more.extend(self.unseen(to, &makers));
+                for edge in &self.users_of(to, &makers) {
                     let is_inside = edge
                         .from
                         .1
@@ -270,15 +281,16 @@ impl<'a> Graph<'a> {
     }
 
     /// What is known to be unknown about the users of one symbol.
-    fn unseen(&self, of: Id) -> Vec<Gap> {
+    fn unseen(&self, of: Id, makers: &Makers) -> Vec<Gap> {
         let (file, symbol) = (&self.files()[of.0], self.symbol(of));
-        let common = self.common.get(&(file.language, symbol.name.as_str()));
+        let names = std::iter::once(symbol.name.as_str()).chain(makers.names.iter().copied());
+        let common = names.filter_map(|name| self.common.get(&(file.language, name)));
         let implicit = self.meaning.is_implicit(of).then(|| Gap {
             path: file.path.to_owned(),
             kind: GapKind::ImplicitUse,
             line: symbol.first_line,
         });
-        common.cloned().into_iter().chain(implicit).collect()
+        common.cloned().chain(implicit).collect()
     }
 
     fn say_what_is_missing(
@@ -347,14 +359,27 @@ impl<'a> Graph<'a> {
             .copied()
             .filter(|to| self.symbol(*to).kind != Kind::Function)
             .collect();
-        for holder in holders {
-            let (file, own) = (holder.0, self.symbol(holder));
+        // All of them have the same name, so one look at each of their files is enough.
+        for of_file in holders.chunk_by(|one, other| one.0 == other.0) {
+            let file = of_file[0].0;
+            let mut lines: Vec<(u32, u32)> = of_file
+                .iter()
+                .map(|to| (self.symbol(*to).first_line, self.symbol(*to).last_line))
+                .collect();
+            lines.sort_unstable();
+            // The furthest end of all that begin until here.
+            let mut end = 0;
+            for (_, last) in &mut lines {
+                end = end.max(*last);
+                *last = end;
+            }
             let inside = (0_u32..)
                 .zip(&self.files()[file].facts.symbols)
                 .filter(|(_, symbol)| {
-                    symbol.first_line >= own.first_line
-                        && symbol.last_line <= own.last_line
-                        && symbol.container.contains(&own.name)
+                    let before = lines.partition_point(|(first, _)| *first <= symbol.first_line);
+                    before > 0
+                        && symbol.last_line <= lines[before - 1].1
+                        && symbol.container.contains(last)
                 });
             found.extend(inside.map(|(nth, _)| (file, nth)));
         }
@@ -363,3 +388,6 @@ impl<'a> Graph<'a> {
         found
     }
 }
+
+#[cfg(test)]
+mod tests;

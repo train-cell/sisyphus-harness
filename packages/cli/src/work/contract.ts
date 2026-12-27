@@ -81,6 +81,8 @@ export interface ContractParts {
   readonly hasServers?: boolean;
   /** Whether the run may propose a job to the person (`schedule`). Never for the work of a job. */
   readonly mayPropose?: boolean;
+  /** The switch of the browser is on, and this is a run of a person. A plan never has it. */
+  readonly hasBrowser?: boolean;
   /** Only tools of these kinds. Absent: all that the mode allows. */
   readonly kinds?: readonly Kind[] | undefined;
 }
@@ -90,10 +92,12 @@ export function classesFor(
   mode: Mode,
   {
     hasServers = false,
+    hasBrowser = false,
     mayPropose = false,
     kinds,
-  }: Pick<ContractParts, "hasServers" | "mayPropose" | "kinds">,
+  }: Pick<ContractParts, "hasServers" | "hasBrowser" | "mayPropose" | "kinds">,
 ): Kind[] {
+  const changes = mode !== "plan";
   const classes: readonly Kind[] = [
     "read",
     "search",
@@ -102,9 +106,10 @@ export function classesFor(
     "shell",
     "code",
     "agent",
-    ...(mode === "plan" ? [] : (["edit", "write", "test"] as const)),
+    ...(changes ? (["edit", "write", "test"] as const) : []),
+    ...(changes && hasBrowser ? (["browser"] as const) : []),
     ...(hasServers ? (["mcp"] as const) : []),
-    ...(mayPropose && mode !== "plan" ? (["cron"] as const) : []),
+    ...(changes && mayPropose ? (["cron"] as const) : []),
   ];
   // The checks at the end are no tool of the model, so their kind stays.
   return classes.filter((kind) => kinds === undefined || kind === "test" || kinds.includes(kind));

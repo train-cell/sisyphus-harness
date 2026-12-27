@@ -1,5 +1,6 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
+import { acp } from "./commands/acp.ts";
 import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchModel } from "./commands/bench-model.ts";
@@ -35,6 +36,7 @@ import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
+import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import { pluginAdd, pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
@@ -44,6 +46,7 @@ import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
+import { grow } from "./grow/grow.ts";
 import { EVOLVING } from "./history/commands.ts";
 import { PLUGINS } from "./plugins/commands.ts";
 import { tui } from "./tui/command.ts";
@@ -80,6 +83,7 @@ export const COMMANDS: readonly Command[] = [
   external,
   externalOn,
   externalOff,
+  acp,
   gateway,
   gatewayToken,
   gatewayTokens,
@@ -92,6 +96,7 @@ export const COMMANDS: readonly Command[] = [
   gatewayAnswer,
   flags,
   flagsSet,
+  grow,
   learn,
   learnYes,
   learnOn,
@@ -99,6 +104,9 @@ export const COMMANDS: readonly Command[] = [
   sandbox,
   sandboxOpen,
   sandboxClose,
+  placesAdd,
+  placesList,
+  placesRemove,
   models,
   modelsFind,
   modelsAdd,

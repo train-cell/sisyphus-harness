@@ -204,6 +204,8 @@ export const useSettingsWords = wordsOf(
           tool_server: "The address of the tool server",
           anywhere: "Wherever that program wants",
           feeds: "Public lists of releases",
+          allowed_hosts: "Only the hosts that you allow in a run",
+          stored_computers: "Only the computers that you have stored as a place",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -260,6 +262,18 @@ export const useSettingsWords = wordsOf(
             title: "Radar of releases",
             sends: "A plain request for each public list. No text of yours.",
             off: "Turn the switch off.",
+          },
+          browser: {
+            title: "Browser of a run",
+            sends:
+              "What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.",
+            off: "Turn the switch off.",
+          },
+          other_computers: {
+            title: "Commands on another computer",
+            sends:
+              "The words of a command and the settings that you have named for that computer, encrypted. To find it, your computer asks a DNS server for its address, and that server sees its name. You are asked before each command. What the command does there is held back by nothing of ours.",
+            off: "Turn the switch off, or remove the place.",
           },
           home_network: {
             title: "Your phone, over the home network",
@@ -1144,6 +1158,8 @@ export const useSettingsWords = wordsOf(
           tool_server: "Τη διεύθυνση του διακομιστή εργαλείων",
           anywhere: "Όπου θέλει εκείνο το πρόγραμμα",
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
+          allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
+          stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1200,6 +1216,18 @@ export const useSettingsWords = wordsOf(
             title: "Ραντάρ για νέες εκδόσεις",
             sends: "Ένα απλό αίτημα για κάθε δημόσια λίστα. Κανένα κείμενό σου.",
             off: "Κλείσε τον διακόπτη.",
+          },
+          browser: {
+            title: "Φυλλομετρητής μιας εκτέλεσης",
+            sends:
+              "Όσα ζητά μια σελίδα, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          other_computers: {
+            title: "Εντολές σε άλλον υπολογιστή",
+            sends:
+              "Τα λόγια μιας εντολής και τις ρυθμίσεις που έχεις ορίσει για εκείνον τον υπολογιστή, κρυπτογραφημένα. Για να τον βρει, ο υπολογιστής σου ζητά τη διεύθυνσή του από έναν διακομιστή DNS, που βλέπει το όνομά του. Σε ρωτά πριν από κάθε εντολή. Ό,τι κάνει η εντολή εκεί δεν το περιορίζει τίποτα δικό μας.",
+            off: "Κλείσε τον διακόπτη ή βγάλε τη θέση.",
           },
           home_network: {
             title: "Το τηλέφωνό σου, από το δίκτυο του σπιτιού",

@@ -17,7 +17,7 @@ import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
-import { limitsOf, takenOver } from "../runs.ts";
+import { eventsOf, limitsOf, takenOver } from "../runs.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import type { Asked, Sitting } from "../work/approver.ts";
@@ -355,20 +355,6 @@ export class Task {
       this.#begun.resolve(null);
       this.#ended.resolve();
     }
-  }
-}
-
-/** The events of a run until now, or until one of them. */
-async function* eventsOf(
-  system: KernelClient,
-  run_id: string,
-  last = Number.POSITIVE_INFINITY,
-): AsyncGenerator<RunEvent> {
-  for (let after_seq = 0; after_seq < last; ) {
-    const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
-    for (const event of page.events) if (event.run_seq <= last) yield event;
-    after_seq = page.last_seq;
-    if (page.events.length === 0 || after_seq >= page.head_seq) return;
   }
 }
 

@@ -347,6 +347,8 @@ fn ring0_of_a_checkout_is_never_written() {
         "Cargo.toml",
         "crates",
         "docs/extra/a",
+        // A Mac disk takes this for `harness-kernel.rs`, and what is built from it for the kernel.
+        "crates/harness-edit/src/bin/harneẞ-kernel.rs",
     ] {
         assert_eq!(refused(&guard, path, Access::Write), Code::Ring0, "{path}");
     }

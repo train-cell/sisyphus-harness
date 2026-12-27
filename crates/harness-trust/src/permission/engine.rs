@@ -268,7 +268,7 @@ impl Engine {
         }
         let needs_target = matches!(
             permission,
-            P::SecretUse | P::GatewaySend | P::CronRegister | P::RemoteShell
+            P::SecretUse | P::GatewaySend | P::CronRegister | P::ContainerRun | P::RemoteShell
         );
         if needs_target && target.is_none_or(|target| target.trim().is_empty()) {
             return Decision::deny(UNKNOWN, "the request names no target");

@@ -22,6 +22,8 @@ export interface Question {
   readonly inKernel: boolean;
   /** How long this command may take, as the kernel hears it again at the start. Without it the kernel has its own time. */
   readonly wallMs?: number;
+  /** A hook wants somebody to look at this one, whatever was answered before. */
+  readonly byHook?: true;
   /** The command is a job: the kernel asks for the approval of a job, which no yes to a command gives. */
   readonly background?: boolean;
 }

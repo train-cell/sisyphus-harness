@@ -4,7 +4,7 @@
 use super::guarded::{once, once_with};
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
-use super::{Context, decode, id_param, only_keys};
+use super::{Context, decode, id_param, only_keys, place_run};
 use crate::change_answers;
 use crate::errors::KernelError;
 use crate::proposed_jobs;
@@ -58,8 +58,10 @@ struct CreateAsk {
 /// is open the first one is the answer, and there are never two answers for one action. A person can always answer: what a review has said about
 /// it before is void from now on. When a person has said yes to exactly this and nobody has used it, that yes is the answer.
 pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let ask: CreateAsk = decode(params)?;
+    let mut ask: CreateAsk = decode(params)?;
     let app = context.app;
+    // A question about another place has one form, and the kernel gives it that form.
+    let place = place_run::place_of(context, &mut ask.command)?;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
     let decision = judge.engine.check_value(&ask.command.request);
@@ -107,7 +109,10 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            if let Some(place) = &place {
+                place_run::bind(&mut action, place, &ask.command)?;
+            }
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {

@@ -241,3 +241,17 @@ const STEP_MS = 250;
 /** Enough of the ID to type. The kernel's own IDs begin with the same word. */
 export const shortId = (run: Pick<RunSummary, "run_id">): string =>
   run.run_id.replace(/^run-(?=[0-9a-f]{12})/, "").slice(0, 12);
+
+/** The events of a run until now, or until one of them. */
+export async function* eventsOf(
+  system: Pick<KernelClient, "call">,
+  run_id: string,
+  last = Number.POSITIVE_INFINITY,
+): AsyncGenerator<ContractTypes["RunEvent"]> {
+  for (let after_seq = 0; after_seq < last; ) {
+    const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
+    for (const event of page.events) if (event.run_seq <= last) yield event;
+    after_seq = page.last_seq;
+    if (page.events.length === 0 || after_seq >= page.head_seq) return;
+  }
+}

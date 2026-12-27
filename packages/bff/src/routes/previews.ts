@@ -6,7 +6,7 @@ import { documentOf } from "../preview/document.ts";
 import { PREVIEW_PATH, type Previews } from "../preview/previews.ts";
 import type { Session } from "../sessions.ts";
 import { type FrameWish, type NewPreview, PREVIEW_KINDS, PREVIEW_LETTERS } from "../wire.ts";
-import { pictureIn } from "./files.ts";
+import { keptPictureIn, pictureIn } from "./files.ts";
 import {
   type App,
   answer,
@@ -40,6 +40,12 @@ async function wishIn({ fields }: Input, server: Server, session: Session): Prom
   const { theme, language } = fields;
   if (theme !== "dark" && theme !== "light") throw badRequest("theme has to be dark or light");
   if (language !== "en" && language !== "el") throw badRequest("language has to be en or el");
+  if (fields.kind === "picture" && fields.sha256 !== undefined) {
+    if (fields.path !== undefined) throw badRequest("a picture is a path or a sha256, not both");
+    const sha256 = textIn(fields, "sha256", 128);
+    const text = await keptPictureIn(server, session, textIn(fields, "run", 128), sha256);
+    return { kind: "picture", text, name: null, theme, language };
+  }
   if (fields.kind === "picture") {
     const run = fields.run === undefined ? undefined : textIn(fields, "run", 128);
     const path = textIn(fields, "path", 4_096);

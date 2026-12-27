@@ -96,6 +96,7 @@ export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
   const rows: Row[] = [
     { name: "what", text: summary },
     ...(paths.length === 0 ? [] : [{ name: "where", text: paths.join(", ") }]),
+    ...(request?.target === undefined ? [] : [{ name: "to", text: request.target }]),
     ...(request === null ? [] : [{ name: "rights", text: request.permission }]),
     { name: "run scope", text: scopeText(scope) },
     { name: "why", text: reason },

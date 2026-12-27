@@ -4,10 +4,16 @@
 use super::members;
 use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError, io_error};
-use nix::fcntl::OFlag;
-use nix::unistd::getuid;
+use nix::NixPath;
+use nix::dir::Dir;
+use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, renameat};
+use nix::sys::stat::{FchmodatFlags, Mode, SFlag, fchmodat, fstatat};
+use nix::unistd::{UnlinkatFlags, getuid, unlinkat};
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
+use std::os::fd::AsFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +29,8 @@ const PREFIX: &str = "harness-box-";
 const MAKER: &str = "maker";
 /// A program that has made this file and not locked it yet is not older than this.
 const FIRST_STEP: Duration = Duration::from_secs(60);
+/// What an older version left is taken only after this time.
+const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Removed with everything in it when it is dropped.
 #[derive(Debug)]
@@ -106,6 +114,11 @@ fn is_private(top: &Path) -> bool {
     is_named && is_real && is_only_ours
 }
 
+/// How long ago somebody last changed it.
+fn age(meta: std::io::Result<fs::Metadata>) -> Option<Duration> {
+    meta.ok()?.modified().ok()?.elapsed().ok()
+}
+
 /// The lock of a program that was killed, taken over by whoever asks. Nothing while that program lives, and nothing when the folder does
 /// not say who made it: then it is from an older version, or from somebody else.
 pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
@@ -113,16 +126,21 @@ pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
         return None;
     }
     let maker = own_file(top, MAKER).ok()?;
-    let age = maker.metadata().ok()?.modified().ok()?.elapsed().ok()?;
-    (age >= FIRST_STEP && maker.try_lock().is_ok()).then_some(maker)
+    let is_old = age(maker.metadata())? >= FIRST_STEP;
+    (is_old && maker.try_lock().is_ok()).then_some(maker)
 }
 
-/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program. Without the pipe
-/// somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
-pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
+/// Removes a folder in which nothing was ever started, or from which somebody has begun to take things away. True when that is so. The pipe is
+/// made before the first program, and it goes among the first. An older version took `member` away first, after its last look, and the pipe at
+/// some time after that. Somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
+pub(super) fn remove_unused(top: &Path, maker: &File) -> bool {
     let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
-    let life = fs::symlink_metadata(top.join("life"));
-    if !life.is_err_and(|error| is_missing(&error)) {
+    let is_gone = |name: &str| {
+        let meta = fs::symlink_metadata(top.join(name));
+        meta.is_err_and(|error| is_missing(&error))
+    };
+    let is_old = || age(maker.metadata()).is_some_and(|age| age >= A_DAY);
+    if !(is_gone("life") || is_gone("member") && is_old()) {
         return false;
     }
     let held = own_file(top, "held");
@@ -139,15 +157,8 @@ pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
 /// Removes a folder whose maker was killed before the first file in it, or after the last one. An empty folder says nothing of who made it,
 /// and to remove it takes nothing from anybody.
 pub(super) fn remove_empty(top: &Path) {
-    let is_old = || {
-        fs::symlink_metadata(top)
-            .ok()?
-            .modified()
-            .ok()?
-            .elapsed()
-            .ok()
-    };
-    if is_private(top) && is_old().is_some_and(|age| age >= FIRST_STEP) {
+    let is_old = || age(fs::symlink_metadata(top)).is_some_and(|age| age >= FIRST_STEP);
+    if is_private(top) && is_old() {
         // intentionally ignored: with something in it the folder stays, and the system says so here.
         let _ = fs::remove_dir(top);
     }
@@ -208,51 +219,91 @@ fn remove_one(path: &Path) {
     }
 }
 
-/// Removes a folder in which a command has worked, however deep it is. A command can put folders into each other until no path reaches the last
-/// one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel. So every folder comes up to the
-/// top before anybody looks into it. Whoever goes on after a kill finds it there. A command can also take away its own rights to a folder, so each
-/// one is opened. Links are not followed. What cannot be removed stays, and the folder with it.
+/// Removes a folder in which a command has worked, however deep it is and however long its names are. A command can put folders into each other
+/// until no path reaches the last one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel.
+/// So every folder comes up to the top before anybody looks into it. Whoever goes on after a kill finds it there. Two names can fill a path
+/// too, so nothing here goes by a path: each name is used in its open folder. A command can also take away its own rights to a folder, so each
+/// one is opened. Links are not followed, and another disk that somebody has mounted in it is not emptied. What cannot be removed stays, and the
+/// folder with it.
 pub fn remove_tree(top: &Path) {
-    let mut waiting = vec![top.to_path_buf()];
-    let mut number = 0_u64;
-    while let Some(folder) = waiting.pop() {
-        // intentionally ignored: what cannot be opened stays, and the rest goes.
-        let _ = open_folder(&folder);
-        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                // intentionally ignored: it stays, and its folder with it.
-                let _ = fs::remove_file(path);
-            } else if folder == top {
-                waiting.push(path);
-            } else {
-                let up = free_name(top, &mut number);
-                // One that its owner may not change cannot be moved.
-                if open_folder(&path)
-                    .and_then(|()| fs::rename(&path, &up))
-                    .is_ok()
-                {
-                    waiting.push(up);
-                }
-            }
-        }
-        if folder != top {
-            // intentionally ignored: with something in it the folder stays.
-            let _ = fs::remove_dir(&folder);
-        }
+    if let Ok(open) = open_in(AT_FDCWD, top) {
+        remove_inside(&open);
     }
     // intentionally ignored: with something in it the folder stays, and the caller looks for that.
     let _ = fs::remove_dir(top);
 }
 
-fn free_name(top: &Path, number: &mut u64) -> PathBuf {
+fn remove_inside(top: &File) {
+    let disk = |folder: &File| folder.metadata().ok().map(|meta| meta.dev());
+    let own = disk(top);
+    let mut waiting: Vec<OsString> = Vec::new();
+    let mut number = 0_u64;
+    remove_files(top, |name| waiting.push(name.to_owned()));
+    while let Some(name) = waiting.pop() {
+        let folder = open_in(top, name.as_os_str()).ok();
+        if let Some(folder) = folder.filter(|folder| disk(folder) == own) {
+            remove_files(&folder, |inner| {
+                let up = free_name(top, &mut number);
+                // One that its owner may not change cannot be moved.
+                let is_up = give_rights(&folder, inner)
+                    .and_then(|()| renameat(&folder, inner, top, up.as_os_str()))
+                    .is_ok();
+                if is_up {
+                    waiting.push(up);
+                }
+            });
+        }
+        // intentionally ignored: with something in it the folder stays.
+        let _ = unlinkat(top, name.as_os_str(), UnlinkatFlags::RemoveDir);
+    }
+}
+
+/// Removes what is no folder, and gives the name of each folder to `each`.
+fn remove_files(folder: &File, mut each: impl FnMut(&OsStr)) {
+    let Ok(own) = folder.try_clone() else { return };
+    let Ok(mut listing) = Dir::from_fd(own.into()) else {
+        return;
+    };
+    // After an error the system could give the same one for ever.
+    for entry in listing.iter().map_while(nix::Result::ok) {
+        let name = OsStr::from_bytes(entry.file_name().to_bytes());
+        if name == "." || name == ".." {
+            continue;
+        }
+        if is_folder(folder, name) {
+            each(name);
+        } else {
+            // intentionally ignored: it stays, and its folder with it.
+            let _ = unlinkat(folder, name, UnlinkatFlags::NoRemoveDir);
+        }
+    }
+}
+
+fn is_folder(folder: &File, name: &OsStr) -> bool {
+    fstatat(folder, name, AtFlags::AT_SYMLINK_NOFOLLOW)
+        .is_ok_and(|meta| SFlag::from_bits_truncate(meta.st_mode) & SFlag::S_IFMT == SFlag::S_IFDIR)
+}
+
+fn free_name(top: &File, number: &mut u64) -> OsString {
     loop {
         *number += 1;
-        let name = top.join(format!("up-{number}"));
-        if fs::symlink_metadata(&name).is_err() {
+        let name = OsString::from(format!("up-{number}"));
+        if fstatat(top, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW).is_err() {
             return name;
         }
     }
+}
+
+/// Opens a folder in an open folder, also when its owner has no rights to it.
+fn open_in<Name: ?Sized + NixPath>(folder: impl AsFd + Copy, name: &Name) -> nix::Result<File> {
+    // intentionally ignored: what cannot be opened says so in the next line.
+    let _ = give_rights(folder, name);
+    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    openat(folder, name, flags, Mode::empty()).map(File::from)
+}
+
+fn give_rights<Name: ?Sized + NixPath>(folder: impl AsFd, name: &Name) -> nix::Result<()> {
+    fchmodat(folder, name, Mode::S_IRWXU, FchmodatFlags::NoFollowSymlink)
 }
 
 fn open_folder(folder: &Path) -> std::io::Result<()> {
@@ -368,6 +419,11 @@ impl PrivateFolder {
     #[must_use]
     pub fn inside(&self) -> &Path {
         &self.inside
+    }
+
+    /// The list of users for a program that asks who it runs for (`Courier::lay`).
+    pub(super) fn users(&self) -> PathBuf {
+        self.top.join("users")
     }
 
     pub(super) fn home(&self) -> PathBuf {

@@ -44,7 +44,8 @@ each one is told in both languages. The pages about what the harness has learned
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
 buttons. Which runs stand there is kept in this browser and nowhere else.
 
-**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. See
+**Previews.** HTML, SVG, Markdown, Mermaid diagrams and pictures (PNG, JPEG, GIF, WebP) can be seen as what they are. So can the picture that the
+[browser of a run](BROWSER.md) has kept of a web page: open the answer of its call. See
 [below](#what-a-preview-cannot-do) for what they cannot do.
 
 **Comments.** Press the number of a line, in a change, in a file, in the source of a preview or in an answer of the agent (its plan, for example:

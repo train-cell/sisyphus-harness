@@ -1362,6 +1362,70 @@ fn no_crate_beside_ring_0_changes_the_build_of_the_kernel() {
     }
 }
 
+/// A Mac disk takes eleven characters for plain letters, so `straße` and `STRASSE` are one file. The system that holds the profile compares names
+/// like the disk, whichever spelling the rule has and whichever the command.
+#[test]
+fn no_spelling_of_a_closed_name_is_open() {
+    let place = place();
+    let (mut spec, mut script) = (place.spec(&[]), String::new());
+    let mut count = 0;
+    for (nth, (letter, plain)) in [
+        ("ß", "ss"),
+        ("ẞ", "ss"),
+        ("ſ", "s"),
+        ("\u{212a}", "k"),
+        ("ﬀ", "ff"),
+        ("ﬁ", "fi"),
+        ("ﬂ", "fl"),
+        ("ﬃ", "ffi"),
+        ("ﬄ", "ffl"),
+        ("ﬅ", "st"),
+        ("ﬆ", "st"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let spellings = [letter.to_owned(), plain.to_owned(), plain.to_uppercase()];
+        for (at, closed) in spellings.iter().enumerate() {
+            let pattern = |kind: &str| (format!("**/{kind}{nth}-{at}{closed}x"), Vec::new());
+            spec.unwritable.push(pattern("kept"));
+            spec.unreadable.push(pattern("shut"));
+            fs::write(
+                place.project.join(format!("shut{nth}-{at}{letter}x")),
+                "secret",
+            )
+            .unwrap();
+            for other in &spellings {
+                count += 1;
+                let same = place.project.join(format!("shut{nth}-{at}{other}x"));
+                assert_eq!(fs::read_to_string(same).unwrap(), "secret", "{other}");
+                let kept = format!("new/kept{nth}-{at}{other}x");
+                let shut = format!("shut{nth}-{at}{other}x");
+                script.push_str(&format!(
+                    "echo evil > {kept} && echo 'made {kept} for {closed}'\n"
+                ));
+                script.push_str(&format!(
+                    "mkdir {kept} && echo 'made {kept}/ for {closed}'\n"
+                ));
+                script.push_str(&format!("cat {shut} && echo ' read {shut} for {closed}'\n"));
+            }
+        }
+    }
+    script.push_str("echo a > new/other-ß && cat new/other-SS");
+    fs::create_dir(place.project.join("new")).unwrap();
+    spec.argv = ["/bin/sh", "-c", &script].map(str::to_owned).to_vec();
+    let outcome = place.run(&spec);
+    let said = String::from_utf8(outcome.stdout).unwrap();
+    assert_eq!(count, 99);
+    // The last one is no closed name, so it shows that the disk takes both for one, and that the script came to its end.
+    assert_eq!(
+        said.trim(),
+        "a",
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+}
+
 /// All programs of an app are built into the folder of the kernel, and its crates lie at any depth. An agent of a team often gets one folder as
 /// its place, and somebody can open only that folder as the project. It can be such a crate, or the source of a page.
 #[test]
@@ -1546,6 +1610,7 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
     let place = place();
     fs::create_dir_all(place.project.join("policy")).unwrap();
     fs::write(place.project.join("policy/ring0.toml"), "planted").unwrap();
+    let begun = Instant::now();
     for part in 0..200 {
         let folder = place
             .project
@@ -1557,14 +1622,15 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
             fs::hard_link(&first, folder.join(format!("part-{file:016x}.o"))).unwrap();
         }
     }
+    let made = begun.elapsed();
     let begun = Instant::now();
     assert_eq!(place.shell("true").end, End::Exited(0));
-    // It takes a few seconds, and it took more than a minute.
-    assert!(
-        begun.elapsed() < Duration::from_secs(40),
-        "{:?}",
-        begun.elapsed()
-    );
+    let took = begun.elapsed();
+    // It takes a few seconds, and it took more than a minute. Forty seconds alone also say how busy the computer is: once the command took
+    // 49, and nothing was wrong. So where the files themselves take long to make, it gets twice as long as they did. It needs less than once
+    // that time, and the old way needed four to eight times as long.
+    let limit = Duration::from_secs(40).max(made * 2);
+    assert!(took < limit, "{took:?}, and the files took {made:?}");
 }
 
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.

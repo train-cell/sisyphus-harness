@@ -20,6 +20,8 @@ pub mod memory;
 pub mod organs;
 pub mod outbox;
 mod part_run;
+mod place_list;
+mod place_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -330,6 +332,10 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.check_ring0_path" => Some(trust::check_ring0_path),
         "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
         "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.run_place" => Some(place_run::run_place),
+        "trust.place_add" => Some(place_list::place_add),
+        "trust.place_list" => Some(place_list::place_list),
+        "trust.place_remove" => Some(place_list::place_remove),
         "run.renew_token" => Some(run::renew_token),
         "jobs.start" => Some(jobs::start),
         "jobs.list" => Some(jobs::list),

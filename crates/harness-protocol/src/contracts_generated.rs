@@ -15,6 +15,7 @@ pub mod hook_generated;
 pub mod memory_generated;
 pub mod model_profile_generated;
 pub mod organ_generated;
+pub mod place_generated;
 pub mod reuse_manifest_generated;
 pub mod rpc_generated;
 pub mod run_generated;
@@ -47,6 +48,7 @@ pub const SCHEMA_FILES: &[(&str, &str)] = &[
         model_profile_generated::SCHEMA_TEXT,
     ),
     ("organ.schema.json", organ_generated::SCHEMA_TEXT),
+    ("place.schema.json", place_generated::SCHEMA_TEXT),
     (
         "reuse-manifest.schema.json",
         reuse_manifest_generated::SCHEMA_TEXT,
@@ -214,6 +216,14 @@ pub fn roundtrip_named(
         "OrganState" => roundtrip::<organ_generated::OrganState>(value),
         "OrganManifest" => roundtrip::<organ_generated::OrganManifest>(value),
         "OrganMetrics" => roundtrip::<organ_generated::OrganMetrics>(value),
+        "PlaceName" => roundtrip::<place_generated::PlaceName>(value),
+        "PlaceAccess" => roundtrip::<place_generated::PlaceAccess>(value),
+        "PlacePath" => roundtrip::<place_generated::PlacePath>(value),
+        "PlaceVariable" => roundtrip::<place_generated::PlaceVariable>(value),
+        "PlaceContainer" => roundtrip::<place_generated::PlaceContainer>(value),
+        "PlaceRemote" => roundtrip::<place_generated::PlaceRemote>(value),
+        "Place" => roundtrip::<place_generated::Place>(value),
+        "PlaceList" => roundtrip::<place_generated::PlaceList>(value),
         "ReuseMethod" => roundtrip::<reuse_manifest_generated::ReuseMethod>(value),
         "ReuseSource" => roundtrip::<reuse_manifest_generated::ReuseSource>(value),
         "ReuseEntry" => roundtrip::<reuse_manifest_generated::ReuseEntry>(value),

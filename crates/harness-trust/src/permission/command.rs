@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 mod looks;
 mod names;
+mod patterns;
 mod programs;
 
 /// So many places on the disk are looked at for one command, with so many names on the way to them, and for so long. A project
@@ -96,6 +97,8 @@ struct Judge<'a> {
 enum Use {
     Folder,
     Name(Touch),
+    /// What the signs of a pattern in it can mean.
+    Pattern,
     Write,
     /// The places of `find` are searched, those of `rm` go away themselves. The name can be the clear beginning of a pattern.
     Delete {

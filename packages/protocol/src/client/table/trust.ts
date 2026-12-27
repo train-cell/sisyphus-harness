@@ -19,6 +19,7 @@ type ApprovalDecision = ContractTypes["ApprovalDecision"];
 type ApprovalRecord = ContractTypes["ApprovalRecord"];
 type ApprovalStatus = ContractTypes["ApprovalStatus"];
 type PermissionName = ContractTypes["PermissionName"];
+type Place = ContractTypes["Place"];
 type ToolClass = ContractTypes["ToolClass"];
 
 export interface CommandText {
@@ -417,6 +418,8 @@ export interface SandboxEnd {
   readonly stdout: SandboxOutput;
   readonly stderr: SandboxOutput;
   readonly left_behind: number;
+  /** False when it is sure that nothing of the command has run. `stderr` says why, in words of the kernel and not of the command. */
+  readonly has_begun: boolean;
   readonly duration_ms: number;
   readonly effect_id: string | null;
 }
@@ -427,9 +430,65 @@ const sandboxEnd = object<SandboxEnd>({
   stdout: sandboxOutput,
   stderr: sandboxOutput,
   left_behind: int,
+  has_begun: bool,
   duration_ms: int,
   effect_id: nullable(str),
 });
+
+/** A command in a place of the owner (D71). It names the place, and never what the place may do. */
+export interface PlaceRun {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly place: string;
+  readonly argv: string[];
+  /** Below the folder of the place. */
+  readonly folder?: string;
+  readonly wall_ms?: number;
+  readonly approval_id?: string;
+}
+
+const placeRun = object<PlaceRun>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  place: contract("PlaceName"),
+  argv: list(str),
+  folder: optional(str),
+  wall_ms: optional(int),
+  approval_id: optional(contract("Id")),
+});
+
+export interface NewPlace {
+  readonly place: Place;
+  /** The text of a key that the owner has made for this place. Without it the kernel makes one. */
+  readonly key?: string;
+}
+
+const newPlace = object<NewPlace>({ place: contract("Place"), key: optional(str) });
+
+export interface StoredPlace {
+  readonly place: Place;
+  /** For the list of allowed keys on the other computer. A container has none. */
+  readonly public_key: string | null;
+}
+
+const storedPlace = object<StoredPlace>({ place: contract("Place"), public_key: nullable(str) });
+
+export interface StoredPlaces {
+  readonly places: StoredPlace[];
+}
+
+const storedPlaces = object<StoredPlaces>({ places: list(storedPlace) });
+
+export interface PlaceRef {
+  readonly name: string;
+}
+
+export interface PlaceRemoved {
+  readonly name: string;
+}
+
+const placeRef = object<PlaceRef>({ name: contract("PlaceName") });
+const placeRemoved = object<PlaceRemoved>({ name: contract("PlaceName") });
 
 /** What a run asks a tool that the harness has grown. `sha256` is the version with which the run works. */
 export interface PartQuestion {
@@ -609,9 +668,14 @@ export interface TrustMethods {
   "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
   "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
+  "trust.place_add": { params: NewPlace; result: StoredPlace };
+  "trust.place_list": { params: NoParams; result: StoredPlaces };
+  "trust.place_remove": { params: PlaceRef; result: PlaceRemoved };
   "trust.review_allow": { params: ReviewYes; result: GivenAnswer };
   /** The program of a part in use answers one question of this run. It changes nothing. */
   "trust.run_part": { params: PartQuestion; result: PartAnswer };
+  /** A command in a container or on another computer. A person says yes to every single one. */
+  "trust.run_place": { params: PlaceRun; result: SandboxEnd };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
@@ -718,6 +782,38 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "PartQuestion", result: "PartAnswer" },
     params: partQuestion,
     result: partAnswer,
+  },
+  "trust.place_add": {
+    principals: OWNER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "NewPlace", result: "StoredPlace" },
+    params: newPlace,
+    result: storedPlace,
+  },
+  "trust.place_list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "StoredPlaces" },
+    params: object<NoParams>({}),
+    result: storedPlaces,
+  },
+  "trust.place_remove": {
+    principals: OWNER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "PlaceRef", result: "PlaceRemoved" },
+    params: placeRef,
+    result: placeRemoved,
+  },
+  "trust.run_place": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "PlaceRun", result: "SandboxEnd" },
+    params: placeRun,
+    result: sandboxEnd,
   },
   "trust.run_sandboxed": {
     principals: SYSTEM,

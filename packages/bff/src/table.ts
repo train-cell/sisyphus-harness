@@ -552,7 +552,7 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "capability"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
+    missing: KERNEL_NO("growth; a person starts it with the command `grow`"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
@@ -1105,7 +1105,8 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/files/preview", "files", "session", {
     scope: "open",
     why: "the text comes from the page itself, and it is given back to the same session once and kept nowhere; a picture is read only inside of a project that the session may see",
-    body: ["kind", "text", "path", "run", "theme", "language"],
+    body: ["kind", "text", "path", "sha256", "run", "theme", "language"],
+    via: ["run.get", "store.get_blob"],
     answer: "NewPreview",
     inPlan: false,
   }),

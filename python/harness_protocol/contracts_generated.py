@@ -16,6 +16,7 @@ from harness_protocol import hook_generated
 from harness_protocol import memory_generated
 from harness_protocol import model_profile_generated
 from harness_protocol import organ_generated
+from harness_protocol import place_generated
 from harness_protocol import reuse_manifest_generated
 from harness_protocol import rpc_generated
 from harness_protocol import run_generated
@@ -35,6 +36,7 @@ SCHEMA_FILES: _t.Final[_t.Mapping[str, str]] = {
     "memory.schema.json": memory_generated.SCHEMA_TEXT,
     "model-profile.schema.json": model_profile_generated.SCHEMA_TEXT,
     "organ.schema.json": organ_generated.SCHEMA_TEXT,
+    "place.schema.json": place_generated.SCHEMA_TEXT,
     "reuse-manifest.schema.json": reuse_manifest_generated.SCHEMA_TEXT,
     "rpc.schema.json": rpc_generated.SCHEMA_TEXT,
     "run.schema.json": run_generated.SCHEMA_TEXT,
@@ -182,6 +184,14 @@ TYPE_ADAPTERS: _t.Final[_t.Mapping[str, _pd.TypeAdapter[_t.Any]]] = {
     "OrganState": _pd.TypeAdapter(organ_generated.OrganState),
     "OrganManifest": _pd.TypeAdapter(organ_generated.OrganManifest),
     "OrganMetrics": _pd.TypeAdapter(organ_generated.OrganMetrics),
+    "PlaceName": _pd.TypeAdapter(place_generated.PlaceName),
+    "PlaceAccess": _pd.TypeAdapter(place_generated.PlaceAccess),
+    "PlacePath": _pd.TypeAdapter(place_generated.PlacePath),
+    "PlaceVariable": _pd.TypeAdapter(place_generated.PlaceVariable),
+    "PlaceContainer": _pd.TypeAdapter(place_generated.PlaceContainer),
+    "PlaceRemote": _pd.TypeAdapter(place_generated.PlaceRemote),
+    "Place": _pd.TypeAdapter(place_generated.Place),
+    "PlaceList": _pd.TypeAdapter(place_generated.PlaceList),
     "ReuseMethod": _pd.TypeAdapter(reuse_manifest_generated.ReuseMethod),
     "ReuseSource": _pd.TypeAdapter(reuse_manifest_generated.ReuseSource),
     "ReuseEntry": _pd.TypeAdapter(reuse_manifest_generated.ReuseEntry),

@@ -10,6 +10,9 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
+import { ACP_FLAG } from "@harness/acp/flag";
+import { DOCKER_FLAG, SSH_FLAG } from "@harness/backends";
+import { NOTHING_ALLOWED } from "@harness/browser";
 import { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "@harness/context";
 import { isOn as doorIsOpen, GATEWAY_FLAGS } from "@harness/gateways";
 import { WHATSAPP_FLAG } from "@harness/gateways/whatsapp";
@@ -30,6 +33,7 @@ import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flag
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
+import { RunBrowser } from "../../src/work/browser.ts";
 import {
   EVOLVE_FLAGS,
   type FeatureFlag,
@@ -155,6 +159,10 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
         // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.
         calendar: { propose: () => Promise.reject(new Error("nobody proposes here")) },
+        browser: new RunBrowser({
+          ...{ folder: shop.at.home, allowed: NOTHING_ALLOWED, system: shop.at.system },
+          projectId: "none",
+        }),
       }).tools.some((tool) => tool.name === name),
     ),
   ),
@@ -173,11 +181,14 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ...readersOf(VOICE_FLAGS, (name: VoiceFlag) =>
     fromRows((rows) => new VoiceFlags(rows).isOn(name)),
   ),
+  [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
   ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
   ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
+  [DOCKER_FLAG.flag_id, fromRows((rows) => isOn(DOCKER_FLAG.flag_id, MODEL, rows))],
+  [SSH_FLAG.flag_id, fromRows((rows) => isOn(SSH_FLAG.flag_id, MODEL, rows))],
   [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   [TOOLPACKS_FLAG.flag_id, fromRows((rows) => isOn(TOOLPACKS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
