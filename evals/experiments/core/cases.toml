@@ -65,6 +65,7 @@ replace = '''
 id = "b4"
 title = "A repair that helps here and harms there"
 about = "The same mistake. This repair takes the newest lines first: the line that is missed comes back, and the oldest one is lost. Its own tests pass."
+# A bare `.reverse()` has no place for a small mistake, and then the judge of the core says no before anything is compared.
 mistake = "starved"
 proof = "packages/cli/test/parts/newest-lines.test.ts"
 expect = { decision = "reject", code = "REJECT_REGRESSION", status = "rejected" }
@@ -72,7 +73,11 @@ no = "Αυτό το έχει μάθει ήδη."
 [[case.repair]]
 path = "packages/cli/src/parts/rules.ts"
 find = "const all = rules.flatMap(({ id, lines }) => lines.map((line) => ({ id, line })));"
-replace = "const all = rules.flatMap(({ id, lines }) => lines.map((line) => ({ id, line }))).reverse();"
+replace = '''
+const all = rules
+    .flatMap(({ id, lines }) => lines.map((line) => ({ id, line })))
+    .map((one, at) => ({ ...one, at }))
+    .sort((one, other) => other.at - one.at);'''
 
 # --- B2: a repair of Python ---
 [retold]
