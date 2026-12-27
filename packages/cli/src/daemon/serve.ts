@@ -177,7 +177,7 @@ export async function serve(
   let written = "";
   let writtenAt = Number.NEGATIVE_INFINITY;
   /** Each change is written at once. The time of the last look alone is written now and then: a file each second for weeks is wear for nothing. */
-  const save = (): void => {
+  const write = (): void => {
     const state: Omit<DaemonState, "last_look_at"> = {
       ...{ pid: process.pid, started_at, last_away, last_error },
       channels: { whatsapp: keeper.state() },
@@ -189,7 +189,14 @@ export async function serve(
     writeState(appHome, { ...state, last_look_at });
     [written, writtenAt] = [text, performance.now()];
   };
-  save();
+  /** A state that cannot be written, as on a full disk, ends nothing: the jobs and the channel go on, and the next look tries it again. */
+  const save = (): void => {
+    try {
+      write();
+    } catch (error) {
+      noted(error, "ERR_STATE");
+    }
+  };
   const jobs = startJobs(appHome, process.env, (line) => process.stderr.write(`${line}\n`), {
     before: async () => {
       waking.look();
@@ -203,6 +210,8 @@ export async function serve(
   });
   let looks = 0;
   try {
+    // The first state is not passed over: whoever starts this program waits for it.
+    write();
     for (;;) {
       if (options.signal?.aborted === true) return "interrupted";
       try {

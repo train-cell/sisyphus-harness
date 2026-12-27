@@ -41,6 +41,8 @@ away off
   with a pause that grows, and is started again.
 - The program gets only the variables of your shell that it or its channel reads, and no key of yours. `APP_VOICE_PROGRAM` is not one of them, because
   it names a program to start: a channel of the lasting program uses the voice program of this installation.
+- It writes what it knows into `daemon/state.json`. When that cannot be written, as on a full disk, the program goes on, tries it at the next look, and
+  `daemon status` names it as the last trouble afterwards.
 - Its log is `daemon/log.txt` in the home. Above 1 MiB the text moves to `log.txt.1` and the log begins again, also while the program runs.
 
 ### What `daemon status` says
@@ -68,8 +70,9 @@ happens, in this order, and nothing else begins before it is done:
 3. **One message** in the channel that is on, for you alone: which jobs were skipped and how often, and which questions have expired meanwhile. When
    nothing was missed there is none. Two sleeps in a row are one message. Without a channel it stands in `daemon status`.
 
-A question that expired during the sleep stays expired. The waking is written down before anything is done, so when the program ends in the middle of
-it, the next one goes on, and the message goes once.
+A question that expired during the sleep stays expired. The waking is written down before anything is done, and the words of the message before they are
+sent. So when the program ends in the middle of it, the next one goes on with the same words, and the message goes once. A message that could not be left
+is tried again each minute, and the jobs do not wait for that.
 
 ## Nightly work
 
@@ -90,7 +93,7 @@ on with the steps that have not ended: the engine keeps what it has done. The ti
 **You go first.** Before each step, and each two seconds while one works, the night asks whether a run is at work. When one is, or at `daemon stop`,
 the step is told to end. It gets eight seconds for it, because the engine gives five to what it has started itself; then it is killed. That is no try,
 and the night goes on with this step at a later look. A run that has given no sign for 15 minutes is not at work: its program is gone, or it waits for
-an answer. When the lasting program is killed, its step ends by itself.
+an answer. When the lasting program is killed, its step ends by itself, after 30 seconds at the latest.
 
 `daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
 or a kill goes on at the step that was not done.

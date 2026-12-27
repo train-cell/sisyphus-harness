@@ -2,7 +2,7 @@
  * What the program writes for `status`: its process number, when it started and when it looked last. It says nothing about whether the
  * program runs. That is the kernel's lease, and `status` asks the lease.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChannelState } from "./channels.ts";
 import type { Woken } from "./waking.ts";
@@ -34,7 +34,9 @@ export interface DaemonState {
 const fileOf = (appHome: string): string => join(appHome, "daemon", "state.json");
 
 export function writeState(appHome: string, state: DaemonState): void {
-  mkdirSync(join(appHome, "daemon"), { recursive: true, mode: 0o700 });
+  const folder = join(appHome, "daemon");
+  // Only this folder: a home that was removed is not made again by a program that is about to end.
+  if (!existsSync(folder)) mkdirSync(folder, { mode: 0o700 });
   const file = fileOf(appHome);
   writeFileSync(`${file}.tmp`, `${JSON.stringify(state)}\n`, { mode: 0o600 });
   renameSync(`${file}.tmp`, file);
