@@ -99,7 +99,11 @@ class Trial:
 
     def lay(self, checkout: Path, commit: str) -> None:
         git = quiet(checkout)
-        lay(git, git.entries(commit), self.tree)
+        try:
+            lay(git, git.entries(commit), self.tree)
+        except OSError as problem:
+            where, why = str(problem.filename or self.folder), problem.strerror or ""
+            raise Refused("ERR_OVERLAY_FILE", where, why) from None
         own = quiet(self.tree)
         letters = "sha1" if len(commit) == 40 else "sha256"
         own.ask("init", "-q", "-b", "main", f"--object-format={letters}")

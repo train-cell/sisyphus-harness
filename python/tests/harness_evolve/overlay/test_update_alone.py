@@ -78,6 +78,27 @@ def test_a_folder_that_cannot_go_does_not_hide_the_reason(
     assert list(updates.iterdir()) == []
 
 
+def test_a_disk_that_does_not_take_the_new_version_is_named(
+    two: tuple[Repo, Repo], tmp_path: Path
+) -> None:
+    """A full one, most of all: the new version and what is built of it need some gigabytes. The
+    person reads which folder it was, and that nothing here has changed."""
+    public, own = two
+    home = folder(tmp_path / "home")
+
+    def tells(step: str) -> None:
+        if step == "lay out":
+            [trial] = (home / "updates").iterdir()
+            trial.chmod(0o500)
+
+    with pytest.raises(Refused, match="nothing has changed") as said:
+        said_yes(Overlay(own.root, home, None, tells), public)
+    assert (said.value.code, said.value.about[1]) == ("ERR_OVERLAY_FILE", "Permission denied")
+    assert said.value.about[0].startswith(str(home / "updates"))
+    assert list((home / "updates").iterdir()) == []
+    own.is_whole(own.git.commit(), BRANCH, home / "state")
+
+
 def test_a_change_that_another_home_has_left_is_named_and_not_called_the_persons_work(
     two: tuple[Repo, Repo], tmp_path: Path
 ) -> None:
