@@ -6,7 +6,7 @@ get back when it was a mistake, and how a change leaves for the public project w
 program does today, and what does not work yet stands at the end.
 
 **The harness never writes to a branch by itself, and it sends nothing.** Each step here is a command that you type. It first shows what would happen
-and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3.
+and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3. The last line of a refusal, with its code, is wrapped at 80 columns like the others. A command in that line can therefore wrap too. `--json` gives the message of a refusal unwrapped.
 
 ## The overlay
 

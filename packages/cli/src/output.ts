@@ -10,6 +10,10 @@ import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
 import { Interrupted, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
+import { wrapped } from "./show/look.ts";
+
+/** The width of the words that a person reads on stderr. Its lines stay within it, the last one with the code too. */
+const NOTE_WIDTH = 80;
 
 export type Form = "human" | "json" | "jsonl";
 
@@ -125,7 +129,8 @@ export class Output {
       this.#write(`${JSON.stringify(told, plain)}\n`);
     }
     // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
-    this.note(error instanceof Interrupted ? message : `${message} (${code})`);
+    const said = error instanceof Interrupted ? message : `${message} (${code})`;
+    this.note(wrapped(said, NOTE_WIDTH));
   }
 
   /** Waits until everything is out: a program that ends early cuts what goes through a pipe. */
