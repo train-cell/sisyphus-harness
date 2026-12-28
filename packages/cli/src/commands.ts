@@ -38,7 +38,7 @@ import { importHome, importProject } from "./commands/import.ts";
 import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
-import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
+import { keyCommand, keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { mcpServe } from "./commands/mcp-serve.ts";
 import { models, modelsAlias, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
@@ -164,6 +164,7 @@ export const COMMANDS: readonly Command[] = [
   modelsUse,
   modelsAlias,
   keySet,
+  keyCommand,
   keyStatus,
   jobs,
   jobsRead,

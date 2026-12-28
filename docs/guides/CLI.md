@@ -125,6 +125,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
+| `key command NAME -- PROGRAM WORDS` | a program of yours prints the key when it is needed, such as a password manager |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped. The model can watch a job for words (`job` with action `watch`): the new lines with one of them come to it between its calls, at most 20 at once and 5 times a minute, and the rest are counted; the watch ends with the run |

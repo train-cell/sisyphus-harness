@@ -62,7 +62,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["servers add, servers remove", () => import("./commands/servers.ts")],
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
-  ["key set, key status, key delete", () => import("./commands/key.ts")],
+  ["key set, key command, key status, key delete", () => import("./commands/key.ts")],
   ["jobs, jobs read, jobs stop", () => import("./commands/jobs.ts")],
   [
     "cron, cron add, cron run, cron pause, cron resume, cron history",

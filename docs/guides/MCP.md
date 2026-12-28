@@ -3,7 +3,7 @@
 An MCP server is a program or an address of somebody else that gives a run more tools. Yours stand in `config/mcp.json` of the app folder and count
 in every project. A project has its own in `.mcp.json`. Where both have one with the same name, yours counts.
 
-<!-- check: run -->
+<!-- check: help it lists the servers of the project in which it stands -->
 ```bash
 sisyphus servers
 ```
