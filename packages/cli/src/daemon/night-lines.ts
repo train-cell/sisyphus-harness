@@ -25,7 +25,7 @@ const WORDS: Readonly<Record<Language, NightWords>> = {
     result: {
       ...{ shown: "it is there", not_shown: "it did not show", proposed: "one change" },
       ...{ accept: "passed", reject: "refused", defer: "undecided or waits" },
-      ...{ stopped: "stopped, goes on later", none: "no word yet" },
+      ...{ stopped: "stopped, goes on later", failed: "cannot go on", none: "no word yet" },
     },
     attempts: (count) => `${count} attempts`,
     tokens: (count) => `${count ?? "unknown"} tokens`,
@@ -41,6 +41,7 @@ const WORDS: Readonly<Record<Language, NightWords>> = {
       ...{ shown: "υπάρχει", not_shown: "δεν ξαναφάνηκε", proposed: "μία αλλαγή" },
       ...{ accept: "πέρασε", reject: "απορρίφθηκε", defer: "αναποφάσιστη ή περιμένει" },
       ...{ stopped: "σταμάτησε, συνεχίζει αργότερα", none: "ακόμα καμία απάντηση" },
+      failed: "δεν μπορεί να συνεχίσει",
     },
     attempts: (count) => `${count} δοκιμές`,
     tokens: (count) => `${count ?? "άγνωστα"} tokens`,

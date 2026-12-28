@@ -62,7 +62,7 @@ function stepOf(value: unknown): SiteNightStep {
     seconds: number(step.seconds),
     attempts: number(step.attempts),
     tokens: number(step.tokens),
-    cost_usd: number(step.cost_usd),
+    cost_usd: costOf(step),
     // A program that was killed in the middle has written no end.
     result: text(step.result) ?? "stopped",
     why: text(step.why),
@@ -70,6 +70,12 @@ function stepOf(value: unknown): SiteNightStep {
     critic: text(step.critic),
     critic_is_another: typeof step.critic_is_another === "boolean" ? step.critic_is_another : null,
   };
+}
+
+/** What the attempts have cost, and the most that the critic can have cost beside them. */
+function costOf({ cost_usd, critic_most_usd }: Readonly<Record<string, unknown>>): number | null {
+  const cost = number(cost_usd);
+  return cost === null ? null : cost + (number(critic_most_usd) ?? 0);
 }
 
 const membersOf = (value: unknown): Readonly<Record<string, unknown>> =>

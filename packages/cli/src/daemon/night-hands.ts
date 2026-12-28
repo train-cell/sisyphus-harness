@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { ModelFacts } from "@harness/router";
-import { wantsKey, whyAway } from "../models/ask-port.ts";
+import { NOT_THERE, wantsKey, whyAway } from "../models/ask-port.ts";
 import { levelOf } from "../models/levels.ts";
 import {
   isLoopback,
@@ -50,6 +50,7 @@ type Why =
   | "no_model"
   | "not_local"
   | "no_answer"
+  | "not_there"
   | "no_key"
   | "wants_key"
   | "no_key_there"
@@ -175,8 +176,8 @@ async function lookAt(
   const { provider } = chosen;
   const isHere = isLoopback(new URL(provider.base_url));
   if (!isHere && !(dollars > 0)) return "not_local";
-  if (isHere && (await whyAway(provider.base_url, chosen.info.id, signal)) !== null)
-    return "no_answer";
+  const away = isHere ? await whyAway(provider.base_url, chosen.info.id, signal) : null;
+  if (away !== null) return away === NOT_THERE ? "not_there" : "no_answer";
   if (isHere && provider.secret === null && (await wantsKey(provider.base_url, signal)))
     return "wants_key";
   const { facts, isLocal, info } = await meet(chosen, signal);

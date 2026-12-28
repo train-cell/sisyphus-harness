@@ -4,11 +4,14 @@
  * stands in: the server of the models, which is outside of us. It says who it is, as Ollama does, and it is asked for no answer here.
  */
 import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { handsOf } from "../src/daemon/night-hands.ts";
+import { nightLines } from "../src/daemon/night-lines.ts";
+import { readNight } from "../src/daemon/night-record.ts";
 import { PROGRAM } from "../src/daemon/spawn.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -79,6 +82,38 @@ const asks = async (command: readonly string[]) => {
   expect(command[1]).toBe(PROGRAM);
   return shop.cli([...command.slice(2), "cand-unknown", "plan-unknown"]);
 };
+
+it("a server that answers and does not have the model is no server that has to be started", async () => {
+  withPrice(null);
+  const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
+  file.default = null;
+  file.providers[0].models = [{ id: "gone", context_window: 128_000 }];
+  shop.models(file);
+  const { without } = await handsOf({
+    ...{ appHome: shop.at.home, system: shop.at.system },
+    signal: new AbortController().signal,
+  });
+  expect(without).toEqual([{ code: "not_there", model: "here/gone" }]);
+});
+
+it("a step is shown with what its critic can have cost, and one that failed with its own words", () => {
+  const step = { about: "cand-1", artifact_id: "context.x", began_utc: "", seconds: 60 };
+  const record = {
+    ...{ format: "night/1", night: "2026-12-27", began_utc: "", ended_utc: "", code: "undecided" },
+    said: { en: "One change was tried.", el: "Δοκιμάστηκε μία αλλαγή." },
+    steps: [
+      { ...step, what: "prove", result: "defer", cost_usd: 2.5, critic_most_usd: 0.3 },
+      { ...step, what: "prove", result: "failed", why: "ERR_CASE", cost_usd: 0 },
+    ],
+  };
+  mkdirSync(join(shop.at.home, "evals/nights"), { recursive: true });
+  writeFileSync(join(shop.at.home, "evals/nights/2026-12-27.json"), JSON.stringify(record));
+  const seen = readNight(shop.at.home, "2026-12-27") ?? expect.unreachable("it reads");
+  const [, paid, failed] = nightLines(seen, "en");
+  expect(paid).toContain("$2.80");
+  expect(failed).toContain("proof (context.x): cannot go on, ERR_CASE");
+  expect(nightLines(seen, "el")[2]).toContain("δεν μπορεί να συνεχίσει, ERR_CASE");
+});
 
 describe("the critic of a night", () => {
   // 5 % of 3 dollars are 0.15000000000000002 for this kind of number, and 5 % of 0.45 have five digits.

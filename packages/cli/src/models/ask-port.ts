@@ -98,6 +98,9 @@ export async function wantsKey(baseUrl: string, signal: AbortSignal): Promise<bo
   }
 }
 
+/** Its server answers, and the model is not among those that it has. */
+export const NOT_THERE = "its server does not have it now";
+
 /**
  * Why a server of this computer cannot take work for this model now, or null. A server that wants a key, or that has no list, is there:
  * more is not asked.
@@ -121,7 +124,7 @@ export async function whyAway(
     const models = text === null ? null : modelsIn(text);
     if (models === null || models.length === 0) return null;
     const has = models.some(({ id }) => id === modelId || id === `${modelId}:latest`);
-    return has ? null : "its server does not have it now";
+    return has ? null : NOT_THERE;
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof SyntaxError) return null;
