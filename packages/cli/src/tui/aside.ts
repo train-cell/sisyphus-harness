@@ -18,7 +18,7 @@ export async function aside(desk: Desk, words: string): Promise<void> {
 
 /** The words that `/recap` asks: the same beside-question, with a fixed question and a shorter answer. */
 export const RECAP_WORDS =
-  "Recap in at most 10 lines what has happened in this conversation so far: what was asked, what was done, and what is still open. Change nothing.";
+  "Recap in at most 10 lines what has happened in this conversation so far: what was asked, what was done, and what is still open. Answer in the language in which the person writes here. Change nothing.";
 const RECAP_LINES = 10;
 
 /** `/recap`: the answer is cut to its first ten lines. The words ask for ten, and the cut keeps the page short if they are not heeded. */
