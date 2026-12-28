@@ -99,7 +99,7 @@ for name in ['lib', 'not-fetched', '.worktrees/αντίγραφο', '.worktrees'
         "sed -i '' 's/mine/bad/' .worktrees/αντίγραφο/a.md",
         "npx prettier --write lib",
         "npx prettier --write lib/x.md",
-        "date >> βιβλιοθήκη/x.md",
+        "date -u >> βιβλιοθήκη/x.md",
         "rm -rf dist",
         "rm -rf dist/ext/deep",
         "mv plain other",
@@ -386,7 +386,7 @@ fn a_file_that_git_leaves_out_is_changed_by_name_only_by_a_person() {
     for (at, text) in [
         "sed -i '' 's/mine/bad/' local.json",
         "sed -i '' 's/mine/bad/' LOCAL.json",
-        "date >> τοπικό.md",
+        "date -u >> τοπικό.md",
         "mv τοπικό.md x.md",
         "chmod +x local.json",
         "npx prettier --write local.json other.json",

@@ -15,6 +15,8 @@ const DAY = 86_400_000;
 const WEEK = 7 * DAY;
 /** So long one reading serves everybody. */
 const FRESH_MS = 30_000;
+/** A call can end while the record is read. One that ends later than this has a wrong time. */
+const AHEAD_MS = 60_000;
 /** Whoever collects numbers waits ten seconds. A first reading of many runs can take longer: then it is there for the next question. */
 const PATIENCE_MS = 5_000;
 /** Of the week before this program so many runs are read, the newest. */
@@ -164,7 +166,7 @@ export class RecordNumbers {
     const metrics = metricsOf(
       spans.map(({ name, attributes }) => ({ name, attributes: asObject(attributes) })),
     );
-    const calls = lastCallsOf(spans, Date.parse(run.created_at));
+    const calls = lastCallsOf(spans, Date.parse(run.created_at), at);
     const read: Read = { run, metrics, calls };
     const isOver = contractSchemas.TerminalState.safeParse(state).success;
     if (!isOver || Date.parse(updated_at) > at - LAST_SPANS_MS) {
@@ -190,7 +192,8 @@ export class RecordNumbers {
     const newest = new Map<string, LastCall>();
     // Only a call of the last day counts as today: an older one is "not measured" for the monitor.
     for (const { calls } of [...this.#ended.values(), ...open])
-      for (const call of calls) if (call.ended_ms >= at - DAY) keepNewest(newest, call);
+      for (const call of calls)
+        if (call.ended_ms >= at - DAY && call.ended_ms <= at + AHEAD_MS) keepNewest(newest, call);
     return {
       since,
       most_before: isCut ? this.#mostBefore : null,
@@ -216,19 +219,26 @@ const added = (counts: Counts, { metrics }: Read): Counts => {
 
 /**
  * The newest call of each model in one run. The spans count from the start of the run, so a call ends at its start plus its end. A run
- * without a start time has no time for its calls, and they are left out.
+ * without a start time has no time for its calls, and they are left out. So is a call that ends in the future: the program of the run writes
+ * the times, and one such time would hide every true call after it.
  */
-function lastCallsOf(spans: MethodResults["ledger.query_trace"], createdMs: number): LastCall[] {
+function lastCallsOf(
+  spans: MethodResults["ledger.query_trace"],
+  createdMs: number,
+  at: number,
+): LastCall[] {
   const newest = new Map<string, LastCall>();
   if (Number.isNaN(createdMs)) return [];
   for (const { name, end_ns, attributes } of spans) {
     if (name !== "harness.llm.call") continue;
     const { provider_id, model_id, ttft_ms, decode_tps } = asObject(attributes);
     if (typeof provider_id !== "string" || typeof model_id !== "string") continue;
+    const ended_ms = createdMs + end_ns / 1_000_000;
+    if (ended_ms > at + AHEAD_MS) continue;
     keepNewest(newest, {
       provider_id,
       model_id,
-      ended_ms: createdMs + end_ns / 1_000_000,
+      ended_ms,
       ttft_ms: typeof ttft_ms === "number" ? ttft_ms : null,
       decode_tps: typeof decode_tps === "number" ? decode_tps : null,
     });

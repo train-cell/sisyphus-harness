@@ -165,3 +165,5 @@ export class Workshop {
 export const writes = (path: string, content: string, id = "c1") =>
   calls(call(id, "write"), args({ path, text: content }));
 export const bash = (command: string, id = "c1") => calls(call(id, "bash"), args({ command }));
+/** A command that changes nothing and that no rule allows, so the run waits for a person. */
+export const needsYes = (id = "c1") => bash("date -u", id);

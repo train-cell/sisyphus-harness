@@ -7,11 +7,12 @@ pub mod transport;
 
 use crate::app::App;
 use crate::errors::{KernelError, Retry, short};
-use harness_ledger::{LedgerError, runs};
+use crate::workers::Workers;
+use harness_ledger::{Ledger, LedgerError, runs};
 use harness_trust::secrets::broker::{Broker, ProviderRequest, Receipt, Shown};
 use harness_trust::{Code, TrustError};
 use rand::random;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -268,8 +269,27 @@ impl Flights {
         loads
     }
 
-    /// A run has sent a request itself. The caller has seen its reservation. More of them than the kernel would send are not counted.
-    pub fn sent_by_run(&self, whose: (&str, i64), entry_id: &str, provider: &str) {
+    /// A run has sent a request itself. More of them than the kernel would send are not counted. `is_open` says whether its reservation stands
+    /// open. It is asked once more when the request is in the list: a settlement that came in between has found nothing to take out.
+    pub fn sent_by_run(
+        &self,
+        whose: (&str, i64),
+        entry_id: &str,
+        provider: &str,
+        is_open: impl Fn() -> Result<bool, KernelError>,
+    ) -> Result<bool, KernelError> {
+        if !is_open()? {
+            return Ok(false);
+        }
+        self.count(whose, entry_id, provider);
+        let is_still_open = is_open();
+        if !matches!(is_still_open, Ok(true)) {
+            self.settled(entry_id);
+        }
+        is_still_open
+    }
+
+    fn count(&self, whose: (&str, i64), entry_id: &str, provider: &str) {
         let mut all = locked(&self.1);
         let of_run = all.values().filter(|own| own.run_id == whose.0).count();
         if of_run < MOST_OF_RUN && all.len() < MOST {
@@ -291,7 +311,7 @@ impl Flights {
         own.map(|own| own.has_begun = true).is_some()
     }
 
-    /// Its reservation is settled, so it is over.
+    /// Its reservation is settled, or the kernel sends it: it is no request of the run any more.
     pub fn settled(&self, entry_id: &str) {
         locked(&self.1).remove(entry_id);
     }
@@ -372,38 +392,42 @@ impl Flights {
         Ok(())
     }
 
-    /// Called again and again by the loop of the server: ends what nobody asks for any more and what outlived its run.
-    pub fn look(&self, app: &App) {
-        let mut all = locked(&self.0);
-        all.retain(|_, flight| {
-            let state = locked(&flight.state);
-            state
-                .end
-                .as_ref()
-                .is_none_or(|(at, _)| at.elapsed() < REMEMBERED)
-        });
+    /// Called again and again by the loop of the server: ends what nobody asks for any more and what outlived its run. The ledger is asked while
+    /// no list is held, because it can be busy with a long page, and whoever sends or settles waits for nobody's page.
+    pub fn look(&self, ledger: &Ledger, workers: &Workers) {
+        let flying: Vec<Arc<Flight>> = {
+            let mut all = locked(&self.0);
+            all.retain(|_, flight| {
+                let state = locked(&flight.state);
+                state
+                    .end
+                    .as_ref()
+                    .is_none_or(|(at, _)| at.elapsed() < REMEMBERED)
+            });
+            let flying = all.values().filter(|flight| !flight.has_ended());
+            flying.map(Arc::clone).collect()
+        };
         let is_over = |run_id: &str, lease_epoch: i64| {
-            runs::get(&app.ledger, run_id)
+            runs::get(ledger, run_id)
                 .is_ok_and(|run| runs::is_terminal(run.state) || run.lease_epoch != lease_epoch)
         };
-        for flight in all.values().filter(|flight| !flight.has_ended()) {
+        for flight in flying {
             let is_forgotten = locked(&flight.state).asked.elapsed() >= FORGOTTEN;
             if is_forgotten || is_over(&flight.run_id, flight.lease_epoch) {
                 flight.stop();
             }
         }
-        drop(all);
-        // A run whose program is lost settles nothing, and it has no end until somebody closes it. The ledger is asked without the lock, so
-        // no settlement waits for a long read.
+        // A worker that is killed settles nothing, and its run can stay open for hours.
         let now = Instant::now();
-        let mut leases: BTreeSet<(String, i64)> = locked(&self.1)
-            .values()
-            .map(|own| (own.run_id.clone(), own.lease_epoch))
+        let own: Vec<(String, String, i64)> = locked(&self.1)
+            .iter()
+            .map(|(entry_id, own)| (entry_id.clone(), own.run_id.clone(), own.lease_epoch))
             .collect();
-        leases.retain(|(run_id, lease_epoch)| {
-            app.workers.lost(run_id, *lease_epoch, now) || is_over(run_id, *lease_epoch)
-        });
-        locked(&self.1).retain(|_, own| !leases.contains(&(own.run_id.clone(), own.lease_epoch)));
+        for (entry_id, run_id, lease_epoch) in own {
+            if workers.lost(&run_id, lease_epoch, now) || is_over(&run_id, lease_epoch) {
+                self.settled(&entry_id);
+            }
+        }
     }
 }
 
@@ -439,6 +463,104 @@ fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
 )]
 mod tests {
     use super::*;
+    use harness_ledger::{RandomIds, SystemClock};
+    use std::cell::Cell;
+    use std::sync::mpsc::channel;
+
+    /// A run says that it has sent a request, and in the same moment another connection settles it. The settlement has found nothing to take
+    /// out, so the request would count until the end of the run.
+    #[test]
+    fn a_request_that_was_settled_while_it_was_counted_does_not_stay() {
+        let flights = Flights::default();
+        let whose = ("run-1", 1);
+        let asked = Cell::new(0);
+        let settled_meanwhile = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 {
+                flights.settled("entry-1");
+            }
+            Ok(asked.get() == 1)
+        };
+        let is_counted = flights.sent_by_run(whose, "entry-1", "here", settled_meanwhile);
+        assert_eq!((is_counted.unwrap(), flights.now().len()), (false, 0));
+        assert!(
+            flights
+                .sent_by_run(whose, "entry-2", "here", || Ok(true))
+                .unwrap()
+        );
+        assert_eq!(
+            flights.now()["here"],
+            Load {
+                open: 1,
+                waiting: 1
+            }
+        );
+    }
+
+    /// The list is as long as the kernel allows for its own requests, and what is not counted can be settled and begun like the others.
+    #[test]
+    fn the_list_of_requests_has_an_end_for_one_run_and_for_all() {
+        let flights = Flights::default();
+        for (run, entry) in (0..20).flat_map(|run| (0..20).map(move |entry| (run, entry))) {
+            let (run_id, entry_id) = (format!("run-{run}"), format!("entry-{run}-{entry}"));
+            let whose = (run_id.as_str(), 1);
+            assert!(
+                flights
+                    .sent_by_run(whose, &entry_id, "here", || Ok(true))
+                    .unwrap()
+            );
+            assert_eq!(flights.begun_by_run(whose, &entry_id), run < 8 && entry < 8);
+            if (run, entry) == (0, 19) {
+                assert_eq!(flights.now()["here"].open, MOST_OF_RUN);
+            }
+        }
+        let all = Load {
+            open: MOST,
+            waiting: 0,
+        };
+        assert_eq!(flights.now()["here"], all);
+    }
+
+    /// The ledger has one connection for reading. While a long page is read, the look of the server waits for it, and nobody else may wait for
+    /// the look: not a settlement, not a new request, and not the monitor.
+    #[test]
+    fn nobody_waits_for_the_look_while_the_look_waits_for_the_ledger() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = folder.path().join("ledger.db");
+        let ledger = Ledger::open(&place, Arc::new(SystemClock), Arc::new(RandomIds)).unwrap();
+        let flights = Flights::default();
+        flights
+            .sent_by_run(("run-1", 1), "entry-1", "here", || Ok(true))
+            .unwrap();
+        let cord = Http::with_roots("harness/0", &[]).cord();
+        let flight = Arc::new(Flight::new("cloud", ("run-2", 1), cord));
+        flights.keep_a_place("req-1", &flight).unwrap();
+        let (reads, is_reading) = channel();
+        let (done, is_done) = channel::<()>();
+        let (answers, answered) = channel();
+        thread::scope(|scope| {
+            let held = &ledger;
+            scope.spawn(move || {
+                held.read(|_| {
+                    reads.send(()).unwrap();
+                    is_done.recv_timeout(Duration::from_secs(60)).ok();
+                    Ok(())
+                })
+            });
+            is_reading.recv().unwrap();
+            scope.spawn(|| flights.look(&ledger, &Workers::default()));
+            thread::sleep(Duration::from_millis(300));
+            scope.spawn(|| {
+                let open = flights.now().len();
+                flights.settled("entry-1");
+                let found = flights.get("run-2", 1, "req-1").is_ok();
+                answers.send((open, found)).unwrap();
+            });
+            let answer = answered.recv_timeout(Duration::from_secs(10));
+            done.send(()).unwrap();
+            assert_eq!(answer, Ok((2, true)));
+        });
+    }
 
     #[test]
     fn a_provider_says_in_its_own_letters_that_a_request_was_too_long() {

@@ -118,6 +118,8 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
                 model_id: model,
             },
         )?;
+        // From here on it is one of the kernel, also when the run has said that it sends it itself.
+        context.app.flights.settled(&entry_id);
         let request = ProviderRequest {
             alias,
             url: granted.url(&ask.path),

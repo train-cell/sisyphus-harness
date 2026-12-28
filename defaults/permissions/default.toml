@@ -97,14 +97,15 @@ id = "which-version"
 decision = "allow"
 # Not `cargo`, `rustc` and `yarn`: `rust-toolchain.toml` and `.yarnrc` can name a program of the project that answers in their place.
 prefix = [
-  ["python3", "python", "node", "npm", "pnpm", "bun", "deno", "tsc", "uv", "pip", "pip3", "go", "ruby", "git", "make", "cmake", "gcc", "clang", "swift"],
+  # Not `cargo`, `rustc`, `yarn`, `pnpm` and `go`: a file of the project can name the program that they start or fetch, also for this question.
+  ["python3", "python", "node", "npm", "bun", "deno", "tsc", "uv", "pip", "pip3", "ruby", "git", "make", "cmake", "gcc", "clang", "swift"],
   "--version",
 ]
 most_words = 2
 reads_only = true
 reason = "It only says its version."
 match = ["python3 --version", "node --version"]
-not_match = ["python3 -v", "python3 --version -c x", "./python3 --version", "PYTHONPATH=x python3 --version", "yarn --version"]
+not_match = ["python3 -v", "python3 --version -c x", "./python3 --version", "PYTHONPATH=x python3 --version", "cargo --version", "yarn --version"]
 
 [[command]]
 id = "what-time"

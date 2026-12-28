@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
+import { bash, needsYes, Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   stage = Stage.in(shop);
   await shop.scene([
     bash("printf 'δύο\\nτρία\\n' > a.txt", "c1"),
-    bash("date", "c2"),
+    needsYes("c2"),
     says(text("Έτοιμο.")),
   ]);
   // It waits for an answer to its second step, so it is at work for as long as these tests need.
@@ -186,7 +186,7 @@ test("the focus stays near when a comment goes away", async ({ page }) => {
 
 /** A run that is stopped before it could read these words. */
 async function leaves(page: Page, goal: string, words: string): Promise<string> {
-  await stage.shop.modelSays([bash("date", "c1"), says(text("Ποτέ."))]);
+  await stage.shop.modelSays([needsYes(), says(text("Ποτέ."))]);
   const left = await stage.begins(goal, "--mode", "accept-edits");
   await page.goto(`${origin()}/runs/${left}`);
   await expect(page.getByRole("button", { name: /^Allow/ }).first()).toBeVisible();

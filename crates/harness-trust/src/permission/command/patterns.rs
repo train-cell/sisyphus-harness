@@ -89,6 +89,7 @@ impl Judge<'_> {
                     self.is_over(),
                     "it took too long to look at the files that it means",
                 )?;
+                // `wc *` with a file `--files0-from=list`: the program reads that as an option, and no rule has looked at it.
                 let below = file.strip_prefix(self.engine.guard.root()).unwrap_or(&file);
                 let is_option = |name: &OsStr| name.as_encoded_bytes().starts_with(b"-");
                 self.unless(
@@ -171,8 +172,8 @@ impl Judge<'_> {
     }
 
     /// The files in these folders that a name means, and behind `**` also those in every folder below them. A place that is no folder has none, and
-    /// behind a link only the next names count, so that no circle of links is walked. A star at the beginning means no hidden file. No tool looks
-    /// for files in `node_modules`, and the plan of a review keeps it closed.
+    /// behind a link only the next names count, so that no circle of links is walked. A star at the beginning means no hidden file. In `node_modules`
+    /// only the next names count too: no tool looks through it, but for most shells `**` is one star.
     fn listed(
         &self,
         folders: Vec<PathBuf>,
@@ -193,11 +194,18 @@ impl Judge<'_> {
         let loose = LazyCell::new(|| name.loose());
         let mut found = Vec::new();
         let mut waiting: Vec<_> = folders.into_iter().map(|place| (place, is_deep)).collect();
+        let is_late = || {
+            self.unless(
+                self.is_over(),
+                "it took too long to look at the files that it means",
+            )
+        };
         while let Some((folder, is_deep)) = waiting.pop() {
             // To open a folder is work too, also when nothing is in it.
             count(1)?;
             for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
                 count(1)?;
+                is_late()?;
                 let other = entry.file_name().to_string_lossy().into_owned();
                 let is_hidden = other.starts_with('.');
                 let plain = Name::plain(&other);
@@ -207,11 +215,11 @@ impl Judge<'_> {
                     count(WORK_FOR_A_FILE)?;
                     found.push(entry.path());
                 }
-                if is_deep && !is_hidden && other != "node_modules" {
+                if is_deep && !is_hidden {
                     let kind = entry.file_type().ok();
                     let is_link = kind.is_some_and(|kind| kind.is_symlink());
                     if is_link || kind.is_some_and(|kind| kind.is_dir()) {
-                        waiting.push((entry.path(), !is_link));
+                        waiting.push((entry.path(), !is_link && other != "node_modules"));
                     }
                 }
             }

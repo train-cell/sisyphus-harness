@@ -126,6 +126,7 @@ describe("what a server on this computer has loaded", () => {
       models: [
         { name: "qwen3:8b", size: 9e15, expires_at: "2026-12-27T10:05:00Z" },
         { name: "bad\u0007name", size: 1_000 },
+        { name: "bad\u202ename", size: 1_000 },
         { name: "x".repeat(10_000), size: 1_000 },
       ],
     };

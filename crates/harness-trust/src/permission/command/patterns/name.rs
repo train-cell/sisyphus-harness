@@ -113,7 +113,15 @@ impl Name {
                         Some(end) => (Sign::Any, end),
                         None => {
                             let (class, end) = read_class(&letters, at);
-                            (Sign::Class(class), end)
+                            let is_clear = class.is_clear();
+                            (
+                                if is_clear {
+                                    Sign::Class(class)
+                                } else {
+                                    Sign::Any
+                                },
+                                end,
+                            )
                         }
                     };
                     signs.push(sign);

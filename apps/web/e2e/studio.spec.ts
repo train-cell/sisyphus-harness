@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { COMMANDS } from "../../../packages/cli/src/commands.ts";
 import { Changes, RULE, ruleOf } from "../../../packages/cli/test/support/changes.ts";
-import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
+import { bash, needsYes, Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -33,7 +33,7 @@ test.beforeAll(async () => {
   await expect
     .poll(async () => (await system.call("run.get", { run_id: done })).state)
     .toBe("succeeded");
-  await shop.modelSays([bash("date", "c1"), says(text("Έτοιμο."))]);
+  await shop.modelSays([needsYes(), says(text("Έτοιμο."))]);
   waits = await stage.begins("Ask me before you look at the clock", "--check", "true");
   await shop.questionCode();
   web = await stage.web();

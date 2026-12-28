@@ -154,6 +154,7 @@ fn a_pattern_opens_nothing_that_its_names_would_not() {
         "git show names/*",
         // A program whose name nobody knows.
         "c?t README.md",
+        "$'cat' README.md",
         "./c* README.md",
     ] {
         let found = shell(&engine, text);
@@ -223,6 +224,178 @@ fn a_file_with_the_name_of_an_option_is_no_option() {
         let found = shell(&engine, text);
         assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
     }
+}
+
+/// A shell takes a sign in quotes as a letter, also between brackets, and the text without its quotes shows another pattern. Each of these opens
+/// `.env`, a link or both in a shell of today (`/bin/sh` of macOS, bash, dash, zsh).
+#[test]
+fn a_quote_in_a_pattern_hides_no_name() {
+    let place = place();
+    fs::create_dir_all(place.root.join("links[x]")).unwrap();
+    for name in ["links[x]/a.md", "links/1.md", "links/β\nγ.md"] {
+        symlink("../../private.md", place.root.join(name)).unwrap();
+    }
+    let engine = engine(&place, RunMode::AcceptEdits);
+    for text in [
+        "cat .en[\"x]\"v]",
+        "cat .en['x]'v]",
+        "cat .en[x\\]v]",
+        "cat .en[$'x]'v]",
+        "cat links/[\"!\"1].md",
+        "cat links/[\\^1].md",
+        "cat 'links[x]'/*",
+        "cat links\\[x]/*",
+        "cat links/$'β\\nγ'*",
+        "cat links/$\"\"β*",
+    ] {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    // Quotes beside a star say nothing else than their letters.
+    for text in ["cat \"docs/Δ\"*", "cat 'docs'/*.md", "wc -l \"src\"/*.py"] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
+/// A shell can sort letters like a dictionary does: `[a-Z]` is every letter there, and nothing for whoever counts by numbers. And for dash a `^`
+/// in brackets is a letter like others.
+#[test]
+fn a_range_that_shells_read_differently_can_be_any_letter() {
+    let place = place();
+    let engine = engine(&place, RunMode::AcceptEdits);
+    for text in [
+        "cat .en[a-Z]",
+        "cat .en[é-z]",
+        "cat .en[z-a]",
+        "cat .e[a-Z][a-Z]",
+        "cat keys/server.p[a-Z]m",
+        "cat docs/id[!-0]rsa",
+        "cat docs/id[+-0]rsa",
+        "cat docs/id[^_]rsa",
+    ] {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    for text in [
+        "cat docs/[a-c].md",
+        "cat docs/[0-9a]*.md",
+        "cat docs/[!b].md",
+    ] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
+/// `**` is one star for most shells, and then `node_modules` is a folder like others.
+#[test]
+fn two_stars_look_into_every_folder() {
+    let place = place();
+    fs::create_dir_all(place.root.join("node_modules")).unwrap();
+    symlink("../../private.md", place.root.join("node_modules/n.md")).unwrap();
+    let engine = engine(&place, RunMode::AcceptEdits);
+    for text in ["cat **/n.md", "cat **/n*.md", "cat */n.md"] {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
+/// A run can write a file with such a name, and then the program reads a list of names, or the words to search for, out of another file.
+#[test]
+fn a_file_whose_name_is_an_option_is_no_file_for_a_program() {
+    let place = place();
+    let base = place.root.join("lists");
+    fs::create_dir_all(&base).unwrap();
+    let engine = engine(&place, RunMode::AcceptEdits);
+    let texts = [
+        "cd lists && wc -l *",
+        "cd lists && grep x *",
+        "cd lists && du *",
+        "cd lists && cat ?*",
+        "cd lists && cat -*",
+        "cd lists && cat */a.md",
+    ];
+    fs::write(base.join("a.md"), "text").unwrap();
+    for text in &texts[..3] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    fs::write(base.join("--files0-from=list"), "").unwrap();
+    fs::create_dir_all(base.join("-f")).unwrap();
+    fs::write(base.join("-f/a.md"), "").unwrap();
+    for text in texts {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    // With a folder before it, it is a file.
+    for text in [
+        "cd lists && wc -l ./*",
+        "wc -l lists/*",
+        "cd lists && wc -l [a-c]*",
+    ] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
+/// `rustup` starts the program that `rust-toolchain.toml` names, yarn the one of `.yarnrc`, and pnpm fetches the one of `package.json`.
+#[test]
+fn a_version_is_asked_only_of_a_program_that_no_file_of_the_project_chooses() {
+    let place = place();
+    for mode in [RunMode::Plan, RunMode::AcceptEdits] {
+        let engine = engine(&place, mode);
+        for name in ["cargo", "rustc", "yarn", "pnpm", "go"] {
+            let found = shell(&engine, &format!("{name} --version"));
+            assert_ne!(found.verdict, Verdict::Allow, "{name}: {found:?}");
+        }
+    }
+}
+
+/// Words that look like no file, and are one.
+#[test]
+fn an_address_and_the_value_of_an_option_can_be_a_file() {
+    let place = place();
+    fs::create_dir_all(place.root.join("docs:")).unwrap();
+    let engine = engine(&place, RunMode::AcceptEdits);
+    for text in [
+        "cat docs://../.env",
+        "grep -e --include .env",
+        "grep -- --include .env",
+        "grep -- x --include .env",
+        "grep -rne --exclude .env",
+        "grep --regexp --exclude-dir .env",
+        "grep -r --exclude --include .env src",
+    ] {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    for text in [
+        "grep -rn https://example.com docs",
+        "grep -rn x --include '*.py' src",
+        "grep -rn --exclude .env x src",
+        "grep -rn x --exclude=.env src",
+    ] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
+/// The names of a folder are compared one by one, and a run can make both the names and the pattern as bad as it likes. The caller waits for this.
+#[test]
+fn a_pattern_ends_in_time_whatever_the_names_are() {
+    let place = place();
+    let many = place.root.join("many");
+    fs::create_dir_all(&many).unwrap();
+    let tail = "a".repeat(230);
+    for number in 0..20_000 {
+        fs::write(many.join(format!("{tail}{number}")), "").unwrap();
+    }
+    let engine = engine(&place, RunMode::AcceptEdits);
+    let began = std::time::Instant::now();
+    let found = shell(&engine, &format!("cat many/{}b", "*a".repeat(120)));
+    let took = began.elapsed();
+    assert_ne!(found.verdict, Verdict::Allow, "{found:?}");
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
 }
 
 #[test]

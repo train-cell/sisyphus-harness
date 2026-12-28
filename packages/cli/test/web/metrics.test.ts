@@ -4,11 +4,12 @@
  * so one reading serves everybody, and a question starts no kernel. The page, the kernel and the runs are real.
  * stands in: the replay server, for a real model, which would cost money.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type { HardwareStatus } from "@harness/bff/wire";
 import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../../importers/test/support/folder.ts";
@@ -18,6 +19,7 @@ import { RecordNumbers } from "../../src/web/numbers.ts";
 import { portsOf } from "../../src/web/ports.ts";
 import { hookAt } from "../support/guards.ts";
 import { writesLargeTrace } from "../support/large-trace.ts";
+import { pageInside } from "../support/page-inside.ts";
 import { startPage, stopPages } from "../support/web-page.ts";
 import { Workshop } from "../support/workshop.ts";
 
@@ -337,3 +339,43 @@ it("says how many requests are under way and how many wait for a first word, to 
     await new Promise((done) => slow.close(done));
   }
 }, 240_000);
+
+it("a file of models that nobody can read takes the models from the monitor, and leaves the memory, the heat and the disk", async () => {
+  const file = join(shop.at.home, "config", "models.json");
+  const kept = readFileSync(file);
+  const page = await pageInside(shop);
+  try {
+    expect((await page.owner.read<HardwareStatus>("/hardware/status")).models).not.toBeNull();
+    writeFileSync(file, "{ no JSON");
+    const look = async () => (await page.owner.read<HardwareStatus>("/hardware/status")).models;
+    await expect.poll(look, { timeout: 20_000, interval: 500 }).toBeNull();
+  } finally {
+    writeFileSync(file, kept);
+    await page.close();
+  }
+});
+
+it("takes no call for the last one that ends in the future: a run can write any time, and a clock can be set back", async () => {
+  await shop.scene([says(text("Γεια."))]);
+  await works("Ένα βήμα με ψεύτικη ώρα");
+  const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+  const call = (span_id: string, end_ms: number, ttft_ms: number) =>
+    shop.at.system.call("ledger.write_span", {
+      ...{ trace_id: run?.run_id ?? "", span_id, parent_span_id: null },
+      ...{ name: "harness.llm.call", status: "OK", start_ns: 0, end_ns: end_ms * 1_000_000 },
+      ...{ attributes: { provider_id: "here", model_id: "told", ttft_ms }, events: [] },
+    } as const);
+  await call("s-true", 1, 5);
+  await call("s-future", 40 * DAY, 1);
+  const told = (await numbers().record.read())?.last_calls ?? [];
+  expect(told.filter(({ model_id }) => model_id === "told")).toMatchObject([{ ttft_ms: 5 }]);
+  // A clock that goes back two hours: for a program that begins then, and for one that has read the runs before.
+  const { clock, record } = numbers();
+  clock.ms += 60_000;
+  expect((await record.read())?.last_calls).not.toEqual([]);
+  clock.ms -= DAY / 12;
+  expect((await record.read())?.last_calls).toEqual([]);
+  const later = numbers();
+  later.clock.ms -= DAY / 12;
+  expect((await later.record.read())?.last_calls).toEqual([]);
+});
