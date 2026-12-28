@@ -23,6 +23,7 @@ repository; this program asks no registry.
 ```bash
 sisyphus servers import server.json
 sisyphus servers import server.json --set folder=/work/notes
+sisyphus servers import server.json --key BRAVE_API_KEY=brave
 ```
 
 You see the whole command with its version, or the address, and everything that the file lets you choose. After your yes it stands in `config/mcp.json`
@@ -35,7 +36,11 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
 - A server starts in the project, and `npx` would take its registry, its shell and even the program from files there. So the command has `--prefix=/`: a project of
   somebody else does not decide which program it is. Write it too when you add a server with `npx` yourself.
 - What is missing is named all at once, with the words `--set NAME=` for each. A value that its people have fixed cannot be changed.
-- A server that needs a key is refused, and the key is not repeated.
+- A key that the file wants is given by the name under which you have stored it: `--key NAME_IN_THE_FILE=NAME_OF_THE_STORED_KEY`, for example
+  `--key BRAVE_API_KEY=brave` after `sisyphus key set brave`. Without it you read exactly this line. The key itself is never taken and never repeated, and
+  what happens with it stands [below](#give-a-server-your-key).
+- A key that would stand inside of an address, of a word of the command or of another text is refused. A server with an address gets one key, and after
+  `Bearer` or alone, as its file writes it.
 
 ## Name something of a server in a message
 

@@ -10,6 +10,8 @@ import { serverOf } from "./servers.ts";
 type Members = { readonly [name: string]: unknown };
 /** What the person has said, by the name that the file asks for, without the dashes of an option. */
 export type Given = ReadonlyMap<string, readonly string[]>;
+/** The names of stored keys, by the name of the variable or the header in which the file wants a key. */
+export type NamedKeys = ReadonlyMap<string, string>;
 
 export interface Registered {
   /** The last part of its name, as a server is called here. */
@@ -36,7 +38,12 @@ function refuse(why: string): never {
   throw Object.assign(new Error(`this server.json ${why}`), { code: "ERR_MCP_SETTINGS" });
 }
 
-export function fromRegistry(text: string, given: Given, take: number | null): Registered {
+export function fromRegistry(
+  text: string,
+  given: Given,
+  take: number | null,
+  keys: NamedKeys = new Map(),
+): Registered {
   const all = membersIn(text);
   const from = typeof all.name === "string" ? all.name : "";
   if (!/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/.test(from))
@@ -46,7 +53,7 @@ export function fromRegistry(text: string, given: Given, take: number | null): R
     .replace(/[._-]+/g, "-")
     .slice(0, 32)
     .replace(/^-|-$/g, "");
-  const inputs = new Inputs(given);
+  const inputs = new Inputs(given, keys);
   const settings = wayOf(all, take).settings(inputs);
   inputs.check();
   serverOf(name, settings);
@@ -151,7 +158,14 @@ function packageOf(one: Members): Way | string {
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || LEADS_ELSEWHERE.test(name))
           refuse(`sets ${said(name)}, which can bring another program than the one it names`);
       });
-      return { command, args: [...before, ...first, `${id}@${version}`, ...after], ...env("env") };
+      const args = [...before, ...first, `${id}@${version}`, ...after];
+      const { keys } = inputs;
+      return {
+        command,
+        args,
+        ...env("env"),
+        ...(keys.size === 0 ? {} : { keys: fromPairs(keys) }),
+      };
     },
   };
 }
@@ -166,16 +180,29 @@ function remoteOf(one: Members): Way | string {
     return `${said(url) || "an address"} speaks ${said(type) || "an unknown form"}, and only streamable-http is spoken here`;
   return {
     title: said(url),
-    settings: (inputs) => ({
-      type: "http",
-      url: inputs.filled(url, one.variables, (name, value) => {
+    settings: (inputs) => {
+      const address = inputs.filled(url, one.variables, (name, value) => {
         // It fills one place of the address. With a sign that ends one it would lead to another host or path.
         if (!/^[\w.~-]+$/.test(value) || /^\.+$/.test(value))
           refuse(`has a place ${said(name)} in its address, for letters, digits, dots and dashes`);
-      }),
-      ...pairsOf(one.headers, inputs, () => undefined)("headers"),
-    }),
+      });
+      const headers = pairsOf(one.headers, inputs, () => undefined);
+      const [key, ...more] = inputs.keys;
+      if (more.length > 0) refuse("wants several keys in its headers, and an address gets one");
+      return {
+        ...{ type: "http", url: address },
+        ...headers("headers"),
+        ...(key === undefined ? {} : { key: keyIn(key[0], key[1], listOf(one.headers)) }),
+      };
+    },
   };
+}
+
+/** How the kernel adds the key: `Authorization` has the word Bearer before it, unless the file writes the key there alone. */
+function keyIn(header: string, name: string, headers: readonly Members[]): Members {
+  const { value } = headers.find((one) => one.name === header) ?? {};
+  const isBearer = /^authorization$/i.test(header) && !String(value ?? "").startsWith("{");
+  return isBearer ? { name } : { name, header };
 }
 
 /** The words of a command. For the program that starts it only the options that `runner` allows. */
@@ -205,9 +232,22 @@ function pairsOf(
   const pairs = listOf(all).flatMap((one) => {
     const name = typeof one.name === "string" ? one.name : "";
     check(name);
-    return inputs.valuesOf(name, one, isSecretName(name)).map((value) => [name, value] as const);
+    return inputs
+      .valuesOf(name, one, { isKey: isSecretName(name), isPlace: true })
+      .map((value) => [name, value] as const);
   });
-  return (member) => (pairs.length === 0 ? {} : { [member]: Object.fromEntries(pairs) });
+  return (member) => (pairs.length === 0 ? {} : { [member]: fromPairs(pairs) });
+}
+
+const fromPairs = (pairs: Iterable<readonly [string, string]>): Members =>
+  Object.fromEntries(pairs);
+
+/** Whether the key is all that stands there. The kernel writes the key itself and nothing around it but the word Bearer. */
+function isWhole(name: string, value: unknown): boolean {
+  if (value === undefined) return true;
+  if (typeof value !== "string") return false;
+  const alone = /^authorization$/i.test(name) ? value.replace(/^Bearer /, "") : value;
+  return /^\{[^{}]+\}$/.test(alone);
 }
 
 /** What the file asks for and what the person has said, one beside the other. */
@@ -217,23 +257,34 @@ class Inputs {
   readonly #asked = new Set<string>();
   readonly #fixed = new Set<string>();
   readonly #missing: string[] = [];
-  readonly #keys: string[] = [];
+  /** Where a stored key goes, and its name. */
+  readonly keys = new Map<string, string>();
+  readonly #named: NamedKeys;
+  /** Keys that nobody has named, and keys that no name helps, because they stand inside of something. */
+  readonly #needed: string[] = [];
+  readonly #inside: string[] = [];
 
-  constructor(given: Given) {
+  constructor(given: Given, named: NamedKeys) {
     this.#given = given;
+    this.#named = named;
   }
 
   /** The values of an argument, a variable or a header. None when nobody has said it and nobody has to. */
-  valuesOf(name: string, input: Members, isKey = false): readonly string[] {
+  valuesOf(
+    name: string,
+    input: Members,
+    { isKey = false, isPlace = false } = {},
+  ): readonly string[] {
     const { value, variables } = input;
     if (typeof value === "string") {
       this.#fixed.add(bare(name));
       const inside = Object.values((variables as Members | undefined) ?? {});
       const hasKey = inside.some((one) => (one as Members | null)?.isSecret === true);
-      if (isKey || input.isSecret === true || hasKey) return this.#key(name, input);
+      if (isKey || input.isSecret === true || hasKey)
+        return this.#key(name, input, isPlace && isWhole(name, value));
       return [this.filled(value, variables, () => undefined)];
     }
-    if (isKey || input.isSecret === true) return this.#key(name, input);
+    if (isKey || input.isSecret === true) return this.#key(name, input, isPlace);
     const said = this.#said(name, input);
     if (said !== null) return said;
     if (input.isRequired === true) this.#missing.push(lineOf(name, input));
@@ -248,7 +299,7 @@ class Inputs {
       if (!Object.hasOwn(known, name)) return all;
       const input = (known[name] ?? {}) as Members;
       if (input.isSecret === true || isSecretName(name)) {
-        this.#key(name, { ...input, isRequired: true });
+        this.#key(name, { ...input, isRequired: true }, false);
         return all;
       }
       const fixed = typeof input.value === "string" ? [input.value] : null;
@@ -264,10 +315,22 @@ class Inputs {
 
   /** Everything at once, so that nobody has to come back once for each. */
   check(): void {
-    if (this.#keys.length > 0)
+    if (this.#inside.length > 0)
       refuse(
-        `needs a key: ${this.#keys.join(", ")}. The file with your servers is plain text, so no key goes into it, and this server cannot be used here. One with a sign-in can`,
+        `needs a key: ${this.#inside.join(", ")}. It stands in an address, in a word of the command or inside of another text, and a stored key goes only alone into a variable or a header. So this server cannot be used here`,
       );
+    if (this.#needed.length > 0)
+      refuse(
+        `needs a key: ${this.#needed.join(", ")}. The file with your servers is plain text, so no key goes into it. Store the key with: key set NAME. Then name it: ${this.#needed.map((name) => `--key ${name}=NAME`).join(" ")}`,
+      );
+    for (const name of this.#named.keys()) {
+      if (this.keys.has(name)) continue;
+      refuse(
+        this.#asked.has(name) || this.#fixed.has(name)
+          ? `wants no key in ${shownName(name)}`
+          : `asks for no key ${shownName(name)}`,
+      );
+    }
     for (const name of this.#given.keys()) {
       if (this.#asked.has(name)) continue;
       const names = [...this.#asked].map(shownName).join(", ");
@@ -303,10 +366,14 @@ class Inputs {
     return given;
   }
 
-  #key(name: string, input: Members): readonly string[] {
-    const isGiven = this.#given.has(bare(name));
+  /** A key is never a value of this file. `canGo`: it stands alone in a variable or a header, so the kernel can put a stored one there. */
+  #key(name: string, input: Members, canGo: boolean): readonly string[] {
+    const isTyped = this.#given.has(bare(name));
+    const stored = this.#named.get(name);
     this.#asked.add(bare(name));
-    if (input.isRequired === true || isGiven) this.#keys.push(shownName(name));
+    if (canGo && stored !== undefined && !isTyped) this.keys.set(name, stored);
+    else if (input.isRequired === true || isTyped || stored !== undefined)
+      (canGo ? this.#needed : this.#inside).push(shownName(name));
     else this.open.push(`${shownName(name)}${about(input)} (a key, and none goes into this file)`);
     return [];
   }
