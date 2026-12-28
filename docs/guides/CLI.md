@@ -752,6 +752,7 @@ questions and receipts as `run`.
 | Ctrl-O | opens or closes what was changed |
 | Ctrl-G | your words in your own editor |
 | Ctrl-R | what you have typed before with the words of the line in it |
+| Ctrl-T | begins to listen to you, and ends it: the words land in the line |
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
@@ -947,6 +948,17 @@ Ctrl-R looks for the words of the line in what you have sent before in this proj
 letters. The same key again goes further back.
 Words that Ctrl-C clears from the line are not lost: the arrow up brings them back, and nothing is sent by it. Esc with no task working keeps the line as it is.
 
+### Speaking: `/speak` and Ctrl-T
+
+Ctrl-T begins to record what you say, and Ctrl-T again ends it. The voice program of this computer writes it down, and the words land in the line where the cursor stands: you read them, change them
+and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording. It ends by itself after 15 seconds of silence and after two minutes
+([source](../../packages/cli/src/work/recording.ts)). While the microphone is open, a line says so with its time.
+
+It is off until you turn it on with `sisyphus flags set voice.hear on`, and it needs two things that you install yourself: a voice program with its model ([VOICE.md](VOICE.md)), and a program
+that records: `ffmpeg` on macOS, `arecord`, `parec` or `ffmpeg` on Linux. What is missing is said in one sentence before the microphone opens, and nothing is downloaded. The system may
+ask you once whether your terminal can use the microphone. The sound stays in the memory of the program and is gone with it. Over ssh the microphone would be the one of the other computer, so it
+is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard.
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:
@@ -956,7 +968,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
 
-The acts are `cancel`, `suspend`, `changes`, `leave`, `editor` and `earlier`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
+The acts are `cancel`, `suspend`, `changes`, `leave`, `editor`, `earlier` and `speak`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
 terminal does not also send for another key. Ctrl-C always stops the task, and once more leaves. `line` names the facts of the head and of the
 line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
 A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.

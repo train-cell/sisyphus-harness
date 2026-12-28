@@ -57,6 +57,7 @@ import {
   type TerminalSettings,
 } from "./settings.ts";
 import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
+import { Speech } from "./speech.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { Theme } from "./theme.ts";
@@ -70,6 +71,8 @@ export interface Front {
   readonly ask: Ask;
   /** Gives words back to the line that they were typed in. */
   putBack(text: string): void;
+  /** Words that the person has said: they go where the person writes. Without it they come as `putBack` gives them. */
+  takeWords?(text: string): void;
   /** Opens or closes the changes of one file, or of all. */
   toggleChanges(path: string | null): void;
   /** Something beside the view is another one now. */
@@ -102,6 +105,7 @@ export type SeenDesk = Pick<
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
+  readonly speech?: Pick<Speech, "drop" | "now" | "press">;
   readonly leadBack?: Desk["leadBack"];
 };
 
@@ -141,6 +145,8 @@ export class Desk {
   readonly front: Front;
   readonly #io: Io;
   readonly #outlook: Outlook;
+  /** What the person says into the microphone, after `/speak`. */
+  readonly speech: Speech;
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
   readonly #inside: Inside;
@@ -177,6 +183,15 @@ export class Desk {
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
     this.#reload = options.reload;
+    this.speech = new Speech({
+      ...{ env: options.io.env, kernel: options.kernel },
+      onWords: (text) =>
+        options.front.takeWords === undefined
+          ? options.front.putBack(text)
+          : options.front.takeWords(text),
+      onSay: (text) => this.say(text),
+      onChange: () => options.front.changed(),
+    });
     this.#notify = options.notify;
     this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
@@ -745,7 +760,12 @@ export class Desk {
     // would be lost: the line that they could go back to is gone.
     this.dropGuess();
     const guessed = this.#guessing?.over;
-    const cleaned = Promise.all([this.#aftermath.close(), guessed, ...this.#onTheirWay]);
+    const cleaned = Promise.all([
+      this.#aftermath.close(),
+      guessed,
+      this.speech.close(),
+      ...this.#onTheirWay,
+    ]);
     if (task === null) {
       await Promise.race([cleaned, late]);
       clearTimeout(timer);

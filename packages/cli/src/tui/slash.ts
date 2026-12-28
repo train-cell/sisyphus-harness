@@ -76,6 +76,7 @@ const ACT_WORDS: Readonly<Record<Act, string>> = {
   leave: "leaves, when the line is empty",
   editor: "opens your words in your own editor (VISUAL or EDITOR)",
   earlier: "looks for the words of the line in what you have typed before",
+  speak: "begins to listen to you, and ends it: the words land in the line",
 };
 
 function keysText(keys: Readonly<Record<Act, string>>): string {
@@ -377,6 +378,13 @@ export const SLASH: readonly Slash[] = [
     summary:
       "what you may want to say next, in grey in the empty line: one request more after each task",
     run: (desk, words) => guess(desk, words),
+  },
+  {
+    name: "speak",
+    takes: "",
+    summary:
+      "listens to you with the voice program of this computer. Once more ends it, and the words land in the line",
+    run: (desk) => desk.speech.press(),
   },
   {
     name: "style",

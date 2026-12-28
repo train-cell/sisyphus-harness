@@ -13,7 +13,7 @@ import { oneLine, visible } from "@harness/tools/text";
 import { FRAMES } from "../../art/boulder.ts";
 import { startLines } from "../../art/start.ts";
 import type { Language } from "../../history/language.ts";
-import { fit } from "../../show/look.ts";
+import { fit, wrapped } from "../../show/look.ts";
 import type { Colors } from "../../show/palette.ts";
 import { Answering, HOLD_MS } from "../answering.ts";
 import type { Front, SeenDesk } from "../desk.ts";
@@ -50,6 +50,25 @@ export interface ScreenOptions {
   /** The drawing itself is broken. The terminal has been given back already. */
   readonly onCrash: (error: unknown) => void;
 }
+
+/** So long nobody wonders yet why nothing is heard. */
+const QUIET_SECONDS = 3;
+const SPEECH = {
+  en: {
+    begins: "it looks whether it can listen …",
+    listens: "it listens",
+    understands: "it understands what you have said …",
+    quiet: "only silence so far",
+    ends: (key: string, drop: string) => `${key} ends it, ${drop} drops it`,
+  },
+  el: {
+    begins: "κοιτάει αν μπορεί να ακούσει …",
+    listens: "ακούει",
+    understands: "καταλαβαίνει τι είπες …",
+    quiet: "μόνο σιωπή ως τώρα",
+    ends: (key: string, drop: string) => `το ${key} το τελειώνει, το ${drop} το πετάει`,
+  },
+} as const satisfies Record<Language, unknown>;
 
 /** One turn of the sign that rolls, and one step of the boulder. */
 const STEP_MS = 120;
@@ -137,14 +156,15 @@ export class Screen implements Front {
         isVim: () => options.view.vim,
         guess: () => options.view.guess,
         dropGuess: () => this.#desk?.dropGuess(),
-        stop: () => this.#stopTask(),
-        back: () => this.#desk?.leadBack?.() ?? false,
+        stop: () => this.#desk?.speech?.drop() === true || this.#stopTask(),
+        back: () => this.#desk?.speech?.drop() === true || (this.#desk?.leadBack?.() ?? false),
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
         toggleChanges: () => this.toggleChanges(null),
         leave: options.onLeave,
         suspend: () => this.#suspend(),
         write: () => this.#write(),
         earlier: () => void this.#recall(),
+        speak: () => void this.#desk?.speech?.press(),
         rewind: () => this.#rewindFromKey(),
         say: (text) => {
           this.#said = text;
@@ -374,6 +394,12 @@ export class Screen implements Front {
     this.changed();
   }
 
+  takeWords(text: string): void {
+    const before = this.#editor.getExpandedText();
+    this.#editor.insertTextAtCursor(before === "" || /\s$/u.test(before) ? text : ` ${text}`);
+    this.changed();
+  }
+
   toggleChanges(path: string | null): void {
     this.#transcript.toggle(path);
     this.changed();
@@ -500,6 +526,7 @@ export class Screen implements Front {
       line((theme) => (this.#question ?? this.#openChoice())?.box.render(theme.width) ?? []),
       line((theme) => this.#waiting(theme)),
       line((theme) => this.#activity(theme)),
+      line((theme) => this.#speechLine(theme)),
       { component: this.#line, shrink: 0 },
       line((theme) => [this.#foot(theme)]),
       line((theme) =>
@@ -562,6 +589,22 @@ export class Screen implements Front {
     });
     const more = waiting.length - lines.length;
     return more > 0 ? [...lines, theme.quiet(`  and ${more} more`)] : lines;
+  }
+
+  /** That it listens stands there as long as it does: nobody is recorded without seeing it. */
+  #speechLine(theme: Theme): string[] {
+    const now = this.#desk?.speech?.now ?? null;
+    if (now === null) return [];
+    const { speak, cancel } = this.#own.keys;
+    const words = SPEECH[this.#options.language ?? "en"];
+    if (now.phase !== "listens") return [theme.amber(fit(`● ${words[now.phase]}`, theme.width))];
+    const seconds = Math.floor(now.seconds);
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const ends = words.ends(speak === "" ? "/speak" : keyName(speak), keyName(cancel));
+    const quiet = now.isSilent && seconds >= QUIET_SECONDS ? ` · ${words.quiet}` : "";
+    return wrapped(`● ${words.listens} ${clock}${quiet} · ${ends}`, theme.width)
+      .split("\n")
+      .map((line) => theme.amber(line));
   }
 
   #activity(theme: Theme): string[] {

@@ -60,10 +60,18 @@ export async function lookSettings(
 }
 
 /** The acts that have a key today, in the order of the screen. */
-export const ACTS = ["cancel", "suspend", "changes", "leave", "editor", "earlier"] as const;
+export const ACTS = [
+  "cancel",
+  "suspend",
+  "changes",
+  "leave",
+  "editor",
+  "earlier",
+  "speak",
+] as const;
 export type Act = (typeof ACTS)[number];
 /** Acts that came later. A file from before may have their key for another act, so they give way and have none then. */
-const LATER: readonly Act[] = ["editor", "earlier"];
+const LATER: readonly Act[] = ["editor", "earlier", "speak"];
 
 /** The facts that the lines around the conversation can show today, in the order they have. */
 export const FACTS = [
@@ -115,7 +123,7 @@ export const DEFAULTS: TerminalSettings = {
   notice: "bell",
   keys: {
     ...{ cancel: "escape", suspend: "ctrl+z", changes: "ctrl+o", leave: "ctrl+d" },
-    ...{ editor: "ctrl+g", earlier: "ctrl+r" },
+    ...{ editor: "ctrl+g", earlier: "ctrl+r", speak: "ctrl+t" },
   },
   line: [...FACTS],
   title: true,

@@ -83,6 +83,8 @@ export class Workshop {
       // that runs the tests decides nothing.
       // No test writes into the clipboard of the person at this computer.
       HARNESS_COPY_PROGRAM: "",
+      // None opens their microphone either.
+      HARNESS_RECORD_PROGRAM: "",
       HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });

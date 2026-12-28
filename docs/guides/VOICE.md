@@ -5,7 +5,7 @@ you have installed yourself. The harness downloads nothing and brings no model. 
 write, or the answer stays text.
 
 Both parts are off until you turn them on: the switches `voice.hear` and `voice.speak`, on the page Settings, Voice, or with
-`sisyphus flags set voice.hear on`. Three places use them: the voice notes of WhatsApp and the answers to them, the large button of the phone
+`sisyphus flags set voice.hear on`. Four places use them: the terminal (`/speak` and Ctrl-T, see [CLI.md](CLI.md)), the voice notes of WhatsApp and the answers to them, the large button of the phone
 page, and the button "Read it aloud" beside every answer in the Studio and on a phone that may act for you. The program behind all of them is
 `.venv/bin/python -m harness_voice`.
 
@@ -63,7 +63,7 @@ A long answer is cut at a sentence, and the whole text is always there. The word
 
 ## Wake word
 
-There is none, and nothing here opens the microphone. Whoever wants one starts `hear` from a program of their own; that program records, and decides when.
+There is none. The microphone opens only when you press a key for it: the button of a page in your browser, or Ctrl-T in the terminal. Whoever wants a wake word starts `hear` from a program of their own; that program records, and decides when.
 
 ## For programs
 
@@ -79,7 +79,7 @@ A failure has `code`, `detail` (for a log, without words or names of files), `te
 
 ## What is tested, and what you have to try
 
-The programs in the tests are stand-ins, and the sounds are made and not recorded. So the tests show that a sound goes the right way and is gone
+The programs in the tests are stand-ins, also the one that records in the terminal, and the sounds are made and not recorded: no test opens a microphone. So the tests show that a sound goes the right way and is gone
 afterwards. No real model and no real voice was ever started. To check them:
 
 1. Install one program and one model, and write them into `$APP_HOME/config/voice.json`. `echo '{"id":"1","op":"status"}' | .venv/bin/python -m harness_voice --app-home "$APP_HOME"`
