@@ -3,10 +3,11 @@
  * takes, for each amount of the owner, and the engine has to hear how many dollars one question to it may cost. Real kernel, real command line.
  * stands in: the server of the models, which is outside of us. It says who it is, as Ollama does, and it is asked for no answer here.
  */
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { handsOf } from "../src/daemon/night-hands.ts";
@@ -23,6 +24,9 @@ const NO_PRICE = { input_per_mtok: 0, cached_input_per_mtok: 0, output_per_mtok:
 let shop: Workshop;
 let server: Server;
 let answers: number;
+/** Where the server hands its work on to, as Ollama says it, and where it sends whoever asks for an answer. */
+let remote: string | null;
+let elsewhere: string | null;
 
 beforeAll(async () => {
   const details = { quantization_level: "Q4_K_M" };
@@ -33,8 +37,22 @@ beforeAll(async () => {
     "/api/show": { model_info: {} },
   };
   server = createServer((request, response) => {
-    if (request.url === "/v1/chat/completions") answers += 1;
     request.resume();
+    if (request.url === "/v1/chat/completions") {
+      answers += 1;
+      if (elsewhere !== null) {
+        response.writeHead(307, { location: `${elsewhere}/v1/chat/completions` });
+        response.end();
+        return;
+      }
+    }
+    if (request.url === "/api/tags" && remote !== null) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({ models: [{ ...one, remote_model: "judge", remote_host: remote }] }),
+      );
+      return;
+    }
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify(known[request.url ?? ""] ?? {}));
   });
@@ -46,6 +64,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   answers = 0;
+  remote = null;
+  elsewhere = null;
   shop = await Workshop.open();
   execFileSync(
     join(ROOT, ".venv/bin/python"),
@@ -146,5 +166,81 @@ describe("the critic of a night", () => {
     expect(said.screen).toContain("ERR_NOT_FOUND");
     expect(most_usd).toBeNull();
     expect(answers).toBe(0);
+  });
+});
+
+describe("a model that is not where it was", () => {
+  const hands = () =>
+    handsOf({
+      ...{ appHome: shop.at.home, system: shop.at.system },
+      signal: new AbortController().signal,
+    });
+  /** One attempt, as the Arena starts it: an empty home and a folder with one version of a part, which says nothing here. */
+  const attempt = async (command: readonly string[]) => {
+    const folder = mkdtempSync(join(tmpdir(), "nm-"));
+    const [home, work, part] = ["run/attempt/app_home", "run/attempt/work", "part"].map((one) => {
+      mkdirSync(join(folder, one), { recursive: true, mode: 0o700 });
+      return join(folder, one);
+    }) as [string, string, string];
+    try {
+      const [program = "", ...words] = command.map((word) => word.replace("{part}", part));
+      const child = spawn(program, words, {
+        cwd: work,
+        env: { PATH: "/usr/bin:/bin", HOME: folder, TMPDIR: tmpdir(), APP_HOME: home },
+      });
+      let [out, err] = ["", ""];
+      child.stdout.on("data", (piece) => {
+        out += piece;
+      });
+      child.stderr.on("data", (piece) => {
+        err += piece;
+      });
+      child.stdin.end("Τι κάνει το έργο;");
+      const exit = await new Promise<number | null>((done) => child.once("close", done));
+      return { exit, out, err };
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
+
+  it("and is handed on to another computer is asked by nobody: not by the night, not by an attempt, not as the critic", async () => {
+    withPrice(null);
+    const before = (await hands()).hands[0] ?? expect.unreachable("it is here");
+    expect(before.arm).toMatchObject({ local: true });
+
+    // The look was at the beginning of the night, and hours later the same name stands for a model somewhere else.
+    remote = "https://far.invalid";
+    const done = await attempt(before.arm.command as string[]);
+    expect(done.exit, done.out).not.toBe(0);
+    expect(done.err).toContain("does not work on this computer");
+    const asked = await asks(before.critic.command);
+    expect(asked.screen).toContain("Say yes to it with --yes");
+    expect(await hands()).toEqual({
+      hands: [],
+      without: [{ code: "not_local", model: "here/judge" }],
+    });
+    expect(answers).toBe(0);
+  });
+
+  it("and sends its guests on to another address is followed by nobody", async () => {
+    withPrice(null);
+    const before = (await hands()).hands[0] ?? expect.unreachable("it is here");
+    let there = 0;
+    const other = createServer((request, response) => {
+      there += 1;
+      request.resume();
+      response.end("{}");
+    });
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    try {
+      elsewhere = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+      const done = await attempt(before.arm.command as string[]);
+      expect(done.exit, done.out).not.toBe(0);
+      expect(answers).toBeGreaterThan(0);
+      expect(there).toBe(0);
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
   });
 });
