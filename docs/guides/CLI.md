@@ -1093,7 +1093,7 @@ Your own theme is a file in `config/themes`, and its name is the name of the fil
 
 The names are `amber` (the color of the product, also for warnings), `good`, `bad`, `warn`, `quiet`, `strong` and `background`. A color is `#rrggbb`. `background` is
 `dark`, `light` or the color of your terminal: nothing paints it, it says what the others are read on, and where the colors come from that you leave out. A color
-with less than 4.5:1 on it is said when you choose the theme, and in the list. A file with a fault is refused with the line of the fault, and the colors stay as they
+with less than 4.5:1 on it ([source](../../packages/cli/src/show/palette.ts)) is said when you choose the theme, and in the list. A file with a fault is refused with the line of the fault, and the colors stay as they
 are. `/reload` reads the file anew. `NO_COLOR` and `--plain` stand before every theme.
 
 ### The keys of vim: `/vim`
