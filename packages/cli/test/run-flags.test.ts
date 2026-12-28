@@ -1,0 +1,52 @@
+/** `run --answer FILE`, `run --image FILE` and `run --web`: what a run writes and reads for the person, and the switch of one run. Real program, kernel and runs; the model is played. */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { RunSummary } from "@harness/protocol";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { Workshop } from "./support/workshop.ts";
+
+let shop: Workshop;
+beforeAll(async () => {
+  shop = await Workshop.open();
+});
+afterEach(closeReplays);
+afterAll(() => shop.close());
+
+const runs = async (): Promise<RunSummary[]> =>
+  ((await shop.at.system.call("run.list", { limit: 500 })) as { runs: RunSummary[] }).runs;
+const read = (name: string) => readFileSync(shop.inProject(name), "utf8");
+describe("run --answer FILE", () => {
+  it("writes the last answer of the model into the file, and says where it went", async () => {
+    await shop.scene([says(text("Η απάντηση είναι 42."))]);
+    const ran = await shop.cli(["run", "Πες μου τον αριθμό", "--answer", "answer.txt"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(read("answer.txt")).toBe("Η απάντηση είναι 42.\n");
+    expect(ran.err + ran.out).toContain("answer.txt");
+  });
+
+  it("never writes over a file that is there without --force, and begins no run", async () => {
+    await shop.scene([says(text("Δύο."))]);
+    writeFileSync(shop.inProject("kept.txt"), "παλιό\n");
+    const before = (await runs()).length;
+    const refused = await shop.cli(["run", "Πες κάτι", "--answer", "kept.txt"]);
+    expect(refused.exit).toBe(2);
+    expect(refused.err).toContain("--force");
+    expect(read("kept.txt")).toBe("παλιό\n");
+    expect((await runs()).length).toBe(before);
+  });
+
+  it("writes no file when the model gave no answer, and says so", async () => {
+    await shop.scene([says(text(""))]);
+    const ran = await shop.cli(["run", "Πες τίποτα", "--answer", "empty.txt"]);
+    expect(existsSync(shop.inProject("empty.txt"))).toBe(false);
+    expect(ran.err + ran.out).toContain("no answer");
+  });
+
+  it("writes over a file that is there with --force", async () => {
+    await shop.scene([says(text("Τρία."))]);
+    writeFileSync(shop.inProject("again.txt"), "παλιό\n");
+    const ran = await shop.cli(["run", "Πες κάτι", "--answer", "again.txt", "--force"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(read("again.txt")).toBe("Τρία.\n");
+  });
+});

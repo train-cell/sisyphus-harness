@@ -1,6 +1,6 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
 import { stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
@@ -28,7 +28,14 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
-import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
+import {
+  type AnswerFile,
+  begin,
+  type Earlier,
+  earlier,
+  type Job,
+  newRunId,
+} from "../work/begin.ts";
 import { outsideTools } from "../work/browser.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
@@ -76,6 +83,8 @@ export const run: Command = {
     parts: { type: "string" },
     "all-off": { type: "boolean" },
     tools: { type: "string" },
+    answer: { type: "string" },
+    force: { type: "boolean" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
@@ -93,6 +102,8 @@ ${MODE_HELP}
   --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
+  --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
+  --force             lets --answer write over a file that is there
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
@@ -121,6 +132,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   const parts = await partsFolder(given, io.cwd);
+  const answerTo = await answerFileOf(given, io.cwd);
   const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
@@ -363,6 +375,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
+    ...(answerTo === null ? {} : { answerTo }),
     ...allOff,
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
@@ -426,6 +439,34 @@ async function partsFolder(given: Given, cwd: string): Promise<string | null> {
   if (found?.isDirectory() !== true)
     throw new UsageError(`--parts names a folder, and ${typed} is none`);
   return folder;
+}
+
+/**
+ * `--answer FILE`: where the last answer goes. A file that is there is refused here, before anything begins, unless `--force` says otherwise,
+ * and so is a folder that is not there. Null without the option.
+ */
+async function answerFileOf(given: Given, cwd: string): Promise<AnswerFile | null> {
+  const typed = textOf(given, "answer");
+  const force = given.options.force === true;
+  if (typed === undefined) {
+    if (force) throw new UsageError("--force goes with --answer FILE");
+    return null;
+  }
+  const path = resolve(cwd, typed);
+  // intentionally ignored: whatever the reason, there is no such folder for the answer, and that is said below
+  const folder = await stat(dirname(path)).catch(() => null);
+  if (folder?.isDirectory() !== true)
+    throw new UsageError(`--answer names a file in a folder, and the folder of ${typed} is none`);
+  // intentionally ignored: a file that is not there yet is the usual case
+  const isThere = await stat(path).then(
+    () => true,
+    () => false,
+  );
+  if (isThere && !force)
+    throw new UsageError(
+      `${typed} is there already: --answer does not write over it. Give --force to write over it, or another name`,
+    );
+  return { path, force };
 }
 
 /** The same command as the words change it: in another project, or without the right to change anything. Null when they change nothing. */

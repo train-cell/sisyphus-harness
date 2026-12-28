@@ -182,6 +182,10 @@ names and that are not there, a way to test the project, a commit. With `--json`
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
 a success.
 
+**The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
+where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. A run that gave no
+answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
+
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
 ```bash

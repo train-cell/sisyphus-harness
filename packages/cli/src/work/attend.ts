@@ -17,9 +17,10 @@ import { type LookOptions, oneLook } from "../team/one-look.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
 import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
+import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
-import type { Job } from "./begin.ts";
+import type { AnswerFile, Job } from "./begin.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
@@ -78,7 +79,7 @@ export async function attend(
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
-      const exit = await tell(surface, job.grant.run.run_id, result, seen);
+      const exit = await tell(surface, job.grant.run.run_id, result, seen, first.answerTo);
       // The task has its result and its exit code now, and nothing that follows changes them.
       if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
       return exit;
@@ -255,6 +256,7 @@ async function tell(
   run_id: string,
   result: WorkResult,
   seen: SecondLook | null,
+  answerTo: AnswerFile | undefined,
 ): Promise<ExitCode> {
   const { receipt, unanswered, refused, answer } = result;
   const system = await kernel.system();
@@ -267,6 +269,7 @@ async function tell(
       receiptText(receipt, look),
     );
   }
+  if (answerTo !== undefined) await writeAnswer(answerTo, answer, { output, look });
   if (seen !== null) output.note(secondLookText(seen, look));
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;
