@@ -15,6 +15,8 @@ import type { ExitCode } from "../exit.ts";
 import type { Language } from "../history/language.ts";
 import type { Io } from "../io.ts";
 import { main } from "../main.ts";
+import { actsOf, keepAnswer } from "../work/folders.ts";
+import { projectAt } from "../work/project.ts";
 import { openScene, type Scene } from "./scene.ts";
 import * as tasks from "./trial-tasks.ts";
 
@@ -87,6 +89,8 @@ class Trial {
     this.#git(ledger.root, "checkout", "-q", "-b", tasks.OTHER_BRANCH);
     this.#addFiles(archiveNotes.root, { "old-exports/2024.csv": "day;note\n2024-01-05;first\n" });
     this.#addFiles(diary.root, { [tasks.DIARY_FILE]: tasks.DIARY });
+    for (const { root } of Object.values(projects)) await this.#startsItsTests(root);
+    await this.#startsItsTests(prices);
     // Each project has one task, so the changes that the page shows are those of that task alone.
     const all = [
       () => this.#play(archiveDiary.root, goals.rightBranch),
@@ -106,6 +110,13 @@ class Trial {
       this.#model = this.#scene.server.goOn(parseCassette(says[at]));
       await one();
     }
+  }
+
+  /** The yes for a folder that a person says once. This program has made the folder and everything in it, so nobody has to read it first. */
+  async #startsItsTests(folder: string): Promise<void> {
+    const { root } = (await projectAt(folder, this.#env)).ref;
+    const acts = await actsOf(root);
+    if (acts.length > 0) await keepAnswer(this.#scene.appHome, { root, answer: "yes", acts });
   }
 
   /** The files belong to the project from its beginning, so no task has made them. */

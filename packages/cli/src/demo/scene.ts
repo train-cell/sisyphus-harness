@@ -32,6 +32,7 @@ const HANGUP = 129;
 export interface Scene {
   /** The surroundings of a program in this world. */
   readonly env: Record<string, string>;
+  readonly appHome: string;
   readonly world: SyntheticWorld;
   readonly server: ReplayServer;
   readonly system: KernelClient;
@@ -95,7 +96,7 @@ export async function openScene(
       const { exit, err } = await play(words);
       if (exit !== 0) throw new Error(`the demo could not be prepared: ${err}`);
     }
-    return { env, world, server, system: kernel.system, guard, play, close };
+    return { env, appHome, world, server, system: kernel.system, guard, play, close };
   } catch (error) {
     await close();
     throw error;
