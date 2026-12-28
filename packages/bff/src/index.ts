@@ -18,6 +18,7 @@ export type {
   Project,
   Site,
   SiteAnswering,
+  SiteBundle,
   SiteChangeFile,
   SiteChangeLine,
   SiteChangeLines,

@@ -89,7 +89,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/evolve/candidates/:id": () =>
     never("a gate has not decided yet", `/evolve/candidates/${placed.candidate.id}`),
   "/evolve/candidates/:id/change": () => shows(`/evolve/candidates/${placed.candidate.id}/change`),
-  "/evolve/candidates/:id/bundle": notBuilt,
+  "/evolve/candidates/:id/bundle": () => "a folder that the engine writes: change-bundle.test.ts",
   "/evolve/edits/:artifactId": () => shows(`/evolve/edits/${placed.edited}`),
   "/ability": () => never("the limits of this computer", "/ability"),
   "/ability/levels": () => shows("/ability/levels"),

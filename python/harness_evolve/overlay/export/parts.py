@@ -75,6 +75,13 @@ _NO_WRITING: Final = re.compile(rb"[\x00-\x07\x0e-\x1a\x1c-\x1f]")
 # What stands between letters in no language. A text has few of them.
 _ODD: Final = re.compile(r"[^\x00-\x7f\w]")
 _FEW: Final = 0.15
+# The beginning of a packed file in the middle of another one, with so much of each that chance does
+# not make it. The packages of Debian have them, and fonts with drawings.
+_IN_THE_MIDDLE: Final = re.compile(
+    rb"\x1f\x8b\x08[\x00-\x1f].{4}[\x00\x02\x04][\x00-\x13\xff]|PK\x03\x04[\x0a-\x3f]\x00"
+    rb"|\xfd7zXZ\x00|BZh[1-9]1AY&SY|7z\xbc\xaf\x27\x1c\x00|\x28\xb5\x2f\xfd|%PDF-[12]\.",
+    re.DOTALL,
+)
 # In the data beside a photo, also when nobody has packed it into Exif.
 _PLACE: Final = re.compile(rb"GPSLatitude|photoshop:City|Iptc4xmpCore:Location")
 
@@ -206,6 +213,8 @@ def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
         yield Part(inside, closed="it is something packed or encrypted")
     else:
         yield Part(inside, data=data, is_picture=data.startswith(_SOUNDS))
+        if _IN_THE_MIDDLE.search(data):
+            yield Part(inside, closed="something packed stands in the middle of it")
 
 
 def _unpacked(data: bytes) -> bytes | None:
@@ -266,6 +275,8 @@ def _frame(data: bytes, archive: zipfile.ZipFile) -> bytes:
         names = sum(struct.unpack("<HH", data[start + 26 : start + 30]))
         begin = start + 30 + names
         kept += data[at:begin]
+        if _IN_THE_MIDDLE.search(data, at, start):
+            raise _Closed("it holds a file that its own list does not name")
         at = max(at, begin + entry.compress_size)
     return bytes(kept + data[at:])
 
@@ -282,13 +293,33 @@ def _tar(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
             yield from (Part(way, text=one) for one in names)
             if entry.isreg() and (file := archive.extractfile(entry)) is not None:
                 yield from _parts(room.read(file.read), way, room)
+        # Python stops at the first end, and somebody can have hung two of them together.
+        yield from _behind(data[archive.offset :], inside, room)
 
 
 def _gzip(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
-    # The name of the file that was packed stands before the packed part, and a note.
-    yield Part(inside, data=data[:1024])
     with gzip.GzipFile(fileobj=io.BytesIO(data)) as file:
         yield from _parts(room.read(file.read), (*inside, "(gzip)"), room)
+    yield Part(inside, data=_heads(data, room))
+
+
+def _heads(data: bytes, room: _Room) -> bytes:
+    """The name of the file that was packed stands before the packed part, and a note. A program
+    that writes a log hangs many of them together."""
+    kept, rest = list[bytes](), data
+    while rest.startswith(b"\x1f\x8b"):
+        room.entry()
+        flags, at = rest[3], 10
+        if flags & 4:
+            at += 2 + struct.unpack("<H", rest[at : at + 2])[0]
+        for one in (8, 16):
+            if flags & one:
+                at = rest.index(b"\0", at) + 1
+        kept.append(rest[:at])
+        opened = zlib.decompressobj(-zlib.MAX_WBITS)
+        opened.decompress(rest[at + (flags & 2) :])
+        rest = opened.unused_data[8:].lstrip(b"\0")
+    return b"\n".join(kept)
 
 
 def _bz2(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
@@ -345,7 +376,7 @@ def _picture(inside: tuple[str, ...], data: bytes, has_place: bool = False) -> P
 
 def _behind(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     """After the end of a picture there can be another file: a phone puts a film there."""
-    if rest := data.strip(b"\0"):
+    if rest := data.lstrip(b"\0"):
         yield from _parts(rest, (*inside, "(behind it)"), room)
 
 

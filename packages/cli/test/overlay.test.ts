@@ -196,12 +196,12 @@ describe("the overlay in both languages", () => {
       ...all(parts, /^ {8}kind = "([^"]+)"$/gm).map((one) => `it is ${one}`),
     ].map((one) => one.replace("{_MOST_ENTRIES}", "2000").replace(/\{type.*\}/, "ValueError"));
     expect(closed.length).toBeGreaterThanOrEqual(18);
-    const [, block = ""] = /MAIL, COMPUTER[^=]*= \(([^)]*)\)/.exec(person) ?? [];
+    const [, block = ""] = /MAIL, DOMAIN, COMPUTER[^=]*= \(([^)]*)\)/.exec(person) ?? [];
     const people = [
       ...all(block, /"([^"]+)"/g),
       ...all(owner, /(?:FULL_NAME = |add\([^\n]*, )"([^"]+)"/g),
     ].map((one) => (one === "word of your list" ? `a ${one}` : `your ${one}`));
-    expect(new Set(people).size).toBe(8);
+    expect(new Set(people).size).toBe(9);
     const others = [
       ...all(look, /"(a file that stays[^"]*|the link leads[^"]*|where the picture[^"]*)"/g),
       ...all(look, /UNREADABLE, "([^"]+)"/g),
