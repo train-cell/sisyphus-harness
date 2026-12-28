@@ -465,12 +465,18 @@ fieldset.card {
   flex-direction: column;
   gap: 0.35rem;
 }
-.field > .heading {
-  display: flex;
-  flex-wrap: wrap;
+/* The button for a picture stands beside the label, because a row below the field can lie under the tabs of a short screen. The keys come to the
+   field first. */
+.with-choice {
+  flex-flow: row wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.35rem 0.75rem;
+}
+.with-choice > label {
+  flex: 1 1 auto;
+}
+.with-choice > textarea {
+  order: 1;
+  flex: 1 1 100%;
 }
 
 .help {

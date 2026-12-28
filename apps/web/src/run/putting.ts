@@ -55,6 +55,13 @@ const listen = (tell: () => void) => {
   };
 };
 
+/** Whoever signs out leaves none behind. */
+export function forgetPictures(): void {
+  for (const { all } of fields.values()) for (const { look } of all) look?.close();
+  fields.clear();
+  for (const tell of listeners) tell();
+}
+
 /** One after the other: the server makes one of a session at a time. */
 let last: Promise<unknown> = Promise.resolve();
 

@@ -37,12 +37,8 @@ export function Composer({
         });
       }}
     >
-      <div className="field">
-        {/* Above the field, because the row below it can lie under the tabs of a short screen. */}
-        <div className="heading">
-          <label htmlFor={id}>{label}</label>
-          <ChoosePicture pictures={pictures} />
-        </div>
+      <div className="field with-choice">
+        <label htmlFor={id}>{label}</label>
         <textarea
           ref={field}
           id={id}
@@ -52,6 +48,7 @@ export function Composer({
           onChange={(event) => draft.setText(event.target.value)}
           maxLength={8000}
         />
+        <ChoosePicture pictures={pictures} />
       </div>
       <PicturesOf pictures={pictures} onTaken={() => field.current?.focus()} />
       <button
