@@ -15,7 +15,7 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.night import Night
 from harness_evolve.prove import Prover, Tried
 from harness_protocol.client import KernelClient
-from tests.harness_evolve.night.night_support import DAY, Nights, nights, stop
+from tests.harness_evolve.night.night_support import DAY, Nights, day_after, nights, stop
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.prove.prove_support import attempts_in
 from tests.harness_protocol.client_support import kill_kernel
@@ -74,7 +74,7 @@ def test_killed_at_each_step_a_later_night_goes_on_with_the_same_change(nights: 
     made = nights.attempts()
 
     # The next night: the same change, and no attempt that has ended is made again.
-    told = nights.works(day="2026-12-28")
+    told = nights.works(day=day_after(1))
     assert [(one["what"], one["about"]) for one in told["steps"]] == [("prove", name)]
     assert (told["code"], len(nights.desk.candidates())) == ("rejected", 1)
     whole = used_by(nights.desk.home, name)

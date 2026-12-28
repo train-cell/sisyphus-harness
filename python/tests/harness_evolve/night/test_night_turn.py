@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from harness_evolve.economics.used import folder_for
 from harness_evolve.night import Night
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
@@ -13,7 +14,7 @@ from harness_evolve.observe.reproduce import reproduce
 from harness_evolve.propose import Proposal, propose_learned
 from harness_evolve.rollout.way import Way
 from harness_evolve.switches import OBSERVE, PROPOSE
-from tests.harness_evolve.night.night_support import DAY, Nights, nights, stop
+from tests.harness_evolve.night.night_support import DAY, Nights, day_after, nights, stop
 from tests.harness_evolve.observe.evolve_support import CORRECTIONS, Json, Work
 from tests.harness_evolve.propose.propose_support import Desk, a_case, using
 from tests.harness_evolve.propose.test_learned import free, skill_waits
@@ -109,29 +110,37 @@ def test_the_same_critic_is_not_asked_every_night_and_another_one_is(nights: Nig
     (folder / "night-critic.json").write_text('"local/other"', encoding="utf-8")
 
     asked = nights.requests()
-    told = nights.works(day="2026-12-28")
+    told = nights.works(day=day_after(1))
     assert (told["code"], told["steps"]) == ("waits", [])
     assert nights.requests() == asked
     another = nights.hand(critic={"command": ["/usr/bin/true"], "model": "local/new"})
     given = nights.hands(another)
-    night = nights.started("--hands", str(given), day="2026-12-29")
+    night = nights.started("--hands", str(given), day=day_after(2))
     nights.waits_until(lambda: nights.requests() > asked, "the proof goes on", night)
     stop(night)
 
 
+@pytest.mark.parametrize("stage", ["usual", "repair"])
 def test_a_proof_does_not_go_on_with_another_program_than_the_one_it_began_with(
-    nights: Nights,
+    nights: Nights, stage: str
 ) -> None:
+    """`usual`: what the old version does twice, before the trial is declared. The arena refuses
+    another arm there. `repair`: after it the trial keeps its own arms, and nobody would see it."""
     made = shown_and_proposed(nights)
     night = nights.started("--hands", str(nights.hands(nights.hand())))
-    nights.waits_until(lambda: nights.attempts() >= 1, "the proof", night)
+    trials = nights.desk.home / "evals" / "trials"
+
+    def has_begun() -> bool:
+        return any(trials.glob(f"*/{stage}-*/attempts.jsonl")) and nights.attempts() >= 1
+
+    nights.waits_until(has_begun, "the proof", night)
     stop(night)
     asked = nights.requests()
 
     # The harness was updated in the morning, so its arm has another version.
     updated = nights.hand()
     updated["arm"]["version"] = "played-2"
-    told = nights.works(updated, day="2026-12-28")
+    told = nights.works(updated, day=day_after(1))
     assert (told["code"], nights.requests()) == ("undecided", asked)
     [candidate] = nights.desk.candidates()
     assert candidate["candidate"]["candidate_id"] == made.candidate_id

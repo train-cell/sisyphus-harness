@@ -14,8 +14,9 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from harness_evolve.night import Night, hands_in
@@ -29,7 +30,8 @@ from tests.harness_evolve.prove.prove_support import PLAYED, attempts_in, tasks_
 from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT
 
-DAY = "2026-12-27"
+# The nights of the last 30 days count for the money, so a fixed day would be too old one day.
+DAY: Final = datetime.now(UTC).date().isoformat()
 LONG_S = 10 * PATIENCE_S
 # What the engine needs beside the judges: itself, the memory program and the makers of tasks.
 ENGINE = ("python/harness_evolve", "python/harness_memory", "evals/generator")
@@ -55,6 +57,11 @@ class Installation(Tree):
         self.freeze()
 
 
+def day_after(after: int) -> str:
+    """So many days after `DAY`, or before it."""
+    return (date.fromisoformat(DAY) + timedelta(days=after)).isoformat()
+
+
 @dataclass
 class Nights:
     desk: Desk
@@ -62,6 +69,7 @@ class Nights:
     folder: Path
     model: str = "local/small"
     more: Json = field(default_factory=dict)
+    programs: list[subprocess.Popen[str]] = field(default_factory=list)
 
     # ---------- what the person did ----------
 
@@ -146,10 +154,11 @@ class Nights:
         ]
 
     def started(self, *words: str, day: str = DAY) -> subprocess.Popen[str]:
-        return subprocess.Popen(
+        self.programs.append(subprocess.Popen(
             self.command(*words, day=day), cwd=self.tree.root / "python", env={**os.environ},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        )  # fmt: skip
+        ))  # fmt: skip
+        return self.programs[-1]
 
     def night(self, *words: str, day: str = DAY) -> Json:
         done = self.started(*words, day=day)
@@ -217,4 +226,10 @@ def nights(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Nights]:
         tasks_at(desk.home / "evals/batches/private-1/evals/private", "private", 2)
         made = Nights(desk, tree, tmp_path)
         made.does()
-        yield made
+        try:
+            yield made
+        finally:
+            # A test that fails can leave a night at work, and a stop of it ends all below it.
+            for program in made.programs:
+                if program.poll() is None:
+                    stop(program)

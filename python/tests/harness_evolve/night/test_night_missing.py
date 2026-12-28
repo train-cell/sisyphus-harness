@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -17,7 +17,7 @@ from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.runs import asks_for, run_of, works_of
 from harness_evolve.propose.writer import Model
 from harness_protocol.client import KernelError
-from tests.harness_evolve.night.night_support import Nights, nights, stop
+from tests.harness_evolve.night.night_support import DAY, Nights, day_after, nights, stop
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import (
     a_case,
@@ -69,24 +69,25 @@ def test_with_the_switch_off_the_night_does_nothing(nights: Nights) -> None:
     nothing_was_begun(nights)
 
 
-@pytest.mark.parametrize(
-    ("code", "english", "greek"),
-    [
-        ("no_model", "no model", "μοντέλο"),
-        ("not_local", "local/big", "trust.night_dollars"),
-        ("no_answer", "local/big", "δεν απαντά"),
-        ("no_key", "key set", "κλειδί"),
-        ("no_arm", "has no key", "άδειο σπίτι"),
-        ("no_critic", "bench model", "κρίνει"),
-    ],
-)
-def test_what_is_missing_is_said_once_in_the_words_of_a_person(
-    nights: Nights, code: str, english: str, greek: str
-) -> None:
+MISSING = {
+    "no_model": ("no model", "μοντέλο"),
+    "not_local": ("local/big", "trust.night_dollars"),
+    "no_answer": ("local/big", "δεν απαντά"),
+    "no_key": ("key set", "κλειδί"),
+    "wants_key": ("names none for it", "ζητά κλειδί"),
+    "no_key_there": ("an empty home without it", "άδειο σπίτι χωρίς αυτό"),
+    "no_arm": ("cannot start", "άδειο σπίτι"),
+    "no_critic": ("bench model", "κρίνει"),
+}
+
+
+@pytest.mark.parametrize("code", MISSING)
+def test_what_is_missing_is_said_once_in_the_words_of_a_person(nights: Nights, code: str) -> None:
+    english, greek = MISSING[code]
     nights.went_wrong()
     missing: Json = {"code": code, "model": "" if code == "no_model" else "local/big"}
-    if code == "no_arm":
-        missing["why"] = "ERR_ARM_NOT_READY: local/big has no key"
+    if code in ("no_arm", "no_key_there"):
+        missing["why"] = "ERR_ARM_NOT_READY: it cannot start"
     place = nights.hands(without=(missing,))
     told = nights.night("--hands", str(place))
     assert (told["code"], told["steps"]) == (code, [])
@@ -206,7 +207,7 @@ def test_the_money_of_a_month_is_one_amount_for_all_changes_together(
     whole = float(works["contract"]["caps"]["max_cost_usd"])
     assert whole > 1
 
-    yesterday, before = days_ago(1), days_ago(2)
+    yesterday, before = day_after(-1), day_after(-2)
     desk.owner.call("flags.set", allows(whole + 1))
     # What this change itself has used is a part of its own whole trial.
     cost_a_night(nights, before, made.candidate_id, whole / 2)
@@ -245,10 +246,6 @@ def cost_a_night_that_is_cut_off(nights: Nights, day: str) -> None:
         raise KeyboardInterrupt
 
 
-def days_ago(count: int) -> str:
-    return (datetime.now(UTC) - timedelta(days=count)).date().isoformat()
-
-
 def test_after_too_many_failures_in_a_row_nothing_goes_on_until_the_owner_has_looked(
     nights: Nights,
 ) -> None:
@@ -267,8 +264,8 @@ def test_after_too_many_failures_in_a_row_nothing_goes_on_until_the_owner_has_lo
 
     # Not the case, and not the change that waited before: a calm sentence, each night the same.
     other = nights.hand(model="local/other")
-    for day in ("2026-12-27", "2026-12-28"):
-        told = nights.works(other, nights.hand(), day=day)
+    for each in (DAY, day_after(1)):
+        told = nights.works(other, nights.hand(), day=each)
         assert (told["code"], told["steps"]) == ("brake", [])
     assert "evolve release all" in told["said"]["en"]
     assert nights.requests() == 0
