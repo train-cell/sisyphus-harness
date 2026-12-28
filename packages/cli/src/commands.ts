@@ -105,6 +105,7 @@ import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { watchFiles } from "./commands/watch-files.ts";
 import { web } from "./commands/web.ts";
+import { evolveWriter } from "./commands/writer.ts";
 import { grow } from "./grow/grow.ts";
 import { EVOLVING } from "./history/commands.ts";
 import { OVERLAY } from "./overlay/commands.ts";
@@ -271,4 +272,5 @@ export const COMMANDS: readonly Command[] = [
   demo,
   workOn,
   evolveCritic,
+  evolveWriter,
 ];

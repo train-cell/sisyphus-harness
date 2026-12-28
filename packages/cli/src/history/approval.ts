@@ -13,7 +13,10 @@ import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;
 
-/** The change that a word names, when it waits for the person. A no can come before that: then nothing is spent on trying it. */
+/** A no can come earlier than a yes: then nothing more is spent on trying the change, and its trial ends (plan §10.3). */
+const EARLY_NO: ReadonlySet<string> = new Set(["staged", "evaluating"]);
+
+/** The change that a word names, when it waits for the person or when a no may end it already. */
 export async function waiting(
   owner: Owner,
   typed: string,
@@ -22,7 +25,7 @@ export async function waiting(
 ): Promise<AnyChange> {
   const change = await findChange(owner, typed, words, ["awaiting_approval"]);
   const standing = standingOf(change);
-  if (standing !== "awaiting_approval" && !(isNo && standing === "staged"))
+  if (standing !== "awaiting_approval" && !(isNo && EARLY_NO.has(standing)))
     throw new UsageError(words.waitsForNobody(words.states[standing]));
   return change;
 }

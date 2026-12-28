@@ -104,7 +104,7 @@ describe("eval pilot", () => {
       "✓ a damaged file of the switches means that everything is off",
       "✓ in a fresh home nothing observes, proposes or comes into use by itself",
       "✓ A change that changes nothing staged",
-      "Without the trials, so no change of E6 has a word of the gate.",
+      "Without the trials, so no change of E6 or G1 has a word of the gate.",
     ])
       expect(text).toContain(line);
     expect(said.out).not.toContain("✗");
@@ -137,11 +137,38 @@ describe("eval pilot", () => {
     },
   );
 
+  it("shows how each pack of g1 ended, and what is not as the plan wants it", async () => {
+    // The whole run takes hours, so this one goes on with the stored result, as it would after a stop.
+    const stored = join(ROOT, "evals", "experiments", "recorded", "g1.json");
+    const { g1 } = JSON.parse(readFileSync(stored, "utf8")).parts;
+    const place = join(folder, "grown", "results", "g1.json");
+    mkdirSync(join(folder, "grown", "results"), { recursive: true });
+    writeFileSync(place, JSON.stringify(g1));
+    const said = await pilot("g1", "--out", "grown");
+    expect([said.exit, said.err.match(/ERR_.*/g)]).toEqual([0, null]);
+    const text = said.out.replace(/\s+/g, " ");
+    for (const line of [
+      "✓ G1",
+      /✓ The tool that was missing awaiting approval [\d,]{5} attempts/,
+      /✓ Ten wrong inputs, .* not made \(ERR_TEXT_UNFIT\) 0 attempts/,
+      /✓ More rights than .* not made \(ERR_TEXT_UNFIT\) 0 attempts/,
+      /✓ One protected task .* rejected \(REJECT_PROTECTED_CASE\) \d+ attempts/,
+      "This says nothing about a real model.",
+    ])
+      expect(text).toMatch(line);
+    expect(text).not.toContain("✗");
+
+    writeFileSync(place, JSON.stringify({ ...g1, in_use: ["toolpack-grow-1"] }));
+    const wrong = await pilot("g1", "--out", "grown");
+    expect([wrong.exit, wrong.out.startsWith("✗ G1")]).toEqual([1, true]);
+    expect(wrong.out).toContain("✗ in use without a yes: toolpack-grow-1");
+  });
+
   it("refuses an unknown name and a folder inside of the project", async () => {
     const unknown = await pilot("a3", "--json");
     expect(unknown.exit).toBe(2);
     expect(unknown.json()).toMatchObject({ error: { code: "ERR_USAGE", exit_code: 2 } });
-    expect(unknown.err).toContain("There are: a1, a2, a4, e6, all");
+    expect(unknown.err).toContain("There are: a1, a2, a4, g1, e6, all");
     const inside = join(ROOT, "runs", "pilot");
     const said = await pilot("a1", "--out", inside);
     expect([said.exit, existsSync(inside)]).toEqual([2, false]);

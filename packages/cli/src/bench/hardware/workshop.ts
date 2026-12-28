@@ -1,6 +1,6 @@
 /**
  * The private folder of a measurement and every program that it starts. Both are gone when it closes, also after Ctrl-C or with
- * its window, and the next measurement removes what one left behind that was killed. While one works, no other one opens.
+ * its window, and the next one removes what one left behind that was killed. While a measurement works, no other one opens.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -11,8 +11,10 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { NotAvailable } from "../../errors.ts";
 
-/** What is measured. The name of the folder begins with it, and one of each kind works at a time. */
-export type Kind = "hbench" | "mbench" | "critic";
+/** What is done. The name of the folder begins with it, and one measurement of each kind works at a time. */
+export type Kind = "hbench" | "mbench" | "critic" | "writer";
+/** A question to a model measures nothing, so another one beside it is no harm: the night can ask while a person does. */
+const ASKS: ReadonlySet<Kind> = new Set(["critic", "writer"]);
 /** The name has the process in it too, so that a later measurement knows whether anybody still uses the folder. */
 const pidIn = (kind: Kind, name: string): number =>
   Number(new RegExp(`^${kind}-(\\d+)-`).exec(name)?.[1] ?? 0);
@@ -48,7 +50,7 @@ export class Workshop {
     const base = env.TMPDIR || (process.platform === "linux" ? "/var/tmp" : tmpdir());
     const folder = mkdtempSync(join(base, `${kind}-${process.pid}-`));
     // Only now, so that of two that begin at the same moment at least one sees the other.
-    if (removeLeft(base, kind)) {
+    if (removeLeft(base, kind) && !ASKS.has(kind)) {
       rmSync(folder, { recursive: true, force: true });
       throw anotherWorks();
     }

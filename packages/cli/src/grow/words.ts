@@ -12,10 +12,13 @@ export interface Kit {
 }
 
 const EN = {
-  noWriter: `say with --writer FILE which model writes the tool. \`${run} grow --help\` shows what stands in that file`,
+  twoWriters:
+    "--writer FILE names a program of its own, so --model, --yes and --max-cost say nothing beside it",
   stopped:
     "stopped. Nothing is in use, and nothing is lost: the same command goes on where it was. An answer that the model was still writing is asked for again, once",
   brokeOff: (why: string) => `the work broke off: ${why}`,
+  yesAtTerminal: (model: string) =>
+    `Nothing was sent to ${model}: it costs money or is not on this computer, and only the terminal takes a yes for that.`,
   ready: (change: string) => `✓ ${change}`,
   checked: ({ checks_passed, checks_total, negative_refused, negative_total }: Kit) =>
     `It has passed ${checks_passed} of ${checks_total} checks in the sandbox, and refused ${negative_refused} of ${negative_total} wrong inputs.`,
@@ -31,10 +34,13 @@ const EN = {
 };
 
 const EL: typeof EN = {
-  noWriter: `πες με --writer FILE ποιο μοντέλο γράφει το εργαλείο. Τι έχει μέσα αυτό το αρχείο το δείχνει το \`${run} grow --help\``,
+  twoWriters:
+    "το --writer FILE δίνει δικό του πρόγραμμα, οπότε τα --model, --yes και --max-cost δεν λένε τίποτα δίπλα του",
   stopped:
     "σταμάτησε. Τίποτα δεν μπήκε σε χρήση και τίποτα δεν χάθηκε: η ίδια εντολή συνεχίζει από εκεί που έμεινε. Αν το μοντέλο έγραφε ακόμη, ρωτιέται άλλη μία φορά",
   brokeOff: (why) => `η δουλειά διακόπηκε: ${why}`,
+  yesAtTerminal: (model) =>
+    `Δεν στάλθηκε τίποτα στο ${model}: κοστίζει χρήματα ή δεν τρέχει σε αυτόν τον υπολογιστή, και το ναι για αυτό το παίρνει μόνο το τερματικό.`,
   ready: (change) => `✓ ${change}`,
   checked: ({ checks_passed, checks_total, negative_refused, negative_total }) =>
     `Πέρασε ${checks_passed} από τους ${checks_total} ελέγχους, κλεισμένο στο sandbox, και απέρριψε ${negative_refused} από τις ${negative_total} λάθος εισόδους.`,
