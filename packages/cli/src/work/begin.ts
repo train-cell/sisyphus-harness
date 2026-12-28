@@ -38,6 +38,8 @@ export interface Job {
   readonly model: string;
   /** The entry of the session after which the run goes on, or null at its beginning. */
   readonly after: string | null;
+  /** The run begins the conversation anew, although the session has entries: their words were taken back before a model had answered them. */
+  readonly isAnew?: boolean;
   readonly hasServers: boolean;
   /** Servers of the project or of the person that do not start for this run (`--without-server`). */
   readonly withoutServers?: readonly string[];

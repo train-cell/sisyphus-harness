@@ -28,7 +28,8 @@ export interface NewEvent {
 
 /** An entry of the session, and the turn from which the turns of the entries after it are counted on. */
 export interface Follows {
-  readonly entry: string;
+  /** Null: the entries begin anew, beside what the session has already. */
+  readonly entry: string | null;
   readonly turn: number;
 }
 

@@ -554,7 +554,7 @@ questions and receipts as `run`.
 | Enter | sends. While a task works, it reads the words after its current step |
 | Tab | while a task works: keeps the words for after it. Else: completes a name |
 | Shift-Enter, Ctrl-J | a new line |
-| Esc, Ctrl-C | stops the task. Once more: leaves |
+| Esc, Ctrl-C | stops the task. Once more: leaves. When the model had not said a word yet, your words stand in the line again to be changed, and the next task does not know them |
 | Esc twice, quickly | on an empty line, with no task that works: opens what `/rewind` offers, with its question |
 | Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
 | Ctrl-O | opens or closes what was changed |

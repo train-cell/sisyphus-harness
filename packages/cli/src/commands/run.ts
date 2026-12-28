@@ -28,7 +28,9 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
+import { endOf } from "../work/again.ts";
 import { aimOf, readAim, writeAim } from "../work/aim.ts";
+import { takenBackIn } from "../work/attend.ts";
 import {
   type AnswerFile,
   begin,
@@ -395,7 +397,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...begun,
     model: model.name,
     ...(undone.length === 0 ? {} : { undone }),
-    after: before?.tree.last?.entry.entry_id ?? null,
+    ...(before === null ? { after: null } : endOf(before.tree, takenBackIn(invocation))),
     hasServers,
     snapshots: given.options["no-snapshots"] !== true,
     attachments: given.options["no-attachments"] !== true,

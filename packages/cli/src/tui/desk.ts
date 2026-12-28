@@ -105,6 +105,8 @@ export class Desk {
   #sessionId: string | null = null;
   #name: string | null = null;
   #task: Task | null = null;
+  /** The run whose words went back into the line. The next task goes on where that one began. */
+  #takenBack: string | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
   /** The conversation with which the screen begins. Words that come before it is there wait for it. */
@@ -410,14 +412,24 @@ export class Desk {
     const { until, aim } = this.choices;
     this.choices.until = null;
     this.choices.aim = null;
-    await this.works(goal, act, () => {
+    const onNothing = () => {
       // Nothing has begun, so the condition waits with the words.
       this.choices.until = until;
       this.choices.aim = aim;
       if (isAgain) return;
       this.front.putBack(goal);
       if (goal.startsWith("/")) this.say("/help lists the commands");
-    });
+    };
+    const onTakenBack = (runId: string) => {
+      if (isAgain) return;
+      this.#takenBack = runId;
+      this.choices.until = until;
+      this.front.putBack(goal);
+      this.say(
+        "no answer had come yet: your words stand in the line again, and the next task does not know them",
+      );
+    };
+    await this.works(goal, act, onNothing, onTakenBack);
   }
 
   /** The first task that waits begins, if none works. */
@@ -457,6 +469,7 @@ export class Desk {
     goal: string | null,
     act: (on: Invocation) => Promise<ExitCode>,
     onNothing: () => void = () => undefined,
+    onTakenBack: (runId: string) => void = () => undefined,
   ): Promise<void> {
     const how = this.choices.isBackground ? "background" : "here";
     // Whatever begins now goes first: the pause starts again once this task has ended.
@@ -481,6 +494,8 @@ export class Desk {
     this.#notify?.("ended", this.#clock() - since);
     this.#afterAgain(task, isDone, goal !== this.#again?.words, failure?.error);
     if (failure !== null && task.known === null) onNothing();
+    else if (task.known !== null && task.isTakenBack && !this.#isClosed)
+      onTakenBack(task.known.runId);
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
     // What the person has asked for goes first, so this begins when no task has followed.
@@ -519,7 +534,7 @@ export class Desk {
     };
     const onAfterwards = (work: Afterwards) => this.#aftermath.add(work);
     const onAsks = () => this.#notify?.("waiting", this.#clock() - (this.#taskSince ?? 0));
-    const given = { onBegin, onAfterwards, onAsks };
+    const given = { onBegin, onAfterwards, onAsks, takenBack: this.#takenBack };
     const task = new Task({ how, goal, view, kernel, ask: this.ask, ...given });
     this.#task = task;
     front.changed();

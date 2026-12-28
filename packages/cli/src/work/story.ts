@@ -99,7 +99,7 @@ export interface Story {
   /** Questions to a person, as they were asked. */
   readonly questions: readonly string[];
   /** The entry of the session after which the run went on, and its turn. */
-  readonly follows: { readonly entry: string; readonly turn: number } | null;
+  readonly follows: { readonly entry: string | null; readonly turn: number } | null;
   /** The limit that stopped the run before a request, in the words of the kernel. */
   readonly limit: string | null;
   /** Limits that came near, each with the last that the run has said about it. */

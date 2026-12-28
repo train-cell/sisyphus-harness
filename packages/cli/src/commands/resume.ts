@@ -102,6 +102,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const effort = story.setup?.effort;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
+    ...(story.follows !== null && after === null ? { isAnew: true } : {}),
     hasServers: run.contract.tool_classes.includes("mcp"),
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined || effort === "none" ? {} : { effort }),

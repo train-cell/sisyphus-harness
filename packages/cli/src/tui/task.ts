@@ -63,6 +63,8 @@ export interface TaskOptions {
   readonly onAfterwards?: (work: Afterwards) => void;
   /** The model asks the person something, now. */
   readonly onAsks?: () => void;
+  /** The run whose words the person has got back. */
+  readonly takenBack?: string | null;
 }
 
 /** A question that is older stands in a record that is read again, and nobody is called for it. */
@@ -82,6 +84,8 @@ export class Task {
   readonly #ended = Promise.withResolvers<void>();
   #known: Begun | null = null;
   #isStopping = false;
+  /** Something of a model has come. */
+  #hasHeard = false;
   #before: Before | null = null;
   /** The project folder of the task: the file names of its changes link to it. */
   #root: string | null = null;
@@ -108,6 +112,10 @@ export class Task {
   get isStopping(): boolean {
     return this.#isStopping;
   }
+  /** The person has stopped it, and until then no model had said or done anything. */
+  get isTakenBack(): boolean {
+    return this.#isStopping && !this.#hasHeard;
+  }
 
   /** What `attend` tells and asks while the run works here. */
   get stage(): Stage {
@@ -116,6 +124,7 @@ export class Task {
     };
     return {
       sitting,
+      takenBack: this.#options.takenBack ?? null,
       begins: async ({ grant: { run }, model }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
         const system = await this.#options.kernel.system();
@@ -176,6 +185,12 @@ export class Task {
     this.#options.view.show(event);
     if (event.event_type === "tool_result") this.#changesSoon();
     const { phase } = event.payload as { readonly phase?: unknown };
+    if (
+      event.event_type === "token_delta" ||
+      event.event_type === "tool_start" ||
+      phase === "answer"
+    )
+      this.#hasHeard = true;
     if (phase === ASKS && Date.now() - Date.parse(event.ts_utc) < JUST_NOW_MS)
       this.#options.onAsks?.();
   }

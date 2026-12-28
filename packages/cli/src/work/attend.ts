@@ -42,7 +42,13 @@ export interface Stage extends Lines {
   /** The task has its result, and this is what the harness still does of its own. Whatever the person does next ends it. */
   afterwards(work: Afterwards): void;
   readonly sitting: Sitting;
+  /** The run whose words stand in the line of the person again. */
+  readonly takenBack?: string | null;
 }
+
+/** What the surface of a task says about the one before it. The command line says nothing: its words were never in a line of ours. */
+export const takenBackIn = (on: object): string | null =>
+  (on as { readonly stage?: Stage }).stage?.takenBack ?? null;
 
 export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
@@ -193,7 +199,7 @@ export async function oneRun(
   const setup = await readProject(contract.project.root);
   const { own } = around;
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
-  const history = await historyOf(system, contract.session_id, job.after);
+  const history = await historyOf(system, job.grant.run, job);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));
