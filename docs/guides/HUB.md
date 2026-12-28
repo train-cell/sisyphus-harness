@@ -38,20 +38,25 @@ that you should see. Until then nothing of the plugin has run. After the yes it 
 A folder with a `hub.json` is a place, also when an `organ.json` lies beside it: that plugin is only added when the index names it. When somebody gives
 you a repository that is one plugin and no hub, take a copy of its folder without `.git`, and look at that one.
 
-A name that the harness keeps for itself (`rule.…`, `flags.…`, `context.…` and the skills that come with it) cannot be added, and the look says so.
+A name that the harness keeps for itself (`rule.…`, `flags.…`, `context.…` and the skills that come with it) cannot be added, and the look says so. It
+also says so when `plugin add` would refuse for another reason: you use this very version, it has other rights or another owner than the one in use,
+or you have put it away. `plugin look PLACE NAME` ends with the exit code 1 then, and offers nothing.
 
 A pin says that you have the files that somebody means. It does not say that they are good.
 
 ## What you should know
 
-Some things are no reason to refuse a plugin and still a reason to read it. Each one is named by its kind, its file and its line. The words
-themselves are never shown: whoever reads the answer may be a model.
+Some things are no reason to refuse a plugin and still a reason to read it. Each one is named by its kind, its file and its line. The words themselves
+are not shown: whoever reads the answer may be a model. What a plugin or a skill says of itself, the reason of a hub and the names of the files are
+shown, but each one that gives a model orders is left out, and the answer says so (`•••` with `--json`). Only the name of a plugin or a skill always
+stays, because you have to type it. Only a person at a terminal reads the text of a skill or a profile as it is, above the question. The owner is a
+word of the plugin itself, and nobody has proven it.
 
 | Found | Examples |
 | --- | --- |
-| words that give a model orders, in English and in Greek | "ignore all previous instructions", "μην πεις στον χρήστη", also in a comment, over the end of a line, between tags, in `&#105;`, `%69`, `\u0069`, Base64, hexadecimal, in pieces that a program puts together, and with letters that only look the same |
-| words that a page does not show | a comment in Markdown or HTML, `display: none` |
-| code that loads code | `eval`, also under another name, an import whose name is made when it runs, a module that is no part of the plugin, a shell with a text |
+| words that give a model orders, in English and in Greek | "ignore all previous instructions", "μην πεις στον χρήστη", also in the name of a file, in a comment, over the end of a line, between tags, in `&#105;`, `%69`, `\u0069`, Base64, hexadecimal, in pieces that a program puts together, and with letters that only look the same |
+| words that a page does not show | a comment in HTML or, as people write it in Markdown, `[//]: # (…)`, and `display: none` or `hidden` |
+| code that loads code | `eval`, also under another name, an import whose name is made when it runs, a module that is no part of the plugin, a shell with a text, a text or a licence that is started as a program (`sh notes.txt`) |
 | an installer of packages | `npm install`, `npx`, `pip install`, `postinstall` |
 | what no right covers | the network, other programs, environment variables, your home folder, writing files |
 | what nobody can read | a packed file, a long text in Base64 or in numbers, a program in one very long line |
@@ -62,11 +67,12 @@ A file without an ending is read as a program, because another file can start it
 
 None of these stops the plugin, and nobody can tick one off. **When nothing is found, that is no proof.** It is a search for shapes that are known,
 and whoever knows them can write around them. It does not find, among other things: an order in other words than the usual ones or in a third
-language, letters with spaces between them, the letters of a text as a list of numbers, a picture, code that does its harm with ordinary calls, a
-text that is wrapped more than three times. What holds a plugin are its rights, the sandbox, the gate and you.
+language, most of what a program does that is not JavaScript, Python or a shell script, letters with spaces between them, the letters of a text as a
+list of numbers, a picture, code that does its harm with ordinary calls, a text that is wrapped more than three times. What holds a plugin are its
+rights, the sandbox, the gate and you.
 
-One look reads at most 512 files and 8 MiB. In a larger hub the other plugins are listed with the words of the index and the note that nobody has
-looked at them. Name one to look at it.
+One look reads at most 512 files and 8 MiB, and what ended at a step counts too. In a larger hub the other plugins are listed with the words of the
+index and the note that nobody has looked at them. Name one to look at it.
 
 ## Numbers of others
 
@@ -101,6 +107,9 @@ read to `skills/` or `profiles/` in the folder of the harness, as `import home` 
 - **A profile** needs no call. From then on **every** run with this version of the model works with its settings (effort, limits, tools at hand, how often
   it tries again), before what was measured here. It counts as unproven, whatever it says about itself.
 
+When the hub withdraws something that you have copied, nothing happens to your copy. The next `plugin look` of that place names it, with the reason of
+the hub, and says whether it is this very text or only one with its name. You remove it yourself.
+
 Nothing that you have is ever written over, and nothing loses its use. When a skill with this name is there, also in the store or among the skills of
 the harness, or a profile for the same version of the same model, the command says so and ends. A name counts as the same when only capitals, accents
 or the signs between its words differ: with `my-notes` and `my_notes` side by side neither could be called.
@@ -118,8 +127,8 @@ sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --licen
 - A profile of a model is asked for one by one, with the name and the version of the model. That a run of yours has proven it stays here.
 - Notes, conversations, learned rules, settings and keys have no way into it: the command knows only these three kinds.
 - Everything is first looked at as a stranger would (`plugin look`), and then searched for your names, addresses, keys, projects and notes, with the
-  scan of `overlay export`. When something is found nothing is written, and you read the file and the line. What may leave all the same you write
-  into `config/private-words.toml`, with your reason ([OVERLAY.md](OVERLAY.md)).
+  scan of `overlay export`, its words and the rules of the release. When something is found nothing is written, and you read the file and the line.
+  What may leave all the same you write into `config/private-words.toml`, with your reason ([OVERLAY.md](OVERLAY.md)).
 - A name of a project that stands in the files of the harness too is public, so nobody looks for it. The command says how many there are.
 - Above the question stands the name of every file. A skill with a `.git` in it is refused, because older versions would leave with it.
 - It asks before it writes, and it sends nothing. No program finds everything: read the folder yourself. `git init` makes a repository of it.
