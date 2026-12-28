@@ -864,8 +864,9 @@ a file that git has, one that it does not have yet, and one that it ignores (the
 
 "Is lost" is about `rewind`: a file that git has as you committed it comes back with git. A test, a build and a job in the background are not
 asked about although they can lose a file: a question before each of them would be answered without a look. When you do not want that, take the
-mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files only those come back that a command or a tool has
-named, and `rewind` says that the rest is not known. With `--no-snapshots` nothing comes back.
+mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files
+([source](../../packages/runtime/src/interaction/work-tree.ts)) only those come back that a command or a tool has named, and `rewind` says that the rest is
+not known. With `--no-snapshots` nothing comes back.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
