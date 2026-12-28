@@ -65,6 +65,7 @@ import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
 import { sessionsFind } from "./commands/sessions-find.ts";
+import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
@@ -108,6 +109,7 @@ export const COMMANDS: readonly Command[] = [
   sessions,
   sessionsExport,
   init,
+  sessionsImport,
   sessionsName,
   sessionsArchive,
   sessionsFind,

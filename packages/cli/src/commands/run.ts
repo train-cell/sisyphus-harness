@@ -32,11 +32,13 @@ import { BATCH_HELP, BATCH_OPTIONS, runBatch } from "../work/batch.ts";
 import {
   type AnswerFile,
   begin,
+  conversationOf,
   type Earlier,
   earlier,
   type Job,
   newRunId,
 } from "../work/begin.ts";
+import { broughtIn } from "../work/brought.ts";
 import { outsideTools } from "../work/browser.ts";
 import {
   BUDGET_HELP,
@@ -183,7 +185,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
   if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
-  const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
+  const talk = goesOn ? await conversationOf(system, session, found.ref.project_id) : null;
+  // It came from a file, and nobody has worked in it yet: it has words, and no task whose rights and limits could go on.
+  const brought = talk === null ? null : await broughtIn(system, talk.session_id);
+  if (brought?.root != null && brought.root !== found.ref.root) {
+    if (given.options.project !== undefined)
+      throw new UsageError(`this conversation belongs to ${brought.root}`);
+    const options = { ...given.options, project: brought.root, session: talk?.session_id };
+    return start({ ...invocation, given: { ...given, options, places: [typed] } });
+  }
+  const before =
+    talk === null || brought !== null
+      ? null
+      : await earlier(system, talk.session_id, found.ref.project_id);
   const rows = await flagsFor(system, allOff);
   if (before !== null) {
     const usual = before.model ?? file.default ?? "";
@@ -324,6 +338,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       before?.hasCopy !== true &&
       (before === null || before.isFork || modeIn(before) !== "worktree"));
   const home = before?.home ?? found.ref.root;
+  const tree = before?.tree ?? brought?.tree;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
@@ -379,7 +394,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       caps,
       checks,
       scope: before !== null && scope.length === 0 ? before.scope : scope,
-      ...(before === null ? {} : { tree: before.tree }),
+      ...(tree === undefined ? {} : { tree }),
       ...(copy === null
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
@@ -397,7 +412,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...begun,
     model: model.name,
     ...(undone.length === 0 ? {} : { undone }),
-    after: before?.tree.last?.entry.entry_id ?? null,
+    after: tree?.last?.entry.entry_id ?? null,
     hasServers,
     snapshots: given.options["no-snapshots"] !== true,
     attachments: given.options["no-attachments"] !== true,

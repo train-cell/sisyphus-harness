@@ -34,6 +34,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["changelog", () => import("./commands/changelog.ts")],
   ["completion", () => import("./commands/completion.ts")],
   ["sessions export", () => import("./commands/sessions-export.ts")],
+  ["sessions import", () => import("./commands/sessions-import.ts")],
   ["sessions name", () => import("./commands/sessions-name.ts")],
   ["sessions archive", () => import("./commands/sessions-archive.ts")],
   ["sessions find", () => import("./commands/sessions-find.ts")],
