@@ -58,7 +58,7 @@ move('free.md', 'lost')
         "mv notes.md n2",
         "mv src s2",
         "sed -i '' 's/m/b/' notes.md",
-        "date >> notes.md",
+        "date -u >> notes.md",
         "touch src/*/new.md",
         "chmod +x Case.TXT",
         "npx prettier --write .",
@@ -257,7 +257,7 @@ fn a_folder_goes_away_only_when_git_leaves_it_out() {
         "rm -rf build tools/Build",
         "cp in.txt src/build/main.ts",
         "cp in.txt tools/build/new.ts",
-        "date > tools/build/new.ts",
+        "date -u > tools/build/new.ts",
         "npx rimraf src/build",
     ]
     .iter()
