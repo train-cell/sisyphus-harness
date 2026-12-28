@@ -2,6 +2,7 @@
 
 What other coding agents have left behind, for this harness (plan §7.7).
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const { instructions, skills, commands, servers, notes } = await readProject(root, { mayRead });
 const preview = await previewHome(home, appHome);      // only when the person asks for it

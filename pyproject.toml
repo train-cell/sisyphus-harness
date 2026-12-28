@@ -30,8 +30,8 @@ packages = ["python/harness_protocol", "python/harness_documents", "python/harne
 required-version = ">=0.13"
 
 [tool.pytest.ini_options]
-testpaths = ["python/tests", "scripts/tests"]
-pythonpath = ["python", "scripts"]
+testpaths = ["python/tests", "scripts/tests", "docs/guides/check/tests"]
+pythonpath = ["python", "scripts", "docs/guides/check"]
 addopts = "-q --strict-markers --strict-config -p no:cacheprovider"
 xfail_strict = true
 
@@ -47,7 +47,7 @@ ignore = ["RUF001", "RUF002", "RUF003", "SIM102", "SIM108"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = ["python", "scripts"]
+mypy_path = ["python", "scripts", "docs/guides/check"]
 explicit_package_bases = true
 exclude = ["^vendor/", "^evals/", "^\\.worktrees/", "^\\.cache/"]
 

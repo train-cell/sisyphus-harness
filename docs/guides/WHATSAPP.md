@@ -1,6 +1,32 @@
-# WhatsApp channel (M6.4)
+# WhatsApp
 
-Status: built in part. Two transports exist: the played one (`mock`), which tests and demos use, and the library one (`library`), which is written and tested against a stand-in of the library. The library is not installed or run in this repository, no real WhatsApp connection has been made, and nothing here pairs a phone. The live check stays pending. The folder of the plugin (`packages/gateways/src/whatsapp`) can be removed: the rest of the program works without it, and whoever asks for the channel is told in one sentence that it is not there.
+Give the harness work from your own WhatsApp chat, get its answers there, and say yes or no to its questions. It is off until you switch it on.
+**Nobody has tried it with a real account or a real phone yet.** The Greek words for a beginning are in [GREEK.md](GREEK.md#whatsapp).
+
+## Switch it on
+
+WhatsApp may restrict or close an account that uses a program like this one. Read [the notice](#notice) first, and decide whether you want that.
+
+<!-- check: help the second line needs your yes, the library that you install yourself, and your phone -->
+```bash
+sisyphus flags set gateway.whatsapp on
+sisyphus gateway whatsapp setup              # says what is still to do, step by step
+sisyphus gateway whatsapp status             # what is there, and what is missing
+sisyphus gateway whatsapp allow-approvals    # only if your account may also answer questions
+sisyphus daemon start                        # keeps the channel at work
+```
+
+1. `setup` names the switch, the library and the pairing. The library is not a part of this program: you install it by hand, in the version that was read
+   ([how](#where-the-library-goes-and-how-it-is-checked)).
+2. At a terminal, and only after your yes, `setup` shows a code for your phone.
+3. Your number stands in [your file](#the-owners-file), or comes from the paired account.
+
+To end it: `sisyphus gateway whatsapp remove` takes the device back and deletes the folder of the channel, and `sisyphus flags set gateway.whatsapp off` closes
+the switch.
+
+## How far it is
+
+Built in part. Two transports exist: the played one (`mock`), which tests and demos use, and the library one (`library`), which is written and tested against a stand-in of the library. The library is not installed or run in this repository, no real WhatsApp connection has been made, and nothing here pairs a phone. The live check stays pending. The folder of the plugin (`packages/gateways/src/whatsapp`) can be removed: the rest of the program works without it, and whoever asks for the channel is told in one sentence that it is not there.
 
 ## What it does today
 
@@ -35,11 +61,11 @@ Each command has an English and a Greek name, and both work, with or without acc
 
 Approvals are decided only by the kernel. This layer passes the full answer on (approval id, decision, revision, short code, surface `whatsapp`) and never says yes by itself. A short code alone is never an answer.
 
-The owner's yes from WhatsApp goes to the kernel over the connection of a **paired device** (decision D49). The WhatsApp account of the owner is a device that acts for the owner. The owner pairs it at this computer with `gateway whatsapp allow-approvals` and takes it back with `gateway whatsapp deny-approvals`. The same device answers the changes of the harness (decision D67). Without the pairing, a card says to answer at the computer, with the command, and nothing is approved from WhatsApp. The channel keeps the device's token in its own folder (`device.json`, mode 0600), and a file with other rights is not used. It opens a connection of that device only to pass an answer on, and never uses the connection of the owner. Taking the device back ends its token at once, also when its file has open rights, is damaged or is gone.
+The owner's yes from WhatsApp goes to the kernel over the connection of a **paired device**. The WhatsApp account of the owner is a device that acts for the owner. The owner pairs it at this computer with `gateway whatsapp allow-approvals` and takes it back with `gateway whatsapp deny-approvals`. The same device answers the changes of the harness. Without the pairing, a card says to answer at the computer, with the command, and nothing is approved from WhatsApp. The channel keeps the device's token in its own folder (`device.json`, mode 0600, [source](../../packages/gateways/src/whatsapp/device.ts)), and a file with other rights is not used. It opens a connection of that device only to pass an answer on, and never uses the connection of the owner. Taking the device back ends its token at once, also when its file has open rights, is damaged or is gone.
 
 ## What the phone can do with a change of the harness
 
-The harness proposes changes of itself: of its settings, its rules, its skills. The ones that need your word come to you as a card (decision D67). The kernel asks the question and decides the answer. The code on the card is the kernel's own, it belongs to one version of one change, and it lives for a day.
+The harness proposes changes of itself: of its settings, its rules, its skills. The ones that need your word come to you as a card. The kernel asks the question and decides the answer. The code on the card is the kernel's own, it belongs to one version of one change, and it lives for a day.
 
 | You write | What happens |
 |---|---|
@@ -77,7 +103,7 @@ To end it, at the computer:
 
 ## The owner's file
 
-The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsapp/owner.json`. The program reads it again at each start, so a change takes effect at the next start. The file must belong to the owner's account and have no rights for the group or the others (mode 0600); a file that is shared, a link, or bigger than 64 KiB is refused at the start, and the start names the file and the rule, never the content. A missing file is the safe default: no alerts to any other number, and the time zone of this computer.
+The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsapp/owner.json`. The program reads it again at each start, so a change takes effect at the next start. The file must belong to the owner's account and have no rights for the group or the others (mode 0600); a file that is shared, a link, or bigger than 64 KiB is refused at the start ([source](../../packages/gateways/src/whatsapp/owner-rules.ts)), and the start names the file and the rule, never the content. A missing file is the safe default: no alerts to any other number, and the time zone of this computer.
 
 | Key | What it sets | Default when missing | Limits |
 |---|---|---|---|
@@ -92,6 +118,7 @@ No other key is accepted: a key that the owner cannot set stops the start, and i
 
 The owner's own chat is allowed as a destination. List the owner's number among the destinations to have alerts in the owner's own chat. An example, with test numbers:
 
+<!-- check: parse -->
 ```json
 {
   "subscriptions": { "destinations": ["15555550101", "15555550100"], "max_days": 2 },
@@ -113,7 +140,7 @@ A reminders file that is damaged (a half-written line, or a list in the place of
 
 ## Where its files are
 
-Everything the plugin keeps is below `$APP_HOME/gateways/whatsapp/`, mode 0700 (`tmp/` for temporary files). No other path is opened by the plugin's sources. The files of the plugin are `owner.json` (the owner's rules, read by the owner; see above), `alerts.json` (the subscriptions), `reminders.json` (the offers that wait for a yes, and the saved reminders), `cards.json` (the cards, their numbers, the lines that have come to the chat, by their key only, and the count of wrong codes), `undo.json` (the question of a rollback that waits for its yes), `morning.json` (the morning message and the kept briefing), `voice.json` (what `/voice` was set to), `notes.json` (library mode: where the sound of a voice note is and the key that opens it, for one day and at most 500 notes, and only of the owner's: the notes of others are neither loaded nor kept), `confirmed.json` (library mode: the IDs that the server has taken), `connection.json` (the state of the connection, for `status`), `device.json` (the paired device, if any), `whatsapp.log` (what the channel refused or could not do: the time, what happened and its code, without a word or a number of a person; at most three files of 16 KiB; of what strangers decide, and of a fault that lasts, only the 1st, 2nd, 4th, 8th … of a day is written, here and on the terminal, so that nobody can push your own lines out), the folder `session/` (the paired session, in the library's own form) and the folder `library/` (the library that the owner installs). A file that the plugin writes for itself and that is damaged is put beside under its name with `.damaged-<time>`; a wrong `owner.json` stops the start, and a wrong `device.json` is not used.
+Everything the plugin keeps is below `$APP_HOME/gateways/whatsapp/`, mode 0700 (`tmp/` for temporary files, [source](../../packages/gateways/src/whatsapp/paths.ts)). No other path is opened by the plugin's sources. The files of the plugin are `owner.json` (the owner's rules, read by the owner; see above), `alerts.json` (the subscriptions), `reminders.json` (the offers that wait for a yes, and the saved reminders), `cards.json` (the cards, their numbers, the lines that have come to the chat, by their key only, and the count of wrong codes), `undo.json` (the question of a rollback that waits for its yes), `morning.json` (the morning message and the kept briefing), `voice.json` (what `/voice` was set to), `notes.json` (library mode: where the sound of a voice note is and the key that opens it, for one day and at most 500 notes, and only of the owner's: the notes of others are neither loaded nor kept), `confirmed.json` (library mode: the IDs that the server has taken), `connection.json` (the state of the connection, for `status`), `device.json` (the paired device, if any), `whatsapp.log` (what the channel refused or could not do: the time, what happened and its code, without a word or a number of a person; at most three files of 16 KiB; of what strangers decide, and of a fault that lasts, only the 1st, 2nd, 4th, 8th … of a day is written, here and on the terminal, so that nobody can push your own lines out), the folder `session/` (the paired session, in the library's own form) and the folder `library/` (the library that the owner installs). A file that the plugin writes for itself and that is damaged is put beside under its name with `.damaged-<time>`; a wrong `owner.json` stops the start, and a wrong `device.json` is not used.
 
 ## Notice
 
@@ -133,7 +160,7 @@ The socket library is Baileys. It was read as data in this repository, and it is
 - **Native code:** `better-sqlite3` (an optional peer, not used by the file-based session) has an install script that compiles a native module (`prebuild-install`, or `node-gyp rebuild`). `sharp` (an optional peer) uses native libvips binaries. The other direct dependencies and peers (`@cacheable/node-cache`, `@hapi/boom`, `async-mutex`, `long`, `lru-cache`, `pino`, `protococktail`, `baileys-core`, `libsignal`, `ws`, `audio-decode`, `jimp`, `link-preview-js`) have no install script and no `gypfile` in the latest version of their range, as read from the registry.
 - **Dependencies:** `@cacheable/node-cache`, `@hapi/boom`, `async-mutex`, `long`, `lru-cache`, `pino`, `protococktail`, `baileys-core`, `libsignal`, `ws`; the peers listed above.
 
-The shapes the adapter uses, in 7.3.0 (file and line in the package):
+The shapes that the [adapter](../../packages/gateways/src/whatsapp/library-socket.ts) uses, in 7.3.0 (file and line in the package):
 
 | What | Where | Shape |
 |---|---|---|
@@ -156,17 +183,20 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 
 ## Where the library goes, and how it is checked
 
-The library has one place: `$APP_HOME/gateways/whatsapp/library/node_modules/baileys`. The folder `library` must have mode 0700 and belong to you, and no link may be on the way to it. A link, or a folder that others may write, is refused in one sentence, and nothing is read through it. Nothing else is read for the library, and no environment variable can point the program at another file.
+The library has one place: `$APP_HOME/gateways/whatsapp/library/node_modules/baileys`. The folder `library` must have mode 0700 and belong to you ([source](../../packages/gateways/src/whatsapp/loader.ts)), and no link may be on the way to it. A link, or a folder that others may write, is refused in one sentence, and nothing is read through it. Nothing else is read for the library, and no environment variable can point the program at another file.
 
 The owner puts the library there by hand. `gateway whatsapp setup` prints this command when the library is missing, and never runs it:
 
-    mkdir -m 700 -p '<APP_HOME>/gateways/whatsapp/library' && npm install --prefix '<APP_HOME>/gateways/whatsapp/library' --ignore-scripts baileys@7.3.0
+<!-- check: reason it takes a package from the network, and only the owner does that, after reading what stands here -->
+```bash
+mkdir -m 700 -p '<APP_HOME>/gateways/whatsapp/library' && npm install --prefix '<APP_HOME>/gateways/whatsapp/library' --ignore-scripts baileys@7.3.0
+```
 
 `--ignore-scripts` leaves out the `preinstall` of the package (see above). The owner runs the checks of this section before any install that compiles the native parts. The version is the one that was read.
 
-`gateway whatsapp status` says `library: installed, version X, in <place>` when it finds the package there, `not installed. Its place is <place>` when it does not, and `not safe: <why>` when the place is a link or is not mode 0700. It does not load the library to say so.
+`gateway whatsapp status` says `library: installed, version X, in <place>` when it finds the package there, `not installed. Its place is <place>` when it does not, and `not safe: <why>` when the place is a link or is not mode 0700 ([source](../../packages/gateways/src/whatsapp/loader.ts)). It does not load the library to say so.
 
-The time that the owner has to take a pairing code is `gateway whatsapp setup --wait SECONDS`, from 30 to 600, and 180 by default. A value outside that range is refused before anything starts.
+The time that the owner has to take a pairing code is `gateway whatsapp setup --wait SECONDS`, from 30 to 600, and 180 by default ([source](../../packages/gateways/src/whatsapp/pair-program.ts)). A value outside that range is refused before anything starts.
 
 `gateway whatsapp setup` asks, after your yes, whether the code is shown here for the phone to scan (the QR code, drawn as text; a new code replaces the old one on the screen), or whether you type the phone number and the code for that number is shown. The code is drawn with black ink on white paper, so it reads the same in a dark terminal. A terminal narrower than the code is told so, with the columns that the code needs, and the phone number is offered instead; nothing is paired until you say so. The code is drawn by the QR package `qrcode-generator` (MIT, version 2.0.4, pinned in `packages/gateways/package.json`, with no install script).
 
@@ -176,7 +206,7 @@ The time that the owner has to take a pairing code is `gateway whatsapp setup --
 
 - **Real connection and pairing.** The owner pairs the phone, in a separate process, with a cleaned environment. This layer never pairs a device.
 - **Baileys.** The library is not installed and not loaded here. Its version, licence, install scripts and native dependencies were read (see the section above). The owner runs the install on purpose, after reading that section, and the shapes must still be checked with the real library before its first use (pending-live).
-- **Voice notes.** Transcription needs the local speech model of M6.3, which the owner installs. In the library mode a spoken answer goes out as a voice note only when the speech program gives Ogg sound; anything else is refused, and the text comes.
+- **Voice notes.** Transcription needs the local speech programs of [VOICE.md](VOICE.md), which the owner installs, and the switch `voice.hear`. In the library mode a spoken answer goes out as a voice note only when the speech program gives Ogg sound; anything else is refused, and the text comes.
 - **Voice answers** (`/voice auto|text|audio`, `voice.ts`, `packages/voice/src/mode.ts`): `text` sends text. `audio` sends the sound, and the text only when no sound can be sent. `auto` (the default) sends text for a written message; for a voice note it sends **both**: the sound of the first line, then the text in full, so a diff, the counts and the command are still read. A sound that is not sent leaves the text to come.
 - **Sends and a crash** (`worker.ts` in the core, `socket.ts`): every reply is an outbox row of the kernel, and the ID of each part is written before the part is sent. After a kill the channel asks the account about that ID: a message the account has is noted and not sent again; one it does not have is sent once more after the settle time; one the account cannot say about waits for the owner, and is never sent again by the channel itself.
 - **Memory** (`memory.ts`, `answer.ts`): `/remember` keeps a note that waits for the owner's confirmation, and `/recall` finds only confirmed notes of the chat's project, with their titles and passages. The memory program (`python -m harness_memory`) never indexes a `private/` folder, and it refuses a note that says `#noai`; the phone gets a short sentence for that, never the program's words. Only the program that a person sits in front of can confirm a note (`--as-owner`). The gateway starts the memory program at the first question, when the owner has installed the memory.

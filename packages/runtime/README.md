@@ -30,7 +30,10 @@ What it holds to:
 
 To see a run over the replay server and a real kernel (first `cargo build -p harness-kernel`):
 
-    node packages/runtime/test/show-run.ts
+<!-- check: run at=checkout timeout=300 -->
+```bash
+node packages/runtime/test/show-run.ts
+```
 
 The loop itself is `vendor/pi-agent`. Our changes to it are listed in `vendor/pi-agent/CHANGES.md`.
 

@@ -84,7 +84,7 @@ begin with `harness_web_` are counts of the server itself. The others are read f
 - What nobody measured has no line. It is never written as `0`.
 - No label holds an ID, a name, a path or a word.
 
-The queue depth of the plan has no line: no part of the program keeps such a number.
+How many model requests wait for their turn has no line: no part of the program keeps such a number.
 
 ## What the requests of a run were for
 
@@ -144,7 +144,7 @@ see the turns of a session, `ledger.list_traces` lists the newest traces first.
 
 ## How long it stays
 
-Spans keep their details for 30 days. The retention pass (`ledger.prune_expired`) moves older spans into daily totals
+Spans keep their details for 30 days ([source](../../crates/harness-ledger/src/retention.rs)). The retention pass (`ledger.prune_expired`) moves older spans into daily totals
 per name and status (`otel_span_days`) and removes their details. The pass runs when the program asks for it; a
 span is not removed before then. The count of spans that were not stored is kept with each turn.
 
@@ -156,6 +156,7 @@ nothing ever sends by itself: each time you ask for one run, look at what would 
 **Set the address.** Write it into `config/telemetry.json` in the folder of the app. Nobody else may be able to change
 the file (`chmod 600`):
 
+<!-- check: parse -->
 ```json
 {"otlp": {"url": "http://127.0.0.1:4318/v1/traces"}}
 ```
@@ -174,6 +175,7 @@ the file (`chmod 600`):
 
 **Look, then send.**
 
+<!-- check: help there is no run and no collector in a new home -->
 ```bash
 sisyphus trace export last --dry-run
 sisyphus trace export last
@@ -185,7 +187,7 @@ computer, the number of steps, the names of the attributes that go, and how many
 Only a yes at a terminal sends, so there is no `--yes`. A yes counts for what you have seen: when the run has got more
 steps meanwhile, or the file has another address, nothing goes and you look again. Read the path of the address too: on
 a host that serves many people it says who gets the steps. Some collectors have a key in it, so of a part with 20 signs
-or more only the first six are shown. When the rest matters, look into the file yourself.
+or more only the first six are shown ([source](../../crates/harness-kernel/src/methods/trace.rs)). When the rest matters, look into the file yourself.
 
 **What goes.** The kind of each step, its times, whether it went well, and these attributes:
 
@@ -214,7 +216,8 @@ out and counted, and the count goes with each step (`droppedAttributesCount`, `d
 A run that was held to this computer goes only to a collector on this computer.
 
 **What can happen.** Up to 500 steps are in one request, and each request is tried once. A request has
-20 seconds, and all of them together two minutes. Nothing is sent again by itself.
+20 seconds, and all of them together two minutes
+([source](../../crates/harness-kernel/src/methods/trace.rs)). Nothing is sent again by itself.
 
 "Nothing was sent" means that no part of a step has left. The other end can know all the same that somebody called: it sees
 the address of your network, and when the connection breaks at its beginning also the path, the name of this program and the
@@ -231,7 +234,7 @@ length of what would have come.
 | no yes, or no person at a terminal | 3 | nothing was sent |
 
 The words of the collector are not shown, because they are the text of somebody else. A redirect is not followed. Proxy
-settings of the computer do not count. The record keeps for 30 days that you sent it: the run, the host, the number of steps
+settings of the computer do not count. The record keeps for 30 days ([source](../../crates/harness-ledger/src/retention.rs)) that you sent it: the run, the host, the number of steps
 and how it ended, and never the path of the address. The log of the kernel has one line with the same.
 
 Collectors that speak only gRPC are not served.

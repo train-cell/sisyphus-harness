@@ -6,14 +6,20 @@ Other programs can give work to this computer in two ways: over an API in the fo
 
 ## Start
 
+<!-- check: run -->
 ```bash
 sisyphus flags set gateway.api on
 sisyphus gateway token editor
+```
+
+<!-- check: help it works until you stop it -->
+```bash
 sisyphus gateway -C my-project
 ```
 
 The token is shown once. Then any program that speaks the OpenAI API can use `http://127.0.0.1:7421/v1` with this token as its key:
 
+<!-- check: reason it calls a running gateway with its token; it needs the gateway started first -->
 ```sh
 curl http://127.0.0.1:7421/v1/chat/completions \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -83,7 +89,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 
 They have the form `{"error": {"message", "type", "param", "code"}}`, and `param` says where in the request the mistake is, for example `messages[1].role`.
 
-| Status | `code` |
+| Status ([source](../../packages/gateways/src/openai/server.ts)) | `code` |
 |---|---|
 | 400 | `invalid_json`, `invalid_value`, `unknown_parameter`, `invalid_header`, `invalid_request`, `query_not_allowed` |
 | 401 | `invalid_api_key` |
@@ -100,6 +106,7 @@ When a run was made and then failed, or nothing could begin to work on it, the a
 
 ## Webhooks
 
+<!-- check: help the second one keeps a secret in the keychain of this computer, and the third works until you stop it -->
 ```bash
 sisyphus flags set gateway.webhooks on
 sisyphus gateway hook calendar --event calendar_changed --new-secret
@@ -112,7 +119,7 @@ A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [S
 - While a sender changes its secret, `gateway hook` takes both with a space in between.
 - A message counts once, by its ID, also after a new start. The same message again gets `200` with `duplicate: true`; the same ID with another body gets `409`.
 
-| Status | `code` |
+| Status ([source](../../packages/gateways/src/webhooks/receiver.ts)) | `code` |
 |---|---|
 | 400 | `ERR_WEBHOOK_HEADERS`, `ERR_WEBHOOK_ID`, `ERR_HEADER_TWICE`, `ERR_BODY` |
 | 401 | `ERR_WEBHOOK_SIGNATURE`, `ERR_WEBHOOK_TIME` (more than 5 minutes away) |

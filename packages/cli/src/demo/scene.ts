@@ -110,7 +110,8 @@ function endsAtOnce(root: string): { owns(child: ChildProcess): void; over(): vo
   const children: ChildProcess[] = [];
   const atExit = () => {
     for (const child of children) child.kill("SIGTERM");
-    rmSync(root, { recursive: true, force: true });
+    // As `cleanup` does it: a run that is just ending may still write.
+    rmSync(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 });
   };
   const atHangup = () => process.exit(HANGUP);
   process.once("exit", atExit);

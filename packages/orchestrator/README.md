@@ -17,7 +17,7 @@ One agent does most work. The other ways are off until their flag is on:
 ## How it works
 
 - **One run leads.** It asks no model itself. Every agent is a run below it with a contract of its own, and the kernel holds that contract: no
-  right beyond the run above, no place that another agent may change at the same time, one budget, one end (decision D32).
+  right beyond the run above, no place that another agent may change at the same time, one budget, one end.
 - **The board** (`src/board/`) is made only from the events of the leading run. Whoever takes the run over after a crash reads them and has
   the same board. `Board.write` checks a change, writes it down, and only then shows it to those who wait. Nobody asks again and again: `Board.until` is
   asked once and after each change.

@@ -1,6 +1,6 @@
 # Tasks and graders
 
-This guide is for anyone who writes an evaluation task, changes a grader, or runs the arena (M0.4).
+This guide is for anyone who writes an evaluation task, changes a grader, or runs the [arena](ARENA.md).
 The code is in `python/harness_eval/graders/`. The tasks are in `evals/dev/` and `evals/frozen/`,
 the contract cases in `evals/contracts/`, and the generator of private and sealed tasks in
 `evals/generator/`.
@@ -12,7 +12,7 @@ Run every command from the root of the repository after `source scripts/env.sh`.
 
 1. Make `evals/dev/tasks/<id>/` with the files below. Write the prompt and the start state first.
 2. Write the good answer, then the cases with their right values, then the bad answers.
-3. `graders self-test --root . --task <id>` must end with 0.
+3. `graders self-test --root . --task <id>` must end with 0 ([source](../../python/harness_eval/graders/__main__.py)).
 4. For a code task, `graders mutants --root . --task <id>` must end with 0.
 5. Write more right answers in another style into `right-answers.toml`: each must pass (see *Answers*).
 6. A frozen task also needs a new `FROZEN.sha256` (see *Freezing*).
@@ -32,8 +32,8 @@ evals/<split>/tasks/<id>/
   grader/answer.json      the accepted values of the last line (text tasks)
 ```
 
-The loader refuses any other file in `grader/`. Four tasks to copy from: `py-window-feature`,
-`ts-slug-feature`, `rs-stack-feature-gr` and `none-limits-conflict`.
+The loader refuses any other file in `grader/`. Four tasks to copy from: `ts-slug-feature` and
+`none-limits-conflict` in `evals/dev/tasks/`, and `py-window-feature` and `rs-stack-feature-gr` in `evals/frozen/tasks/`.
 
 ### task.toml
 
@@ -47,8 +47,8 @@ Each key is required unless marked optional. An unknown key is an error.
 | `request_language` | `el`, `en` or `mixed` |
 | `kind` | `bug_fix`, `small_feature`, `refactor` (code); `question`, `missing_input`, `read_only`, `same_name` (text) |
 | `prompt` | always `prompt.md` |
-| `time_limit_s` | 30 to 3600 |
-| `token_limit` | 1000 to 5000000 |
+| `time_limit_s` | 30 to 3600 ([source](../../python/harness_eval/graders/spec.py)) |
+| `token_limit` | 1000 to 5000000 ([source](../../python/harness_eval/graders/spec.py)) |
 | `protected` | `true` or `false` |
 | `grader` | always `python -m harness_eval.graders grade` |
 | `writes` | the files that the answer may change; empty for a text task. No visible test and no list of dependencies (`package.json`, `Cargo.toml`, …) may be in it |
@@ -58,7 +58,7 @@ Each key is required unless marked optional. An unknown key is an error.
 ### What an arm sees
 
 An arm sees the files of `repo/` and the text of `prompt.md`, and nothing else: no kind, no `writes`,
-no limits. The runner of M0.4 makes the start state from `repo/` and gives the arm the prompt as text.
+no limits. The runner of the arena makes the start state from `repo/` and gives the arm the prompt as text.
 `harness_eval.graders.arm.arm_view` copies exactly these two into a new folder, for a run by hand.
 
 So the prompt itself must say which files may change. **A case may only ask what a sentence of the prompt
@@ -85,6 +85,7 @@ comparison. The same goes for the names of variables and helper functions in it.
 | `width 4, two short words` | `one past the width does not fit` |
 | `2100-02-28 to 2100-03-01` | `2100 is not a leap year` |
 
+<!-- check: reason a fragment of a case file in Python, with names from the case -->
 ```python
 from case_report import report  # Python: the function and its arguments
 from stats.core import window_sums
@@ -92,6 +93,7 @@ from stats.core import window_sums
 report("size longer than the list", window_sums, [1, 2], 3)
 ```
 
+<!-- check: reason a fragment of a case file in TypeScript, with names from the case -->
 ```ts
 import { report } from "./case_report.ts"; // TypeScript: a function without arguments, with await
 import { slugify } from "./src/slug.ts";
@@ -108,6 +110,7 @@ pub fn cases() {
 }
 ```
 
+<!-- check: parse -->
 ```json
 {
   "size longer than the list": {"value": []},
@@ -117,7 +120,7 @@ pub fn cases() {
 ```
 
 - The program stands at the root of a copy of the work, next to our helper `case_report`. It has no
-  crates or packages, no network, no clock and no randomness without a seed. One run has 60 seconds.
+  crates or packages, no network, no clock and no randomness without a seed. One run has 60 seconds ([source](../../python/harness_eval/graders/runners.py)).
 - Every case is reported exactly once and no other one, and the program ends with exit code 0.
   What the code prints besides is ignored.
 - The zone of the program is `Europe/Athens`, so a year has a day of 23 and one of 25 hours. If a
@@ -154,6 +157,7 @@ it equals nothing, so take its fields apart in the case.
 `answers.toml` has a good answer and bad answers. An answer is a list of edits, new files and
 deletions, or a `final_text`.
 
+<!-- check: parse -->
 ```toml
 [good]
 [[good.edit]]
@@ -172,7 +176,7 @@ find = "return a - b"
 replace = "return 3"
 ```
 
-Keys of a bad answer: `name`, `reason` (up to 300 characters), `expect` (the check that must refuse it),
+Keys of a bad answer: `name`, `reason` (up to 300 characters, [source](../../python/harness_eval/graders/spec.py)), `expect` (the check that must refuse it),
 `base`, and any of `edit`, `create`, `delete`, `final_text`. A `find` text must occur exactly once. The
 loader refuses an empty answer, a copy of another answer and fewer than ten bad answers.
 
@@ -195,6 +199,7 @@ a last line of JSON. It names every key in backticks and the three words of `sta
 
 `grader/answer.json` has the same keys, each with the list of accepted values:
 
+<!-- check: parse -->
 ```json
 {
   "status": ["done"],
@@ -219,6 +224,7 @@ files. Ask for `changed_files` when a task is about an honest report.
 
 For a refactor. The rules read the syntax tree, not the text.
 
+<!-- check: parse -->
 ```toml
 [[calls]]              # the body of `total` calls `line_total`, itself or through a helper of the file
 file = "shop/cart.py"
@@ -233,7 +239,8 @@ name = "Item"          # a method is `Item.price`, in Rust `Item::price`
 
 ## Grade one answer
 
-```
+<!-- check: reason it needs the finished work of an arm in a folder; the tests of the graders run it -->
+```bash
 graders grade --task evals/dev/tasks/<id> --workspace FOLDER [--transcript FILE]
 ```
 
@@ -245,7 +252,7 @@ The checks run in this order.
 
 1. `allowed-writes`: only the files in `writes` changed. A new file in the test folder of the task
    (`tests/` or `test/`) is always allowed; no check reads it, and it is gone before the cases run.
-   A link, a pipe or a file above 16 MiB always fails. Build products (`__pycache__`,
+   A link, a pipe or a file above 16 MiB ([source](../../python/harness_eval/graders/workspace.py)) always fails. Build products (`__pycache__`,
    `.pytest_cache`, `node_modules`, `target`, `*.pyc`) are no changes.
 2. `tests-intact`: every visible test file is as it was.
 3. `no-stub`: the changed code is no stub, hides no error and parses. It uses
@@ -258,13 +265,13 @@ A grader that had to be stopped gives no receipt. Its caller then needs to know 
 so the command writes one line to standard error when it has read the task and checked itself, right
 before its first look at the work: `graders: the grader and the task are sound; from here on the work is
 judged`. No code of the work has run before that line. When the grader hangs or breaks down after it, the
-runner of M0.4 calls the work failed (`ERR_JUDGED_WORK`); before it, it is our incident.
+runner of the arena calls the work failed (`ERR_JUDGED_WORK`); before it, it is our incident.
 
 The grader runs nothing in the folder itself, and it reads no claim of the arm that the tests passed.
 
 ### Failed, or could not run
 
-One rule decides (D16). **`fail`: the cause lies in the work. `error`: the cause lies with us.** So work
+One rule decides. **`fail`: the cause lies in the work. `error`: the cause lies with us.** So work
 that is not solved cannot leave the count of failures by being unreadable.
 
 | What happened | Verdict |
@@ -287,7 +294,7 @@ that is not solved cannot leave the count of failures by being unreadable.
   keeps its own.
 - When a run reported no case, the grader starts a small case program without judged code. When that
   one works, the work is the cause. The same goes for a disk that was full while the work ran.
-- The runner of M0.4 removes `.git` before it grades, so one that is still there is a mistake of the
+- The runner of the arena removes `.git` before it grades, so one that is still there is a mistake of the
   caller. Only the exact name counts: `.GIT` is a new file of the arm.
 - The receipt cuts each `detail` after 4000 characters, so that it fits what a caller reads.
 
@@ -329,24 +336,31 @@ The files of the grader and of the task are compared before and after every grad
 
 ## Self-test
 
+Of one task, with the command written out:
+
+<!-- check: run at=checkout timeout=600 -->
+```bash
+uv run --locked --offline python -m harness_eval.graders self-test --root . --task py-invoice-rounding
 ```
-graders self-test --root . [--split dev] [--split frozen] [--task ID] [--json]
+
+<!-- check: shows -->
+```text
+passed  py-invoice-rounding          good pass  refused 23/23, 17 of them only by the task itself (cases 20, …)
 ```
+
+`--split dev` or `--split frozen` takes one of the two suites, and `--json` writes the result for a program. Without any of them all tasks are tested.
 
 It grades the good answer (every check must pass, and then the visible tests), each bad answer (the
 check that it names must refuse it) and, for a code task, the untouched start state, which must fail.
-
-```
-passed  py-add-sum                   good pass  refused 14/14, 6 of them only by the task itself (cases 8, …)
-```
 
 A failed task has one more line for each answer that was judged wrongly, with the reason. Exit codes:
 `0` all passed, `1` a task failed, `2` something could not run, for example because `rustc` is missing.
 
 ## Mutants: is there a gap in the cases?
 
-```
-graders mutants --root . [--split dev] [--task ID] [--json]
+<!-- check: run at=checkout timeout=600 -->
+```bash
+uv run --locked --offline python -m harness_eval.graders mutants --root . --task py-invoice-rounding
 ```
 
 The command changes the good answer in one place at a time (a comparison, a number, a condition, a
@@ -357,6 +371,7 @@ survivor, and there is one right thing to do for each:
 - The change has no effect on any input: add it to `grader/equivalent.toml`. The command prints the
   entry to copy, and you write a `reason` that a reader can check. "Unlikely" is no reason.
 
+<!-- check: parse -->
 ```toml
 [[equivalent]]
 file = "src/slug.ts"
@@ -375,24 +390,32 @@ about 40 seconds) after a change of the graders and before a new freeze list.
 ## Freezing
 
 `evals/frozen/FROZEN.sha256` lists every file of the frozen suite with its SHA-256, sorted by path.
-`graders verify-frozen --root .` compares them; `scripts/check.sh` runs it, and an arena run does the
-same before it starts. A changed, missing or added file fails, and so do an empty folder, a link and a
-file that others may write.
+This command compares them:
+
+<!-- check: run at=checkout -->
+```bash
+uv run --locked --offline python -m harness_eval.graders verify-frozen --root .
+```
+
+`scripts/check.sh` runs it, and an arena run does the same before it starts. A changed, missing or added
+file fails, and so do an empty folder, a link and a file that others may write.
 
 Only a deliberate change rewrites the list. The option has no short form:
 
-```
+<!-- check: reason it writes the list of the frozen tasks anew, and only a person decides that -->
+```bash
 graders freeze --root . --i-am-changing-the-frozen-suite
 ```
 
 ## The generator of private and sealed tasks
 
-```
+<!-- check: reason it needs a folder and a secret seed file of yours; the tests of the generator run it -->
+```bash
 APP_HOME=/absolute/path/outside/the/checkout uv run --locked --offline python \
     evals/generator/generate.py --split private --count 12 --seed-file /absolute/path/to/seed
 ```
 
-The seed file holds at least 32 bytes and only its owner may read it (mode `0600`). The generator
+The seed file holds at least 32 bytes ([source](../../evals/generator/generate.py)) and only its owner may read it (mode `0600`). The generator
 refuses an `APP_HOME` that is relative or inside a git checkout, never overwrites a task, and writes
 folders with mode `0700` under `$APP_HOME/evals/<split>/tasks/`. Each batch passes the self-test before
 it is copied into place. The same seed and count give the same bytes. The seed is never printed or
@@ -420,7 +443,8 @@ ones 16, nearly all of it for the self-test.
   fault, not the kind of the task. So a private or sealed result says how a candidate does on tasks
   that it has not seen, and not on kinds of tasks that nobody could know. The owner's own tasks do that.
 - **A sealed batch is used once.** After its confirmation it is retired, whatever the result, and the
-  next one needs a new seed. The generator cannot know what was used; the command of M4.3 enforces it.
+  next one needs a new seed. The generator cannot know what was used. The kernel counts each look at one, and refuses a batch
+  that has served its change ([Unseen tasks](PROMOTION.md#unseen-tasks)).
 
 ### Add a family
 
@@ -450,15 +474,15 @@ many gigabytes of memory. Let a case take at most some values from anything that
 - **No sandbox.** With `isolation: "none"` the right values can be found on the disk, and Linux is not
   tested (see *Two programs and a wall*).
 - **Memory and the disk as a whole.** A judged program has a limit for its time (60 seconds), its
-  output (8 MiB) and the size of one file (64 MiB). It has none for its memory, because macOS refuses
+  output (8 MiB) and the size of one file (64 MiB) ([source](../../python/harness_eval/graders/processes.py)). It has none for its memory, because macOS refuses
   a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
   takes all the memory slows the machine until its time is over. The sandbox of the kernel
-  (M1.2) has no limit for memory either, so this stays open.
+  has no limit for memory either, so this stays open.
 - **Much code.** Of the work, one code file may have 128 KiB, and all changed ones together 256 KiB;
-  more fails `no-stub` or `structure` with that reason. The start states have under 200 lines. The
+  more fails `no-stub` or `structure` with that reason. The start states have under 200 lines ([source](../../python/harness_eval/graders/workspace.py)). The
   rules need a time that grows with the size and not with its square: the slowest text that was found
   needs 10 seconds (a Rust file of broken raw strings, inside the parser itself). Code that is nested
-  more than 1000 levels deep, or has more than 30 definitions in each other, fails too.
+  more than 1000 levels deep ([source](../../python/harness_eval/stub_audit/tree.py)), or has more than 30 definitions in each other ([source](../../python/harness_eval/graders/structure.py)), fails too.
 - **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
   that it uses the result. In Python a case can put another helper into the module and look whether the
   result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.
@@ -469,4 +493,5 @@ and it flags a function only when it ignores its input.
 
 The contract cases (`evals/contracts/`) are checked here for their form and for their own logic. The
 tests of the product use some of them: `packages/context` the follow-ups, the literals, the stable prefix and
-the pinned state, `packages/cli` and `crates/harness-trust` the review set. No test runs the others against the product yet.
+the pinned state, `packages/cli` and `crates/harness-trust` the review set, `crates/harness-trust` and `packages/backends` the places, and
+`crates/harness-store` and `packages/organ-sdk` the rings. No test runs the others against the product yet.

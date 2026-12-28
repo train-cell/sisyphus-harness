@@ -61,9 +61,10 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     canBeOff: true,
   },
   {
-    // Our side asks only a program on this computer. That one is made by somebody else, is not part of the harness, and talks to WhatsApp.
+    // What talks to WhatsApp is a library of somebody else, which the person installs. It is no part of the harness, and the first file loads
+    // it from its one place. The second one fetches the sound of a note from the played WhatsApp of the tests, on this computer.
     id: "whatsapp",
-    files: ["packages/cli/src/gateway/voice.ts"],
+    files: ["packages/gateways/src/whatsapp/loader.ts", "packages/cli/src/gateway/voice.ts"],
     setting: WHATSAPP.flag_id,
     default: "off",
     reach: "anywhere",
@@ -123,6 +124,7 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
       "packages/bff/src/stream/socket.ts",
       "apps/web/src/api/client.ts",
       "apps/web/src/run/stream.ts",
+      "apps/desktop/core/src/session.rs",
     ],
     setting: null,
     default: "by_command",
