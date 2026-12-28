@@ -1,6 +1,10 @@
 /** How much a model works on an answer (plan §8.1): sent only to a model of which somebody has said which levels it takes. */
 import { afterEach, describe, expect, it } from "vitest";
-import { anthropicCompatible, openAiCompatible } from "../../src/providers/adapter.ts";
+import {
+  anthropicCompatible,
+  openAiCompatible,
+  openAiResponses,
+} from "../../src/providers/adapter.ts";
 import { effortFor } from "../../src/providers/effort.ts";
 import type { Effort, ModelInfo } from "../../src/providers/types.ts";
 import {
@@ -11,6 +15,7 @@ import {
   rawServer,
 } from "../support/raw-server.ts";
 import { read, request, testModel } from "../support/replay.ts";
+import { begun, over, responsesSse, words } from "../support/responses-server.ts";
 
 afterEach(closeRawServers);
 
@@ -27,19 +32,33 @@ const ANSWER = anthropicSse([
   { type: "message_stop" },
 ] as { type: string }[]);
 
+/** The answer of `/v1/responses` with one word */
+const RESPONSES_ANSWER = responsesSse([
+  begun,
+  ...words(0, "ναι", "output_text", { id: "msg_1" }),
+  over("completed"),
+]);
+
 async function asked(
-  form: "openai" | "anthropic",
+  form: "openai" | "openai-responses" | "anthropic",
   efforts: readonly (Effort | "none")[] | undefined,
   effort: Effort | "none" | undefined,
 ): Promise<Sent> {
   const model: ModelInfo = { ...testModel, ...(efforts === undefined ? {} : { efforts }) };
-  const body = form === "openai" ? openaiSse([{ content: "ναι" }], "stop") : ANSWER;
+  const body =
+    form === "anthropic"
+      ? ANSWER
+      : form === "openai"
+        ? openaiSse([{ content: "ναι" }], "stop")
+        : RESPONSES_ANSWER;
   const server = await rawServer({ body });
   const options = { id: "here", models: [model] };
   const adapter =
-    form === "openai"
-      ? openAiCompatible({ ...options, baseUrl: `${server.url}/v1` })
-      : anthropicCompatible({ ...options, baseUrl: server.url });
+    form === "anthropic"
+      ? anthropicCompatible({ ...options, baseUrl: server.url })
+      : form === "openai"
+        ? openAiCompatible({ ...options, baseUrl: `${server.url}/v1` })
+        : openAiResponses({ ...options, baseUrl: `${server.url}/v1` });
   const { message } = await read(
     adapter.stream(request("x", { model, ...(effort === undefined ? {} : { effort }) })),
   );
@@ -58,10 +77,31 @@ describe("the effort of a model", () => {
     expect(theirs.thinking).toMatchObject({ type: "adaptive" });
   });
 
+  // The third form takes its level as `reasoning.effort`. Closed thinking is asked for only where a level is named, since a model that
+  // does not think refuses a request that asks for its thinking (as the form is set out in the order; not re-read in this change).
+  it.each(FIVE)(
+    "%s goes out as reasoning.effort of /v1/responses, with the closed thinking",
+    async (level) => {
+      const sent = await asked("openai-responses", FIVE, level);
+      expect(sent.reasoning).toEqual({ effort: level });
+      expect(sent.include).toEqual(["reasoning.encrypted_content"]);
+      expect(sent.store).toBe(false);
+    },
+  );
+
+  it("none goes out as reasoning.effort of /v1/responses, and asks for no closed thinking", async () => {
+    const sent = await asked("openai-responses", ["none"], "none");
+    expect(sent.reasoning).toEqual({ effort: "none" });
+    expect(sent).not.toHaveProperty("include");
+    expect((await asked("openai-responses", ["none", "high"], "high")).reasoning).toEqual({
+      effort: "high",
+    });
+  });
+
   it("is not sent to a model of which nobody has said that it takes one", async () => {
-    for (const form of ["openai", "anthropic"] as const) {
+    for (const form of ["openai", "openai-responses", "anthropic"] as const) {
       const sent = await asked(form, undefined, "high");
-      for (const name of ["reasoning_effort", "output_config", "thinking"])
+      for (const name of ["reasoning_effort", "reasoning", "include", "output_config", "thinking"])
         expect(sent, `${form} ${name}`).not.toHaveProperty(name);
     }
   });
