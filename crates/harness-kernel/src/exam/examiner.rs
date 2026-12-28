@@ -6,10 +6,9 @@ use crate::app::App;
 use crate::errors::{KernelError, short};
 use crate::own_program::{Program, Starts};
 use crate::places::real_or_new;
-use harness_ledger::runs;
-use harness_trust::paths::holds_a_home;
+use crate::project_folder;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 const EXAMINER: Program = Program {
@@ -85,12 +84,7 @@ pub fn ask(
 /// `node` there that finds everything right.
 fn search_path(app: &App) -> Result<String, KernelError> {
     let mut closed = vec![real_or_new(app.home.root())];
-    for folder in runs::folders_of_projects(&app.ledger)? {
-        let folder = real_or_new(Path::new(&folder));
-        if folder.is_absolute() && !holds_a_home(&folder) {
-            closed.push(folder);
-        }
-    }
+    closed.extend(project_folder::of_every_run(app)?);
     let given = std::env::var_os("PATH").unwrap_or_default();
     let mut path: Vec<String> = Vec::new();
     for folder in std::env::split_paths(&given).chain(TOOLS.map(PathBuf::from)) {

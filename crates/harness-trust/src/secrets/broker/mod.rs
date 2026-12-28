@@ -12,7 +12,9 @@ mod server;
 pub use body::BodyClass;
 pub use collector::collector_key;
 pub use grant::{AuthHeader, Endpoint, ModelGrant, ProviderGrant, is_plain_address};
-pub use server::{NewSignIn, ServerDoor, ServerReceipt, ServerRequest, SignedIn, Way, secrets_of};
+pub use server::{
+    NewSignIn, ServerDoor, ServerReceipt, ServerRequest, SignedIn, Way, is_server_name, secrets_of,
+};
 
 use super::store::needed;
 use super::{Secret, SecretName, SecretStore};
