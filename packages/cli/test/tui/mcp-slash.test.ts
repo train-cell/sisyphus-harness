@@ -81,6 +81,28 @@ describe("/mcp", () => {
     },
   );
 
+  it.each([
+    ["en_US.UTF-8", "npx looks into the project first", "--prefix=/ right behind npx"],
+    ["el_GR.UTF-8", "Το npx κοιτά πρώτα μέσα στο έργο", "--prefix=/ αμέσως μετά το npx"],
+  ])("says of one that starts with npx whose files decide, in %s", async (LANG, who, what) => {
+    await shop.scene([says(text("Ναι."))]);
+    const one = new Opened(shop, { env: { LANG } });
+    open.push(one);
+    await one.desk.open(undefined);
+    const mcpServers = {
+      docs: { command: "npx", args: ["-y", "docs-server"] },
+      shut: { command: "npx", args: ["--prefix=/", "-y", "docs-server"] },
+    };
+    writeFileSync(shop.inProject(".mcp.json"), JSON.stringify({ mcpServers }));
+    await one.desk.submit("/mcp");
+    const said = one.lines.join("\n");
+    expect(said.split(who)).toHaveLength(2);
+    expect(said).toContain(what);
+    expect(said).not.toContain("docs-server");
+    await one.desk.submit("/mcp docs");
+    expect(one.lines.join("\n").split(who)).toHaveLength(3);
+  });
+
   it("says why a server of a file does not start", async () => {
     const one = await opened();
     const mcpServers = { web: { type: "http", url: "http://docs.example/mcp" } };

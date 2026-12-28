@@ -94,4 +94,30 @@ describe("servers", () => {
     expect(said.err).toContain("config/mcp.json: it is no JSON that can be read");
     expect(said.err).not.toContain("my own words");
   });
+
+  it("says of one that starts with npx that files of the project can decide which program it is, and shows no command", async () => {
+    const npx = (...args: string[]) => ({ command: "npx", args });
+    const mine = { rain: npx("-y", "rain-server"), snow: npx("--prefix=/", "-y", "snow-server") };
+    writeFileSync(ownFile(), JSON.stringify({ mcpServers: mine }));
+    const theirs = { wind: { command: "/usr/bin/env", args: ["npm", "exec", "wind-server"] } };
+    writeFileSync(shop.inProject(".mcp.json"), JSON.stringify({ mcpServers: theirs }));
+    const said = await shop.cli(["servers"], { cwd: shop.root, columns: 400 });
+    expect(said.exit).toBe(0);
+    const [rain, ofRain, snow, wind, ofWind] = said.out.split("\n");
+    expect(rain).toMatch(/^rain {2}a program/u);
+    expect(ofRain).toMatch(/npx looks into the project first.*--prefix=\/ right behind npx/u);
+    expect(snow).toMatch(/^snow {2}a program/u);
+    expect(wind).toMatch(/^wind {2}a program/u);
+    expect(ofWind).toMatch(/npm exec looks into the project first.*right behind npm /u);
+    expect(said.out).not.toContain("-server");
+    const listed = (await shop.cli(["servers", "--json"], { cwd: shop.root })).json();
+    expect(listed).toEqual({
+      servers: [
+        { name: "rain", kind: "program", where: "your own", looks_into_project: "npx" },
+        { name: "snow", kind: "program", where: "your own" },
+        { name: "wind", kind: "program", where: "of the project", looks_into_project: "npm" },
+      ],
+      notes: [],
+    });
+  });
 });

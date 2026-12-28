@@ -725,6 +725,7 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        servers: "Tool servers",
         network: "Network",
         tokens: "Count of tokens",
         models: "Models",
@@ -1855,6 +1856,7 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        servers: "Διακομιστές εργαλείων",
         network: "Δίκτυο",
         tokens: "Μέτρηση των tokens",
         models: "Μοντέλα",
@@ -1931,6 +1933,10 @@ export const useSettingsWords = wordsOf(
         "own_parts.in_order": "Είναι σε τάξη.",
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
+        "servers.npx":
+          "Το npx κοιτά πρώτα μέσα στο έργο, άρα αρχεία ενός έργου μπορούν να ορίσουν ποιο πρόγραμμα ξεκινά.",
+        "servers.npx.next":
+          "Γράψε --prefix=/ αμέσως μετά το npx ή το npm στο config/mcp.json, εκτός αν ο διακομιστής χρειάζεται πακέτο ή αποθετήριο πακέτων του έργου.",
         "network.wrong":
           "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε δεν ρωτιέται κανένας πάροχος αλλού, καμία σελίδα, καμία αναζήτηση και κανένας διακομιστής εργαλείων αλλού.",
         "network.wrong.next":
