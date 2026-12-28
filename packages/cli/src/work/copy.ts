@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { rmdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { gitIn } from "@harness/context";
+import { gitIn, NO_HOOKS } from "@harness/context";
 import { BRAND } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
@@ -44,7 +44,7 @@ export async function copyFor(
   const branch = `${BRAND.command}/${name}`;
   if (existsSync(folder)) throw new UsageError(`${folder} is there already`);
   // Hooks of the repository are programs. Nobody has allowed them, and a copy needs none.
-  const words = ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "-b", branch];
+  const words = [...NO_HOOKS, "worktree", "add", "--quiet", "-b", branch];
   try {
     await gitIn(ref.root, { timeout: COPY_LIMIT_MS })([...words, "--", folder, base]);
   } catch (error) {
@@ -75,8 +75,8 @@ export async function dropCopy(
 ): Promise<void> {
   const git = gitIn(root, limits);
   const steps = [
-    () => git(["worktree", "remove", "--", folder]),
-    () => git(["branch", "-d", "--", branch]),
+    () => git([...NO_HOOKS, "worktree", "remove", "--", folder]),
+    () => git([...NO_HOOKS, "branch", "-d", "--", branch]),
     () => rmdir(dirname(folder)),
   ];
   // intentionally ignored: what is not there needs no taking away, and the reason why no run began is what the person has to read
@@ -92,7 +92,7 @@ export async function dropFilled(
   root: string,
   copy: Pick<Copy, "folder" | "branch">,
 ): Promise<void> {
-  const remove = ["worktree", "remove", "--force", "--force", "--", copy.folder];
+  const remove = [...NO_HOOKS, "worktree", "remove", "--force", "--force", "--", copy.folder];
   // intentionally ignored: a copy that cannot go stays, and what went wrong first is what the person has to read
   await gitIn(root, { timeout: GIT_LIMIT_MS })(remove).catch(() => undefined);
   await dropCopy(root, copy);
