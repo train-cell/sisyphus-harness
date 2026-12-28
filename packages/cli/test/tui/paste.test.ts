@@ -48,8 +48,8 @@ afterAll(() => shop.close());
 const shot = (width = 40, height = 30) =>
   writePng({ width, height, data: new Uint8Array(width * height * 4).fill(200) });
 /** What lies in the clipboard. */
-const holds = (kind: string, content?: Uint8Array | string) => {
-  const place = join(shop.at.home, "clipboard.png");
+const holds = (kind: string, content?: Uint8Array | string, name = "clipboard.png") => {
+  const place = join(shop.at.home, name);
   if (content !== undefined) writeFileSync(place, content);
   return { HARNESS_PASTE_PROGRAM: JSON.stringify([process.execPath, CLIPBOARD, kind, place]) };
 };
@@ -85,7 +85,9 @@ describe("/paste on the real screen", () => {
     on.type(" Τι χρώμα έχει;", KEY.enter);
     await on.sees("Γκρι.");
     const [first = ""] = heard(server);
-    expect(first).toContain("[image]");
+    // The one whose mark was deleted stays behind.
+    expect(first.split("[image]")).toHaveLength(2);
+    expect(first).not.toContain("picture 1");
     expect(first).toMatch(/\[picture 2: 1200 × 800 · [0-9a-f]{12}\] Τι χρώμα έχει;/u);
     expect(first).toContain("Attached by the person");
     // The next message has none of its own.
@@ -97,7 +99,7 @@ describe("/paste on the real screen", () => {
 
 describe("/paste without a line to write into", () => {
   it("goes with the next message, once, and /paste none takes it away", async () => {
-    const server = await shop.scene([1, 2].map(() => says(text("Ναι."))));
+    const server = await shop.scene([1, 2, 3].map(() => says(text("Ναι."))));
     shop.sees(2_000);
     const one = await fresh(holds("raw", shot()));
     await one.desk.submit("/paste");
@@ -111,6 +113,9 @@ describe("/paste without a line to write into", () => {
     await over(one, 2);
     expect((heard(server).at(-1) ?? "").split("[image]")).toHaveLength(2);
     expect(one.lines.join("\n")).toMatch(/goal: Με \[picture 2: 40 × 30 · [0-9a-f]{12}\]/u);
+    await one.desk.submit("Πάλι");
+    await over(one, 3);
+    expect(one.lines.at(-3)).toBe("goal: Πάλι");
   });
 
   it("takes the file that was copied in the Finder, when it is a picture", async () => {
@@ -123,6 +128,11 @@ describe("/paste without a line to write into", () => {
   it.each([
     ["nothing is in the clipboard", () => holds("none"), /no picture in the clipboard/u],
     ["there are words in it", () => holds("raw", "μόνο λόγια"), /no picture in the clipboard/u],
+    [
+      "a file that is no picture was copied",
+      () => holds("file", "a letter", "letter.txt"),
+      /no picture in the clipboard/u,
+    ],
     ["the picture is damaged", () => holds("raw", shot().subarray(0, 60)), /cannot be shown/u],
     ["the program fails", () => holds("fail"), /could not be read: execution error/u],
     ["there is no program", () => ({ HARNESS_PASTE_PROGRAM: "" }), /@FILE names a picture/u],

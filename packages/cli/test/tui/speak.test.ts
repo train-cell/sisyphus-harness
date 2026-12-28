@@ -148,6 +148,15 @@ describe("speaking in the terminal", () => {
     expect(written(0)).not.toContain("hear");
   });
 
+  it("closes the microphone when the person leaves while it listens", async () => {
+    const one = await fresh(voices("κάτι", ["tone:2"]));
+    await one.desk.submit("/speak");
+    const [recorder = 0] = pidsIn(written(1));
+    expect(isThere(recorder)).toBe(true);
+    await one.desk.close(5_000);
+    await until(() => !isThere(recorder));
+  });
+
   it("gives a heard text no way to be a command", async () => {
     const one = await fresh(voices("  !rm -rf /\u001b[31m x\nδύο", ["tone:1", "end"]));
     await one.desk.submit("/speak");
