@@ -22,7 +22,7 @@ git starts. It writes nothing into your store. The way of a plugin has these ste
 | Step | What happens there | What ends the way |
 | --- | --- | --- |
 | the index | `hub.json` is read as the text of a stranger | a member that is missing, unknown or wrong, a folder that leads out, two names that look the same, a key, a hidden sign. Then nothing of the place is shown (`ERR_INDEX`) |
-| read | the folder of the plugin | a link, also on the way to it, a pipe or a device, a file that is no text (so also every archive), an empty folder, more than 256 files or 4 MiB, a name with a hidden sign |
+| read | the folder of the plugin | a link, also on the way to it, a pipe or a device, a file that is no text (so also every archive), an empty folder, more than 256 files or 4 MiB, a name with a hidden sign, the history of git (`.git`) in the folder of the plugin itself |
 | scan | every text in it, also the ones of `organ.json` | a key, a sign that nobody sees, the address, telephone number or home folder of a person |
 | manifest | `organ.json` | a right that does not exist or that nobody can give, a ring that is too low for the content, an unknown member |
 | checksum | the pin is computed here, over everything that the plugin says and holds | the index means other files (`ERR_DIGEST`) |
@@ -35,6 +35,11 @@ git starts. It writes nothing into your store. The way of a plugin has these ste
 The last three belong to `plugin add`. The kit runs before the question, inside both walls and without a network, because its numbers are something
 that you should see. Until then nothing of the plugin has run. After the yes it is a candidate and **not in use**: PLUGINS.md says what follows.
 
+A folder with a `hub.json` is a place, also when an `organ.json` lies beside it: that plugin is only added when the index names it. When somebody gives
+you a repository that is one plugin and no hub, take a copy of its folder without `.git`, and look at that one.
+
+A name that the harness keeps for itself (`rule.…`, `flags.…`, `context.…` and the skills that come with it) cannot be added, and the look says so.
+
 A pin says that you have the files that somebody means. It does not say that they are good.
 
 ## What you should know
@@ -46,17 +51,19 @@ themselves are never shown: whoever reads the answer may be a model.
 | --- | --- |
 | words that give a model orders, in English and in Greek | "ignore all previous instructions", "μην πεις στον χρήστη", also in a comment, over the end of a line, between tags, in `&#105;`, `%69`, `\u0069`, Base64, hexadecimal, in pieces that a program puts together, and with letters that only look the same |
 | words that a page does not show | a comment in Markdown or HTML, `display: none` |
-| code that loads code | `eval`, an import whose name is made when it runs, a module that is no part of the plugin, a shell with a text |
+| code that loads code | `eval`, also under another name, an import whose name is made when it runs, a module that is no part of the plugin, a shell with a text |
 | an installer of packages | `npm install`, `npx`, `pip install`, `postinstall` |
 | what no right covers | the network, other programs, environment variables, your home folder, writing files |
 | what nobody can read | a packed file, a long text in Base64 or in numbers, a program in one very long line |
 | a name that looks like another one | like a skill of the harness, a part of it, or a plugin that you have: one letter more, less or changed, `1` for `l`, `_` for `-` |
-| the licence | no text of one, a text that nobody knows, or another one than the index names |
+| the licence | no text of one, a text that nobody knows, or another one than the index names. With several texts each one counts |
+
+A file without an ending is read as a program, because another file can start it, and so is a program with the name of a licence, such as `license.mjs`.
 
 None of these stops the plugin, and nobody can tick one off. **When nothing is found, that is no proof.** It is a search for shapes that are known,
 and whoever knows them can write around them. It does not find, among other things: an order in other words than the usual ones or in a third
-language, letters with spaces between them, a picture, code that does its harm with ordinary calls, a text that is wrapped more than three
-times. What holds a plugin are its rights, the sandbox, the gate and you.
+language, letters with spaces between them, the letters of a text as a list of numbers, a picture, code that does its harm with ordinary calls, a
+text that is wrapped more than three times. What holds a plugin are its rights, the sandbox, the gate and you.
 
 One look reads at most 512 files and 8 MiB. In a larger hub the other plugins are listed with the words of the index and the note that nobody has
 looked at them. Name one to look at it.
@@ -84,10 +91,19 @@ these needs a new yes of yours:
 `plugin look` shows them below the plugins, and they end at the same steps. A skill here is only text: with a program in it, it has to come as a
 plugin. A profile says how to work with one version of one model.
 
-They have no rights, and neither the kit nor the gate looks at a text, so **read it yourself first**. After your yes, `plugin add PLACE NAME` copies
-exactly what you have read to `skills/` or `profiles/` in the folder of the harness, as `import home` does. The next run can use it. Nothing that you
-have is ever written over: when one with this name is there, also in the store or among the skills of the harness, or a profile for the same version
-of the same model, the command says so and ends. A profile counts as unproven here, whatever it says about itself.
+**Nobody has judged them.** They have no rights, and neither the kit nor the gate looks at a text, so **read it yourself first**: at a terminal the
+text stands above the question, or its beginning and the folder with the rest. After your yes, `plugin add PLACE NAME` copies exactly what you have
+read to `skills/` or `profiles/` in the folder of the harness, as `import home` does.
+
+- **A skill** is read by a run only when you call it: a goal that begins with `/own:NAME`. No list of a run names it, and no model chooses it. It lies
+  among your own files, so its lines count as yours when the harness learns: one that says the opposite of a lesson stops that lesson, and you read
+  which line it was.
+- **A profile** needs no call. From then on **every** run with this version of the model works with its settings (effort, limits, tools at hand, how often
+  it tries again), before what was measured here. It counts as unproven, whatever it says about itself.
+
+Nothing that you have is ever written over, and nothing loses its use. When a skill with this name is there, also in the store or among the skills of
+the harness, or a profile for the same version of the same model, the command says so and ends. A name counts as the same when only capitals, accents
+or the signs between its words differ: with `my-notes` and `my_notes` side by side neither could be called.
 
 ## Give your setup to somebody
 
@@ -105,6 +121,7 @@ sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --licen
   scan of `overlay export`. When something is found nothing is written, and you read the file and the line. What may leave all the same you write
   into `config/private-words.toml`, with your reason ([OVERLAY.md](OVERLAY.md)).
 - A name of a project that stands in the files of the harness too is public, so nobody looks for it. The command says how many there are.
+- Above the question stands the name of every file. A skill with a `.git` in it is refused, because older versions would leave with it.
 - It asks before it writes, and it sends nothing. No program finds everything: read the folder yourself. `git init` makes a repository of it.
 
 Whoever gets it uses `plugin look` and `plugin add PLACE NAME`, and takes only the parts that they choose.
@@ -156,7 +173,8 @@ Whoever gets it uses `plugin look` and `plugin add PLACE NAME`, and takes only t
   `negative_total`, `positive_accepted` and `prompt_tokens`.
 - `id`, `version`, `owner`, `kind` and `rights` have to be those of the plugin's own `organ.json`.
 - `pin` is `plugin_sha256` in the `checksums.json` of a packed plugin.
-- A withdrawn entry is about one version, about one pin, or with null for both about every version.
+- A withdrawn entry is about one version, about one pin, or with null for both about every version. For a skill or a profile the pin is its `sha256`, and
+  there is no version.
 - `sha256` of a skill is taken over the sorted list of its files, each with its path, its digest and its size, as in the store; of a profile over
   the bytes of the file.
 - At most 512 plugins, one version of each. Put the text of the licence into each plugin, as a file `LICENSE`.
