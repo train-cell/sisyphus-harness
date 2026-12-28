@@ -11,11 +11,13 @@ from pathlib import Path
 import pytest
 from harness_evolve.overlay.journal import Move, Ref
 from harness_evolve.overlay.names import BRANCH, TIP
+from harness_evolve.overlay.standing import look
 from harness_evolve.overlay.switch import Switch
 from tests.harness_evolve.overlay.overlay_support import (
     Repo,
     What,
     killed_at,
+    to_overlay,
 )
 from tests.harness_evolve.overlay.test_switch import CHANGES, OLD, copied, folder, tree
 from tests.harness_protocol.client_support import (
@@ -98,3 +100,27 @@ def test_a_stop_waits_also_when_a_kernel_is_connected(
         assert killed_at(step, own, state, wanted, number, kernel=kernel_home)
         own.is_whole(new, BRANCH, state)
         assert own.on_disk() == tree(repo, new)
+
+
+@pytest.mark.parametrize("to", ["main", "--detach"])
+def test_edits_that_became_the_first_commit_come_back_with_the_next_command(
+    tmp_path: Path, to: str
+) -> None:
+    """`overlay begin --with-edits` changes no file, because they are the new ones already. After a
+    kill the person puts the old ones there with the own git, and the commit still has the edits."""
+    first = Repo.made(tmp_path / "first", OLD)
+    old, new = first.git.commit(), first.beside(CHANGES, "Manual changes")
+    first.put(CHANGES)
+    for step in range(1, 100):
+        own, state = copied(first, tmp_path / f"own-{step}"), folder(tmp_path / f"state-{step}")
+        was_killed = killed_at(step, own, state, to_overlay(old, new))
+        if not was_killed:
+            break
+        own.git.ask("switch", "-q", "--force", to)
+        own.git.ask("clean", "-q", "-f", "-d")
+        Switch(own.root, state).recover()
+        seen = look(own.root)
+        assert (seen.changed, seen.beside) == ((), ()), step
+        assert own.git.commit(TIP) == new, step
+        assert own.on_disk() == tree(first, seen.commit)
+    assert step > 3

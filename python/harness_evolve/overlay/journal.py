@@ -79,6 +79,9 @@ class Told:
     twins: frozenset[str]
     # Folders on the way to one of the files. Some of them were a file, or become one.
     folders: frozenset[str]
+    # Files that were the new ones before anything began, such as the edits of the person that
+    # become a commit. They are nobody's to take back.
+    there: frozenset[str]
 
 
 def plan(
@@ -96,6 +99,7 @@ def plan(
             for path in differences(old, new)
             if path in new or old[path].mode != REPOSITORY
         ],
+        "there": [],
     }
 
 
@@ -138,6 +142,7 @@ def understood(told: Mapping[str, Any], checkout: Path) -> Told:
         told["index"],
         frozenset(one.path for one in found if names[plain_path(one.path)] > 1),
         frozenset(str(way) for one in found for way in PurePosixPath(one.path).parents),
+        frozenset(told["there"]),
     )
 
 

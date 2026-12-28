@@ -152,7 +152,7 @@ class Switch:
                 raise Disturbed(tuple(sorted(others | there)))
             if there:
                 raise Refused("ERR_HUMAN_DRIFT_WAY", *sorted(there))
-            told["files"] = [one for one in told["files"] if here[one[0]] != new.get(one[0])]
+            told["there"] = [path for path in here if here[path] == new.get(path)]
             write_down(self.journal, told)
             self._tells("journal")
             self._through(understood(told, self.checkout))
@@ -492,6 +492,8 @@ class Switch:
 
     def _undone(self, one: File, told: Told) -> bool:
         place, here = self.checkout / one.path, self._here(one, told)
+        if here == one.new and one.path in told.there and _of(one.spare, one.some) is None:
+            return True  # It was that before we came, and we have not touched it.
         if here == one.old:
             if one.old is None:
                 # A folder on the way to it can be there already, in the place of an old file.
