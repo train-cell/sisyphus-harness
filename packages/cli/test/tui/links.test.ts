@@ -13,6 +13,7 @@ import { View } from "../../src/tui/view.ts";
 
 const theme = themeOf({ width: 80, colors: "none" });
 const open = () => false;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the escape and the bell are what a link in a terminal is made of
 const LINK = /\u001b\]8;;([^\u0007]*)\u0007([^\u001b]*)\u001b\]8;;\u0007/g;
 const linksIn = (lines: readonly string[]) =>
   [...lines.join("\n").matchAll(LINK)].map(([, url, text]) => ({ url, text }));
@@ -88,6 +89,6 @@ describe("the screen's view of a run's changes", () => {
 describe("the model's text", () => {
   it("never becomes a link, even where links are on", () => {
     const text = { id: 3, rev: 1, kind: "text", text: "Δες το src/a.ts", isOpen: false } as const;
-    expect(blockLines(text, theme, open).join("\n")).not.toMatch(/\u001b\]8;/);
+    expect(blockLines(text, theme, open).join("\n")).not.toContain("\u001b]8;");
   });
 });
