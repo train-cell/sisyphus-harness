@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../src/reader.ts";
 import { schemaProblem } from "../src/schema/admit.ts";
-import { problems, type Schema } from "../src/schema/check.ts";
+import { type Measure, problems, type Schema } from "../src/schema/check.ts";
 
 const object = (properties: object, extra: object = {}): Schema => ({
   type: "object",
@@ -74,6 +74,34 @@ describe("arguments against the schema of a tool", () => {
     const began = performance.now();
     expect(problems(bomb, {}).length).toBeGreaterThan(0);
     expect(performance.now() - began).toBeLessThan(5_000);
+  });
+});
+
+describe("a word that whoever asks measures", () => {
+  const even: Measure = ({ multipleOf }, value) =>
+    multipleOf === 2 && typeof value === "number" && value % 2 !== 0 ? "is not even" : null;
+  const two = { multipleOf: 2 };
+  const schema = object({
+    here: two,
+    list: { type: "array", items: { $ref: "#/$defs/two" } },
+    either: { anyOf: [two, { type: "null" }] },
+    never: { not: two },
+  });
+  const whole = { ...(schema as object), $defs: { two } };
+
+  it("counts at every place, also behind a reference and among several forms, and names the place", () => {
+    const wrong = { here: 1, list: [2, 3], either: 5, never: 4 };
+    expect(problems(whole, wrong, even)).toEqual([
+      "here: is not even",
+      "list[1]: is not even",
+      "either: fits none of the allowed forms",
+      "never: has a form that is not allowed",
+    ]);
+    expect(problems(whole, { here: 2, list: [], either: null, never: 3 }, even)).toEqual([]);
+  });
+
+  it("is left alone when nobody measures it", () => {
+    expect(problems(whole, { here: 1, list: [3], either: 5 })).toEqual([]);
   });
 });
 
