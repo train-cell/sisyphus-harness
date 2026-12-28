@@ -3,6 +3,7 @@
  * last and how it ended, which comes next, the channels, the nightly work, and what waits for the person. Everything comes from the records of the
  * kernel and from the state that the program has written, so it is there while no program runs too. Nothing is taken or changed by reading it.
  */
+import { join } from "node:path";
 import type { SiteDaemon, SiteDaemonJob } from "@harness/bff";
 import { standingOf } from "@harness/bff/wire";
 import {
@@ -78,6 +79,7 @@ export async function daemonViewOf(
       {
         name: "whatsapp",
         on: isWhatsAppOn,
+        paired: isWhatsAppOn ? await hasPhone(appHome) : null,
         running: isChannelAtWork,
         pid: isChannelAtWork ? (channel?.pid ?? null) : null,
         last_end: channel?.last_end ?? null,
@@ -96,6 +98,17 @@ export async function daemonViewOf(
     waiting,
     woken: wokenOf(state, language),
   };
+}
+
+/** A channel without a phone runs and brings nobody anything, so "on, running" alone would say too much. */
+async function hasPhone(appHome: string): Promise<boolean | null> {
+  try {
+    const { pairedSessionAt, pluginFolder } = await import("@harness/gateways/whatsapp");
+    return pairedSessionAt(join(pluginFolder(appHome), "session"));
+  } catch {
+    // intentionally ignored: the folder of the plugin can be removed, and then there is no channel that could have a phone
+    return null;
+  }
 }
 
 function wokenOf(state: DaemonState | null, language: Language): SiteDaemon["woken"] {

@@ -13,6 +13,7 @@ import {
   PAIRING_EXIT,
   type PairingNext,
   type PairingRun,
+  pairedSessionAt,
   pairingNextOf,
   pluginFolder,
   removePluginFolder,
@@ -40,10 +41,18 @@ export async function allow({ output, kernel, look }: Invocation): Promise<ExitC
     await kernel.system(),
     kernel.appHome,
   );
-  output.result({ device_id, acts_for_owner: true }, () =>
+  const paired = pairedSessionAt(join(pluginFolder(kernel.appHome), "session"));
+  output.result({ device_id, acts_for_owner: true, paired }, () =>
     [
       look.good("✓ the WhatsApp account of the owner can now answer approvals"),
       "It can also say yes or no to a change of the harness and take one back.",
+      ...(paired
+        ? []
+        : [
+            look.warn(
+              `No phone is paired yet, so nobody can answer there. First: ${BRAND.command} gateway whatsapp pair`,
+            ),
+          ]),
       `If the phone is lost: ${BRAND.command} gateway whatsapp deny-approvals`,
     ].join("\n"),
   );

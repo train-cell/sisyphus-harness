@@ -16,14 +16,15 @@ export function statusLines(view: SiteDaemon, words: DaemonWords): string[] {
     view.running ? words.runningLine(view.pid, timeOf(view.since)) : words.stoppedLine,
     words.lastLook(timeOf(view.last_look_at)),
     ...jobLines(view.scheduler, words),
-    ...view.channels.map((channel) =>
+    ...view.channels.flatMap((channel) => [
       words.channel(
         channel.on,
         channel.running,
         timeOf(channel.last_end),
         channel.running ? words.whenItEnds : (timeOf(channel.next) ?? words.nothing),
       ),
-    ),
+      ...(channel.paired === false ? [words.noPhone] : []),
+    ]),
     nightLine(view.nightly, words),
     ...waitingLines(view.waiting, words),
     ...(view.woken === null
