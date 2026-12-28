@@ -1,6 +1,6 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
 import { stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
@@ -28,7 +28,14 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
-import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
+import {
+  type AnswerFile,
+  begin,
+  type Earlier,
+  earlier,
+  type Job,
+  newRunId,
+} from "../work/begin.ts";
 import { outsideTools } from "../work/browser.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf, timeoutIn, withTimeLimit } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
@@ -49,6 +56,7 @@ import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
+import { readSearchFile } from "../work/web.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -77,6 +85,10 @@ export const run: Command = {
     parts: { type: "string" },
     "all-off": { type: "boolean" },
     tools: { type: "string" },
+    answer: { type: "string" },
+    force: { type: "boolean" },
+    web: { type: "boolean" },
+    image: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
@@ -94,6 +106,10 @@ ${MODE_HELP}
   --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
+  --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
+  --force             lets --answer write over a file that is there
+  --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay
+  --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
@@ -118,11 +134,13 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   // Only an editor says so, which knows its conversation by this ID before the first run is there.
   const newSessionId = textOf(given, "conversation");
-  const typed = await goalOf(invocation);
+  const typed = await withImage(await goalOf(invocation), given, io.cwd);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   const parts = await partsFolder(given, io.cwd);
+  const answerTo = await answerFileOf(given, io.cwd);
+  await webServiceOf(given, kernel.appHome);
   const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
@@ -369,6 +387,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
+    ...(answerTo === null ? {} : { answerTo }),
     ...allOff,
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
@@ -404,7 +423,12 @@ export function preferenceIn(given: Given, usual: Preference = "balanced"): Pref
 
 /** The baseline has no switch and nothing that was learned, so whoever asks for one of them beside it wants two things at once. */
 function allOffIn(given: Given): AllOff {
-  if (given.options["all-off"] !== true) return {};
+  const webNow = given.options.web === true ? { webNow: true as const } : {};
+  if (given.options["all-off"] !== true) return webNow;
+  if (given.options.web === true)
+    throw new UsageError(
+      "--web goes neither with --all-off: with every switch off there is no web tool",
+    );
   const way = askedWay(given);
   const asked = [
     ...(given.options.parts === undefined ? [] : ["--parts"]),
@@ -434,6 +458,61 @@ async function partsFolder(given: Given, cwd: string): Promise<string | null> {
   return folder;
 }
 
+/**
+ * `--answer FILE`: where the last answer goes. A file that is there is refused here, before anything begins, unless `--force` says otherwise,
+ * and so is a folder that is not there. Null without the option.
+ */
+async function answerFileOf(given: Given, cwd: string): Promise<AnswerFile | null> {
+  const typed = textOf(given, "answer");
+  const force = given.options.force === true;
+  if (typed === undefined) {
+    if (force) throw new UsageError("--force goes with --answer FILE");
+    return null;
+  }
+  const path = resolve(cwd, typed);
+  // intentionally ignored: whatever the reason, there is no such folder for the answer, and that is said below
+  const folder = await stat(dirname(path)).catch(() => null);
+  if (folder?.isDirectory() !== true)
+    throw new UsageError(`--answer names a file in a folder, and the folder of ${typed} is none`);
+  // intentionally ignored: a file that is not there yet is the usual case
+  const isThere = await stat(path).then(
+    () => true,
+    () => false,
+  );
+  if (isThere && !force)
+    throw new UsageError(
+      `${typed} is there already: --answer does not write over it. Give --force to write over it, or another name`,
+    );
+  return { path, force };
+}
+
+/**
+ * `--image FILE`: the picture goes along with the goal, as `@FILE` does. Only a PNG or JPEG is named, and a file that is not there is refused
+ * before anything begins. The file is looked for from the folder you are in.
+ */
+async function withImage(goal: string, given: Given, cwd: string): Promise<string> {
+  const typed = textOf(given, "image");
+  if (typed === undefined) return goal;
+  if (given.options["no-attachments"] === true)
+    throw new UsageError("--image goes with attachments: leave out --no-attachments");
+  if (!/\.(png|jpe?g)$/i.test(typed))
+    throw new UsageError(`--image takes a PNG or JPEG file, and ${typed} is none`);
+  // intentionally ignored: whatever the reason, there is no such picture, and that is said below
+  const found = await stat(resolve(cwd, typed)).catch(() => null);
+  if (found?.isFile() !== true) throw new UsageError(`--image: there is no file ${typed}`);
+  const named = /^[\p{L}\p{N}._/-]+$/u.test(typed) ? typed : `"${typed}"`;
+  return `${goal} @${named}`;
+}
+
+/** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
+async function webServiceOf(given: Given, appHome: string): Promise<void> {
+  if (given.options.web !== true) return;
+  if ((await readSearchFile(appHome)) === null)
+    throw new UsageError(
+      '--web needs a search service: write its address into config/search.json, as {"searxng": "…"}',
+    );
+}
+
 /** The same command as the words change it: in another project, or without the right to change anything. Null when they change nothing. */
 function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
   const typed = given.options.mode;
@@ -441,7 +520,7 @@ function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
   const { goesTo, readOnly, wantsChange } = said;
   if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
   if (goesTo === null && (!readOnly || isReading)) return null;
-  const { continue: _, session: __, project: ___, ...rest } = given.options;
+  const { continue: _, session: __, project: ___, image: ____, ...rest } = given.options;
   const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
   return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }

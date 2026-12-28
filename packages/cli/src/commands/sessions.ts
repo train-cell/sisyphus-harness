@@ -2,6 +2,7 @@
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
+import { readArchived } from "../archive.ts";
 import { textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -20,10 +21,11 @@ const MOST_QUESTIONS = 3;
 export const sessions: Command = {
   name: "sessions",
   places: [],
-  options: { ...LIST, watch: { type: "boolean" } },
+  options: { ...LIST, watch: { type: "boolean" }, archived: { type: "boolean" } },
   summary: "the conversations of this computer. Those that wait for you come first",
   help: `  --project ID    only this project
   --limit N       at most N sessions (${USUAL})
+  --archived      only the conversations that were taken out of this list (sessions archive). They stay in the history
   --watch         keeps the list new until Ctrl-C. With --jsonl one line for each change
 Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with a conversation: ${BRAND.command} tui --session ID or its name (sessions name)
 "quiet" says that nothing was heard of a run for some minutes: it may think, or its program may be gone. ${BRAND.command} resume RUN finds out.`,
@@ -35,9 +37,17 @@ Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with 
       throw new UsageError("--json gives one result. With --watch use --jsonl");
     if (!kernel.hasHome) return empty(invocation, { sessions: [] });
     const project = textOf(given, "project");
+    const view = given.options.archived === true ? "archived" : "usual";
     const system = await kernel.system();
     const listed = async () => {
-      const all = await conversations(system, project, Date.now(), await readNames(kernel.appHome));
+      const archive = { ids: await readArchived(kernel.appHome), view } as const;
+      const all = await conversations(
+        system,
+        project,
+        Date.now(),
+        await readNames(kernel.appHome),
+        archive,
+      );
       return { ...all, sessions: all.sessions.slice(0, limit) };
     };
     if (isWatched) return watched(invocation, listed);

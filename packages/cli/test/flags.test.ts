@@ -1,5 +1,5 @@
 /** `flags`: everything has an off switch, and all of them are off at the beginning (plan §4 rule 6). */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -101,4 +101,35 @@ it.each([
 ])("refuses %j", async (words, why) => {
   const done = await shop.cli(["flags", "set", ...words]);
   expect([done.exit, done.err]).toEqual([2, expect.stringContaining(why)]);
+});
+
+describe("flags WORDS", () => {
+  const found = async (...words: string[]) =>
+    (
+      (await shop.cli(["flags", ...words, "--json"])).json() as {
+        flags: { flag_id: string; value: unknown; where: string }[];
+      }
+    ).flags;
+
+  it("shows the switches that have the words, and says where each stands", async () => {
+    const listed = await found("acp");
+    expect(listed.map(({ flag_id }) => flag_id)).toEqual(["acp.enabled"]);
+    expect(listed[0]).toMatchObject({ value: false, where: "default" });
+  });
+
+  it("keeps a switch only when it has every word", async () => {
+    expect(await found("acp", "tools")).toEqual([]);
+  });
+
+  it("says that a switch is stored once somebody has set it", async () => {
+    expect((await shop.cli(["flags", "set", "acp.enabled", "on"])).exit).toBe(0);
+    expect((await found("acp"))[0]).toMatchObject({ value: true, where: "stored" });
+    expect((await shop.cli(["flags", "set", "acp.enabled", "off"])).exit).toBe(0);
+  });
+
+  it("says in words when no switch has the words, and exits well", async () => {
+    const none = await shop.cli(["flags", "zzzqq"]);
+    expect(none.exit).toBe(0);
+    expect(none.out).toContain("no switch has the words zzzqq");
+  });
 });

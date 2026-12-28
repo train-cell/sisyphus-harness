@@ -18,14 +18,16 @@ import {
 
 export const flags: Command = {
   name: "flags",
-  places: [],
+  places: ["WORDS..."],
   options: {},
   summary: "the features that can be switched on and off",
   help: `Each one is off until you switch it on: ${BRAND.command} flags set FLAG on
+${BRAND.command} flags WORDS shows only the switches that have every one of these words in their name or in what they do, and says where each stands: stored, or default.
 A line with the name of a model counts for this model instead of the line for all.
 A line that says "measured" was found by trying: it counts for its model until you set another value for it.
 A number such as 3× says how often the feature changed something in your tasks of the last 30 days.`,
-  async run({ output, kernel, look }) {
+  async run({ given, output, kernel, look }) {
+    const words = given.places.map((word) => word.toLowerCase());
     const system = kernel.hasHome ? await kernel.system() : null;
     const stored = system === null ? [] : await storedFlags(system);
     const measured =
@@ -50,12 +52,26 @@ A number such as 3× says how often the feature changed something in your tasks 
             return is_on === undefined || isTheirs ? [] : [[modelId, is_on]];
           }),
         ),
+        // "stored" when a row for every model is written, by the person or by the harness; "default" when none is.
+        where: (rows.some(({ model_id }) => model_id === EVERY_MODEL) ? "stored" : "default") as
+          | "stored"
+          | "default",
         proven_benefit: rows.some((row) => row.proven_benefit),
         // The row for every model has the uses of all of them.
         times_used_30d: Math.max(0, ...rows.map((row) => row.times_fired_30d)),
       };
     });
-    output.result({ flags: listed }, () => listText(listed, look));
+    const found = listed.filter(({ flag_id, what }) => {
+      const text = `${flag_id} ${what}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+    output.result({ flags: found }, () =>
+      words.length === 0
+        ? listText(found, look, false)
+        : found.length === 0
+          ? `· no switch has the words ${words.join(" ")}. \`flags\` shows them all`
+          : listText(found, look, true),
+    );
     return EXIT.success;
   },
 };
@@ -101,15 +117,21 @@ interface Listed {
   readonly flag_id: string;
   readonly what: string;
   readonly value: FlagValue["value"];
+  readonly where: "stored" | "default";
   readonly models: Readonly<Record<string, FlagValue["value"]>>;
   readonly measured: Readonly<Record<string, boolean>>;
   readonly times_used_30d: number;
 }
 
-const listText = (listed: readonly Listed[], look: Look): string =>
+const listText = (listed: readonly Listed[], look: Look, withWhere: boolean): string =>
   table(
-    listed.flatMap(({ flag_id, what, value, models, measured, times_used_30d: times }) => [
-      [worded(value), flag_id, times === 0 ? "" : `${times}×`, what],
+    listed.flatMap(({ flag_id, what, value, where, models, measured, times_used_30d: times }) => [
+      [
+        withWhere ? `${worded(value)} (${where})` : worded(value),
+        flag_id,
+        times === 0 ? "" : `${times}×`,
+        what,
+      ],
       ...Object.entries(models).map(([model, own]) => [worded(own), `  for ${model}`, "", ""]),
       ...Object.entries(measured).map(([model, is_on]) => [
         ...[worded(is_on), `  for ${model}`, "", "measured"],

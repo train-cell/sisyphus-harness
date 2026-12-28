@@ -35,12 +35,24 @@ export interface Conversations {
   readonly questions: readonly OpenQuestion[];
 }
 
+/**
+ * Which conversations a list shows. `usual`: all but those taken out of the lists (`sessions archive`), and a conversation that waits for
+ * the person stays, because its question would leave with it. `archived`: only those taken out.
+ */
+export interface Archive {
+  readonly ids: ReadonlySet<string>;
+  readonly view: "usual" | "archived";
+}
+
+const NOTHING_ARCHIVED: Archive = { ids: new Set(), view: "usual" };
+
 /** Those that wait for the person first, then those whose program is gone, those at work, and the rest, each part with the last used first. */
 export async function conversations(
   system: Pick<KernelClient, "call">,
   project_id: string | undefined,
   nowMs: number,
   names: Names = new Map(),
+  archive: Archive = NOTHING_ARCHIVED,
 ): Promise<Conversations> {
   const of = project_id === undefined ? {} : { project_id };
   const [{ sessions }, open, recent, asked] = await Promise.all([
@@ -77,13 +89,22 @@ export async function conversations(
     .filter(
       ({ model_profile, session_id }) => model_profile !== NO_MODEL || waiting.has(session_id),
     )
+    .filter(({ session_id }) => isListed(session_id, archive, waiting))
     .map((session) => {
       const { session_id } = session;
       const now = standingOf(tasks.get(session_id) ?? [], waiting.get(session_id) ?? [], nowMs);
       return { ...session, now, name: names.get(session_id) ?? null };
     });
-  return { sessions: listed.toSorted((a, b) => rank(a.now) - rank(b.now)), questions: loose };
+  return {
+    sessions: listed.toSorted((a, b) => rank(a.now) - rank(b.now)),
+    // Of the conversations that are out of the lists nothing is asked for here: a question of none of them is no question of the list.
+    questions: archive.view === "archived" ? [] : loose,
+  };
 }
+
+/** Whether a conversation is in this list: out of the lists only when taken out, and never with a question open. */
+const isListed = (id: string, { ids, view }: Archive, waiting: ReadonlyMap<string, unknown>) =>
+  view === "archived" ? ids.has(id) : !ids.has(id) || waiting.has(id);
 
 const RANK: readonly Standing["state"][] = ["waits", "gone", "works", "quiet", "paused"];
 const rank = ({ state }: Standing): number =>

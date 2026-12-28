@@ -30,6 +30,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["context", () => import("./commands/context.ts")],
   ["sessions export", () => import("./commands/sessions-export.ts")],
   ["sessions name", () => import("./commands/sessions-name.ts")],
+  ["sessions archive", () => import("./commands/sessions-archive.ts")],
   ["init", () => import("./commands/init.ts")],
   ["import, import home", () => import("./commands/import.ts")],
   ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],

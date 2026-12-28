@@ -26,6 +26,12 @@ import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
 /** What a worker needs. It goes to another process as text, and its token is worth the run. */
+/** Where the last answer goes: an absolute path, and whether it may be written over a file that is there. */
+export interface AnswerFile {
+  readonly path: string;
+  readonly force: boolean;
+}
+
 export interface Job {
   readonly grant: RunGrant;
   /** `provider/model`. */
@@ -58,8 +64,12 @@ export interface Job {
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** `--answer FILE`: where the last answer of the run is written when it ends. */
+  readonly answerTo?: AnswerFile;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
+  /** `--web`: the tool web is on in this run, and in no other. */
+  readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
