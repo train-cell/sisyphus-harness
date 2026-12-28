@@ -38,8 +38,8 @@ sisyphus overlay back
 
 `PATH` is a folder with a repository of the project on this computer, or a file of `git bundle`. The command opens no address: get the release with your
 own git first. Only its commits and files come in. No tag, no branch and no setting of that folder does, and no hook, filter or driver that it names is
-started. A clone made with `git clone --depth` has no history, so nobody can say whether its release comes after yours: `git fetch --unshallow` in that
-folder brings the rest. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
+started. A clone made with `git clone --depth` has only the newest commits. When some between your release and that one are missing, nobody can say
+whether it comes after yours, and the command says so: `git fetch --unshallow` in that folder brings the rest. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
 is never taken for a release.
 
 1. **Joined beside your files.** The release and your commits are merged as objects of git. When both have changed the same lines, nothing happens. You read

@@ -81,17 +81,32 @@ def test_a_release_without_its_history_says_what_is_missing(public: Repo, tmp_pa
     """`git clone --depth 1` is how many people get one. Nobody can say then whether it comes after
     the release that is here, and git itself only says that it needs a revision."""
     own = cloned(public, tmp_path / "own")
-    last = public.commit({"a.txt": "άλφα 2\n"}, "δεύτερη")
+    public.commit({"a.txt": "άλφα 2\n"}, "δεύτερη")
+    last = public.commit({"a.txt": "άλφα 3\n"}, "τρίτη")
     short = tmp_path / "short"
     public.git.ask("clone", "-q", "--depth", "1", public.root.as_uri(), str(short))
-    with pytest.raises(Refused, match="ERR_INVALID_SOURCE_SHORT") as said:
-        Source.at(own.root, str(short), tmp_path).fetch(None, UNDER)
-    assert said.value.about == (str(short.resolve()),)
-    assert "git fetch --unshallow" in said.value.message
-    assert own.git.line("for-each-ref", UNDER) == ""
+    # What a refused one has brought is there the next time, and may not change the answer.
+    for _ in range(3):
+        with pytest.raises(Refused, match="ERR_INVALID_SOURCE_SHORT") as said:
+            Source.at(own.root, str(short), tmp_path).fetch(None, UNDER)
+        assert said.value.about == (str(short.resolve()),)
+        assert "git fetch --unshallow" in said.value.message
+        assert own.git.line("for-each-ref", UNDER) == ""
     assert not (own.root / ".git/shallow").exists(), "the history of the person stays whole"
     Repo(short).git.ask("fetch", "-q", "--unshallow")
     assert Source.at(own.root, str(short), tmp_path).fetch(None, UNDER).commit == last
+
+
+def test_a_short_source_is_enough_when_the_rest_is_here(public: Repo, tmp_path: Path) -> None:
+    """Git sees that only after the objects have come. The same command said no, and yes when it
+    was given again."""
+    own = cloned(public, tmp_path / "own")
+    first, last = own.git.commit(), public.commit({"a.txt": "άλφα 2\n"}, "δεύτερη")
+    short = tmp_path / "short"
+    public.git.ask("clone", "-q", "--depth", "1", public.root.as_uri(), str(short))
+    assert Source.at(own.root, str(short), tmp_path).fetch(None, UNDER).commit == last
+    assert own.git.line("rev-parse", f"{UNDER}^") == first
+    assert not (own.root / ".git/shallow").exists(), "the history of the person stays whole"
 
 
 def test_a_name_with_a_strange_letter_is_one_name(public: Repo, tmp_path: Path) -> None:
