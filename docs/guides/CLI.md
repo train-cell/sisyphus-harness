@@ -395,6 +395,7 @@ With `--mode worktree`, in the parts of a task, in a fork with `--files` and whe
 with a commit. What git leaves out is not in it, and a run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and
 you read a line about it. Name such a folder once, and each new copy gets its own:
 
+<!-- check: help it changes what the copies of a project get -->
 ```bash
 sisyphus copies node_modules
 sisyphus copies                          # what the copies of this project get
