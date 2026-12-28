@@ -155,6 +155,12 @@ export const en = {
     send: "Send",
     sending: "Sending…",
     steered: "Sent. The run reads it after the step that it does now.",
+    modelAsks: "The model asks you",
+    choices: "Choices for the answer",
+    ownAnswer: "Or write your own answer below. An answer is words and allows nothing.",
+    noAnswer: "No answer",
+    noAnswerSaid: "I give no answer to this question. Go on by your own judgement.",
+    answered: "Sent. The run goes on with it.",
     unread: "The run had ended before it read this",
     unreadHidden:
       "A secret is hidden in this (***), so no run can begin with it from here. Write it anew without the secret.",

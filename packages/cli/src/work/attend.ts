@@ -7,6 +7,7 @@ import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
+import { askedText, choiceOf } from "../show/asked.ts";
 import { EventLines } from "../show/events.ts";
 import { receiptText } from "../show/receipt.ts";
 import { secondLookText } from "../show/team.ts";
@@ -244,7 +245,7 @@ export async function oneRun(
 }
 
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output }: Surface, lines: Lines): Sitting {
+function sittingAt({ io, output, look }: Surface, lines: Lines): Sitting {
   return {
     async ask(text, signal) {
       const person = new Person(io);
@@ -252,6 +253,17 @@ function sittingAt({ io, output }: Surface, lines: Lines): Sitting {
         lines.endText();
         output.note(text);
         return await person.yesToThis("Allow this once?", signal);
+      } finally {
+        person.close();
+      }
+    },
+    async words(asked, signal) {
+      const person = new Person(io);
+      try {
+        lines.endText();
+        output.note(askedText(asked, look));
+        const typed = await person.line("Your answer, or Enter for none: ", signal);
+        return typed === null ? null : choiceOf(asked, typed);
       } finally {
         person.close();
       }

@@ -32,6 +32,7 @@ function opened() {
       isBackground: false,
     },
     submit: async (words: string) => void said.push(`submit ${words}`),
+    answerAsked: async (words: string | null) => void said.push(`answers ${words}`),
     queue: async (words: string) => void said.push(`queue ${words}`),
     stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
     completions: async () => [],
@@ -322,5 +323,57 @@ describe("a question in the plain interface", () => {
     );
     await settle();
     expect(at.text()).toContain("1 + νέα γραμμή");
+  });
+});
+
+describe("a question of the model", () => {
+  const asks = { phase: "asks", question: "Ποια\u202e βάση;", choices: ["SQLite", "PostgreSQL"] };
+  const asked = async () => {
+    const at = opened();
+    at.desk.task = HERE;
+    at.view.begins({ runId: "run-1", goal: "Διάλεξε", contextWindow: null });
+    at.view.show(told()("status", asks));
+    await settle();
+    return at;
+  };
+
+  it("is said once with the number of each choice, and a number is the words of its choice", async () => {
+    const at = await asked();
+    at.plain.changed();
+    await settle();
+    const lines = at.text().split("\n");
+    expect(lines.filter((line) => line.startsWith("Question of the model: "))).toHaveLength(1);
+    expect(at.text()).not.toContain("\u202e");
+    expect(at.text()).toContain(
+      "choice 1: SQLite\nchoice 2: PostgreSQL\nType a number or your own",
+    );
+    at.type("2\n");
+    await settle();
+    // Answered once: the next line is a message like any other.
+    at.type("και γρήγορα\n");
+    await settle();
+    expect(at.said).toEqual(["answers PostgreSQL", "submit και γρήγορα"]);
+  });
+
+  it.each([
+    ["own words", "Όποια θες", "answers Όποια θες"],
+    ["the word none", "none", "answers null"],
+    ["the Greek word", "καμία", "answers null"],
+    ["a number that is no choice", "7", "answers 7"],
+    ["a command stays one", "/status", "submit /status"],
+  ])("takes %s", async (_name, typed, said) => {
+    const at = await asked();
+    at.type(`${typed}\n`);
+    await settle();
+    expect(at.said).toEqual([said]);
+  });
+
+  it("is over with the result of its call", async () => {
+    const at = await asked();
+    const over = { turn: 1, call: 0, tool: "ask", ok: true, code: null };
+    at.view.show(told()("tool_result", over));
+    at.type("2\n");
+    await settle();
+    expect(at.said).toEqual(["submit 2"]);
   });
 });

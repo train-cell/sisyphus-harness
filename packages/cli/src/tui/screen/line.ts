@@ -10,6 +10,7 @@ import {
 import type { Answering, Key } from "../answering.ts";
 import { type Act, DEFAULTS } from "../settings.ts";
 import type { QuestionBox } from "./box.ts";
+import type { ChoiceBox } from "./choice-box.ts";
 
 export interface OpenQuestion {
   readonly box: QuestionBox;
@@ -17,8 +18,17 @@ export interface OpenQuestion {
   answer(yes: boolean): void;
 }
 
+/** A question of the model. It is answered in words. */
+export interface OpenChoice {
+  readonly box: ChoiceBox;
+  /** Null: no answer. */
+  answer(words: string | null): void;
+}
+
 export interface KeyMeanings {
   question(): OpenQuestion | null;
+  /** Only while no question about a right is open. */
+  choice(): OpenChoice | null;
   isWorking(): boolean;
   /** Esc or Ctrl-C. False: nothing works that could stop. */
   stop(): boolean;
@@ -78,7 +88,11 @@ export class MessageLine implements Component, Focusable {
   }
   /** PageUp and PageDown are for the question as long as one is there. */
   get capturesViewportInput(): boolean {
-    return this.#means.question() !== null || this.#editor.capturesViewportInput;
+    return (
+      this.#means.question() !== null ||
+      this.#means.choice() !== null ||
+      this.#editor.capturesViewportInput
+    );
   }
   get hasDraft(): boolean {
     return this.#editor.getText() !== "";
@@ -94,15 +108,20 @@ export class MessageLine implements Component, Focusable {
   handleInput(data: string): void {
     this.#means.say(null);
     const question = this.#means.question();
+    const choice = this.#means.choice();
+    const isCancel = matchesKey(data, this.#keys.cancel as KeyId);
     // Ctrl-C always works: the keys of the file are for the other acts.
     if (matchesKey(data, "ctrl+c")) this.#interrupt(data);
-    else if (matchesKey(data, this.#keys.cancel as KeyId)) this.#escape(data);
+    else if (isCancel && choice !== null && !this.#editor.isShowingAutocomplete())
+      this.#noAnswer(choice, data);
+    else if (isCancel) this.#escape(data);
     else if (matchesKey(data, this.#keys.suspend as KeyId)) this.#means.suspend();
     else if (matchesKey(data, this.#keys.changes as KeyId)) this.#means.toggleChanges();
     else if (matchesKey(data, this.#keys.leave as KeyId) && !this.hasDraft) this.#means.leave();
     else if (this.#is(data, "editor")) this.#means.write();
     else if (this.#is(data, "earlier")) this.#means.earlier();
     else if (question !== null) this.#atQuestion(question, data);
+    else if (choice !== null) this.#atChoice(choice, data);
     else this.#words(data);
     this.lastKeyAt = Date.now();
   }
@@ -172,6 +191,19 @@ export class MessageLine implements Component, Focusable {
       default:
         box.scroll(meaning);
     }
+  }
+
+  #atChoice({ box, answer }: OpenChoice, data: string): void {
+    const chosen = box.take(keyOf(data));
+    if (box.released !== null) this.#editor.handleInput(box.released);
+    if (chosen === "message") this.#words(data);
+    else if (chosen !== "taken") answer(chosen.choice);
+  }
+
+  /** Esc leaves the question without an answer and stops nothing. The same press, still held down, does not stop the task either. */
+  #noAnswer({ answer }: OpenChoice, key: string): void {
+    this.#lastStop = { key, at: Date.now() };
+    answer(null);
   }
 
   #escape(data: string): void {

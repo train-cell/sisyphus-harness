@@ -8,6 +8,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import { type Item, NOTHING, reduce, type Timeline } from "../run/timeline.ts";
 import { exposed } from "../ui/text.ts";
 import { isWithdrawn, PhoneFailed } from "./api.ts";
+import { AskTurn } from "./asks.tsx";
 import { useLive } from "./context.ts";
 import { State } from "./icons.tsx";
 import { Proof } from "./proof.tsx";
@@ -72,7 +73,7 @@ export function Conversation({
   const [lines, setLines] = useState<Readonly<Record<string, Line | "refused">>>({});
   const [listing, setListing] = useState<"opening" | "listed" | "refused" | "broken">("opening");
   // What a screen reader is told: only the end of a live run and a question, never each piece of the answer.
-  const [told, setTold] = useState<"" | "ended" | "asked">("");
+  const [told, setTold] = useState<"" | "ended" | "asked" | "asks">("");
   const [sheet, setSheet] = useState<string | null>(null);
   const reading = useRef<Reading | null>(null);
 
@@ -94,6 +95,8 @@ export function Conversation({
           batch.some((one) => one.type === "event" && one.event.event_type === "approval_needed")
         )
           setTold("asked");
+        if (live && batch.some((one) => one.type === "event" && one.event.payload.phase === "asks"))
+          setTold("asks");
       },
       line: (runId, line) => setLines((before) => ({ ...before, [runId]: line })),
       ended: (runId, live) => {
@@ -176,7 +179,13 @@ export function Conversation({
         {line}
       </State>
       <p className="sr-only" role="status">
-        {told === "ended" ? words.toldEnded : told === "asked" ? words.toldAsked : ""}
+        {told === "ended"
+          ? words.toldEnded
+          : told === "asked"
+            ? words.toldAsked
+            : told === "asks"
+              ? words.toldAsks
+              : ""}
       </p>
       {more ? (
         <button type="button" onClick={() => setPages((count) => count + 1)}>
@@ -192,7 +201,7 @@ export function Conversation({
               <p className="said">{exposed(run.goal)}</p>
             </li>
             {(books[run.run_id]?.items ?? []).map((item) => (
-              <Turn key={item.id} item={item} onOpen={setSheet} />
+              <Turn key={item.id} item={item} sessionId={sessionId} onOpen={setSheet} />
             ))}
           </ol>
         ))}
@@ -214,7 +223,15 @@ export function Conversation({
   );
 }
 
-function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: string) => void }) {
+function Turn({
+  item,
+  sessionId,
+  onOpen,
+}: {
+  readonly item: Item;
+  readonly sessionId: string;
+  readonly onOpen: (text: string) => void;
+}) {
   const { words, acts } = useLive();
   switch (item.kind) {
     case "person":
@@ -258,6 +275,8 @@ function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: s
       );
     case "asked":
       return <li className="turn help">{words.asked}</li>;
+    case "asks":
+      return <AskTurn item={item} sessionId={sessionId} />;
     case "remark":
       return (
         <li className="turn help">

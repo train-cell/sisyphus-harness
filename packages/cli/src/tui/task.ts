@@ -18,6 +18,7 @@ import type { Language } from "../history/language.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
 import { eventsOf, limitsOf, takenOver } from "../runs.ts";
+import { ASKS } from "../show/asked.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import type { Asked, Sitting } from "../work/approver.ts";
@@ -60,7 +61,12 @@ export interface TaskOptions {
   readonly onBegin: (begun: Begun) => void;
   /** What the harness still does of its own when this task is over. */
   readonly onAfterwards?: (work: Afterwards) => void;
+  /** The model asks the person something, now. */
+  readonly onAsks?: () => void;
 }
+
+/** A question that is older stands in a record that is read again, and nobody is called for it. */
+const JUST_NOW_MS = 60_000;
 
 /** After a look at the files the next one waits this many times as long as it took. */
 const REST = 4;
@@ -169,6 +175,9 @@ export class Task {
     this.#answer.take(event);
     this.#options.view.show(event);
     if (event.event_type === "tool_result") this.#changesSoon();
+    const { phase } = event.payload as { readonly phase?: unknown };
+    if (phase === ASKS && Date.now() - Date.parse(event.ts_utc) < JUST_NOW_MS)
+      this.#options.onAsks?.();
   }
 
   /** Looks at the files while the task works. One look at a time, and never more looking than working. */
