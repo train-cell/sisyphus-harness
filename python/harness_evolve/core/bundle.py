@@ -71,10 +71,9 @@ bash scripts/check.sh --full
 ```
 
 Some tests cannot run while a change is judged, because they need the network of this computer, a
-sandbox of their own or the tasks that a change is measured with: {not_judged} of them here. The
-report names them. The full check runs them too, and those of the languages that the change does not
-touch.
-
+sandbox of their own or the tasks that a change is measured with. {share} The report names them. The
+full check runs them too, and those of the languages that the change does not touch.
+{near}
 ## Take it
 
 1. Say yes to it: `{command} evolve approve {candidate_id}`. When it does not wait for you yet, the
@@ -93,6 +92,13 @@ git revert <the commit that you have made of it>
 Then `{command} undo {candidate_id}` writes that down too.
 
 The program reads nothing out of this folder, so you can delete it at any time.
+"""
+_GUIDE_NEAR: Final = """
+These of them know most of the changed code. Run them first, and once more after the merge:
+
+```sh
+{command}
+```
 """
 _REPORT: Final = """\
 # What was found out about {candidate_id}
@@ -232,6 +238,7 @@ def _made(
         "authors": proposal.get("authors", []),
         "trial": trial.name,
     }
+    command = how_to_run(receipt.get("near_not_judged", []))
     guide = _GUIDE.format(
         candidate_id=candidate_id,
         command=COMMAND,
@@ -240,7 +247,8 @@ def _made(
         branch=f"evolve/{candidate_id}",
         patch=shlex.quote(str(place / PATCH)),
         tree=wanted,
-        not_judged=receipt.get("not_judged", 0),
+        share=_share(receipt),
+        near=_GUIDE_NEAR.format(command=command) if command else "",
     )
     return {
         PATCH: patch,
@@ -280,10 +288,42 @@ def _in_lines(names: Sequence[str]) -> str:
     return "\n".join(f"- `{name.replace('`', chr(39))}`" for name in names)
 
 
+def _share(receipt: Json) -> str:
+    """How much of what could be asked the yes of the judge stands on."""
+    count, judged = receipt.get("not_judged", 0), receipt.get("judged")
+    if judged is None:
+        # An older judge has not counted them.
+        return f"{count} tests could not be judged."
+    whole = judged + count
+    part = f" ({100 * judged // whole} %)" if whole else ""
+    return f"The judge has judged {judged} of {whole} old tests{part}."
+
+
+def how_to_run(files: Sequence[str]) -> str:
+    """One line for a shell that runs these test files where nothing is closed to them."""
+    of = {end: [one for one in files if one.endswith(end)] for end in (".ts", ".py", ".rs")}
+    lines = [
+        ["pnpm", "exec", "vitest", "run", *of[".ts"]] if of[".ts"] else [],
+        ["uv", "run", "pytest", "--import-mode=importlib", *of[".py"]] if of[".py"] else [],
+        *(
+            ["cargo", "test", "-p", one.split("/")[1], "--test", Path(one).stem]
+            for one in of[".rs"]
+        ),
+    ]
+    return " && ".join(shlex.join(line) for line in lines if line)
+
+
 def what_was_not_judged(receipt: Json) -> str:
     """What the judge has not seen, so that nobody takes its yes for more than it is."""
     count, names = receipt.get("not_judged", 0), receipt.get("not_judged_tests", [])
-    text = f"{count} tests could not be judged"
+    text = ""
+    if "judged" in receipt:
+        why = " The others do not work behind its wall, also without the change." if count else ""
+        text = f"{_share(receipt)}{why}\n\n"
+    if near := receipt.get("near_not_judged"):
+        text += "These old test files know most of the changed code, and not all of their tests "
+        text += f"could be judged:\n\n{_in_lines(near)}\n\n"
+    text += f"{count} tests could not be judged"
     if names:
         more = f"\n- and {count - len(names)} more" if count > len(names) else ""
         text += f":\n\n{_in_lines(names)}{more}\n"

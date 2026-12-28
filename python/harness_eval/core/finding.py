@@ -8,6 +8,7 @@ from typing import Any, Final
 
 from harness_eval.core.known import Known
 from harness_eval.core.person import Hides
+from harness_eval.core.tests import file_of
 
 MOST_NAMED: Final = 5
 # So many tests that nobody could judge a receipt names. Their number stands beside them.
@@ -18,17 +19,20 @@ LONGEST_NAME: Final = 300
 
 @dataclass
 class Finding:
-    """`base` is the commit that the change was judged on. `not_judged` are the tests that cannot
-    work here, on the base as little as on the change, and `not_run` the languages whose tests
-    nobody has started, with the number of their files. `not_noticed` are the places in the new
-    lines about which no new test asks, also in a change that is good. `known` are those that only
-    old tests ask about."""
+    """`base` is the commit that the change was judged on. `judged` counts the old tests that work
+    here. `not_judged` are those that cannot, on the base as little as on the change, and
+    `near_not_judged` the files among them that know most of the changed code. `not_run` are the
+    languages whose tests nobody has started, with the number of their files. `not_noticed` are the
+    places in the new lines about which no new test asks, also in a change that is good. `known` are
+    those that only old tests ask about."""
 
     base: str = ""
     checks: list[dict[str, Any]] = field(default_factory=list)
     negative_total: int = 0
     negative_refused: int = 0
+    judged: int = 0
     not_judged: set[str] = field(default_factory=set)
+    near_not_judged: list[str] = field(default_factory=list)
     not_run: dict[str, int] = field(default_factory=dict)
     not_noticed: list[str] = field(default_factory=list)
     known: Known = field(default_factory=Known)
@@ -59,8 +63,10 @@ class Finding:
             "checks": [{**check, "detail": hide(check["detail"])} for check in self.checks],
             "negative_total": self.negative_total,
             "negative_refused": self.negative_refused,
+            "judged": self.judged,
             "not_judged": len(self.not_judged),
-            "not_judged_tests": _some(self.not_judged, hide),
+            "not_judged_tests": _some(self.not_judged, self.near_not_judged, hide),
+            "near_not_judged": [hide(path)[:LONGEST_NAME] for path in self.near_not_judged],
             "not_noticed": [
                 hide(one)[:LONGEST_NAME] for one in self.not_noticed[:MOST_NOT_NOTICED]
             ],
@@ -72,5 +78,7 @@ class Finding:
         }
 
 
-def _some(names: Collection[str], hide: Hides) -> list[str]:
-    return [hide(name)[:LONGEST_NAME] for name in sorted(names)[:MOST_NOT_JUDGED]]
+def _some(names: Collection[str], first: Collection[str], hide: Hides) -> list[str]:
+    """The first of them, and before all others those of the `first` files."""
+    in_order = sorted(names, key=lambda name: (file_of(name) not in first, name))
+    return [hide(name)[:LONGEST_NAME] for name in in_order[:MOST_NOT_JUDGED]]

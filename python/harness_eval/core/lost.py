@@ -51,6 +51,7 @@ class NothingLost:
     ) -> None:
         self._base, self._kept, self._code = base, kept, code
         self._judged, self._left = judged, left
+        self.judged: set[str] = set()
         self.not_judged: set[str] = set()
         self.not_run: dict[str, int] = {}
 
@@ -71,6 +72,9 @@ class NothingLost:
         before = self._on_the_base(open_files)
         self.not_judged = _not_passed(before) | self._of_a_page()
         lost = lost_ones(before, now)
+        # What works on the base says something, also when it says no.
+        self.judged = {name for name, how in now.items() if how == PASSED} - self.not_judged
+        self.judged |= {name for name in lost if before.get(name) == PASSED}
         again = self._judged(self._kept, {file_of(name) for name in lost})
         return sorted(name for name in lost_ones(before, again) if name in lost)
 

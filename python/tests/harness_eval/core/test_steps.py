@@ -13,7 +13,8 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Stand
-from harness_eval.core.steps import LOGS, last_lines, run_steps
+from harness_eval.core.steps import GENERATED, LOGS, last_lines, open_for_builds, run_steps
+from harness_eval.core.wall import BUILT
 from tests.harness_eval.core.core_support import Checkout, text
 from tests.harness_protocol.client_support import REPO_ROOT
 
@@ -65,6 +66,36 @@ def test_the_steps_write_nothing_beside_their_own_words(stand: Stand) -> None:
     assert found["prompt-budget"].status == "failed"
     assert "EPERM" in last_lines(stand, "prompt-budget", "", [])
     assert stand.strayed() == before == []
+
+
+def test_what_a_build_generates_beside_the_code_goes_away_again(tmp_path: Path) -> None:
+    generated = tmp_path / GENERATED
+    with open_for_builds(tmp_path) as opened:
+        # There is no app here.
+        assert opened == [tmp_path / BUILT]
+    generated.parent.mkdir(parents=True)
+    with pytest.raises(ZeroDivisionError), open_for_builds(tmp_path) as opened:
+        assert opened == [tmp_path / BUILT, generated]
+        (generated / "schemas").mkdir()
+        (generated / "schemas/one.json").write_text("{}")
+        raise ZeroDivisionError
+    assert list(generated.parent.iterdir()) == []
+
+
+def test_what_a_change_has_put_where_a_build_generates_stays_closed(tmp_path: Path) -> None:
+    generated = tmp_path / GENERATED
+    generated.parent.mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    generated.symlink_to(tmp_path / "elsewhere")
+    with open_for_builds(tmp_path) as opened:
+        assert opened == [tmp_path / BUILT]
+    assert generated.is_symlink()
+    generated.unlink()
+    generated.mkdir()
+    (generated / "one.json").write_text("{}")
+    with open_for_builds(tmp_path) as opened:
+        assert opened == [tmp_path / BUILT]
+    assert (generated / "one.json").is_file()
 
 
 def test_the_words_of_a_step_come_from_no_link_of_its_programs(
