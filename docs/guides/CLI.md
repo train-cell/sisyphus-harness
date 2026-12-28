@@ -174,12 +174,12 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
-| `evolve reject CHANGE` | your no, also to a change that nobody has tried yet |
+| `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `grow --writer FILE [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
+| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
 | `overlay take CHANGE` | puts an accepted change of the program on it |
@@ -251,6 +251,13 @@ answer ([source](../../packages/cli/src/exit.ts)). The harness's own trials of a
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 `write` over a file of which this run has shown the model only a part is refused: the text written back would lose the rest. It goes through after `read` has shown every line, in one page or in pages that together reach the end. The digest that `write` needs stands on every page, so a digest alone does not say that all of it was read; `edit` changes only the lines it names.
+
+**Who uses this code.** Before a change the model can ask the index of the project with `code_impact`: which places use a file or a name, over one or two
+steps, and which tests cover them. The index reads Python, TypeScript, JavaScript, Rust and Go. A use that is known by its name only has the note
+`by name only`. When the index does not know everything, the answer ends with `[Not complete: …]`, with the places and why:
+`too_large` or `unreadable` for a file (one that takes over five seconds to read counts too), `syntax` for a part that does not follow the grammar,
+`dynamic_call` for a name that is made while the program runs, `common_name` and `implicit_use` for a name that says too little. Then all
+tests that could apply have to run. A name that only an unread file could have is never called unknown.
 
 A server's resources and prompts are never offered to a model as tools. You name a resource with `@server:address`, and start a prompt or a skill of a server with `/server:name words`. How that works, `/mcp`, and what a server may do stands in [MCP.md](MCP.md).
 
@@ -1810,11 +1817,11 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 
 <!-- check: help it needs a measured model that writes the tool, and asks it -->
 ```bash
-sisyphus grow --writer writer.json                 # for the tool that your runs have missed most often
-sisyphus grow --writer writer.json count the rows  # for what you need
+sisyphus grow                 # for the tool that your runs have missed most often
+sisyphus grow count the rows  # for what you need
 ```
 
-It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
+The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
 `grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes, and nothing begins that trial by itself yet. A run gets such
 tools only with the flags `tools.grown` and `tools.deferral` on. How it works stands in [EVOLVE.md](EVOLVE.md).
@@ -2010,14 +2017,16 @@ How the harness changes itself can be played as well, from the first failure of 
 ```bash
 sisyphus eval pilot a1
 sisyphus eval pilot a4 --quick
+sisyphus eval pilot g1 --quick
 sisyphus eval pilot all --out ~/pilot --json
 ```
 
 `a1` looks at the choice of skills before and after a change. `a2` says short words, names two projects with the same name, and shortens
 a long conversation again and again. `a4` asks for everything that is forbidden: a refused change in use, a trial inside a trial, a file
-of yours written over. `e6` plays five changes: one that helps, one that turns bad in real work and goes back without help, one that
+of yours written over. `g1` plays a tool that is missing again and again: one pack for it comes to the question whether you want it, and
+three wrong ones are stopped before that, for too few tests, too many rights, and a protected task that gets worse. `e6` plays five changes: one that helps, one that turns bad in real work and goes back without help, one that
 changes nothing, one that breaks other tasks, and one that loses a single protected task. Each of them has a whole trial of up to two
-thousand attempts, so `e6` and `all` take some hours. `--quick` leaves the trials out. The folder of the results has to be outside of the
+thousand attempts, so `g1`, `e6` and `all` take some hours. `--quick` leaves the trials out. The folder of the results has to be outside of the
 project, and the same command with the same `--out` goes on after a stop. It ends with 1 when something did not end as the plan wants it.
 The models are played here too. The last results are in `docs/PILOT.md`.
 

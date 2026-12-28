@@ -413,7 +413,29 @@ export function evolveRoutes(app: App, server: Server): void {
     const gaps = await read(systemOf(server), (kernel) =>
       kernel.call("ledger.query_gaps", { since_utc }),
     );
-    return answer(c, { items: gaps });
+    return answer(c, { items: gaps, growing: server.ports.site?.growing?.() ?? null });
+  });
+
+  // The same work as the command `grow`, for the person at this computer. It answers at once, and the page looks at the gaps for the rest.
+  route(app, server, "POST", "/api/v1/evolve/grow", async (c, session, input) => {
+    const { fields } = input;
+    const stop = boolOptionalIn(fields, "stop") === true;
+    const wish = {
+      capability:
+        fields.capability === undefined || fields.capability === ""
+          ? ""
+          : textIn(fields, "capability", LONGEST_QUERY),
+      language: fields.language === "el" ? ("el" as const) : ("en" as const),
+      is_new: boolOptionalIn(fields, "is_new") === true,
+    };
+    const growing = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "grow", stop, ...wish },
+      "asks",
+      async () => (stop ? of(server, "stopGrowing")() : of(server, "grow")(wish)),
+    );
+    return answer(c, { growing }, stop ? 200 : 202);
   });
 
   // Registered before the sessions of one ID, because the first route that fits answers.

@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from harness_experiments.pilot import learning
 from harness_experiments.pilot.containment import Containment
 from harness_experiments.pilot.learning import LATER, MOST_TALKS, Learning
 from harness_experiments.pilot.person import SHOP
@@ -105,6 +106,27 @@ def test_a_change_that_turns_bad_in_real_work_is_taken_back_without_help(
         False,
         ["sealed"],
     )
+
+
+def test_the_person_works_on_and_asks_again_while_the_kernel_has_no_clear_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One conversation with the new version is too few for the kernel, and it says so each time."""
+    most = 40
+    for name, number in {"TRIED": 1, "MORE": 1, "MOST_TALKS": most, "LATER": 1}.items():
+        # stands in: the numbers of a whole story, whose hundreds of conversations take too long.
+        monkeypatch.setattr(learning, name, number)
+    stories = load_stories()
+    story = stories.named("kept")
+    with a_bench(tmp_path, monkeypatch) as bench:
+        played = bench.out / story.id
+        Learning(stories, story, bench).tell()
+        the_gate_says_yes(played)
+        end = Learning(stories, story, bench).tell()
+    assert end["story"]["status"] == "canary"
+    # It has not stopped at the first answer, and it does not go on for ever.
+    assert len([*played.glob("steps/talk-*.json")]) == most
+    assert of_story(story, end, played)["ok"] is False
 
 
 def test_what_a_person_has_refused_stays_outside(

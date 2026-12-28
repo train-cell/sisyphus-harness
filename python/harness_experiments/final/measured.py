@@ -3,7 +3,6 @@ or that nobody has recorded it, and why (plan §11.3, §0.3)."""
 
 from __future__ import annotations
 
-from collections import Counter
 from statistics import median
 
 from harness_eval.report import markdown as md
@@ -12,7 +11,7 @@ from harness_protocol.brand_generated import COMMAND
 from harness_experiments.final.accounting import number_text
 from harness_experiments.final.compare import main_attempts
 from harness_experiments.final.inputs import Inputs
-from harness_experiments.final.pilots import E6, counted
+from harness_experiments.final.pilots import WITH_TRIALS, counted
 from harness_experiments.result import Result
 from harness_experiments.summary import arm_numbers
 
@@ -51,9 +50,11 @@ def _rows(inputs: Inputs) -> list[tuple[str, str]]:
     attempts = sum(len(one.attempts) for one in replay)
     record = [item for run in inputs.record.runs for item in run.attempts]
     record_solved = sum(item.outcome == "solved" for item in record)
-    e6 = inputs.pilots.get(E6)
-    ends: Counter[str] = Counter() if e6 is None else counted(e6)
-    pilot = f"; E6: {number_text(ends['solved'])} of {number_text(ends.total())}" if ends else ""
+    trials = [(name, counted(inputs.pilots[name])) for name in WITH_TRIALS if name in inputs.pilots]
+    pilot = "".join(
+        f"; {name.upper()}: {number_text(ends['solved'])} of {number_text(ends.total())}"
+        for name, ends in trials
+    )
     walls = [item.wall_ms for item in main_attempts(inputs.record) if item.wall_ms is not None]
     return [
         (
@@ -66,9 +67,15 @@ def _rows(inputs: Inputs) -> list[tuple[str, str]]:
             f"E1 to E5: {number_text(len(solved))} of {number_text(attempts)}{pilot}; Arena "
             f"record: {number_text(record_solved)} of {number_text(len(record))}",
         ),
-        (ACCOUNTING, "for each arm, with made-up prices. The played model of E6 costs nothing"),
-        (ACCOUNTING, "for each arm, each kind for itself. E6 keeps one number for each trial"),
-        (ACCOUNTING, "written tokens, for each arm. E6 keeps one number for each trial"),
+        (
+            ACCOUNTING,
+            "for each arm, with made-up prices. The played models of E6 and G1 cost nothing",
+        ),
+        (
+            ACCOUNTING,
+            "for each arm, each kind for itself. E6 and G1 keep one number for each trial",
+        ),
+        (ACCOUNTING, "written tokens, for each arm. E6 and G1 keep one number for each trial"),
         (ACCOUNTING, "answers of the model, for each arm of E1 to E5. A script has no turns"),
         (
             NOT_RECORDED,

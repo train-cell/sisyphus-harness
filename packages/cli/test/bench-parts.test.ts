@@ -189,6 +189,17 @@ describe("the private folder", () => {
   });
 });
 
+it("a question to a model opens beside another one, and still removes what a killed one left", () => {
+  const place = base();
+  const [used, left] = [process.ppid, 999_999].map((pid) => join(place, `writer-${pid}-abc123`));
+  for (const folder of [used, left]) mkdirSync(folder ?? "");
+  const own = Workshop.open({ TMPDIR: place }, "writer");
+  expect([used, left, own.folder].map((folder) => existsSync(folder ?? ""))).toEqual([
+    ...[true, false, true],
+  ]);
+  return own.close();
+});
+
 /** Ctrl-C in a terminal goes to every program there, so the kernel of the measurement ends at the same moment. */
 describe("the kernel of the measurement", () => {
   /** The program itself, and not the object: whoever asks it learns only from its answers that it is gone. */

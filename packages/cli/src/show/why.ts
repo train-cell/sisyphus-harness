@@ -196,7 +196,7 @@ function useLines({ run, story }: Told): string[] {
   ];
 }
 
-function tokensOf(usage: Usage): number | null {
+export function tokensOf(usage: Usage): number | null {
   const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens: out } = usage;
   return fresh === null || out === null ? null : fresh + (cached ?? 0) + out;
 }

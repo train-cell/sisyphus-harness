@@ -247,13 +247,15 @@ def test_every_part_runs_once_and_nothing_goes_on_from_a_word_that_was_never_sai
     stories = load_stories()
     names = {one.id for one in stories.stories}
     whole = [part for chain in chains_of("all", stories, quick=False) for part in chain]
-    assert sorted(whole) == sorted({"a1", "a2", "a4", *names})
+    assert sorted(whole) == sorted({"a1", "a2", "a4", "g1", *names})
     assert {part for chain in chains_of("e6", stories, quick=False) for part in chain} == names
     quick = {part for chain in chains_of("e6", stories, quick=True) for part in chain}
     assert names - quick == {one.id for one in stories.stories if one.after is not None}
     # A4 looks at the home of a change that was refused before.
     assert chains_of("a4", stories, quick=True) == [("no-gain", "a4")]
     assert chains_of("a1", stories, quick=False) == [("a1",)]
+    # All of G1 is one line: its trials come one after the other.
+    assert chains_of("g1", stories, quick=False) == [("g1",)]
     with pytest.raises(ExperimentError, match="ERR_PILOT_UNKNOWN"):
         chains_of("a3", stories, quick=False)
 

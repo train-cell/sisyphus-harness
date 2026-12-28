@@ -11,9 +11,7 @@ from pathlib import Path
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.rights import stands, unlock
 
-# Deeper folders are first moved up, piece by piece.
-LONG_PATH = 700
-# The bytes of the longest path that the system takes.
+# The bytes of the longest path that the system takes. What lies deeper is first moved up.
 MOST_PATH = 1023
 
 
@@ -49,12 +47,8 @@ def _flatten(root: Path) -> None:
             continue
         for child in children:
             unlock(child.path)
-            if not child.is_dir(follow_symlinks=False):
-                continue
-            path = child.path
-            if len(os.fsencode(path)) > LONG_PATH:
-                path = _move_up(path, root, near)
-            waiting.append(path)
+            if child.is_dir(follow_symlinks=False):
+                waiting.append(child.path)
 
 
 def _move_up(folder: str, root: Path, near: set[str]) -> str:

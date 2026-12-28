@@ -1,4 +1,4 @@
-"""E6 and Suite A are read from their stored parts, and a part counts by its end (plan §11.5,
+"""E6, G1 and Suite A are read from their stored parts, and a part counts by its end (plan §11.5,
 §11.6). Where a test needs another end, it changes a copy of the stored file and signs it again with
 the writer of the pilot."""
 
@@ -15,11 +15,13 @@ from harness_experiments.final.build import build_text
 from harness_experiments.final.errors import FinalError
 from harness_experiments.final.pilots import counted, read_pilot
 from harness_experiments.kernel import ROOT
-from harness_experiments.pilot.page import DIGEST
+from harness_experiments.pilot.gaps import load_gaps
+from harness_experiments.pilot.page import DIGEST, Shelf, store
 from harness_protocol import canonical_json
 from harness_protocol.canonical import canonical_sha256
 from tests.harness_experiments.final.conftest import NOW
 from tests.harness_experiments.final.reading import by_name, section
+from tests.harness_experiments.growth_made import a_growth
 
 E6 = Path("evals/experiments/recorded/e6.json")
 SUITE = Path("evals/experiments/recorded/suite-a.json")
@@ -98,3 +100,29 @@ def test_the_attempts_of_one_trial_are_counted_once(page: str, tree: Path) -> No
     _again(tree / E6, other)
     with pytest.raises(FinalError, match="ERR_FINAL_ATTEMPTS"):
         build_text(tree, NOW)
+
+
+def test_g1_is_counted_by_its_trials_and_judged_by_its_rule(tree: Path, tmp_path: Path) -> None:
+    """Four packs, and two of them came as far as a trial. Every attempt of both is counted."""
+    run = tmp_path / "run"
+    (run / "results").mkdir(parents=True)
+    about = {"quick": False, "gaps": load_gaps().sha256, "program": "ab" * 32, "commit": None}
+    (run / "pilot.json").write_text(json.dumps(about), encoding="utf-8")
+
+    def with_result(found: dict[str, Any]) -> str:
+        (run / "results" / "g1.json").write_text(json.dumps(found), encoding="utf-8")
+        store(run, Shelf(tmp_path / "PILOT.md", tree / "evals/experiments/recorded"))
+        return build_text(tree, NOW)
+
+    page = with_result(a_growth())
+    assert "### G1: 720 attempts counted in 2 trials" in page
+    assert "; G1: 648 of 720; Arena" in page
+    assert by_name(section(page, "Scenarios"))["G1"][3] == (
+        "run on replay, and it ended as the plan wants"
+    )
+    assert by_name(section(page, "Status at a glance"))["G1"][1] == (
+        "run on replay; it ended as the plan wants"
+    )
+    bad = a_growth() | {"in_use": ["toolpack-grow-1"]}
+    states = by_name(section(with_result(bad), "Scenarios"))
+    assert states["G1"][3] == "**run on replay, and it did not end as the plan wants**"

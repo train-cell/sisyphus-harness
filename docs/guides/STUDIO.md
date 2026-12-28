@@ -40,7 +40,7 @@ keyboard alone.
 | To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
 | Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
 | Refused (`/learn/refused`) | The changes that were refused, and why |
-| What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often |
+| What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often. Your model makes a tool for it when you ask, and the tool waits for its trial and your yes |
 | Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
 | Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
 | Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
