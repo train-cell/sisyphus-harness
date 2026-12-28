@@ -251,6 +251,8 @@ describe("sessions export", () => {
     expect(out).toContain("Πρώτο");
     expect(out).toContain("Άλλο δύο.");
     expect(out).not.toContain("\nΔεύτερο\n");
+    // What a fork has taken from before it has no receipt and no state of its own, and the text says so.
+    expect(out).toContain("State: not known");
   });
 });
 

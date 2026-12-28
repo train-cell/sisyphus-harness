@@ -176,8 +176,24 @@ async function cleaned(system: KernelClient, given: readonly string[]): Promise<
 }
 
 const WORDS = {
-  en: { title: "Conversation", you: "You", answer: "Answer", project: "Project", began: "Began" },
-  el: { title: "Συνομιλία", you: "Εσύ", answer: "Απάντηση", project: "Έργο", began: "Άρχισε" },
+  en: {
+    title: "Conversation",
+    you: "You",
+    answer: "Answer",
+    project: "Project",
+    began: "Began",
+    state: "State",
+    unknown: "not known",
+  },
+  el: {
+    title: "Συνομιλία",
+    you: "Εσύ",
+    answer: "Απάντηση",
+    project: "Έργο",
+    began: "Άρχισε",
+    state: "Κατάσταση",
+    unknown: "δεν είναι γνωστή",
+  },
 } as const;
 
 /** Markdown, so that it reads in every editor and on every page. */
@@ -215,6 +231,8 @@ function taskText(task: Task, words: (typeof WORDS)[Language], look: Look): stri
   flush();
   // Two spaces at the end of a line keep it a line of its own.
   if (task.receipt != null) parts.push(receiptText(task.receipt, look).split("\n").join("  \n"));
+  // Without a receipt the text still says where the task stands, or that nobody knows it.
+  else parts.push(`${words.state}: ${task.state ?? words.unknown}`);
   return parts;
 }
 
