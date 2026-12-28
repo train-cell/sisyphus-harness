@@ -12,6 +12,8 @@ export type { ChangeCount, LastCall, RecordedNumbers } from "./metrics.ts";
 export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
+  AlwaysPort,
+  AlwaysRule,
   ChangeReview,
   ChangeVersion,
   Ports,
@@ -59,6 +61,7 @@ export type {
   SiteOrganWait,
   SiteOrganWish,
   SitePartEdits,
+  SitePermissions,
   SitePolicies,
   SitePolicy,
   SiteProviderView,

@@ -328,6 +328,9 @@ export const en = {
     exact: "Everything that the yes covers",
     allow: "Allow once",
     deny: "Do not allow",
+    always: (kind: string) => `Always for ${kind}…`,
+    allowAlways: "Allow from now on",
+    notAlways: "Back, only this once",
     allowing: "Allowing…",
     denying: "Refusing…",
     soon: "This is new. The yes works in a moment, so that you can read it first.",
@@ -336,6 +339,7 @@ export const en = {
     hidden:
       "This command has signs that one cannot see, or that only look like a space. They are written out here as ⟨U+…⟩.",
     allowed: "Allowed once.",
+    forGood: "Allowed from now on. The rule stands in the settings, under Rules and folders.",
     denied: "Not allowed. The run is told so.",
     expired:
       "The question was too old, so nothing was done. The run asks again if it still needs it.",

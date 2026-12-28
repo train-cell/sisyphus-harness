@@ -7,6 +7,7 @@ import { Icon, type Sign } from "../ui/icons.tsx";
 import { Box, Button, Fact, Facts, Notice, State, type Tone, Wrong } from "../ui/parts.tsx";
 import { exposed, exposedName } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
+import { Always } from "./always.tsx";
 import { Answers, type Quiet, useQuiet } from "./answers.tsx";
 import type { Card, Deciding, Step } from "./decide.ts";
 import { yoursOf } from "./proof.ts";
@@ -22,12 +23,22 @@ interface QuestionsProps {
   /** The clock of the server at the last look. */
   readonly now: string;
   readonly onSeeChanges: () => void;
+  /** The kinds of commands that the person can allow for good, in words, by the IDs of the questions. */
+  readonly always: Readonly<Record<string, string>>;
 }
 
 /** Several runs can stand on one page, so the name of the place has the run in it. */
 export const questionsOf = (runId: string): string => `questions-${runId}`;
 
-export function Questions({ run, deciding, checks, files, now, onSeeChanges }: QuestionsProps) {
+export function Questions({
+  run,
+  deciding,
+  checks,
+  files,
+  now,
+  onSeeChanges,
+  always,
+}: QuestionsProps) {
   const words = useWords();
   const { cards } = deciding;
   // The clock of this browser can be wrong. What counts is how far it is from the one of the server.
@@ -63,6 +74,7 @@ export function Questions({ run, deciding, checks, files, now, onSeeChanges }: Q
           files={files}
           offset={offset}
           onSeeChanges={onSeeChanges}
+          always={always}
         />
       ))}
     </section>
@@ -77,7 +89,8 @@ interface AskedProps extends Omit<QuestionsProps, "now"> {
 }
 
 function Asked(props: AskedProps) {
-  const { run, question, step, deciding, quiet, checks, files, offset, onSeeChanges } = props;
+  const { run, question, step, deciding, quiet, checks, files, offset, onSeeChanges, always } =
+    props;
   const words = useWords();
   const format = useFormat();
   const now = useNow(true) + offset;
@@ -87,7 +100,9 @@ function Asked(props: AskedProps) {
   const command = commandOf(question);
   const shown = exposed(command ?? question.summary);
   const isBusy = step.at === "sending" || step.at === "uncertain" || isTooOld;
-  const isAllowing = step.at === "sending" && step.word === "approve";
+  const isAllowing = step.at === "sending" && step.word !== "deny";
+  const kind = always[question.approval_id];
+  const [isAlways, setAlways] = useState(false);
   return (
     <article
       aria-labelledby={id}
@@ -178,7 +193,25 @@ function Asked(props: AskedProps) {
             ? words.question.denying
             : words.question.deny}
         </Button>
+        {kind !== undefined && !isAlways && (
+          <Button
+            look="quiet"
+            isBusy={isBusy}
+            aria-describedby={id}
+            onClick={() => setAlways(true)}
+          >
+            {words.question.always(exposed(kind))}
+          </Button>
+        )}
       </Answers>
+      {kind !== undefined && isAlways && (
+        <Always
+          id={question.approval_id}
+          isBusy={isBusy}
+          onYes={(rule) => void deciding.decide(question, "always", rule)}
+          onBack={() => setAlways(false)}
+        />
+      )}
     </article>
   );
 }
@@ -217,7 +250,7 @@ function Evidence({
   checks,
   files,
   onSeeChanges,
-}: Omit<AskedProps, "question" | "step" | "deciding" | "quiet" | "offset">) {
+}: Omit<AskedProps, "question" | "step" | "deciding" | "quiet" | "offset" | "always">) {
   const words = useWords();
   const bad = checks.filter(({ outcome }) => outcome !== "passed");
   const wanted = run.contract.acceptance_checks.length - yoursOf(run).size;
@@ -258,6 +291,7 @@ function Evidence({
 
 const HOWS: Readonly<Record<string, readonly [Sign, Tone]>> = {
   allowed: ["check", "good"],
+  forGood: ["check", "good"],
   denied: ["cross", "quiet"],
   expired: ["clock", "warn"],
   elsewhere: ["person", "quiet"],

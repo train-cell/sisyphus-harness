@@ -69,8 +69,12 @@ before you press, and no setting is changed. The last step leads to the page whe
 
 - The window shows one address: `http://127.0.0.1:PORT/` of the child that it has started itself. Another address is refused. A link to an
   outside web page is shown whole in a question, with letters that look alike written out, and only a yes gives it to your browser. There are
-  no new windows, no downloads, no files, and no address scheme that another program could call. Other programs of this computer are outside
+  no new windows, no downloads and no files. Other programs of this computer are outside
   too: `localhost` and every other name of this computer are refused, and a download is stopped before anything is asked for.
+- One kind of link can be called from outside, by any program and any page: `sisyphus://session/ID`. It shows that conversation in the window and
+  does nothing else: it starts no task, answers no question and types nothing. The ID stands in the list of `sisyphus sessions`. A link that was
+  cut, or that asks for anything else, opens nothing and says so, and the window stays where it was. In a browser the same place is `/s/ID` of the
+  Studio, after the usual sign-in.
 - The page can call nothing of the system. The table of native commands (`core/src/bridge.rs`) is empty, no part of the window library is
   opened for the page, and the developer tools are not in the released program.
 - The lines of the child are read strictly and with a limit. An answer of another shape ends the start.

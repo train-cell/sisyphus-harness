@@ -172,8 +172,10 @@ export interface Draft {
   readonly id: string;
   /** The kind in the words of the person. Empty for a rule that goes away. */
   readonly kind: string;
-  /** What is asked before it counts. */
-  readonly asked: ToDecide;
+  /** What is asked before it counts, in the language of whoever is asked. */
+  readonly asked: (language: Language | undefined) => ToDecide;
+  /** Of the lines of the rule: a yes is for exactly the ones that were shown. */
+  readonly sha256: string;
   readonly before: string | null;
   readonly after: string;
 }
@@ -211,7 +213,11 @@ export async function draftRule(place: RulePlace, shell: string): Promise<Draft>
   const named = kindText(kind);
   return {
     ...{ id: kind.id, kind: named, before, after },
-    asked: { title: words.question, rows: rowsOf(kind, block, words) },
+    sha256: createHash("sha256").update(block).digest("hex"),
+    asked: (language) => {
+      const said = alwaysWordsOf(language);
+      return { title: said.question, rows: rowsOf(kind, block, said) };
+    },
   };
 }
 
@@ -270,3 +276,29 @@ export async function withdrawRule(place: RulePlace, id: string): Promise<void> 
 
 const literal = (text: string): string => text.replace(/[^a-z0-9-]/gi, "\\$&");
 export const isOurs = (id: string): boolean => id.startsWith(OURS);
+
+export interface OwnRule {
+  readonly id: string;
+  readonly decision: string;
+  readonly about: "command" | "path";
+  readonly reason: string;
+}
+
+/** The names of the rules, read line by line. The kernel has read the file: this only lists what stands there in the usual form. */
+export function rulesIn(text: string): OwnRule[] {
+  return text
+    .split(/^\s*\[\[(?=(?:command|path)\]\])/m)
+    .slice(1)
+    .map((part) => {
+      const value = (name: string) =>
+        new RegExp(`^\\s*${name}\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"`, "m").exec(part)?.[1] ?? "?";
+      return {
+        ...{ id: value("id"), decision: value("decision"), reason: value("reason") },
+        about: part.startsWith("path") ? ("path" as const) : ("command" as const),
+      };
+    });
+}
+
+/** The rules of the person as they stand in their file. */
+export const ownRules = async (appHome: string): Promise<readonly OwnRule[]> =>
+  rulesIn((await ownText(appHome)) ?? "");
