@@ -1,12 +1,15 @@
 /**
  * The way through the proxy of a company, for one address that the door has judged. The proxy gets that address and no name: it would look the
- * name up by itself, and could come to another place than the one that was judged. It hears nothing about the page or the person.
+ * name up by itself, and could come to another place than the one that was judged. Only a name that nobody here knows goes to it, and only when
+ * the person has said so. It hears nothing about the page or the person.
  */
 import { isIP, type Socket } from "node:net";
 
 export interface CompanyProxy {
   readonly host: string;
   readonly port: number;
+  /** It looks up the names that nobody here knows. The person has said so. */
+  readonly takesNames?: boolean;
   /** It wants a password, and this process never has one. So it is not asked, and nobody goes around it. */
   readonly wantsPassword?: boolean;
 }
@@ -21,10 +24,10 @@ const END = "\r\n\r\n";
 /** Null when the way stands. Otherwise what the proxy has said, as far as it can be named. */
 export async function askWay(
   socket: Socket,
-  { address, port }: { readonly address: string; readonly port: number },
+  { host, port }: { readonly host: string; readonly port: number },
   waitMs: number,
 ): Promise<string | null> {
-  const target = `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
+  const target = `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
   const answer = headOf(socket, waitMs);
   socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}${END}`);
   const head = await answer;

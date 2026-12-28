@@ -183,8 +183,12 @@ do not: they come from programs that never get a key, so they ask nothing of suc
 - **What never does:** an address on this computer. A command of the model does not hear of the proxy either.
 - **Nobody goes around it.** When the proxy says no, is not there, or when the file does not count, the request fails and says so.
 - **The rules for pages stay.** The name of a page is looked up here, every address behind it is judged as always, and the proxy is asked for exactly that
-  address. In a network that cannot look up names of the outside no page opens. Providers and the radar work there, because their addresses are ones that
-  you have written yourself or that stand in a list of the program, and the proxy gets them by name.
+  address. Providers and the radar need no such look, because their addresses are ones that you have written yourself or that stand in a list of the
+  program, and the proxy gets them by name.
+- **When your network cannot look up names of the outside**, no page opens until you add `"names": "proxy"` to the file. Then the proxy looks up the
+  name of an https page that is unknown here, and nobody here can judge where it leads. What stays: your yes for that host, no name that belongs to an
+  inside (`wiki`, `db.internal`, `x.corp`), and the certificate that a site needs for its name, so a server inside is not taken for it. A name that is
+  known here is judged as always.
 - **Not there yet:** tool servers over HTTP (`config/mcp.json`) at which you have not signed in. These go out directly.
 
 `HTTPS_PROXY` and its relatives in your environment are not used. `sisyphus doctor` says when one of them is set, or what your file does.

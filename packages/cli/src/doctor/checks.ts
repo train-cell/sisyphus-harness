@@ -404,7 +404,11 @@ async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer 
       );
     }
     const what = "providers, pages, searches and the radar";
-    return ok("network.proxy", `${what} go through your proxy${at}${also}`);
+    const names =
+      proxy.takesNames === true
+        ? ". A page whose name is unknown here is looked up there, so nobody here judges its address"
+        : "";
+    return ok("network.proxy", `${what} go through your proxy${at}${also}${names}`);
   }
   const named = proxyVariables(env);
   if (named.length > 0)

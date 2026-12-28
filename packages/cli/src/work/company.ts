@@ -47,7 +47,13 @@ export async function readCompany(appHome: string): Promise<Company> {
     isThere(user) || isThere(password_key) ? personIn(isThere(proxy), user, password_key) : null;
   return {
     ...(isThere(proxy)
-      ? { proxy: { ...proxyIn(proxy), ...(passwordKey === null ? {} : { wantsPassword: true }) } }
+      ? {
+          proxy: {
+            ...proxyIn(proxy),
+            ...(isThere(names) ? { takesNames: true } : {}),
+            ...(passwordKey === null ? {} : { wantsPassword: true }),
+          },
+        }
       : {}),
     ...(passwordKey === null ? {} : { passwordKey }),
     ...(isThere(certificates) ? { ca: await certificatesIn(appHome, certificates) } : {}),

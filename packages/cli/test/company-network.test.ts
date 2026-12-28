@@ -12,6 +12,7 @@ import { testCertificate } from "../../bff/test/support/home.ts";
 import { closeProxies, closing, proxyTo } from "../../browser/test/support/proxy.ts";
 import { html, type World, worldWith } from "../../browser/test/support/world.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { readCompany } from "../src/work/company.ts";
 import { flat } from "./support/team.ts";
 import type { Around } from "./support/terminal.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -246,6 +247,21 @@ describe("doctor", () => {
     const bad = await network_of();
     expect(bad.found).toMatchObject({ state: "limited", key: "network.wrong" });
   });
+});
+
+it("asks the proxy for names only when the person has written that, and doctor says so", async () => {
+  const proxy = "http://proxy.company.example:3128";
+  network({ proxy });
+  expect(await readCompany(shop.at.home)).toEqual({
+    proxy: { host: "proxy.company.example", port: 3128 },
+  });
+  network({ proxy, names: "proxy" });
+  expect((await readCompany(shop.at.home)).proxy).toMatchObject({ takesNames: true });
+  const { out } = await shop.cli(["doctor", "--no-servers"], {
+    env: { ...shop.env, ...NO_ENV },
+    columns: 200,
+  });
+  expect(out.replace(/\s+/g, " ")).toContain("whose name is unknown here is looked up there");
 });
 
 it("stands in the list of settings, and its content does not", async () => {
