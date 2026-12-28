@@ -37,6 +37,16 @@ afterEach(async () => {
 });
 afterAll(() => shop.close());
 
+const pidsIn = (log: string) =>
+  [...log.matchAll(/^started (\d+)$/gmu)].map(([, pid]) => Number(pid));
+const isThere = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    // intentionally ignored: that is how the system says that there is no such program
+    return false;
+  }
+};
 const hears = (value: boolean) =>
   shop.at.owner.call("flags.set", {
     ...{ flag_id: "voice.hear", model_id: "*", value: { kind: "switch", value } },
@@ -158,6 +168,32 @@ describe("speaking in the terminal", () => {
         await until(() => one.lines.filter((line) => says.test(line)).length === count);
       }
       expect(one.lines.join("\n")).not.toContain("\u001b");
+    },
+  );
+
+  it.each([
+    ["a fault", ["tone:1", "end"], "fail", 1],
+    ["its words", ["tone:1", "end"], "hear", 0],
+    ["Esc", ["tone:2"], "hear", 1],
+  ])(
+    "begins anew right after %s, while the program of the last one is still leaving",
+    async (what, parts, mode, said) => {
+      const more = { STAND_IN_MODE: mode, STAND_IN_STAYS: "1" };
+      const one = await fresh(voices("κάτι", parts, more));
+      const { speech } = one.desk;
+      await one.desk.submit("/speak");
+      if (what === "Esc") speech.drop();
+      await until(() => speech.now === null);
+      expect(one.lines.filter((line) => /failed|dropped/u.test(line))).toHaveLength(said);
+      const [first = 0] = pidsIn(written(0));
+      expect(isThere(first)).toBe(true);
+      // No key of a person is lost because something of the harness is not tidy yet.
+      await one.desk.submit("/speak");
+      expect(pidsIn(written(1))).toHaveLength(2);
+      if (what !== "Esc") return;
+      // The end of the first one takes nothing from the second.
+      await until(() => !isThere(first));
+      expect(speech.now?.phase).toBe("listens");
     },
   );
 

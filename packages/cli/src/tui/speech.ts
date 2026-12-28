@@ -60,12 +60,19 @@ export interface SpeechAround {
   readonly onChange: () => void;
 }
 
+/** From one press to its outcome. */
+interface Try {
+  readonly stop: AbortController;
+  recording: Recording | null;
+  isUnderstanding: boolean;
+}
+
 export class Speech {
   readonly #around: SpeechAround;
-  #recording: Recording | null = null;
-  #isUnderstanding = false;
-  /** The one that goes on now. Another one begins only behind it. */
-  #now: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
+  /** The one that the person sees. It is over for them as soon as they have read its outcome, and then a press begins the next one. */
+  #now: Try | null = null;
+  /** The ones whose voice program has not left yet, which can take seconds with a large model. */
+  readonly #leaving = new Set<Promise<void>>();
 
   constructor(around: SpeechAround) {
     this.#around = around;
@@ -73,30 +80,29 @@ export class Speech {
 
   get now(): SpeechNow | null {
     if (this.#now === null) return null;
-    if (this.#isUnderstanding) return { phase: "understands" };
+    const { recording, isUnderstanding } = this.#now;
+    if (isUnderstanding) return { phase: "understands" };
     // A program needs a moment before it has the microphone. What is said until then nobody hears, so it does not say yet that it listens.
-    if (this.#recording === null || this.#recording.seconds === 0) return { phase: "begins" };
-    const { seconds, isSilent } = this.#recording;
-    return { phase: "listens", seconds, isSilent };
+    if (recording === null || recording.seconds === 0) return { phase: "begins" };
+    return { phase: "listens", seconds: recording.seconds, isSilent: recording.isSilent };
   }
 
   /** The key and `/speak`: begins, or ends what is being recorded. */
   async press(): Promise<void> {
     if (this.#now !== null) {
       if (this.now?.phase === "begins") this.drop();
-      else this.#recording?.end();
+      else this.#now.recording?.end();
       return;
     }
-    const stop = new AbortController();
+    const one: Try = { stop: new AbortController(), recording: null, isUnderstanding: false };
     const { promise: begun, resolve } = Promise.withResolvers<void>();
-    const over = this.#listen(stop.signal, resolve).finally(() => {
-      this.#now = null;
-      this.#recording = null;
-      this.#isUnderstanding = false;
-      this.#around.onChange();
+    this.#now = one;
+    const over = this.#listen(one, resolve).finally(() => {
+      this.#ends(one);
       resolve();
+      this.#leaving.delete(over);
     });
-    this.#now = { stop, over };
+    this.#leaving.add(over);
     this.#around.onChange();
     // Whoever has typed it reads next either that it listens or why it does not.
     await begun;
@@ -105,23 +111,40 @@ export class Speech {
   /** Esc. False: nothing was there to drop. */
   drop(): boolean {
     if (this.#now === null) return false;
-    if (!this.#now.stop.signal.aborted) {
-      this.#now.stop.abort();
-      this.#recording?.drop();
-      this.#around.onSay(WORDS[languageOf(this.#around.env)].dropped);
-    }
+    this.#stops(this.#now);
+    this.#around.onSay(WORDS[languageOf(this.#around.env)].dropped);
     return true;
   }
 
   async close(): Promise<void> {
-    this.#now?.stop.abort();
-    this.#recording?.drop();
-    await this.#now?.over;
+    if (this.#now !== null) this.#stops(this.#now);
+    await Promise.all(this.#leaving);
   }
 
-  async #listen(stop: AbortSignal, begun: () => void): Promise<void> {
-    const { env, onSay, onWords, onChange } = this.#around;
+  #stops(one: Try): void {
+    one.stop.abort();
+    one.recording?.drop();
+    this.#ends(one);
+  }
+
+  #ends(one: Try): void {
+    if (this.#now !== one) return;
+    this.#now = null;
+    this.#around.onChange();
+  }
+
+  async #listen(one: Try, begun: () => void): Promise<void> {
+    const { env, onWords, onChange } = this.#around;
+    const { signal: stop } = one.stop;
     const words = WORDS[languageOf(env)];
+    /** The outcome. Nothing of this one is seen after it. */
+    const ends = (tell: () => void) => {
+      if (stop.aborted) return;
+      this.#ends(one);
+      tell();
+      begun();
+    };
+    const onSay = (text: string) => ends(() => this.#around.onSay(text));
     let program: VoiceProgram | null = null;
     const closed = () => void program?.close();
     stop.addEventListener("abort", closed, { once: true });
@@ -142,19 +165,18 @@ export class Speech {
       if (hearing.every(({ missing }) => missing !== ""))
         return onSay(words.missing(hearing.map(({ missing }) => oneLine(missing, 200)).join("; ")));
       if (stop.aborted) return;
-      this.#recording = record(recorder, env, () => {
+      one.recording = record(recorder, env, () => {
         begun();
         onChange();
       });
-      const recorded = await this.#recording.over;
+      const recorded = await one.recording.over;
       if (recorded.kind === "dropped" || stop.aborted) return;
       if (recorded.kind === "silence") return onSay(words.silence);
       if (recorded.kind === "failed") return onSay(words.failed(recorded.why));
-      this.#isUnderstanding = true;
+      one.isUnderstanding = true;
       onChange();
       // Not as from a phone, which may send a minute: whoever sits here may speak for two.
       const heard = await new Voice({ program, flags }).hear(recorded.wav, false);
-      if (stop.aborted) return;
       if (heard.kind === "write") {
         const [el = "", en = el] = heard.reason.split("\n");
         return onSay(oneLine(languageOf(env) === "el" ? el : en, 300));
@@ -163,9 +185,8 @@ export class Speech {
       const text = visible(heard.text).replace(/\s+/gu, " ").trim().slice(0, MOST_LETTERS);
       const said = text.replace(/^[/!\s]+/u, "");
       if (said === "") onSay(words.empty);
-      else onWords(said);
+      else ends(() => onWords(said));
     } catch (error) {
-      if (stop.aborted) return;
       const { el, en } = error as { el?: unknown; en?: unknown };
       const own = languageOf(env) === "el" ? el : en;
       onSay(
