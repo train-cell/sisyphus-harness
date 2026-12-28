@@ -9,12 +9,14 @@ review"). It says what the program does today, and what does not work yet stands
 ## The way of a change
 
 ```sh
-source scripts/env.sh
-python -m harness_evolve cases  --app-home "$APP_HOME"
-python -m harness_evolve core   --app-home "$APP_HOME" --case CASE --arm arm.json \
+export APP_HOME="$HOME/.sisyphus"      # or the home that you have named yourself
+sisyphus evolve                        # starts the kernel of that home, and it stays for half an hour
+source scripts/env.sh                  # in the folder of the checkout, and only now: this names a kernel for tests
+.venv/bin/python -m harness_evolve cases  --app-home "$APP_HOME"
+.venv/bin/python -m harness_evolve core   --app-home "$APP_HOME" --case CASE --arm arm.json \
     --path packages/context/src/slots --author author.json
-python -m harness_evolve prove  --app-home "$APP_HOME" --candidate CANDIDATE --arm arm.json --critic critic.json
-python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
+.venv/bin/python -m harness_evolve prove  --app-home "$APP_HOME" --candidate CANDIDATE --arm arm.json --critic critic.json
+.venv/bin/python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
 ```
 
 1. **Something smaller first.** As long as a setting, a skill or a rule for this weakness has not been tried, `core` answers `covered` and
