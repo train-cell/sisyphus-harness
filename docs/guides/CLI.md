@@ -404,11 +404,7 @@ with a commit. Git answers there whatever it only reads (`status`, `log`, `diff`
 run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and you read a line about it. Name such a folder once, and
 each new copy gets its own:
 
-<<<<<<< HEAD
-<!-- check: help it needs a project with this folder -->
-=======
 <!-- check: help it changes what the copies of a project get -->
->>>>>>> build/next-10
 ```bash
 sisyphus copies node_modules
 sisyphus copies                          # what the copies of this project get

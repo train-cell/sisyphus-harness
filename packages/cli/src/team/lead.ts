@@ -132,11 +132,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         },
         stop,
       ),
-<<<<<<< HEAD
-    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, note, env }),
-=======
     stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, env, note }),
->>>>>>> build/next-10
     hands: (at) => {
       const { until } = at;
       const near = new NearTask({ store, providerId: model.provider.id, at });
@@ -184,11 +180,7 @@ async function stageOf(
   system: System,
   run: Run,
   way: WayChoice["way"] | null,
-<<<<<<< HEAD
-  { appHome, note, env }: Pick<WorkOptions, "appHome" | "note"> & Pick<LeadOptions, "env">,
-=======
   { appHome, env, note }: Pick<WorkOptions, "appHome" | "note"> & Pick<LeadOptions, "env">,
->>>>>>> build/next-10
 ) {
   const { session_id, contract } = run;
   const { root } = contract.project;

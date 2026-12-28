@@ -28,14 +28,9 @@ export const tell: Command = {
 had typed them where the task is shown. With - they come from a pipe.
 /NAME stands for a text of the project or your own, and @FILE for a file, as in the line of the screen.
 
-<<<<<<< HEAD
 When the model has asked you something, WORDS are the answer, and the number of a choice means that choice. They are words and no more: they allow
 nothing, and no question of the rules is answered by them (approve, deny). When nobody works in the conversation, or several agents do its
 task, nothing is sent, and you read how to go on.`,
-=======
-When the model has asked you something, WORDS are the answer, and the number of a choice means that choice. They are words and no more: they allow nothing, and no question of the rules is answered by them (approve, deny). When nobody works in the
-conversation, or several agents do its task, nothing is sent, and you read how to go on.`,
->>>>>>> build/next-10
   async run(invocation) {
     const { given, kernel, output, look } = invocation;
     const [typed = "", ...places] = given.places;
