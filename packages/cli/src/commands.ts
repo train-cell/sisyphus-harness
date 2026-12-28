@@ -39,7 +39,7 @@ import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
-import { pluginAdd, pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
+import { pluginAdd, pluginLook, pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
@@ -82,6 +82,7 @@ export const COMMANDS: readonly Command[] = [
   hooks,
   hooksApprove,
   hooksWithdraw,
+  pluginLook,
   pluginTry,
   pluginAdd,
   pluginOff,

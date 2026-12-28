@@ -1,12 +1,13 @@
 /**
  * `plugin add FOLDER --license TEXT [--rights a,b]` (plan §12, addition): a plugin written by somebody else comes into the store as a candidate.
+ * `plugin add PLACE NAME` takes it from a place with an index (hub.ts) and goes the same way: there is no second one into the store.
  * Its rights are what the owner allows, and no more: the version in the store holds only those (its organ.json is the runnable one), so its
  * digest is the yes to these rights. What the gate would refuse anyway is said before anybody is asked, the kit checks the version that would be
  * stored, and a person at a terminal says yes, with the pin the look saw. Then it is proposed to the gate (add-gate.ts). The command says that it
  * is NOT in use: the gate and the owner decide that.
  */
-import { lstatSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   admitStranger,
   approveRights,
@@ -16,6 +17,14 @@ import {
   type PermissionName,
   runnable,
 } from "@harness/organ-sdk";
+import {
+  compared,
+  concernsOf,
+  type Differs,
+  differs,
+  INDEX_FILE,
+  newsOf,
+} from "@harness/organ-sdk/hub";
 import type { KernelClient } from "@harness/protocol";
 import { askYes } from "../ask.ts";
 import type { Invocation } from "../command.ts";
@@ -24,14 +33,14 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { shortChange } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
-import { realAt } from "../look-at.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { candidateOf, openChange, proposeAddition } from "./add-gate.ts";
 import { type AddWords, addWords, grantText, shownText } from "./add-words.ts";
-import { type Differs, differs, type Standing, standingOf } from "./standing.ts";
+import { chosenIn, namesLike, whyNoPlace } from "./hub.ts";
+import { concernText, hubWords, numberLines } from "./hub-words.ts";
+import { inTheStore, referenceOf, type Standing, standingIn } from "./standing.ts";
 import {
   checkWithKit,
-  isFolder,
   isKeptName,
   rightsAsked,
   type StoredVersion,
@@ -43,34 +52,45 @@ const LICENSE = /^[A-Za-z0-9.+() -]{1,128}$/;
 
 export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  const words = addWords(languageOf(io.env));
-  const folder = resolve(io.cwd, given.places[0] ?? "");
+  const [words, hub] = [addWords(languageOf(io.env)), hubWords(languageOf(io.env))];
+  const [typed = "", name] = given.places;
+  const place = resolve(io.cwd, typed);
+  let folder = place;
   const refuse = (code: string, text: string): ExitCode => {
     output.result({ refused: code, folder }, () => look.warn(text));
     return EXIT.invalidRequest;
   };
-  const named = everySignInALine(folder);
-  if (!isFolder(folder)) return refuse("ERR_NO_FOLDER", words.noFolder(named));
-  if (lstatSync(folder).isSymbolicLink()) return refuse("ERR_LINK", words.link(named));
-  if (await isInside(folder, kernel.appHome)) return refuse("ERR_IN_HOME", words.inHome(named));
-  const license = typeof given.options.license === "string" ? given.options.license.trim() : "";
-  if (!LICENSE.test(license)) return refuse("ERR_LICENSE", words.licence);
+  const no = await whyNoPlace(hub, words, typed, place, kernel.appHome);
+  if (no !== null) return refuse(no.code, no.text);
+  const isOnlyAPlace =
+    existsSync(join(place, INDEX_FILE)) && !existsSync(join(place, "organ.json"));
+  if (name === undefined && isOnlyAPlace) return refuse("ERR_NO_NAME", hub.needsName);
+  let license = typeof given.options.license === "string" ? given.options.license.trim() : "";
+  // An index names one, and the person sees it above the question. Without an index only the person can.
+  if (!LICENSE.test(license) && !(license === "" && name !== undefined))
+    return refuse("ERR_LICENSE", words.licence);
 
   /** The version as the store would take it. The pin is what the look sees: a folder that is another one by then is refused. */
   const admit = (pin: string, rights: readonly PermissionName[]) => {
     const said = approveRights(admitStranger(folder, { pin, origin: "imported", license }), rights);
-    const reference = `plugin add, pin ${pin}`;
+    const reference = referenceOf(pin);
     const version = runnable(said);
     return { version, stored: storedVersion(version, { kind: "imported", reference, license }) };
   };
   const system = await kernel.system();
   try {
-    const { manifest, pin } = loadSource(folder);
+    const store = await inTheStore(system);
+    const chosen = name === undefined ? null : chosenIn(hub, place, name, store);
+    folder = chosen?.folder ?? place;
+    license ||= chosen?.listed.license ?? "";
+    // What the look has read. If the folder is another one by now, the pin says so.
+    const plugin = chosen?.plugin ?? loadSource(folder);
+    const { manifest, pin } = plugin;
     if (isKeptName(manifest.organ_id))
       return refuse("ERR_PART_NAME", words.ours(manifest.organ_id));
     const allowed = rightsAsked(given.options.rights, manifest);
     const { version, stored } = admit(pin, allowed);
-    const standing = await standingOf(system, kernel.appHome, manifest.organ_id);
+    const standing = await standingIn(store, system, kernel.appHome, manifest.organ_id);
     const refusal = whyNot(words, standing, stored, version.manifest);
     if (refusal !== null) return refuse(refusal.code, refusal.text);
     const open = await openChange(system, manifest.organ_id);
@@ -83,27 +103,36 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
     const live = standing.is === "live" ? standing : null;
     await mustBeOn(system, words, live === null);
 
+    const known = namesLike([{ id: manifest.organ_id }], store);
+    const concerns = concernsOf(plugin, { known, license });
     const conformance = await checkWithKit(invocation, version);
+    const numbers = numberLines(hub, compared(chosen?.listed.evidence ?? null, conformance));
     if (!conformance.passed) {
       const failing = conformance.checks.filter((check) => !check.ok);
       output.result({ refused: "ERR_KIT", organ_id: manifest.organ_id, failing }, () =>
         [
           look.warn(words.refused("ERR_KIT", `${manifest.organ_id} does not pass the kit`)),
           ...failing.map((check) => words.failing(check.id, everySignInALine(check.detail))),
+          ...(chosen === null ? [] : numbers),
         ].join("\n"),
       );
       return EXIT.failedCheck;
     }
 
+    const step = live === null ? null : newsOf(live, { manifest, pin }).step;
     output.note(
-      shownText(words, {
-        manifest,
-        pin,
-        license,
-        allowed,
-        live: live?.manifest ?? null,
-        width: look.width,
-      }),
+      [
+        shownText(words, {
+          ...{ manifest, pin, license, allowed },
+          ...{ live: live?.manifest ?? null, width: look.width },
+        }),
+        // A newer version is what everybody expects here. Any other one is told, because the person decides about that too.
+        ...(live === null || step === null || step === "newer"
+          ? []
+          : [look.warn(`! ${hub.news(step, live.manifest.version)}`)]),
+        ...numbers,
+        ...concernText(hub, concerns, look.width),
+      ].join("\n"),
     );
     if (!hasPerson(io)) throw new PersonNeeded(words.nobody);
     const question = live === null ? words.question : words.newVersion;
@@ -129,7 +158,7 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
       return EXIT.failedCheck;
     }
     const { candidate_id } = proposed;
-    output.result({ added: true, organ_id, candidate: candidate_id, in_use: false }, () =>
+    output.result({ added: true, organ_id, candidate: candidate_id, in_use: false, concerns }, () =>
       words.stored(organ_id, shortChange(candidate_id), given.options.rights),
     );
     return EXIT.success;
@@ -200,11 +229,4 @@ async function mustBeOn(
   const { growth_enabled, evolution_enabled } = await system.call("guards.killswitch_status", {});
   if (isNew ? growth_enabled : evolution_enabled) return;
   throw new Refused(isNew ? "ERR_GROWTH_OFF" : "ERR_EVOLUTION_OFF", words.switchedOff(isNew));
-}
-
-/** Whether the folder is the home of the program or lies inside it, also by way of a link: a plugin of somebody else is added from outside. */
-async function isInside(folder: string, home: string): Promise<boolean> {
-  const real = async (path: string) => (await realAt(path)) ?? path;
-  const place = relative(await real(home), await real(folder));
-  return place !== ".." && !place.startsWith("../") && !isAbsolute(place);
 }

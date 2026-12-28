@@ -1,4 +1,4 @@
-/** `plugin try`, `plugin off` and `plugin on`: a plugin is tried from a folder, and turned off and on (plan §12, point 6). */
+/** `plugin look`, `plugin add`, `plugin try`, `plugin off` and `plugin on`: plugins of somebody else, and what the person does with them (plan §12). */
 import { withdrawHook } from "@harness/hooks";
 import { BRAND } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
@@ -6,6 +6,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { yesOfLive } from "../parts/live-hooks.ts";
 import { addFolder } from "../plugins/add.ts";
+import { lookInto } from "../plugins/hub.ts";
 import { tryFolder } from "../plugins/try.ts";
 import { tryWords } from "../plugins/try-words.ts";
 import { hookFolders } from "../work/hook-places.ts";
@@ -23,13 +24,27 @@ passes no gate and is not in use. The conversation is of origin test: its tools 
   run: tryFolder,
 };
 
+export const pluginLook: Command = {
+  name: "plugin look",
+  places: ["PLACE", "NAME?"],
+  options: {},
+  summary: "look at plugins of somebody else before you add one: nothing of them runs",
+  help: `PLACE is a folder or a git repository on this computer with an index (hub.json), or the folder of one plugin. It is only read.
+  ${BRAND.command} plugin look PLACE         every plugin of the place: what it may do, and what you should know
+  ${BRAND.command} plugin look PLACE NAME    one of them, whole. Exit code 1: it cannot be added
+Nothing is fetched from the net. For an address: git clone ADDRESS FOLDER, and then look at FOLDER.
+That nothing was found is no proof that a plugin is good.`,
+  run: lookInto,
+};
+
 export const pluginAdd: Command = {
   name: "plugin add",
-  places: ["FOLDER"],
+  places: ["FOLDER", "NAME?"],
   options: { license: { type: "string" }, rights: { type: "string" } },
   summary:
     "add a plugin of somebody else as a candidate: the kit checks it, you say yes to its rights, and the gate decides",
   help: `The folder must be outside the harness's own folder, and must not be a link. The licence is needed: --license TEXT.
+With NAME the folder is a place with an index, as in plugin look, and the licence is the one that the index names.
 --rights a,b allows fewer rights than the plugin asks for; a right that it does not declare is refused.
 A new version of a plugin that is in use comes in its place only with the same rights. With others it is a new part, with an ID of its own.
 Nothing of it is in use after this: \`${BRAND.command} plugin try FOLDER "goal"\` tries it in one run.`,

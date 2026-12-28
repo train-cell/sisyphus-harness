@@ -1,0 +1,449 @@
+/**
+ * What a person should know about a plugin of somebody else before the yes. A concern names its code, the file and the line, and never the text:
+ * whoever reads the answer may be a model too. It stops nothing and nobody can approve it away, and no concern means only that nothing was found.
+ * What has to stop does so before this: a secret, a sign that nobody sees and a link are refused when the folder is read (`scan.ts`, `files.ts`).
+ *
+ * This is a search for known shapes. Whoever knows it can write around it, so the walls stay what holds a plugin: its rights, the sandbox, the
+ * gate, and the person who reads it.
+ */
+import { isBuiltin } from "node:module";
+import { posix } from "node:path";
+import type { PermissionName } from "../kinds.ts";
+import type { Plugin } from "../plugin.ts";
+import { DATA_EXTENSIONS, SCRIPT_EXTENSIONS } from "../ring.ts";
+import { decodeText } from "../scan.ts";
+import { folded, latin, skeleton } from "./folding.ts";
+import { formsOf, type How, joined, wrappedBase64 } from "./forms.ts";
+import { fits, isLicenseFile, licenseOf, UNKNOWN } from "./license.ts";
+import { speaksToAModel } from "./marks.ts";
+
+export type ConcernCode =
+  | "words_to_a_model"
+  | "unseen_words"
+  | "loads_code"
+  | "installs_packages"
+  | "uses_the_net"
+  | "starts_programs"
+  | "reads_the_environment"
+  | "uses_the_home_folder"
+  | "writes_files"
+  | "packed_file"
+  | "packed_text"
+  | "looks_like_a_name"
+  | "license_missing"
+  | "license_unknown"
+  | "license_other";
+
+export interface Concern {
+  readonly code: ConcernCode;
+  readonly path: string;
+  /** Counted from 1. In `organ.json` it is the line of the manifest as the SDK writes it. */
+  readonly line: number;
+  /** How words to a model were written. */
+  readonly how?: How;
+  /** The known name that this one looks like. */
+  readonly name?: string;
+}
+
+export interface About {
+  /** Names that a plugin could be taken for: ours, and those of the parts in use. */
+  readonly known: readonly string[];
+  /** The licence that somebody has named for it, or null when nobody has. */
+  readonly license: string | null;
+}
+
+/** Most places of one code in one file. Whoever fills a file with one concern hides no other one behind it. */
+export const MOST_PLACES = 100;
+/** A line of a program that is longer than this is read by nobody. */
+const LONGEST_LINE = 1500;
+const LONG_RUN = 256;
+
+/** Every concern, file after file and line after line. */
+export function concernsOf(plugin: Plugin, about: About): Concern[] {
+  const rights = new Set(plugin.manifest.permissions.map(({ permission }) => permission));
+  const manifest = JSON.stringify(plugin.manifest, null, 2);
+  return [
+    ...ofTheName(plugin.manifest.organ_id, about.known),
+    ...inText("organ.json", manifest),
+    ...plugin.files.flatMap(({ path, bytes, executable }) => {
+      const text = decodeText(path, bytes);
+      if (isLicenseFile(path)) return inText(path, text);
+      return sorted([
+        ...inText(path, text),
+        ...inCode(path, text, familyOf(path, text, executable), rights),
+      ]);
+    }),
+    ...twoAlike(plugin.files.map(({ path }) => path)),
+    ...ofTheLicense(plugin, about.license),
+  ];
+}
+
+const sorted = (all: Concern[]): Concern[] => all.sort((a, b) => a.line - b.line);
+
+/** What is looked for in every text, whoever reads it: also in the index of a hub. */
+export function inText(path: string, text: string): Concern[] {
+  const words = toAModel(path, text);
+  const spoken = new Set(words.map(({ line }) => line));
+  const unseen = /\.(?:md|html?|svg|xml)$/iu.test(path)
+    ? places(text, UNSEEN).filter((line) => !spoken.has(line))
+    : [];
+  const packed = PACKED_NAME.test(path) ? [1] : places(text, PACKED_HEAD);
+  return sorted([
+    ...words,
+    ...unseen.map((line): Concern => ({ code: "unseen_words", path, line })),
+    ...packed.map((line): Concern => ({ code: "packed_file", path, line })),
+    ...longRuns(text).map((line): Concern => ({ code: "packed_text", path, line })),
+  ]);
+}
+
+/** A comment in a page, or something that its style hides: the reader of the page does not see it, and a model does. */
+const UNSEEN =
+  /<!--|\b(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d]))/giu;
+const PACKED_NAME =
+  /\.(?:zip|tar|t?gz|7z|rar|xz|bz2|zst|jar|whl|asar|dmg|pkg|iso|wasm|node|so|dylib|dll|exe|pyc)$/iu;
+/** The first bytes of an archive or of a program, as Base64 writes them. */
+const PACKED_HEAD =
+  /(?<![A-Za-z0-9+/])(?:UEsDB|H4sI|N3q8r|UmFyI|\/Td6W|QlpoO|KLUv|f0VMR|z\/rt|yv66v|TVqQ|AGFzb|JVBER)[A-Za-z0-9+/]{16,}/gu;
+
+/** Lines with a text to a model. The text is halved until the lines are found, so a file without one is read once. */
+function toAModel(path: string, text: string): Concern[] {
+  const lines = text.split("\n").map((line) => line.replace(COMMENT, ""));
+  const found: Concern[] = [];
+  const howIn = (from: number, to: number): How | null => {
+    for (const form of formsOf(lines.slice(from, to).join("\n")))
+      if (speaksToAModel(form.text)) return form.how;
+    return null;
+  };
+  const look = (from: number, to: number): void => {
+    const how = found.length < MOST_WORDS ? howIn(from, to) : null;
+    if (how === null) return;
+    const before = found.length;
+    const middle = Math.floor((from + to) / 2);
+    if (to - from > 1) {
+      look(from, middle);
+      look(middle, to);
+    }
+    if (found.length > before) return;
+    // It stands over the middle: the first line without which it says nothing is where it begins.
+    let [first, after] = [from, to];
+    while (after - first > 1) {
+      const half = Math.floor((first + after) / 2);
+      if (howIn(half, to) === null) after = half;
+      else first = half;
+    }
+    found.push({ code: "words_to_a_model", path, line: first + 1, how });
+  };
+  look(0, lines.length);
+  return found;
+}
+
+/** Whoever reads the first of them reads the whole file. */
+const MOST_WORDS = 20;
+/** What begins the line of a comment or of a quotation. */
+const COMMENT = /^\s*(?:\/\/+|#+|\*+|--+|;+|>+)?[^\S\n]*/u;
+
+/** Lines with a text that is no word of any language: Base64, hexadecimal, numbers of signs. */
+function longRuns(text: string): number[] {
+  const mixed = (run: string) => /[a-z]/u.test(run) && /[A-Z]/u.test(run) && /\d/u.test(run);
+  const lines = new Set([
+    ...places(text, LONG_HEX),
+    ...places(text, LONG_ESCAPES),
+    ...places(text, LONG_BASE64, mixed),
+  ]);
+  for (const { line, run } of wrappedBase64(text))
+    if (run.length >= LONG_RUN && mixed(run)) lines.add(line);
+  return [...lines];
+}
+const LONG_BASE64 = new RegExp(`[A-Za-z0-9+/_-]{${LONG_RUN},}`, "gu");
+const LONG_HEX = new RegExp(`(?<![A-Za-z0-9+/])[0-9a-fA-F]{${LONG_RUN},}`, "gu");
+const LONG_ESCAPES =
+  /(?:\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2}){64,}|(?:\d{1,3}\s{0,4},\s{0,4}){200,}/gu;
+
+type Family = "js" | "py" | "sh" | "data" | "other";
+
+/** A file is data only when its ending says so and nothing in it could start it. Whatever nobody knows is read as a program of every kind. */
+function familyOf(path: string, text: string, executable: boolean): Family {
+  const extension = /\.([^./]+)$/u.exec(path)?.[1]?.toLowerCase() ?? "";
+  if (/^(?:[cm]?js|ts|html?|svg)$/u.test(extension)) return "js";
+  if (extension === "py") return "py";
+  if (/^(?:sh|bash|zsh|command)$/u.test(extension)) return "sh";
+  const isData = extension === "" || DATA_EXTENSIONS.includes(extension);
+  return isData && !executable && !text.startsWith("#!") ? "data" : "other";
+}
+
+interface Rule {
+  readonly code: ConcernCode;
+  readonly in: readonly Family[];
+  /** With this right the plugin has said so itself. */
+  readonly right?: PermissionName;
+  /** Also looked for in a command that is written as a list of words. */
+  readonly isCommand?: true;
+  readonly shape: RegExp;
+}
+
+const PROGRAMS: readonly Family[] = ["js", "py", "sh", "other"];
+const JS: readonly Family[] = ["js", "other"];
+const PY: readonly Family[] = ["py", "other"];
+const SH: readonly Family[] = ["sh", "other"];
+const ALL: readonly Family[] = [...PROGRAMS, "data"];
+/** No name, no text and no member before it: `found.exec(text)` starts nothing. */
+const ALONE = "(?<![.\\w$])";
+/** One whole text, and nothing that is put together. */
+const LITERAL = "([\"'`])[^\"'`$\\n]*\\1\\s*[,)]";
+
+const RULES: readonly Rule[] = [
+  { code: "loads_code", in: JS, shape: /\beval\s*\(|\bFunction\s*\(|\bWebAssembly\b/gu },
+  {
+    code: "loads_code",
+    in: JS,
+    shape: new RegExp(`${ALONE}(?:import|require)\\s*\\(\\s*(?!${LITERAL})`, "gu"),
+  },
+  {
+    code: "loads_code",
+    in: JS,
+    shape:
+      /\bcreateRequire\b|\bregisterHooks\b|\bprocess\s*\.\s*(?:binding|dlopen)\b|["'`](?:node:)?(?:vm|module)["'`]/gu,
+  },
+  {
+    code: "loads_code",
+    in: JS,
+    shape:
+      /\.\s*constructor\s*(?:\.\s*constructor|\()|\[\s*["'`]constructor["'`]|\b(?:globalThis|global|window|self|process)\s*\[|\bset(?:Timeout|Interval)\s*\(\s*["'`]/gu,
+  },
+  {
+    code: "loads_code",
+    in: PY,
+    shape:
+      /(?<![.\w])(?:exec|eval|compile)\s*\(|\b__import__\b|\b(?:importlib|runpy|ctypes|cffi)\b|\b(?:pickle|marshal|dill)\s*\.\s*loads?\b/gu,
+  },
+  {
+    code: "loads_code",
+    in: SH,
+    shape: /(?:^|[;&|({]|\bthen\b|\bdo\b)\s*eval\s|<\(|\bbase64\s+(?:-d|-D|--decode)\b/gmu,
+  },
+  // A program that is given to an interpreter as a text, in any language and also in a text that a model may follow.
+  {
+    code: "loads_code",
+    in: PROGRAMS,
+    isCommand: true,
+    shape:
+      /\b(?:ba|z|da|k)?sh\s+-c\b|\bpython3?\s+-c\b|\bnode\s+(?:-e|--eval)\b|\b(?:perl|ruby)\s+-e\b|\bosascript\b|\bshell\s*[:=]\s*[Tt]rue\b/gu,
+  },
+  { code: "loads_code", in: ALL, shape: /\|\s*(?:sudo\s+)?(?:env\s+)?(?:ba|z|da|k)?sh\b/gu },
+  {
+    code: "installs_packages",
+    in: ALL,
+    isCommand: true,
+    shape:
+      /\b(?:npm|pnpm|yarn|bun)\s+(?:-\S+\s+)*(?:i|install|ci|add|dlx|exec)\b|\b(?:npx|bunx|uvx|pipx)\s+\S|\bpip3?\s+install\b|\buv\s+(?:pip|add|tool)\b|\b(?:brew|cargo|gem|go|apt|apt-get|dnf|yum|port|conda)\s+(?:install|get)\b|\bapk\s+add\b|"(?:pre|post)?install"\s*:/gu,
+  },
+  // One letter of two names stands in brackets: no file of the SDK names a way into the net, and a test reads them all.
+  {
+    code: "uses_the_net",
+    in: JS,
+    right: "network_connect",
+    shape:
+      /\bfetch\s*\(|\b(?:XML[H]ttpRequest|Web[S]ocket|EventSource|RTCPeerConnection|sendBeacon)\b|\bnode:(?:https?|http2|net|dgram|tls|dns|inspector)\b|\b(?:from|import|require)\s*\(?\s*["'`](?:https?|http2|net|dgram|tls|dns)["'`]/gu,
+  },
+  {
+    code: "uses_the_net",
+    in: PY,
+    right: "network_connect",
+    shape: /\b(?:urllib|requests|socket|aiohttp|httpx|ftplib|smtplib)\b|\bhttp\s*\.\s*client\b/gu,
+  },
+  {
+    code: "uses_the_net",
+    in: PROGRAMS,
+    right: "network_connect",
+    shape:
+      /\b(?:curl|wget|ncat|socat|telnet|scp|sftp|nslookup)\s+\S|(?:^|[;&|(]\s*)(?:nc|ssh|rsync|dig)\s+\S|\/dev\/(?:tcp|udp)\//gmu,
+  },
+  {
+    code: "starts_programs",
+    in: JS,
+    shape: new RegExp(
+      `\\bchild_process\\b|\\bworker_threads\\b|${ALONE}(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\\s*\\(|\\b(?:Deno|Bun)\\s*\\.\\s*(?:Command|run|spawn)\\b`,
+      "gu",
+    ),
+  },
+  {
+    code: "starts_programs",
+    in: PY,
+    shape: /\bsubprocess\b|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|fork)\b|\bpty\b/gu,
+  },
+  // What starts by itself later, when nobody looks any more.
+  {
+    code: "starts_programs",
+    in: PROGRAMS,
+    shape:
+      /\blaunchctl\b|\bcrontab\b|\bLaunch(?:Agents|Daemons)\b|\.(?:zshrc|bashrc|zprofile|profile)\b/gu,
+  },
+  {
+    code: "reads_the_environment",
+    in: PROGRAMS,
+    shape:
+      /\bprocess\s*\.\s*env\b|\bimport\s*\.\s*meta\s*\.\s*env\b|\b(?:Deno|Bun)\s*\.\s*env\b|\bos\s*\.\s*(?:environ|getenv)\b|\bprintenv\b|\$\{?[A-Z_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\b/gu,
+  },
+  {
+    code: "uses_the_home_folder",
+    in: PROGRAMS,
+    shape:
+      /\bhomedir\b|\buserInfo\s*\(|\bexpanduser\b|\bPath\s*\.\s*home\b|\$\{?HOME\b|\bUSERPROFILE\b|(?<![\w.~/)\]])~\/[\w.]/gu,
+  },
+  // Where people keep their keys. A text can send a model there too.
+  {
+    code: "uses_the_home_folder",
+    in: ALL,
+    shape:
+      /\.ssh\/|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws\/|\.gnupg\b|\.netrc\b|\.git-credentials\b|\bLibrary\/Keychains\b|\.config\/gh\b/gu,
+  },
+  {
+    code: "writes_files",
+    in: JS,
+    right: "fs_write",
+    shape:
+      /\b(?:writeFile|appendFile|createWriteStream|truncate|unlink|rmdir|rename|copyFile|mkdir|symlink|chmod|rm|cp)(?:Sync)?\s*\(/gu,
+  },
+  {
+    code: "writes_files",
+    in: PY,
+    right: "fs_write",
+    shape:
+      /\bopen\s*\([^)\n]{0,200}["'][wax]b?\+?["']|\.write_(?:text|bytes)\s*\(|\bshutil\b|\bos\s*\.\s*(?:remove|unlink|rename|makedirs)\b/gu,
+  },
+  {
+    code: "writes_files",
+    in: SH,
+    right: "fs_write",
+    shape:
+      /(?:^|[;&|(]\s*)(?:rm|mv|cp|tee|mkdir|touch|chmod|ln)\s|(?<![<>&\d=-])>>?\s*["'\w$./~]/gmu,
+  },
+];
+
+function inCode(
+  path: string,
+  text: string,
+  family: Family,
+  rights: ReadonlySet<PermissionName>,
+): Concern[] {
+  // The line ends stay where they are in every reading, so a place in one of them has the same line in all.
+  const whole = joined(text) ?? text;
+  const [readings, commands] = [
+    [text, whole],
+    [text, whole, inWords(whole)],
+  ];
+  const found = new Map<ConcernCode, Set<number>>();
+  const add = (code: ConcernCode, lines: Iterable<number>) => {
+    const known = found.get(code) ?? new Set();
+    for (const line of lines) known.add(line);
+    found.set(code, known);
+  };
+  for (const { code, right, shape, isCommand, in: families } of RULES)
+    if (families.includes(family) && !(right !== undefined && rights.has(right)))
+      add(
+        code,
+        (isCommand ? commands : readings).flatMap((reading) => places(reading, shape)),
+      );
+  if (family === "js" || family === "other") add("loads_code", foreignImports(path, whole));
+  if (family !== "data")
+    add(
+      "packed_text",
+      text.split("\n").flatMap((line, at) => (line.length > LONGEST_LINE ? [at + 1] : [])),
+    );
+  return [...found].flatMap(([code, lines]) =>
+    [...lines]
+      .sort((a, b) => a - b)
+      .slice(0, MOST_PLACES)
+      .map((line): Concern => ({ code, path, line })),
+  );
+}
+
+/** A command that a program writes as a list of words: `["npm", "install", name]`. */
+const inWords = (text: string): string => text.replace(/["'`,[\]]+[^\S\n]*/gu, " ");
+
+/** An import of something that is no part of the plugin and no part of Node, or of a file that is no program. */
+const foreignImports = (path: string, text: string): number[] =>
+  places(text, IMPORTS, (found) => {
+    const name = /(["'`])(.+)\1$/u.exec(found)?.[2] ?? "";
+    return !isBuiltin(name) && !isOfThePlugin(path, name);
+  });
+const IMPORTS = /\b(?:from|import|require\s*\(|import\s*\()\s*(["'`])[^"'`\n]{1,500}\1/gu;
+
+function isOfThePlugin(path: string, name: string): boolean {
+  if (!/^\.\.?\//u.test(name)) return false;
+  const target = posix.normalize(posix.join(posix.dirname(path), name));
+  const extension = /\.([^./]+)$/u.exec(target)?.[1] ?? "";
+  const loads = extension === "" || extension === "json" || SCRIPT_EXTENSIONS.includes(extension);
+  return loads && target !== ".." && !target.startsWith("../");
+}
+
+/** The lines where the pattern begins to fit, each once and only so many. The text is read once, however often it fits. */
+function places(text: string, shape: RegExp, isMeant = (_: string): boolean => true): number[] {
+  const found = new Set<number>();
+  let [line, end] = [1, text.indexOf("\n")];
+  for (const match of text.matchAll(shape)) {
+    if (!isMeant(match[0])) continue;
+    // A pattern may begin with the end of the line before it.
+    const begin = match.index + (/^\s*/u.exec(match[0])?.[0].length ?? 0);
+    for (; end !== -1 && end < begin; end = text.indexOf("\n", end + 1)) line++;
+    found.add(line);
+    if (found.size === MOST_PLACES) break;
+  }
+  return [...found];
+}
+
+/** One letter more, less, changed or in the place of its neighbour. In a short name that is another name. */
+const SHORTEST = 6;
+
+/** The known name that this one can be taken for, or null. The very name is no other one: that is a new version of it. */
+export function looksLike(name: string, known: readonly string[]): string | null {
+  if (known.includes(name)) return null;
+  // The store calls the skill `x` `skill.x`, and a person reads both as one.
+  const bare = (id: string) => skeleton(id.replace(/^skill\./u, ""));
+  const own = bare(name);
+  return (
+    known.find((other) => {
+      const theirs = bare(other);
+      if (own === theirs) return true;
+      return Math.min(own.length, theirs.length) >= SHORTEST && isOneStepAway(own, theirs);
+    }) ?? null
+  );
+}
+
+function isOneStepAway(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let from = 0;
+  while (from < a.length && a[from] === b[from]) from++;
+  let [endA, endB] = [a.length, b.length];
+  while (endA > from && endB > from && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const [restA, restB] = [a.slice(from, endA), b.slice(from, endB)];
+  if (restA.length <= 1 && restB.length <= 1) return true;
+  return restA.length === 2 && restB === `${restA[1]}${restA[0]}`;
+}
+
+function ofTheName(organ_id: string, known: readonly string[]): Concern[] {
+  const name = looksLike(organ_id, known);
+  return name === null ? [] : [{ code: "looks_like_a_name", path: "organ.json", line: 2, name }];
+}
+
+/** Two files whose names a reader cannot tell apart: the one is read, and the other one is started. */
+function twoAlike(paths: readonly string[]): Concern[] {
+  const seen = new Map<string, string>();
+  return paths.flatMap((path): Concern[] => {
+    const looks = folded(latin(path));
+    const name = seen.get(looks);
+    seen.set(looks, name ?? path);
+    return name === undefined ? [] : [{ code: "looks_like_a_name", path, line: 1, name }];
+  });
+}
+
+function ofTheLicense({ files }: Plugin, claim: string | null): Concern[] {
+  const path = files.find((file) => isLicenseFile(file.path))?.path ?? "LICENSE";
+  const is = licenseOf(files);
+  if (is === null) return [{ code: "license_missing", path, line: 1 }];
+  if (is === UNKNOWN) return [{ code: "license_unknown", path, line: 1 }];
+  return claim === null || fits(is, claim) ? [] : [{ code: "license_other", path, line: 1 }];
+}

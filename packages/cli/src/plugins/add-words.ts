@@ -4,11 +4,11 @@
  * that a terminal obeys, or that nobody sees, is written out: with one line end more it could write rights of its own under the real ones.
  */
 import type { OrganManifest } from "@harness/organ-sdk";
+import type { Grant } from "@harness/organ-sdk/hub";
 import { BRAND } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
-import type { Grant } from "./standing.ts";
 
 const run = BRAND.command;
 
@@ -201,32 +201,41 @@ export interface Shown {
 const BELOW = "        ";
 
 export function shownText(words: AddWords, fact: Shown): string {
-  const { manifest, pin, license, allowed, live, width } = fact;
+  const { manifest, allowed, live } = fact;
   const isAllowed = manifest.permissions.every(({ permission }) => allowed.includes(permission));
-  const version =
-    live === null ? manifest.version : `${manifest.version}, ${words.inPlaceOf(live.version)}`;
   return [
     live === null ? words.new(manifest.organ_id) : words.second(manifest.organ_id),
-    ...(
-      [
-        [words.owner, manifest.owner],
-        [words.purpose, manifest.purpose],
-        [words.kind, manifest.kind],
-        [words.ring, manifest.ring],
-        [words.version, version],
-        [words.license, license],
-        // The whole of it: the owner compares it with the one that the maker has published.
-        [words.pin, pin],
-        [words.cost, `${manifest.prompt_cost_tokens} tokens`],
-      ] as const
-    ).map(
-      ([name, value]) =>
-        `  ${wrapped(`${name}: ${everySignInALine(value)}`, width - BELOW.length).replaceAll("\n", `\n${BELOW}`)}`,
-    ),
+    ...factLines(words, fact),
     live !== null && isAllowed ? words.sameRights : words.rightsHead,
     ...rightLines(words, manifest, allowed),
   ].join("\n");
 }
+
+/** What the plugin says of itself, each fact in a line of its own. */
+export function factLines(
+  words: AddWords,
+  { manifest, pin, license, live, width }: Omit<Shown, "allowed">,
+): string[] {
+  const version =
+    live === null ? manifest.version : `${manifest.version}, ${words.inPlaceOf(live.version)}`;
+  return (
+    [
+      [words.owner, manifest.owner],
+      [words.purpose, manifest.purpose],
+      [words.kind, manifest.kind],
+      [words.ring, manifest.ring],
+      [words.version, version],
+      [words.license, license],
+      // The whole of it: the owner compares it with the one that the maker has published.
+      [words.pin, pin],
+      [words.cost, `${manifest.prompt_cost_tokens} tokens`],
+    ] as const
+  ).map(([name, value]) => aFact(`${name}: ${value}`, width));
+}
+
+/** One line with the text of a stranger in it: no sign of it gives an order to the terminal, and what is too long goes on far to the right. */
+export const aFact = (text: string, width: number): string =>
+  `  ${wrapped(everySignInALine(text), width - BELOW.length).replaceAll("\n", `\n${BELOW}`)}`;
 
 /** Each entry has a line: two of them can name one right with other places. */
 export const rightLines = (

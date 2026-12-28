@@ -69,7 +69,10 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     "plugins, plugins review, plugins archive, plugins restore",
     () => import("./plugins/commands.ts"),
   ],
-  ["plugin add, plugin try, plugin on, plugin off", () => import("./commands/plugin.ts")],
+  [
+    "plugin look, plugin add, plugin try, plugin on, plugin off",
+    () => import("./commands/plugin.ts"),
+  ],
   ["eval compare", () => import("./commands/compare.ts")],
   ["eval experiment", () => import("./commands/experiment.ts")],
   ["eval pilot", () => import("./commands/pilot.ts")],

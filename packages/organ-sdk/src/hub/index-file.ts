@@ -1,0 +1,184 @@
+/**
+ * `hub.json`, the index of a place with plugins. A stranger has written it, so it is data and nothing else: what it says about a plugin is a
+ * claim, and its checksum says only that the files are the ones it means, never that they are good. A member that is missing, unknown or wrong is
+ * refused, because one that is passed over in silence would be a claim that nobody has checked.
+ */
+import { type ContractTypes, decode, parseStrict } from "@harness/protocol";
+import { OrganError } from "../errors.ts";
+import type { OrganManifest } from "../plugin.ts";
+import { hiddenIn, refuseFindings, scanBytes } from "../scan.ts";
+import { EVIDENCE, type Evidence } from "./evidence.ts";
+import { folded, skeleton } from "./folding.ts";
+
+export const INDEX_FILE = "hub.json";
+export const INDEX_FORMAT = "plugin_hub/1";
+/** Most plugins of one index, most notes about withdrawn ones, and most bytes of the whole text. */
+export const MOST_LISTED = 512;
+const MOST_INDEX_BYTES = 2 << 20;
+const LONGEST_FOLDER = 512;
+const LONGEST_WHY = 512;
+/** An SPDX expression, as the store keeps it. */
+const LICENSE = /^[A-Za-z0-9.+() -]{1,128}$/;
+
+/** What an index says of one plugin. All of it is claimed. */
+export interface Listed {
+  /** Below the folder of the index. */
+  readonly folder: string;
+  readonly id: string;
+  readonly version: string;
+  readonly owner: string;
+  readonly kind: OrganManifest["kind"];
+  readonly rights: OrganManifest["permissions"];
+  readonly license: string;
+  readonly pin: string;
+  /** Numbers of the kit that somebody has measured elsewhere, or null when nobody claims any. */
+  readonly evidence: Evidence | null;
+}
+
+/** A version that the hub has taken back. It marks and deletes nothing. */
+export interface Withdrawn {
+  readonly id: string;
+  /** Null: every version. */
+  readonly version: string | null;
+  readonly pin: string | null;
+  readonly why: string;
+}
+
+export interface HubIndex {
+  readonly plugins: readonly Listed[];
+  readonly withdrawn: readonly Withdrawn[];
+}
+
+const refuse = (why: string): OrganError => new OrganError("ERR_INDEX", `${INDEX_FILE}: ${why}`);
+
+export function readIndex(text: string): HubIndex {
+  if (text.length > MOST_INDEX_BYTES)
+    throw refuse(`it has more than ${MOST_INDEX_BYTES >> 20} MiB`);
+  refuseFindings(scanBytes(INDEX_FILE, new TextEncoder().encode(text)));
+  let value: unknown;
+  try {
+    value = parseStrict(text, MOST_INDEX_BYTES);
+  } catch (error) {
+    throw refuse(`it is not strict JSON (${error instanceof Error ? error.message : "no reason"})`);
+  }
+  const top = members(value, ["format", "plugins", "withdrawn"], "the index");
+  if (top.format !== INDEX_FORMAT) throw refuse(`its format is not ${INDEX_FORMAT}`);
+  const plugins = listOf(top.plugins, "plugins").map(listed);
+  const withdrawn = listOf(top.withdrawn, "withdrawn").map(takenBack);
+  mustDiffer(plugins);
+  return { plugins, withdrawn };
+}
+
+type Members = Readonly<Record<string, unknown>>;
+
+function members(value: unknown, names: readonly string[], what: string): Members {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw refuse(`${what} is not an object`);
+  const other = Object.keys(value).find((name) => !names.includes(name));
+  // The name of an unknown member is a word of the stranger, so it is shown as a text of JSON.
+  if (other !== undefined)
+    throw refuse(`${what} has the unknown member ${JSON.stringify(other.slice(0, 64))}`);
+  const missing = names.find((name) => (value as Members)[name] === undefined);
+  if (missing !== undefined) throw refuse(`${what} has no ${missing}`);
+  return value as Members;
+}
+
+function listOf(value: unknown, what: string): readonly unknown[] {
+  if (!Array.isArray(value)) throw refuse(`${what} is not a list`);
+  if (value.length > MOST_LISTED) throw refuse(`${what} has more than ${MOST_LISTED} entries`);
+  return value;
+}
+
+function listed(value: unknown, at: number): Listed {
+  const what = `plugin ${at + 1}`;
+  const said = members(
+    value,
+    ["folder", "id", "version", "owner", "kind", "rights", "license", "pin", "evidence"],
+    what,
+  );
+  const { folder, license } = said;
+  if (typeof folder !== "string" || !isFolderName(folder))
+    throw refuse(`${what}: folder is not the name of a folder below the index`);
+  if (typeof license !== "string" || !LICENSE.test(license))
+    throw refuse(`${what}: license is not the name of a licence`);
+  return {
+    folder,
+    id: typed("Id", said, "id", what),
+    version: typed("SemVer", said, "version", what),
+    owner: typed("Id", said, "owner", what),
+    kind: typed("OrganKind", said, "kind", what),
+    rights: rightsOf(said.rights, what),
+    license,
+    pin: typed("Sha256", said, "pin", what),
+    evidence: said.evidence === null ? null : evidenceOf(said.evidence, what),
+  };
+}
+
+function typed<K extends "Id" | "SemVer" | "OrganKind" | "Sha256" | "PermissionGrant">(
+  type: K,
+  said: Members,
+  name: string,
+  what: string,
+): ContractTypes[K] {
+  try {
+    return decode(type, said[name]);
+  } catch {
+    // intentionally ignored: the error is replaced by a refusal that names the plugin and the member
+    throw refuse(`${what}: ${name} is not what it has to be`);
+  }
+}
+
+function rightsOf(value: unknown, what: string): OrganManifest["permissions"] {
+  if (!Array.isArray(value) || value.length > 32) throw refuse(`${what}: rights is not a list`);
+  return value.map((right) => typed("PermissionGrant", { rights: right }, "rights", what));
+}
+
+function evidenceOf(value: unknown, what: string): Evidence {
+  const said = members(value, EVIDENCE, `${what}: evidence`);
+  for (const name of EVIDENCE) {
+    const number = said[name];
+    if (typeof number !== "number" || !Number.isInteger(number) || number < 0 || number > 1e6)
+      throw refuse(`${what}: evidence: ${name} is not a count`);
+  }
+  return said as unknown as Evidence;
+}
+
+function takenBack(value: unknown, at: number): Withdrawn {
+  const what = `withdrawn ${at + 1}`;
+  const said = members(value, ["id", "version", "pin", "why"], what);
+  const { why } = said;
+  if (typeof why !== "string" || why.trim() === "" || why.length > LONGEST_WHY)
+    throw refuse(`${what}: why is not a text of at most ${LONGEST_WHY} letters`);
+  // A sign that is written as a number, or a key behind an escaped quote, is not in the letters of the file. It is in this text.
+  refuseFindings(scanBytes(`${INDEX_FILE}: ${what}: why`, new TextEncoder().encode(why)));
+  return {
+    id: typed("Id", said, "id", what),
+    version: said.version === null ? null : typed("SemVer", said, "version", what),
+    pin: said.pin === null ? null : typed("Sha256", said, "pin", what),
+    why,
+  };
+}
+
+/** Names of folders, one below the other. No way up, no hidden folder like `.git`, and nothing that a terminal or a shell reads as an order. */
+const isFolderName = (folder: string): boolean =>
+  Buffer.byteLength(folder) <= LONGEST_FOLDER &&
+  !hiddenIn(folder) &&
+  folder
+    .split("/")
+    .every((name) => /^[\p{L}\p{N}_][\p{L}\p{M}\p{N} _.@+-]*$/u.test(name) && !/[. ]$/u.test(name));
+
+/** Two entries that a reader takes for one: the one is looked at, and the other one is added. */
+function mustDiffer(plugins: readonly Listed[]): void {
+  const [folders, looks] = [new Set<string>(), new Map<string, string>()];
+  plugins.forEach(({ folder, id }, at) => {
+    const place = folded(folder);
+    if (folders.has(place))
+      throw refuse(`plugin ${at + 1}: another plugin has the same folder already`);
+    folders.add(place);
+    const own = skeleton(id);
+    const other = looks.get(own);
+    if (other !== undefined)
+      throw refuse(`plugin ${at + 1}: ${id} looks like ${other}, which stands above it`);
+    looks.set(own, id);
+  });
+}

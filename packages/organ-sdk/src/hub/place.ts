@@ -1,0 +1,200 @@
+/**
+ * A place with plugins of somebody else: a folder or a git repository on this computer, with an index (`hub.json`), or the folder of one plugin.
+ * It is only read. Nothing in it is started, also not git, because a repository can name programs that git starts. No connection is opened: whoever
+ * wants plugins from the net fetches the repository by hand.
+ */
+import { lstatSync, type Stats } from "node:fs";
+import { join } from "node:path";
+import { canonicalJson } from "../cases.ts";
+import { OrganError, type OrganErrorCode } from "../errors.ts";
+import { MANIFEST_FILE, readOwn } from "../files.ts";
+import { loadSource, type Plugin } from "../plugin.ts";
+import { refuseFindings, scanBytes } from "../scan.ts";
+import { type Concern, concernsOf, inText } from "./concerns.ts";
+import { type HubIndex, INDEX_FILE, type Listed, readIndex, type Withdrawn } from "./index-file.ts";
+import { withdrawalOf } from "./newer.ts";
+
+/** Most files and bytes that one look gives an answer about. A single plugin has its own limits (`files.ts`). */
+export const MOST_PLACE_FILES = 512;
+export const MOST_PLACE_BYTES = 8 << 20;
+
+export interface Place {
+  readonly folder: string;
+  /** Null: the folder is one plugin, and nobody has claimed anything about it. */
+  readonly index: HubIndex | null;
+  /** What a person should know about the index itself. */
+  readonly concerns: readonly Concern[];
+}
+
+/** Where the way of a plugin ends, in the order of the steps. After them come the kit, the yes of the person and the gate. */
+export type LookStep = "room" | "read" | "scan" | "manifest" | "checksum" | "index" | "withdrawn";
+
+export interface Stopped {
+  readonly step: LookStep;
+  readonly code: OrganErrorCode;
+  /** Names of files, lines and members. It can hold a name that a stranger has written. */
+  readonly detail: string;
+}
+
+export interface Seen {
+  /** The folder of the plugin on the disk. */
+  readonly folder: string;
+  readonly listed: Listed | null;
+  /** Null when it could not be read. */
+  readonly plugin: Plugin | null;
+  readonly stopped: Stopped | null;
+  readonly concerns: readonly Concern[];
+  readonly withdrawn: Withdrawn | null;
+}
+
+/**
+ * An address of the net, as people and git write it. `host:path` has no slash before its colon, and `ext::` lets git start a program. One letter
+ * before a colon is a disk of Windows, which is no folder here either.
+ */
+export const isAddress = (text: string): boolean =>
+  /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/\/|[^/\s:]+:)/u.test(text);
+
+export function openPlace(folder: string): Place {
+  if (isAddress(folder))
+    throw new OrganError(
+      "ERR_ADDRESS",
+      "this is an address, and a place is a folder on this computer. Nothing is fetched here: get it yourself with `git clone ADDRESS FOLDER`, and give the folder",
+    );
+  mustBeFolder(folder, "the place");
+  const text = readOwn(folder, INDEX_FILE);
+  if (text !== null) return { folder, index: readIndex(text), concerns: inText(INDEX_FILE, text) };
+  if (kindOf(join(folder, MANIFEST_FILE)) !== null) return { folder, index: null, concerns: [] };
+  const isStoreOfGit =
+    kindOf(join(folder, "HEAD"))?.isFile() === true &&
+    kindOf(join(folder, "objects"))?.isDirectory() === true;
+  throw new OrganError(
+    "ERR_NO_INDEX",
+    isStoreOfGit
+      ? "this is a repository without its files: `git clone FOLDER OTHER` gives you a folder with them"
+      : `there is no ${INDEX_FILE} and no ${MANIFEST_FILE} in it, so it is neither a place with plugins nor a plugin`,
+  );
+}
+
+/** Looks at one plugin of the index, by its name. */
+export function lookAt(place: Place, id: string, known: readonly string[]): Seen {
+  if (place.index === null)
+    throw new OrganError(
+      "ERR_NO_INDEX",
+      `there is no ${INDEX_FILE} in it, so no plugin there has a name to choose it by`,
+    );
+  const listed = place.index.plugins.find((one) => one.id === id);
+  if (listed === undefined)
+    throw new OrganError("ERR_NOT_LISTED", `the index of this place has no plugin ${id}`);
+  return seen(place, listed, known);
+}
+
+/** Looks at every plugin of the place, as long as there is room. What was not looked at says so. */
+export function lookThrough(place: Place, known: readonly string[]): Seen[] {
+  if (place.index === null) return [seen(place, null, known)];
+  let [files, bytes, isFull] = [0, 0, false];
+  return place.index.plugins.map((listed) => {
+    if (!isFull) {
+      const one = seen(place, listed, known);
+      files += (one.plugin?.files.length ?? 0) + 1;
+      bytes += one.plugin?.files.reduce((sum, file) => sum + file.bytes.length, 0) ?? 0;
+      isFull = files > MOST_PLACE_FILES || bytes > MOST_PLACE_BYTES;
+      if (!isFull) return one;
+    }
+    const detail = `one look reads ${MOST_PLACE_FILES} files and ${MOST_PLACE_BYTES >> 20} MiB, and this one had no room left. Name it to look at it alone`;
+    return {
+      folder: join(place.folder, listed.folder),
+      ...{ listed, plugin: null, concerns: [], withdrawn: null },
+      stopped: { step: "room", code: "ERR_TOO_LARGE", detail },
+    };
+  });
+}
+
+function seen(place: Place, listed: Listed | null, known: readonly string[]): Seen {
+  const folder = listed === null ? place.folder : join(place.folder, listed.folder);
+  let plugin: Plugin;
+  try {
+    if (listed !== null) mustHaveNoLink(place.folder, listed.folder);
+    plugin = loadSource(folder);
+    refuseFindings(textsIn(plugin.manifest).flatMap((text) => scanBytes(MANIFEST_FILE, text)));
+  } catch (error) {
+    if (!(error instanceof OrganError)) throw error;
+    const { code, message: detail } = error;
+    const stopped = { step: stepOf(code), code, detail };
+    return { folder, listed, plugin: null, stopped, concerns: [], withdrawn: null };
+  }
+  const withdrawn = withdrawalOf(place.index?.withdrawn ?? [], plugin);
+  const concerns = concernsOf(plugin, { known, license: listed?.license ?? null });
+  const stopped = listed === null ? null : stopOf(listed, plugin, withdrawn);
+  return { folder, listed, plugin, stopped, concerns, withdrawn };
+}
+
+/** What the index says is only compared: the pin, the rights and the name of the plugin are read from its folder. */
+function stopOf(listed: Listed, plugin: Plugin, withdrawn: Withdrawn | null): Stopped | null {
+  if (listed.pin !== plugin.pin)
+    return {
+      ...{ step: "checksum", code: "ERR_DIGEST" },
+      detail: "the files are not the ones that the index means: their checksum is another one",
+    };
+  const { organ_id, version, owner, kind, permissions } = plugin.manifest;
+  const is = { id: organ_id, version, owner, kind, rights: permissions };
+  const others = (Object.keys(is) as (keyof typeof is)[]).filter(
+    (name) => canonicalJson(is[name]) !== canonicalJson(listed[name]),
+  );
+  if (others.length > 0)
+    return {
+      ...{ step: "index", code: "ERR_INDEX" },
+      detail: `the index says something else than the plugin itself about: ${others.join(", ")}`,
+    };
+  if (withdrawn !== null)
+    return {
+      ...{ step: "withdrawn", code: "ERR_WITHDRAWN" },
+      detail: "the hub has withdrawn this version",
+    };
+  return null;
+}
+
+/**
+ * Every text of the manifest as the store would hold it. In the letters of the file a hidden sign can stand as a number, and a key behind an
+ * escaped quote, and the scan of the file sees neither.
+ */
+function textsIn(value: unknown): Uint8Array[] {
+  if (typeof value === "string") return [new TextEncoder().encode(value)];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsIn) : [];
+}
+
+const SCAN: ReadonlySet<OrganErrorCode> = new Set([
+  "ERR_SECRET",
+  "ERR_HIDDEN_CHARACTER",
+  "ERR_PERSONAL_DATA",
+]);
+const READ: ReadonlySet<OrganErrorCode> = new Set([
+  ...(["ERR_LINK", "ERR_NOT_A_FILE", "ERR_NOT_A_FOLDER", "ERR_EMPTY_FOLDER"] as const),
+  ...(["ERR_FILE_NAME", "ERR_FILE_UNREADABLE", "ERR_TOO_LARGE", "ERR_ENCODING"] as const),
+]);
+const stepOf = (code: OrganErrorCode): LookStep =>
+  SCAN.has(code) ? "scan" : READ.has(code) ? "read" : "manifest";
+
+/** No folder on the way from the place to the plugin is a link: it could lead anywhere. */
+function mustHaveNoLink(place: string, folder: string): void {
+  let way = place;
+  for (const name of folder.split("/")) {
+    way = join(way, name);
+    mustBeFolder(way, "a folder on the way to the plugin");
+  }
+}
+
+function mustBeFolder(path: string, what: string): void {
+  const kind = kindOf(path);
+  if (kind?.isSymbolicLink())
+    throw new OrganError("ERR_LINK", `${what} is a link, and links are refused`);
+  if (!kind?.isDirectory()) throw new OrganError("ERR_NOT_A_FOLDER", `${what} is not a folder`);
+}
+
+function kindOf(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch {
+    // intentionally ignored: what cannot be looked at is not there for whoever asks, and that is said by the caller
+    return null;
+  }
+}
