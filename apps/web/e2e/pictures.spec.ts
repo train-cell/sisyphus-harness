@@ -253,6 +253,8 @@ test.describe("the phone", () => {
       await fitsIn(phone);
       await picture(phone, `pictures-phone-${language}`);
       await phone.getByRole("button", { name: words.out }).tap();
+      // The button that was pressed is gone, and the focus is not lost with it.
+      await expect(phone.getByLabel(language === "el" ? "Μήνυμα" : "Message")).toBeFocused();
       await expect(row.getByRole("img", { name: /90 × 160/u })).toBeVisible();
       const send = phone.getByRole("button", {
         name: language === "el" ? "Αποστολή" : "Send",

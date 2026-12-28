@@ -113,16 +113,17 @@ describe("a picture in a message field", () => {
     await ended(session_id, 1);
     expect(heard(model)[1]).toContain(`Και αυτήν [picture 1: 50 × 20 · ${second.id}]`);
     expect(heard(model)[1]?.split("[image]")).toHaveLength(3);
-    // Without a word the picture is the message.
+    // Without a word the picture is the message, and one that is named twice goes once.
     const said = await studio(`/sessions/${session_id}/messages`, {
       text: "",
-      pictures: [third.id, first.id],
+      pictures: [third.id, first.id, third.id],
     });
     expect(said.status, said.text).toBe(201);
     await ended(session_id, 2);
     expect(heard(model)[2]).toContain(
       `[picture 1: 30 × 60 · ${third.id}] [picture 2: 40 × 30 · ${first.id}]`,
     );
+    expect(heard(model)[2]).not.toContain("[picture 3");
   });
 
   it("goes from a phone that may act, and a phone that only reads gives this computer no work", async () => {
