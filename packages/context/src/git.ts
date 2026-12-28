@@ -24,7 +24,7 @@ export interface GitLimits {
   readonly timeout?: number;
 }
 
-/** Git in one folder. It takes no lock, and it starts no program that the settings of the repository name. */
+/** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
 export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
   const git = async (args: readonly string[], more: Readonly<Record<string, string>> = {}) => {
     try {
@@ -32,7 +32,11 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
         "git",
         ["-C", folder, "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args],
         {
-          env: { ...outside(), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...more },
+          // A repository can say that a part of it lies elsewhere, and name the program that gets it.
+          env: {
+            ...outside(),
+            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...more },
+          },
           maxBuffer: 64 << 20,
           ...limits,
         },
@@ -43,6 +47,8 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
       // Ended by the time limit. The error itself only repeats the whole command.
       if (killed === true && code === null && limits.timeout !== undefined)
         throw new Error(`git gave no answer within ${limits.timeout / 1_000} s`);
+      if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+        throw new Error("the answer of git is longer than 64 MB");
       throw error;
     }
   };

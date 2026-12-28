@@ -197,6 +197,11 @@ export class RunTools implements ToolHost, ToolGate {
     }
   }
 
+  /** Whether `read` would show this file without a question to anybody, for words of the program that have a part of it from elsewhere. */
+  async mayShow(path: string, signal: AbortSignal): Promise<boolean> {
+    return this.#pipeline.isOpen(this.shelf.find(READ), { path }, signal);
+  }
+
   /** The words of the user, and before them what changed on the shelf and which tools fit the task. */
   steering(user?: Steering): Steering {
     return async () => [...this.shelf.notices(), ...this.#listed(), ...((await user?.()) ?? [])];

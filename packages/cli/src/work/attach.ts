@@ -17,7 +17,7 @@ import {
 import { byForm, folded, placeOf, ToolError } from "@harness/tools";
 import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
-import { ownChanges, type Since, sinceIn, wordOf } from "./own-changes.ts";
+import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
 
 /** So many at once. The rest is left out, and the person is told so. */
 export const MOST_ATTACHED = 8;
@@ -50,7 +50,9 @@ export function mentionsIn(words: string): Mention[] {
   const found = new Map<string, Mention>();
   for (const [, quoted, first, last, plain = ""] of words.matchAll(MENTION)) {
     const bare = plain.replace(END, "");
-    const range = quoted === undefined ? LINES.exec(bare) : [null, quoted, first, last];
+    // `diff:2026` is everything since a branch with this name.
+    const plainRange = sinceIn(bare) === null ? LINES.exec(bare) : null;
+    const range = quoted === undefined ? plainRange : [null, quoted, first, last];
     const name = range?.[1] ?? bare;
     if (name === "") continue;
     const from = range?.[2];
@@ -71,6 +73,8 @@ export interface AttachOptions {
   readonly shows: (values: Values, signal: AbortSignal) => Promise<ToolOutcome>;
   /** Whether the kernel lets this run read the file. */
   readonly mayRead: (absolute: string) => Promise<boolean>;
+  /** Whether `read` would show the file of the project without a question to anybody. */
+  readonly mayShow: (path: string) => Promise<boolean>;
   readonly count: (text: string) => Promise<number>;
   /** For all of one message. */
   readonly mostTokens: number;
@@ -179,20 +183,20 @@ async function lookedAt(
   options: AttachOptions,
 ): Promise<Found | null> {
   const { name, lines } = mention;
-  const { root } = options;
-  // A file that is called so is meant before the changes are.
-  const place = await placeOf(root, name).catch((error: unknown) => {
+  const full = () =>
+    only(`${name} is not attached: the others have taken the room, and \`read\` shows it`);
+  // These words mean the changes also where a file is called so, or a project could give them another meaning. `@./diff` is the file.
+  const since = lines === null ? sinceIn(name) : null;
+  if (since !== null) return room < LEAST_TOKENS ? full() : changes(since, room, options);
+  const place = await placeOf(options.root, name).catch((error: unknown) => {
     if (error instanceof ToolError) return error;
     throw error;
   });
   if (place instanceof ToolError) return only(`${name} is not attached: ${messageOf(place)}`);
   const there = await lookAt(place.absolute);
-  const since = there === null && lines === null ? sinceIn(name) : null;
-  if (there === null && since === null) return null;
-  if (room < LEAST_TOKENS)
-    return only(`${name} is not attached: the others have taken the room, and \`read\` shows it`);
-  if (since !== null) return changes(since, room, options);
-  if (there?.isDirectory() !== true) return file(mention, room, options);
+  if (there === null) return null;
+  if (room < LEAST_TOKENS) return full();
+  if (!there.isDirectory()) return file(mention, room, options);
   if (!(await options.mayRead(place.absolute))) return only(closed(name));
   return folder(name, place.absolute, room, options);
 }
@@ -200,6 +204,8 @@ async function lookedAt(
 const closed = (name: string) => `${name} is not attached: a rule closes it`;
 /** These say what the file is. The model may hear it, because it may read the file. */
 const NO_TEXT = ["ERR_FILE_BINARY", "ERR_FILE_TOO_LARGE", "ERR_PATH_KIND"];
+/** These say to the person what is in the way, and it is no rule. */
+const NO_RULE = ["ERR_LINE_MISSING", "ERR_TOOL_UNAVAILABLE"];
 
 async function file(
   { name, lines }: Mention,
@@ -216,7 +222,7 @@ async function file(
     if (!ok && NO_TEXT.includes(code))
       return { text: `${name}: ${text}`, said: `${name} by its name only: ${text}` };
     if (!ok)
-      return only(code === "ERR_LINE_MISSING" ? `${name} is not attached: ${text}` : closed(name));
+      return only(NO_RULE.includes(code) ? `${name} is not attached: ${text}` : closed(name));
     const head = /: lines (\d+)-(\d+) of (\d+)$/u.exec(text.split("\n", 1)[0] ?? "");
     const shown = head === null ? 0 : Number(head[2]) - Number(head[1]) + 1;
     const tokens = await options.count(text);
@@ -267,7 +273,7 @@ async function folder(
   await add(absolute, "", 2);
   const more = isMore ? ["[more names are there]"] : [];
   const top = `The names in ${name}, two levels down, without their contents:`;
-  const text = await fitting(
+  const { text } = await fitting(
     [top, ...(names.length === 0 ? ["(none)"] : names), ...more],
     room,
     options,
@@ -275,51 +281,62 @@ async function folder(
   return { text, said: `${name} (${names.length}${isMore ? " and more" : ""} names, no contents)` };
 }
 
+const linesOf = (count: number) => (count === 1 ? "1 line" : `${count} lines`);
+const quoted = (name: string) => byForm(JSON.stringify(name));
+
 async function changes(since: Since, room: number, options: AttachOptions): Promise<Found> {
-  const { root, git, mayRead } = options;
+  const { git, mayShow } = options;
   const word = wordOf(since);
   try {
-    const { known, fresh, patch } = await ownChanges(git, since);
+    const { known, blind, fresh, patch } = await ownChanges(git, since);
     const open = async (names: readonly string[]) => {
       const may: string[] = [];
-      for (const one of names.slice(0, MOST_CHANGED))
-        if (await mayRead(join(root, one))) may.push(one);
+      for (const one of names.slice(0, MOST_CHANGED)) if (await mayShow(one)) may.push(one);
       return may;
     };
     const [shown, news] = [await open(known), await open(fresh)];
     const looked = Math.min(known.length, MOST_CHANGED) + Math.min(fresh.length, MOST_CHANGED);
     const out = looked - shown.length - news.length;
     const over = known.length + fresh.length - looked;
-    const kept =
-      out === 0 ? "" : `; ${out} left out, because a rule closes ${out === 1 ? "it" : "them"}`;
+    const kept = `${out} left out, because a rule closes ${out === 1 ? "it" : "them"}`;
     if (shown.length + news.length === 0)
       return only(
-        out === 0 ? `${word} is empty: nothing is changed` : `${word} is not attached${kept}`,
+        out === 0 ? `${word} is empty: nothing is changed` : `${word} is not attached; ${kept}`,
       );
-    const what =
-      since.base !== null
-        ? `what is changed since ${since.base}`
-        : since.kind === "staged"
-          ? "what is staged"
-          : "what is changed and not committed";
-    const lines = [
+    const what = whatOf(since);
+    const { lines, hidden } = withoutKeys(await patch(shown));
+    const dark = shown.filter((one) => blind.includes(one));
+    const head = [
       `${what[0]?.toUpperCase()}${what.slice(1)}, as git shows it:`,
       ...(news.length === 0
         ? []
-        : [
-            `New files that git does not know yet: ${news.map((one) => JSON.stringify(one)).join(", ")}`,
-          ]),
+        : [`New files that git does not know yet: ${news.map(quoted).join(", ")}`]),
+      ...(dark.length === 0
+        ? []
+        : [`Git shows no text of these, so read them: ${dark.map(quoted).join(", ")}`]),
       ...(over === 0 ? [] : [`[${over} more files are changed]`]),
-      ...byForm(await patch(shown))
-        .trimEnd()
-        .split("\n"),
     ];
+    // The model finds the rest in the files, so only the room for all of them counts here.
+    const forAll = { ...options, mostBytes: Number.POSITIVE_INFINITY };
+    let fit = await fitting([...head, ...lines], room, forAll);
+    if (fit.left > 0) {
+      // One long file must not hide that there are others.
+      const names = ["All files that git knows and that are changed:", ...shown.map(quoted)];
+      fit = await fitting([...head, ...names, ...lines], room, forAll);
+    }
     const files = shown.length + news.length;
-    return {
-      // The model finds the rest in the files, so only the room for all of them counts here.
-      text: await fitting(lines, room, { ...options, mostBytes: Number.POSITIVE_INFINITY }),
-      said: `${what} (${files === 1 ? "1 file" : `${files} files`}${kept})`,
-    };
+    const said = [
+      files === 1 ? "1 file" : `${files} files`,
+      ...(out === 0 ? [] : [kept]),
+      ...(over === 0 ? [] : [`${over} more files are not named`]),
+      ...(fit.left === 0 ? [] : [`${linesOf(fit.left)} of it had no room`]),
+      ...(hidden === 0
+        ? []
+        : [
+            `${linesOf(hidden)} left out, because ${hidden === 1 ? "it looks" : "they look"} like a key`,
+          ]),
+    ];
+    return { text: fit.text, said: `${what} (${said.join("; ")})` };
   } catch (error) {
     options.signal.throwIfAborted();
     // Without a repository there are no changes, and the last line of git says what is wrong.
@@ -329,12 +346,26 @@ async function changes(since: Since, room: number, options: AttachOptions): Prom
   }
 }
 
+/** A patch without credentials. It is looked at file by file: the head of a key without an end takes the rest of its own file away, and no other. */
+function withoutKeys(patch: string): { readonly lines: string[]; readonly hidden: number } {
+  const files = patch.trimEnd().split(/^(?=diff --git )/mu);
+  const clean = files.map((one) => byForm(one).replace(/\n?$/u, "\n")).join("");
+  const lines = clean.trimEnd().split("\n");
+  return { lines, hidden: files.join("").split("\n").length - lines.length };
+}
+
+/** What had no room is `left`, in lines. */
+interface Fitted {
+  readonly text: string;
+  readonly left: number;
+}
+
 /** As many whole lines as there is room for. */
 async function fitting(
   lines: readonly string[],
   room: number,
   { count, mostBytes }: Pick<AttachOptions, "count" | "mostBytes">,
-): Promise<string> {
+): Promise<Fitted> {
   let most = lines.length;
   let bytes = 0;
   for (const [index, line] of lines.entries()) {
@@ -351,7 +382,7 @@ async function fitting(
       ...(left === 0 ? [] : [`[${left} more lines are left out]`]),
     ].join("\n");
     const tokens = await count(text);
-    if (tokens <= room || most === 0) return text;
+    if (tokens <= room || most === 0) return { text, left };
     most = Math.min(most - 1, Math.floor((most * room * 0.9) / tokens));
   }
 }

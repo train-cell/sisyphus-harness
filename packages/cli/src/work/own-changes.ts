@@ -14,13 +14,24 @@ export interface Since {
 export interface OwnChanges {
   /** Files that git knows, by their names in the folder of the project. */
   readonly known: readonly string[];
+  /** Those among them of which git shows no text: they have none, or `.gitattributes` says so. */
+  readonly blind: readonly string[];
   /** New files that git does not know yet. */
   readonly fresh: readonly string[];
   /** The change of these files as text. */
   readonly patch: (names: readonly string[]) => Promise<string>;
 }
 
-const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--relative"];
+const DIFF = [
+  "diff",
+  ...["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--relative"],
+  // Whoever reads a patch finds the names and the places in it, however the person has set git up.
+  ...["--src-prefix=a/", "--dst-prefix=b/", "--unified=3"],
+  // A submodule has settings of its own, with programs in them, so only its commit is compared.
+  ...["--submodule=short", "--ignore-submodules=dirty"],
+];
+/** Lines that have come and gone, and the name. For a file without a text there are no numbers. */
+const COUNTED = /^(-|\d+)\t(?:-|\d+)\t(.+)$/su;
 
 /** `diff`, `staged`, `diff:main`, and after ` -- ` the files, as `@` names them. Null for any other word. */
 export function sinceIn(name: string): Since | null {
@@ -33,11 +44,22 @@ export function sinceIn(name: string): Since | null {
   };
 }
 
+/** Without quotes a word ends at some signs, such as a bracket, and it does not have the point after it. */
+const PLAIN = /^(?:diff|staged)(?::[\p{L}\p{N}_./~^+%=#-]*[\p{L}\p{N}_/~^+-])?$/u;
+
 /** The word that names these changes in a message. */
 export const wordOf = ({ kind, base, paths }: Since): string => {
   const name = `${kind}${base === null ? "" : `:${base}`}${paths.length === 0 ? "" : ` -- ${paths.join(" ")}`}`;
-  return /\s/u.test(name) ? `@"${name}"` : `@${name}`;
+  return PLAIN.test(name) ? `@${name}` : `@"${name}"`;
 };
+
+/** The same for a person. */
+export const whatOf = ({ kind, base }: Since): string =>
+  base !== null
+    ? `what is changed since ${base}`
+    : kind === "staged"
+      ? "what is staged"
+      : "what is changed and not committed";
 
 export async function ownChanges(
   git: GitRunner,
@@ -45,16 +67,22 @@ export async function ownChanges(
 ): Promise<OwnChanges> {
   const since = await startOf(git, kind, base);
   const only = paths.map((path) => `:(glob)${path}`);
-  const namesOf = async (args: readonly string[]) =>
-    (await git(args)).split("\0").filter((name) => name !== "");
-  const known = await namesOf([...DIFF, "--name-only", "-z", since, "--", ...only]);
+  const listOf = async (args: readonly string[]) =>
+    (await git(args)).split("\0").filter((one) => one !== "");
+  const known = new Map<string, boolean>();
+  for (const one of await listOf([...DIFF, "--numstat", "-z", since, "--", ...only])) {
+    const [, come, name] = COUNTED.exec(one) ?? [];
+    if (name !== undefined) known.set(name, come === "-");
+  }
   const fresh =
     kind === "staged"
       ? []
-      : await namesOf(["ls-files", "--others", "--exclude-standard", "-z", "--", ...only]);
+      : await listOf(["ls-files", "--others", "--exclude-standard", "-z", "--", ...only]);
   return {
-    known,
-    fresh,
+    known: [...known.keys()],
+    blind: [...known].flatMap(([name, isBlind]) => (isBlind ? [name] : [])),
+    // The project can be one folder of the repository, and a pattern can lead out of it.
+    fresh: fresh.filter((name) => !name.startsWith("../")),
     patch: async (names) =>
       names.length === 0
         ? ""

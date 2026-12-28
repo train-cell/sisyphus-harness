@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
+import { many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -78,6 +79,20 @@ describe("the words that can name a file with @", () => {
     expect(last).not.toContain("όπως έγινε μετά");
   });
 
+  it("are read anew for the model that takes the task over after failures, because it begins anew", async () => {
+    const { small, large } = await twoModels(
+      shop,
+      many(calls(call("c1", "read"), args({ path: "nowhere.txt" })), 5),
+      [says(text("Εγώ."))],
+    );
+    put("seen.txt", "όπως ήταν\n");
+    const done = await shop.cli(["run", "Εξήγησε το @seen.txt"]);
+    expect(done.exit).toBe(0);
+    expect(attached(small)[0]).toBe(1);
+    expect(attached(large)).toEqual([1]);
+    expect(requests(large).flat().join()).toContain("όπως ήταν");
+  });
+
   it("are read when the program was killed before the model had seen what they name", async () => {
     const server = await shop.scene([bash("touch x"), says(text("Δεν έγινε."))]);
     put("seen.txt", "όπως ήταν\n");
@@ -121,5 +136,14 @@ process.stdin.on("end", () => {
     expect(said.err).toContain("attached a.txt");
     expect(attached(server)).toEqual([1]);
     expect(requests(server).flat().join()).not.toContain("κλειστό");
+    // The changes of the same file are its words too.
+    const again = await shop.scene([says(text("Ναι."))]);
+    put("gamma.txt", "κλειστό\n");
+    shop.git("add", "gamma.txt");
+    put("a.txt", "ανοιχτό\n");
+    const changes = await shop.cli(["run", "Δες το @diff"]);
+    expect(changes.err).toContain("(1 file; 1 left out, because a rule closes it)");
+    expect(requests(again).flat().join()).toContain("+ανοιχτό");
+    expect(requests(again).flat().join()).not.toContain("κλειστό");
   });
 });

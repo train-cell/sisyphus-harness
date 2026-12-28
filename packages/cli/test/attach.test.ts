@@ -327,12 +327,27 @@ describe("a file that a goal names with @", () => {
     expect(attached(server)[0]).toContain("+η πρώτη");
   });
 
-  it("means a file that is called so before it means the changes", async () => {
+  it("means the changes also where a file is called so, and that file with its folder before it", async () => {
     const server = await shop.scene([says(text("Ναι."))]);
     put("diff", "ένα αρχείο με αυτό το όνομα\n");
-    expect((await shop.cli(["run", "Look at @diff"])).exit).toBe(0);
-    expect(attached(server)).toHaveLength(1);
-    expect(attached(server)[0]).toContain("ένα αρχείο με αυτό το όνομα");
+    put("a.txt", "ένα\nδύο\n");
+    expect((await shop.cli(["run", "Look at @diff and @./diff"])).exit).toBe(0);
+    const [changes, file, ...more] = attached(server);
+    expect(changes).toContain("+δύο");
+    expect(changes).not.toContain("ένα αρχείο με αυτό το όνομα");
+    expect(file).toContain("ένα αρχείο με αυτό το όνομα");
+    expect(more).toEqual([]);
+  });
+
+  it("shows in @diff what is gone, and says to the person what had no room", async () => {
+    const server = await shop.scene([says(text("Ναι.")), says(text("Ναι."))]);
+    rmSync(shop.inProject("a.txt"));
+    expect((await shop.cli(["run", "Review @diff"])).err).toContain("(1 file)");
+    expect(attached(server)[0]).toContain("-ένα");
+    put("a.txt", Array.from({ length: 9_000 }, (_, at) => `line ${at} of it\n`).join(""));
+    expect((await shop.cli(["run", "Review @diff"])).err).toMatch(
+      /\(1 file; \d+ lines of it had no room\), about/,
+    );
   });
 
   it("gives all of them a fifth of what the model can read, with the beginning of what is longer", async () => {

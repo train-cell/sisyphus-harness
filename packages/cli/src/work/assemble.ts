@@ -81,7 +81,7 @@ import { SKILLS_FLAG } from "../parts/skill.ts";
 import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
-import { usesBelow } from "../runs.ts";
+import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
@@ -431,12 +431,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
   // Whoever goes on with a task finds the skill in the conversation. A goal that names a text has its instructions already.
   const isNew = options.from === undefined && (await setupOfRun(system, run.run_id)) === null;
-  // The words of a run below another one are not the person's, and whoever goes on with a run has in its conversation what came with them.
-  const isAsked =
-    options.from === undefined &&
-    run.parent_run_id === undefined &&
-    mentionsIn(contract.goal).length > 0 &&
-    (isNew || !(await hasAttached(system, run)));
+  // The words of a run below another one are not the person's, and whoever goes on with a run has in its conversation what came with them. Only
+  // whoever takes a task over after failures begins anew, without that conversation.
+  const words =
+    run.parent_run_id === undefined
+      ? contract.goal
+      : options.from?.kind === "escalation"
+        ? await wishOf(system, run.run_id)
+        : "";
+  const isAsked = mentionsIn(words).length > 0 && (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
@@ -579,9 +582,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           tools.steering(
             withSteering(
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
-              attachedSteering(isAsked ? contract.goal : null, {
+              attachedSteering(isAsked ? words : null, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id) },
                 shows: (values, stop) => tools.shows(values, stop),
+                mayShow: (path) => tools.mayShow(path, signal),
                 mayRead,
                 count: (text) => sizeOf(counter, text),
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
