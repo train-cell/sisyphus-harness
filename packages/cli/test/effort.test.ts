@@ -125,6 +125,10 @@ describe("the effort of a task", () => {
     expect(said.exit).toBe(0);
     expect(said.err).toContain("far/thinker takes low, medium, high, so it works with high");
     expect(efforts(server)).toEqual(["high"]);
+    // The record says the level that was taken, and not the one that was asked for.
+    const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+    const { out } = await shop.cli(["inspect", run_id]);
+    expect(out).toMatch(/model far\/thinker · effort high/u);
   });
 
   it("is refused for a model of which nobody has said that it takes one, with the way out", async () => {
