@@ -487,6 +487,8 @@ async function answerOf(
   try {
     const { stdout } = await run(program, [...words], {
       timeout: WAIT_MS,
+      // Only a question was asked, and one that hears no friendly word would hold up all the others.
+      killSignal: "SIGKILL",
       signal,
       // A program for a short question gets nothing of the environment but the places of programs.
       env: { PATH: env.PATH ?? "/usr/bin:/bin", HOME: env.HOME ?? "/" },
