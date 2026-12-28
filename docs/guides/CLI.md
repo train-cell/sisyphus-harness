@@ -196,6 +196,13 @@ not on the list of known harmless ones is asked about, and key files stay closed
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 `write` over a file of which this run has shown the model only a part is refused: the text written back would lose the rest. It goes through after `read` has shown every line, in one page or in pages that together reach the end. The digest that `write` needs stands on every page, so a digest alone does not say that all of it was read; `edit` changes only the lines it names.
 
+**Who uses this code.** Before a change the model can ask the index of the project with `code_impact`: which places use a file or a name, over one or two
+steps, and which tests cover them. The index reads Python, TypeScript, JavaScript, Rust and Go. A use that is known by its name only has the note
+`by name only`. When the index does not know everything, the answer ends with `[Not complete: …]`, with the places and why:
+`too_large` or `unreadable` for a file (one that takes over five seconds to read counts too), `syntax` for a part that does not follow the grammar,
+`dynamic_call` for a name that is made while the program runs, `common_name` and `implicit_use` for a name that says too little. Then all
+tests that could apply have to run. A name that only an unread file could have is never called unknown.
+
 A server's resources and prompts are never offered to a model as tools. A person names a resource with `@server:address` in a goal, or in a message to a run that works, and gets its text beside the words, marked as text from outside, cut to the output limit and without credentials. The text counts against the room of the words, as a file of `@` does, and a name that no server has stays a word. `/server:prompt key=value` as the whole goal starts a prompt the same way, and the goal stays as written. A server starts for a run only with the yes of a person, as before. `servers` lists them without starting them. A run leaves one out with `--without-server NAME`, which can be given more than once. In the terminal, `/mcp` lists them and `/mcp off NAME` or `/mcp on NAME` switches one for the next tasks of this conversation. What a server offers and `/mcp again` need the servers of a task that works, which the terminal does not reach yet.
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
