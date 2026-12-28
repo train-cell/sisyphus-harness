@@ -82,6 +82,9 @@ async function writer(invocation: Invocation): Promise<ExitCode> {
   const run = await system.call("run.get", { run_id: done.runId });
   const text = unwrapped(await lastWords(system, run));
   if (text === "") throw new NotAvailable(`${model.name} has written nothing`);
+  // The last words of such a run are the beginning of an answer, or one that was refused: a line that stops in the middle reads like a whole one.
+  if (run.state !== "succeeded")
+    throw new NotAvailable(`${model.name} has not written its answer to the end`);
   const { cost_usd, cost_source } = done.usage;
   // Nobody is paid for a model on this computer, and that is known. An unknown cost stays unknown.
   const paid = cost_source === "local_unpriced" ? 0 : cost_usd;

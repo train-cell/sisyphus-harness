@@ -3,6 +3,8 @@
  * command line's part, the engine, the kernel, the kit and the sandbox. stands in: the model that writes, a replay server.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Growing } from "@harness/bff/wire";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { codeOf, dataOf } from "../../../bff/test/support/web.ts";
@@ -60,6 +62,23 @@ describe("a tool that is asked for on the page", () => {
     expect(end?.said).toMatch(/^Δεν φτιάχτηκε τίποτα: .*replay-model/);
   });
 
+  it("says in the language of the page that a model with a price takes a yes at the terminal", async () => {
+    const file = join(shop.at.home, "config/models.json");
+    const before = readFileSync(file, "utf8");
+    const known = JSON.parse(before);
+    known.providers[0].models[0].price = {
+      ...{ input_per_mtok: 4, cached_input_per_mtok: 0.4, output_per_mtok: 20 },
+      as_of: "2026-12-01",
+    };
+    writeFileSync(file, JSON.stringify(known));
+    await grow({ capability: "μέτρησε τις γραμμές", language: "el" });
+    const end = await ended();
+    writeFileSync(file, before);
+    expect(end).toMatchObject({ state: "failed", candidate_id: null });
+    expect(end?.said).toMatch(/replay-model.*τερματικό/);
+    expect(end?.said).not.toContain("--yes");
+  });
+
   it("is looked for first among what is there, and the person can say that it is not that", async () => {
     await grow({ capability: "undo", language: "en" });
     expect(await ended()).toMatchObject({ state: "nothing", is_found: true });
@@ -94,6 +113,22 @@ describe("a tool that is asked for on the page", () => {
     const end = await grow({ stop: true });
     expect(end).toMatchObject({ state: "stopped", candidate_id: null });
     expect(end?.said).toContain("nothing is lost");
+    expect(await candidatesOf(shop)).toHaveLength(1);
+  });
+
+  it("ends with the server, and nobody goes on asking a model", async () => {
+    await shop.modelSays([says(text("Never.", 1))], { sleep: untilNobodyAsks });
+    const other = await pageInside(shop);
+    const wish = { capability: "count the coins", language: "en", is_new: true };
+    await other.owner.post("/evolve/grow", { command_id: randomUUID(), ...wish });
+    // The trial of the tool that waits for a yes is open too.
+    const open = async () => {
+      const { runs } = await shop.at.system.call("run.list", { open: true, limit: 50 });
+      return runs.filter(({ project_id }) => project_id === "change-writer");
+    };
+    await expect.poll(async () => (await open()).length, SLOWLY).toBeGreaterThan(0);
+    await other.close();
+    expect(await open()).toEqual([]);
     expect(await candidatesOf(shop)).toHaveLength(1);
   });
 });

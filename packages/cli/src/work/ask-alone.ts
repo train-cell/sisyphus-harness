@@ -34,6 +34,15 @@ export interface Wanted {
   readonly most?: number;
 }
 
+/** The page has no such option, and says it in its own words. */
+export class YesNeeded extends PersonNeeded {
+  readonly model: string;
+  constructor(model: string) {
+    super(`nothing was sent to ${model}. Say yes to it with --yes`);
+    this.model = model;
+  }
+}
+
 /** Nothing has been sent yet when this refuses: a model that costs money, or that is not on this computer, needs a yes. */
 export async function chosenModel(
   { name, isAllowed = false, most }: Wanted,
@@ -47,8 +56,7 @@ export async function chosenModel(
   const { price } = model.info;
   // A price of zero is what a person writes for a server of their own, and the night and the Arena read it so too.
   const dearest = price === null ? 0 : mostReserved(tokens, price);
-  if (!(model.isLocal && dearest === 0) && !isAllowed)
-    throw new PersonNeeded(`nothing was sent to ${model.name}. Say yes to it with --yes`);
+  if (!(model.isLocal && dearest === 0) && !isAllowed) throw new YesNeeded(model.name);
   return { model, cost: dearest === 0 ? null : Math.min(dearest, most ?? dearest) };
 }
 

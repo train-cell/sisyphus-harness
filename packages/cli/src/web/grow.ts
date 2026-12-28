@@ -6,6 +6,7 @@ import type { Growing, GrowthWish, Site } from "@harness/bff";
 import { type Done, type Wish as GrowthOf, make, writerOf } from "../grow/making.ts";
 import { growWords } from "../grow/words.ts";
 import { everySignInALine } from "../show/signs.ts";
+import { YesNeeded } from "../work/ask-alone.ts";
 
 /** The engine tells a handful of steps. More than this is no page any more. */
 const MOST_STEPS = 50;
@@ -48,7 +49,7 @@ export function growSiteOf(
     const end = begin(wish, stop.signal, onStep)
       .then((done) => tell(endOf(done, language)))
       .catch((error: unknown) => {
-        const said = everySignInALine(error instanceof Error ? error.message : String(error));
+        const said = everySignInALine(whyOf(error, language));
         tell({ state: stop.signal.aborted ? "stopped" : "failed", said });
       })
       .finally(() => {
@@ -71,6 +72,11 @@ export function growSiteOf(
       await stopGrowing();
     },
   };
+}
+
+function whyOf(error: unknown, language: GrowthWish["language"]): string {
+  if (error instanceof YesNeeded) return growWords(language).yesAtTerminal(error.model);
+  return error instanceof Error ? error.message : String(error);
 }
 
 function endOf(done: Done, language: GrowthWish["language"]): Partial<Growing> {

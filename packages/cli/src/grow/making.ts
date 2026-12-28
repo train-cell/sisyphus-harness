@@ -67,15 +67,17 @@ export async function writerOf(
 ): Promise<string> {
   const { model, cost } = await chosenModel(wanted, appHome, signal, WRITER_LIMITS.token_limit);
   const { provider: provider_id, model_id, version, quantization } = model.facts;
-  const isFree = model.isLocal && model.info.price === null;
+  // A server of this computer without a price costs nothing, and so does one whose price is zero. Of any other one without a price nobody knows it.
+  const most_usd = cost ?? (model.isLocal || model.info.price !== null ? 0 : undefined);
+  const isFree = model.isLocal && most_usd === 0;
   const writer = {
     command: [
       ...[process.execPath, PROGRAM, "evolve", "writer", "--model", model.name],
       ...(isFree ? [] : ["--yes"]),
-      ...(cost === null ? [] : ["--max-cost", cost.toFixed(4)]),
+      ...(cost === null ? [] : ["--max-cost", inCommand(cost)]),
     ],
     ...{ provider_id, model_id, version, quantization },
-    ...(isFree ? { most_usd: 0 } : cost === null ? {} : { most_usd: cost }),
+    ...(most_usd === undefined ? {} : { most_usd }),
   };
   const folder = join(appHome, "grow");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -85,6 +87,9 @@ export async function writerOf(
   writeFileSync(place, told, { mode: 0o600 });
   return place;
 }
+
+/** The command line takes four digits after the point. Rounded down, a cheap model could not be asked at all. */
+const inCommand = (dollars: number): string => (Math.ceil(dollars * 10_000) / 10_000).toFixed(4);
 
 export async function make(wish: Wish): Promise<Done> {
   const { appHome, language, signal } = wish;

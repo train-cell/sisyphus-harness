@@ -3,10 +3,13 @@
  * the kernel, the kit and the sandbox are the real ones.
  * stands in: the model itself, a replay server, which is outside of us.
  */
+import { readFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { questionOf, unwrapped } from "../../src/commands/writer.ts";
+import { writerOf } from "../../src/grow/making.ts";
+import type { Wanted } from "../../src/work/ask-alone.ts";
 import { Workshop } from "../support/workshop.ts";
 import { candidatesOf, growing, measuredModel, packText } from "./played.ts";
 
@@ -34,6 +37,11 @@ const bill = async (): Promise<number[]> => {
     accounts: { cost: { tokens: number } }[];
   };
   return accounts.map(({ cost }) => cost.tokens);
+};
+/** The file for the engine about the model of the person. */
+const writerNow = async (wanted: Wanted) => {
+  const place = await writerOf(wanted, shop.at.home, new AbortController().signal);
+  return JSON.parse(readFileSync(place, "utf8")) as { command: string[]; most_usd?: number };
 };
 const runs = async () => (await shop.at.system.call("run.list", { limit: 50 })).runs;
 
@@ -69,6 +77,35 @@ describe("the model of the person writes the tool", () => {
       expect.stringContaining("nothing was sent to replay/replay-model"),
     ]);
     expect(asked()).toBe(0);
+  });
+
+  it("without a yes when its price is zero, as for a server of their own, and the engine hears that it costs nothing", async () => {
+    const zero = { input_per_mtok: 0, cached_input_per_mtok: 0, output_per_mtok: 0 };
+    models({ price: { ...zero, as_of: "2026-12-01" } });
+    const said = await grow(...WISH);
+    expect([said.exit, said.out], said.err).toEqual([
+      0,
+      expect.stringContaining("may not write a tool yet"),
+    ]);
+    const { command, most_usd } = await writerNow({ isAllowed: false });
+    expect([command.includes("--yes"), command.includes("--max-cost"), most_usd]).toEqual([
+      false,
+      false,
+      0,
+    ]);
+    models();
+    expect(asked()).toBe(0);
+  });
+
+  it("with an amount that the command line takes, and never less than the answer can cost", async () => {
+    const tiny = { input_per_mtok: 0.0012, cached_input_per_mtok: 0.0012, output_per_mtok: 0.0012 };
+    models({ price: { ...tiny, as_of: "2026-12-01" } });
+    const { command, most_usd } = await writerNow({ isAllowed: true });
+    models();
+    const amount = command[command.indexOf("--max-cost") + 1] ?? "";
+    expect(amount).toMatch(/^\d+\.\d{4}$/);
+    expect(most_usd).toBeGreaterThan(0);
+    expect(Number(amount)).toBeGreaterThanOrEqual(most_usd ?? Number.NaN);
   });
 
   it("with no word beside --model, and its tool waits for a trial and a yes", async () => {
