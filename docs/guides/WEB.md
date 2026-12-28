@@ -5,7 +5,8 @@ A run can read a page of the internet as text and ask a search service. No brows
 
 ## Use it
 
-```
+<!-- check: help it opens the web for your runs, and asks a model -->
+```bash
 sisyphus flags set tools.web on
 sisyphus run "Read https://example.org/guide and tell me what changed" -m accept-edits
 ```
@@ -35,6 +36,7 @@ sees is written out in the question (`‹U+200B›`), because it is sent like ev
 There is none by itself, and the harness proposes none. Write the address of a SearXNG that you run, or that you trust, into `config/search.json` of the
 app folder:
 
+<!-- check: parse -->
 ```json
 { "searxng": "http://127.0.0.1:8888" }
 ```

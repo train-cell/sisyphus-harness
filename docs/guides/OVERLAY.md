@@ -13,6 +13,7 @@ and asks. `--yes` is the yes for a script; without a person and without `--yes` 
 
 A local git branch with the name `overlay`, in the checkout out of which the program runs. It begins at a release, and every commit after that is yours.
 
+<!-- check: help it works on the branches of your checkout -->
 ```sh
 sisyphus overlay                 # where it stands: the release, your changes, what waits
 sisyphus overlay begin           # makes the branch. Your other branches stay as they are
@@ -34,8 +35,10 @@ sisyphus overlay drop CHANGE     # takes it back with a new commit
 
 ## A new release
 
+<!-- check: help it works on the branches of your checkout -->
 ```sh
-sisyphus overlay update --from PATH [--release NAME]
+sisyphus overlay update --from PATH
+sisyphus overlay update --from PATH --release NAME
 sisyphus overlay back
 ```
 
@@ -70,6 +73,7 @@ command says (`refs/harness/left/…`), until you delete that name yourself. It 
 This is about `kill -9` or a power cut inside of those few seconds. `sisyphus overlay` puts it in order. It starts out of the files that were half changed,
 though, so it can happen that it does not start any more. Then your own git helps, in the checkout:
 
+<!-- check: reason it throws away what is not committed in your checkout -->
 ```sh
 git switch --force overlay
 sisyphus overlay                 # ends what is left, and says what it was
@@ -84,6 +88,7 @@ is there, another home of the harness has begun the change, and every command he
 
 ## A change for the public project
 
+<!-- check: help it writes a folder with your changes, and wants a name for them -->
 ```sh
 sisyphus overlay export --all --to ../for-the-project
 sisyphus overlay export CHANGE --to ../for-the-project --name "A. Contributor" --mail contributor@example.org
@@ -136,6 +141,7 @@ so one that you have put there meanwhile stays. When the command is killed, the 
 
 ### Your own list
 
+<!-- check: parse -->
 ```toml
 version = 1
 words = ["the name of my cat", "Project Falcon"]
@@ -152,6 +158,7 @@ let out is named again each time, with your reason. A stored secret cannot be le
 Is your account called like a first name, `maria` for example? Then every other Maria in your changes is a finding. This lets the name of the account out
 everywhere and keeps looking for your full name:
 
+<!-- check: parse -->
 ```toml
 [[allow]]
 rule = "owner-data"
@@ -167,6 +174,7 @@ A name of two or three words that ends like a Greek family name is taken for a p
 A line that a later commit has removed still leaves with the earlier one. Make that commit anew, or export only the changes without it. The command prints this
 with the number of your commit:
 
+<!-- check: reason it opens an editor on a commit of yours -->
 ```sh
 git rebase --interactive --rebase-merges --empty=drop 1a2b3c4d5e^   # a list opens: write `edit` in the place of `pick` before 1a2b3c4d5e
 git commit --all --amend                                            # after you have taken it out of the file. Its message opens too

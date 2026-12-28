@@ -24,7 +24,7 @@ installation, which reads the journals of the runs itself.
 
 <!-- check: reason a pattern with placeholders; it needs an app folder and a candidate -->
 ```bash
-python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
+.venv/bin/python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
 ```
 
 `FILE` of `--arm` is one arm (`docs/guides/ARENA.md`) whose command has `{part}` in it: a folder in which the files of one version lie
@@ -199,8 +199,8 @@ at the private tasks is still there. It waits until the time of its trial is ove
 
 - let a model be measured for this work (`sisyphus bench model`), or name another one in the file of `--critic`, and start the same `prove`
   again. It goes on where it was, and no attempt is made twice;
-- say no to the change. There is no command for that yet: `sisyphus evolve reject` takes only a change that waits for your yes, and this one is
-  still being tested. There is only the call `promotion.reject` with the key of the owner.
+- say no to the change. There is no command for that yet: `sisyphus evolve reject` takes a change that waits for your yes, or one that nobody has
+  tried yet, and this one is being tested. There is only the call `promotion.reject` with the key of the owner.
 
 You cannot say yes in the place of the critic. So a change that is longer than its question may be (60,000 letters with everything around
 it), or that has a file which is no text, waits until its time is over. Then it has had its trial. The limit is set in [`policy/promotion.json`](../../policy/promotion.json) (`critic.most_letters`).
@@ -235,7 +235,7 @@ this page, because a skill serves every project.
 | canary | one new conversation in five of this project works with the new version. After 20 of them it is over, or after 30 days. When the 20 leave a doubt, it goes on until the next ones end it | more tasks without a result, more refused steps, more errors, or dearer tasks than with the old version, so much that luck does not explain it. One attack on a safety rule is enough, also in a task that you have stopped. When the old version shows the same attack too, its share counts |
 | in use | every new conversation, in every project | your undo, or the comparison below |
 
-`python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks
+`.venv/bin/python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks
 again at the switches, the rules, the live version, the new version, your yes, the levels of the models, the brake and the state of the
 computer before each step.
 
@@ -259,7 +259,7 @@ to more than five points.
 
 <!-- check: reason a pattern with placeholders; it needs an app folder and an arm file -->
 ```bash
-python -m harness_evolve drift --app-home <folder> --arm FILE
+.venv/bin/python -m harness_evolve drift --app-home <folder> --arm FILE
 ```
 
 It has about 2,000 attempts, on the open suites and on tasks that were made for these two states alone. The gate loads them itself, as it does

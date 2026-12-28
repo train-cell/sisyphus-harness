@@ -2,7 +2,7 @@
 
 For a Mac with Apple silicon, from the files of a release. You need Node 26 or newer and Python 3.12 (`brew install node python@3.12`, or from
 their own pages). Nothing here asks for `sudo`, needs a network, or changes a file outside of the folder that you name. Linux and Windows are not
-tested yet. There is no published release today: `python3.12 packaging/release.py --out FOLDER` builds one from a checkout, and it is not signed. The versions come from [package.json](../../package.json) and [pyproject.toml](../../pyproject.toml).
+tested yet. There is no published release today: [the last chapter](#build-a-release-yourself) builds one from a checkout, and it is not signed. The versions come from [package.json](../../package.json) and [pyproject.toml](../../pyproject.toml).
 
 ## Install
 
@@ -72,16 +72,37 @@ python3.12 installer.py uninstall --place "$HOME/.sisyphus/program"
 ```
 
 This keeps your data and says where it is. To remove that too, delete the stored keys first (`sisyphus key delete NAME`), because they lie in the keychain
-of the Mac, and then name the folder yourself: `--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`.
-What you have put into that folder yourself stays.
+of the Mac, and take a phone that you have connected out of your account (`sisyphus gateway whatsapp remove`). Then name the folder yourself:
+`--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`. What you have put into that folder yourself stays, and
+so do your own instructions, skills, commands and profiles of models, also the ones that `import home` has copied there.
 
 ## What an installed program does not change
 
-An installed program does not change its own code. `python -m harness_evolve core`, `bundle` and `prove` of a change of the program need a git
-checkout of the program. An installed program has none beside its code, so these stop at once and say so, before they ask the kernel for anything.
-Run them from a checkout; everything else works from the installed program.
+An installed program does not change its own code. What works on that code needs a git checkout of the program, and an installed program has none:
+
+- `sisyphus overlay` with all its commands ([OVERLAY.md](OVERLAY.md));
+- `python -m harness_evolve core`, `bundle`, and `prove` of a change of the program ([CORE-CHANGES.md](CORE-CHANGES.md));
+- `sisyphus eval experiment` and `sisyphus eval pilot`, because the experiments are work on the harness itself;
+- `sisyphus plugin bundle` with names, because the scan that looks for something private lies in the checkout. Without a name it lists what could go.
+
+They stop at once and say so. Run them from a checkout ([README](../../README.md#start-from-a-clone)). Everything else works from the installed
+program. Where a guide says `python -m harness_evolve`, the installed one is `"$HOME/.sisyphus/program/current/.venv/bin/python" -m harness_evolve`.
 
 ## The desktop app
 
 It is a file of its own beside the archive, `sisyphus-desktop-*-macos-arm64.dmg`, and brings no program: install the archive first, into
 `~/.sisyphus/program`. It is not signed, so macOS asks before it opens it for the first time.
+
+## Build a release yourself
+
+In the folder of a checkout that was set up ([README](../../README.md#start-from-a-clone)). It takes some minutes and no network:
+
+<!-- check: reason it builds the whole release, which takes minutes; the second line wants two of them -->
+```bash
+(source scripts/env.sh && python3.12 packaging/release.py --out FOLDER)
+python3.12 packaging/compare.py FOLDER OTHER_FOLDER
+```
+
+`FOLDER` is a new one, and the files that this page speaks of are in it afterwards. Built from the same commit with the same compilers, the archive is the same
+byte for byte, wherever it was built. So you can check a release of somebody else with one of your own: `compare.py` names each difference between
+two of them with its reason, such as the time in `provenance.intoto.json`, and says so when it knows none.

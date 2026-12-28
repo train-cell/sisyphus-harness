@@ -162,10 +162,23 @@ def test_the_check_of_the_guides_stays_in_the_checkout() -> None:
     assert [name for name in names if name.startswith("docs/guides/check/")] == []
 
 
+def test_what_works_on_a_checkout_of_the_program_stays_there() -> None:
+    """The overlay needs the tools of `scripts/`, and the judge of a core change runs the tests of
+    the project. Neither is in the archive, so what asks for them would only break off."""
+    names = {member.arcname for member in plan(ROOT, kernel_binary())}
+    assert "python/harness_evolve/__main__.py" in names
+    assert "python/harness_eval/core/tests.py" in names
+    stays = ("python/harness_evolve/overlay/", "python/harness_eval/core/behind/")
+    assert all((ROOT / folder).is_dir() for folder in stays)
+    assert [name for name in names if name.startswith(stays)] == []
+
+
 ASKS_FOR = re.compile(
     r"""(?:\bfrom|\bimport|\brequire\(|\bimport\(|new URL\()\s*["'](\.{1,2}/[^"'?#]+)["']"""
 )
 LOADED = (".js", ".mjs", ".cjs", ".ts")
+# A library names its types in comments, and Node loads no such file below `node_modules`.
+TYPES = (".ts", ".mts", ".cts")
 
 
 def test_no_shipped_file_asks_for_one_that_was_left_out(production_folder: Path) -> None:
@@ -179,6 +192,8 @@ def test_no_shipped_file_asks_for_one_that_was_left_out(production_folder: Path)
             continue
         text = Path(source).read_text(encoding="utf-8", errors="replace")
         for address in ASKS_FOR.findall(text):
+            if name.startswith("node_modules/") and address.endswith(TYPES):
+                continue
             target = os.path.normpath(Path(source).parent / address)
             for ending in ("", ".js", ".json", ".cjs", ".mjs", "/index.js"):
                 if Path(target + ending).is_file():

@@ -6,7 +6,8 @@ This guide is for a person who wants to use the harness on a project, not to cha
 
 ## 1. Install the base
 
-There is no installer yet. You install Sisyphus from a clone of the repository, and everything stays inside that folder. The base needs
+No release is published yet, so you install Sisyphus from a clone of the repository, and everything stays inside that folder. Whoever has the
+files of a release goes to [INSTALL.md](INSTALL.md) instead. The base needs
 Rust 1.95 or newer ([source](../../Cargo.toml)), Node 26 and pnpm 12 ([source](../../package.json)), Python 3.12
 ([source](../../pyproject.toml)), uv and git. It gives you the terminal, the page in the browser, the kernel, the demo, and the way to a
 model server on this computer.
@@ -201,10 +202,10 @@ computer that has neither, the harness refuses to keep a key. An encrypted file 
 kernel by hand for it, with `--secret-store vault`. A key never belongs into a file of a project or of this repository. A check looks for keys in
 the files of the repository before every commit ([source](../../scripts/scan_private.py)).
 
-**Changes of the program itself** are written as a folder with a patch, and nothing of them is used until you merge it. `python -m harness_evolve core`,
+**Changes of the program itself** are written as a folder with a patch, and nothing of them is used until you merge it. `.venv/bin/python -m harness_evolve core`,
 started from a checkout, makes such a folder ([CORE-CHANGES](CORE-CHANGES.md)). What you accept lives in your own clone, on a branch of its own, the overlay branch, and a new release comes
-under it (`sisyphus overlay`, [OVERLAY](OVERLAY.md)). Such a change goes to the public project only when you start it, after an automatic scan has taken out personal paths,
-names and secrets ([plan](../PLAN.md)).
+under it (`sisyphus overlay`, [OVERLAY](OVERLAY.md)). Such a change goes to the public project only when you start it: `sisyphus overlay export` writes a folder that you can send. An
+automatic scan reads everything first, and there is no folder when it finds a personal path, a name or a secret.
 
 ## 9. A newer state, and taking it away
 
@@ -226,14 +227,14 @@ yours, in this order:
 
 ## Releases
 
-A release is built from a checkout with `python3.12 packaging/release.py --out FOLDER`. It is not signed, and no release is published yet. How to
-install it, upgrade it, go back and uninstall it is in [INSTALL](INSTALL.md). Never start a script that calls itself a release straight from the network.
+A release is built from a checkout. It is not signed, and none is published yet. How to build it, install it, upgrade it, go back and
+uninstall it is in [INSTALL](INSTALL.md). Never start a script that calls itself a release straight from the network.
 
 ## What does not exist yet
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
 
 - Not built: a public list of plugins.
-- A seal of the protected core, and a night that begins proposals by itself. A proposal and its trial are begun by a person.
+- A seal of the protected core. Until it is there, nothing that the harness proposes comes into use without your yes.
 - A measured result with a real model. The tests use recorded or played answers. One model on one computer has done
   [a few small tasks by hand](PROVIDERS.md#a-server-on-this-computer-that-wants-a-key), and that is no measurement.

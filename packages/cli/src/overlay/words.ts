@@ -1,6 +1,7 @@
 /** What the commands of the overlay say, in both languages. The codes are the ones of `python/harness_evolve/overlay/refusals.py`. */
 import { BRAND } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
+import { KERNEL_BUILD } from "../kernel.ts";
 
 const run = BRAND.command;
 /** How many names a sentence has. */
@@ -29,6 +30,7 @@ const stillInUse = (say: (id: string) => string) => ({ shadow: say, canary: say,
 
 const EN = {
   stopped: `stopped. How it stands now: ${run} overlay`,
+  noCheckout: `this needs a git checkout of ${BRAND.name}, and an installed program has none beside its code. docs/guides/INSTALL.md says what else needs one`,
   none: `There is no overlay yet. Your own changes and the ones of the harness that you accept go there: ${run} overlay begin`,
   release: "release",
   branch: "branch",
@@ -99,7 +101,7 @@ const EN = {
       "All of it has passed. A run of the harness works now, and the files change as soon as it has ended. This waits for an hour at most",
   } as Readonly<Record<string, string>>,
   hasUpdated: (release: string) => `Your overlay stands on ${release} now.`,
-  newKernel: `The kernel that runs is still the one from before. Build the one that belongs to the files of now with "scripts/setup.sh" and "cargo build --release -p harness-kernel", and close every window of the harness. The one that runs ends by itself half an hour later, and the next command starts the other one: ${run} doctor`,
+  newKernel: `The kernel that runs is still the one from before. Build the one that belongs to the files of now with "scripts/setup.sh" and "${KERNEL_BUILD}", and close every window of the harness. The one that runs ends by itself half an hour later, and the next command starts the other one: ${run} doctor`,
   wayBackFrom: `To go back: ${run} overlay back`,
   inMerge: "changed in a merge",
   solveIt: (report: string, to: string) =>
@@ -119,6 +121,7 @@ const EN = {
 
 const EL: typeof EN = {
   stopped: `σταμάτησε. Για να δεις πώς είναι τώρα: ${run} overlay`,
+  noCheckout: `αυτό χρειάζεται ένα git checkout του ${BRAND.name}, και ένα εγκατεστημένο πρόγραμμα δεν έχει δίπλα στον κώδικά του. Το docs/guides/INSTALL.md λέει τι άλλο χρειάζεται ένα`,
   none: `Δεν υπάρχει ακόμη overlay. Εκεί μπαίνουν οι δικές σου αλλαγές και όσες αλλαγές του harness δέχεσαι: ${run} overlay begin`,
   release: "έκδοση",
   branch: "κλαδί",
@@ -191,7 +194,7 @@ const EL: typeof EN = {
       "Πέρασαν όλα. Τώρα δουλεύει μια εργασία του harness, και τα αρχεία θα αλλάξουν μόλις τελειώσει. Περιμένω το πολύ μία ώρα",
   },
   hasUpdated: (release: string) => `Το overlay σου πατάει τώρα στην έκδοση ${release}.`,
-  newKernel: `Ο πυρήνας που τρέχει είναι ακόμη αυτός που έτρεχε πριν. Χτίσε εκείνον που ταιριάζει στα τωρινά αρχεία με «scripts/setup.sh» και «cargo build --release -p harness-kernel», και κλείσε όλα τα παράθυρα του harness. Αυτός που τρέχει σταματά μόνος του μισή ώρα μετά, και η επόμενη εντολή ξεκινά τον άλλον: ${run} doctor`,
+  newKernel: `Ο πυρήνας που τρέχει είναι ακόμη αυτός που έτρεχε πριν. Χτίσε εκείνον που ταιριάζει στα τωρινά αρχεία με «scripts/setup.sh» και «${KERNEL_BUILD}», και κλείσε όλα τα παράθυρα του harness. Αυτός που τρέχει σταματά μόνος του μισή ώρα μετά, και η επόμενη εντολή ξεκινά τον άλλον: ${run} doctor`,
   wayBackFrom: `Για να γυρίσεις πίσω: ${run} overlay back`,
   inMerge: "άλλαξε σε μια ένωση (merge)",
   solveIt: (report: string, to: string) =>

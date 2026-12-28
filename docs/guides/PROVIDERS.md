@@ -122,6 +122,7 @@ programs and the history of the shell see it there. `--key` takes only the name 
 
 OpenAI has a second form, `/v1/responses`. From GPT-5.4 on, Chat Completions takes tool calls only at effort `none`, and GPT-6 Astra and GPT-6.1 Sol require `/v1/responses` for tools (OpenAI's guide "Migrate to the Responses API", fetched 2026-12-28). Set such a model up with `--form responses`, under the same name and the same key:
 
+<!-- check: help it changes the models of the reader -->
 ```bash
 sisyphus models add openai MODEL --price 2.50,0.25,15 --form responses
 ```
