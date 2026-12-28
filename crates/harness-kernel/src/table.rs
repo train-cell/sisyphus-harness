@@ -930,6 +930,32 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "the part of the answer that was taken once is gone",
         )),
+    // Added to Appendix B by M8.2: the owner signs in at a server of tools, and a run speaks with it through the kernel, which has the token.
+    row("mcp.sign_in", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewSignIn"))
+        .answers(Answer::Shape("SignedIn"))
+        .repeats(Repeat::NotSafe(
+            "it stores the tokens again; a command would leave a digest of them in the log",
+        )),
+    row("mcp.sign_out", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SignOut"))
+        .answers(Answer::Shape("SignedOut"))
+        .repeats(Repeat::CommandId),
+    row("mcp.sign_ins", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("SignIns")),
+    row("mcp.open_request", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ServerMessage"))
+        .answers(Answer::Shape("ProviderAsked"))
+        .repeats(Repeat::NotSafe(
+            "it gives the server the same message a second time, and the server can do the same thing twice",
+        )),
+    row("mcp.read_answer", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ProviderRead"))
+        .answers(Answer::Shape("ServerPiece"))
+        .repeats(Repeat::NotSafe(
+            "the part of the answer that was taken once is gone",
+        )),
     row("tokenizer.count", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("CountRequest"))
         .answers(Answer::Shape("TokenCount")),
@@ -3534,6 +3560,69 @@ pub const SHAPES: &[Shape] = &[
             ("request_id", "string"),
             ("wait_ms", "?integer"),
             ("stop", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "NewSignIn",
+        fields: &[
+            ("server", "string"),
+            ("resource", "string"),
+            ("issuer", "string"),
+            ("token_endpoint", "string"),
+            ("client_id", "string"),
+            ("client_secret", "?string"),
+            ("secret_in_header", "?boolean"),
+            ("access_token", "string"),
+            ("refresh_token", "?string"),
+            ("expires_in", "?integer"),
+            ("scope", "?string"),
+            ("audience", "?string"),
+        ],
+    },
+    Shape {
+        name: "SignedIn",
+        fields: &[
+            ("server", "string"),
+            ("resource", "string"),
+            ("issuer", "string"),
+            ("scope", "string|null"),
+        ],
+    },
+    Shape {
+        name: "SignIns",
+        fields: &[("servers", "[SignedIn]")],
+    },
+    Shape {
+        name: "SignOut",
+        fields: &[
+            ("command_id", "?string"),
+            ("server", "string"),
+            ("resource", "string"),
+        ],
+    },
+    Shape {
+        name: "SignedOut",
+        fields: &[("server", "string"), ("was_signed_in", "boolean")],
+    },
+    Shape {
+        name: "ServerMessage",
+        fields: &[
+            ("run_id", "string"),
+            ("server", "string"),
+            ("resource", "string"),
+            ("way", "string"),
+            ("headers", "?[ProviderHeader]"),
+            ("body", "?string"),
+        ],
+    },
+    Shape {
+        name: "ServerPiece",
+        fields: &[
+            ("status", "integer|null"),
+            ("headers", "[ProviderHeader]"),
+            ("data_base64", "string"),
+            ("has_ended", "boolean"),
+            ("failed", "ProviderFailed|null"),
         ],
     },
     Shape {

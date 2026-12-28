@@ -349,10 +349,11 @@ impl Trust {
         self.redactor_with(Vec::new())
     }
 
-    /// Every secret that is stored, every key that a program of the owner has printed, and these.
+    /// Every secret that is stored, every key that a program of the owner has printed, every token of a server of tools, and these.
     fn redactor_with(&self, mut more: Vec<Secret>) -> Result<Redactor> {
         let names = self.secrets.stored()?;
         more.extend(self.secrets.printed()?);
+        more.extend(self.secrets.tokens()?);
         if names.is_empty() {
             return Ok(Redactor::new(&more));
         }

@@ -209,6 +209,15 @@ struct Read {
 /// `provider.read_answer`: the next part of an answer. What was taken once is gone. With `stop` the request ends now, and the provider
 /// may have counted what it did so far.
 pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    read_flight(context, &context.app.flights, params)
+}
+
+/// The next part of an answer out of one of the lists.
+pub(super) fn read_flight(
+    context: &Context<'_>,
+    flights: &Flights,
+    params: &Value,
+) -> Result<Value, KernelError> {
     let lease = lease(context)?;
     let wish: Read = super::decode(params)?;
     if wish.wait_ms > LONGEST_WAIT_MS {
@@ -218,10 +227,7 @@ pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
             "one call waits at most half a minute",
         )));
     }
-    let flight = context
-        .app
-        .flights
-        .get(&lease.run_id, lease.lease_epoch, &wish.request_id)?;
+    let flight = flights.get(&lease.run_id, lease.lease_epoch, &wish.request_id)?;
     if wish.stop {
         flight.stop();
     }
@@ -240,7 +246,7 @@ pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         _ => Value::Null,
     };
     let most = match &end {
-        Some(Ok(receipt)) => json!(receipt.most_micro_usd),
+        Some(Ok(ended)) => json!(ended.most_micro_usd),
         _ => Value::Null,
     };
     Ok(json!({

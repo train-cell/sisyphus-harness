@@ -197,7 +197,7 @@ fn the_words_reach_the_program_as_they_are_and_no_shell_reads_them() {
         "",
     ];
     let command = KeyCommand::new(words(&program, &evil)).unwrap();
-    command.fetch().unwrap();
+    command.run().unwrap();
     let text = fs::read_to_string(said).unwrap();
     assert_eq!(text.lines().collect::<Vec<_>>(), evil);
 }
@@ -213,7 +213,7 @@ fn the_program_gets_nothing_of_this_program_but_what_a_manager_needs() {
     ));
     // cargo gives this to every test, so it stands for whatever a kernel has.
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
-    command(&program).fetch().unwrap();
+    command(&program).run().unwrap();
     let text = fs::read_to_string(said).unwrap();
     let mut names: Vec<_> = text
         .lines()
@@ -274,12 +274,12 @@ fn a_program_in_a_folder_of_everybody_is_refused() {
     let command = command(&program);
     for open in [folder.join("bin"), folder.clone()] {
         mode(&open, 0o777);
-        assert_eq!(command.fetch().unwrap_err().code(), Code::SecretCommand);
+        assert_eq!(command.run().unwrap_err().code(), Code::SecretCommand);
         // In such a folder, as the common one for temporary files is, everybody changes only what is their own.
         mode(&open, 0o1777);
-        command.fetch().unwrap();
+        command.run().unwrap();
         mode(&open, 0o755);
-        command.fetch().unwrap();
+        command.run().unwrap();
     }
 }
 
@@ -289,7 +289,7 @@ fn a_program_that_was_opened_to_others_since_is_not_started() {
     let program = place.program(&format!("echo '{}'", value(1)));
     let command = command(&program);
     mode(&program, 0o777);
-    assert_eq!(command.fetch().unwrap_err().code(), Code::SecretCommand);
+    assert_eq!(command.run().unwrap_err().code(), Code::SecretCommand);
     assert_eq!(place.starts(), 0);
 }
 
@@ -310,7 +310,7 @@ fn an_answer_that_is_no_key_is_refused_and_stands_in_no_error() {
         format!("echo '{}'; kill -9 $$", value(1)),
     ] {
         let command = command(&place.program(&lines));
-        let error = command.fetch().unwrap_err();
+        let error = command.run().unwrap_err();
         assert_eq!(error.code(), Code::SecretCommand, "{lines}");
         assert!(!format!("{error} {error:?}").contains("Zx81"), "{error}");
     }
@@ -319,7 +319,7 @@ fn an_answer_that_is_no_key_is_refused_and_stands_in_no_error() {
         format!("printf '%s' '{}'", value(1)),
         format!("printf '%s\\r\\n' '{}'", value(1)),
     ] {
-        command(&place.program(&lines)).fetch().unwrap();
+        command(&place.program(&lines)).run().unwrap();
     }
 }
 

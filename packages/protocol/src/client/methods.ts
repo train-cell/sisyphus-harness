@@ -45,6 +45,8 @@ import type { StoreMethods } from "./table/store.ts";
 import { storeSpecs } from "./table/store.ts";
 import type { TokenMethods } from "./table/tokens.ts";
 import { tokenSpecs } from "./table/tokens.ts";
+import type { ToolServerMethods } from "./table/tool-servers.ts";
+import { toolServerSpecs } from "./table/tool-servers.ts";
 import type { TraceMethods } from "./table/trace.ts";
 import { traceSpecs } from "./table/trace.ts";
 import type { TrustMethods } from "./table/trust.ts";
@@ -70,6 +72,7 @@ export interface MethodTable
     GuardMethods,
     CodeMethods,
     ProviderMethods,
+    ToolServerMethods,
     AbilityMethods,
     PromotionMethods,
     RolloutMethods,
@@ -104,6 +107,7 @@ const JOINED = {
   ...guardSpecs,
   ...codeSpecs,
   ...providerSpecs,
+  ...toolServerSpecs,
   ...abilitySpecs,
   ...promotionSpecs,
   ...rolloutSpecs,

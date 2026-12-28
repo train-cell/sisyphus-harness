@@ -140,7 +140,7 @@ impl KeyCommand {
     }
 
     /// Runs the program and takes the one line that it prints. Nothing of its output is in an error.
-    pub fn fetch(&self) -> Result<Secret> {
+    pub fn run(&self) -> Result<Secret> {
         self.fetch_within(PATIENCE)
     }
 
@@ -296,7 +296,7 @@ impl Fetched {
         if let Some(secret) = self.copy_of(name, command) {
             return Ok(secret);
         }
-        let secret = command.fetch()?;
+        let secret = command.run()?;
         self.keep(name, command, copy(&secret)?);
         Ok(secret)
     }
@@ -305,7 +305,7 @@ impl Fetched {
     pub fn try_out(&self, name: &SecretName, command: &KeyCommand) -> Result<Secret> {
         KeyCommand::name_of(name)?;
         let _one_at_a_time = locked(&self.asks);
-        command.fetch()
+        command.run()
     }
 
     /// Stores a command whose program has printed this.
