@@ -56,3 +56,17 @@ it("a test that runs the program in its own process and says nothing about its h
   expect(withoutPerson({ env: { LANG: "el" } }).env).toEqual({ APP_HOME: none, LANG: "el" });
   expect(withoutPerson({ env: { APP_HOME: "/mine" } }).env).toEqual({ APP_HOME: "/mine" });
 });
+
+it("the browser tests have the same rule: whatever they start without a word about its home finds none", async () => {
+  // Its own process, because the configuration sets the name where it is read. Without a name of ours, so it has to give one.
+  const config = new URL("../../../apps/web/playwright.config.ts", import.meta.url);
+  const words = [
+    "--input-type=module",
+    "-e",
+    `await import("${config}"); console.log(process.env.APP_HOME)`,
+  ];
+  const { stdout } = await promisify(execFile)(process.execPath, words, {
+    env: { PATH: process.env.PATH ?? "", HOME: person },
+  });
+  expect(stdout.trim()).toBe("/dev/null/this-test-has-named-no-home");
+});
