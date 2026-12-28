@@ -2,6 +2,7 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
+import { kindOf } from "@harness/router";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
@@ -381,6 +382,11 @@ function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">)
   };
 }
 
+/** The kinds of tasks that are there to change files. */
+const CHANGES: ReadonlySet<string> = new Set([
+  ...["small_edit", "bug_fix", "feature", "refactor", "bulk"],
+]);
+
 async function tell(
   { output, kernel, look, io, more }: Surface,
   run_id: string,
@@ -391,7 +397,7 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, refused, answer, nearLimits } = result;
+  const { receipt, unanswered, didNothing, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
@@ -416,7 +422,11 @@ async function tell(
         `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
-    if (exit !== EXIT.success) return EXIT.personNeeded;
+    // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
+    const { goal, mode } = run.contract;
+    const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
+    const isLeftUndone = didNothing && !isProven && CHANGES.has(kindOf(goal, mode !== "plan"));
+    if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
   }
   // A program would read a file that is not the answer, or none.
   return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;

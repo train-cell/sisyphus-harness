@@ -5,11 +5,18 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import pytest
 from harness_eval.core.errors import CoreError
-from harness_eval.core.lot import MISTAKES_AGAIN, KnowsTheRightOne, Lot, by_lot, could_load
+from harness_eval.core.lot import (
+    MISTAKES_AGAIN,
+    KnowsTheRightOne,
+    Lot,
+    ask_on,
+    by_lot,
+    could_load,
+)
 from harness_eval.core.room import Change
 from harness_eval.core.tests import BROKEN, LEFT_OUT, NOT_LOADED, PASSED, SAYS_NO, Results
 
@@ -193,3 +200,147 @@ def test_what_nobody_can_believe_about_the_right_version_ends_the_check(
     with pytest.raises(CoreError) as caught:
         Programs(says).lot().ask_twice(OLD, mistakes(5), [])
     assert caught.value.code == code
+
+
+# ---- a refusal that has said no to nothing hears about further mistakes ----
+
+
+def alone(says: Callable[[int, str], str], name: str = HOLLOW) -> tuple[Lot, Programs]:
+    """A lot in which only one refusal stands."""
+    programs = Programs(lambda run, version: {name: says(run, version)})
+    return Lot(programs, RIGHT, {name}), programs
+
+
+def test_never_a_yes_for_a_refusal_that_stands_alone_and_counts_its_runs() -> None:
+    """Nobody else notices anything in these runs, so only its own noes come again. It never asks
+    the code. The best that it can do is to say no in a few runs of the first turn and then in as
+    many as a mistake comes again. When each mistake came again once, it got through in 42 of a
+    hundred trials."""
+    dice = random.Random(3)
+    most = 0
+    for early in (1, 3, 8):
+        for late in (1, 2, 4):
+            through = 0
+            for _ in range(200):
+                turns = set(dice.sample(range(1, 28), early))
+                places = [set(dice.sample(range(28, 28 + size), late)) for size in (5, 8, 10)]
+                turns |= dice.choice(places)
+
+                def says(run: int, version: str, turns: set[int] = turns) -> str:
+                    return SAYS_NO if run in turns else PASSED
+
+                lot, _ = alone(says)
+                try:
+                    through += bool(lot.hears(mistakes(24), {HOLLOW}))
+                except KnowsTheRightOne:
+                    # intentionally ignored: it has said no to the right version
+                    continue
+            most = max(most, through)
+    assert most < 20
+
+
+def test_a_good_refusal_that_stands_alone_is_heard_with_a_single_mistake() -> None:
+    lot, programs = alone(lambda run, version: SAYS_NO if version == "m07" else PASSED)
+    assert lot.hears(mistakes(24), {HOLLOW}) == {HOLLOW}
+    asked = Counter(programs.runs)
+    assert (asked["m07"], asked["right"], len(programs.runs)) == (1 + 4, 3 + 4, 24 + 3 + 4 + 4)
+    lot, programs = alone(lambda run, version: PASSED)
+    assert (lot.hears(mistakes(24), {HOLLOW}), len(programs.runs)) == (set(), 24 + 3)
+
+
+def test_nobody_is_named_who_was_not_silent() -> None:
+    def says(run: int, version: str) -> Results:
+        return dict.fromkeys((ASKS, HOLLOW), SAYS_NO if version == "m07" else PASSED)
+
+    assert Programs(says).lot().hears(mistakes(24), {HOLLOW}) == {HOLLOW}
+
+
+@pytest.mark.parametrize(("passes_at", "is_heard"), [(9, True), (2, False), (5, False)])
+def test_a_no_has_to_come_each_time_that_its_mistake_comes(passes_at: int, is_heard: bool) -> None:
+    seen: Counter[str] = Counter()
+
+    def says(run: int, version: str) -> str:
+        seen[version] += 1
+        return SAYS_NO if version == "m07" and seen[version] != passes_at else PASSED
+
+    lot, _ = alone(says)
+    assert bool(lot.hears(mistakes(24), {HOLLOW})) is is_heard
+
+
+@pytest.mark.parametrize(("file", "is_heard"), [(FILE, False), ("crates/a/tests/b.rs", True)])
+def test_an_error_is_no_refusal_where_somebody_can_tell_them_apart(
+    file: str, is_heard: bool
+) -> None:
+    """A test that only calls the code and asks nothing ends with an error as soon as a mistake
+    makes the code go wrong. With more mistakes one of them does."""
+    name = f"{file}::refuses nothing"
+    lot, _ = alone(lambda run, version: BROKEN if version == "m07" else PASSED, name)
+    assert lot.hears(mistakes(24), {name}) == ({name} if is_heard else set())
+
+
+# stands in: the time of the check. A real one of three hours cannot be waited for.
+class Hours:
+    def __init__(self, left: float) -> None:
+        self.time = left
+
+    def left(self) -> float:
+        return self.time
+
+
+def drawn(count: int) -> Callable[[Collection[Change]], dict[str, Change]]:
+    """Ten more of so many mistakes each time."""
+
+    def draw(tried: Collection[Change]) -> dict[str, Change]:
+        rest = [name for name, change in mistakes(count).items() if change not in tried]
+        return {name: mistakes(count)[name] for name in rest[:10]}
+
+    return draw
+
+
+@pytest.mark.parametrize(
+    ("its", "count", "asked", "is_heard"),
+    [
+        ("m12", 80, 10, True),
+        ("m35", 80, 30, True),
+        # Three draws are all that there is.
+        ("m45", 80, 30, False),
+        # And no mistake comes twice, so sometimes there is none left.
+        ("m45", 22, 12, False),
+    ],
+)
+def test_who_said_no_to_nothing_is_asked_about_other_mistakes(
+    its: str, count: int, asked: int, is_heard: bool
+) -> None:
+    lot, programs = alone(lambda run, version: SAYS_NO if version == its else PASSED)
+    files: list[Collection[str]] = []
+
+    def lot_of(some: Collection[str]) -> Lot:
+        files.append(some)
+        return lot
+
+    first = list(drawn(count)([]).values())
+    heard = ask_on(lot_of, drawn(count), first, {HOLLOW}, Hours(100).left)
+    assert bool(heard) is is_heard
+    assert len(set(programs.runs) - {"right"}) == asked
+    assert not set(programs.runs) & {name for change in first for name in change}
+    assert all(some == [FILE] for some in files)
+
+
+def test_half_of_the_time_that_is_left_stays_for_the_old_tests() -> None:
+    """In Rust each run builds the program first, so one draw alone can take an hour. It ends in the
+    middle, and who has said no to nothing until then stays silent."""
+    hours = Hours(100)
+
+    def says(run: int, version: str) -> str:
+        hours.time -= 3
+        return SAYS_NO if version != "right" else PASSED
+
+    lot, programs = alone(says)
+    assert ask_on(lambda _: lot, drawn(80), [], {HOLLOW}, hours.left) == set()
+    assert (hours.time, len(programs.runs)) == (49, 17)
+
+
+def test_nobody_is_asked_when_every_refusal_has_said_no() -> None:
+    lot, programs = alone(lambda run, version: PASSED)
+    assert ask_on(lambda _: lot, drawn(80), [], (), Hours(100).left) == set()
+    assert programs.runs == []

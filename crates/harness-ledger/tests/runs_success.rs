@@ -34,6 +34,27 @@ fn success_needs_every_required_check_to_have_passed() {
     assert_eq!(passed.value.state, RunState::Succeeded);
 }
 
+/// A check that is not required may be left out. One that was made and is red is no success, whoever says so (D219).
+#[test]
+fn success_is_refused_over_a_red_check_that_is_not_required() {
+    let (_home, ledger) = setup();
+    let wish = SubmitRun {
+        key: key("cmd-1"),
+        contract: contract(RUN, SESSION, "Fix", &[("tests", false)]),
+        parent_run_id: None,
+    };
+    runs::submit(&ledger, wish).unwrap();
+    to_verifying(&ledger);
+    let end = |id: &str, outcome: &str| {
+        let checks = [("tests", outcome)];
+        finish_with(&ledger, id, receipt(RUN, "succeeded", None, &checks))
+    };
+    let red = end("fin-1", "failed").unwrap_err();
+    assert_eq!(red.code(), "ERR_CONTRACT_RULE");
+    let left_out = end("fin-2", "skipped").unwrap();
+    assert_eq!(left_out.value.state, RunState::Succeeded);
+}
+
 #[test]
 fn success_is_refused_while_an_effect_is_open() {
     let (_home, ledger) = setup();
