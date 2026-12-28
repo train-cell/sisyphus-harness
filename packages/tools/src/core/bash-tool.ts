@@ -303,7 +303,11 @@ async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome
       ? ""
       : firstBytes((await wholeBlob(kernel, stream.sha256, SCRIPT_BYTES)).bytes, SCRIPT_BYTES);
   const [stdout, stderr] = [await read(end.stdout), await read(end.stderr)];
-  const value = { end: end.end, code: end.code, stdout, stderr, ms: end.duration_ms };
+  const value = {
+    ...{ end: end.end, code: end.code, stdout, stderr, ms: end.duration_ms },
+    // Written into a file, the signs in the place of a secret would be the end of it.
+    ...(end.stdout.is_redacted ? { hidden: true } : {}),
+  };
   return { ...verdict(end), text: headline(end), value, facts: factsOf(end, false) };
 }
 

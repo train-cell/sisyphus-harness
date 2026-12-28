@@ -31,6 +31,7 @@ const RIGHTS = [
     "browser",
     "code",
     "copies",
+    "formatters",
     "limits",
     "line",
     "mcp",

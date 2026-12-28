@@ -113,6 +113,7 @@ import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
+import { formattersIn } from "./formatters.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
@@ -468,6 +469,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...{ git, known: setup.instructions, note },
   });
   const reader = documents();
+  const formatters = await formattersIn(appHome);
   // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
   const watches = messages.watchesOf(run.run_id);
   const tools = new RunTools({
@@ -481,6 +483,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
+    ...(formatters === null ? {} : { formatters }),
     ...(reader === undefined ? {} : { documents: reader }),
     ...(sees ? { pictures: preparePicture } : {}),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
