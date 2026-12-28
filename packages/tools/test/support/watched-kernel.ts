@@ -32,6 +32,10 @@ export class WatchedKernel implements KernelAccess {
     return answer;
   }
 
+  named(request: ActionRequest, signal: AbortSignal) {
+    return this.#kernel.named(request, signal);
+  }
+
   command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd> {
     this.commands.push(ask);
     return this.#kernel.command(ask, signal);

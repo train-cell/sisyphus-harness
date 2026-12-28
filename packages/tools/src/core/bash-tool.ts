@@ -73,6 +73,7 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
         effects: [],
         wallMs,
         ...(background ? { background } : {}),
+        named: (signal) => kernel.named(requestOf(values), signal),
         async run({ signal, approvalId }): Promise<Outcome> {
           if (background) {
             const job = await kernel.job(

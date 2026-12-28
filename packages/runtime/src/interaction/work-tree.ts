@@ -3,7 +3,7 @@
  * after it. Their content waits in a private folder meanwhile, as copies that share their blocks with the files where the disk can
  * do that. Only what really changed goes into the blob store.
  *
- * What git ignores is not looked at, nor are links to folders followed. A repository inside of the project has a list of its own, as git
+ * What git ignores is not looked at unless somebody names it, nor are links to folders followed. A repository inside of the project has a list of its own, as git
  * says nothing about its files. A folder without git, or one that the git around it ignores, is walked, without `node_modules`.
  */
 import { execFile } from "node:child_process";
@@ -41,13 +41,17 @@ const NOT_WALKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
 export type Tree = ReadonlyMap<string, FileState>;
 
+/** What is known of a file, and the signs of the system by which a change of it shows. Its number comes first. */
+type Known = { readonly signs: string; readonly state: FileState };
+
+const isGit = (part: string) => part.toLowerCase() === ".git";
+
 export class WorkTree {
   readonly #root: string;
   readonly #copies: string;
   readonly #scratch: string;
   readonly #maxFiles: number;
-  /** What is known of each file, and the signs of the system by which a change of it shows. */
-  #known = new Map<string, { readonly signs: string; readonly state: FileState }>();
+  #known = new Map<string, Known>();
 
   /** For one look: whether each folder is a real one, and every folder above it. */
   readonly #straight = new Map<string, Promise<boolean>>();
@@ -62,9 +66,12 @@ export class WorkTree {
     this.#maxFiles = maxFiles;
   }
 
-  /** Every file as it is now, or null when there are too many. Only files that changed since the last look are read. */
-  async look(): Promise<Tree | null> {
-    const next = new Map<string, { readonly signs: string; readonly state: FileState }>();
+  /**
+   * Every file as it is now, or null when there are too many. Only files that changed since the last look are read. `named` are files that count
+   * also when git ignores them.
+   */
+  async look(named: readonly string[] = []): Promise<Tree | null> {
+    const next = new Map<string, Known>();
     let count = 0;
     const folders = [""];
     this.isWhole = true;
@@ -89,6 +96,7 @@ export class WorkTree {
       };
       await Promise.all(Array.from({ length: AT_ONCE }, work));
     }
+    await this.#addNamed(named, next);
     this.#known = next;
     // In one order, whichever file was read first: a repository can have one file under two names, and the first one counts.
     const paths = [...next].map(([path, { state }]) => [path, state] as const);
@@ -111,7 +119,22 @@ export class WorkTree {
     await rmdir(this.#scratch).catch(() => undefined);
   }
 
-  async #one(path: string) {
+  /** A disk that takes `a.txt` and `A.txt` for one name would have the file twice, so what has the same number is the same file. */
+  async #addNamed(named: readonly string[], next: Map<string, Known>): Promise<void> {
+    const more = named.filter((path) => !next.has(path) && !path.split("/").some(isGit));
+    if (more.length === 0) return;
+    await mkdir(this.#copies, { recursive: true, mode: 0o700 });
+    const numberOf = ({ signs }: Known) => signs.slice(0, signs.indexOf(":"));
+    const there = new Set([...next.values()].map(numberOf));
+    for (const path of more) {
+      const found = await this.#one(path);
+      if (found === "repository" || found === null || there.has(numberOf(found))) continue;
+      there.add(numberOf(found));
+      next.set(path, found);
+    }
+  }
+
+  async #one(path: string): Promise<Known | "repository" | null> {
     if (!(await this.#isStraight(dirname(path)))) return null;
     const absolute = join(this.#root, path);
     const found = await lstat(absolute, { bigint: true }).catch(() => null); // intentionally ignored: then there is no file

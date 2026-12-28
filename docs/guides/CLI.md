@@ -551,7 +551,7 @@ Bring these files back? [y/N] y
 
 At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing.
 
-What it does not cover: files that git ignores (and `node_modules` where there is no git), the content of a file of more than 16 MiB, and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+A file that git ignores comes back when a tool or a command has named it (`echo x > config.local.json`). What it does not cover: other files that git ignores, such as one that a script writes by itself or a command within a script of the model, and new ones (and `node_modules` where there is no git), the content of a file of more than 16 MiB, and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
