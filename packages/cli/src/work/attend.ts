@@ -3,7 +3,7 @@ import { readOwn, readProject } from "@harness/importers";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
+import { EXIT, type ExitCode, exitOfRun, exitOfTimeout } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
@@ -78,7 +78,7 @@ export async function attend(
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
-      const exit = await tell(surface, job.grant.run.run_id, result, seen);
+      const exit = await tell(surface, job.grant.run.run_id, result, seen, job.timeoutMs);
       // The task has its result and its exit code now, and nothing that follows changes them.
       if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
       return exit;
@@ -255,6 +255,7 @@ async function tell(
   run_id: string,
   result: WorkResult,
   seen: SecondLook | null,
+  timeoutMs: number | undefined,
 ): Promise<ExitCode> {
   const { receipt, unanswered, refused, answer } = result;
   const system = await kernel.system();
@@ -270,7 +271,9 @@ async function tell(
   if (seen !== null) output.note(secondLookText(seen, look));
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;
-  const exit = exitOfRun(run);
+  const exit = exitOfTimeout(exitOfRun(run), run, timeoutMs);
+  if (exit === EXIT.timedOut && timeoutMs !== undefined)
+    output.note(look.quiet(`· the time of --timeout is over (${timeoutMs / 60_000} min)`));
   if (unanswered > 0 && exit !== EXIT.reconcile) {
     output.note(
       look.warn(
