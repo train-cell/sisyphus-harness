@@ -51,6 +51,16 @@ describe("context", () => {
     expect(out).toMatch(/free\s+[\d,]+/u);
   });
 
+  it("does not count the answer that a request came before as a word of the model", async () => {
+    const person = "Πες κάτι πολύ μεγάλο, με πολλές λέξεις του προσώπου, για να μετρηθεί σωστά";
+    await shop.scene([says(text("Ένα.")), says(text("Ένα. ".repeat(3_000)))]);
+    expect((await shop.cli(["run", person])).exit).toBe(0);
+    expect((await shop.cli(["run", "--continue", "Και τώρα;"])).exit).toBe(0);
+    const of = Object.fromEntries((await now()).parts.map(({ name, tokens }) => [name, tokens]));
+    // The newest request has the answer of the first task, and not the long answer of the second one, which came after it.
+    expect(of.model ?? 0).toBeLessThan(of.person ?? 0);
+  });
+
   it("counts a picture to whoever has shown it", async () => {
     await shop.scene([
       calls(call("c1", "read"), args({ path: "shot.png" })),
@@ -85,6 +95,22 @@ describe("context", () => {
     expect(contextNowText({ ...full, window: null, free: 0 }, look)).toContain("not known");
   });
 
+  it("does not offer /compact for the rules, which it cannot make shorter", () => {
+    const base = { run_id: "0123456789abcdef", session_id: "session-1", was_shortened: false };
+    // The rules take most of the window, and the conversation takes little of it.
+    const full: ContextNow = {
+      ...base,
+      window: 100_000,
+      answer: 8_000,
+      free: 21_000,
+      parts: [
+        { name: "prompt", tokens: 70_000 },
+        { name: "tools", tokens: 1_000 },
+      ],
+    };
+    expect(contextNowText(full, plainLook(80, "en"))).not.toContain("/compact");
+  });
+
   it("says that no model was asked yet, and refuses a run that is not there", async () => {
     const none = await shop.cli(["context", "nothing-like-this"]);
     expect(none.exit).toBe(2);
@@ -117,6 +143,29 @@ describe("context after a conversation was made shorter", () => {
     );
     expect(talk[2]).toBeLessThan(talk[1] ?? 0);
     expect(talk[3]).toBeGreaterThan(talk[1] ?? 0);
+  });
+});
+
+describe("context after a summary", () => {
+  it("counts the summary that the harness wrote as its own, and not as words of the person", async () => {
+    await shop.scene([
+      calls(call("c1", "read"), args({ path: "a.txt" })),
+      says(text("Ένα. ".repeat(4_000))),
+      ...["Δύο.", "Τρία.", "Τέσσερα."].map((words) => says(text(words))),
+    ]);
+    await shop.cli(["run", "Διάβασε το a.txt"]);
+    await shop.cli(["run", "--continue", "Και τώρα;"]);
+    const [{ session_id = "" } = {}] = (
+      await shop.at.system.call("run.list", { origin_id: "user", limit: 1 })
+    ).runs;
+    await new ShortenWishes(shop.at.system, session_id).ask("test");
+    await shop.cli(["run", "--continue", "Και πάλι;"]);
+    // The newest request comes after the summary, and it has no shortened conversation of its own.
+    await shop.cli(["run", "--continue", "Και μετά;"]);
+    const newest = await now();
+    expect(newest.was_shortened).toBe(false);
+    const of = Object.fromEntries(newest.parts.map(({ name, tokens }) => [name, tokens]));
+    expect(of.program ?? 0).toBeGreaterThan(0);
   });
 });
 
