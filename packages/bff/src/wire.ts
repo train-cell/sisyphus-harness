@@ -24,6 +24,7 @@ import type {
 export * from "./channel-wire.ts";
 export * from "./grow-wire.ts";
 export * from "./phone-wire.ts";
+export * from "./picture-wire.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;

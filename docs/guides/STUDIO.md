@@ -106,6 +106,9 @@ the reason stands above: the computer, or the money of the month. It asks every 
 
 - Begin a run in the four modes, open a run by its ID, and see which runs wait for an answer.
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
+- Give pictures along with a task or a message: paste one into the field, drop it there, or choose it with "Add a picture". PNG and JPEG, 8 MB each
+  and eight for one message. The server looks at each one, makes it anew from its points as `/paste` in the terminal does ([CLI.md](CLI.md), "Pictures"),
+  and says before you send when the model of the conversation gets none. One press takes a picture out again.
 - Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
 - Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is

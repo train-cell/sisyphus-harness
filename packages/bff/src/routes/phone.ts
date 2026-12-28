@@ -3,9 +3,11 @@
  * switch of away mode (§13), the words of a recording, and the sound of an answer. The status has the few facts that the phone shows and nothing else: whoever finds the phone reads no reason,
  * no goal of a job, no path and no cost in it.
  */
+import { createHash } from "node:crypto";
 import { KernelError } from "@harness/protocol";
-import { boolIn, textIn } from "../body.ts";
+import { boolIn, bytesIn, textIn } from "../body.ts";
 import { ApiError, badRequest } from "../errors.ts";
+import { oneAtOnce } from "../in-turn.ts";
 import { change, read } from "../kernel.ts";
 import type { ModelsNow } from "../models-now.ts";
 import type { Session } from "../sessions.ts";
@@ -27,9 +29,8 @@ const JOBS_READ = 100;
 const AWAY_MS = 10 * 3_600_000;
 /** The lock of the lasting program (`packages/cli/src/daemon/lock.ts`). */
 const LASTING_PROGRAM = { kind: "resource", name: "daemon" } as const;
-/** Base64 letters of one recording: a minute of a wav with 16,000 to 24,000 samples a second. */
-const LONGEST_SOUND = 3_880_000;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** One recording: a minute of a wav with 16,000 to 24,000 samples a second. */
+const MOST_SOUND_BYTES = 2_910_000;
 
 /** A part that cannot be read now is null, and the others are still said. */
 async function part<T>(ask: () => Promise<T>): Promise<T | null> {
@@ -117,19 +118,15 @@ export function phoneRoutes(app: App, server: Server): void {
     // The words go into a message, and a message begins a run. A phone that only reads has no use for them.
     if (!(await actsNow(server, session)))
       throw new ApiError(403, "ERR_DENIED", "this phone only reads, so it sends no message");
-    const sound = textIn(input.fields, "sound", LONGEST_SOUND);
-    if (sound.length % 4 !== 0 || !BASE64.test(sound))
-      throw badRequest("sound has to be the bytes of a recording in base64");
+    const sound = bytesIn(input.fields, "sound", MOST_SOUND_BYTES);
     const hear = of(server, "hear");
     const heard = await server.commands.once(
       session,
       input.commandId,
-      { act: "transcribe", sound },
+      { act: "transcribe", sha256: createHash("sha256").update(sound).digest("hex") },
       "asks",
       (): Promise<Heard> =>
-        oneAtOnce(listening, session, "a recording of this phone is heard now", () =>
-          hear(Buffer.from(sound, "base64")),
-        ),
+        oneAtOnce(listening, session, "a recording of this phone is heard now", () => hear(sound)),
     );
     return answer(c, heard);
   });
@@ -153,23 +150,6 @@ export function phoneRoutes(app: App, server: Server): void {
     // The sound is of words that the page has already had from here.
     return answer(c, spoken, 200, null, { asIs: ["data"] });
   });
-}
-
-/** The voice program works for one wish of a session at a time. */
-async function oneAtOnce<T>(
-  busy: WeakSet<Session>,
-  session: Session,
-  what: string,
-  work: () => Promise<T>,
-): Promise<T> {
-  if (busy.has(session))
-    throw new ApiError(429, "ERR_TOO_MANY", `${what}. Wait until it is done`, "safe");
-  busy.add(session);
-  try {
-    return await work();
-  } finally {
-    busy.delete(session);
-  }
 }
 
 /**

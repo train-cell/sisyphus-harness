@@ -170,6 +170,25 @@ export const en = {
     forget: "Leave it",
   },
 
+  pictures: {
+    add: "Add a picture",
+    hint: "PNG or JPEG, up to 8 MB. You can paste or drop one here too.",
+    going: "Pictures that go along",
+    one: (nth: number, width: number, height: number) => `Picture ${nth}, ${width} × ${height}`,
+    takeOut: (nth: number) => `Take picture ${nth} out`,
+    making: "The picture is being made ready…",
+    faults: {
+      kind: () => "Only a PNG or JPEG picture can go along.",
+      large: () => "This picture is larger than 8 MB.",
+      many: (most: number) => `${most} pictures go along with one message at most.`,
+      unseen: () =>
+        "The model gets no pictures, so this one was not added. When it can see, say once in the terminal what a picture costs there at most:",
+      unread: () => "This picture cannot be read. It is damaged, or it has too many points.",
+      later: () => "Another picture is being made ready. Try again in a moment.",
+      failed: () => "The picture did not arrive. Try again.",
+    },
+  },
+
   strip: {
     conversation: "Conversation",
     project: "Project",
@@ -545,6 +564,8 @@ export const en = {
       ERR_NO_OPEN_RUN:
         "The run had ended before it could read this. Send it again to begin a new one.",
       ERR_PATH_HIDDEN: "It holds secrets, or belongs to git, so the page does not show it.",
+      ERR_PICTURE_GONE: "A picture is not kept any more. Take it out, and put it in again.",
+      ERR_RUN_OPEN: "A run of this conversation has not ended, so no other one begins.",
       ERR_NO_PICTURE:
         "This is no picture that the page can show. It shows PNG, JPEG, GIF and WebP.",
       ERR_FILE_TOO_LARGE: "The file is too large for the page. Open it at your computer.",

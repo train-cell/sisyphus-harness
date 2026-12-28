@@ -62,6 +62,7 @@ export type {
   SiteOrganWish,
   SitePartEdits,
   SitePermissions,
+  SitePictures,
   SitePolicies,
   SitePolicy,
   SiteProviderView,

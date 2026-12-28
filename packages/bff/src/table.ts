@@ -8,6 +8,7 @@
  */
 
 import { MOST_RECORDING_BYTES } from "./phone-wire.ts";
+import { MOST_PICTURE_BODY } from "./picture-wire.ts";
 
 export type Method = "GET" | "POST" | "PUT" | "DELETE" | "WS";
 export type Who = "public" | "session" | "local";
@@ -377,7 +378,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
-    body: ["command_id", "goal", "mode", "local_only"],
+    body: ["command_id", "goal", "mode", "local_only", "pictures"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
@@ -495,9 +496,10 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
     mobile: true,
-    body: ["command_id", "text", "mode"],
+    body: ["command_id", "text", "mode", "pictures"],
     command: true,
-    answer: "Begun; the run starts through the port that the command gives",
+    answer:
+      "Begun; the run starts through the port that the command gives. ERR_RUN_OPEN while a run of the conversation has not ended: it is told by `steer`",
     needs: ["system", "continue"],
     via: ["ledger.session_get"],
   }),
@@ -1106,6 +1108,18 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     via: [],
   }),
+  // A message then names the picture in `pictures`. It begins nothing by itself.
+  row("POST", "/api/v1/pictures", "sessions", "session", {
+    inPlan: false,
+    scope: "person",
+    mobile: true,
+    body: ["command_id", "picture", "session_id"],
+    bodyBytes: MOST_PICTURE_BODY,
+    command: true,
+    answer:
+      "GivenPicture: the ID by which a message names it, and its size as it was made anew; `picture` is a PNG or JPEG of at most 8 MiB in base64. `session_id` names the conversation, whose own model counts. ERR_PICTURE_UNSEEN when the model gets no pictures",
+    needs: ["site"],
+  }),
   // The recorder of the phone sends its recording here, and gets the words back. It begins nothing: the person reads the words first.
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
@@ -1289,7 +1303,7 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/sessions/:id/steer", "sessions", "session", {
     scope: "project",
     mobile: true,
-    body: ["command_id", "text"],
+    body: ["command_id", "text", "pictures"],
     command: true,
     answer:
       "{ run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread",

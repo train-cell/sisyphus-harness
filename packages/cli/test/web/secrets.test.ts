@@ -14,6 +14,7 @@ import { Phone, typeWords } from "../../../bff/test/support/home.ts";
 import type { Answer } from "../../../bff/test/support/web.ts";
 import { dataOf, send } from "../../../bff/test/support/web.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { writePng } from "../../../tools/src/files/picture/png.ts";
 import { NIGHT } from "../support/changes.ts";
 import { FINDS, NOTES, type Placed, putEverywhere, TRACE, TURN } from "../support/everywhere.ts";
 import { type PageInside, pageInside } from "../support/page-inside.ts";
@@ -575,6 +576,13 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   }),
   // The channel is off, so nothing begins.
   "POST /gateways/whatsapp/pair": () => ({ at: "/gateways/whatsapp/pair", status: 409 }),
+  // A picture has no words, and the answer has only its size and its ID.
+  "POST /pictures": () => {
+    shop.sees(2_000);
+    const picture = writePng({ width: 4, height: 3, data: new Uint8Array(48).fill(9) });
+    const body = { picture: Buffer.from(picture).toString("base64") };
+    return { at: "/pictures", body, status: 201 };
+  },
   // The program hears the word in the recording.
   "POST /voice/transcribe": async () => {
     await shop.at.owner.call("flags.set", {
