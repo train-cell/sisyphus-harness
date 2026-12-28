@@ -46,6 +46,8 @@ trees = [
   "schemas", "defaults", "policy", "templates", "docs/guides",
   "evals/arena", "evals/dev", "evals/experiments/lib", "evals/frozen", "evals/generator",
 ]
+# What lies below one of them and stays in the checkout: the program that checks the guides, with its tests.
+not_of_trees = ["docs/guides/check/"]
 # The folders of a package that ship. `organ` holds plugins that the program brings along, as their source.
 package_folders = ["src", "organ"]
 # Files in them that only the tests of the checkout load. They need programs that do not ship.
@@ -56,6 +58,9 @@ python_prefix = "harness_"
 # its makers.
 skip_tests = [".bin", "test", "tests", "__tests__", "fixtures"]
 skip_modules = ["spec", "example", "examples", "docs", "doc", "coverage", "benchmark", "benchmarks", "types-tests"]
+# Files of a production dependency that nothing here can load, wherever they lie: Node refuses types below `node_modules` and
+# reads no map of a source, `component.json` is for another package manager, and `xdg-open` opens a page on Linux.
+skip_module_endings = [".ts", ".mts", ".cts", ".map", "/component.json", "/xdg-open"]
 # The one folder below `prebuilds` that ships: the programs for the platform of this release.
 prebuilds = "darwin-arm64"
 # Caches that the build leaves beside the code: skipped silently, never shipped.
