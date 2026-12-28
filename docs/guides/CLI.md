@@ -95,7 +95,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places remove NAME` | takes one away, with its key |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
-| `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
+| `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. A model of OpenAI that takes tools only at `/v1/responses` gets `--form responses`. [More](PROVIDERS.md) |
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
