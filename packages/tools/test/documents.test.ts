@@ -1,6 +1,6 @@
 /** `read` gives the text of a document. Its reader is the real program behind its real wall, and the documents are put together by its own tests. */
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -73,6 +73,19 @@ describe("a document", () => {
     expect(pages).toContain("[1 of its 2 pages have no text that can be read: they are pictures");
   });
 
+  it("that is a notebook is not edited by the lines of its text, whose numbers mean others in the file", async () => {
+    const at = await world({ documents });
+    const text = '{"cells": [\n{"cell_type": "code", "source": ["a = 1"]}\n]}\n';
+    const wrote = await at.call("write", { path: "a.ipynb", text });
+    const digest = /digest ([0-9a-f]+)/.exec(wrote.text)?.[1];
+    expect(digest, wrote.text).toBeDefined();
+    const edits = [{ from: 2, text: "a = 2" }];
+    const edit = await at.call("edit", { path: "a.ipynb", digest, edits });
+    expect(edit).toMatchObject({ ok: false, code: "ERR_FILE_BINARY" });
+    expect(edit.text).toContain("Change it with a command");
+    expect(readFileSync(join(at.root, "a.ipynb"), "utf8")).toBe(text);
+  });
+
   it("is refused in words when it is none, and stays closed where the rules close it", async () => {
     const at = await world({ documents, files: { "a.docx": "text", ".env.docx": "KEY=1" } });
     const refused = await at.call("read", { path: "a.docx" });
@@ -132,6 +145,23 @@ describe("the program that reads a document", () => {
     delete process.env.WORD_OF_THIS_TEST;
     expect(text).not.toContain("WORD_OF_THIS_TEST");
     expect(text).not.toContain("PATH");
+  });
+
+  it("has no terminal of ours to type into, and no folder", async () => {
+    const program =
+      "import json, os; print(json.dumps({'ok': True, 'text': f'{os.getsid(0) == os.getpid()} {os.getcwd()}', 'notes': []}))";
+    const { text } = await documentsBy([PYTHON, "-I", "-B", "-c", program])(bytes, never);
+    expect(text).toBe("True /");
+  });
+
+  it("works for two documents at once, and the others wait", async () => {
+    const script =
+      "const began = Date.now(); setTimeout(() => console.log(JSON.stringify({ ok: true, text: JSON.stringify([began, Date.now()]), notes: [] })), 800)";
+    const read = playing(script);
+    const times = await Promise.all([1, 2, 3, 4, 5].map(() => read(Buffer.from("a"), never)));
+    const spans = times.map(({ text }) => JSON.parse(text) as [number, number]);
+    const most = spans.map(([at]) => spans.filter(([from, to]) => from <= at && at < to).length);
+    expect(Math.max(...most)).toBeLessThanOrEqual(2);
   });
 
   it("ends at once with the run", async () => {

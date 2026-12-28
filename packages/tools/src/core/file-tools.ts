@@ -220,7 +220,8 @@ function fitting(lines: readonly string[], room: number): number {
   return count;
 }
 
-export function editTool(format: EditFormat, watch?: EditWatch): Tool {
+/** `documents`: whether `read` shows the text of documents. Its lines are not those of the file then, which for a notebook is text too. */
+export function editTool(format: EditFormat, watch?: EditWatch, documents = false): Tool {
   return {
     name: EDIT,
     source: CORE,
@@ -237,6 +238,10 @@ export function editTool(format: EditFormat, watch?: EditWatch): Tool {
     asks: (values, { contract }) => both("edit", contract, values),
     async prepare(values, { contract, signal }, asks) {
       const place = await judged(contract, asks);
+      if (documents && isDocument(place.relative)) {
+        const text = `${place.relative} is a document, and its lines are not those that read shows. Change it with a command.`;
+        throw new ToolError("ERR_FILE_BINARY", text, "none");
+      }
       const file = await readTextFile(place);
       if (file === null) throw missing(place);
       const { text, near, remarks = [] } = await format.apply(file, values, signal);

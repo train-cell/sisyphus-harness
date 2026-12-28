@@ -1,12 +1,15 @@
 /** Starts `python -m harness_documents` for one document: its bytes go in, and one line of JSON comes back. The program puts itself behind a wall. */
 import { spawn } from "node:child_process";
 import { ToolError } from "../errors.ts";
+import { Turns } from "../run/turns.ts";
 import type { DocumentReader, DocumentText } from "./document.ts";
 
 /** What takes longer is a file that was made to take long. */
 const LONGEST_MS = 60_000;
 /** The program gives at most 4 MiB of text, and JSON writes each byte of it with three letters at most. */
 const MOST_ANSWER = 16 << 20;
+/** One that was made to need much takes 2 GB before it is ended, and a model asks for four files at once. */
+const AT_ONCE = 2;
 const CODE = /^ERR_DOCUMENT_[A-Z_]{1,40}$/;
 
 const failed = (code: string, why: string) =>
@@ -16,10 +19,19 @@ export function documentsBy(
   [program, ...words]: readonly [string, ...string[]],
   longestMs = LONGEST_MS,
 ): DocumentReader {
-  return async (bytes, signal) => {
+  const turns = new Turns(AT_ONCE);
+  return (bytes, signal) => turns.run(false, () => textBy(bytes, signal));
+
+  async function textBy(bytes: Buffer, signal: AbortSignal): Promise<DocumentText> {
     signal.throwIfAborted();
-    // It gets nothing of ours: no environment, and no word of what it says for people.
-    const child = spawn(program, words, { env: {}, stdio: ["pipe", "pipe", "ignore"] });
+    // It gets nothing of ours: no environment, no folder, no word of what it says for people, and with a session of its own no terminal
+    // into which it could type.
+    const child = spawn(program, words, {
+      env: {},
+      cwd: "/",
+      detached: true,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
     let why: ToolError | null = null;
     const end = (error: ToolError | null) => {
       why ??= error;
@@ -55,7 +67,7 @@ export function documentsBy(
     signal.throwIfAborted();
     if (why !== null) throw why;
     return answerIn(Buffer.concat(pieces).toString("utf8"));
-  };
+  }
 }
 
 function answerIn(line: string): DocumentText {

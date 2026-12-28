@@ -84,7 +84,7 @@ export class RunTools implements ToolHost, ToolGate {
     const changes = contract.mode !== "plan";
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes, options.documents),
-      editTool(format, options.watch),
+      editTool(format, options.watch, options.documents !== undefined),
       writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),

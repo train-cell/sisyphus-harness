@@ -203,7 +203,7 @@ async function lookedAt(
 
 const closed = (name: string) => `${name} is not attached: a rule closes it`;
 /** These say what the file is. The model may hear it, because it may read the file. */
-const NO_TEXT = ["ERR_FILE_BINARY", "ERR_FILE_TOO_LARGE", "ERR_PATH_KIND"];
+const NO_TEXT = /^(?:ERR_FILE_BINARY|ERR_FILE_TOO_LARGE|ERR_PATH_KIND|ERR_DOCUMENT_[A-Z_]+)$/;
 /** These say to the person what is in the way, and it is no rule. */
 const NO_RULE = ["ERR_LINE_MISSING", "ERR_TOOL_UNAVAILABLE"];
 
@@ -219,7 +219,7 @@ async function file(
   for (;;) {
     const asked = most === null ? values : { ...values, from, lines: most };
     const { ok, code = "", text } = await options.shows(asked, options.signal);
-    if (!ok && NO_TEXT.includes(code))
+    if (!ok && NO_TEXT.test(code))
       return { text: `${name}: ${text}`, said: `${name} by its name only: ${text}` };
     if (!ok)
       return only(NO_RULE.includes(code) ? `${name} is not attached: ${text}` : closed(name));

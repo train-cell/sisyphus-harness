@@ -56,4 +56,14 @@ describe("a Word file of the project", () => {
     expect(first).toContain("Attached by the person");
     expect(first).toContain("1|Η συνάντηση είναι την Τρίτη.");
   });
+
+  it("that cannot be read is told so to both, and nobody hears of a rule that is none", async () => {
+    const server = await shop.scene([says(text("Δεν ανοίγει."))]);
+    writeFileSync(shop.inProject("χαλασμένο.docx"), "no document");
+    const said = await shop.cli(["run", "Τι λέει το @χαλασμένο.docx"]);
+    expect(said.exit, said.err).toBe(0);
+    expect(said.err).toContain("χαλασμένο.docx by its name only: this document cannot be read");
+    expect(said.err).not.toContain("a rule closes it");
+    expect(heard(server)[0]).toContain("χαλασμένο.docx: this document cannot be read");
+  });
 });
