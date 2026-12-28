@@ -102,17 +102,19 @@ it("a model that does not answer is no answer of the arm", async () => {
 }, 120_000);
 
 it.each([
-  [SETTING, "compaction.json"],
-  [SWITCHES, "flags.json"],
-  ["skill.counting-lines", "SKILL.md"],
+  [SETTING, "compaction.json", 0o600],
+  [SWITCHES, "flags.json", 0o600],
+  ["skill.counting-lines", "SKILL.md", 0],
+  // A skill that can be read, whose organ.json is damaged: the arm must not go on without it.
+  ["skill.counting-lines", "organ.json", 0o600],
 ])(
-  "a version of %s that cannot be read is an error of the arm, and never a task that was done without it",
-  async (part, file) => {
+  "a version of %s that cannot be read (%s) is an error of the arm, and never a task that was done without it",
+  async (part, file, mode) => {
     const server = await shop.modelSays([says(text("Done without the version."))]);
     const parts = version("Διάβασε πρώτα το σφάλμα");
     mkdirSync(join(parts, part));
     // The settings are damaged. Of a skill nobody may read the file.
-    writeFileSync(join(parts, part, file), "{", { mode: part.startsWith("skill.") ? 0 : 0o600 });
+    writeFileSync(join(parts, part, file), "{", { mode });
     const done = await attempt(["--settings", settings(), "--parts", parts]);
     expect(done.exit, JSON.stringify(done)).not.toBe(0);
     expect(done.err).toContain(`${part} cannot be read`);
@@ -120,6 +122,44 @@ it.each([
   },
   120_000,
 );
+
+/** A skill that the program reads: its header, and the words of the skill. */
+const SKILL_TEXT =
+  "---\nname: counting-lines\ndescription: Counts the lines of a file\n---\nCount the lines.\n";
+
+it("a skill folder without its SKILL.md is an error of the arm, even when its organ.json is read", async () => {
+  const server = await shop.modelSays([says(text("Done without the version."))]);
+  const parts = version("Διάβασε πρώτα το σφάλμα");
+  mkdirSync(join(parts, "skill.counting-lines"));
+  writeFileSync(join(parts, "skill.counting-lines", "organ.json"), "{}", { mode: 0o600 });
+  const done = await attempt(["--settings", settings(), "--parts", parts]);
+  expect(done.exit, done.err).not.toBe(0);
+  expect(done.err).toContain("skill.counting-lines cannot be read (no SKILL.md)");
+  expect([done.lines, server.player.requests]).toEqual([[], []]);
+}, 120_000);
+
+it("a skill whose organ.json is damaged is an error of the arm, though its SKILL.md is read", async () => {
+  const server = await shop.modelSays([says(text("Done without the version."))]);
+  const parts = version("Διάβασε πρώτα το σφάλμα");
+  mkdirSync(join(parts, "skill.counting-lines"));
+  writeFileSync(join(parts, "skill.counting-lines", "SKILL.md"), SKILL_TEXT);
+  writeFileSync(join(parts, "skill.counting-lines", "organ.json"), "{", { mode: 0o600 });
+  const done = await attempt(["--settings", settings(), "--parts", parts]);
+  expect(done.exit, done.err).not.toBe(0);
+  expect(done.err).toContain("skill.counting-lines cannot be read (organ.json is not JSON)");
+  expect([done.lines, server.player.requests]).toEqual([[], []]);
+}, 120_000);
+
+it("a skill whose SKILL.md and organ.json can be read goes on, and is not refused", async () => {
+  await shop.modelSays([says(text("Done with the skill."))]);
+  const parts = version("Διάβασε πρώτα το σφάλμα");
+  mkdirSync(join(parts, "skill.counting-lines"));
+  writeFileSync(join(parts, "skill.counting-lines", "SKILL.md"), SKILL_TEXT);
+  writeFileSync(join(parts, "skill.counting-lines", "organ.json"), "{}", { mode: 0o600 });
+  const done = await attempt(["--settings", settings(), "--parts", parts]);
+  expect(done.exit, done.err).toBe(0);
+  expect(done.err).not.toContain("cannot be read");
+}, 120_000);
 
 it("without its settings, or as the baseline without anything learned, it takes no version", async () => {
   await shop.modelSays([says(text("Nobody asks."))]);

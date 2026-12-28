@@ -317,7 +317,7 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 A trial compares two versions of one part, and the two adapters below have no place for them. For that `evals/arena/ours.ts` is the command of a `generic`
 arm: `node evals/arena/ours.ts work --model ID --local --settings DIR --parts {part}`, with `"stdin": "prompt"` and `"usage_dialect": "openai_responses"`. What the
 harness has learned is then read from the second folder and from no store. The first one has the same three files as below. It prints one line with
-the counts for each answer of the model. The arena does not ask such an arm which program it is, so its `version` has to say it.
+the counts for each answer of the model. The arena does not ask such an arm which program it is, so its `version` has to say it. A part that cannot be read stops the arm before its first attempt, and a skill folder without its `SKILL.md`, or with an `organ.json` that is not JSON, does the same: the arm names the part, and no task is done without it.
 
 ### This harness as an arm
 

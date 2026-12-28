@@ -15,7 +15,7 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT } from "../../packages/cli/src/exit.ts";
-import { partsIn } from "../../packages/cli/src/parts/in-use.ts";
+import { type PartShelf, partsIn } from "../../packages/cli/src/parts/in-use.ts";
 import { learnedFor } from "../../packages/cli/src/parts/rules.ts";
 import { otherVersions } from "../../packages/cli/src/parts/skill.ts";
 import { measuredFor } from "../../packages/cli/src/parts/switches.ts";
@@ -123,7 +123,36 @@ async function mustRead(folder: string, modelId: string): Promise<void> {
   await measuredFor({ shelf, modelId, rows: [], note });
   await learnedFor({ shelf, modelId, projectId: "", note });
   await otherVersions(shelf, note);
+  await mustBeWholeSkills(shelf, note);
   if (unread.length > 0) throw new ExperimentError("ERR_ARM_NOT_READY", unread.join("; "));
+}
+
+/**
+ * A skill of a trial is the folder with its SKILL.md: the program that looks for skills passes over any other folder without a word, and so does
+ * the task. An organ.json that is not JSON makes the skill damaged as well. A folder that cannot be read at all is said by `otherVersions`.
+ */
+async function mustBeWholeSkills(shelf: PartShelf, note: (text: string) => void): Promise<void> {
+  for (const id of shelf.ids.filter((name) => name.startsWith("skill."))) {
+    // intentionally ignored: `otherVersions` has said already why this skill cannot be read
+    const part = await shelf.read(id).catch(() => null);
+    if (part === null) continue;
+    const { files } = part;
+    if (!files.has("SKILL.md"))
+      note(`${id} cannot be read (no SKILL.md), so this task goes without it`);
+    const organ = files.get("organ.json");
+    if (organ !== undefined && !isJson(organ))
+      note(`${id} cannot be read (organ.json is not JSON), so this task goes without it`);
+  }
+}
+
+function isJson(bytes: Buffer): boolean {
+  try {
+    JSON.parse(bytes.toString("utf8"));
+    return true;
+  } catch {
+    // intentionally ignored: a file that is not JSON is the answer `false`
+    return false;
+  }
 }
 
 interface How {
