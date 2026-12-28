@@ -328,8 +328,8 @@ export function surfaceRoutes(app: App, server: Server): void {
           kernel.call("kernel.resource_status", {}),
         ]),
       );
-      // intentionally ignored: a file of models with a mistake in it takes the models away, and not the memory, the heat and the disk. The page
-      // of the models says what is wrong with it
+      // A file of models with a mistake in it takes the models away, and not the memory, the heat and the disk.
+      // intentionally ignored: the page of the models says what is wrong with the file
       const models = (await server.ports.modelsNow?.().catch(() => null)) ?? null;
       return { ...measured, machine, free_bytes, models };
     },
