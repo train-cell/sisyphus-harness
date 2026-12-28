@@ -302,8 +302,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   }
   const wanted = textOf(given, "model");
   const story = before === null ? null : await storyOf(system, before.contract.run_id);
+  const isKeptHere = before !== null && story !== null && staysHere(before.contract, story);
   if (called !== null && asTyped.options.model === undefined)
-    mustNotLeave(called, before !== null && story !== null && staysHere(before.contract, story));
+    await mustNotLeave(called, isKeptHere, { file, signal: io.interrupted });
 
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   const scope = wordsOf(given.options.scope);
@@ -378,10 +379,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // computer is no other place.
   const staysByModel =
     given.options["local-only"] === true ||
-    ((byName === undefined || (isAgreed && again?.isLocal === true)) &&
-      before !== null &&
-      story !== null &&
-      staysHere(before.contract, story));
+    ((byName === undefined || (isAgreed && again?.isLocal === true)) && isKeptHere);
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   const one = await chooseForRun({
     system,
@@ -423,10 +421,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   // Several agents have no last answer of one of them, and none of them has the tool web.
   const isForOne = form !== null || allOff.webNow === true || called !== null;
-  const canAsk = origin === undefined && isOn(OWN_TOOL_FLAGS.helper.flag_id, model.info.id, rows);
   const cast = await castFor({
     ...{ file, localOnly, note, goesOn, goal, cwd: io.cwd },
-    chosen: canAsk ? withHelpers(one, described, { localOnly, routing: file.routing }) : one,
+    chosen: one,
     given: isForOne ? { ...given, options: { ...given.options, single: true } } : given,
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
@@ -446,11 +443,20 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ? await withReviewer({ ...all, file, localOnly, caps, note, signal: io.interrupted })
     : { ...all, reviewer: null };
   const { reviewer } = judged;
+  // A question to somebody else opens the way for that question, also in the tasks after it, and for nothing else of the conversation.
+  const mayAsk = origin === undefined && !isPlain && mayAskAgents(kinds);
+  const about = {
+    ...{ file, caps, note, signal: io.interrupted },
+    localOnly: staysHome || (staysByModel && story?.setup?.asks_away !== true),
+  };
+  const hasHelpers = mayAsk && isOn(OWN_TOOL_FLAGS.helper.flag_id, model.info.id, rows);
+  const helped = hasHelpers ? await withHelpers(described, { ...judged, ...about }) : judged.chosen;
   // Several agents have no tool for it, and neither has a run that measures the harness.
   const { chosen, advisor } =
-    way.plan === null && origin === undefined && !isPlain && mayAskAgents(kinds)
-      ? await withAdvisor({ ...judged, file, localOnly, caps, note, signal: io.interrupted })
-      : { ...judged, advisor: null };
+    mayAsk && way.plan === null
+      ? await withAdvisor({ ...about, chosen: helped })
+      : { chosen: helped, advisor: null };
+  const asksAway = judged.chosen.privacy.local_only && !chosen.privacy.local_only;
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
@@ -576,6 +582,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
     ...(advisor === null ? {} : { advisor }),
+    ...(asksAway ? { asksAway } : {}),
     ...(parts === null ? {} : { parts }),
     ...(answerTo === null ? {} : { answerTo }),
     ...(form === null ? {} : { answerSchema: form.schema }),

@@ -2,11 +2,12 @@
  * `advice`: a run asks a stronger model one short question while it works (plan §8.3). The command line, the kernel and both agents are the real
  * ones. stands in: the replay servers, for two real models, which would cost money.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { Changes, learnedOf } from "./support/changes.ts";
 import { startRun } from "./support/cut-off.ts";
 import { flat, runsIn } from "./support/team.ts";
 import { down, many, twoModels } from "./support/two-models.ts";
@@ -74,6 +75,36 @@ describe("advice", () => {
     expect((await contractOf(lead.run_id)).privacy).toEqual({
       ...{ local_only: true, allowed_providers: ["small", "large"] },
     });
+  });
+
+  it("shows the advisor nothing else: no words of the project or of the person, no skill and no state of git", async () => {
+    const { small, large } = await twoModels(
+      shop,
+      [asks(), DONE],
+      [says(text("Το πρώτο."))],
+      ADVISOR,
+    );
+    const own = join(shop.at.home, "instructions/mine.md");
+    mkdirSync(dirname(own), { recursive: true });
+    writeFileSync(own, "ΜΟΝΟ ΓΙΑ ΤΑ ΜΟΝΤΕΛΑ ΜΟΥ\n");
+    mkdirSync(shop.inProject(".agents/skills/secret-skill"), { recursive: true });
+    writeFileSync(
+      shop.inProject(".agents/skills/secret-skill/SKILL.md"),
+      "---\nname: secret-skill\ndescription: d\n---\nx\n",
+    );
+    try {
+      const ran = await shop.cli(["run", "Διάλεξε τρόπο", "-m", "accept-edits"]);
+      expect(ran.exit, flat(ran)).toBe(0);
+    } finally {
+      rmSync(own);
+    }
+    // The model that works has all of it.
+    const others = ["ΜΟΝΟ ΓΙΑ ΤΑ ΜΟΝΤΕΛΑ ΜΟΥ", "Γράφε σύντομα.", "secret-skill", "Git: branch"];
+    for (const words of others) {
+      expect(heard(small, 0)).toContain(words);
+      expect(heard(large, 0)).not.toContain(words);
+    }
+    expect(heard(large, 0)).toContain("> Διάλεξε τρόπο");
   });
 
   it("is given at most three times, also when somebody else goes on with the run", async () => {
@@ -147,6 +178,7 @@ describe("advice", () => {
     shop.models(file);
     const away = await shop.cli(["run", "Κάτι"]);
     expect(away.exit, flat(away)).toBe(0);
+    expect(flat(away)).toContain("the model may ask far/big for advice. It gets the task");
     expect(flat(away)).toContain("far/big is not on this computer");
     expect(toolsOf(small, 1)).toContain("advice");
     expect(await privacy()).toMatchObject({ local_only: false });
@@ -195,5 +227,33 @@ describe("advice", () => {
     shop.models({ ...wrong, routing: { ...wrong.routing, advisor: 3 } });
     const said = await shop.cli(["run", "Κάτι"]);
     expect([said.exit, flat(said)]).toEqual([2, expect.stringContaining("advisor")]);
+  });
+});
+
+describe("what the harness has learned", () => {
+  it("goes to the model that works, and to no advisor", async () => {
+    const other = await Workshop.open({ keepsSecrets: true });
+    try {
+      const LESSON = "Τρέξε τα τεστ με pnpm και όχι με npm";
+      const { small, large } = await twoModels(
+        other,
+        [DONE, asks(), DONE],
+        [says(text("Το πρώτο."))],
+        ADVISOR,
+      );
+      expect((await other.cli(["run", "Κάτι"])).exit).toBe(0);
+      const [first] = await runsIn(other);
+      const { contract } = await other.at.system.call("run.get", { run_id: first?.run_id ?? "" });
+      const changes = await Changes.in(other);
+      const lines = learnedOf(contract.project.project_id, LESSON);
+      await changes.taught("lesson-pnpm", "rule.learned-pnpm", lines);
+      const ran = await other.cli(["run", "Διάλεξε τρόπο", "-m", "accept-edits"]);
+      expect(ran.exit, flat(ran)).toBe(0);
+      expect(heard(small, 1)).toContain(LESSON);
+      expect(large.player.requests).toHaveLength(1);
+      expect(heard(large, 0)).not.toContain(LESSON);
+    } finally {
+      await other.close();
+    }
   });
 });

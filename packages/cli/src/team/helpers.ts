@@ -61,7 +61,7 @@ type At = Pick<HandsOptions, "around" | "env" | "worker"> & {
 };
 
 /** With what somebody below the run works. */
-interface Looking extends Pick<HandsOptions, "planner" | "kinds"> {
+interface Looking extends Pick<HandsOptions, "planner" | "kinds" | "seesOnlyItsGoal"> {
   readonly effort?: Effort;
   readonly most?: Partial<Caps>;
 }
@@ -166,6 +166,8 @@ export class Helpers implements HelperDesk, Beside {
     const step = adviceStep(contract, { ...wanted, changed: [...new Set(changed)] });
     return this.#look(step, below, signal, {
       ...{ planner: advisor, kinds: [], most: { max_turns: ADVICE_TURNS } },
+      // It can work on another computer, and the person has been told what it gets.
+      seesOnlyItsGoal: true,
     });
   }
 
@@ -272,7 +274,7 @@ export class Helpers implements HelperDesk, Beside {
     step: Step,
     run_id: string,
     signal: AbortSignal,
-    { planner, effort, kinds, most = {} }: Looking,
+    { planner, effort, kinds, seesOnlyItsGoal, most = {} }: Looking,
   ): Promise<Helped> {
     const { system, tell, grant, guard } = this.#run;
     const lead = grant.run;
@@ -288,6 +290,7 @@ export class Helpers implements HelperDesk, Beside {
           ...{ env, worker, planner, system, lead, tell },
           ...{ guard: this.#guard, caps: { ...caps, ...most }, until },
           ...(kinds === undefined ? {} : { kinds }),
+          ...(seesOnlyItsGoal === undefined ? {} : { seesOnlyItsGoal }),
         },
         // Only whoever has another model than the run gets a choice of a model of its own.
         { ...step, role: planner === worker ? "worker" : "planner" },

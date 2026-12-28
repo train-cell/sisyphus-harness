@@ -54,7 +54,9 @@ describe("run --plan-with", () => {
     const seen = flat(ran);
     expect(seen).toContain("Σχέδιο: γράψε το νέο.txt.");
     expect(heard(small, 0)).toContain("Σχέδιο: γράψε το νέο.txt.");
-    expect(heard(small, 0)).toContain("Εκτέλεσε το σχέδιο που είναι παραπάνω");
+    expect(heard(small, 0)).toContain(
+      "Εκτέλεσε το σχέδιο που είναι παραπάνω. Το είδα και συμφωνώ.",
+    );
     expect(heard(small, 0)).toContain(`> ${TASK}`);
     expect(readFileSync(shop.inProject("νέο.txt"), "utf8")).toBe("ένα\n");
 
@@ -99,6 +101,9 @@ describe("run --plan-with", () => {
       plan: { run_id: plan?.run_id, model: PLANNER, answer: "Σχέδιο: γράψε το νέο.txt." },
     });
     expect(small.player.requests).toHaveLength(2);
+    // Nobody has read it, so nobody says that they have.
+    expect(heard(small, 0)).not.toContain("Το είδα");
+    expect(heard(small, 0)).toContain("Δεν το έχω διαβάσει");
   });
 
   it("counts both in one budget, and says so when the plan has used it up", async () => {
@@ -174,6 +179,11 @@ describe("run --plan-with", () => {
     expect(wrong.exit).toBe(2);
     const alone = await shop.cli(["run", TASK, "--yes"]);
     expect([alone.exit, flat(alone)]).toEqual([2, expect.stringContaining("--plan-with")]);
+    // Whoever does the work is missing: that is said before the plan costs something.
+    const path = join(shop.at.home, "config/models.json");
+    shop.models({ ...JSON.parse(readFileSync(path, "utf8")), default: null, routing: null });
+    const nobody = await shop.cli(with_plan("--yes"));
+    expect([nobody.exit, flat(nobody)]).toEqual([2, expect.stringContaining("no model is chosen")]);
     expect([large.player.requests.length, small.player.requests.length]).toEqual([asked, 0]);
     expect(existsSync(join(shop.root, "νέο.txt"))).toBe(false);
   });

@@ -89,7 +89,8 @@ most 64 KiB for the words of one prompt and 16 MiB for one message ([source](../
 - **What is not saved yet** goes along as it stands in the window, without what looks like a key, and the model hears that the disk has another text. Its
   tools read and change the file on the disk, so save before you let it change something.
 - **The rules hold as for `read`.** A closed file such as `.env` stays out, also when the editor sends its text, and so does a file outside of the
-  project. A text that has no file yet is not of the project, so no rule closes it: whoever sends it wants it read.
+  project. A text that has no file yet, or an older one out of git, is judged by the name in its address. When no rule closes this name it goes
+  along: whoever sends it wants it read.
 
 The MCP servers in the settings of your editor do not start here, and the conversation names them once. This is a decision too, and the protocol asks for
 the other one. Such a server is a program of its own that no sandbox holds, and the plan lets one start only after a yes of the person that is bound to its

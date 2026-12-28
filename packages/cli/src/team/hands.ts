@@ -3,7 +3,7 @@
  * contract of its own, below the run that leads the task, so the kernel holds it inside of the rights and the limits of that one (decision
  * D32). Everything that it may do is decided as always, and its questions come to the same person.
  */
-import { readProject } from "@harness/importers";
+import { type ProjectSetup, readProject } from "@harness/importers";
 import type { Ended, Errand, Hands, Listening } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import {
@@ -76,6 +76,8 @@ export interface HandsOptions {
   readonly caps?: Partial<Caps>;
   /** Only tools of these kinds, for a helper whose file says so. */
   readonly kinds?: readonly TaskContract["tool_classes"][number][];
+  /** The agent sees its order and nothing else: no words of the project or of the person, no notes, no skill and no state of git. */
+  readonly seesOnlyItsGoal?: true;
   readonly guard: Pick<HelperGuard, "start" | "stop">;
   readonly rooms: Pick<Rooms, "at">;
   /** The last entry of the conversation before the task, or null when the task has begun it. */
@@ -316,7 +318,7 @@ export class KernelHands implements Hands {
     listening: Listening,
     signal: AbortSignal,
   ): Promise<WorkResult> {
-    const { around, system, rooms, tell, lead, aim = null } = this.#options;
+    const { around, system, rooms, tell, lead, aim = null, seesOnlyItsGoal } = this.#options;
     const {
       appHome,
       own,
@@ -333,7 +335,11 @@ export class KernelHands implements Hands {
       folder: word,
     } = around;
     const [model, found] = [await this.#model(name), await readProject(folder)];
-    const setup = word?.allowed(found) ?? found;
+    const forAgent = (words: ProjectSetup): ProjectSetup => ({
+      ...words,
+      ...(hasServers ? {} : { servers: [] }),
+      ...(seesOnlyItsGoal === true ? { instructions: [], skills: [], commands: [] } : {}),
+    });
     const history = await historyOf(system, grant.run, { after });
     const stop = new AbortController();
     const cancel = () => stop.abort(new Cancelled(LEAD_STOPPED));
@@ -355,8 +361,8 @@ export class KernelHands implements Hands {
         aim: { aim, answersPerson: grant.run.session_id === lead.session_id },
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
-        setup: hasServers ? setup : { ...setup, servers: [] },
-        own: hasServers ? own : { ...own, servers: [] },
+        ...{ setup: forAgent(word?.allowed(found) ?? found), own: forAgent(own) },
+        ...(seesOnlyItsGoal === undefined ? {} : { seesOnlyItsGoal }),
         asking: { ...this.#asking, sitting: this.#sitting?.of(title) ?? null },
         note: (text) => note(`${title}: ${text}`),
         // Whoever follows the task sees the questions of its agents, and can answer them.

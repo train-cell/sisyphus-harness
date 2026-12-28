@@ -47,6 +47,7 @@ describe("the list of models for the choice", () => {
       prefer: "balanced",
       planner: null,
       reviewer: null,
+      advisor: null,
     });
     expect(modelsIn(file({ models: ["one/a"], planner: "one/b" })).routing?.planner).toBe("one/b");
     expect(modelsIn(file(undefined)).routing).toBeNull();
