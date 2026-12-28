@@ -79,7 +79,7 @@ export function repairsOf(value: number): FlagSet {
   return new FlagSet("*", [{ ...row, value: { kind: "number", value } }]);
 }
 
-/** The last answer has to be a number and nothing else. */
+/** The last answer has to be a number and nothing else. stands in: the schema of a file, which the command line reads. */
 export const aNumber: AnswerForm = {
   problemIn: (answer) => (/^\d+$/.test(answer) ? null : "the answer: is no number"),
 };

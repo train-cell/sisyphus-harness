@@ -11,7 +11,7 @@ afterEach(killWorkers);
 afterEach(closePlaces);
 afterAll(closeTasks);
 
-/** The seen answers are what the run has given to the form. */
+/** The seen answers are what the run has given to the form. stands in: the schema of a file, which the command line reads. */
 function seeing() {
   const seen: string[] = [];
   const answerForm: AnswerForm = {
