@@ -97,7 +97,7 @@ A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would
 
 **What stops it.** Everything that would leave is read: every file as it would be after each single commit, names of files, links, messages, reports,
 and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1, and you read the file, the line and
-the kind. For something in a message you read the commit too. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
+the kind. For something in a message you read the commit too. A database that this Python cannot open in memory counts as unreadable, which is named like a damaged file. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
 
 | It looks for | From where it knows it |
 | --- | --- |

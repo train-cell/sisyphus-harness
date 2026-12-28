@@ -174,6 +174,27 @@ def test_a_database_without_the_person_is_left_alone(tmp_path: Path) -> None:
     assert looked(database(tmp_path, *rows)) == []
 
 
+def test_a_build_of_python_without_deserialize_counts_a_database_as_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Some builds of Python leave out `Connection.deserialize`. Then the database cannot be read,
+    and that is one more unreadable file, not a crash of the export."""
+    data = database(tmp_path, ("somebody", "βόλος"))
+    real = sqlite3.connect
+
+    class Without:
+        def __init__(self, held: sqlite3.Connection) -> None:
+            self._held = held
+
+        def __getattr__(self, name: str) -> object:
+            if name == "deserialize":
+                raise AttributeError("'sqlite3.Connection' object has no attribute 'deserialize'")
+            return getattr(self._held, name)
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *args, **kwargs: Without(real(*args, **kwargs)))
+    assert "unreadable" in {one.rule for one in looked(data, path="assets/a.db")}
+
+
 def array(text: str) -> bytes:
     """As `numpy.save` writes an array of texts."""
     about = f"{{'descr': '<U{len(text)}', 'fortran_order': False, 'shape': (1,), }}\n".encode()
