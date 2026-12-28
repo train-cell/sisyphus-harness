@@ -266,6 +266,29 @@ export const en = {
   statusNoneLoaded: "No model is in memory.",
   statusNoTime: "no time planned",
   statusMoreJobs: "There are more on the computer.",
+  statusNoProgram:
+    "None begins by itself now, because the lasting program does not run: daemon start, at the computer.",
+  away: {
+    on: "Turn it on for ten hours",
+    onWhy:
+      "The computer stays awake and your scheduled jobs can begin. It gives no right to anything: what needs your yes waits for you.",
+    off: "Turn it off",
+    offWhy:
+      "The computer may fall asleep then. A time or a limit that you have chosen at the computer is gone.",
+    offYes: "Yes, turn it off",
+    offNo: "Leave it on",
+    readsOnly: "This phone only reads. Turn it on or off at the computer.",
+    battery: (percent: number | null) =>
+      percent === null
+        ? "It was not turned on: the battery of the computer cannot be read."
+        : `It was not turned on: the battery has ${Math.round(percent)} %, and it needs 20 % or more.`,
+    told: {
+      on: "Away mode is on.",
+      off: "Away mode is off.",
+      refused: "The computer did not take it. Nothing was changed.",
+      unknown: "Nobody knows whether it was done. What stands above is read again.",
+    },
+  },
   channels: {
     off: "Switched off",
     not_paired: "On, and not paired with an account yet",
@@ -583,6 +606,29 @@ export const el: Words = {
   statusNoneLoaded: "Κανένα μοντέλο δεν είναι στη μνήμη.",
   statusNoTime: "χωρίς προγραμματισμένη ώρα",
   statusMoreJobs: "Υπάρχουν και άλλες στον υπολογιστή.",
+  statusNoProgram:
+    "Καμία δεν ξεκινά τώρα μόνη της, γιατί το συνεχές πρόγραμμα δεν τρέχει: daemon start, στον υπολογιστή.",
+  away: {
+    on: "Άνοιξέ την για δέκα ώρες",
+    onWhy:
+      "Ο υπολογιστής μένει ξύπνιος και μπορούν να ξεκινούν οι προγραμματισμένες δουλειές σου. Δεν δίνει κανένα δικαίωμα: ό,τι θέλει το ναι σου σε περιμένει.",
+    off: "Κλείσε την",
+    offWhy:
+      "Ο υπολογιστής μπορεί τότε να κοιμηθεί. Αν διάλεξες στον υπολογιστή άλλη ώρα ή κάποιο όριο, χάνονται.",
+    offYes: "Ναι, κλείσε την",
+    offNo: "Άφησέ την ανοικτή",
+    readsOnly: "Αυτό το τηλέφωνο μόνο διαβάζει. Άνοιξέ την ή κλείσε την στον υπολογιστή.",
+    battery: (percent: number | null) =>
+      percent === null
+        ? "Δεν άνοιξε: η μπαταρία του υπολογιστή δεν μπορεί να διαβαστεί."
+        : `Δεν άνοιξε: η μπαταρία έχει ${Math.round(percent)} %, και χρειάζεται τουλάχιστον 20 %.`,
+    told: {
+      on: "Η λειτουργία απουσίας είναι ανοικτή.",
+      off: "Η λειτουργία απουσίας είναι κλειστή.",
+      refused: "Ο υπολογιστής δεν το δέχτηκε. Δεν άλλαξε τίποτα.",
+      unknown: "Κανείς δεν ξέρει αν έγινε. Αυτό που γράφει πιο πάνω διαβάζεται ξανά.",
+    },
+  },
   channels: {
     off: "Κλειστό",
     not_paired: "Ανοιχτό, χωρίς συνδεδεμένο λογαριασμό ακόμα",

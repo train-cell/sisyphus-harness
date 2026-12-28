@@ -1,16 +1,17 @@
 /**
- * The status of the computer on a phone (plan H15 "Mobile"), read only: each fact in words with its sign, a number that nobody measured said
+ * The status of the computer on a phone (plan H15 "Mobile"), and its switch of away mode (§13): each fact in words with its sign, a number that nobody measured said
  * so, and a part that cannot be read said for itself alone. The kernel, its calendar, its away mode and its switches are real.
  */
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
 import { API_VERSION, type PhoneStatus } from "../../../packages/bff/src/wire.ts";
 import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, dataOf, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
 import { proposeJobOf, saveJobOf } from "../../../packages/cli/src/work/jobs.ts";
+import { batteryOf, homeWithBattery } from "../../../packages/cli/test/support/battery.ts";
 import { SystemClock } from "../../../packages/cron/src/index.ts";
-import { expect, isAccessible, prefers, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
 import { phoneIn } from "./support/phone.ts";
 
 const IN_TIME = { timeout: 20_000 };
@@ -55,7 +56,7 @@ test.describe("the status on a phone", () => {
       .locator(".card")
       .filter({ has: phone.getByRole("heading", { name: title, exact: true }) });
 
-  test("every part says how it is in words, with a sign, and there is nothing to press", async ({
+  test("every part says how it is in words, with a sign, and a phone that only reads has nothing to press", async ({
     context,
   }) => {
     await prefers(context, { language: "en" });
@@ -80,6 +81,8 @@ test.describe("the status on a phone", () => {
     await expect(phone.getByText("You can read the switch here.")).toBeVisible();
     await expect(block(phone, "Models that answer on this computer")).toContainText("qwen3-coder");
     await expect(block(phone, "Next scheduled jobs")).toContainText("Pills");
+    // The program that begins the jobs does not run in this home, and a list without that word would promise what does not happen.
+    await expect(block(phone, "Next scheduled jobs")).toContainText("None begins by itself now");
     // What the job says is for the page of the computer: a phone that somebody finds does not tell it.
     await expect(phone.getByText("Take the pills")).toHaveCount(0);
     await expect(block(phone, "Messaging channel")).toContainText("Connected");
@@ -238,6 +241,112 @@ test.describe("the status on a phone", () => {
     });
     const asked = dataOf<PhoneStatus>(await (await Signed.signIn(server)).get("/mobile/status"));
     expect(asked.channel).toBe("off");
+    await phone.close();
+  });
+});
+
+test.describe("the switch of away mode on a phone", () => {
+  let lab: Lab;
+  const card = (phone: Page) =>
+    phone
+      .locator(".card")
+      .filter({ has: phone.getByRole("heading", { name: /^(?:Away mode|Λειτουργία απουσίας)$/ }) });
+  const says = () => lab.at.owner.call("kernel.away_mode_status", {});
+  const opened = async (context: BrowserContext, name: string, acting = true) => {
+    const { cert, key } = testCertificate();
+    const home = { address: "127.0.0.1", port: 0, cert, key };
+    const server = await lab.serve({ page: await readPage(PAGE_FOLDER), home });
+    const phone = await phoneIn(context, server, name, acting);
+    await phone.getByRole("button", { name: "Status" }).click();
+    await expect(card(phone)).toContainText("Off", IN_TIME);
+    return phone;
+  };
+  test.beforeAll(async () => {
+    lab = Lab.in((await homeWithBattery()).at);
+  });
+  test.beforeEach(async ({ context }) => {
+    await prefers(context, { language: "en" });
+    await batteryOf(lab.at, 80);
+    await lab.at.owner.call("kernel.away_mode_set", { until_utc: null });
+  });
+  test.afterAll(async () => {
+    await closeServers();
+    await lab.close();
+  });
+
+  test("turns it on with one press, and off after a question, with the keyboard too", async ({
+    context,
+  }) => {
+    const phone = await opened(context, "Away phone");
+    const box = card(phone);
+    await expect(box).toContainText("It gives no right to anything");
+    await isAccessible(phone);
+    await box.getByRole("button", { name: "Turn it on for ten hours" }).click();
+    await expect(box.getByRole("status")).toHaveText("Away mode is on.", IN_TIME);
+    await expect(box).toContainText(/On, until \d/);
+    expect((await says()).may_run).toEqual(["cron"]);
+
+    const off = box.getByRole("button", { name: "Turn it off", exact: true });
+    await off.focus();
+    await phone.keyboard.press("Enter");
+    // The question asks before anything ends, and what lies under the finger is the answer that changes nothing.
+    await expect(box.getByRole("button", { name: "Leave it on" })).toBeFocused();
+    await isAccessible(phone);
+    await phone.keyboard.press("Enter");
+    await expect(off).toBeFocused();
+    expect((await says()).is_on).toBe(true);
+    await off.click();
+    await box.getByRole("button", { name: "Yes, turn it off" }).click();
+    await expect(box.getByRole("status")).toHaveText("Away mode is off.", IN_TIME);
+    await expect(box.getByRole("button", { name: "Turn it on for ten hours" })).toBeFocused();
+    expect((await says()).is_on).toBe(false);
+    await phone.close();
+  });
+
+  test("says why it did not begin, and what nobody knows after a line that broke", async ({
+    context,
+  }) => {
+    await batteryOf(lab.at, 19);
+    const phone = await opened(context, "Low phone");
+    const box = card(phone);
+    const on = box.getByRole("button", { name: "Turn it on for ten hours" });
+    await on.click();
+    await expect(box.getByRole("status")).toContainText("the battery has 19 %", IN_TIME);
+    await batteryOf(lab.at, 80);
+    // The computer has done it, and its answer is lost on the way.
+    await phone.route("**/api/v1/mobile/away", async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await on.click();
+    await expect(box.getByRole("status")).toContainText(
+      "Nobody knows whether it was done",
+      IN_TIME,
+    );
+    await expect(box).toContainText(/On, until \d/, IN_TIME);
+    await phone.unrouteAll({ behavior: "ignoreErrors" });
+    await phone.close();
+  });
+
+  test("is not there on a phone that only reads, which says where it is, and it fits 320 pixels in Greek", async ({
+    context,
+  }) => {
+    const reader = await opened(context, "Reading phone", false);
+    await expect(card(reader)).toContainText("This phone only reads.");
+    await expect(card(reader).getByRole("button")).toHaveCount(0);
+    await reader.close();
+    const phone = await opened(context, "Narrow phone");
+    await phone.setViewportSize({ width: 320, height: 640 });
+    await phone.getByRole("button", { name: "Ελληνικά" }).click();
+    await card(phone).getByRole("button", { name: "Άνοιξέ την για δέκα ώρες" }).click();
+    await expect(card(phone).getByRole("status")).toHaveText(
+      "Η λειτουργία απουσίας είναι ανοικτή.",
+      IN_TIME,
+    );
+    await card(phone).getByRole("button", { name: "Κλείσε την", exact: true }).click();
+    await expect(card(phone)).toContainText("Ο υπολογιστής μπορεί τότε να κοιμηθεί.");
+    await isAccessible(phone);
+    await fitsIn(phone);
     await phone.close();
   });
 });

@@ -1,11 +1,12 @@
 /**
- * What the computer says about itself, read only (plan H15): the server, away mode, the kill switch, memory and graphics, the models that
- * answer, the next jobs and the channel. Changing any of these stays at the computer, so this page has no button for it. A number that
- * nobody has measured is said so, and never shown as 0.
+ * What the computer says about itself (plan H15): the server, away mode, the kill switch, memory and graphics, the models that answer, the next
+ * jobs and the channel. A phone that may act switches away mode here (§13). Changing any other of these stays at the computer, so this page has
+ * no button for it. A number that nobody has measured is said so, and never shown as 0.
  */
 import type { PhoneStatus } from "@harness/bff/wire";
 import type { ReactNode } from "react";
 import { exposed } from "../ui/text.ts";
+import { AwaySwitch } from "./away.tsx";
 import { timeIn, useLive } from "./context.ts";
 import { State } from "./icons.tsx";
 import { usePolled, whyNotRead } from "./poll.ts";
@@ -15,7 +16,7 @@ const GIGABYTE = 1_073_741_824;
 
 export function Status() {
   const { words, language } = useLive();
-  const { data, failure } = usePolled<PhoneStatus>("/mobile/status", EVERY_MS);
+  const { data, failure, reload } = usePolled<PhoneStatus>("/mobile/status", EVERY_MS);
   const measured = (percent: number | null, say: (percent: number) => string): string =>
     percent === null ? words.statusNotMeasured : say(Math.round(percent));
 
@@ -39,13 +40,16 @@ export function Status() {
         <>
           <Part label={words.statusAway} of={data.away}>
             {(away) => (
-              <State sign={away.is_on ? "ok" : "off"}>
-                {away.is_on && away.until_utc !== null
-                  ? `${words.statusOn}, ${words.statusUntil(timeIn(language, away.until_utc))}`
-                  : away.is_on
-                    ? words.statusOn
-                    : words.statusOff}
-              </State>
+              <>
+                <State sign={away.is_on ? "ok" : "off"}>
+                  {away.is_on && away.until_utc !== null
+                    ? `${words.statusOn}, ${words.statusUntil(timeIn(language, away.until_utc))}`
+                    : away.is_on
+                      ? words.statusOn
+                      : words.statusOff}
+                </State>
+                <AwaySwitch away={away} onDone={reload} />
+              </>
             )}
           </Part>
           <Part label={words.statusKill} of={data.switches} help={words.statusReadOnly}>
@@ -121,6 +125,9 @@ export function Status() {
                     ))}
                   </ul>
                   {more ? <p className="help">{words.statusMoreJobs}</p> : null}
+                  {data.program === false ? (
+                    <State sign="warn">{words.statusNoProgram}</State>
+                  ) : null}
                 </>
               )
             }

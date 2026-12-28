@@ -1,14 +1,15 @@
 /**
- * What a paired phone asks beside the routes that it shares with the page of this computer (plan H15 "Mobile"): one look at the status, and
- * the words of a recording. The status has the few facts that the phone shows and nothing else: whoever finds the phone reads no reason,
+ * What a paired phone asks beside the routes that it shares with the page of this computer (plan H15 "Mobile"): one look at the status, the
+ * switch of away mode (§13), and the words of a recording. The status has the few facts that the phone shows and nothing else: whoever finds the phone reads no reason,
  * no goal of a job, no path and no cost in it.
  */
-import { textIn } from "../body.ts";
+import { KernelError } from "@harness/protocol";
+import { boolIn, textIn } from "../body.ts";
 import { ApiError, badRequest } from "../errors.ts";
-import { read } from "../kernel.ts";
+import { change, read } from "../kernel.ts";
 import type { ModelsNow } from "../models-now.ts";
 import type { Session } from "../sessions.ts";
-import type { Heard, PhoneStatus } from "../wire.ts";
+import type { Heard, PhoneAway, PhoneStatus } from "../wire.ts";
 import { actsNow } from "./acting.ts";
 import { of } from "./setup.ts";
 import { type App, answer, route, type Server } from "./web.ts";
@@ -16,6 +17,10 @@ import { type App, answer, route, type Server } from "./web.ts";
 /** So many jobs stand on the page of a phone. */
 const MOST_JOBS = 5;
 const JOBS_READ = 100;
+/** A night: what away mode takes everywhere when nobody names a time. */
+const AWAY_MS = 10 * 3_600_000;
+/** The lock of the lasting program (`packages/cli/src/daemon/lock.ts`). */
+const LASTING_PROGRAM = { kind: "resource", name: "daemon" } as const;
 /** Base64 letters of one recording: a minute of a wav with 16,000 to 24,000 samples a second. */
 const LONGEST_SOUND = 3_880_000;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -39,7 +44,7 @@ function loadedIn(now: ModelsNow | null): string[] | null {
 export function phoneRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/mobile/status", async (c, session) => {
     const line = session.kernel;
-    const [away, switches, machine, models, loaded, jobs, channel] = await Promise.all([
+    const [away, switches, machine, models, loaded, jobs, channel, holder] = await Promise.all([
       part(() => read(line, (kernel) => kernel.call("kernel.away_mode_status", {}))),
       part(() => read(line, (kernel) => kernel.call("guards.killswitch_status", {}))),
       part(() => read(line, (kernel) => kernel.call("kernel.resource_status", {}))),
@@ -47,6 +52,7 @@ export function phoneRoutes(app: App, server: Server): void {
       part(async () => loadedIn((await server.ports.modelsNow?.()) ?? null)),
       part(() => read(line, (kernel) => kernel.call("cron.list", { limit: JOBS_READ }))),
       part(() => of(server, "channelState")()),
+      part(() => read(line, (kernel) => kernel.call("guards.lock_holder", LASTING_PROGRAM))),
     ]);
     const on = (jobs?.items ?? []).filter(({ enabled }) => enabled);
     const timeOf = (utc: string | null | undefined) =>
@@ -72,8 +78,23 @@ export function phoneRoutes(app: App, server: Server): void {
         more: on.length > MOST_JOBS || jobs.next_cursor !== null,
       },
       channel,
+      program: holder && holder.holder !== null,
     };
     return answer(c, status);
+  });
+
+  route(app, server, "POST", "/api/v1/mobile/away", async (c, session, input) => {
+    if (!(await actsNow(server, session)))
+      throw new ApiError(403, "ERR_DENIED", "this phone only reads, so it switches nothing");
+    const enabled = boolIn(input.fields, "enabled");
+    const done = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "phone-away", enabled },
+      "asks",
+      () => switchAway(session, input.commandId, enabled),
+    );
+    return answer(c, done);
   });
 
   // Listening is work of this computer, so one recording of a session is heard at a time.
@@ -109,4 +130,30 @@ export function phoneRoutes(app: App, server: Server): void {
     );
     return answer(c, heard);
   });
+}
+
+/** The mode gives no right to anything. One that is on already is what the person chose, a longer time or other work, and it stays. */
+async function switchAway(
+  { kernel: line }: Session,
+  command_id: string,
+  enabled: boolean,
+): Promise<PhoneAway> {
+  const now = async (refused: PhoneAway["refused"] = null): Promise<PhoneAway> => {
+    const { is_on, until_utc } = await read(line, (kernel) =>
+      kernel.call("kernel.away_mode_status", {}),
+    );
+    return { is_on, until_utc, refused };
+  };
+  if (enabled && (await now()).is_on) return now();
+  const wish = enabled
+    ? { until_utc: new Date(Date.now() + AWAY_MS).toISOString(), may_run: ["cron" as const] }
+    : { until_utc: null };
+  try {
+    await change(line, (kernel) => kernel.call("kernel.away_mode_set", { command_id, ...wish }));
+  } catch (error) {
+    if (!(error instanceof KernelError && error.code === "ERR_AWAY_REFUSED")) throw error;
+    const { machine } = await read(line, (kernel) => kernel.call("kernel.resource_status", {}));
+    return now({ battery_percent: machine.battery_percent });
+  }
+  return now();
 }
