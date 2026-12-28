@@ -150,6 +150,21 @@ describe("the effort of a task", () => {
     expect(new Set(said)).toEqual(new Set(["high"]));
   });
 
+  it("stays the one of a team when its program was killed and another one goes on", async () => {
+    await shop.cli(["flags", "set", "orchestration.parallel", "on"]);
+    const touch = JSON.stringify({ command: "touch γ.txt" });
+    const call = openaiSse([piece(0, "c1", "bash", touch)], "tool_calls", USE);
+    const server = await thinker(THREE, [call, call, DONE]);
+    const parts = ["--part", "one: write one/x.txt", "--part", "two: write two/x.txt"];
+    const words = ["--mode", "accept-edits", "--effort", "max", ...parts];
+    const run_id = await cutOff(shop, "Γράψε δύο", undefined, words);
+    const before = efforts(server).length;
+    await shop.cli(["resume", run_id]);
+    await shop.cli(["flags", "set", "orchestration.parallel", "off"]);
+    expect(efforts(server).length).toBeGreaterThan(before);
+    expect(new Set(efforts(server))).toEqual(new Set(["high"]));
+  }, 60_000);
+
   it("is the least one for the review that answers a question about a command, and never a silent none", async () => {
     await shop.cli(["flags", "set", "trust.auto_review", "on"]);
     const command = JSON.stringify({ command: "sh φτιάξε.sh" });
