@@ -21,8 +21,16 @@ use std::fmt;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
-/// The headers of an answer that somebody needs: its form, its number for a question to the provider, and its limits.
-const SHOWN_HEADERS: [&str; 4] = ["content-type", "retry-after", "request-id", "x-request-id"];
+/// The headers of an answer that somebody needs: its form, its number for a question to the provider, its limits, and whether and when
+/// to ask again.
+const SHOWN_HEADERS: [&str; 6] = [
+    "content-type",
+    "retry-after",
+    "retry-after-ms",
+    "x-should-retry",
+    "request-id",
+    "x-request-id",
+];
 const SHOWN_BEGINNINGS: [&str; 2] = ["anthropic-ratelimit-", "x-ratelimit-"];
 
 /// What a caller asks for.
