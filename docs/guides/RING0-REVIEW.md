@@ -422,6 +422,7 @@ last commit, so this commit needs you too, and deleting the file without a commi
 
 - [ ] The live gate of M4 has passed: E6 with a real model, and one accepted improvement on unseen tasks.
 - [ ] No open branch changes Ring 0, or I accept that landing it means sealing again.
+- [ ] Every row of part 7 has its second reader, and the commits at its end have two.
 - [ ] I have decided about each row of "Whether the list is whole".
 - [ ] What waits for me in `docs/HANDOFF.md` is decided, every repair of Ring 0 has had its two reviews, and `.github/CODEOWNERS` names my account.
 - [ ] `git status` is empty, I have written the commit down, and `scripts/check.sh --full`, `scripts/gate.py M4` and `scripts/trace.py` are green on it.
@@ -433,3 +434,50 @@ last commit, so this commit needs you too, and deleting the file without a commi
 - [ ] `--verify` says "Ring 0 matches its seal", and the first screen says `sealed` after a new start of the kernel.
 - [ ] I changed a file as a trial: it was noticed, and its commit was refused.
 - [ ] Only now, and only if I want it: `sisyphus evolve auto on`.
+
+## 7. The changes since main, and what their first reader says
+
+Read on 2026-12-28, from main (`3c453c45a`) to `build/next-10` (`fc16d53d8`): 157 commits, without the merges, change a file of the list as
+it is now. A build
+agent that had written none of them has read them. **The second reader is still missing, and that one is somebody else.** Read the code first and
+this page after it, because a verdict that you have seen is hard to forget.
+
+Four questions stood at each change: does a right get wider, can the text of a stranger or a model reach something new, what stays when the program
+is killed in the middle, and does a test turn red without the rule. The last one was tried and not believed: 42 rules were taken out of the code by
+hand, one after the other, and the tests around each were run. Two were missed by all of them and have a test now (`c6d8e9084`, `7ba597822`).
+
+| What | Commits | What is possible now that was not before | Verdict, and where to look | What turns red without it |
+|---|---|---|---|---|
+| A third form of provider, `/v1/responses` | `7e4443871` `898c58d17` `055c4e50e` | the kernel sends one more kind of body to the provider that the owner has set up | in order. The broker takes only the members that the harness writes (`secrets/broker/responses.rs:11`), only tools that are functions, and nothing that the provider would keep. No new address: the path is built from the one of the owner (`provider/grants.rs:197`) | `tests/broker_responses.rs`, all six; 10 rules taken out |
+| Pictures and levels of effort | `75b1386cc` `8d522a09e` | a picture goes to a model | in order. Only to a model of which the owner has said what one costs at most (`grants.rs:158`), so the budget holds it. The level of effort is not a right: it costs only what the answer costs | `provider::grants`; 3 rules taken out |
+| Requests that are open now, and lost workers | `89dd917ef` `924f778ab` `e2b0af13f` `203fad33c` `b22052456` `1238c5f4f` `a8b15dcce` `3722bed87` | the owner sees how many requests a provider has | **two faults, repaired.** A worker that was gone still took bytes out of its answer (`dee79aa63`), and a test had been red since `b22052456` because its worker gave no sign of life (`25f7504b7`) | `provider::tests`, `lost_worker*.rs`; 2 rules taken out |
+| The spans of a run for a collector of the owner | `00bc1c33b` `1a8ee8212` `7ae8f7523` `c2ac9be6b` `402af100f` | the first content that leaves the computer without being a question to a model | in order. Only the owner's connection, only the parcel whose digest the owner has seen (`methods/trace.rs:180`), never a run that is held to this computer (`:108`), only a plain address (`secrets/broker/grant.rs:146`). The intent is written first, so a kernel that dies sends nothing twice | `trace_export*.rs`, `tests/broker.rs`; 5 rules taken out |
+| Whoever only looks is not asked | `3820b91e9` `2ff18ece6` `edcce3b48` `e91c5e557` | **wider on purpose:** patterns, lines of a file, versions and branches pass without a question, for a model too | in order. A pattern counts as every name that a shell could make of it, and such a command runs in a sandbox that writes nothing (`permission/sandbox.rs:54`), so a wrong word of the judge opens no file. `which-version` had two comments that contradicted each other (`ce746b44c`) | `tests/looking.rs`, `tests/scope.rs`; 2 rules taken out |
+| What a command reads or changes | `7273d8ff3` `6afbedcb1` `619265f7e` | the kernel tells the program which files a command names | in order, it is only said and decides nothing. **One fault beside it, repaired:** under `accept-edits` a file that no undo brings back was written over without a question (`4387d299f`, D113) | `tests/scope.rs`; for the repair `tests/permission.rs` and `accept-edits.test.ts` |
+| Secrets of a release | `5f299ccf0` `a6be43487` | nothing: a release cannot keep secrets in memory any more | in order | nothing in a test: the code of the store in memory is not in the build of a release (`secrets/mod.rs:7`) |
+| A change of the core and its record | `1000b16e0` `ff98825e3` `2ac00de19` `adf56266f` `3287c5385` | a change of the core follows what a person merges in git, and nobody else lets it in | in order (`rollout.rs:349`, `:665`; `core_base.rs:57`). Known: switching to another branch in the checkout while such a change waits gives it up | `core_merged.rs`; 4 rules taken out, and one of them nobody had missed: a receipt is shown only behind a word that the kernel has written |
+| The judge of the core | the commits with `M5.3 §10.8`, `§13` and `H10` | the code of a change, written by a model, runs on this computer | in order: it runs behind a wall that is tried before it is used (`core/wall.py:293`), without the words of the person, and nobody of it stays at work (`core/left.py:149`). **One fault, repaired:** a receipt still counted after a change of `python/harness_protocol`, which the judge loads before any wall stands (`ae325e554`) | `python/tests/harness_eval/core`; 11 rules taken out, and one of them nobody had missed: an old test has to pass each time, not only the last |
+| The warden | `e2f126746` `df716cefb` | nothing | in order. Whoever is shown no process for five minutes leaves the folder to the next kernel and does not guess | `sandbox::warden` |
+| A kernel that cannot write, a home of another version | `99a60a892` `80f20bad4` | nothing | in order. What was missing is there now: a file that is closed for the kernel has a code of its own, `ERR_FILE_CLOSED` (`367799cd1`) | `startup.rs` |
+| The text of a document of a stranger | `7079c4aec` `ec97325f1` `fc3fca6e2` `6271921da` `5fd18ef86` `89c486583` | a new library, pypdf, reads what a stranger has written, behind a wall of its own | in order. What builds that wall was not on the list, and is now (`8b0e16824`) | `scripts/tests/test_ring0_sources.py` |
+| The hub: a plugin or a skill of a stranger | the commits with `M8.6 §12` | a person can look at a part from a folder and copy it | in order. It reads and copies, and starts nothing. What it warns about is a search for known shapes, as `hub/concerns.ts` says itself, and holds nobody | `packages/organ-sdk/test/hub`; 5 rules taken out |
+| Checks, packaging and the setup of the tests | `92d75fbf4` `6817ea089` `2609b9041` `bc00278c0` `7cfef4129` `6feaefe19` `bedc277f4` `8c8380f8c` `20c73321f` `2acc6ca7e` `b6d212362` | nothing. A check that was silent says no now | in order. No test of the core has lost an assertion since main (three were written anew, and ask the same or more) | `scripts/tests` |
+| Tests only | `f4c79ed00` `bf4a8d040` `e8fc2a998` | nothing | in order | |
+
+**Protected changes whose title does not say so.** Of the 157 titles 124 have no "(Ring 0)" in them. Most belong to the judge (`M5.3`), where
+nobody looks for anything else. These a reader of the titles would pass over:
+
+| Commit | What it changes on the list | Verdict |
+|---|---|---|
+| `5c6987bf5` | `Cargo.toml` and `Cargo.lock`: `tree-sitter-go` 0.25.0, a parser in C | in order. Only the program `harness-code` holds it, which runs in the sandbox of a run. The kernel does not |
+| `5a3211136` | the same files: `tree-sitter-language` 0.1.9 | in order, it was in the lock file before, below the other parsers |
+| `8ce0ef89f` | the method table of the kernel: a search in the code says which endings are read | in order |
+| `e3edfef23` `2c77f0ff2` `a5dc069ec` `1c57d9b41` | `pnpm-lock.yaml`: `parse5` 8.1.1 with `entities`, and `jpeg-js` 0.4.4 | in order. None has a script that runs when it is installed. The decoder of pictures has a limit for points and memory |
+| `1553ce173` `b26da54c7` | the judge, inside of a commit about something else | in order |
+| `b6d212362` | a script that only lists functions | in order |
+
+**What the first reader has written, and nobody else has read:** `25f7504b7` `dee79aa63` `8b0e16824` `ae325e554` `ce746b44c` `6f63a6b65` `367799cd1`
+`4387d299f` `c6d8e9084` `7ba597822`. For these the first reader is missing too.
+
+**What was not read line by line:** the tests of the core. Their list was compared with main for assertions that are gone, limits that are higher and
+tests that are left out, and a part of them was read.
