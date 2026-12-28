@@ -538,3 +538,28 @@ def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) 
     subprocess.run(["/usr/bin/cc", *options, libraries / "main.c", "-o", program], check=True)
     said = subprocess.run([program], capture_output=True, text=True, check=True).stdout
     assert said == "/cargo/main.c\n"
+
+
+def test_a_program_is_the_same_wherever_it_was_built(tmp_path: Path) -> None:
+    """A library in C that is always compiled with notes for a debugger, as `ring` is, brings the
+    name of its folder to the linker. The notes go, and the number of the program was made of them.
+    """
+    made = []
+    for name in ("a", "another folder with a longer name"):
+        root = tmp_path / name
+        root.mkdir()
+        given = {"HOME": str(tmp_path), "CARGO_HOME": "", "RUSTUP_HOME": ""}
+        environ = without_folders(other_names(root, root / "target", given), given)
+        (root / "one.c").write_text("int one(void) { return 1; }\n", encoding="utf-8")
+        text = 'extern "C" { fn one() -> i32; }\nfn main() { println!("{}", unsafe { one() }); }\n'
+        (root / "main.rs").write_text(text, encoding="utf-8")
+        c_flags = shlex.split(environ["CFLAGS"])
+        compiled = ["/usr/bin/cc", *c_flags, "-g", "-c", root / "one.c", "-o", root / "one.o"]
+        subprocess.run(compiled, check=True)
+        rust_flags = [*environ["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"), "-Cstrip=symbols"]
+        linked = ["rustc", *rust_flags, f"-Clink-arg={root / 'one.o'}", root / "main.rs"]
+        subprocess.run([*linked, "-o", root / "program"], check=True)
+        said = subprocess.run([root / "program"], capture_output=True, text=True, check=True)
+        assert said.stdout == "1\n"
+        made.append((root / "program").read_bytes())
+    assert made[0] == made[1]
