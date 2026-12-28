@@ -284,6 +284,28 @@ def test_a_migration_that_fails_on_the_real_ledger_gives_back_the_old_version(
     assert not (life.place / "state" / "journal.json").exists()
 
 
+def test_a_ledger_that_the_old_version_cannot_read_comes_back_from_the_backup(
+    life: Life, releases: dict[str, Archive]
+) -> None:
+    """The new kernel has migrated the ledger, and then it does not open it any more."""
+    steps = steps_before_the_migration(life, releases["0.1.1"])
+    archive, sums = releases["0.1.1"]
+    words = ("upgrade", "--place", life.place, "--archive", archive, "--sums", sums)
+    life.run(LIFECYCLE, *words, cut=("kill", steps))
+    life.open_home()
+    life.works("after the switch")
+    assert newest(life.ledger) == NOW
+    spoil_a_migration(life)
+    done = life.upgrade(releases["0.1.1"], "--resume")
+    assert done.code == 2 and "ERR_MIGRATION" in done.err and "0.1.0 runs again" in done.err
+    assert life.version() == "0.1.0" and not (life.place / "versions" / "0.1.1").exists()
+    assert newest(life.ledger) == NOW - 1 and life.sessions() == {"before"}
+    # What was done with the new version is kept, and the person hears where, and what ends with it.
+    [kept] = life.copies("before-rollback")
+    assert life.sessions(kept) == {"before", "after the switch"} and str(kept) in done.err
+    assert "all open approvals end" in done.err and "no paired device acts for you" in done.err
+
+
 def steps_before_the_migration(life: Life, archive: Archive) -> int:
     """The number of the first step after the switch, from a whole run on a copy of this life."""
     from installed import steps_of

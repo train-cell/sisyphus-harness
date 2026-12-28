@@ -444,8 +444,11 @@ def _go_back_after(place: Path, journal: Journal, why: str) -> Refused:
     end_journal(place)
     where = "".join(f"; the ledger as it was then is in {name}" for name in kept)
     if kept:
-        # The kernel sees that the ledger came back, and lets no yes work twice.
-        where += "; the questions that waited for you end, and a run that goes on asks again"
+        # The kernel sees that the ledger came back (`approvals.mark`), and lets no yes work twice.
+        where += (
+            "; all open approvals end, also a yes that was not used yet, and no paired device acts "
+            "for you until you say so again. A run that goes on asks again"
+        )
     return Refused("ERR_MIGRATION", f"{text}; {journal.old} runs again{where}")
 
 
