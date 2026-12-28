@@ -42,6 +42,7 @@ describe("config/models.json", () => {
       id: "org/μοντέλο",
       context_window: null,
       max_output_tokens: null,
+      most_tokens_per_picture: null,
       price: null,
     });
     expect(modelsIn("{}")).toEqual(NO_MODELS);
@@ -89,6 +90,11 @@ describe("config/models.json", () => {
       "a window that is no number",
       file({ models: [{ id: "org/μοντέλο", context_window: "128k" }] }),
       "context_window",
+    ],
+    [
+      "a picture that costs nothing",
+      file({ models: [{ id: "org/μοντέλο", most_tokens_per_picture: 0 }] }),
+      "most_tokens_per_picture",
     ],
     // The kernel takes neither of them, so the run would work, cost money, and have no end.
     ["a model that is called like all of them", file({ models: [{ id: "*" }] }), "every model"],

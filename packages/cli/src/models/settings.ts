@@ -23,6 +23,8 @@ export interface ModelSettings {
   /** Null: nobody has said it, and the model gets a small one that is safe. */
   readonly context_window: number | null;
   readonly max_output_tokens: number | null;
+  /** The most that one picture can cost with it, whatever its size. Null: nobody has said it, and the model gets no pictures. */
+  readonly most_tokens_per_picture: number | null;
   /** Null: it runs on this computer, or nobody knows. */
   readonly price: PriceSettings | null;
 }
@@ -222,6 +224,7 @@ function modelIn(value: unknown, provider: string): ModelSettings {
     "id",
     "context_window",
     "max_output_tokens",
+    "most_tokens_per_picture",
     "price",
   ]);
   const { id } = given;
@@ -235,6 +238,10 @@ function modelIn(value: unknown, provider: string): ModelSettings {
     id,
     context_window: tokens(given.context_window, `${provider}/${id}: context_window`),
     max_output_tokens: tokens(given.max_output_tokens, `${provider}/${id}: max_output_tokens`),
+    most_tokens_per_picture: tokens(
+      given.most_tokens_per_picture,
+      `${provider}/${id}: most_tokens_per_picture`,
+    ),
     price: priceIn(given.price ?? null, `${provider}/${id}`),
   };
 }

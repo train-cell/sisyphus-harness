@@ -96,7 +96,8 @@ function modelOf<A extends Dialect>(
     api,
     provider: nameOf(provider),
     baseUrl,
-    input: ["text"],
+    // Without a number for it the vendor client leaves a picture out, and says so in its place.
+    input: info.mostTokensPerPicture === undefined ? ["text"] : ["text", "image"],
     // Costs are counted by usage.ts, which keeps an unknown number unknown.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     reasoning: info.reasoning ?? false,
@@ -190,7 +191,8 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       // Both vendor clients stream, and one of them says so only after this.
       const whole: Body = { ...(written as Body), stream: true };
       const body = parts.finish(whole, request, options.id, base.hostname);
-      admitted = await request.admit(weightOf(body));
+      const picture = request.model.mostTokensPerPicture ?? null;
+      admitted = await request.admit(weightOf(body, picture));
       if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
       return withAnswerOf(body, admitted.maxOutputTokens);
     };

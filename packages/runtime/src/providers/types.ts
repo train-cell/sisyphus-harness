@@ -30,6 +30,8 @@ export interface ModelInfo {
   /** Null: nobody knows what it costs, or it runs on this computer. */
   readonly price: Price | null;
   readonly reasoning?: boolean;
+  /** The most that one picture can cost with it, whatever its size. Absent: nobody has said it, and the model gets no pictures. */
+  readonly mostTokensPerPicture?: number;
 }
 
 /** Budget was taken for one request. */

@@ -101,6 +101,8 @@ describe("models add", () => {
         "200000",
         "--answer",
         "9000",
+        "--picture",
+        "1600",
       ],
       at,
     );
@@ -112,8 +114,10 @@ describe("models add", () => {
     expect(openai?.models[0]).toMatchObject({
       context_window: 100_000,
       max_output_tokens: 9_000,
+      most_tokens_per_picture: 1_600,
       price: { input_per_mtok: 1, output_per_mtok: 2 },
     });
+    expect(openai?.models[1]?.most_tokens_per_picture).toBeNull();
   });
 
   it("takes a server that has no name here, and one on this computer without a price", async () => {
@@ -155,6 +159,7 @@ describe("models add", () => {
       "https",
     ],
     ["no window at all", [...far, "--price", "1,1,2", "--window", "0"], "more than 0"],
+    ["a picture for nothing", [...far, "--price", "1,1,2", "--picture", "0"], "more than 0"],
   ])("refuses %s, and writes nothing", async (_title, words, says) => {
     const home = place();
     const said = await cli(words, home);
@@ -245,7 +250,10 @@ describe("models add", () => {
 
   it("keeps all that somebody has written by hand", async () => {
     const price = { input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1 };
-    const small = { id: "small", context_window: 8_192, max_output_tokens: null, price: null };
+    const small = {
+      ...{ id: "small", context_window: 8_192, max_output_tokens: null },
+      ...{ most_tokens_per_picture: 900, price: null },
+    };
     const big = { ...small, id: "big", price: { ...price, as_of: "2026-01-01" } };
     const before = {
       default: "near/small",
