@@ -1,6 +1,6 @@
 /**
  * What a paired phone asks beside the routes that it shares with the page of this computer (plan H15 "Mobile"): one look at the status, and
- * the words of a recording. The status has the few facts that the phone shows and nothing else: whoever finds the phone reads no reason,
+ * the words of a recording and the sound of an answer. The status has the few facts that the phone shows and nothing else: whoever finds the phone reads no reason,
  * no goal of a job, no path and no cost in it.
  */
 import { textIn } from "../body.ts";
@@ -8,7 +8,7 @@ import { ApiError, badRequest } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { ModelsNow } from "../models-now.ts";
 import type { Session } from "../sessions.ts";
-import type { Heard, PhoneStatus } from "../wire.ts";
+import { type Heard, MOST_SPOKEN_LETTERS, type PhoneStatus, type Spoken } from "../wire.ts";
 import { actsNow } from "./acting.ts";
 import { of } from "./setup.ts";
 import { type App, answer, route, type Server } from "./web.ts";
@@ -91,22 +91,48 @@ export function phoneRoutes(app: App, server: Server): void {
       input.commandId,
       { act: "transcribe", sound },
       "asks",
-      async (): Promise<Heard> => {
-        if (listening.has(session))
-          throw new ApiError(
-            429,
-            "ERR_TOO_MANY",
-            "a recording of this phone is heard now. Wait until it is done",
-            "safe",
-          );
-        listening.add(session);
-        try {
-          return await hear(Buffer.from(sound, "base64"));
-        } finally {
-          listening.delete(session);
-        }
-      },
+      (): Promise<Heard> =>
+        oneAtOnce(listening, session, "a recording of this phone is heard now", () =>
+          hear(Buffer.from(sound, "base64")),
+        ),
     );
     return answer(c, heard);
   });
+
+  const speaking = new WeakSet<Session>();
+  route(app, server, "POST", "/api/v1/voice/speak", async (c, session, input) => {
+    if (!(await actsNow(server, session)))
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "this phone only reads, so it gives this computer no work",
+      );
+    const text = textIn(input.fields, "text", MOST_SPOKEN_LETTERS);
+    const form = input.fields.form === undefined ? "ogg" : textIn(input.fields, "form", 3);
+    if (form !== "ogg" && form !== "wav") throw badRequest("form has to be ogg or wav");
+    const say = of(server, "say");
+    // Speaking changes nothing, so a wish that comes twice is spoken twice. Its sound is large and is kept nowhere.
+    const spoken: Spoken = await oneAtOnce(speaking, session, "an answer is read aloud now", () =>
+      say(text, form),
+    );
+    // The sound is of words that the page has already had from here.
+    return answer(c, spoken, 200, null, { asIs: ["data"] });
+  });
+}
+
+/** The voice program works for one wish of a session at a time. */
+async function oneAtOnce<T>(
+  busy: WeakSet<Session>,
+  session: Session,
+  what: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (busy.has(session))
+    throw new ApiError(429, "ERR_TOO_MANY", `${what}. Wait until it is done`, "safe");
+  busy.add(session);
+  try {
+    return await work();
+  } finally {
+    busy.delete(session);
+  }
 }

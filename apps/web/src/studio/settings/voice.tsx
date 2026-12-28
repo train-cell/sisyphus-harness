@@ -1,15 +1,17 @@
 /**
  * The voice (plan §13, docs/guides/VOICE.md): which engine is there and which is not, what speaks each language, whether ffmpeg is there, and
  * the sandbox the programs run in. Everything comes from the voice program's own status, which starts no engine and gives no sound. The test
- * sentence is not offered yet: the route for it answers unavailable, and the page says why and shows no button.
+ * sentence is spoken only after a press.
  */
 import type { Capabilities, SiteVoice, SiteVoiceHearing, SiteVoiceSpeech } from "@harness/bff/wire";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { Speak } from "../../run/speak.tsx";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Notice } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
+import { FlagSwitch } from "./flag-switch.tsx";
 import { reasonOf } from "./unavailable.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -20,6 +22,20 @@ export default function VoicePage(_: PageProps) {
   return (
     <Page title={words.voice.title} about={words.voice.about}>
       <div className="space-y-6">
+        <Part title={words.voice.switches}>
+          <div className="space-y-4">
+            <FlagSwitch
+              flagId="voice.hear"
+              label={words.voice.hear}
+              about={words.voice.hearAbout}
+            />
+            <FlagSwitch
+              flagId="voice.speak"
+              label={words.voice.speak}
+              about={words.voice.speakAbout}
+            />
+          </div>
+        </Part>
         <Part title={words.voice.hearing} about={words.voice.hearingAbout}>
           <Loaded found={status}>
             {(view) =>
@@ -131,10 +147,16 @@ function Languages({ engine }: { engine: SiteVoiceSpeech }) {
   );
 }
 
-/** The test sentence is spoken only after a press, and that press is not offered yet: the reason of the server stands in its place. */
+/** The test sentence is spoken only after a press. It is said as an answer is: with the owner's switch, or with the reason why not. */
 function TestSentence({ reason }: { reason: string | null }) {
   const words = useSettingsWords();
-  if (reason === null) return null;
+  if (reason === null)
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p>{words.voice.testSentence}</p>
+        <Speak text={words.voice.testSentence} label={words.voice.testHear} />
+      </div>
+    );
   return (
     <Notice tone="warn" sign="skip" title={words.voice.testNone}>
       <span lang="en">{exposed(reason)}</span>

@@ -130,6 +130,20 @@ export const en = {
   } as Readonly<Record<string, string>>,
 
   /** The line in which a person speaks to a run. */
+  speak: {
+    read: "Read it aloud",
+    stop: "Stop the voice",
+    waits: "This computer makes the sound.",
+    beginning: "Only the beginning is read, because the text is long.",
+    failed: {
+      ERR_VOICE_OFF:
+        "The voice for answers is switched off. You turn it on in the settings, under Voice.",
+      ERR_SPEECH_NONE:
+        "There is no voice for this text on this computer. The settings say which voices are there.",
+      ERR_TOO_MANY: "Another answer is being read. Wait until it ends.",
+      otherwise: "The voice does not work now. The answer stays as text.",
+    } as Readonly<Record<string, string>> & { readonly otherwise: string },
+  },
   say: {
     toRun: "Tell the run something",
     toSession: "Go on in this session",

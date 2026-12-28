@@ -2,6 +2,8 @@
  * Reads the text out of a QR code, as the camera of a phone does (ISO/IEC 18004), so that a test does not ask the library that has drawn it.
  * It knows what a pairing needs: versions 1 to 6 with error correction M, and text as bytes. It corrects nothing: a drawing has no dirt.
  */
+import type { Locator } from "@playwright/test";
+import { expect } from "./pages.ts";
 
 /** For error correction M: how many blocks there are, and how many bytes of data each of them has. */
 const BLOCKS: readonly (readonly [number, number])[] = [
@@ -78,4 +80,26 @@ export function readCode(isDark: (row: number, column: number) => boolean, size:
     Number.parseInt(stream.slice(12 + at * 8, 20 + at * 8), 2),
   );
   return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(text));
+}
+
+/** The dark squares of a picture as `row column`, with its border, and the number of squares on a side. */
+export async function drawnIn(picture: Locator): Promise<{ dark: Set<string>; side: number }> {
+  const { side, path } = await picture.evaluate((svg) => ({
+    side: Number(svg.getAttribute("viewBox")?.split(" ")[2]),
+    path: svg.querySelector("path")?.getAttribute("d") ?? "",
+  }));
+  const dark = new Set([...path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map(([, x, y]) => `${y} ${x}`));
+  return { dark, side };
+}
+
+/** What a camera reads in the picture: each square of it, as it is drawn. */
+export async function readPicture(picture: Locator): Promise<string> {
+  const { dark, side } = await drawnIn(picture);
+  const border = Math.min(...[...dark].map((one) => Number(one.split(" ")[0])));
+  // A camera needs four light squares around the code.
+  expect(border).toBeGreaterThanOrEqual(4);
+  return readCode(
+    (row, column) => dark.has(`${row + border} ${column + border}`),
+    side - 2 * border,
+  );
 }

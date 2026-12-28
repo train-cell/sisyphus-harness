@@ -124,3 +124,11 @@ export type Heard =
     }
   /** Nothing was heard, and the person writes instead. The page has its own words for the code. */
   | { readonly kind: "write"; readonly code: string };
+
+/** The most letters of an answer that are read aloud: about five minutes. */
+export const MOST_SPOKEN_LETTERS = 4_000;
+
+/** An answer as sound (base64), or the code of why there is none. The text is on the page in both cases. */
+export type Spoken =
+  | { readonly kind: "sound"; readonly form: "ogg" | "wav"; readonly data: string }
+  | { readonly kind: "text"; readonly code: string };

@@ -6,7 +6,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { SessionMessages } from "@harness/runtime";
-import { says, text } from "../../../runtime/test/support/replay.ts";
+import { args, call, calls, says, text } from "../../../runtime/test/support/replay.ts";
 import { ruleId } from "../../src/parts/rules.ts";
 import { Changes, learnedOf, RULE, ruleOf } from "./changes.ts";
 import { type Workshop, writes } from "./workshop.ts";
@@ -32,6 +32,8 @@ export interface Placed {
   /** A part in use, for another model, whose file a person has edited by hand. */
   readonly edited: string;
   readonly job: string;
+  /** The conversation in which a command has run in the background, with the word in it. */
+  readonly session_of_job: string;
 }
 
 export async function putEverywhere(shop: Workshop, word: string): Promise<Placed> {
@@ -77,6 +79,7 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   if (project_id === undefined) throw new Error("the run has no project");
   // What a person says in the moment in which a run ends: the run has not read it.
   await new SessionMessages(system, session_id).steer(run_id, `Και το ${word};`, "says-too-late");
+  const session_of_job = await inBackground(shop, word);
   const models = JSON.parse(readFileSync(join(home, "config/models.json"), "utf8")) as {
     providers: object[];
   };
@@ -156,5 +159,21 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     candidate: { id, sha256 },
     edited,
     job: job_id,
+    session_of_job,
   };
+}
+
+/** A command that has run in the background and says the word. The person says yes to it, as to every command that they do not know. */
+async function inBackground(shop: Workshop, word: string): Promise<string> {
+  await shop.modelSays([
+    calls(call("c1", "bash"), args({ command: `echo ${word}`, background: true })),
+    says(text("Τρέχει.")),
+  ]);
+  const going = shop.cli(["run", "Τρέξε το", "-m", "accept-edits", "--wait-minutes", "2"]);
+  const yes = await shop.cli(["approve", await shop.questionCode(), "--yes"]);
+  const ended = await going;
+  const [job] = await shop.at.system.call("jobs.list", { limit: 1 });
+  if (yes.exit !== 0 || ended.exit !== 0 || job === undefined)
+    throw new Error(`no command has run in the background: ${ended.err}`);
+  return job.session_id;
 }

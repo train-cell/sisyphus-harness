@@ -13,6 +13,7 @@ import type {
   QuestionList,
   RunView,
   SessionView,
+  Spoken,
 } from "../src/wire.ts";
 import { Phone, type TestCertificate, testCertificate, typeWords } from "./support/home.ts";
 import { Lab } from "./support/lab.ts";
@@ -313,6 +314,41 @@ describe("a recording of the phone", () => {
     expect((await first).status).toBe(200);
     const third = await acting.ask("POST", "/voice/transcribe", { ...command(), sound });
     expect(third.status).toBe(200);
+  }, 60_000);
+});
+
+describe("an answer read aloud on the phone", () => {
+  it("is for a phone that may act, comes one at a time, and says why there is no sound", async () => {
+    const asked: string[] = [];
+    let finish = () => {};
+    const waits = new Promise<void>((done) => {
+      finish = done;
+    });
+    // stands in: the voice program of this computer, which needs a voice that the owner downloads.
+    const site = {
+      say: async (text: string, form: string): Promise<Spoken> => {
+        asked.push(`${form} ${text}`);
+        if (text === "μακρύ") await waits;
+        return { kind: "text", code: "ERR_SPEECH_NONE" };
+      },
+    } as unknown as NonNullable<Lab["ports"]["site"]>;
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, site } });
+    const owner = await Browser.signIn(server);
+    const reader = await phoneOf(server, owner, false);
+    const acting = await phoneOf(server, owner, true);
+    const speak = (phone: Phone, text: string) =>
+      phone.ask("POST", "/voice/speak", { ...command(), text });
+    const refused = await speak(reader, "ναι");
+    expect([refused.status, codeOf(refused)]).toEqual([403, "ERR_DENIED"]);
+    expect(asked).toEqual([]);
+    const long = speak(acting, "μακρύ");
+    await expect.poll(() => asked).toEqual(["ogg μακρύ"]);
+    const second = await speak(acting, "ναι");
+    expect([second.status, codeOf(second)]).toEqual([429, "ERR_TOO_MANY"]);
+    finish();
+    expect(dataOf<Spoken>(await long)).toEqual({ kind: "text", code: "ERR_SPEECH_NONE" });
+    expect((await speak(acting, "ναι")).status).toBe(200);
+    expect(asked).toEqual(["ogg μακρύ", "ogg ναι"]);
   }, 60_000);
 });
 

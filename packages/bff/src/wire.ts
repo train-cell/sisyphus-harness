@@ -14,6 +14,7 @@ import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
+export * from "./channel-wire.ts";
 export * from "./phone-wire.ts";
 
 export const API_VERSION = 1;

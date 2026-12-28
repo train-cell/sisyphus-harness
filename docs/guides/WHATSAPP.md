@@ -170,6 +170,8 @@ The time that the owner has to take a pairing code is `gateway whatsapp setup --
 
 `gateway whatsapp setup` asks, after your yes, whether the code is shown here for the phone to scan (the QR code, drawn as text; a new code replaces the old one on the screen), or whether you type the phone number and the code for that number is shown. The code is drawn with black ink on white paper, so it reads the same in a dark terminal. A terminal narrower than the code is told so, with the columns that the code needs, and the phone number is offered instead; nothing is paired until you say so. The code is drawn by the QR package `qrcode-generator` (MIT, version 2.0.4, pinned in `packages/gateways/package.json`, with no install script).
 
+**On the page.** Settings, Channels has the same steps for whoever does not want the terminal: the switch of the channel, what is still missing with the command to type, and "Pair my phone". After your yes the pairing program of the terminal starts, with the same clean environment, and the page shows each code as a picture for the camera of the phone. It ends after 180 seconds, when you stop it, or when the page closes, and then nothing of it is left. Only a session of this computer sees the code (`GET /api/v1/gateways/whatsapp/status`, `POST /api/v1/gateways/whatsapp/pair`); a paired phone never does. The page also says whether the numbers are given (never the numbers), whether your account answers questions of the harness, and how many messages wait.
+
 ## Not in this build (open or owner-side)
 
 - **Real connection and pairing.** The owner pairs the phone, in a separate process, with a cleaned environment. This layer never pairs a device.

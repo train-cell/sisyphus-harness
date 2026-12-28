@@ -12,6 +12,7 @@ import { useLive } from "./context.ts";
 import { State } from "./icons.tsx";
 import { Proof } from "./proof.tsx";
 import { Sheet } from "./sheet.tsx";
+import { Speak } from "./speak.tsx";
 import { type Host, hasEnded, type Line, listRuns, Reading, type Run } from "./stream.ts";
 
 /** Text longer than this is opened on the sheet, where all of it can be read. */
@@ -214,7 +215,7 @@ export function Conversation({
 }
 
 function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: string) => void }) {
-  const { words } = useLive();
+  const { words, acts } = useLive();
   switch (item.kind) {
     case "person":
       return (
@@ -235,6 +236,8 @@ function Turn({ item, onOpen }: { readonly item: Item; readonly onOpen: (text: s
               {words.openWhole}
             </button>
           ) : null}
+          {/* The voice is work of the computer, so only a phone that may act asks for it. */}
+          {acts === true && !item.isOpen ? <Speak text={item.text} /> : null}
         </li>
       );
     case "call":
