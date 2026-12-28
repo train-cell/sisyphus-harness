@@ -90,6 +90,35 @@ console.log(JSON.stringify({ studio: page.has(START), phone: page.has(PHONE_STAR
     assert json.loads(done.stdout) == {"studio": True, "phone": True}
 
 
+def test_the_voice_program_of_the_installation_answers_a_status_request(
+    computer: Computer, tmp_path: Path
+) -> None:
+    """`python -m harness_voice` reads one JSON request on each line and answers on the next one. A
+    status starts no model, so it answers on a home without any: the sidecar of the installation
+    works, and says what is missing (M8.1 row 10)."""
+    request = json.dumps({"id": "1", "op": "status"}) + "\n"
+    done = subprocess.run(
+        [
+            str(computer.version / ".venv" / "bin" / "python"),
+            "-m",
+            "harness_voice",
+            "--app-home",
+            str(tmp_path / "voice"),
+        ],
+        input=request,
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.life.person,
+        timeout=300,
+        check=False,
+    )
+    assert done.returncode == 0, (done.stdout[-600:], done.stderr[-600:])
+    answer = json.loads(done.stdout.splitlines()[0])
+    assert answer["id"] == "1" and "ok" in answer, answer
+    assert "hearing" in answer["ok"] and "speech" in answer["ok"], answer
+
+
 def test_an_installed_program_says_it_has_no_checkout_before_it_asks_the_kernel(
     computer: Computer, tmp_path: Path
 ) -> None:
