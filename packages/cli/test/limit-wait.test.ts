@@ -115,6 +115,15 @@ it("one limit is one question, however many agents of the task wait for it and w
   }
 });
 
+it("a no is for the one limit: a later one is another question", async () => {
+  const answers = [false, true];
+  const person = { note: () => undefined, ask: async () => answers.shift() ?? false };
+  const waits = new LimitWaits(undefined);
+  expect(await waits.may(wait(3), person)).toBe(false);
+  expect(await waits.may(wait(4), person)).toBe(true);
+  expect(answers).toEqual([]);
+});
+
 describe("a run at a provider with a limit", () => {
   let shop: Workshop;
   beforeAll(async () => {

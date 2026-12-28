@@ -266,6 +266,43 @@ describe("watch-files", { timeout: LIMIT }, () => {
     expect(begun[0]).toContain("first thing");
   });
 
+  it("takes the word of the person in a file that a task of before has written", async () => {
+    await shop.scene([
+      writes("made.js", "let a;\n"),
+      says(text("Έγινε.")),
+      says(text("Αυτό ήταν του ανθρώπου.")),
+    ]);
+    await shop.cli(["run", "Γράψε", "--mode", "accept-edits", "--no-check"]);
+    const { said, stop } = watching(
+      [
+        when(WAITS, () => put("made.js", "let a; // name it better AI!\n")),
+        when("made.js:1", () => undefined),
+        when(WAITS, () => stop()),
+      ],
+      "--no-check",
+    );
+    const { exit, err } = await said;
+    expect(exit, err).toBe(0);
+    expect((await goals())[0]).toContain("name it better");
+  });
+
+  it("begins nothing with an old mark that comes back from a stash which stays where it is", async () => {
+    await shop.scene([says(text("Όχι."))]);
+    put("old.js", "let a;\n");
+    commit("old.js");
+    put("old.js", "let a; // from yesterday AI!\n");
+    shop.git("stash", "push", "--quiet");
+    const { said, stop } = watching([
+      when(WAITS, () => void shop.git("stash", "apply", "--quiet")),
+    ]);
+    await pause(8_000);
+    stop();
+    const { exit, err } = await said;
+    expect(exit, err).toBe(0);
+    expect(readFileSync(shop.inProject("old.js"), "utf8")).toContain("from yesterday AI!");
+    expect(await goals()).toEqual([]);
+  });
+
   it("says when so many files are changed that it does not look at all of them", async () => {
     await shop.scene([says(text("Όχι."))]);
     for (let at = 0; at < 2_003; at += 1) put(`f${at}.txt`, "x\n");

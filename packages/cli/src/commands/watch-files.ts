@@ -80,7 +80,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         `· waits for a comment that ends in AI! (do it) or AI? (answer it). Ctrl-C ends it`,
       ),
     );
-  const watch = { root, begun: new Set<string>() };
   let toldMany = false;
   waits();
   let ours: Ours | undefined;
@@ -97,7 +96,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     if (ours === undefined && !(await pause(took, io.interrupted))) return EXIT.success;
     const began = performance.now();
     const { fresh, notes, left } = await files.look(ours, (since) =>
-      writtenByOthers(invocation, watch, since),
+      writtenLately(invocation, root, since),
     );
     took = performance.now() - began;
     ours = undefined;
@@ -106,7 +105,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     if (fresh.length === 0) continue;
     for (const mark of fresh) output.note(look.strong(foundText(mark)));
     const run_id = newRunId();
-    watch.begun.add(run_id);
     const done = await oneTask(invocation, { root, mode, marks: [...fresh, ...notes], run_id });
     if (io.interrupted.aborted) return EXIT.interrupted;
     if (given.options.once === true) return done.exit;
@@ -204,19 +202,13 @@ async function writtenBy({ kernel }: Invocation, run_id: string): Promise<Ours> 
 }
 
 /**
- * The same for every task in this folder that this program has not begun, and that worked since the last look: one in another terminal, a job, one from
- * a phone. Its marks are words of a model, and a model gives no orders here.
+ * The same for every task in this folder that worked since the last look, whoever has begun it: one in another terminal, a job, one from a phone. Its
+ * marks are words of a model, and a model gives no orders here. A task of before that is no more at work: what is new in its files is of the person.
  */
-async function writtenByOthers(
-  { kernel }: Invocation,
-  { root, begun }: { readonly root: string; readonly begun: ReadonlySet<string> },
-  since: number,
-): Promise<Ours> {
+async function writtenLately({ kernel }: Invocation, root: string, since: number): Promise<Ours> {
   const [owner, system] = [await kernel.owner(), await kernel.system()];
   const { runs } = await system.call("run.list", { limit: 500 });
-  const late = runs.filter(
-    (run) => !begun.has(run.run_id) && (!hasEnded(run) || Date.parse(run.updated_at) >= since),
-  );
+  const late = runs.filter((run) => !hasEnded(run) || Date.parse(run.updated_at) >= since);
   const log = new FileLog();
   for (const session of new Set(late.map(({ session_id }) => session_id)))
     for (const { runId, events } of await recordsFrom(owner, system, { session, root }))

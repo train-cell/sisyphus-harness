@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { beginRun } from "../src/gateway/begin.ts";
 import { eventsOf, hasEnded } from "../src/runs.ts";
+import { openAsk } from "../src/show/asked.ts";
 import type { Conversations } from "../src/show/standing.ts";
 import { askerOf } from "../src/work/asker.ts";
 import { startRun } from "./support/cut-off.ts";
@@ -129,6 +130,24 @@ describe("a question of the model", () => {
     expect(heard(server)[1]?.[1]).toContain("PostgreSQL");
     const over = (await listed()).find((one) => one.session_id === session_id);
     expect(over?.now).toMatchObject({ state: "ended", asks: null });
+  });
+
+  it("is open in the record until its answer, or until somebody goes on with the run", async () => {
+    const asked = { phase: "asks", ...WHICH };
+    const openIn = (...payloads: readonly object[]) => {
+      // stands in: the kernel, which gives the events of a run as they were written.
+      const system = {
+        call: async () => ({
+          head_seq: payloads.length,
+          events: payloads.map((payload) => ({ payload })),
+        }),
+      } as unknown as Parameters<typeof openAsk>[0];
+      return openAsk(system, "run-1");
+    };
+    expect(await openIn(asked)).toEqual(WHICH);
+    expect(await openIn(asked, { phase: "asks_over" })).toBeNull();
+    expect(await openIn(asked, { phase: "resumed" })).toBeNull();
+    expect(await openIn(asked, { phase: "asks_over" }, asked)).toEqual(WHICH);
   });
 
   it("is not answered by words for another run of the conversation", async () => {
