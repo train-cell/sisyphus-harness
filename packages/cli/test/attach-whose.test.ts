@@ -114,6 +114,21 @@ describe("the words that can name a file with @", () => {
     expect(attached(server)).toEqual([0, 0]);
   });
 
+  it("name nothing on resume either, when the first start had --no-attachments", async () => {
+    const server = await shop.scene([bash("touch x"), says(text("Δεν έγινε."))]);
+    put("later.txt", "ήρθε στο τέλος\n");
+    const run_id = await cutOff(
+      shop,
+      "Φτιάξε το x όπως λέει το @later.txt",
+      async () => undefined,
+      ["--no-attachments"],
+    );
+    const done = await shop.cli(["resume", run_id]);
+    expect(done.exit, done.err).toBe(0);
+    expect(done.err).not.toContain("attached later.txt");
+    expect(requests(server).flat().join()).not.toContain("ήρθε στο τέλος");
+  });
+
   it("put nothing into the changes about which a rule of the person asks first", async () => {
     const server = await shop.scene([says(text("Ναι."))]);
     put("asked.txt", "γι' αυτό ρωτάς πρώτα\n");

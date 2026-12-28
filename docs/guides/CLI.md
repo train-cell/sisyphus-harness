@@ -1299,6 +1299,7 @@ models could do the task, neither finished tasks nor what `bench model` has show
 from the others. Whoever goes on with it with `resume` has every switch off as well. Only a run that was cut off before it had written down
 how it was begun goes on like any other one, and `resume` says so. `--parts`, `--plan-first`, `--part`, `--split` and `--script` ask for what
 it switches off, so they are refused beside it. What you have asked for is still your work: with `evolve.observe` on, it is counted like it.
+`resume` goes on with `--no-attachments` and `--no-snapshots` of the first start, as the record of that run says them. A run that was begun with `--parts` cannot go on: its parts are in a folder that the record does not name, so cancel it and begin the task again.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.

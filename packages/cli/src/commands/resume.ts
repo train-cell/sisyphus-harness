@@ -42,6 +42,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   };
   const run = await openRun();
   const atFirst = await storyOf(system, run_id);
+  // Only the folder of the trial can give its parts again, and no path of it is kept: resume cannot go on with the stored parts instead.
+  if (atFirst.setup?.parts_trial === true)
+    throw new UsageError(
+      `this run was begun with --parts, and its trial parts are in a folder that the record does not name. Cancel it, and begin the task again`,
+    );
   const { model_profile } = await system.call("ledger.session_get", {
     session_id: run.session_id,
   });
@@ -103,6 +108,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
     ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
     ...(story.setup?.all_off === true ? { allOff: true as const } : {}),
+    ...(story.setup?.no_attachments === true ? { attachments: false } : {}),
+    ...(story.setup?.no_snapshots === true ? { snapshots: false } : {}),
     ...(keepsHome(run.contract, story, model) ? { staysHome: true as const } : {}),
     ...(story.way === null ? {} : { team: null }),
   };
