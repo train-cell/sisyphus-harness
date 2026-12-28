@@ -1,6 +1,10 @@
 /** The kit that says whether a server speaks the form (plan H8, §16.4), against each kind of server that the plan names and against broken ones. */
 import { afterEach, describe, expect, it } from "vitest";
-import { anthropicCompatible, openAiCompatible } from "../../src/providers/adapter.ts";
+import {
+  anthropicCompatible,
+  openAiCompatible,
+  openAiResponses,
+} from "../../src/providers/adapter.ts";
 import {
   CONFORMANCE_CHECKS,
   type ConformanceFinding,
@@ -288,4 +292,31 @@ it("ends when the person stops it", async () => {
   await asking.next();
   stop.abort(new Error("enough"));
   await expect(asking.next()).rejects.toThrow("enough");
+});
+
+// A server that knows only the chat form does not know `/responses` either, and answers it with one of these. The check says the way out:
+// the form of chat completions, which the person sets up with a flag of the command line.
+it.each([404, 405, 501])(
+  "says the way out when the address of the second form answers %s",
+  async (status) => {
+    const refusal = { error: { message: "no such route" } };
+    const headers = { "content-type": "application/json" };
+    const server = await rawServer({ status, headers, body: JSON.stringify(refusal) });
+    const found = await findings(
+      openAiResponses({ id: "near", baseUrl: `${server.url}/v1`, models }),
+    );
+    const pieces = found.find(({ check }) => check === "pieces");
+    expect(pieces?.outcome).toBe("fault");
+    expect(pieces?.detail).toContain("--form openai");
+    expect(server.seen.map(({ url }) => url)).toContain("/v1/responses");
+  },
+);
+
+it("does not say the way out to a server of the chat form, which has no /responses to refuse", async () => {
+  const headers = { "content-type": "application/json" };
+  const server = await rawServer({ status: 404, headers, body: "{}" });
+  const found = await findings(
+    openAiCompatible({ id: "near", baseUrl: `${server.url}/v1`, models }),
+  );
+  expect(JSON.stringify(found)).not.toContain("--form openai");
 });
