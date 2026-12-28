@@ -439,8 +439,8 @@ last commit, so this commit needs you too, and deleting the file without a commi
 
 Read on 2026-12-28, from main (`3c453c45a`) to `build/next-10` (`fc16d53d8`): 157 commits, without the merges, change a file of the list as
 it is now. A build
-agent that had written none of them has read them. **The second reader is still missing, and that one is somebody else.** Read the code first and
-this page after it, because a verdict that you have seen is hard to forget.
+agent that had written none of them has read them. A second reader, who had written none of them either, has read them on the same day: the end
+of this part has their words. Read the code first and this page after it, because a verdict that you have seen is hard to forget.
 
 Four questions stood at each change: does a right get wider, can the text of a stranger or a model reach something new, what stays when the program
 is killed in the middle, and does a test turn red without the rule. The last one was tried and not believed: 42 rules were taken out of the code by
@@ -477,7 +477,16 @@ nobody looks for anything else. These a reader of the titles would pass over:
 | `b6d212362` | a script that only lists functions | in order |
 
 **What the first reader has written, and nobody else has read:** `25f7504b7` `dee79aa63` `8b0e16824` `ae325e554` `ce746b44c` `6f63a6b65` `367799cd1`
-`4387d299f` `c6d8e9084` `7ba597822`. For these the first reader is missing too.
+`4387d299f` `c6d8e9084` `7ba597822`. The second reader has read these ten and found them in order, so each has one reader besides
+its writer.
 
 **What was not read line by line:** the tests of the core. Their list was compared with main for assertions that are gone, limits that are higher and
 tests that are left out, and a part of them was read.
+
+**What the second reader says.** Read up to `4b6b506b7`, and beside it `adc4e3102` (the proxy and the certificates of a company), `391583f75` and
+`d30fddc4c`: in order as a whole. The verdicts are the same in every row but one. The judge of the core had two gaps, and both came when the guides
+and the release got tests of their own: a new file in `docs/guides/check` could take the place of a library in every test that the judge starts
+(`f727271da`), and nobody said that the judge asks no test of the release, of the guides and of the desktop app (`467327daf`). 85 rules were
+taken out by hand, most of them chosen before this page was read. Six of them no test had missed, and each has a test now.
+
+**These six commits nobody has read but the one who wrote them:** `f727271da` `467327daf` `8850cadd5` `3ed568532` `034be3245` `96aabae53`.
