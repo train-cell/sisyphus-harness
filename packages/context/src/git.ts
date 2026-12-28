@@ -48,7 +48,7 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
       if (killed === true && code === null && limits.timeout !== undefined)
         throw new Error(`git gave no answer within ${limits.timeout / 1_000} s`);
       if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
-        throw new Error("the answer of git is longer than 64 MB");
+        throw Object.assign(new Error("the answer of git is longer than 64 MB"), { code });
       throw error;
     }
   };

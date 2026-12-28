@@ -14,7 +14,7 @@ import {
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
-import { byForm, folded, placeOf, ToolError } from "@harness/tools";
+import { byForm, oneLine, placeOf, ToolError } from "@harness/tools";
 import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
@@ -265,7 +265,8 @@ async function folder(
       }
       if (entry.name === ".git" || !(await options.mayRead(join(path, entry.name)))) continue;
       const isFolder = entry.isDirectory();
-      names.push(folded(byForm(`${before}${entry.name}${isFolder ? "/" : ""}`)));
+      const full = `${before}${entry.name}${isFolder ? "/" : ""}`;
+      names.push(oneLine(full, 1_000) === full ? byForm(full) : quoted(full));
       if (isFolder && depth > 1)
         await add(join(path, entry.name), `${before}${entry.name}/`, depth - 1);
     }
@@ -342,7 +343,7 @@ async function changes(since: Since, room: number, options: AttachOptions): Prom
     // Without a repository there are no changes, and the last line of git says what is wrong.
     const { stderr = "" } = error as { stderr?: string };
     const why = stderr.trim().split("\n").at(-1) || messageOf(error);
-    return only(`${word} is not attached: ${folded(why).slice(0, 200)}`);
+    return only(`${word} is not attached: ${oneLine(why, 200)}`);
   }
 }
 
