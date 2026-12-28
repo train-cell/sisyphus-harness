@@ -175,11 +175,11 @@ def test_a_save_right_before_a_file_goes_back_keeps_its_place(
 ) -> None:
     """Between the last look at the file and its exchange with the old one."""
     repo, state, old, new = at
-    place = repo.root / "a.txt"
+    place, seen = repo.root / "a.txt", list[Path]()
 
     def late(one: Path, other: Path) -> None:
-        if one == place:
-            monkeypatch.setattr(switch, "exchange", exchange)
+        if one == place and not seen:
+            seen.append(one)
             part = place.with_name(".a.txt.swp")
             part.write_text("του χρήστη\n", encoding="utf-8")
             part.replace(place)
@@ -194,7 +194,7 @@ def test_a_save_right_before_a_file_goes_back_keeps_its_place(
 
     with pytest.raises(Disturbed) as said:
         Switch(repo.root, state, tells).go(to_overlay(old, new))
-    assert said.value.kept == ("a.txt",)
+    assert (said.value.kept, seen) == (("a.txt",), [place])
     was = {path: data for path, (_, data) in tree(repo, old).items()}
     assert words_of(repo) == was | {"a.txt": "του χρήστη\n".encode()}
     assert Switch(repo.root, state).recover() is None

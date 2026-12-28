@@ -139,7 +139,8 @@ a line that is wrapped in too many ways, something packed in the middle of anoth
 - a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32, base85)
 - a name as a list of numbers, as a program or a dump writes its bytes (`71, 105, 97, …`, `0x47, 0x69, …`)
 - a name with something in the middle of it: a hyphen, the end of a cell of a table, two strings of a program that are put together
-- a Greek name that was typed with the keyboard set to English, in Cyrillic letters, or saved wrongly twice
+- a Greek name that was typed with the keyboard set to English, or in Cyrillic letters
+- a name that somebody has saved with the wrong letters twice, or with those of an old DOS or Mac. With the ones of Windows (`Êáñáôæ…`) it is found
 - the name of your company or site without its ending: `my-company-prod`, when your address ends in `my-company.gr`. Put it into your own list
 - something small that is encrypted and stands as one value in a JSON or YAML file
 - the private address of a computer in your home (`192.168.…`)
