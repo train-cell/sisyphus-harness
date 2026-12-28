@@ -55,9 +55,7 @@ class RunAsker implements AskDesk {
       if (await this.#isAnswered(words, signal)) answer = "answered";
       for (const id of answer === "answered" ? await this.#new() : []) this.#taken.add(id);
     } finally {
-      const told = tell({ type: "status", payload: { phase: ASKS_OVER, answer } });
-      // intentionally ignored: the record of a run that was stopped can be closed already, and its end says that the question is over
-      await (signal.aborted ? told.catch(() => undefined) : told);
+      await tell({ type: "status", payload: { phase: ASKS_OVER, answer } });
     }
     signal.throwIfAborted();
     return answer;

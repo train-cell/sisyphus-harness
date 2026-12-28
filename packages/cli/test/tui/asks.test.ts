@@ -136,6 +136,13 @@ describe("a question of the model", () => {
     expect(screen(at)).toContain("The model asks you");
   });
 
+  it("leaves the screen when somebody goes on with the run, which asks anew", async () => {
+    const at = await asked();
+    at.view.show(told()("status", { phase: "resumed" }));
+    await settle();
+    expect(screen(at)).not.toContain("The model asks you");
+  });
+
   it("waits behind a question about a right", async () => {
     const at = await asked();
     const answer = at.screen.ask(shown([{ name: "command", text: "ls" }]), never);
