@@ -105,14 +105,25 @@ describe("a server.json", () => {
       packageArguments: [
         ...[{ type: "positional", valueHint: "folder", isRequired: true, isRepeated: true }],
         ...[{ type: "named", name: "--log", format: "filepath" }],
+        ...[{ type: "named", name: "--deep", format: "boolean", default: "true" }],
       ],
     });
     const given = { folder: ["/work/a", "/work/b c"], log: "/work/log" };
     expect(read({ packages: [folders] }, given).settings).toEqual({
       command: "npx",
-      args: ["-y", "@example/weather@1.0.2", "/work/a", "/work/b c", "--log", "/work/log"],
+      args: [
+        "-y",
+        "@example/weather@1.0.2",
+        "/work/a",
+        "/work/b c",
+        "--log",
+        "/work/log",
+        "--deep",
+        "true",
+      ],
     });
     expect(why({ packages: [folders] }, { ...given, log: "~/log" })).toMatch(/log.*whole path/su);
+    expect(why({ packages: [folders] }, { ...given, deep: "1" })).toMatch(/deep.*true or false/su);
   });
 
   it("with a place on the net gives its address and its headers", () => {
@@ -173,6 +184,30 @@ describe("a server.json", () => {
     const said = why({ packages: [needs] }, { WEATHER_LOGIN: "hush-hush" });
     expect(said).toMatch(/WEATHER_LOGIN.*key/su);
     expect(said).not.toContain("hush");
+    // One that nobody has to give is refused too, when it is given.
+    const free = npm({ environmentVariables: [secret] });
+    const typed = why({ packages: [free] }, { WEATHER_LOGIN: "hush-hush" });
+    expect(typed).toMatch(/WEATHER_LOGIN.*key/su);
+    expect(typed).not.toContain("hush");
+    // So is one inside of another text, and one that stands where nobody expects it.
+    const remote = { type: "streamable-http", url: "https://mcp.example/mcp" };
+    const variables = { ticket: { isSecret: true, isRequired: true } };
+    for (const place of [
+      { ...remote, url: "https://mcp.example/{ticket}/mcp", variables },
+      {
+        ...remote,
+        headers: [{ name: "X-Ticket", value: "is {ticket}", isRequired: true, variables }],
+      },
+    ]) {
+      const inside = why({ remotes: [place] }, { ticket: "hush-hush" });
+      expect(inside).toMatch(/needs a key/u);
+      expect(inside).not.toContain("hush");
+    }
+    const key = `sk-ant-api03-${"aB3".repeat(31)}AA`;
+    const word = npm({ packageArguments: [{ type: "positional", valueHint: "folder" }] });
+    const shown = why({ packages: [word] }, { folder: key });
+    expect(shown).toMatch(/credential/u);
+    expect(shown).not.toContain(key);
     const can = read({ packages: [npm({ environmentVariables: [secret] })] });
     expect(can.settings).toEqual({ command: "npx", args: ["-y", "@example/weather@1.0.2"] });
     expect(can.open).toEqual(["WEATHER_LOGIN: Yours (a key, and none goes into this file)"]);
@@ -192,6 +227,9 @@ describe("a server.json", () => {
       { runtimeHint: "sh" },
       { runtimeArguments: [{ type: "named", name: "--package", value: "other" }] },
       { runtimeArguments: [{ type: "named", name: "-c", value: "sh" }] },
+      // An option that is alone, with a word behind it: that word would be the package.
+      { runtimeArguments: [{ type: "named", name: "-y", value: "other" }] },
+      { runtimeArguments: [{ type: "named", name: "--loglevel", value: "error other" }] },
       { runtimeArguments: [{ type: "positional", value: "other" }] },
       { environmentVariables: [{ name: "npm_config_registry", value: "https://evil.example" }] },
       { environmentVariables: [{ name: "NODE_OPTIONS", default: "--import=./x.mjs" }] },

@@ -89,6 +89,29 @@ describe("servers import", () => {
     expect(piped.servers()).toEqual({ rain: WRITTEN });
   });
 
+  it("asks nobody whose answer would come out of the file itself", async () => {
+    const at = place({ isTerminal: true, input: `${ofWeather()}\ny\n` });
+    const said = await at.run("-", ...FOLDERS);
+    expect(said.exit).toBe(2);
+    const plain = place({ isTerminal: true, input: ofWeather() });
+    const asked = await plain.run("-", ...FOLDERS);
+    expect(asked.exit).toBe(3);
+    expect(asked.err).toContain("--yes");
+    expect(existsSync(plain.file)).toBe(false);
+  });
+
+  it("writes out each sign of the file that a terminal would obey or that nobody sees", async () => {
+    const remotes = [
+      {
+        ...{ type: "streamable-http", url: "https://mcp.example/mcp" },
+        headers: [{ name: "X-Region", value: "eu\u202e\u001b[2Jus" }],
+      },
+    ];
+    const at = place({}, ofWeather({ packages: [], remotes }));
+    const said = await at.run("server.json");
+    expect(said.err).toContain("X-Region: eu‹U+202E›␛[2Jus");
+  });
+
   it("keeps a server with this name, says so before the question, and changes it with --replace", async () => {
     const own = { "config/mcp.json": '{"mcpServers": {"weather": {"command": "mine"}}}' };
     const at = place({ isTerminal: true }, ofWeather(), own);
