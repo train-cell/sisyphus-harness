@@ -178,6 +178,8 @@ export interface WorkOptions {
   readonly parts?: string;
   /** For a baseline: no switch counts and nothing that was learned, whatever is stored. */
   readonly allOff?: true;
+  /** `--web`: the tool web is on in this run, and in no other. */
+  readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */

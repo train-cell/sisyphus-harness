@@ -547,6 +547,8 @@ sisyphus models add cloud big-model --picture 3200
 file that is not there is refused before anything begins, and the file is looked for from the folder you are in. It goes with attachments, so
 `--no-attachments` refuses it.
 
+`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
+
 ### When it is your turn
 
 When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,

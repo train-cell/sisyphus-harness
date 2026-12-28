@@ -116,13 +116,32 @@ export function isOn(flag_id: string, modelId: string, rows: readonly FeatureFla
 /** For a run with `--all-off`: whatever is stored, no switch counts, and nothing that the harness has learned (plan §4 rule 6). */
 export interface AllOff {
   readonly allOff?: true;
+  /** `--web`: the tool web is on for this run and no other, whatever is stored. Nothing is written. */
+  readonly webNow?: true;
 }
 
 /** The switches that count for a run and for every agent of it. */
 export const flagsFor = async (
   system: KernelClient,
-  { allOff }: AllOff,
-): Promise<readonly FeatureFlag[]> => (allOff === true ? [] : storedFlags(system));
+  { allOff, webNow }: AllOff,
+): Promise<readonly FeatureFlag[]> => {
+  if (allOff === true) return [];
+  const stored = await storedFlags(system);
+  if (webNow !== true) return stored;
+  // The row for every model stands in the place of what is stored for the tool, so no model keeps it off.
+  return [
+    ...stored.filter(({ flag_id }) => flag_id !== OWN_TOOL_FLAGS.web.flag_id),
+    {
+      flag_id: OWN_TOOL_FLAGS.web.flag_id,
+      model_id: EVERY_MODEL,
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+      times_fired_30d: 0,
+      updated_at: new Date().toISOString(),
+    },
+  ];
+};
 
 /** Every row that is stored, for all packages. */
 export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> {

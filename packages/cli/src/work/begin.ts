@@ -66,6 +66,8 @@ export interface Job {
   readonly answerTo?: AnswerFile;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
+  /** `--web`: the tool web is on in this run, and in no other. */
+  readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */

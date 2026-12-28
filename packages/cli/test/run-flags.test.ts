@@ -1,5 +1,6 @@
 /** `run --answer FILE`, `run --image FILE` and `run --web`: what a run writes and reads for the person, and the switch of one run. Real program, kernel and runs; the model is played. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -20,6 +21,13 @@ const PIXEL = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
+const flagOf = async (flag_id: string) => {
+  const { flags } = (await shop.cli(["flags", "--json"])).json() as {
+    flags: { flag_id: string; value: unknown }[];
+  };
+  return flags.find((one) => one.flag_id === flag_id)?.value;
+};
+
 describe("run --answer FILE", () => {
   it("writes the last answer of the model into the file, and says where it went", async () => {
     await shop.scene([says(text("Η απάντηση είναι 42."))]);
@@ -89,5 +97,53 @@ describe("run --image FILE", () => {
     ]);
     expect(refused.exit).toBe(2);
     expect(refused.err).toContain("--no-attachments");
+  });
+});
+
+describe("run --web", () => {
+  it("gives the model the tool web for this run, and stores no switch", async () => {
+    writeFileSync(
+      join(shop.at.home, "config", "search.json"),
+      JSON.stringify({ searxng: "http://127.0.0.1:9/find/" }),
+    );
+    const server = await shop.scene([says(text("Έτοιμο."))]);
+    expect(await flagOf("tools.web")).toBe(false);
+    const ran = await shop.cli(["run", "Ψάξε κάτι", "--web"], { isTerminal: true, columns: 200 });
+    expect(ran.exit, ran.err).toBe(0);
+    expect(server.player.requests[0]?.request.tools.map(({ name }) => name)).toContain("web");
+    expect(await flagOf("tools.web")).toBe(false);
+  });
+
+  it("gives no tool web to a run without --web", async () => {
+    const server = await shop.scene([says(text("Έτοιμο."))]);
+    expect((await shop.cli(["run", "Πες κάτι"])).exit).toBe(0);
+    expect(server.player.requests[0]?.request.tools.map(({ name }) => name)).not.toContain("web");
+  });
+
+  it("is refused, with the file to set up, when no search service is set up", async () => {
+    rmSync(join(shop.at.home, "config", "search.json"), { force: true });
+    const before = (await runs()).length;
+    const refused = await shop.cli(["run", "Ψάξε κάτι", "--web"]);
+    expect(refused.exit).toBe(2);
+    expect(refused.err).toContain("--web needs a search service");
+    expect(refused.err).toContain("config/search.json");
+    expect((await runs()).length).toBe(before);
+  });
+
+  it("is refused in words that name the file, when the file has no address", async () => {
+    writeFileSync(join(shop.at.home, "config", "search.json"), JSON.stringify({}));
+    const refused = await shop.cli(["run", "Ψάξε κάτι", "--web"]);
+    expect(refused.exit).toBe(2);
+    expect(refused.err).toContain("search.json");
+  });
+
+  it("goes neither with --all-off", async () => {
+    writeFileSync(
+      join(shop.at.home, "config", "search.json"),
+      JSON.stringify({ searxng: "http://127.0.0.1:9/find/" }),
+    );
+    const refused = await shop.cli(["run", "Ψάξε κάτι", "--web", "--all-off"]);
+    expect(refused.exit).toBe(2);
+    expect(refused.err).toContain("--all-off");
   });
 });

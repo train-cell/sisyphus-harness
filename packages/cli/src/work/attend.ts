@@ -121,7 +121,8 @@ async function aroundOf(
 ): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
-  const { preference, effort, patienceMs, reviewer, parts, allOff, staysHome, origin } = job;
+  const { preference, effort, patienceMs, reviewer, parts, allOff, webNow, staysHome, origin } =
+    job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
@@ -137,6 +138,7 @@ async function aroundOf(
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
     ...(allOff === undefined ? {} : { allOff }),
+    ...(webNow === undefined ? {} : { webNow }),
     ...(staysHome === undefined ? {} : { staysHome }),
     ...(origin === undefined ? {} : { origin }),
   };
