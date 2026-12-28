@@ -1,5 +1,5 @@
 /** `sessions export`: a conversation as Markdown for a person, to standard output or into a new file. Nothing leaves this computer. */
-import { lstatSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, openSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { byForm } from "@harness/tools";
 import type { Command } from "../command.ts";
@@ -36,10 +36,7 @@ Stored secrets and what has the form of a key are taken out. What the tools have
       return EXIT.success;
     }
     try {
-      writeFileSync(target, output.form === "human" ? text : `${JSON.stringify(talk, null, 2)}\n`, {
-        flag: "wx",
-        mode: 0o600,
-      });
+      writeNew(target, output.form === "human" ? text : `${JSON.stringify(talk, null, 2)}\n`);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") throw isThere(file ?? "");
       throw error;
@@ -49,6 +46,26 @@ Stored secrets and what has the form of a key are taken out. What the tools have
     return EXIT.success;
   },
 };
+
+/**
+ * A new file, and nothing else: an existing one is not touched (EEXIST goes to the caller). A write that fails after the file was made
+ * takes that file away again, or a half-written export would pass for a finished one.
+ */
+export function writeNew(target: string, body: string): void {
+  const fd = openSync(target, "wx", 0o600);
+  try {
+    writeFileSync(fd, body);
+    closeSync(fd);
+  } catch (error) {
+    try {
+      closeSync(fd);
+    } catch {
+      // Closed already, when the write itself failed at the close.
+    }
+    rmSync(target, { force: true });
+    throw error;
+  }
+}
 
 const isThere = (file: string) =>
   new UsageError(`${file} is there already, and nothing is written over a file. Name another one`);
