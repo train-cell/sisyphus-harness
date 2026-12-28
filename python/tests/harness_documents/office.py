@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import zipfile
+import zlib
 from collections.abc import Mapping
 from typing import Any, Final
 
@@ -155,3 +156,67 @@ def asked(data: bytes, seconds: float = 60) -> dict[str, Any]:
     assert done.returncode == 0, done.stderr.decode()
     answer: dict[str, Any] = json.loads(done.stdout)
     return answer
+
+
+def pdf(
+    *pages: str, root: str = "", trailer: str = "", notes: str = "", more: tuple[bytes, ...] = ()
+) -> bytes:
+    """A page for each text, with a font of its own that says which letter each sign is. An empty
+    text is a page without any. `more` are objects of the caller: the first one has number 5."""
+    font = 5 + len(more)
+    first = font + 4
+    kids = " ".join(f"{first + 2 * nth} 0 R" for nth in range(len(pages)))
+    letters = sorted({letter for page in pages for letter in page if letter != "\n"})
+    code = {letter: nth + 1 for nth, letter in enumerate(letters)}
+    known = "\n".join(f"<{nth:04x}> <{ord(letter):04x}>" for letter, nth in code.items())
+    cmap = (
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Own def\n"
+        "1 begincodespacerange <0000> <ffff> endcodespacerange\n"
+        f"{len(code)} beginbfchar\n{known}\nendbfchar\nendcmap end end"
+    )
+    objects: list[bytes] = [
+        f"<< /Type /Catalog /Pages 2 0 R {root} >>".encode(),
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
+        b"null",
+        b"null",
+        *more,
+        f"<< /Type /Font /Subtype /Type0 /BaseFont /Own /Encoding /Identity-H "
+        f"/DescendantFonts [{font + 1} 0 R] /ToUnicode {font + 3} 0 R >>".encode(),
+        f"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Own /CIDSystemInfo << /Registry (Adobe) "
+        f"/Ordering (Identity) /Supplement 0 >> /FontDescriptor {font + 2} 0 R /DW 600 >>".encode(),
+        b"<< /Type /FontDescriptor /FontName /Own /Flags 4 /FontBBox [0 0 600 800] /ItalicAngle 0 "
+        b"/Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>",
+        _stream(cmap.encode()),
+    ]
+    for nth, page in enumerate(pages):
+        shown = " T* ".join(
+            "<" + "".join(f"{code[letter]:04x}" for letter in line) + "> Tj"
+            for line in page.split("\n")
+        )
+        words = f"BT /F1 12 Tf 14 TL 72 720 Td {shown} ET" if page else ""
+        objects += [
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] {notes} /Contents "
+            f"{first + 2 * nth + 1} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>".encode(),
+            _stream(words.encode()),
+        ]
+    return _numbered(objects, trailer)
+
+
+def _stream(data: bytes, about: str = "") -> bytes:
+    return b"<< /Length %d %s >>\nstream\n%s\nendstream" % (len(data), about.encode(), data)
+
+
+def packed(data: bytes) -> bytes:
+    return _stream(zlib.compress(data, 9), "/Filter /FlateDecode")
+
+
+def _numbered(objects: list[bytes], trailer: str) -> bytes:
+    out, places = bytearray(b"%PDF-1.7\n"), []
+    for number, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    at = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % place for place in places)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R {trailer} >>\n".encode()
+    return bytes(out + b"startxref\n%d\n%%%%EOF\n" % at)

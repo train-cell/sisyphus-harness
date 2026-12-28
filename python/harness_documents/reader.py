@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Final
 
-from harness_documents import notebook, open_document, sheets, slides, word
+from harness_documents import notebook, open_document, pdf, sheets, slides, word
 from harness_documents.errors import DocumentFailure, broken
 from harness_documents.lines import Full, Lines
 from harness_documents.package import Package
@@ -31,6 +31,9 @@ def text_of(data: bytes) -> tuple[str, list[str]]:
             package = Package(data)
             notes += _beside(package)
             _reader(package)(package, lines)
+        # What a mail or a browser has written before it does not matter to any reader.
+        elif pdf.MARK in data[:1024]:
+            notes += pdf.read(data, lines)
         elif data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"{"):
             notebook.read(data, lines)
         else:
@@ -55,7 +58,7 @@ def _unknown(data: bytes) -> DocumentFailure:
     if data.startswith(_OLD):
         why = "it is of an old version of Office or closed with a password: save it in the new form"
     else:
-        why = "it is no Word, Excel, PowerPoint or OpenDocument file and no notebook"
+        why = "it is no PDF, no Word, Excel, PowerPoint or OpenDocument file and no notebook"
     return DocumentFailure("ERR_DOCUMENT_KIND", why)
 
 

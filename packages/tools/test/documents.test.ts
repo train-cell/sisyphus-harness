@@ -67,6 +67,10 @@ describe("a document", () => {
     const table = (await at.call("read", { path: "a.xlsx" })).text;
     expect(table).toContain('1|## sheet "Q1" (hidden)\n2|row 7: B 12');
     expect((await at.call("read", { path: "a.ipynb" })).text).toContain("1|## cell 1, code\n2|1+1");
+    writeFileSync(join(at.root, "τιμολόγιο.pdf"), made('pdf("Σύνολο: 40 €", "")'));
+    const pages = (await at.call("read", { path: "τιμολόγιο.pdf" })).text;
+    expect(pages).toContain("1|## page 1\n2|Σύνολο: 40 €\n3|\n4|## page 2");
+    expect(pages).toContain("[1 of its 2 pages have no text that can be read: they are pictures");
   });
 
   it("is refused in words when it is none, and stays closed where the rules close it", async () => {

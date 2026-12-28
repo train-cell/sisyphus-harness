@@ -1,4 +1,4 @@
-/** Files that hold text and are no text files: what Word, Excel, PowerPoint and OpenDocument write, and notebooks. */
+/** Files that hold text and are no text files: PDF, what Word, Excel, PowerPoint and OpenDocument write, and notebooks. */
 import { extname } from "node:path";
 
 export interface DocumentText {
@@ -14,6 +14,7 @@ export type DocumentReader = (bytes: Buffer, signal: AbortSignal) => Promise<Doc
 export const MAX_DOCUMENT_BYTES = 32 << 20;
 
 const ENDINGS = new Set([
+  ".pdf",
   ".docx",
   ".docm",
   ".xlsx",

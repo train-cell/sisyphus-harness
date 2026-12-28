@@ -56,12 +56,13 @@ export function readTool(
   outputBytes: number,
   documents?: DocumentReader,
 ): Tool {
+  const office = documents === undefined ? "" : "the text of a PDF or office document, ";
   return {
     name: READ,
     source: CORE,
     toolClass: "read",
     changes: false,
-    description: `Shows a text file with ${format.shows} and its digest, or stored output behind an evidence:// handle. A long one comes in pages.`,
+    description: `Shows a text file with ${format.shows} and its digest, ${office}or stored output behind an evidence:// handle. A long one comes in pages.`,
     parameters: {
       type: "object",
       properties: {
