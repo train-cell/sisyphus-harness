@@ -7,7 +7,7 @@ mod common;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use common::provider::{Got, answer, read_request};
-use harness_kernel::provider::transport::{Http, certificates};
+use harness_kernel::provider::transport::{Http, Posted, certificates};
 use harness_trust::secrets::broker::{
     AuthHeader, BodyClass, Broker, Endpoint, ProviderGrant, ProviderRequest, Shown,
 };
@@ -20,6 +20,7 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 fn key() -> String {
     format!("{}{}", "sk-example-", "w3".repeat(12))
@@ -210,6 +211,57 @@ fn whoever_cannot_prove_who_they_are_hears_nothing() {
             heard.lock().unwrap().is_empty(),
             "{what}: something was said"
         );
+    }
+}
+
+/// One request of an export (`trace.export_run`), without a grant and without a key.
+fn post(port: u16, http: &Http) -> Posted {
+    let url = format!("https://localhost:{port}/v1/traces");
+    http.post(&url, "{\"planted\":1}", Duration::from_secs(20))
+}
+
+#[test]
+fn an_export_goes_encrypted_to_a_collector_that_proves_who_it_is_and_to_nobody_else() {
+    let (signer, stranger) = (Signer::new(), Signer::new());
+    let (port, heard) = provider(signer.server("localhost", |_| {}));
+    assert_eq!(
+        post(port, &trusting(&signer)),
+        Posted::Answered(200, b"{\"data\":[]}".to_vec())
+    );
+    let [got] = heard.lock().unwrap().clone().try_into().unwrap();
+    assert_eq!(got.line, "POST /v1/traces HTTP/1.1");
+    assert_eq!(got.header("content-type"), Some("application/json"));
+    assert_eq!(got.header("authorization"), None);
+
+    let past = |params: &mut CertificateParams| {
+        params.not_before = date_time_ymd(2020, 1, 1);
+        params.not_after = date_time_ymd(2021, 1, 1);
+    };
+    for (what, config, http) in [
+        (
+            "signed by a stranger",
+            stranger.server("localhost", |_| {}),
+            trusting(&signer),
+        ),
+        (
+            "for another host",
+            signer.server("otel.example", |_| {}),
+            trusting(&signer),
+        ),
+        (
+            "of an earlier year",
+            signer.server("localhost", past),
+            trusting(&signer),
+        ),
+        (
+            "unknown to the system",
+            signer.server("localhost", |_| {}),
+            Http::of_the_system("a-test").unwrap(),
+        ),
+    ] {
+        let (port, heard) = provider(config);
+        assert_eq!(post(port, &http), Posted::NotSent("certificate"), "{what}");
+        assert!(heard.lock().unwrap().is_empty(), "{what}: something went");
     }
 }
 

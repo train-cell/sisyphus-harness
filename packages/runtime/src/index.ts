@@ -13,6 +13,7 @@ export {
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
 export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
 export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
+export { type HeldFolder, heldFolders } from "./interaction/held-folder.ts";
 export { JOIN_TURN, JoinLog } from "./interaction/join-log.ts";
 export {
   MAX_MESSAGE_CHARS,
@@ -47,6 +48,7 @@ export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
+export { kernelBegun, kernelScale } from "./kernel/kernel-scale.ts";
 export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
@@ -148,7 +150,6 @@ export {
   type CredentialRequest,
   Secret,
 } from "./providers/credentials.ts";
-export type { Carrier } from "./providers/transport.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,

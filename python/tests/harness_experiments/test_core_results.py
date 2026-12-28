@@ -64,11 +64,12 @@ def an_end(name: str) -> Json:
     word = case.expect.get("decision")
     code = case.expect.get("code")
     state = "failed" if code else "passed"
-    checks = [
-        {"check": one, "state": state, "code": code or "PASS", "text": "καλά | λίγα",
-         "value": 0.5, "needed": 0.0}
-        for one in (WHOLE if word == "accept" else ("regression",))
-    ]  # fmt: skip
+    check = {"check": "regression", "state": state, "code": code or "PASS", "text": "καλά | λίγα",
+             "value": 0.5, "needed": 0.0}  # fmt: skip
+    # A yes stands on a whole trial.
+    others = [name for name in WHOLE if name != "regression"] if word == "accept" else []
+    good = {"state": "passed", "code": "PASS", "text": "καλά", "value": None, "needed": None}
+    checks = [check, *({"check": name, **good} for name in others)]
     proposal = {"contract": {"weakness": "Βγήκε από το project.", "change": "Διόρθωση."}}
     decision = None if word is None else {"decision": word, "checks": checks}
     cost = {"tokens": 9_000_000, "cost_usd": 2.0, "is_cost_known": True}
@@ -77,10 +78,17 @@ def an_end(name: str) -> Json:
     status = case.expect.get("status", "staged")
     why = code and f"{code}: χειρότερα"
     told: Json = {"candidate_id": "cand-1", "status": status, "reason": why, "watched": {}}
+    used = {
+        "said_yes": True,
+        "after": [
+            {"work": work, "state": "succeeded", "is_told": True}
+            for work in ("weak", "usual", "weak")
+        ],
+    }
     return {
         "story": told, "shown": {"decision": decision, "proposal": proposal},
         "costs": {"accounts": [account]}, "bundle": list(BUNDLE) if word == "accept" else None,
-        "said_yes": word == "accept",
+        **(used if word == "accept" else {}),
     }  # fmt: skip
 
 
@@ -150,6 +158,16 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
     assert not is_right("b4", {"bundle": list(BUNDLE)})
     assert not is_right("b1", an_end("b4"))
     assert not is_right("b4", an_end("b1"))
+    # Nobody has said yes, a check of the trial is missing, or what the harness has learned does not
+    # reach every conversation after the merge.
+    assert not is_right("b1", {"said_yes": False})
+    whole = an_end("b1")
+    whole["shown"]["decision"]["checks"].pop()
+    assert not is_right("b1", whole)
+    for change in ({"is_told": False}, {"state": "failed"}):
+        told = an_end("b1")
+        told["after"][1] |= change
+        assert not is_right("b1", told), change
     # The work did not fail before, or it still fails afterwards.
     good = {"work": "weak", "state": "succeeded", "is_told": False}
     bad = {"work": "weak", "state": "failed", "is_told": True}

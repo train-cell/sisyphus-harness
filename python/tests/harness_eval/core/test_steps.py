@@ -13,8 +13,7 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Stand
-from harness_eval.core.steps import LOGS, last_lines, opened, run_steps
-from harness_eval.core.talk import Program
+from harness_eval.core.steps import GENERATED, LOGS, last_lines, open_for_builds, run_steps
 from harness_eval.core.wall import BUILT
 from tests.harness_eval.core.core_support import Checkout, text
 from tests.harness_protocol.client_support import REPO_ROOT
@@ -69,33 +68,34 @@ def test_the_steps_write_nothing_beside_their_own_words(stand: Stand) -> None:
     assert stand.strayed() == before == []
 
 
-def test_a_build_writes_beside_the_code_only_where_the_window_library_does(stand: Stand) -> None:
-    """The library of the desktop app writes what it has read of the settings of the app into a
-    folder beside them, at each build. A judge that forbids it refuses every change of Rust."""
-    app = stand.tree / "apps/desktop/src-tauri"
-    code = "apps/desktop/src-tauri/src/main.rs"
-    kept = (stand.tree / code).read_bytes()
-    words = ["/bin/sh", "-c", f"mkdir -p {app}/gen/schemas; echo x > {app}/gen/schemas/a.json;"
-             f" echo x > {app}/a.json; echo x > {stand.tree / code}; true"]  # fmt: skip
-    places = opened(stand, builds=True)
-    stand.wall.run_all([Program(words, limit_s=60)], stand.tree, 60, places)
-    assert (app / "gen/schemas/a.json").read_text() == "x\n"
-    assert not (app / "a.json").exists()
-    assert (stand.tree / code).read_bytes() == kept
-    # What a build leaves there is no part of the change.
-    assert stand.strayed() == []
-    # A step that builds nothing cannot write there either.
-    (app / "gen/schemas/a.json").unlink()
-    stand.wall.run_all([Program(words, limit_s=60)], stand.tree, 60, opened(stand, builds=False))
-    assert not (app / "gen/schemas/a.json").exists()
+def test_what_a_build_generates_beside_the_code_goes_away_again(tmp_path: Path) -> None:
+    generated = tmp_path / GENERATED
+    with open_for_builds(tmp_path) as opened:
+        # There is no app here.
+        assert opened == [tmp_path / BUILT]
+    generated.parent.mkdir(parents=True)
+    with pytest.raises(ZeroDivisionError), open_for_builds(tmp_path) as opened:
+        assert opened == [tmp_path / BUILT, generated]
+        (generated / "schemas").mkdir()
+        (generated / "schemas/one.json").write_text("{}")
+        raise ZeroDivisionError
+    assert list(generated.parent.iterdir()) == []
 
 
-def test_a_project_without_the_app_has_no_place_for_its_library(tmp_path: Path) -> None:
-    room = Checkout(tmp_path / "installation", without=("apps/desktop/",)).room(tmp_path / "room")
-    stand = room.stand("one", has_history=True)
-    assert opened(stand, builds=True) == [stand.tree / LOGS, stand.tree / BUILT]
-    assert not (stand.tree / "apps/desktop").exists()
-    remove_tree(tmp_path / "room")
+def test_what_a_change_has_put_where_a_build_generates_stays_closed(tmp_path: Path) -> None:
+    generated = tmp_path / GENERATED
+    generated.parent.mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    generated.symlink_to(tmp_path / "elsewhere")
+    with open_for_builds(tmp_path) as opened:
+        assert opened == [tmp_path / BUILT]
+    assert generated.is_symlink()
+    generated.unlink()
+    generated.mkdir()
+    (generated / "one.json").write_text("{}")
+    with open_for_builds(tmp_path) as opened:
+        assert opened == [tmp_path / BUILT]
+    assert (generated / "one.json").is_file()
 
 
 def test_the_words_of_a_step_come_from_no_link_of_its_programs(
@@ -112,6 +112,14 @@ def test_the_words_of_a_step_come_from_no_link_of_its_programs(
     log.hardlink_to(tmp_path / "secret")
     assert last_lines(stand, "format", "the note", []) == "the note"
     log.unlink()
+    # The same when the whole folder of these files is one.
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "secret").rename(tmp_path / "logs/format.log")
+    kept = log.parent.rename(tmp_path / "kept")
+    log.parent.symlink_to(tmp_path / "logs")
+    assert last_lines(stand, "format", "the note", []) == "the note"
+    log.parent.unlink()
+    kept.rename(log.parent)
 
 
 def test_a_step_that_nobody_knows_is_no_report(stand: Stand) -> None:

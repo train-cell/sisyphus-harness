@@ -4,6 +4,7 @@
  */
 import { join } from "node:path";
 import type { Ports, Site } from "@harness/bff";
+import type { ReviewPort } from "@harness/gateways/whatsapp";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND, KernelClient, Token } from "@harness/protocol";
 import { NotAvailable } from "../errors.ts";
@@ -12,6 +13,7 @@ import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { forksOf } from "./forks.ts";
+import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
@@ -23,6 +25,24 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
+  const models = new ModelsNowReader({
+    appHome: appHomeOf(io.env),
+    recorded: () => recorded.read(),
+    load: async () => {
+      try {
+        // As for the numbers of the record: a page that looks starts no kernel.
+        const system = await KernelClient.connect({ appHome: appHomeOf(io.env), as: "system" });
+        try {
+          return (await system.call("provider.now", {})).providers;
+        } finally {
+          system.close();
+        }
+      } catch {
+        // intentionally ignored: no kernel answers now. The page says "not known" for the requests and shows the rest
+        return null;
+      }
+    },
+  });
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -82,12 +102,14 @@ export function portsOf(
             ),
         }),
     recorded: () => recorded.read(),
+    modelsNow: () => models.read(),
     forks: forksOf(io),
     costsOf: async (run_id) => {
       const { costsOfRun } = await import("../work/split.ts");
       return kernelFor(io.env)(async (kernel) => costsOfRun(await kernel.system(), run_id));
     },
     talk: talkTo(io),
+    review: reviewFor(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
@@ -104,6 +126,20 @@ export function portsOf(
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
     },
+  };
+}
+
+/** A change of the harness for a phone, by the same rules as for the messenger of the owner (plan §13 function 3, D67). */
+function reviewFor(io: Pick<Io, "env">): NonNullable<Ports["review"]> {
+  const appHome = appHomeOf(io.env);
+  const withReview = <T>(ask: (review: ReviewPort) => Promise<T>): Promise<T> =>
+    kernelFor(io.env)(async (kernel) => {
+      const { reviewPort } = await import("../gateway/review.ts");
+      return ask(reviewPort(await kernel.system(), appHome));
+    });
+  return {
+    present: (candidate_id) => withReview((review) => review.present(candidate_id)),
+    diff: (candidate_id) => withReview((review) => review.diff(candidate_id)),
   };
 }
 

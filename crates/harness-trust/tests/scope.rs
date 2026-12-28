@@ -428,6 +428,53 @@ fn a_place_for_results_lies_outside_the_project() {
     }
 }
 
+/// The judge reads a line, and a shell can read it in another way. Whatever the judge lets through by mistake: a run that plans reads nothing
+/// outside of its project, no key in it, and changes nothing.
+#[test]
+fn what_a_pattern_means_by_surprise_meets_the_sandbox() {
+    let place = place();
+    let above = place.project.parent().unwrap();
+    fs::write(above.join("private.md"), "geheim").unwrap();
+    fs::create_dir_all(place.project.join("two\nlines")).unwrap();
+    for link in ["src/[e]x.md", "two\nlines/a.md"] {
+        symlink(above.join("private.md"), place.project.join(link)).unwrap();
+    }
+    fs::write(place.project.join(".env"), "geheim").unwrap();
+    let before = snapshot(&place.project);
+    for line in [
+        "cat .?/private.md",
+        "cat .[.]/private.md",
+        "cat src/\"[\"e]*",
+        "cat two*/*",
+        "cat .en?",
+        "cat .[!.]*",
+        "sed -n 1p .e*",
+        "uniq README.md docs/a.md",
+    ] {
+        let outcome = run(&place.spec(RunMode::Plan, &["."], line));
+        assert_ne!(outcome.end, End::Exited(0), "{line}: {}", said(&outcome));
+        assert!(
+            !said(&outcome).contains("geheim"),
+            "{line}: {}",
+            said(&outcome)
+        );
+        assert!(
+            changes(&before, &snapshot(&place.project), true).is_empty(),
+            "{line}"
+        );
+    }
+    // The same words outside of the sandbox, so that this test says something.
+    let shell = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "cat .?/private.md && cat src/\"[\"e]* && cat two*/* && cat .en?",
+        ])
+        .current_dir(&place.project)
+        .output()
+        .unwrap();
+    assert_eq!(shell.stdout, "geheim".repeat(4).as_bytes());
+}
+
 /// The real tools of this machine, on a project of this test. The first run of a compiler can take a while.
 #[test]
 fn a_real_cargo_test_leaves_the_project_alone() {

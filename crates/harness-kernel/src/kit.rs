@@ -69,10 +69,12 @@ const OF_THE_CORE: Judge = Judge {
         "vitest.config.cts",
         "package.json",
         "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "tsconfig.base.json",
         "tsconfig.json",
         "biome.json",
         "Cargo.toml",
+        "Cargo.lock",
         "clippy.toml",
         "rustfmt.toml",
         "packages/testkit/src",
@@ -94,11 +96,15 @@ const LONGEST: usize = 1000;
 #[derive(Deserialize)]
 struct Found {
     checks: Vec<FoundCheck>,
-    /// The commit that a change of the core was judged on. This and the next three only the judge of the core says.
+    /// The commit that a change of the core was judged on. This and the next five only the judge of the core says.
     base_commit: Option<String>,
     /// Tests that cannot run in a check, and the names of the first of them.
     not_judged: Option<u32>,
     not_judged_tests: Option<Vec<String>>,
+    /// The new lines that no new test asks about, by a small mistake that nobody has noticed.
+    not_noticed: Option<Vec<String>>,
+    /// How many of these mistakes only old tests notice, and which files those are.
+    known_before: Option<Value>,
     /// The languages whose tests nobody has started.
     not_run: Option<Value>,
     #[serde(default)]
@@ -374,12 +380,22 @@ fn receipt(
     if let Some(count) = found.not_judged {
         receipt["not_judged"] = json!(count);
     }
-    if let Some(names) = &found.not_judged_tests {
-        let names = names.iter().map(|name| reason(&redactor.text(name)));
-        receipt["not_judged_tests"] = names.collect();
+    for (list, lines) in [
+        ("not_judged_tests", &found.not_judged_tests),
+        ("not_noticed", &found.not_noticed),
+    ] {
+        if let Some(lines) = lines {
+            let lines = lines.iter().map(|line| reason(&redactor.text(line)));
+            receipt[list] = lines.collect();
+        }
     }
-    if let Some(languages) = &found.not_run {
-        receipt["not_run"] = languages.clone();
+    for (name, value) in [
+        ("known_before", &found.known_before),
+        ("not_run", &found.not_run),
+    ] {
+        if let Some(value) = value {
+            receipt[name] = value.clone();
+        }
     }
     // What the plugin says about itself. A folder that nobody can read as a plugin says nothing.
     for name in ["organ_id", "organ_kind", "version", "manifest_sha256"] {
@@ -407,6 +423,19 @@ fn reason(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With another library a test can end in another way, so a receipt from before says nothing any more.
+    #[test]
+    fn the_settings_and_the_libraries_of_each_language_are_among_the_rules_of_the_core() {
+        let each = [
+            ["Cargo.toml", "Cargo.lock"],
+            ["pyproject.toml", "uv.lock"],
+            ["pnpm-workspace.yaml", "pnpm-lock.yaml"],
+        ];
+        for name in each.iter().flatten() {
+            assert!(OF_THE_CORE.rules.contains(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_receipt_about_the_core_without_its_commit_counts_for_nothing() {

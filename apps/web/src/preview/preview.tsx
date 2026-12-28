@@ -4,7 +4,7 @@
  */
 import {
   type NewPreview,
-  type PictureWish,
+  type PictureOf,
   PREVIEW_LETTERS,
   type PreviewWish,
 } from "@harness/bff/wire";
@@ -20,7 +20,7 @@ export const isTooLong = (text: string): boolean =>
   text.length > PREVIEW_LETTERS && [...text].length > PREVIEW_LETTERS;
 
 /** The wish without the look of the page. A picture stays at the server: this page only says which one. */
-type Shown = Pick<PreviewWish, "kind" | "text"> | Pick<PictureWish, "kind" | "path" | "run">;
+type Shown = Pick<PreviewWish, "kind" | "text"> | PictureOf;
 
 export function Preview({ name, ...of }: { name: string } & Shown) {
   const words = usePreviewWords();

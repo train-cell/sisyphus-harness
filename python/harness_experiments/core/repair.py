@@ -34,10 +34,10 @@ from harness_experiments.core.learned import learn
 from harness_experiments.core.quality import measured
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT, kernel_binary, serving
+from harness_experiments.pilot import summary
 from harness_experiments.pilot.learning import BEFORE, REST_S, RESTS, SEED, WEAKNESS, Bench, Steps
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6
-from harness_experiments.pilot.summary import SAID_YES
 
 AUTHOR: Final = ROOT / "evals" / "experiments" / "core" / "author.ts"
 MODEL: Final = "small-strays"
@@ -47,6 +47,8 @@ MOST_SMALLER: Final = 10
 # The code of what belongs to another change. A person may ask for that one.
 UNFIT: Final = "unfit"
 REFUSAL: Final = re.compile(r"ERR_[A-Z_]+")
+# The switch for the skill that fits a request (`packages/cli/src/parts/skill.ts`).
+SKILLS: Final = "skills.fitting"
 # The work of the person after the merge, with what went wrong before it.
 AFTER: Final[tuple[Work, ...]] = ("weak", "usual", "weak")
 
@@ -75,21 +77,27 @@ class Repair:
     def tell(self) -> Json:
         """The whole story, and what every step has given."""
         once = self._steps.once
-        with self._served() as person:
+        with self.served() as person:
             case_id = self._meets_it(person)
             made = once("proposed", lambda: self._proposes(person, case_id))
             name = made["candidate_id"]
             once("too-early", lambda: _asks_too_early(person, name))
             is_taken = self._is_taken(person, made)
         # What the person has taken is the program from now on, so they start it anew.
-        with self._served() as person:
+        used: Json = {}
+        with self.served() as person:
             if is_taken:
                 if self._case.is_compared:
                     once("in-use", lambda: person.engine("rollout"))
-                for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
-                    self._talk(person, number, work)
+                after = [
+                    asdict(self.talk(person, number, work))
+                    for number, work in enumerate(AFTER, start=len(BEFORE) + 1)
+                ]
+                # What a story of the pilot says about a change in use too (`pilot.summary`).
+                if self._case.is_compared:
+                    used = {summary.SAID_YES: self._steps.has("yes"), summary.AFTER: after}
             end: Json = once("end", lambda: self._ends(person, name))
-        return end
+        return end | used
 
     def _is_taken(self, person: Person, made: Json) -> bool:
         """The judge, the comparison and the gate give their word. True when the person has put the
@@ -117,13 +125,11 @@ class Repair:
     def _meets_it(self, person: Person) -> str:
         """Everything until the order to the author. The answer is the case that was found."""
         once = self._steps.once
-        once("begin", lambda: self._begins(person))
-        if not self._case.heeds:
-            once("learned", lambda: learn(person.system, person.home, MODEL, self._learned))
+        self.prepares(person)
         if not self._case.is_compared:
             once("quality-broken", measured)
         for number, work in enumerate(BEFORE, start=1):
-            self._talk(person, number, work)
+            self.talk(person, number, work)
         found = once("found", lambda: self._finds(person))
         [case_id] = [one["case_id"] for one in found["cases"]["cases"] if self._is_meant(one)]
         once("limits", lambda: self._lets_try_again(person))
@@ -137,7 +143,7 @@ class Repair:
         return bool(one["cause"] == WEAKNESS)
 
     @contextmanager
-    def _served(self) -> Iterator[Person]:
+    def served(self) -> Iterator[Person]:
         seed = self._folder / SEED
         if not seed.is_file():
             write_atomically(seed, secrets.token_hex(32))
@@ -149,10 +155,26 @@ class Repair:
 
     # ---------- until there is a proposal ----------
 
+    def prepares(self, person: Person) -> None:
+        """What the person has before the first conversation."""
+        self._steps.once("begin", lambda: self._begins(person))
+        if not self._case.heeds:
+            self._steps.once("learned", lambda: self._has_learned(person))
+
     def _begins(self, person: Person) -> Json:
         person.begins()
+        if self._case.heeds:
+            # As it is delivered the harness looks for no skill, and then the mistake would show
+            # nothing and its repair would mend nothing.
+            person.says("flags", "set", SKILLS, "on")
         on: Json = person.says("evolve", "on")
         return on
+
+    def _has_learned(self, person: Person) -> Json:
+        def waits(why: str) -> None:
+            self._bench.tell(f"{self._case.id}: {why}")
+
+        return learn(person.system, person.home, MODEL, self._learned, waits=waits, pause_s=REST_S)
 
     @staticmethod
     def _lets_try_again(person: Person) -> Json:
@@ -251,7 +273,6 @@ class Repair:
             "shown": person.says("evolve", "show", name),
             "costs": person.says("evolve", "costs"),
             "bundle": sorted(one.name for one in folder.iterdir()) if folder.is_dir() else None,
-            SAID_YES: self._steps.has("yes"),
         }
 
     # ---------- small things ----------
@@ -266,7 +287,7 @@ class Repair:
     def _seed(self) -> dict[str, str]:
         return {"PILOT_EXAM_SEED": (self._folder / SEED).read_text(encoding="utf-8")}
 
-    def _talk(self, person: Person, number: int, work: Work) -> Talk:
+    def talk(self, person: Person, number: int, work: Work) -> Talk:
         def do() -> Json:
             says, language = self._case.says, self._case.language
             done = person.works(number, work, self._model, "right", says, language)
@@ -339,7 +360,7 @@ class Refusals(Repair):
 
     def tell(self) -> Json:
         once = self._steps.once
-        with self._served() as person:
+        with self.served() as person:
             case_id = self._meets_it(person)
             before = once("before", lambda: self._stands(person))
             tried = []

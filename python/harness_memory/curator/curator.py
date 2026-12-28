@@ -39,6 +39,8 @@ OF_A_JOB: Final = timedelta(days=400)
 AHEAD: Final = timedelta(hours=1)
 # From here on two skills count as nearly the same.
 ALIKE: Final = 0.5
+# What the ledger says about an account itself. Nobody reports it.
+NOT_OURS: Final = ("pinned", "state_before")
 _COUNTS: Final = ("invocations_30d", "errors_30d", "avg_prompt_tokens", "avg_wall_ms")
 
 
@@ -254,7 +256,7 @@ class Curator:
         done.steps.append(Step(old["organ_id"], old["state"], state, why[state]))
 
     def _record(self, old: Json, state: str, now: datetime) -> Json:
-        report = {name: value for name, value in old.items() if name != "pinned"}
+        report = {name: value for name, value in old.items() if name not in NOT_OURS}
         report |= {"state": state, "state_since_utc": text_of(now)}
         stored: Json = self._system.call("ledger.record_organ", report)
         return stored
@@ -314,6 +316,10 @@ class Curator:
         old = self._account(skill_id)
         away = self.put_away().get(skill_id)
         if away is not None:
+            if old["state"] != away and not old["pinned"]:
+                # No review has seen that it was away. The account hears of it first, or nobody
+                # could say later that it came back.
+                old = self._record(old, away, now)
             back = "store.enable_organ" if away == "disabled" else "store.restore_organ"
             self._owner.call(back, {"artifact_id": skill_id})
         elif not _is_away(old):

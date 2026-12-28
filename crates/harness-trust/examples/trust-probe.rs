@@ -3,7 +3,7 @@
 //!
 //! It is an example and not a test, so that no test has to write a new program. It is never installed.
 
-use harness_trust::sandbox::warden;
+use harness_trust::sandbox::{holder, relay, warden};
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -227,6 +227,22 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
         };
+    }
+    // And as the holder of their containers.
+    if let [word, folder] = words.as_slice()
+        && word == holder::WORD
+    {
+        let code = u8::try_from(holder::hold(Path::new(folder)));
+        return code.map_or(ExitCode::FAILURE, ExitCode::from);
+    }
+    // And as the carrier between `ssh` and the port of the kernel.
+    if let [word, port] = words.as_slice()
+        && word == relay::WORD
+    {
+        let done = port.parse().ok().map(relay::carry_through);
+        return done
+            .and_then(Result::ok)
+            .map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
     }
     println!("{}", run(&words));
     ExitCode::SUCCESS

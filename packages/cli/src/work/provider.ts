@@ -5,9 +5,11 @@
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { type ModelFacts, readFacts } from "@harness/router";
 import {
+  type AdapterOptions,
   anthropicCompatible,
-  type Carrier,
+  kernelBegun,
   kernelCarrier,
+  kernelScale,
   type ModelInfo,
   openAiCompatible,
   type ProviderAdapter,
@@ -145,17 +147,21 @@ export function mustBeUsable({ name, provider, info }: ChosenModel): void {
 
 /**
  * How a run asks its model. A server on this computer without a key is asked directly. Everything else goes through the kernel: it
- * keeps the key and the limits, and this process never sees them.
+ * keeps the key and the limits, and this process never sees them. What went out directly is shown to the kernel, which learns from it how
+ * the model counts.
  */
 export function adapterOf(
   { provider, info }: ChosenModel,
   run: { readonly appHome: string; readonly grant: RunGrant },
 ): ProviderAdapter {
   const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
+  const way = { ...run, providerId: provider.id };
   return adapterFor(
     provider,
     info,
-    isDirect ? undefined : kernelCarrier({ ...run, providerId: provider.id }),
+    isDirect
+      ? { onSent: kernelScale({ ...way, modelId: info.id }), onBegun: kernelBegun(way) }
+      : { carrier: kernelCarrier(way) },
   );
 }
 
@@ -163,17 +169,17 @@ export function adapterOf(
 export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): ProviderAdapter {
   if (provider.secret !== null || !isLoopback(new URL(provider.base_url)))
     throw new TypeError(`${provider.id} is asked by the kernel alone`);
-  return adapterFor(provider, info, undefined);
+  return adapterFor(provider, info, {});
 }
 
 function adapterFor(
   { id, base_url: baseUrl, dialect }: ProviderSettings,
   info: ModelInfo,
-  carrier: Carrier | undefined,
+  way: Pick<AdapterOptions, "carrier" | "onSent" | "onBegun">,
 ): ProviderAdapter {
   const options = {
     ...{ id, baseUrl, models: [info] },
-    ...(carrier === undefined ? {} : { carrier }),
+    ...way,
   };
   return dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
 }

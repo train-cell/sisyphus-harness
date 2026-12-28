@@ -65,10 +65,27 @@ def test_somebody_has_decided_about_every_flag_of_the_program() -> None:
     open_ones = [flag for flag in program["known"] if flag not in TRIED and not why_left_out(flag)]
     assert open_ones == []
     assert {program["known"][flag] for flag in TRIED} == {"switch"}
-    for flag in ("trust.auto_review", "record.screen", "evolve.propose", "orchestration.external"):
+    for flag in (
+        "backend.docker",
+        "evolve.propose",
+        "orchestration.external",
+        "record.screen",
+        "trust.auto_review",
+    ):
         assert flag not in TRIED
         assert why_left_out(flag) is not None
     assert why_left_out("nobody.knows") is None
+
+
+def test_what_was_learned_about_the_tokens_of_a_model_is_not_tried() -> None:
+    """An attempt begins in an empty home, so nothing was learned there and no pair of attempts
+    could show a use."""
+    assert "tokenizer.calibrated" not in TRIED
+    why = why_left_out("tokenizer.calibrated")
+    assert why is not None
+    english, greek = why
+    assert "empty home" in english
+    assert "άδειο φάκελο" in greek
 
 
 def test_the_program_reads_what_the_lab_writes() -> None:

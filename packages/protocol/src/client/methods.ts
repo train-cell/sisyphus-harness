@@ -45,6 +45,8 @@ import type { StoreMethods } from "./table/store.ts";
 import { storeSpecs } from "./table/store.ts";
 import type { TokenMethods } from "./table/tokens.ts";
 import { tokenSpecs } from "./table/tokens.ts";
+import type { TraceMethods } from "./table/trace.ts";
+import { traceSpecs } from "./table/trace.ts";
 import type { TrustMethods } from "./table/trust.ts";
 import { trustSpecs } from "./table/trust.ts";
 import type { WorkMethods } from "./table/work.ts";
@@ -63,6 +65,7 @@ export interface MethodTable
     MemoryMethods,
     OrganMethods,
     TokenMethods,
+    TraceMethods,
     TrustMethods,
     GuardMethods,
     CodeMethods,
@@ -96,6 +99,7 @@ const JOINED = {
   ...memorySpecs,
   ...organSpecs,
   ...tokenSpecs,
+  ...traceSpecs,
   ...trustSpecs,
   ...guardSpecs,
   ...codeSpecs,

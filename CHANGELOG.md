@@ -25,7 +25,19 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   every run with its turns, its steps in time and what it used, and pages for notes, models, limits, privacy, logs and the other settings.
 - **Desktop:** an app for macOS that starts the Studio in a window of its own and signs in by itself, with the kill switch and away mode in
   the menu bar, notifications that you switch on, and a first guide in three steps. It is built from a checkout and not signed.
+- **Always on:** a lasting program for jobs with a time, reminders and the work of the night, which goes on after a sleep, a kill and a change
+  of the clock without doing anything twice; and away mode, which keeps the computer awake and ends below 20 % of battery.
+- **WhatsApp:** work, answers to questions, a yes or no to a change of the harness, reminders, voice notes and the state of the computer in your
+  own chat. It is off, and it was only ever tested with a played connection.
+- **Counting tokens:** the count learns from what a provider reports, and stays off until it shows that it helps.
+- **Many at once:** the kernel has 256 places for programs, and one that finds none waits for it.
+- **Places to work:** a command in a container of Docker or on another computer over SSH, a browser for a run, and work from an editor that
+  speaks the Agent Client Protocol. Each is off until you switch it on, and the kernel decides about each step. No real Docker, no real
+  distant computer and no real editor was ever part of a test.
+- **Windows:** the rules for paths, rights and the sandbox are written and tested as plain code. Nothing of it has run on Windows yet.
 - **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
+- **Traces:** every run keeps its steps with their times, and `trace export` sends the numbers of one run to a collector of your own
+  (OTLP over HTTP), after a yes each time. It is off until you set an address.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
 - **Not reached by a command yet:** jobs with a time are kept and shown, and nothing starts them; voice is a program of its own. The

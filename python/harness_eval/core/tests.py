@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.core.closed import cause_in
 from harness_eval.core.errors import CoreError
 from harness_eval.core.talk import AT_ONCE, Heard, Program
 from harness_eval.core.wall import BUILT, Wall
@@ -61,6 +62,8 @@ LOOSE: Final = "(an error outside of its tests)"
 _BEHIND: Final = "python/harness_eval/core/behind"
 
 Results = dict[str, str]
+# For a test that did not pass: what of all that is closed to it was the reason (`closed.py`).
+type Why = dict[str, str]
 
 
 def language_of(path: str) -> str | None:
@@ -72,14 +75,17 @@ def of_language(files: Iterable[str], language: str) -> list[str]:
     return sorted(path for path in set(files) if language_of(path) == language)
 
 
-def run_tests(wall: Wall, tree: Path, files: Collection[str], limit_s: float) -> Results:
+def run_tests(
+    wall: Wall, tree: Path, files: Collection[str], limit_s: float, why: Why | None = None
+) -> Results:
     """Every test of these files, by `file::name`. A file about which its program says nothing has
-    one broken test."""
+    one broken test. `why` hears for which of them the wall was the reason."""
     found: Results = {}
+    why = {} if why is None else why
     for language, run in ((SCRIPT, _vitest), (PYTHON, _pytest), (RUST, _cargo)):
         chosen = of_language(files, language)
         if chosen:
-            found |= run(wall, tree, chosen, limit_s)
+            found |= run(wall, tree, chosen, limit_s, why)
     ran = {file_of(name) for name in found}
     for path in files:
         if path not in ran:
@@ -112,6 +118,16 @@ def _worst(found: Results, name: str, outcome: str) -> None:
     found[name] = min(found.get(name, PASSED), outcome, key=order.index)
 
 
+def _tell(why: Why, name: str, outcome: str, error: str) -> None:
+    if outcome != PASSED and (cause := cause_in(error)):
+        why[name] = cause
+
+
+def because(why: Why, name: str) -> str:
+    """For a person, behind what became of a test."""
+    return f": behind the wall a test cannot {why[name]}" if name in why else ""
+
+
 def _below(tree: Path, name: str) -> str:
     return Path(name).resolve().relative_to(tree.resolve()).as_posix()
 
@@ -120,7 +136,8 @@ def _below(tree: Path, name: str) -> str:
 
 
 def _ask_vitest(wall: Wall, tree: Path, what: str, files: list[str], limit_s: float) -> Any:
-    words = [str(wall.tools.node), f"{_BEHIND}/vitest_run.ts", what, str(AT_ONCE), *files]
+    options = [what, str(AT_ONCE), str(int(wall.quiet_s * 1000))]
+    words = [str(wall.tools.node), f"{_BEHIND}/vitest_run.ts", *options, *files]
     (heard,) = wall.run_all([Program(words, reports=True, limit_s=limit_s)], tree, limit_s)
     report = _report(heard)
     if heard.code != 0 or report is None:
@@ -130,7 +147,7 @@ def _ask_vitest(wall: Wall, tree: Path, what: str, files: list[str], limit_s: fl
     return report
 
 
-def _vitest(wall: Wall, tree: Path, files: list[str], limit_s: float) -> Results:
+def _vitest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) -> Results:
     report = _ask_vitest(wall, tree, "run", files, limit_s)
     found: Results = {}
     for file in report["files"]:
@@ -141,15 +158,20 @@ def _vitest(wall: Wall, tree: Path, files: list[str], limit_s: float) -> Results
             told = test["errors"]
             if test["how"] == "failed" and told and all(map(_is_script_assertion, told)):
                 outcome = SAYS_NO
-            _worst(found, f"{path}::{test['name']}", outcome)
-        if file["how"] == "failed" and not file["tests"]:
-            found[f"{path}::{NOT_LOADED}"] = BROKEN
+            name = f"{path}::{test['name']}"
+            _worst(found, name, outcome)
+            _tell(why, name, outcome, "\n".join([*told, *test["causes"]]))
+        if file["errors"] or (file["how"] == "failed" and not file["tests"]):
+            # A hook that fails behind its tests lets them all pass.
+            name = f"{path}::{LOOSE if file['tests'] else NOT_LOADED}"
+            found[name] = BROKEN
+            _tell(why, name, BROKEN, "\n".join([*file["errors"], *file["causes"]]))
     for loose in report["loose"]:
         # The file can stand beside the error, or only in its words.
         named = [one for one in files if str(tree / one) in f"{loose['file']}\n{loose['error']}"]
         if not named:
-            why = f"an error belongs to no test file: {loose['error'][:300]}"
-            raise CoreError("ERR_TESTS", why)
+            words = f"an error belongs to no test file: {loose['error'][:300]}"
+            raise CoreError("ERR_TESTS", words)
         found |= {f"{one}::{LOOSE}": BROKEN for one in named}
     return found
 
@@ -180,7 +202,8 @@ def _report(heard: Heard) -> Any:
 
 # ---- Python: one program for each file, as in the check of the repository ----
 
-# Each test with what was said about it, in this order: when, how, and the words of an error.
+# Each test with what was said about it, in this order: when, how, the words of an error, and those
+# of the errors behind it.
 type _Told = dict[str, list[list[str]]]
 
 
@@ -206,7 +229,7 @@ def _of_pytest(heard: Heard) -> tuple[int, _Told] | None:
         for line in lines:
             if "said" in line:
                 told = found[line["name"]]
-                if line["said"][0] in [when for when, _, _ in told]:
+                if line["said"][0] in [when for when, *_ in told]:
                     return None
                 told.append(line["said"])
         is_whole = lines[-1] == {"code": heard.code} and len(names) == len(found)
@@ -216,14 +239,17 @@ def _of_pytest(heard: Heard) -> tuple[int, _Told] | None:
     return (heard.code or 0, found) if is_whole and not is_broken and not heard.problem else None
 
 
-def _pytest(wall: Wall, tree: Path, files: list[str], limit_s: float) -> Results:
+def _pytest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) -> Results:
     found: Results = {}
     for file, report in _ask_pytest(wall, tree, "run", files, limit_s).items():
         if report is None:
             found[f"{file}::{NOT_LOADED}"] = BROKEN
             continue
         code, tests = report
-        found |= {name: _outcome(said) for name, said in tests.items()}
+        for name, said in tests.items():
+            found[name] = _outcome(said)
+            words = [word for _, _, *words in said for word in words]
+            _tell(why, name, found[name], "\n".join(words))
         # 0 and 1 are the words for tests that passed and failed, and 5 for a file without one. The
         # guard against connections out of this computer has another one.
         if code not in (0, 1, 5):
@@ -234,7 +260,7 @@ def _pytest(wall: Wall, tree: Path, files: list[str], limit_s: float) -> Results
 def _outcome(said: list[list[str]]) -> str:
     """Before its test, during it and after it. One that nobody has started is broken."""
     outcome = BROKEN
-    for when, how, message in said:
+    for when, how, message, _ in said:
         if how == "failed":
             is_no = when == "call" and _PYTHON_ASSERTS.match(message) is not None
             return SAYS_NO if is_no and outcome == BROKEN else BROKEN
@@ -299,7 +325,7 @@ def _build(
     return found
 
 
-def _cargo(wall: Wall, tree: Path, files: list[str], limit_s: float) -> Results:
+def _cargo(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) -> Results:
     found: Results = {}
     built = [(file, one) for file, all_of in _built(wall, tree, files, limit_s).items()
              for one in all_of]  # fmt: skip
@@ -318,7 +344,7 @@ def _cargo(wall: Wall, tree: Path, files: list[str], limit_s: float) -> Results:
                 hung |= {f"{file}::{name}": BROKEN for name in hanging}
                 again.append((file, _without(one, hanging)))
             else:
-                found |= _rust_results(file, heard)
+                found |= rust_results(file, heard, why)
         built = again
     found |= {f"{file}::{NOT_LOADED}": BROKEN for file, _ in built}
     return found | hung
@@ -330,7 +356,7 @@ def _without(one: Program, names: Iterable[str]) -> Program:
     return replace(one, words=[*before, *skipped, "--exact"])
 
 
-def _rust_results(file: str, heard: Heard) -> Results:
+def rust_results(file: str, heard: Heard, why: Why) -> Results:
     """What one program has written. Its lines, their numbers at the begin and at the end and the
     exit code have to say the same."""
     lines = _RUST_LINE.findall(heard.out)
@@ -354,6 +380,7 @@ def _rust_results(file: str, heard: Heard) -> Results:
             words = re.search(_RUST_SAID.format(name=re.escape(name)), heard.out, re.DOTALL)
             if words is not None and _RUST_ASSERTS.search(words[1]):
                 outcome = SAYS_NO
+            _tell(why, f"{file}::{name}", outcome, words[1] if words else "")
         found[f"{file}::{name}"] = outcome
     return found
 

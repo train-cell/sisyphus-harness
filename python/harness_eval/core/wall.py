@@ -51,9 +51,6 @@ MOST_LOOKS: Final = 5
 LATER_S: Final = 60.0
 # Where a checkout has the programs that were built from it.
 BUILT: Final = ".cache/target"
-# The window library of the desktop app writes here what it has read of the settings of the app. It
-# does so at each build, always beside those settings, and `.gitignore` names the folder.
-GENERATED: Final = "apps/desktop/src-tauri/gen"
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +253,12 @@ def _mac(
         '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
         f"(allow network* (local unix-socket (subpath {_quoted(own)})))",
         f"(allow network* (remote unix-socket (subpath {_quoted(own)})))",
+        # What all programs of this computer share has no folder and stays after its last program.
+        # The rule for the old kind lets a program still make one, so its calls are closed as well.
+        "(deny ipc-posix* ipc-sysv*)",
+        "(deny syscall-unix (syscall-number SYS_shmget SYS_semget SYS_msgget))",
+        # Under a name of the system a program could answer the ones of the person.
+        "(deny mach-register)",
         # The windows of the person are terminals too, and what is typed there can be read.
         '(deny file-read* (regex #"^/dev/tty."))',
     ]

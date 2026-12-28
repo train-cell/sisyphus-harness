@@ -85,6 +85,8 @@ export const blueprintText = (blueprint: Blueprint): string => canonicalJson(blu
 
 export interface Occasion {
   readonly exec_id: string;
+  /** The folder where the run works: the project itself, or its worktree. The project keeps its ID and its name. */
+  readonly root: string;
   /** The commit that the job starts from, or null outside a git repository. */
   readonly baseRevision: string | null;
   readonly startedAt: Date;
@@ -102,7 +104,7 @@ export function contractFor(
   return decode("TaskContract", {
     run_id: runIdOf(occasion.exec_id),
     session_id: sessionIdOf(occasion.exec_id),
-    project: blueprint.project,
+    project: { ...blueprint.project, root: occasion.root },
     base_revision: occasion.baseRevision,
     contract_revision: 1,
     goal: blueprint.goal,

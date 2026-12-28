@@ -9,9 +9,6 @@ use nix::sys::statvfs::statvfs;
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 
-/// The most connections at once (decision 0002: a thread per connection with a cap).
-const MAX_CLIENTS: usize = crate::server::MAX_CLIENTS;
-
 /// `kernel.ping`: the kernel is alive. The answer carries no state.
 pub fn ping(_context: &Context<'_>, _params: &Value) -> Result<Value, KernelError> {
     Ok(json!({"pong": true}))
@@ -55,7 +52,7 @@ pub fn resource_status(context: &Context<'_>, params: &Value) -> Result<Value, K
         .map(|stat| u64::from(stat.blocks_available()) * stat.fragment_size());
     Ok(json!({
         "clients": context.app.clients.load(Ordering::SeqCst),
-        "max_clients": MAX_CLIENTS,
+        "max_clients": context.app.most_clients,
         "free_bytes": free_bytes,
         "machine": super::guards_machine::machine(context)?,
     }))

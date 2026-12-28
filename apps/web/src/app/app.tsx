@@ -55,6 +55,9 @@ function Frame({ handed, onUsed }: { handed: string | null; onUsed: () => void }
   const words = useWords();
   const session = useSession();
   const isIn = session.data != null;
+  // Whoever has just come in through the form stood in it, and it is gone. A page that opens with a session keeps what the browser does.
+  const wasOut = useRef(false);
+  if (session.data === null) wasOut.current = true;
   // A code is for a page that nobody has signed in. When a session holds already, the code would undo the next sign-out.
   useEffect(() => {
     if (isIn && handed !== null) onUsed();
@@ -75,7 +78,7 @@ function Frame({ handed, onUsed }: { handed: string | null; onUsed: () => void }
       </a>
       {session.data != null ? (
         <SignedIn value={session.data}>
-          <Studio />
+          <Studio isEntered={wasOut.current} />
         </SignedIn>
       ) : (
         <>
@@ -99,7 +102,7 @@ function Frame({ handed, onUsed }: { handed: string | null; onUsed: () => void }
   );
 }
 
-function Studio() {
+function Studio({ isEntered }: { isEntered: boolean }) {
   const words = useFrameWords();
   const isWide = useWide();
   const [isFinding, setFinding] = useState(false);
@@ -182,7 +185,7 @@ function Studio() {
         </header>
       )}
       <div className="min-w-0">
-        <View />
+        <View isEntered={isEntered} />
       </div>
       <Palette isOpen={isFinding} onClose={() => setFinding(false)} />
       <Computer />
@@ -201,7 +204,7 @@ function componentOf(page: PageEntry): ComponentType<PageProps> {
   return known;
 }
 
-function View() {
+function View({ isEntered }: { isEntered: boolean }) {
   const path = usePath();
   const first = useRef(path);
   const [area, runId, ...more] = partsOf(path);
@@ -221,13 +224,13 @@ function View() {
         ) : (
           <Shown rest={found.rest} />
         )}
-        <Arrived isMoved={path !== first.current} />
+        <Arrived isMoved={isEntered || path !== first.current} />
       </Suspense>
     </Guarded>
   );
 }
 
-/** Who has gone to another page begins at its content, also with a keyboard or a screen reader. The first page keeps what the browser does. */
+/** Who has gone to another page, or has just signed in, begins at its content, also with a keyboard or a screen reader. */
 function Arrived({ isMoved }: { isMoved: boolean }) {
   const isAsked = useRef(isMoved);
   useEffect(() => {

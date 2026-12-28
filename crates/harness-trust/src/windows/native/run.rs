@@ -215,6 +215,7 @@ fn watch(wall: &Wall, container: &Container, job: &Job, stop: &Stop) -> Result<O
         stdout,
         stderr,
         left_behind,
+        has_begun: true,
         duration: began.elapsed(),
     })
 }

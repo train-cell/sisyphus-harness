@@ -11,13 +11,14 @@ Every step has a name of its own, so after a stop the same call goes on where it
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.errors import ArenaError
+from harness_eval.drafts import Draft
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.policy import Policy
 from harness_eval.gate.policy import load as load_policy
@@ -60,6 +61,7 @@ from harness_evolve.propose.runs import (
     settle,
     works_of,
 )
+from harness_evolve.prove.ability import are_named_in, drafts_of
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried, below
 from harness_evolve.prove.critic import Critic
@@ -280,15 +282,17 @@ class Prover:
         candidate = one["candidate"]
         name, artifact_id = candidate["candidate_id"], candidate["artifact_id"]
         base = candidate["baseline_sha256"]
+        new_manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
+        new_files = version_files(self._home, new_manifest)
+        own = _examples_in(one, new_files)
         is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
-        benefit = FIX if is_repair else str(Metric.TOKENS)
+        benefit = FIX if is_repair or own else str(Metric.TOKENS)
         attempts, caps = self._attempts(benefit), works["contract"]["caps"]
         self._spending = Spending(self._home, name, caps, attempts)
         trials = self._home / "evals" / "trials"
         folder = folder_for(self._home, name) or trials / f"{OPEN}{name}"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        new_manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
-        new = below(artifact_id, version_files(self._home, new_manifest))
+        new = below(artifact_id, new_files)
         old = below(
             artifact_id,
             built_in(artifact_id, new_manifest["kind"]).files
@@ -299,7 +303,7 @@ class Prover:
         places.open(old, new)
         self._tried.prepare(folder, places, old, new)
         if folder.name.startswith(OPEN):
-            ground = self._ground(folder, places, candidate, benefit, asks)
+            ground = self._ground(folder, places, candidate, benefit, asks, own)
             versions = {
                 arm: candidate["candidate_sha256"] if arm == CANDIDATE else base
                 for arm in (BASELINE, "baseline-again", CANDIDATE)
@@ -321,7 +325,7 @@ class Prover:
         trial = read(folder / DECLARATION)
         margin = self._policy.regression.margin
         self._told.register(folder, trial, one["contract"]["change"], margin)
-        ground = self._ground(folder, places, candidate, trial.benefit, asks)
+        ground = self._ground(folder, places, candidate, trial.benefit, asks, own)
         return _Work(name, trial, ground, load_arms(folder / ARMS_FILE), places, old, new)
 
     def _manifest(self, artifact_id: str, sha256: str) -> Json:
@@ -343,12 +347,18 @@ class Prover:
         return size_for(self._policy, benefit, open_tasks, seed=seed, tokens_each=each)
 
     def _ground(
-        self, folder: Path, places: Places, candidate: Json, benefit: str, asks: str
+        self,
+        folder: Path,
+        places: Places,
+        candidate: Json,
+        benefit: str,
+        asks: str,
+        own: Sequence[Draft],
     ) -> Ground:
         name, case_id = candidate["candidate_id"], candidate["cluster_id"]
         return Ground(
             folder=folder,
-            roots=self._tasks.of(folder, name, case_id, benefit),
+            roots=self._tasks.of(folder, name, case_id, benefit, own),
             tmp_base=Path(places.attempts),
             host_env=dict(os.environ),
             prices=self._prices,
@@ -447,6 +457,18 @@ class Prover:
     def _run(self, work: _Work, stage: str) -> None:
         self._told.run(work.ground, work.trial, work.arms, stage)
         self._tried.check(work.places, work.old, work.new)
+
+
+def _examples_in(one: Json, files: Mapping[str, bytes]) -> list[Draft]:
+    """The examples of a new ability, when the proposal says that this is what it puts right. Every
+    other new part has to save something."""
+    case_id = one["candidate"]["cluster_id"]
+    is_new = one["candidate"]["baseline_sha256"] is None
+    return (
+        drafts_of(case_id, files)
+        if is_new and are_named_in(one["contract"], case_id, files)
+        else []
+    )
 
 
 def _open_in(said: Json) -> dict[str, str]:

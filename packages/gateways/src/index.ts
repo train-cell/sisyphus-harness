@@ -1,4 +1,23 @@
-/** Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). */
+/**
+ * Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). The WhatsApp plugin
+ * has a surface of its own (`@harness/gateways/whatsapp`): this one works also when the folder of the plugin is not there.
+ */
+
+export {
+  MOST_BYTES as MOST_VOICE_BYTES,
+  VOICE_FLAGS,
+  Voice,
+  type VoiceFlag,
+  VoiceFlags,
+  VoiceProgram,
+} from "@harness/voice";
+export {
+  type Away,
+  LATE_MS,
+  LOOK_EVERY_MS,
+  SleepWatch,
+  type SleepWatchOptions,
+} from "./away/sleep.ts";
 export {
   Allowlist,
   type ChannelRules,
@@ -55,6 +74,7 @@ export {
 export { OutboxWorker, type PassReport, type WorkerOptions } from "./core/worker.ts";
 export { AUTOMATIC } from "./openai/chat.ts";
 export { ApiError, type ApiErrorParts } from "./openai/errors.ts";
+export { type Told, tell } from "./openai/follow.ts";
 export type { ApiModel, ApiPorts, TaskWish } from "./openai/ports.ts";
 export { type LocalApiOptions, startLocalApi } from "./openai/server.ts";
 export { type ApiToken, dropToken, listTokens, makeToken } from "./openai/tokens.ts";

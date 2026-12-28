@@ -70,9 +70,9 @@ class NothingLost:
         open_files = {file_of(name) for name in gone | _not_passed(now)}
         before = self._on_the_base(open_files)
         self.not_judged = _not_passed(before) | self._of_a_page()
-        lost = _lost(before, now)
+        lost = lost_ones(before, now)
         again = self._judged(self._kept, {file_of(name) for name in lost})
-        return sorted(name for name in _lost(before, again) if name in lost)
+        return sorted(name for name in lost_ones(before, again) if name in lost)
 
     def _languages(self) -> set[str]:
         words = [str(self._base.wall.tools.python), "-P", "-c", _ASK, *sorted(self._code)]
@@ -119,7 +119,9 @@ def _not_passed(found: Results) -> set[str]:
     return {name for name, how in found.items() if how != PASSED}
 
 
-def _lost(before: Results, now: Results) -> set[str]:
+def lost_ones(before: Results, now: Results) -> set[str]:
+    """What worked before and does not now, and each error outside of the tests that is new: with
+    one of those every test of a file can still have passed."""
     works = {name for name, how in before.items() if how == PASSED}
     loose = {name for name in now if name.endswith(f"::{LOOSE}") and name not in before}
     return loose | {name for name in works if now.get(name) != PASSED}

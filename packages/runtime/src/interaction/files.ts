@@ -3,22 +3,23 @@
  * so only when the file still is what the caller believes it is. Paths are relative to the project, with `/`.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, constants as fs } from "node:fs";
+import { constants as fs } from "node:fs";
 import {
   link,
   lstat,
-  mkdir,
   open,
   readdir,
   readFile,
   readlink,
+  realpath,
   rename,
   rmdir,
   symlink,
   unlink,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { RuntimeError } from "../errors.ts";
+import { type HeldFolder, heldFolders } from "./held-folder.ts";
 
 /** The content of a longer file is not kept. Its digest is known, so a change of it is still seen. */
 export const MAX_KEPT_BYTES = 16 << 20;
@@ -63,18 +64,53 @@ export function placeIn(root: string, path: string): string {
   return join(root, ...parts);
 }
 
-/** Null also when something on the way is no folder: what is behind a link in the place of a folder is another file. */
-export async function look(root: string, path: string): Promise<Seen | null> {
-  const absolute = placeIn(root, path);
-  return (await crooked(root, path)) === null ? lookAt(absolute) : null;
+const { holdInside } = heldFolders(() => changed());
+
+/**
+ * Does something with a file through the folder that holds it, which stays open meanwhile. A command can still run and exchange a folder on
+ * the way for a link at any moment, and through the name of the file all of this would happen in another place.
+ */
+export async function inPlace<T>(
+  root: string,
+  path: string,
+  work: (file: string, folder: HeldFolder) => Promise<T>,
+  make = false,
+): Promise<T> {
+  // A link above the project is of the person, and no command of a run reaches it.
+  const absolute = placeIn(await realpath(root), path);
+  const folder = await holdInside({ absolute, relative: path }, "above", make);
+  try {
+    return await work(folder.pathOf(basename(absolute)), folder);
+  } catch (error) {
+    // The folder was a link at this moment, and no link is followed.
+    throw systemCode(error) === "ELOOP" ? changed() : error;
+  } finally {
+    await folder.close();
+  }
 }
 
-export async function lookAt(absolute: string): Promise<Seen | null> {
+/** Null also when something on the way is no folder: what is behind a link in the place of a folder is another file. */
+export async function look(root: string, path: string): Promise<Seen | null> {
+  placeIn(root, path);
+  if ((await crooked(root, path)) !== null) return null;
+  return await inPlace(root, path, lookAt).catch((error: unknown) => {
+    // Gone, or a link in the place of a folder at this very moment.
+    if (["ENOENT", CHANGED].includes(systemCode(error))) return null;
+    throw error;
+  });
+}
+
+/** `absolute` is a name in a folder that is held open. */
+async function lookAt(absolute: string): Promise<Seen | null> {
   const found = await lstatOrNull(absolute);
   if (found === null) return null;
   const mode = found.mode & 0o7777;
   if (found.isSymbolicLink()) {
-    const content = Buffer.from(await readlink(absolute), "utf8");
+    const target = await readlink(absolute).catch((error: unknown) => {
+      // It is no link any more.
+      throw systemCode(error) === "EINVAL" ? changed() : error;
+    });
+    const content = Buffer.from(target, "utf8");
     return {
       state: { kind: "link", sha256: sha256Of(content), mode, bytes: content.length },
       content,
@@ -100,7 +136,9 @@ export async function lookAt(absolute: string): Promise<Seen | null> {
 
 async function digestOfLong(absolute: string): Promise<string> {
   const hash = createHash("sha256");
-  for await (const part of createReadStream(absolute)) hash.update(part as Buffer);
+  const file = await open(absolute, fs.O_RDONLY | fs.O_NOFOLLOW);
+  // The stream closes the file.
+  for await (const part of file.createReadStream()) hash.update(part as Buffer);
   return hash.digest("hex");
 }
 
@@ -110,10 +148,14 @@ const partOf = (change: string, path: string): string =>
 
 /** Takes away what a change that was killed has written beside a file and never given its name. */
 export async function dropPart(root: string, path: string, change: string): Promise<void> {
-  const absolute = placeIn(root, path);
-  await unlink(join(dirname(absolute), partOf(change, path))).catch((error: unknown) => {
-    if (!["ENOENT", "ENOTDIR"].includes(systemCode(error))) throw error;
-  });
+  placeIn(root, path);
+  // What is behind a link in the place of a folder is not of this change.
+  if ((await crooked(root, path)) !== null) return;
+  await inPlace(root, path, (_file, folder) => unlink(folder.pathOf(partOf(change, path)))).catch(
+    (error: unknown) => {
+      if (!["ENOENT", "ENOTDIR"].includes(systemCode(error))) throw error;
+    },
+  );
 }
 
 /** Puts `next` in the place of `now`, in one step: whoever reads sees the old state or the new one. `change` is an ID that comes once. */
@@ -124,32 +166,36 @@ export async function putBack(
   next: Seen & { readonly content: Buffer },
   change: string = randomUUID(),
 ): Promise<void> {
-  const absolute = placeIn(root, path);
+  placeIn(root, path);
   await mustBeStraight(root, path);
-  await removeEmptyFolders(absolute);
-  await mkdir(dirname(absolute), { recursive: true });
-  const part = join(dirname(absolute), partOf(change, path));
-  try {
-    if (next.state.kind === "link") await symlink(next.content.toString("utf8"), part);
-    else await writeNew(part, next.content, next.state.mode);
-    await mustStillBe(absolute, now);
-    // `link` refuses a name that is taken, so a file that somebody made in this moment stays. It would follow a symbolic link.
-    if (now === null && next.state.kind === "file") await link(part, absolute);
-    // The same for a link: `symlink` refuses a name that is taken, too.
-    else if (now === null) await symlink(next.content.toString("utf8"), absolute);
-    else await rename(part, absolute);
-  } catch (error) {
-    throw systemCode(error) === "EEXIST" ? changed() : error;
-  } finally {
-    await unlink(part).catch(() => undefined); // intentionally ignored: after `rename` it is not there any more
-  }
+  const work = async (file: string, folder: HeldFolder): Promise<void> => {
+    await removeEmptyFolders(file);
+    const part = folder.pathOf(partOf(change, path));
+    try {
+      if (next.state.kind === "link") await symlink(next.content.toString("utf8"), part);
+      else await writeNew(part, next.content, next.state.mode);
+      await mustStillBe(file, now);
+      // `link` refuses a name that is taken, so a file that somebody made in this moment stays. It would follow a symbolic link.
+      if (now === null && next.state.kind === "file") await link(part, file);
+      // The same for a link: `symlink` refuses a name that is taken, too.
+      else if (now === null) await symlink(next.content.toString("utf8"), file);
+      else await rename(part, file);
+    } catch (error) {
+      throw systemCode(error) === "EEXIST" ? changed() : error;
+    } finally {
+      await unlink(part).catch(() => undefined); // intentionally ignored: after `rename` it is not there any more
+    }
+  };
+  await inPlace(root, path, work, true);
 }
 
 export async function takeAway(root: string, path: string, now: FileState): Promise<void> {
-  const absolute = placeIn(root, path);
+  placeIn(root, path);
   await mustBeStraight(root, path);
-  await mustStillBe(absolute, now);
-  await unlink(absolute);
+  await inPlace(root, path, async (file) => {
+    await mustStillBe(file, now);
+    await unlink(file);
+  });
 }
 
 async function writeNew(part: string, content: Buffer, mode: number): Promise<void> {
@@ -220,5 +266,7 @@ export function systemCode(error: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/** The code of a file, or of a folder on the way to it, that is not what it was a moment ago. */
+export const CHANGED = "ERR_FILE_CHANGED";
 const changed = () =>
-  new RuntimeError("ERR_FILE_CHANGED", "somebody changed the file, so it was left as it is");
+  new RuntimeError(CHANGED, "somebody changed the file, so it was left as it is");

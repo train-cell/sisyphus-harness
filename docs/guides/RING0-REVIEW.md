@@ -86,15 +86,13 @@ and the seal still fits.
 ### Why not yet
 
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
-happened, and the protected parts still change. State of 2026-12-26, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
+happened, and the protected parts still change. State of 2026-12-27, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 47 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
-- **20 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
-  2026-12-26, and `*` means that `policy/ring0.toml` is one of them:
-  `build/M5.2` 6, `build/M5.3-judge` 87\*, `build/M5.5` 52, `build/M5.5-export` 52, `build/M5.6` 15,
-  `build/M6.4` 7, `build/M6.5-worker` 56, `build/M7.4` 87\*, `build/M7.7` 7, `build/apps-ring0` 23\*,
-  `build/M8.1` 7, `build/M8.2` 101, `build/M8.2-wired` 1, `build/M8.3` 4, `build/M8.5` 30,
-  `build/after-M2` 20, `build/turn-speed` 6, `build/live-arm` 35, `build/new-structure` 60, `build/A3` 3. Many of them hold the same commits.
+- 52 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
+- **8 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
+  2026-12-27, and `*` means that `policy/ring0.toml` is one of them:
+  `build/M5.3-judge` 97\*, `build/M5.5-export` 76, `build/M7.4-pages` 88\*, `build/M7.6` 1, `build/otlp` 25,
+  `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 95\*. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
@@ -143,7 +141,7 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 | Of the other crates, what changes the build of the kernel | `crates/Cargo.toml`, `crates/*/Cargo.toml`, `crates/*/build.rs`, `crates/*/src/bin/harness-kernel.rs`, `crates/*/src/bin/harness-kernel/**` |
 | The same of the programs of an app, which are built into the same folder | `apps/**/Cargo.toml`, `apps/**/Cargo.lock`, `apps/**/build.rs`, `apps/**/src/bin/harness-kernel.rs`, `apps/**/src/bin/harness-kernel/**` |
 | The settings of the window library, whose build script copies files into that folder | `apps/**/tauri*.conf.json*`, `apps/**/Tauri*.toml` |
-| Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
+| Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `evals/contracts/places/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
 | What vitest loads before each test, and what the tests ask instead of a model | `packages/testkit/package.json`, `packages/testkit/src/**` |

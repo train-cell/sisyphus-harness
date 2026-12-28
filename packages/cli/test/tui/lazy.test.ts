@@ -1,4 +1,7 @@
-/** A command that is not the interface does not load it: the start of every command would become slower by it (plan §7.8). */
+/**
+ * A command that is not the interface does not load it, and neither what serves an editor nor the browser: the start of every command would
+ * become slower by them (plan §7.8).
+ */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,17 +27,25 @@ function loadedBy(words: readonly string[]): { readonly files: string[]; readonl
   return { files: JSON.parse(list) as string[], said: stdout + stderr };
 }
 const ofInterface = (files: readonly string[]) =>
-  files.filter((file) => /pi-tui|\/src\/art\/|\/src\/tui\/(?!command\.ts)/.test(file));
+  files.filter((file) =>
+    /pi-tui|agentclientprotocol|playwright-core|\/src\/(?:art|acp)\/|\/src\/tui\/(?!command\.ts)/.test(
+      file,
+    ),
+  );
 
 describe("a command that is not the interface", () => {
-  it.each([[["--version"]], [["--help"]], [["models"]], [["sessions"]], [["tui", "--help"]]])(
-    "%j loads nothing of it",
-    (words) => {
-      const { files } = loadedBy(words);
-      expect(files.some((file) => file.endsWith("/packages/cli/src/main.ts"))).toBe(true);
-      expect(ofInterface(files)).toEqual([]);
-    },
-  );
+  it.each([
+    [["--version"]],
+    [["--help"]],
+    [["models"]],
+    [["sessions"]],
+    [["tui", "--help"]],
+    [["acp", "--help"]],
+  ])("%j loads nothing of it", (words) => {
+    const { files } = loadedBy(words);
+    expect(files.some((file) => file.endsWith("/packages/cli/src/main.ts"))).toBe(true);
+    expect(ofInterface(files)).toEqual([]);
+  });
 
   it("without a terminal the program lists its commands, and the interface says what it needs", () => {
     const bare = loadedBy([]);

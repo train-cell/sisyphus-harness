@@ -98,6 +98,18 @@ describe("a server that does it wrong", () => {
     expect(endless.bodies).toHaveLength(1);
   });
 
+  it("is believed about how much this model reads, and not about another one or a size that cannot be", async () => {
+    const windowIn = async (faults: Faults) => {
+      const found = await findings(adapterTo(ollama, await played(ollama, faults)));
+      return found.find(({ check }) => check === "list")?.contextWindow;
+    };
+    expect(await windowIn({ window: 8192, windowOfOther: 262_144 })).toBe(8192);
+    expect(await windowIn({ windowOfOther: 262_144 })).toBeUndefined();
+    expect(await windowIn({ window: 100_000_000 })).toBe(100_000_000);
+    for (const window of [100_000_001, 0, -1, 1.5])
+      expect([window, await windowIn({ window })]).toEqual([window, undefined]);
+  });
+
   it("shows nothing while it writes when an answer comes at once", async () => {
     const found = await findings(
       adapterTo(ollama, await played(ollama, { pieces: "all at once" })),

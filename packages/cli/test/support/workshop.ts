@@ -76,7 +76,9 @@ export class Workshop {
   }
 
   /** `keepsSecrets` is for a scene with a word of the gate (`Changes`): its mark needs the key of the kernel. */
-  static async open(options: { readonly keepsSecrets?: boolean } = {}): Promise<Workshop> {
+  static async open(
+    options: { readonly keepsSecrets?: boolean; readonly isSealed?: boolean } = {},
+  ): Promise<Workshop> {
     return new Workshop(await kernelHome(options));
   }
 
@@ -163,3 +165,5 @@ export class Workshop {
 export const writes = (path: string, content: string, id = "c1") =>
   calls(call(id, "write"), args({ path, text: content }));
 export const bash = (command: string, id = "c1") => calls(call(id, "bash"), args({ command }));
+/** A command that changes nothing and that no rule allows, so the run waits for a person. */
+export const needsYes = (id = "c1") => bash("date -u", id);

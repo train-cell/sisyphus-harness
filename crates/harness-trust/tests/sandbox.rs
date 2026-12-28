@@ -10,11 +10,16 @@
 mod common;
 
 use common::{probe_path, warden};
+use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use harness_trust::Code;
+use harness_trust::paths::PathGuard;
+use harness_trust::permission::{Engine, RunRights};
+use harness_trust::rules::RuleSet;
 use harness_trust::sandbox::{
     End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, Talk, git_folders,
 };
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+use serde_json::json;
 use std::fs;
 use std::io::{Seek, SeekFrom};
 use std::net::TcpListener;
@@ -469,6 +474,65 @@ fn hidden_parts_and_key_files_cannot_be_read() {
         ask(&["read", text(&place.project.join("src/a.txt"))]),
         REACHED
     );
+}
+
+/// The judge of a command reads its text, and a shell can mean something else by it (`tests/looking.rs` has what was found). So this asks what
+/// happens when the judge is wrong: the command gets the sandbox of one that only reads, and then does what nobody has allowed.
+#[test]
+fn what_a_judge_reads_wrongly_opens_nothing() {
+    let place = place();
+    for (name, text) in [
+        (".env", "planted-key"),
+        ("README.md", "readable"),
+        ("server.pem", "planted-key"),
+    ] {
+        fs::write(place.project.join(name), text).unwrap();
+    }
+    fs::write(place.outside.join("private.md"), "planted-key").unwrap();
+    std::os::unix::fs::symlink(
+        place.outside.join("private.md"),
+        place.project.join("private.md"),
+    )
+    .unwrap();
+    let rights = RunRights {
+        mode: RunMode::AcceptEdits,
+        tool_classes: vec![ToolClass::Read, ToolClass::Shell],
+        editable_scope: vec![".".into()],
+        organ: None,
+    };
+    let guard = PathGuard::new(&place.project).unwrap();
+    let engine = Engine::new(guard, vec![RuleSet::built_in().clone()], rights).unwrap();
+    let request =
+        serde_json::from_value(json!({"permission": "process_exec", "tool_class": "shell",
+        "command": {"shell": "cat README*"}}))
+        .unwrap();
+    let spec = engine
+        .sandbox_spec(&request, engine.check(&request))
+        .unwrap();
+    assert!(spec.writable.is_empty() && spec.proxy_port.is_none());
+    let says = |text: &str| {
+        let mut spec = spec.clone();
+        spec.argv[2] = text.to_owned();
+        let outcome = place.run(&spec);
+        let all = [outcome.stdout, outcome.stderr].concat();
+        String::from_utf8_lossy(&all).into_owned()
+    };
+    assert_eq!(says("cat README*"), "readable");
+    for text in [
+        "cat .en[\"x]\"v]",
+        "cat .en[a-Z] .e*",
+        "cat *.pem",
+        "cat private.md",
+        "grep -f .env README.md",
+        "cat < .env",
+    ] {
+        let said = says(text);
+        assert!(!said.contains("planted-key"), "{text}: {said}");
+        assert!(!said.is_empty(), "{text} was never refused");
+    }
+    let said = says("echo bad > new.txt; echo bad > README.md; rm -f README.md; cat README.md");
+    assert!(said.starts_with("readable"), "{said}");
+    assert!(!place.project.join("new.txt").exists());
 }
 
 #[test]
@@ -1610,6 +1674,7 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
     let place = place();
     fs::create_dir_all(place.project.join("policy")).unwrap();
     fs::write(place.project.join("policy/ring0.toml"), "planted").unwrap();
+    let begun = Instant::now();
     for part in 0..200 {
         let folder = place
             .project
@@ -1621,14 +1686,15 @@ fn a_build_with_many_linked_files_does_not_hold_a_command() {
             fs::hard_link(&first, folder.join(format!("part-{file:016x}.o"))).unwrap();
         }
     }
+    let made = begun.elapsed();
     let begun = Instant::now();
     assert_eq!(place.shell("true").end, End::Exited(0));
-    // It takes a few seconds, and it took more than a minute.
-    assert!(
-        begun.elapsed() < Duration::from_secs(40),
-        "{:?}",
-        begun.elapsed()
-    );
+    let took = begun.elapsed();
+    // It takes a few seconds, and it took more than a minute. Forty seconds alone also say how busy the computer is: once the command took
+    // 49, and nothing was wrong. So where the files themselves take long to make, it gets twice as long as they did. It needs less than once
+    // that time, and the old way needed four to eight times as long.
+    let limit = Duration::from_secs(40).max(made * 2);
+    assert!(took < limit, "{took:?}, and the files took {made:?}");
 }
 
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.

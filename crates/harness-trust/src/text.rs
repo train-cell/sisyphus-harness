@@ -134,6 +134,8 @@ fn step(
 #[derive(Debug)]
 pub(crate) struct Class {
     negated: bool,
+    /// It is negated with `^` and not with `!`.
+    has_caret: bool,
     ranges: Vec<(char, char)>,
 }
 
@@ -145,12 +147,28 @@ impl Class {
             .any(|(low, high)| (*low..=*high).contains(&character));
         inside != self.negated
     }
+
+    /// Whether every shell means the same letters by it. Some sort them like a dictionary, so `[a-Z]` is any letter for them, and for some a `^`
+    /// at the beginning is a letter like others.
+    pub(crate) fn is_clear(&self) -> bool {
+        let is_row = |low: &char, high: &char| {
+            let kinds: [fn(&char) -> bool; 3] = [
+                char::is_ascii_digit,
+                char::is_ascii_lowercase,
+                char::is_ascii_uppercase,
+            ];
+            low <= high && kinds.iter().any(|is_one| is_one(low) && is_one(high))
+        };
+        let mut ranges = self.ranges.iter();
+        !self.has_caret && ranges.all(|(low, high)| low == high || is_row(low, high))
+    }
 }
 
 /// The class that begins at `start`, and the place after it. A `[` without its end stands for itself.
 pub(crate) fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
     let mut at = start + 1;
     let negated = matches!(pattern.get(at), Some('!' | '^'));
+    let has_caret = pattern.get(at) == Some(&'^');
     if negated {
         at += 1;
     }
@@ -158,7 +176,12 @@ pub(crate) fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
     let mut ranges = Vec::new();
     while let Some(&character) = pattern.get(at) {
         if character == ']' && at > first {
-            return (Class { negated, ranges }, at + 1);
+            let class = Class {
+                negated,
+                has_caret,
+                ranges,
+            };
+            return (class, at + 1);
         }
         match (pattern.get(at + 1), pattern.get(at + 2)) {
             (Some('-'), Some(&high)) if high != ']' => {
@@ -173,6 +196,7 @@ pub(crate) fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
     }
     let itself = Class {
         negated: false,
+        has_caret: false,
         ranges: vec![('[', '[')],
     };
     (itself, start + 1)

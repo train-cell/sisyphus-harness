@@ -11,15 +11,14 @@ import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { fit, type Look } from "../show/look.ts";
-import { allChanges, CAN_GO, idOf, shortChange, whatOf } from "./changes.ts";
+import { CAN_GO, idOf, OWNER_UNDO, shortChange, whatOf } from "./about.ts";
+import { allChanges } from "./changes.ts";
 import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;
 
 /** What the store says about files that are not as it has written them. */
 export const EDITED = "ERR_HUMAN_DRIFT_DETECTED";
-/** The code that the record keeps when the person gives no reason. */
-export const OWNER_UNDO = "OWNER_UNDO";
 
 export interface Undo {
   readonly change: AnyChange;

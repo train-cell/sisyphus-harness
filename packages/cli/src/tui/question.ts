@@ -2,7 +2,9 @@
 import type { ApprovalQuestion } from "@harness/protocol";
 import type { Question } from "@harness/tools";
 import type { Row } from "../art/card.ts";
+import type { Language } from "../history/language.ts";
 import { duration, localTime } from "../show/look.ts";
+import { linesOfJob } from "../show/proposed-job.ts";
 import { commandText, openedOf } from "../show/question.ts";
 import { everySign } from "../show/signs.ts";
 import type { FileChange } from "./changes.ts";
@@ -60,17 +62,32 @@ export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext)
     },
     { name: "ends", text: endText(approval.expires_at_utc, context.now) },
   ];
-  if (context.isClose) {
-    rows.push(
-      { name: "asked by", text: `${approval.issuer.kind} ${approval.issuer.id}` },
-      { name: "record", text: JSON.stringify(approval.payload, null, 2) },
-      { name: "digest", text: approval.payload_sha256 },
-      { name: "rules", text: `version ${approval.policy_version}` },
-      { name: "id", text: approval.approval_id },
-    );
-  }
+  if (context.isClose) rows.push(...recordOf(approval));
   return rows.map((row) => ({ ...row, text: everySign(row.text) }));
 }
+
+/** A job that a run proposes. It belongs to no run, and a yes here is a yes to the same words as in the terminal, whole. */
+export function rowsOfJob(
+  { approval }: Pick<ApprovalQuestion, "approval">,
+  language: Language,
+  { now, isClose }: Pick<QuestionContext, "now" | "isClose">,
+): Row[] {
+  const rows: Row[] = [
+    ...linesOfJob(approval, language).map(([name, text]) => ({ name, text })),
+    { name: "ends", text: endText(approval.expires_at_utc, now) },
+    ...(isClose ? recordOf(approval) : []),
+  ];
+  return rows.map((row) => ({ ...row, text: everySign(row.text) }));
+}
+
+/** The whole record, for whoever looks closer. */
+const recordOf = (approval: ApprovalQuestion["approval"]): Row[] => [
+  { name: "asked by", text: `${approval.issuer.kind} ${approval.issuer.id}` },
+  { name: "record", text: JSON.stringify(approval.payload, null, 2) },
+  { name: "digest", text: approval.payload_sha256 },
+  { name: "rules", text: `version ${approval.policy_version}` },
+  { name: "id", text: approval.approval_id },
+];
 
 /** A question that lives only in this program, for example about the change of a file. What would change is shown below it. */
 export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
@@ -79,6 +96,7 @@ export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
   const rows: Row[] = [
     { name: "what", text: summary },
     ...(paths.length === 0 ? [] : [{ name: "where", text: paths.join(", ") }]),
+    ...(request?.target === undefined ? [] : [{ name: "to", text: request.target }]),
     ...(request === null ? [] : [{ name: "rights", text: request.permission }]),
     { name: "run scope", text: scopeText(scope) },
     { name: "why", text: reason },

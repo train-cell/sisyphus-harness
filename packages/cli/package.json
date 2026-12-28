@@ -6,11 +6,17 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./history/about": "./src/history/about.ts",
+    "./history/reasons": "./src/history/reasons.ts",
+    "./history/words": "./src/history/words.ts"
   },
   "dependencies": {
     "@earendil-works/pi-tui": "1.11.0",
+    "@harness/acp": "workspace:*",
+    "@harness/backends": "workspace:*",
     "@harness/bff": "workspace:*",
+    "@harness/browser": "workspace:*",
     "@harness/context": "workspace:*",
     "@harness/cron": "workspace:*",
     "@harness/gateways": "workspace:*",

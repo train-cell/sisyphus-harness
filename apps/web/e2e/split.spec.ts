@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
-import { bash, Workshop, writes } from "../../../packages/cli/test/support/workshop.ts";
+import { bash, needsYes, Workshop, writes } from "../../../packages/cli/test/support/workshop.ts";
 import { type replay, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -29,10 +29,7 @@ test.beforeAll(async () => {
     .toBe("succeeded");
   // The second model says how many tokens it has read, and the first one does not.
   const counted = { usage: { dialect: "openai", prompt_tokens: 12_000, completion_tokens: 800 } };
-  model = await shop.modelSays([
-    { ...bash("date", "c1"), ...counted },
-    says(text("I have seen it.")),
-  ]);
+  model = await shop.modelSays([{ ...needsYes(), ...counted }, says(text("I have seen it."))]);
   asks = await stage.begins(ASKS, "--check", "true");
   await shop.questionCode();
   web = await stage.web();
@@ -156,7 +153,7 @@ test.describe
 
     test("begin another one in a copy of its own beside one that writes", async ({ page }) => {
       await stage.shop.modelSays([
-        bash("date", "c1"),
+        needsYes(),
         writes("b.txt", "τρία\n", "c2"),
         says(text("Έτοιμο.")),
       ]);

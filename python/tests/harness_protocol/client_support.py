@@ -164,6 +164,8 @@ def start_kernel(
     The kernel runs with `--stop-when-stdin-closes`, and its standard input is a pipe that this
     program holds (the returned process owns it). The kernel stops when the pipe closes, which
     happens when this program exits however it dies, so no kernel outlives the test program.
+
+    What the kernel says goes into a file beside its home, so a start that fails tells why.
     """
     env = {"HARNESS_SENSORS": str(quiet_computer(home))} | os.environ
     env.pop("HARNESS_FAULT", None)
@@ -171,24 +173,27 @@ def start_kernel(
         env["HARNESS_FAULT"] = fault
     passphrase = passphrase_of(home)
     vault = ["--secret-store", "vault", "--vault-passphrase-file", str(passphrase)]
-    child = subprocess.Popen(
-        [
-            *(str(program or kernel_binary()), "--app-home", str(home)),
-            "--stop-when-stdin-closes",
-            *(vault if passphrase.exists() else ()),
-        ],
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    said = home.with_name(f"{home.name}-said")
+    with said.open("wb") as mouth:
+        child = subprocess.Popen(
+            [
+                *(str(program or kernel_binary()), "--app-home", str(home)),
+                "--stop-when-stdin-closes",
+                *(vault if passphrase.exists() else ()),
+            ],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=mouth,
+        )
     socket_path = home / "run" / "kernel.sock"
     # Only a test that fails waits this long: other full checks can make this computer many times
     # slower.
     deadline = time.monotonic() + 120
     while True:
         if child.poll() is not None:
-            raise RuntimeError(f"the kernel stopped at start with code {child.returncode}")
+            why = said.read_text(encoding="utf-8", errors="replace")[-1_000:]
+            raise RuntimeError(f"the kernel stopped at start with code {child.returncode}: {why}")
         if socket_path.exists() and accepts(socket_path):
             return child
         if time.monotonic() > deadline:

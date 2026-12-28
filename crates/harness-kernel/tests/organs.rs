@@ -63,6 +63,7 @@ fn a_curator_writes_the_account_and_only_the_owner_pins() {
     );
     assert_eq!(stored["pinned"], json!(false));
     assert_eq!(stored["state_since_utc"], json!("2026-12-01T10:00:00.000Z"));
+    assert_eq!(stored.get("state_before"), None);
     let refused = owner.call("ledger.record_organ", report("skill.a", "stale"));
     assert_eq!(code(&refused), "ERR_DENIED", "{refused}");
     let pin = |pinned: bool| json!({"organ_id": "skill.a", "pinned": pinned});
@@ -79,12 +80,17 @@ fn a_curator_writes_the_account_and_only_the_owner_pins() {
         report("skill.a", "stale"),
     );
     assert_eq!(again["pinned"], json!(true));
-    let mut with_pin = report("skill.a", "stale");
-    with_pin["pinned"] = json!(false);
-    assert_ne!(
-        code(&system.call("ledger.record_organ", with_pin)),
-        "no error"
-    );
+    // The ledger knows by itself what it was before. A curator has no word about that either.
+    assert_eq!(again["state_before"], json!("active"));
+    for (member, value) in [
+        ("pinned", json!(false)),
+        ("state_before", json!("archived")),
+    ] {
+        let mut with_more = report("skill.a", "stale");
+        with_more[member] = value;
+        let refused = system.call("ledger.record_organ", with_more);
+        assert_ne!(code(&refused), "no error", "{member}: {refused}");
+    }
     let page = ok(&mut owner, "ledger.organ_accounts", json!({}));
     assert_eq!(page["items"], json!([again]));
     let unknown = owner.call(

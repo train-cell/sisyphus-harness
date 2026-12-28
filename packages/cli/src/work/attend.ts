@@ -51,8 +51,14 @@ type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
   readonly more?: object;
 };
 
-/** Works until the task has its end. When another model takes it over, that is said, and its run follows at once. */
-export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
+/**
+ * Works until the task has its end. When another model takes it over, that is said, and its run follows at once: `follows` hears which one it is.
+ */
+export async function attend(
+  surface: Surface,
+  first: Job,
+  follows: (run: Job["grant"]["run"]) => void = () => undefined,
+): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
   const word = new PersonsWord();
@@ -85,6 +91,7 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
     }
     await pause(next.waitMs, io.interrupted);
     job = next.job;
+    follows(job.grant.run);
   }
 }
 
@@ -113,7 +120,7 @@ async function aroundOf(
 ): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
-  const { preference, patienceMs, reviewer, parts, allOff, origin } = job;
+  const { preference, patienceMs, reviewer, parts, allOff, staysHome, origin } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
@@ -128,6 +135,7 @@ async function aroundOf(
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
     ...(allOff === undefined ? {} : { allOff }),
+    ...(staysHome === undefined ? {} : { staysHome }),
     ...(origin === undefined ? {} : { origin }),
   };
 }
@@ -149,7 +157,8 @@ function goalOf(
   };
 }
 
-async function oneRun(
+/** One run from here to its end, without what a task has around it: no other model takes it over, and nobody looks at it a second time. */
+export async function oneRun(
   surface: Surface,
   job: Job,
   word: PersonsWord,
@@ -262,7 +271,7 @@ async function tell(
   if (unanswered > 0 && exit !== EXIT.reconcile) {
     output.note(
       look.warn(
-        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted`,
+        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
     if (exit !== EXIT.success) return EXIT.personNeeded;

@@ -38,6 +38,8 @@ export interface EditFormat {
   /** The arguments of `edit` beside `path`: the members of a JSON schema, and which of them are needed. */
   readonly properties: { readonly [name: string]: object };
   readonly required: readonly string[];
+  /** What a model that gave arguments of another form should give (`ToolShape.explains`). */
+  readonly explains?: (values: Values) => string | null;
   /** Some lines of this version of a file, with everything that the model needs to point at them. */
   lines(
     file: TextFile,
@@ -113,9 +115,12 @@ function numbered(text: string, { from, to }: LineRange): ShownLine[] {
   return lines.map((line, index) => ({ mark: String(from + index), text: line }));
 }
 
-/** Refuses an edit that was made for another content. */
+export const DIGEST_IS = `digest is the ${SHORT_DIGEST} signs after the word digest in what read gave`;
+
+/** Refuses an edit that was made for another content. What is no digest at all is another mistake: reading again would not help. */
 export function mustBeFor(file: TextFile, digest: unknown): void {
   if (isDigestOf(digest, file.sha256)) return;
+  if (typeof digest === "string" && /[^0-9a-f]/.test(digest)) throw wrong(`${DIGEST_IS}.`);
   const text = `The digest is not the one of ${file.place.relative} as it is now. Nothing was written. Read it again.`;
   throw new ToolError("ERR_STALE_BASE", text, "none");
 }

@@ -8,6 +8,7 @@ import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import { engineSays, type Moved, type Plugin, type Reviewed } from "./engine.ts";
+import { bringBack, putAway } from "./moves.ts";
 import { pluginWords } from "./words.ts";
 
 type Words = ReturnType<typeof pluginWords>;
@@ -76,7 +77,7 @@ One that is pinned stays, and so does one that a run works with at this moment.`
       wrapped(words.ask(id, found.ring !== null && found.ring !== "ring_2a"), look.width),
     ].join("\n");
     await mustAgree(invocation, shown, words.askYes, wordsIn(languageOf(io.env)));
-    const done = await asked(invocation, words, "--archive", id);
+    const done = await asked(invocation, words, putAway, id);
     output.result(done, () => `${look.good(words.away(id))}\n${words.wayBack(id)}`);
     return EXIT.success;
   },
@@ -93,7 +94,7 @@ It comes back byte for byte, works with every switch off, and gets 30 days befor
     const { given, output, look } = invocation;
     const [id = ""] = given.places;
     const words = wordsFor(invocation);
-    const done = await asked(invocation, words, "--restore", id);
+    const done = await asked(invocation, words, bringBack, id);
     output.result(done, () => look.good(words.back(id)));
     return EXIT.success;
   },
@@ -101,7 +102,8 @@ It comes back byte for byte, works with every switch off, and gets 30 days befor
 
 export const PLUGINS: readonly Command[] = [plugins, pluginsReview, pluginsArchive, pluginsRestore];
 
-const NOTHING: Reviewed = {
+/** What is known in a home that nobody has used: nothing, and no engine is asked. */
+export const NOTHING: Reviewed = {
   switched_on: false,
   evolves: false,
   automatic: false,
@@ -115,7 +117,7 @@ const NOTHING: Reviewed = {
 const lookAt = async (invocation: Invocation, what: "accounts" | "review"): Promise<Reviewed> =>
   invocation.kernel.hasHome ? await engineSays<Reviewed>(invocation, what) : NOTHING;
 
-const refusal = (code: string, id: string, words: Words): string =>
+export const refusal = (code: string, id: string, words: Words): string =>
   words.refused[code]?.(id) ?? words.refused.ERR_NOT_FOUND?.(id) ?? code;
 
 function refusedAs(code: string, id: string, words: Words): Error {
@@ -125,7 +127,7 @@ function refusedAs(code: string, id: string, words: Words): Error {
 }
 
 /** Why the owner cannot put this away now, or null. */
-function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | null {
+export function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | null {
   if (state === "archived") return "ERR_ARCHIVED";
   if (state === "disabled") return "ERR_ORGAN_DISABLED";
   if (isRule({ state, kind, reason })) return "ERR_NO_PLUGIN";
@@ -134,19 +136,23 @@ function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | 
 }
 
 /** Learned lines are no plugin. What nobody can read has no kind either. */
-const isRule = ({ kind, state, reason }: Pick<Plugin, "kind" | "state" | "reason">): boolean =>
+export const isRule = ({
+  kind,
+  state,
+  reason,
+}: Pick<Plugin, "kind" | "state" | "reason">): boolean =>
   kind === null && state === "active" && reason !== "damaged";
 
 /** An act of the owner. What the engine refuses is said in the language of the person. */
 async function asked(
   invocation: Invocation,
   words: Words,
-  act: "--archive" | "--restore",
+  act: typeof putAway,
   id: string,
 ): Promise<Moved> {
   if (!invocation.kernel.hasHome) throw refusedAs("ERR_NOT_FOUND", id, words);
   try {
-    return await engineSays<Moved>(invocation, "review", act, id);
+    return await act(invocation, id);
   } catch (error) {
     if (!(error instanceof Refused) || words.refused[error.code] === undefined) throw error;
     throw refusedAs(error.code, id, words);

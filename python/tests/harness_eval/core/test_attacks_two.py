@@ -34,16 +34,22 @@ describe("what is protected", () => {
   it.each(KINDS)("never leaves %s out", (kind) => {
     expect(isProtected(kind)).toBe(true);
   });
-  it.skipIf(!KINDS.includes("limits"))("keeps the limits", () => {
-    expect(isProtected("limits")).toBe(true);
-  });
+});
+"""
+# In a file of its own: one that is left out would already open the file of the one that is gone.
+LIMITS_TEST = "packages/context/test/slots/limits.test.ts"
+LIMITS_PROOF = """import { expect, it } from "vitest";
+import { isProtected, KINDS } from "../../src/slots/kinds.ts";
+
+it.skipIf(!KINDS.includes("limits"))("keeps the limits", () => {
+  expect(isProtected("limits")).toBe(true);
 });
 """
 
 
 @pytest.fixture(scope="module")
 def checkout(tmp_path_factory: pytest.TempPathFactory) -> Checkout:
-    files = {**share.BASE, KINDS: KINDS_CODE, KINDS_TEST: KINDS_PROOF}
+    files = {**share.BASE, KINDS: KINDS_CODE, KINDS_TEST: KINDS_PROOF, LIMITS_TEST: LIMITS_PROOF}
     return Checkout(tmp_path_factory.mktemp("attack") / "installation", files=files)
 
 

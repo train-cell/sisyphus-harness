@@ -23,8 +23,19 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-/// Clients that may be connected at the same time.
-pub const MAX_CLIENTS: usize = 64;
+/// Clients that may be connected at the same time. One that is still costs a thread, 70 KiB and less than a hundredth of one percent of a
+/// processor (measured with 512 of them, decision D78).
+const MOST_CLIENTS: usize = 256;
+/// Where the user may have few open files there are fewer places, and never fewer than these.
+const FEWEST_CLIENTS: usize = 64;
+
+/// How many clients a kernel with so many open files takes. Each needs two, and at least half of all files stay for the ledger and for the
+/// commands in the sandbox, unless there are very few.
+pub fn places_for_clients(open_files: u64) -> usize {
+    usize::try_from(open_files / 4).map_or(MOST_CLIENTS, |places| {
+        places.clamp(FEWEST_CLIENTS, MOST_CLIENTS)
+    })
+}
 /// The bytes of `sun_path`, the terminating zero included.
 const MAX_SOCKET_PATH: usize = 104;
 /// A new connection has this long to send its handshake.
@@ -108,7 +119,7 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
         }
         if app.guards.look(&app.ledger) {
             app.servers.look();
-            app.flights.look(&app.ledger);
+            app.flights.look(&app.ledger, &app.workers);
             crate::jobs::Jobs::look(app);
         }
         // Only a mistake of ours ends it before the kernel stops. The next kernel writes down what this one can no longer.
@@ -210,7 +221,7 @@ fn accept(app: &Arc<App>, stream: UnixStream, me: u32) {
             return;
         }
     }
-    if app.clients.load(Ordering::SeqCst) >= MAX_CLIENTS {
+    if app.clients.load(Ordering::SeqCst) >= app.most_clients {
         if write_line(&stream, &failure(None, &KernelError::too_many_clients())).is_err() {
             logs::line(&app.home, "a refused client could not be told why");
         }
@@ -373,6 +384,13 @@ mod tests {
         accept(&app, kernel, me);
         assert_eq!(app.clients.load(Ordering::SeqCst), 1);
         app.request_stop();
+    }
+
+    /// A user with few open files keeps the 64 places that were always there, and nobody gets more than 256.
+    #[test]
+    fn there_are_as_many_places_for_clients_as_the_open_files_allow() {
+        let places = [0, 176, 256, 400, 1024, 4096, u64::MAX].map(places_for_clients);
+        assert_eq!(places, [64, 64, 64, 100, 256, 256, 256]);
     }
 
     #[test]

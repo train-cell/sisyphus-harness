@@ -71,6 +71,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   // Files that a person has changed are named, because they would not come along.
   "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
+  "/approvals/:id/change": () => "a question about a change: phone-changes.test.ts",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
   "/sessions/:id/snapshots/:turn": () => shows(`/sessions/${placed.session_id}/snapshots/${TURN}`),
@@ -78,6 +79,15 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/evolve/queue": () => shows("/evolve/queue", "/evolve/queue?status=awaiting_approval"),
   "/evolve/candidates/:id": () =>
     never("a gate has not decided yet", `/evolve/candidates/${placed.candidate.id}`),
+  "/evolve/candidates/:id/change": () => shows(`/evolve/candidates/${placed.candidate.id}/change`),
+  "/evolve/candidates/:id/bundle": () => "it is not built, and says so",
+  "/evolve/edits/:artifactId": () => shows(`/evolve/edits/${placed.edited}`),
+  "/ability": () => never("the limits of this computer", "/ability"),
+  "/ability/levels": () => shows("/ability/levels"),
+  "/brake": () => never("numbers of changes, and no model that has any", "/brake"),
+  "/restore/preview": () => never("IDs, digests and times", "/restore/preview"),
+  "/costs": () => shows("/costs"),
+  "/record-numbers": () => never("numbers of the runs and changes", "/record-numbers"),
   "/evolve/gaps": () => shows("/evolve/gaps?since=2026-01-01T00:00:00.000Z"),
   "/organs": () => never("parts with an ID and digests", "/organs"),
   "/skills": () => shows("/skills"),
@@ -108,15 +118,22 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   }),
   "/cron": () => shows("/cron"),
   "/cron/view": () => shows("/cron/view"),
+  "/daemon": () => shows("/daemon"),
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),
+  // The page of a phone reads the names of the next jobs in it.
+  "/mobile/status": () => ({
+    ...shows("/mobile/status"),
+    moves: ["memory_free_percent", "gpu_busy_percent"],
+  }),
   // Whoever is away can say why, and the numbers are those of this moment.
   "/hardware/status": () => ({
     ...shows("/hardware/status"),
     moves: [
       ...["memory", "memory_free_percent", "load_per_core", "gpu_busy_percent", "battery_percent"],
-      ...["power", "heat", "free_bytes"],
+      // The moment of the look at the models: one look serves every question of two seconds.
+      ...["power", "heat", "free_bytes", "read_at"],
     ],
   }),
   "/arena/runs": () => never("no arena has run here", "/arena/runs"),
@@ -358,6 +375,14 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     ...{ body: { reason: WORD, candidate_sha256: NOBODY }, status: 409 },
   }),
   "POST /evolve/grow": () => "it is not built, and says so",
+  "POST /evolve/go-on": () => ({ at: "/evolve/go-on", body: { began_at: WORD }, status: 409 }),
+  "POST /brake/release": () => ({
+    ...{ at: "/brake/release", body: { provider_id: WORD, model_id: WORD }, status: 200 },
+  }),
+  "POST /restore": async () => {
+    const { live_sha256 } = await page.owner.read<{ live_sha256: string }>("/restore/preview");
+    return { at: "/restore", body: { state_id: WORD, live_sha256 }, status: 409 };
+  },
   ...Object.fromEntries(
     ["enable", "disable", "archive", "restore"].map((act) => [
       `POST /organs/:id/${act}`,

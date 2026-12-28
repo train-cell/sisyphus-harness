@@ -1,6 +1,9 @@
 /** A run as server-sent events (plan Appendix C). The browser says with `Last-Event-ID` which event it has, and the next one follows. */
 import { badRequest, failureOf } from "../errors.ts";
-import type { StreamMessage } from "../wire.ts";
+import type { PhoneMessage, StreamMessage } from "../wire.ts";
+
+/** What a stream carries: the messages of a run, or the ones that a phone gets of it. */
+type Told = StreamMessage | PhoneMessage;
 
 /** A connection on which nothing comes looks like a dead one, to the browser and to everything in between. */
 export const ALIVE_MS = 15_000;
@@ -14,7 +17,7 @@ export function cursorIn(header: string | undefined): number {
 }
 
 /** One message as text. Only what moves the cursor has an ID, so a reader that comes back goes on at the right place. */
-export function sseOf(message: StreamMessage): string {
+export function sseOf(message: Told): string {
   const { type, ...rest } = message;
   const id =
     message.type === "event"
@@ -39,11 +42,11 @@ interface SseEnds {
  * and the buffer behind it decides what is dropped.
  */
 export function sseBody(
-  messages: AsyncGenerator<StreamMessage, void, undefined>,
+  messages: AsyncGenerator<Told, void, undefined>,
   { end, revoked, aliveMs = ALIVE_MS }: SseEnds,
 ): ReadableStream<Uint8Array> {
   const bytes = new TextEncoder();
-  let next: Promise<IteratorResult<StreamMessage, void>> | null = null;
+  let next: Promise<IteratorResult<Told, void>> | null = null;
   let onRevoked: () => void = () => undefined;
   const over = () => {
     revoked.removeEventListener("abort", onRevoked);

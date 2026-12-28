@@ -24,6 +24,7 @@ STEMS = [
     "run",
     "artifact",
     "organ",
+    "place",
     "hook",
     "context-policy",
     "tokenizer",
@@ -453,7 +454,7 @@ def _reader_fails(code: str, text: str, max_bytes: int | None) -> bool:
     return False
 
 
-def test_seventeen_schema_files() -> None:
+def test_the_schema_files_are_the_listed_ones() -> None:
     assert sorted(SCHEMAS) == sorted(STEMS)
 
 

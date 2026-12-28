@@ -8,13 +8,12 @@ stopped.
 
 from __future__ import annotations
 
-import os
 import shutil
 import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,18 +24,21 @@ from harness_eval.arena.errors import (
     NotStartedError,
     of_the_machine,
 )
-from harness_eval.arena.leftovers import find_marked
+from harness_eval.arena.leftovers import ROUNDS, find_marked, proven
 from harness_eval.arena.processes import (
+    KILL_WAIT_S,
     POLL_S,
     Family,
     Identity,
     Process,
     Table,
     boot_id,
+    freeze,
+    has_ended,
+    has_room,
     process_table,
     signal_group,
     stop,
-    table_for_stopping,
 )
 from harness_eval.arena.streams import Stream, start
 
@@ -46,14 +48,12 @@ SETTLE_S = 1.0
 FEED_WAIT_S = 5.0
 # Below this the runner cannot write its own record any more.
 MIN_FREE_BYTES = 256 << 20
-# A program that takes every process of this user also takes the ones that we need to look. When
-# its processes are stopped there is room again.
-TABLE_TRIES, TABLE_WAIT_S = 10, 0.2
+# So many looks one after the other found no room for another process of this user. It is the doing
+# of a program that has many itself.
+CROWDED_LOOKS = 10
 MANY_PROCESSES = 200
-# How often to look for processes that were started while the others were told to stand still.
-FREEZE_ROUNDS = 20
 
-DEADLINE, OUTPUT, DISK, BLIND = "deadline", "output", "disk", "blind"
+DEADLINE, OUTPUT, DISK, CROWD = "deadline", "output", "disk", "crowd"
 
 
 @dataclass(frozen=True)
@@ -93,15 +93,6 @@ def disk_is_low(folder: Path) -> bool:
     return free is not None and free < MIN_FREE_BYTES
 
 
-def _table() -> Table:
-    """The list of processes, also when it takes a moment until the system can give it."""
-    for _ in range(TABLE_TRIES - 1):
-        with suppress(ArenaError):
-            return process_table()
-        time.sleep(TABLE_WAIT_S)
-    return process_table()
-
-
 def _feed(proc: subprocess.Popen[bytes], text: str, refused: list[bool]) -> None:
     """Write the prompt to stdin. An arm that stops reading closes the pipe; that is recorded."""
     assert proc.stdin is not None
@@ -120,10 +111,10 @@ def _watch(
     folder: Path,
     deadline: float,
 ) -> str | None:
-    """Wait for the end of the program. Returns why it must be stopped, or None when it ended."""
+    """Look until the program ends. Returns why it must be stopped, or None when it ended."""
     next_sample = 0.0
-    blind = 0
-    while proc.poll() is None:
+    crowded = 0
+    while not has_ended(proc.pid):
         now = time.monotonic()
         if now >= deadline:
             return DEADLINE
@@ -131,13 +122,10 @@ def _watch(
             return OUTPUT
         if now >= next_sample:
             next_sample = now + SAMPLE_S
-            try:
-                family.look(process_table())
-                blind = 0
-            except ArenaError:
-                blind += 1
-                if blind == TABLE_TRIES:
-                    return BLIND
+            family.look(process_table())
+            crowded = 0 if has_room() else crowded + 1
+            if crowded == CROWDED_LOOKS:
+                return CROWD
             if disk_is_low(folder):
                 return DISK
         time.sleep(POLL_S)
@@ -145,49 +133,60 @@ def _watch(
 
 
 def _stop_family(proc: subprocess.Popen[bytes], family: Family, grace_s: float) -> list[Process]:
-    """Stop the group, and every member of the family that left it. Returns what would not end."""
+    """Stop the group, and every member of the family that left it. Returns what would not end.
+    Nobody has waited for the program yet, so the number of the group is still ours."""
     signal_group(proc.pid, signal.SIGTERM if grace_s > 0 else signal.SIGKILL)
     end = time.monotonic() + grace_s
     while time.monotonic() < end:
-        proc.poll()
-        if not family.look(table_for_stopping()):
+        if not family.look(process_table()):
             break
         time.sleep(POLL_S)
     signal_group(proc.pid, signal.SIGKILL)
-    if proc.poll() is None:
-        proc.kill()
-    proc.wait()
-    left: list[Process] = []
-    for _ in range(3):  # a member may start another one while the first ones are stopped
-        members = family.look(table_for_stopping())
-        if not members:
+    end = time.monotonic() + KILL_WAIT_S
+    while not has_ended(proc.pid) and time.monotonic() < end:
+        time.sleep(POLL_S)
+    for _ in range(ROUNDS):
+        if not family.look(process_table()):
             return []
-        left = stop(members, 0.0)
-    return left
+        # A child of one that has just ended has no parent any more, and nobody would know it.
+        freeze(lambda: family.look(process_table()))
+        stop(family.look(process_table()), 0.0)
+    return family.look(process_table())
 
 
-def _freeze(proc: subprocess.Popen[bytes], family: Family) -> None:
-    """Make the whole family stand still, also what left the group, until nobody new comes. So it
-    can be counted, and it starts nothing more while it is stopped."""
-    signal_group(proc.pid, signal.SIGSTOP)
-    still: set[int] = set()
-    for _ in range(FREEZE_ROUNDS):
-        with suppress(ArenaError):
-            new = [
-                member for member in family.look(table_for_stopping()) if member.pid not in still
-            ]
-            if not new:
-                return
-            still |= {member.pid for member in new}
-            for member in new:
-                with suppress(ProcessLookupError, PermissionError):
-                    os.kill(member.pid, signal.SIGSTOP)
+@dataclass(frozen=True)
+class _Lost:
+    """`ours` were found and told to end, `left` are those of them that live, and new ones that came
+    again and again. `suspected` are not proven to be ours, so they were left alone."""
+
+    ours: dict[int, Process]
+    left: list[Process]
+    suspected: tuple[Process, ...]
+
+
+def _stop_lost(mark: str, known: Table, pipes: Collection[int], grace_s: float) -> _Lost:
+    """Stop what belongs to the attempt and was never seen as a child of its program."""
+    ours: dict[int, Process] = {}
+    left: list[Process] = []
+    found = find_marked(process_table(), mark, known, pipes)
+    for number in range(ROUNDS):
+        if not found.ours:
+            break
+        # One that takes every place, or goes on in new processes, is not stopped one by one.
+        if number > 0 or not has_room():
+            freeze(lambda: proven(process_table(), mark, known, pipes))
+            found, grace_s = find_marked(process_table(), mark, known, pipes), 0.0
+        ours |= {process.pid: process for process in found.ours}
+        left = stop(found.ours, grace_s)
+        found = find_marked(process_table(), mark, known, pipes)
+    left += [process for process in found.ours if process.pid not in {one.pid for one in left}]
+    return _Lost(ours, left, found.suspected)
 
 
 def _settled(family: Family) -> list[Process]:
     """What of the family is alive after its first program ended and had a moment to clean up."""
     end = time.monotonic() + SETTLE_S
-    while members := family.look(_table()):
+    while members := family.look(process_table()):
         if time.monotonic() >= end:
             break
         time.sleep(POLL_S)
@@ -202,6 +201,9 @@ def _start(
     has_input: bool,
     pass_fds: Sequence[int],
 ) -> subprocess.Popen[bytes]:
+    if signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN:
+        # Then the system waits for each program itself, and gives its number away at once.
+        raise NotStartedError("this runner was started so that nobody tells it how a program ends")
     try:
         return subprocess.Popen(
             argv,
@@ -223,7 +225,7 @@ def _start(
 
 def _known_before() -> Table:
     try:
-        return _table()
+        return process_table()
     except ArenaError as error:
         raise NotStartedError(str(error)) from error
 
@@ -232,6 +234,13 @@ def _given_back(folder: Path, before: int) -> int:
     """How much more is free than `before`, after the moment that the system needs for it."""
     time.sleep(SETTLE_S)
     return max(0, (free_bytes(folder) or 0) - before)
+
+
+def _wait_for(proc: subprocess.Popen[bytes]) -> None:
+    """The last step: from here on the system may give the number of the program, which is that of
+    its group too, to somebody else."""
+    with suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=KILL_WAIT_S)
 
 
 def _held(streams: tuple[Stream, Stream]) -> set[int]:
@@ -276,7 +285,7 @@ def run_bounded(
             copy = None if copy_dir is None else copy_dir / name
             opened.append(Stream(source, output_limit, copy))
         streams = (opened[0], opened[1])
-        leader = next((p for p in family.look(_table()) if p.pid == proc.pid), None)
+        leader = next((p for p in family.look(process_table()) if p.pid == proc.pid), None)
         if on_start is not None:
             started = leader.started if leader is not None else None
             on_start(Identity(proc.pid, started, boot_id()))
@@ -290,31 +299,36 @@ def run_bounded(
         grace = grace_s if reason in (None, DEADLINE) else 0.0
         leftovers = _settled(family) if reason is None else []
         not_stopped: list[Process] = []
-        if reason == BLIND:
-            _freeze(proc, family)
+        at_once: set[int] = set()
+        if reason == CROWD:
+            signal_group(proc.pid, signal.SIGSTOP)
+            freeze(lambda: family.look(process_table()))
+            # Those that it had one after the other took no place from anybody.
+            at_once = {process.pid for process in family.look(process_table())}
         if reason is not None or leftovers:
             not_stopped = _stop_family(proc, family, grace)
         # A child that left the group before anybody looked is found by its mark, or because it
         # still has our pipe.
         held = _held(streams)
-        marked = find_marked(_table(), mark, known, held)
-        not_stopped += stop(marked.ours, grace)
+        lost = _stop_lost(mark, known, held, grace)
+        not_stopped += lost.left
         if reason is None:
-            leftovers += marked.ours
+            leftovers += lost.ours.values()
         stopped = True
         still_held = bool(held) and bool(_held(streams))
     finally:
         try:
             if not stopped:
                 _stop_family(proc, family, 0)
-                stop(find_marked(_table(), mark, known).ours, 0)
+                _stop_lost(mark, known, {stream.number for stream in opened}, 0)
         finally:
             for stream in opened:
                 stream.close()
+            _wait_for(proc)
     if feeder is not None:
         feeder.join(timeout=FEED_WAIT_S)
-    if reason == BLIND and len(family.seen) < MANY_PROCESSES:
-        raise ArenaError(NO_PROCESS_TABLE, "the processes could not be read while the program ran")
+    if reason == CROWD and len(at_once | lost.ours.keys()) < MANY_PROCESSES:
+        raise ArenaError(NO_PROCESS_TABLE, "somebody else left no room for another process")
     return RunResult(
         exit_code=proc.returncode,
         stdout=streams[0].content,
@@ -324,12 +338,12 @@ def run_bounded(
         output_exceeded=any(stream.exceeded for stream in streams),
         disk_low=reason == DISK,
         leftovers=tuple(leftovers),
-        not_proven=marked.suspected,
+        not_proven=lost.suspected,
         not_stopped=tuple(not_stopped),
         stdin_refused=bool(refused),
         seconds=seconds,
         peak_memory_bytes=None if family.peak_kb is None else family.peak_kb * 1024,
         output_held=still_held,
-        too_many=reason == BLIND,
+        too_many=reason == CROWD,
         disk_freed=0 if free is None else _given_back(cwd, free),
     )

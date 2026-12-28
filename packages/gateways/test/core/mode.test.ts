@@ -9,6 +9,14 @@ describe("gatewayModeOf", () => {
     expect(gatewayModeOf({ APP_GATEWAY_MODE: "" })).toBe("mock");
   });
 
+  it("is the library mode when it is set, and when nothing is set but a session is paired here", () => {
+    expect(gatewayModeOf({ APP_GATEWAY_MODE: "library" })).toBe("library");
+    expect(gatewayModeOf({}, true)).toBe("library");
+    expect(gatewayModeOf({ APP_GATEWAY_MODE: "" }, true)).toBe("library");
+    // A session never overrides the mode that is set: mock stays mock.
+    expect(gatewayModeOf({ APP_GATEWAY_MODE: "mock" }, true)).toBe("mock");
+  });
+
   it("refuses a real channel in Greek, English and mixed text", () => {
     expect(() => gatewayModeOf({ APP_GATEWAY_MODE: "live" })).toThrow(/ERR_GATEWAY_MODE/);
     expect(() => gatewayModeOf({ APP_GATEWAY_MODE: "πραγματικό whatsapp" })).toThrow(

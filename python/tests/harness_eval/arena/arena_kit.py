@@ -27,6 +27,7 @@ from harness_eval.arena import processes as processes_module
 from harness_eval.arena.adapters import FOREIGN, load_arms
 from harness_eval.arena.adapters.base import Adapter
 from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter
+from harness_eval.arena.bare_table import rows
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.plan import RunLabels, RunSettings
 from harness_eval.arena.processes import Family, process_table
@@ -280,26 +281,10 @@ def stand_in_program(folder: Path, name: str, does: str) -> Path:
     return link
 
 
-class Tools:
-    """The tools of the system as the runner finds them: the real ones, until a test breaks one."""
-
-    def __init__(self, patch: pytest.MonkeyPatch, folder: Path) -> None:
-        self.folder = folder
-        env = processes_module.TOOL_ENV
-        # stands in: `ps` and `lsof` of a computer that has no process or no time left for them
-        patch.setitem(env, "PATH", f"{folder}:{env['PATH']}")
-
-    def does(self, name: str, lines: str) -> None:
-        stand_in_program(self.folder, name, lines)
-
-    def says(self, name: str, text: str) -> None:
-        """It gives this answer, whatever it is asked."""
-        (self.folder / f"{name}.says").write_text(text, encoding="utf-8")
-        self.does(name, '/bin/cat "$0.says"')
-
-    def broken_while(self, name: str, test: str) -> None:
-        """It gives no answer while this is true for the shell, and else the real one works."""
-        self.does(name, f'if {test}; then exit 1; fi\nexec "$real" "$@"')
+def lose_the_list(patch: pytest.MonkeyPatch, is_lost: Callable[[], bool] = lambda: True) -> None:
+    """The runner gets no list of processes while this is true, and else the real one."""
+    # stands in: a system that refuses the list, as a sandbox around the runner makes it do
+    patch.setattr(processes_module, "rows", lambda proc: iter(()) if is_lost() else rows(proc))
 
 
 class Disk:
@@ -375,6 +360,12 @@ def alive(pid: int) -> bool:
         ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
     )
     return bool(done.stdout.strip()) and not done.stdout.strip().startswith("Z")
+
+
+def wrote_and_lives(place: Path) -> bool:
+    """Whether the program that wrote its number into this file still runs."""
+    text = place.read_text(encoding="ascii") if place.exists() else ""
+    return bool(text) and alive(int(text))
 
 
 # Only a test that fails waits so long. Other full checks make a computer several times slower.

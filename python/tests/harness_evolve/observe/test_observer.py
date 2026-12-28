@@ -116,6 +116,19 @@ def test_an_ability_that_is_missing_is_told_also_when_the_task_went_well(work: W
     assert (case.independent, case.model_id) == (2, None)
 
 
+def test_a_model_that_works_in_greek_opens_a_gap_too(work: Work) -> None:
+    """Two spellings that only differ in how an accent is stored are one missing tool."""
+    for goal, name in (("Στείλε ένα φαξ", "στείλε_φαξ"), ("Send a fax", "στει\u0301λε_φαξ")):
+        work.run(goal, Task([Call(name, "ERR_TOOL_UNKNOWN", "other")]))
+    # What only somebody could have said is no name.
+    for goal in ("Μίλα", "Talk"):
+        work.run(goal, Task([Call("ο αριθμός μου", "ERR_TOOL_UNKNOWN", "other")]))
+    work.look()
+    cases = {case.at: case for case in work.cases().cases}
+    assert (cases["tool:στείλε_φαξ"].kind, cases["tool:στείλε_φαξ"].independent) == ("gap", 2)
+    assert "αριθμός" not in str(work.told())
+
+
 def test_a_tool_can_have_any_name(work: Work) -> None:
     """The ledger refuses a member of diagnostics that is named like a credential, so the name of a
     tool never is the name of a member. Otherwise one such tool would stop the observer for ever."""

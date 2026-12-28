@@ -16,6 +16,22 @@ without it.
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
   to a folder outside the project. A command whose rules all say `reads_only` gets no place to write in any mode. So a kernel that is killed during
   `ls` leaves no question whether something was changed.
+- **Whoever only looks is not asked** (12-28). A first run with a real model was asked about `cat README*`, `wc -l src/*.py`, `sed -n '1,80p' a.py` and
+  `python3 --version`, and where nobody sat it did without them. So a rule can say `patterns` (its words may be patterns for files), `most_words` and
+  `{lines}`, and all of it only for an allowance; `patterns` only with `reads_only`, whose sandbox has no place to write. A pattern is looked at
+  twice: its letters may not spell a name that nobody may read, whether such a file is there or not, and each file that it means now is judged by its
+  own name, links too. What comes a moment later meets the sandbox. A pattern that a shell reads in another way than its letters say is a question:
+  one that can mean `..` (`.?/x`, which `/bin/sh` finds in each folder), one with a sign behind quotes or a `\` (`"["a]*`), and one that finds a file
+  with the name of an option. `--version` is not for `cargo`, `rustc` and `yarn`, because a file of the project can say which program answers. Not for `file`, `find`, `sort`, `git`: the name of a file can look like an option
+  of theirs that writes. Rejected: braces, variables and `~` in a pattern (the shell does more with them than put in names), and an allowance for `jq`
+  and `awk`, whose programs can show the environment or start others.
+  The text of a pattern has to say what a shell does with it. A quote between brackets makes another pattern (`.en["x]"v]` is `.env` for a shell), so
+  quotes beside a `[`, and `$'…'` beside any sign, are for a person. A range is what it says only between two digits, two small or two large letters:
+  some shells sort `[a-Z]` like a dictionary, and for some `^` in brackets is a letter. A file whose name begins with `-` would be an option of the program,
+  so a pattern that means one is a question. Only programs that no file of the project chooses say their version without one: `rustup` starts what
+  `rust-toolchain.toml` names, yarn what `.yarnrc` names, and pnpm fetches what `package.json` names. What the sandbox would do if this judge were
+  wrong: `.env`, the keys and everything outside of the project stay closed for reading, and there is no place to write and no network
+  (seen on macOS: `what_a_judge_reads_wrongly_opens_nothing`).
 - **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about
   what it writes. So these are lines of the profile, whatever the command is: Ring 0, `.git`, hidden parts, what no rule lets anybody read
   (`Engine::unreadable`), and what no command may change (`Engine::unwritable`): the write patterns of every rule that says `deny` and of every rule

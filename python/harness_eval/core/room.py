@@ -18,7 +18,7 @@ from typing import Final
 from harness_eval.core.errors import CoreError
 from harness_eval.core.objects import Entry, Git, blob_id
 from harness_eval.core.tree import Difference, lay, look, put
-from harness_eval.core.wall import BUILT, GENERATED, Said, Tools, Wall, build
+from harness_eval.core.wall import BUILT, Said, Tools, Wall, build
 
 PACKAGES, PYTHON, KERNEL = "node_modules", ".venv", "harness-kernel"
 # The person who reads the history of such a folder is the check script, and nobody else.
@@ -67,8 +67,7 @@ def is_a_measure(path: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Stand:
-    """One version. `files`: what has to stand there, as git would name it. `ours`: the places that
-    the check has made, where its tools may leave something."""
+    """One version. `files`: what has to stand there, as git would name it."""
 
     tree: Path
     wall: Wall
@@ -151,10 +150,6 @@ class Room:
         if has_history:
             _remember(tree)
         given = set(give_packages(self._checkout, tree))
-        # Before any change is written, so nobody else decides what stands in its place.
-        if (tree / GENERATED).parent.is_dir():
-            (tree / GENERATED).mkdir(mode=0o700)
-            given.add(GENERATED)
         give_programs(self._tools.programs, tree / BUILT / "debug")
         found = Stand(tree, wall, dict(base), frozenset(ours | given))
         for change in changes:

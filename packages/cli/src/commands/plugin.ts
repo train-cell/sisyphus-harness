@@ -6,6 +6,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { yesOfLive } from "../parts/live-hooks.ts";
 import { addFolder } from "../plugins/add.ts";
+import { turnOn } from "../plugins/moves.ts";
 import { tryFolder } from "../plugins/try.ts";
 import { tryWords } from "../plugins/try-words.ts";
 import { hookFolders } from "../work/hook-places.ts";
@@ -42,7 +43,7 @@ export const pluginOff: Command = {
   options: {},
   summary: "turn a plugin off: no run is given it, and it is kept",
   help: `The kernel puts the plugin into the archive. Nothing is removed: \`${BRAND.command} plugin on ID\` brings it back.`,
-  run: (invocation) => switchTo(invocation, "store.disable_organ", "off"),
+  run: (invocation) => switchTo(invocation, "off"),
 };
 
 export const pluginOn: Command = {
@@ -50,16 +51,13 @@ export const pluginOn: Command = {
   places: ["ID"],
   options: {},
   summary: "turn a plugin on again",
-  help: `The plugin that \`${BRAND.command} plugin off ID\` turned off comes back into use, with every byte it had.`,
-  run: (invocation) => switchTo(invocation, "store.enable_organ", "on"),
+  help: `The plugin that \`${BRAND.command} plugin off ID\` turned off comes back into use, with every byte it had, and gets 30 days before anybody
+judges it again.`,
+  run: (invocation) => switchTo(invocation, "on"),
 };
 
 /** The owner's connection does it, because putting a plugin away is the person's own word. */
-async function switchTo(
-  invocation: Invocation,
-  method: "store.disable_organ" | "store.enable_organ",
-  state: "off" | "on",
-): Promise<ExitCode> {
+async function switchTo(invocation: Invocation, state: "off" | "on"): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const words = tryWords(languageOf(io.env));
   const artifact_id = given.places[0] ?? "";
@@ -74,8 +72,8 @@ async function switchTo(
           hookFolders(kernel.appHome),
         )
       : null;
-  const owner = await kernel.owner();
-  await owner.call(method, { artifact_id });
+  if (state === "on") await turnOn(invocation, artifact_id);
+  else await (await kernel.owner()).call("store.disable_organ", { artifact_id });
   if (yes !== null && yes !== "unreadable") await withdrawHook(kernel.appHome, yes.hook_id);
   const unread = yes === "unreadable";
   output.result({ artifact_id, state, yes_kept: unread }, () =>

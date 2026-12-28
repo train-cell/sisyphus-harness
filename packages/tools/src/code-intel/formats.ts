@@ -6,6 +6,7 @@ import type { ContractTypes, JsonValue } from "@harness/protocol";
 import type { Values } from "@harness/runtime";
 import { codeOf, ToolError } from "../errors.ts";
 import {
+  DIGEST_IS,
   type Edited,
   type EditFormat,
   lineNumbers,
@@ -29,6 +30,10 @@ export function editFormat(name: FormatName, code: Code): EditFormat {
 const PIECE = 2_000;
 /** Before the number of a line, where there was no anchor. No anchor begins with it. */
 const NUMBER = "#";
+/** The signs of an anchor. The program knows whether there is a line with it. */
+const ANCHOR = /^[0-9a-z]+(?:[+.][0-9a-z@]+)?$/;
+const noAnchor = (name: string) =>
+  `${name} takes an anchor, the signs before | in what read gave, and never the text of a line. To name a place by its text, give old without from, to and after.`;
 /** Refusals that are an answer. Everything else means that the program is not there to answer. */
 const REFUSAL = /^ERR_(EDIT_|STALE_|DENIED$|APPROVAL_)/;
 
@@ -37,12 +42,21 @@ function anchored(code: Code): EditFormat {
     name: "anchored",
     shows: "an anchor before each line",
     hasOwnMarks: true,
-    how: "Give the digest that read showed. from and to are the anchors of the first and the last line; without to it is one line. after adds lines below an anchor (start: at the top). old in place of anchors is exact text that stands in the file once. text is whole lines; an empty text deletes. All edits of a call are for the file as it was read.",
+    how: "Give the digest that read showed; edits with old alone need none. from and to are the anchors of the first and the last line; without to it is one line. after adds lines below an anchor (start: at the top). old in place of anchors is exact text that stands in the file once. text is whole lines; an empty text deletes. All edits of a call are for the file as it was read.",
     properties: {
       digest: { type: "string" },
       edits: listOf({ from: string, to: string, after: string, old: string, text: string }, "text"),
     },
-    required: ["digest", "edits"],
+    required: ["edits"],
+    explains: ({ edits }) => {
+      const all = Array.isArray(edits) ? edits : [];
+      const lacksText = all.some(
+        (edit) => typeof edit === "object" && edit !== null && !("text" in edit),
+      );
+      return lacksText
+        ? "the new lines go into text. to is the anchor of the last old line."
+        : null;
+    },
     async lines(file, range, signal) {
       const shown: ShownLine[] = [];
       for (let from = range.from; from <= range.to; from = range.from + shown.length) {
@@ -60,9 +74,11 @@ function anchored(code: Code): EditFormat {
       return shown;
     },
     async apply(file, values, signal) {
-      mustBeFor(file, values.digest);
       const edits = values.edits as readonly Values[];
       const marks = edits.flatMap(({ from, to, after }) => [from, to, after]).filter(isText);
+      // Old text that stands in the file once is a place in any version of it. An anchor is one in the version that was read.
+      if (values.digest !== undefined) mustBeFor(file, values.digest);
+      else if (marks.length > 0) throw wrong(`${DIGEST_IS}.`);
       const numbers = marks.filter((mark) => mark.startsWith(NUMBER));
       if (numbers.length > 0) return byNumbers(file, values.digest, edits);
       const parts = edits.map(partOf);
@@ -104,6 +120,8 @@ function partOf({ from, to, after, old, text = "" }: Values): JsonValue {
   const places = [from, after, old].filter((place) => place !== undefined).length;
   if (places !== 1) throw wrong("each edit needs one of from, after and old.");
   if (to !== undefined && from === undefined) throw wrong("to needs a from.");
+  for (const [name, mark] of Object.entries({ from, to, after }))
+    if (isText(mark) && !ANCHOR.test(mark.trim())) throw wrong(noAnchor(name));
   if (after !== undefined) {
     if (text === "") throw wrong("an empty text adds nothing.");
     return { op: "insert_after", at: after, text };

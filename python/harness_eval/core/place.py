@@ -14,7 +14,7 @@ from collections.abc import Collection, Iterator
 from typing import Any, Final
 
 from harness_eval.core.room import CALLED_A_TEST, PROOF, Change, is_a_measure
-from harness_eval.core.wall import GENERATED
+from harness_eval.core.steps import GENERATED
 
 # No change of the code has a file in the folders of the tools: no step reads one, and no person.
 _TOOLS: Final = frozenset({".git", ".cache", ".venv", "node_modules", "__pycache__"})

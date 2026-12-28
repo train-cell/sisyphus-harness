@@ -58,7 +58,7 @@ export async function filesOfChange(
 }
 
 /** Data has one value in each line here, because in its file everything stands in one. */
-function readable(path: string, bytes: Buffer | undefined): string {
+export function readable(path: string, bytes: Buffer | undefined): string {
   const text = bytes?.toString("utf8") ?? "";
   if (!path.endsWith(".json")) return text;
   try {

@@ -202,8 +202,11 @@ export const useSettingsWords = wordsOf(
         reach: {
           provider: "The address of a model provider",
           tool_server: "The address of the tool server",
+          collector: "The collector that you have set",
           anywhere: "Wherever that program wants",
           feeds: "Public lists of releases",
+          allowed_hosts: "Only the hosts that you allow in a run",
+          stored_computers: "Only the computers that you have stored as a place",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -213,6 +216,12 @@ export const useSettingsWords = wordsOf(
           by_setting: "Off, until you set it up",
           by_command: "Only while its command runs",
           tests_only: "Only in tests",
+        },
+        collector: {
+          isSet: "Address set",
+          none: "None",
+          broken: "The file is there, but it has no address that counts. Nothing can go.",
+          eachTime: "Only when you say yes to one run in the terminal",
         },
         cannotBeOff: "Nothing to switch off: nothing turns it on.",
         rows: {
@@ -256,10 +265,34 @@ export const useSettingsWords = wordsOf(
               "The recording of your voice, to a server on this computer. An address of another computer is refused.",
             off: "Take the server out of the voice file.",
           },
+          trace_export: {
+            title: "Steps of a run for your own collector (OTLP)",
+            sends:
+              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.",
+            off: "Take the address out of the telemetry file.",
+          },
+          whatsapp: {
+            title: "WhatsApp",
+            sends:
+              "The answers and the questions of the harness in your own chat, and what you write or say there. They go through a program that somebody else has made, and through WhatsApp.",
+            off: "Turn the switch off, and stop the lasting program.",
+          },
           radar_feeds: {
             title: "Radar of releases",
             sends: "A plain request for each public list. No text of yours.",
             off: "Turn the switch off.",
+          },
+          browser: {
+            title: "Browser of a run",
+            sends:
+              "What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.",
+            off: "Turn the switch off.",
+          },
+          other_computers: {
+            title: "Commands on another computer",
+            sends:
+              "The words of a command and the settings that you have named for that computer, encrypted. To find it, your computer asks a DNS server for its address, and that server sees its name. You are asked before each command. What the command does there is held back by nothing of ours.",
+            off: "Turn the switch off, or remove the place.",
           },
           home_network: {
             title: "Your phone, over the home network",
@@ -642,6 +675,7 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        tokens: "Count of tokens",
         models: "Models",
         ability: "Its changes here",
         keys: "Keys",
@@ -656,9 +690,9 @@ export const useSettingsWords = wordsOf(
       about:
         "A job is work with a time: it says something, or it works on a task, at the moments that you give it. Here you see each job, pause it or ask for one run. A new one is saved only after you have seen its next moments and said yes.",
       noScheduler: {
-        title: "Nothing starts by itself yet",
+        title: "Nothing starts by itself now",
         about:
-          "This version has no program that starts the jobs at their times. What you save here is kept, and it waits until such a program is there.",
+          "The lasting program does not run, and it is what starts the jobs at their times. What you save here is kept. Start it in the terminal:",
       },
       runsLine:
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
@@ -750,6 +784,38 @@ export const useSettingsWords = wordsOf(
         "The job is saved with the moments that you see here. If they change before you say yes, nothing is saved and you look at them again.",
       saveYes: "Yes, save this job",
       saved: "Saved. The job is in the list.",
+    },
+    devices: {
+      title: "Devices",
+      about:
+        "The phones that are paired with this computer. A phone sees and answers only what its pairing allows, and you can withdraw a pairing here.",
+      listTitle: "Paired devices",
+      none: "No device is paired with this computer.",
+      acts: "It can answer for you",
+      reads: "It only reads",
+      paired: (time: string) => `Paired ${time}`,
+      withdraw: "Withdraw",
+      withdrawTitle: (name: string) => `Withdraw "${name}"?`,
+      withdrawAbout:
+        "The device sees nothing more and answers nothing from now on, within seconds. It can be paired again with a new code.",
+      withdrawYes: "Yes, withdraw it",
+      withdrawn: (name: string) => `${name} is withdrawn.`,
+      pairTitle: "Pair a phone",
+      pairAbout:
+        "The page makes a picture for the camera of the phone, and four words for whoever types them. They count once, and for two minutes.",
+      acting: "Let it answer for me",
+      actingAbout: "Off: the phone only reads. It cannot answer questions unless you turn this on.",
+      make: "Make the words",
+      scan: "Point the camera of the phone at this picture and open the address that it finds.",
+      picture: "Picture for the camera of the phone, with the address and the four words",
+      orOpen: "Or open this address in the phone:",
+      wordsOnce: "Type these words in the phone. They are shown once.",
+      wordsOver: "The time of these words is over. Make new ones.",
+      until: (time: string) => `They count until ${time}.`,
+      pairedNow: "A phone has paired. Its words are gone, and the list shows it.",
+      noHome:
+        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan ADDR --cert FILE --key FILE. ADDR is one private address of this computer.",
+      refresh: "Look again",
     },
     channels: {
       title: "Channels and webhooks",
@@ -1142,8 +1208,11 @@ export const useSettingsWords = wordsOf(
         reach: {
           provider: "Τη διεύθυνση ενός παρόχου μοντέλων",
           tool_server: "Τη διεύθυνση του διακομιστή εργαλείων",
+          collector: "Τον συλλέκτη που όρισες",
           anywhere: "Όπου θέλει εκείνο το πρόγραμμα",
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
+          allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
+          stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1153,6 +1222,13 @@ export const useSettingsWords = wordsOf(
           by_setting: "Κλειστό, ώσπου να το ρυθμίσεις",
           by_command: "Μόνο όσο τρέχει η εντολή του",
           tests_only: "Μόνο στις δοκιμές",
+        },
+        collector: {
+          isSet: "Διεύθυνση που ορίστηκε",
+          none: "Καμία",
+          broken:
+            "Το αρχείο υπάρχει, αλλά δεν έχει διεύθυνση που να μετράει. Τίποτα δεν μπορεί να φύγει.",
+          eachTime: "Μόνο όταν πεις ναι για μία εκτέλεση στο τερματικό",
         },
         cannotBeOff: "Δεν υπάρχει κάτι να κλείσεις: τίποτα δεν το ανοίγει.",
         rows: {
@@ -1196,10 +1272,34 @@ export const useSettingsWords = wordsOf(
               "Την ηχογράφηση της φωνής σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
             off: "Βγάλε τον διακομιστή από το αρχείο της φωνής.",
           },
+          trace_export: {
+            title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)",
+            sends:
+              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου, κανένα όνομα αρχείου και κανένα κλειδί.",
+            off: "Βγάλε τη διεύθυνση από το αρχείο telemetry.",
+          },
+          whatsapp: {
+            title: "WhatsApp",
+            sends:
+              "Τις απαντήσεις και τις ερωτήσεις του harness στη δική σου συνομιλία, και ό,τι γράφεις ή λες εκεί. Περνούν από ένα πρόγραμμα που έφτιαξε κάποιος άλλος, και από το WhatsApp.",
+            off: "Κλείσε τον διακόπτη και σταμάτησε το μόνιμο πρόγραμμα.",
+          },
           radar_feeds: {
             title: "Ραντάρ για νέες εκδόσεις",
             sends: "Ένα απλό αίτημα για κάθε δημόσια λίστα. Κανένα κείμενό σου.",
             off: "Κλείσε τον διακόπτη.",
+          },
+          browser: {
+            title: "Φυλλομετρητής μιας εκτέλεσης",
+            sends:
+              "Όσα ζητά μια σελίδα, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          other_computers: {
+            title: "Εντολές σε άλλον υπολογιστή",
+            sends:
+              "Τα λόγια μιας εντολής και τις ρυθμίσεις που έχεις ορίσει για εκείνον τον υπολογιστή, κρυπτογραφημένα. Για να τον βρει, ο υπολογιστής σου ζητά τη διεύθυνσή του από έναν διακομιστή DNS, που βλέπει το όνομά του. Σε ρωτά πριν από κάθε εντολή. Ό,τι κάνει η εντολή εκεί δεν το περιορίζει τίποτα δικό μας.",
+            off: "Κλείσε τον διακόπτη ή βγάλε τη θέση.",
           },
           home_network: {
             title: "Το τηλέφωνό σου, από το δίκτυο του σπιτιού",
@@ -1588,6 +1688,7 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        tokens: "Μέτρηση των tokens",
         models: "Μοντέλα",
         ability: "Αλλαγές που μπορεί να προτείνει",
         keys: "Κλειδιά",
@@ -1675,6 +1776,9 @@ export const useSettingsWords = wordsOf(
         "ability.measured": "Το μοντέλο έχει μετρηθεί.",
         "ability.level": "Η μέτρηση του μοντέλου δεν αρκεί, ή δεν ισχύει πια.",
         "ability.level.next": "Μέτρησέ το με αυτή την εντολή. Στέλνει πραγματικά αιτήματα.",
+        "tokens.worth_it":
+          "Η απλή μέτρηση στάθηκε εμπόδιο τις τελευταίες 30 μέρες, και η καλύτερη είναι κλειστή.",
+        "tokens.worth_it.next": "Δες με αυτή την εντολή τι έμαθε και αν αξίζει να την ανοίξεις.",
         "keys.none_needed": "Κανένας πάροχος δεν χρειάζεται κλειδί.",
         "keys.none_stored": "Δεν έχει αποθηκευτεί κανένα ακόμη.",
         "keys.none_stored.next": "Αποθήκευσε ένα με αυτή την εντολή.",
@@ -1690,9 +1794,9 @@ export const useSettingsWords = wordsOf(
       about:
         "Μια δουλειά έχει ώρα: λέει κάτι ή δουλεύει πάνω σε κάτι, όποτε της πεις. Εδώ βλέπεις κάθε δουλειά, τη σταματάς για λίγο ή ζητάς μία εκτέλεση. Μια νέα δουλειά αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι.",
       noScheduler: {
-        title: "Τίποτα δεν ξεκινά ακόμη μόνο του",
+        title: "Τίποτα δεν ξεκινά μόνο του τώρα",
         about:
-          "Αυτή η έκδοση δεν έχει πρόγραμμα που να ξεκινά τις δουλειές στην ώρα τους. Όσα αποθηκεύεις εδώ μένουν, και περιμένουν ώσπου να υπάρξει.",
+          "Το συνεχές πρόγραμμα δεν τρέχει, και αυτό ξεκινά τις δουλειές στην ώρα τους. Όσα αποθηκεύεις εδώ μένουν. Ξεκίνα το στο τερματικό:",
       },
       runsLine:
         "Οι εκτελέσεις στο παρασκήνιο είναι κάτι άλλο: κάθε εκτέλεση έχει τη δική της σελίδα, και από εδώ ανοίγεις την τελευταία κάθε δουλειάς.",
@@ -1786,6 +1890,39 @@ export const useSettingsWords = wordsOf(
         "Η δουλειά αποθηκεύεται με τις φορές που βλέπεις εδώ. Αν αλλάξουν πριν πεις ναι, δεν αποθηκεύεται τίποτα και τις βλέπεις ξανά.",
       saveYes: "Ναι, αποθήκευσε τη δουλειά",
       saved: "Αποθηκεύτηκε. Η δουλειά είναι στη λίστα.",
+    },
+    devices: {
+      title: "Συσκευές",
+      about:
+        "Τα τηλέφωνα που είναι συνδεδεμένα με αυτόν τον υπολογιστή. Ένα τηλέφωνο βλέπει και απαντά μόνο όσα επιτρέπει η σύνδεσή του, και εδώ μπορείς να την ανακαλέσεις.",
+      listTitle: "Συνδεδεμένες συσκευές",
+      none: "Δεν είναι συνδεδεμένη συσκευή με αυτόν τον υπολογιστή.",
+      acts: "Μπορεί να απαντά για σένα",
+      reads: "Μόνο διαβάζει",
+      paired: (time: string) => `Συνδέθηκε ${time}`,
+      withdraw: "Ανάκληση",
+      withdrawTitle: (name: string) => `Ανάκληση της «${name}»;`,
+      withdrawAbout:
+        "Η συσκευή δεν βλέπει τίποτα άλλο και δεν απαντά τίποτα από εδώ και πέρα, μέσα σε λίγα δευτερόλεπτα. Μπορεί να συνδεθεί ξανά με νέο κωδικό.",
+      withdrawYes: "Ναι, ανάκληση",
+      withdrawn: (name: string) => `Η «${name}» ανακλήθηκε.`,
+      pairTitle: "Σύνδεση τηλεφώνου",
+      pairAbout:
+        "Η σελίδα φτιάχνει μια εικόνα για την κάμερα του τηλεφώνου, και τέσσερις λέξεις για όποιον τις γράφει. Ισχύουν μία φορά, και για δύο λεπτά.",
+      acting: "Να απαντά για μένα",
+      actingAbout:
+        "Ανενεργό: το τηλέφωνο μόνο διαβάζει. Δεν απαντά σε ερωτήσεις αν δεν το ενεργοποιήσεις.",
+      make: "Φτιάξε τις λέξεις",
+      scan: "Στρέψε την κάμερα του τηλεφώνου σε αυτή την εικόνα και άνοιξε τη διεύθυνση που βρίσκει.",
+      picture: "Εικόνα για την κάμερα του τηλεφώνου, με τη διεύθυνση και τις τέσσερις λέξεις",
+      orOpen: "Ή άνοιξε αυτή τη διεύθυνση στο τηλέφωνο:",
+      wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Εμφανίζονται μία φορά.",
+      wordsOver: "Ο χρόνος αυτών των λέξεων τελείωσε. Φτιάξε νέες.",
+      until: (time: string) => `Ισχύουν μέχρι ${time}.`,
+      pairedNow: "Ένα τηλέφωνο συνδέθηκε. Οι λέξεις του έφυγαν, και η λίστα το δείχνει.",
+      noHome:
+        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan ADDR --cert FILE --key FILE. Το ADDR είναι μία ιδιωτική διεύθυνση αυτού του υπολογιστή.",
+      refresh: "Κοίταξε ξανά",
     },
     channels: {
       title: "Κανάλια και webhooks",
