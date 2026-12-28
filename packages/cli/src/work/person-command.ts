@@ -4,16 +4,29 @@
  * ended. With `!` what it said goes into the conversation as words of the program, so the next message of the person reads it; `!!` keeps
  * it from the model.
  */
-import type { KernelClient } from "@harness/protocol";
+import type { KernelClient, RunSummary } from "@harness/protocol";
 import {
   type CheckResult,
+  commandContract,
+  isKeptCommand,
   KernelRunStore,
   NO_USE,
   receiptOf,
   SessionTrees,
   type TaskContract,
 } from "@harness/runtime";
-import { ALL_OFF, byForm, KernelTools, RunTools, ToolRegistry } from "@harness/tools";
+import {
+  ALL_OFF,
+  byForm,
+  type CommandEnd,
+  headline,
+  KernelTools,
+  RunTools,
+  readable,
+  ToolRegistry,
+  wholePiece,
+} from "@harness/tools";
+import { commandGoal, commandIn } from "../runs.ts";
 import type { Look } from "../show/look.ts";
 import { RunApprover, type Sitting } from "./approver.ts";
 import { giveUp, newRunId } from "./begin.ts";
@@ -44,6 +57,8 @@ export interface PersonCommandGiven {
   readonly mode: TaskContract["mode"];
   /** What the conversation may change: the same places for the command as for the model. */
   readonly scope: readonly string[];
+  /** Whether the words of the conversation may leave this computer. Absent: they may not. */
+  readonly privacy?: TaskContract["privacy"];
   readonly command: string;
   readonly tell: boolean;
   /** Whoever sits at the screen and answers a question of the rules. Null: nobody does. */
@@ -51,16 +66,21 @@ export interface PersonCommandGiven {
   readonly look: Look;
   readonly note: (text: string) => void;
   readonly patienceMs: number;
-  /** How long the command may take. Absent: as long as one of a model usually may. */
+  /** How long the command may take. Absent: as long as a job usually may. Whoever sits there can stop it sooner. */
   readonly seconds?: number;
   /** Stops the command, as Esc does on the screen. */
   readonly signal: AbortSignal;
+  /** Hears the lines that the command prints while it works. */
+  readonly says?: (lines: string) => void;
 }
 
 export interface PersonCommandDone {
   readonly runId: string;
   readonly ok: boolean;
   readonly code?: string;
+  /** How it ended, or why it did not run. */
+  readonly head: string;
+  /** The same, and what it printed below it, as a model reads it. */
   readonly text: string;
   /** The rules asked, and nobody was there who could answer. */
   readonly isUnanswered: boolean;
@@ -84,28 +104,16 @@ export async function personCommand(given: PersonCommandGiven): Promise<PersonCo
 
 async function runCommand(given: PersonCommandGiven, runId: string): Promise<PersonCommandDone> {
   const { system, appHome, sessionId, project, mode, command, tell, seconds, signal } = given;
-  const contract: TaskContract = {
+  const contract = commandContract({
     run_id: runId,
     session_id: sessionId,
     project,
-    base_revision: null,
-    contract_revision: 1,
-    goal: `! ${command}`,
-    acceptance_checks: [
-      {
-        check_id: PERSON_CHECK,
-        kind: "person",
-        description: "the person ran this command",
-        target: "-",
-        required: true,
-      },
-    ],
+    goal: commandGoal(command),
     mode,
     editable_scope: [...given.scope],
-    tool_classes: ["shell"],
-    privacy: { local_only: true, allowed_providers: [] },
-    caps: {},
-  };
+    privacy: given.privacy ?? { local_only: true, allowed_providers: [] },
+    isKept: !tell,
+  });
   const grant = await system.call("run.submit", { contract, command_id: runId });
   const store = await KernelRunStore.connect({ appHome, grant });
   try {
@@ -135,11 +143,14 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
         record: store,
         settings: ALL_OFF,
         approver,
+        // As a job it can be read while it works.
+        commandsAsJobs: "to its end",
       });
       try {
         const outcome = await tools.ofPerson(
           { command, ...(seconds === undefined ? {} : { seconds }) },
           signal,
+          given.says,
         );
         const ok = outcome.ok;
         const code = outcome.ok ? undefined : outcome.code;
@@ -170,6 +181,7 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
           runId,
           ok,
           ...(code === undefined ? {} : { code }),
+          head: headOf(outcome.text),
           text: outcome.text,
           isUnanswered: !ok && approver.unanswered > 0,
           receipt: { terminal_state: receipt.terminal_state },
@@ -184,6 +196,9 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
     await store.close();
   }
 }
+
+/** Of a command that ran, the first line in brackets says how it ended. Anything else is the whole reason why it did not run. */
+const headOf = (text: string): string => /^\[[^\n]*\](?=\n|$)/.exec(text)?.[0] ?? text;
 
 /**
  * What the person ran and saw is words of the program in the conversation: the next message of the person reads them, as it reads the words
@@ -213,4 +228,51 @@ async function tellConversation(
     body,
     project_id: project.project_id ?? null,
   });
+}
+
+/** A command of before, as the record has it. */
+export interface CommandBefore extends Bang {
+  /** The end of what it printed, and how many letters stood before that. */
+  readonly text: string;
+  readonly cut: number;
+  readonly head: string;
+  readonly ok: boolean;
+}
+
+/** So much of its output comes back to the screen. */
+const MOST_BACK = 40_000;
+/** The most jobs that the kernel lists. */
+const MOST_JOBS = 200;
+
+/** The commands that the person ran in a conversation, for whoever opens it again. */
+export async function commandsBefore(
+  system: Pick<KernelClient, "call">,
+  session_id: string,
+  runs: readonly Pick<RunSummary, "run_id">[],
+): Promise<ReadonlyMap<string, CommandBefore>> {
+  const found = new Map<string, CommandBefore>();
+  if (runs.length === 0) return found;
+  const jobs = await system.call("jobs.list", { session_id, limit: MOST_JOBS });
+  for (const { run_id } of runs) {
+    const { contract, receipt } = await system.call("run.get", { run_id });
+    const job = jobs.find((one) => one.run_id === run_id);
+    const about = { command: commandIn(contract.goal), tell: !isKeptCommand(contract) };
+    const ok = receipt?.terminal_state === "succeeded";
+    const why = receipt?.checks[0]?.detail ?? "nobody has seen how it ended";
+    if (job === undefined) {
+      const head = ok
+        ? "it ran, and what it printed is not here any more"
+        : `it did not run: ${why}`;
+      found.set(run_id, { ...about, text: "", cut: 0, head, ok });
+      continue;
+    }
+    const read = await system.call("jobs.read", { job_id: job.job_id, limit: MOST_BACK });
+    const { text } = wholePiece(Buffer.from(read.data_hex, "hex"), MOST_BACK, false);
+    const head =
+      job.end === null
+        ? "nobody has seen how it ended"
+        : headline({ ...job.end, end: job.end.end as CommandEnd["end"], left_behind: 0 });
+    found.set(run_id, { ...about, text: byForm(readable(text)), cut: read.offset, head, ok });
+  }
+  return found;
 }

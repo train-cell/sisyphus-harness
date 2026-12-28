@@ -18,15 +18,24 @@ const SHORTEST = 4;
 const MOST = 500;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
-/** A rewind is a run of its own, and the kernel does not say what a run is for. So its goal says it. */
+/**
+ * A rewind is a run of its own, and the list of the kernel does not say what a run is for. So its goal says it: these words, the ID and
+ * nothing more. A person who writes about a rewind writes more than that.
+ */
 const REWIND = "Rewind of run ";
 export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
-export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
+export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean =>
+  goal.startsWith(REWIND) && /^[\w.:-]{1,12}$/.test(goal.slice(REWIND.length));
 
 /** A command that the person runs with `!` is a run of its own too, as a rewind is, and its goal says so (M1.9, point 2). */
 const COMMAND = "! ";
+export const commandGoal = (command: string): string => `${COMMAND}${command}`;
+export const commandIn = (goal: string): string => goal.slice(COMMAND.length);
 export const isCommandOfPerson = ({ goal }: Pick<RunSummary, "goal">): boolean =>
   goal.startsWith(COMMAND);
+/** What a person asks a model for can begin with the same two signs. Its space is another one from here on, which looks the same. */
+export const taskGoal = (goal: string): string =>
+  goal.startsWith(COMMAND) ? `!\u00a0${goal.slice(COMMAND.length)}` : goal;
 /** A run that is no task of the person: a rewind, or a command that the person ran with `!`. A task goes on from a task, never from these. */
 export const isNoTask = (run: Pick<RunSummary, "goal">): boolean =>
   isRewind(run) || isCommandOfPerson(run);

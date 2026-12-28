@@ -5,7 +5,7 @@ export { type CodeImpact, KernelCode } from "./code-intel/access.ts";
 export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
 export type { FormatName } from "./code-intel/formats.ts";
 export { CODE_SOURCE } from "./code-intel/tools.ts";
-export type { ShortenOutput } from "./core/bash-tool.ts";
+export { type AsJob, headline, type ShortenOutput } from "./core/bash-tool.ts";
 export { CORE, CORE_TOOLS } from "./core/names.ts";
 export {
   type CodemodeResult as ScriptResult,
@@ -73,6 +73,7 @@ export { type Decision, type Judges, mayHappen, mayStartOutside } from "./run/as
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
+export { readable } from "./run/printed.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {

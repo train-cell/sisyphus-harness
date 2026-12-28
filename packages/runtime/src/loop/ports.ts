@@ -76,6 +76,8 @@ export interface ToolOutcome {
    * no proof that nothing happened.
    */
   readonly effect?: "done" | "none" | "unknown";
+  /** The command has not ended: it goes on as a job, and nobody has seen what it changes from here on. */
+  readonly goesOn?: boolean;
   readonly facts?: WorkFacts;
   /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
   readonly pictures?: readonly ShownPicture[];

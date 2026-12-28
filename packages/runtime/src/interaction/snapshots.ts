@@ -100,7 +100,7 @@ class Snapshots {
       // A job that did not begin has changed nothing. Any other stays open.
       if (before !== "job" || outcome?.effect === "none")
         // intentionally ignored: the change stays open in the record, and a rewind says that nobody knows what it did
-        await this.#end(call, root, before).catch(() => undefined);
+        await this.#end(call, root, before, outcome?.goesOn === true).catch(() => undefined);
     }
   }
 
@@ -146,7 +146,8 @@ class Snapshots {
     return { tree, work, names, isOnlyNamed: whole === null, leftOut };
   }
 
-  async #end(call: PlannedCall, root: string, before: Before): Promise<void> {
+  /** With `goesOn` the command still works: what it has changed until now is known, and the rest is that of a job. */
+  async #end(call: PlannedCall, root: string, before: Before, goesOn: boolean): Promise<void> {
     const changes: FileChange[] = [];
     if (before === "job") {
       // It did not begin, so its end is empty.
@@ -180,6 +181,11 @@ class Snapshots {
         changes: part,
         more: index < parts.length - 1,
       });
+    }
+    if (goesOn) {
+      const { turn, callId: call_id, plan } = call;
+      const job = { files: null, covered: true, background: true };
+      await this.#write({ phase: BEGIN, turn, call_id, summary: plan.summary, ...job });
     }
   }
 

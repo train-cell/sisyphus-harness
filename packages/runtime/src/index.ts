@@ -10,6 +10,7 @@ export {
   RUNTIME_FLAGS,
   type RuntimeFlag,
 } from "./flags/registry.ts";
+export { commandContract, isCommandRun, isKeptCommand } from "./interaction/command-run.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
 export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
 export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";

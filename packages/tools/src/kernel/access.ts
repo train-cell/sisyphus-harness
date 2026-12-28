@@ -12,7 +12,7 @@ import {
   type MethodParams,
   type MethodResults,
 } from "@harness/protocol";
-import type { NamedFiles, RunGrant } from "@harness/runtime";
+import { isCommandRun, type NamedFiles, type RunGrant } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { PermissionAnswer } from "../run/approver.ts";
 import { type ActionRequest, COMMANDS } from "../tool.ts";
@@ -48,12 +48,14 @@ export interface KernelAccess {
   status(): Promise<RunStatus>;
   /** Starts a command that goes on after its turn. The answer is the job as it is at its start. */
   job(ask: CommandAsk, signal: AbortSignal): Promise<JobRecord>;
-  /** The jobs of the session of this run, newest first. */
+  /** The jobs of the session of this run, newest first, without the commands that the person has run by themselves. */
   jobs(): Promise<JobRecord[]>;
   /** A part of the output of a job of this session, from `offset`, with the job as it is now. */
   jobRead(jobId: string, offset: number, limit: number): Promise<JobOutput>;
   /** Asks a job of this session to end. False when it has ended already. */
   jobStop(jobId: string): Promise<boolean>;
+  /** Whoever waited for this job knows how it has ended, so the message about it goes away unread. */
+  jobTold(jobId: string): Promise<void>;
 }
 
 export type RunStatus = {
@@ -81,6 +83,8 @@ const STOP_AGAIN_MS = 200;
 const TOO_MANY = /^\d+ more names were not looked at/;
 /** The most jobs that the model sees in one list. */
 const MOST_JOBS = 50;
+/** The most messages that wait for one session, as `packages/runtime/src/interaction/messages.ts` reads them. */
+const MOST_WAITING = 1_000;
 
 export class KernelTools implements KernelAccess {
   readonly #run: RunGrant["run"];
@@ -184,8 +188,16 @@ export class KernelTools implements KernelAccess {
   }
 
   async jobs(): Promise<JobRecord[]> {
-    const { session_id } = this.#run;
-    return this.#questions.call("jobs.list", { session_id, limit: MOST_JOBS });
+    const { session_id, run_id } = this.#run;
+    const listed = await this.#questions.call("jobs.list", { session_id, limit: MOST_JOBS });
+    const ofPerson = new Set<string>();
+    for (const other of new Set(listed.map((job) => job.run_id))) {
+      if (other === run_id) continue;
+      const { contract } = await this.#questions.call("run.get", { run_id: other });
+      if (isCommandRun(contract)) ofPerson.add(other);
+    }
+    // What the person wants a model to know of these stands in the conversation, and `!!` is there to keep one from it.
+    return listed.filter((job) => !ofPerson.has(job.run_id));
   }
 
   async jobRead(jobId: string, offset: number, limit: number): Promise<JobOutput> {
@@ -206,6 +218,19 @@ export class KernelTools implements KernelAccess {
       );
     }
     return (await this.#questions.call("jobs.stop", { job_id: jobId })).stopped;
+  }
+
+  async jobTold(jobId: string): Promise<void> {
+    const target = `session/${this.#run.session_id}`;
+    const waiting = await this.#questions.call("ledger.outbox_pending", {
+      target,
+      limit: MOST_WAITING,
+    });
+    for (const { outbox_id, payload } of waiting) {
+      const { kind, job_id } = payload as { readonly kind?: unknown; readonly job_id?: unknown };
+      if (kind !== "job" || job_id !== jobId) continue;
+      await this.#questions.call("ledger.outbox_ack", { outbox_id });
+    }
   }
 
   #ofThisSession(job: JobRecord): void {
