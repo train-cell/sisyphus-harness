@@ -4,6 +4,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { MOST_PICTURES } from "../../runtime/src/loop/pictures.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { writePng } from "../../tools/src/files/picture/png.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -24,7 +25,12 @@ const shots = (count: number) => {
       writePng({ width: 40 + nth, height: 30, data: new Uint8Array((40 + nth) * 120).fill(255) }),
     );
 };
-const reading = (nth: number) => calls(call(`c${nth}`, "read"), args({ path: `${nth}.png` }));
+const readings = (from: number, many: number) =>
+  Array.from({ length: many }, (_, nth) => from + nth).flatMap((nth) => [
+    call(`c${nth}`, "read"),
+    args({ path: `${nth}.png` }),
+  ]);
+const reading = (nth: number) => calls(...readings(nth, 1));
 const refused = {
   chunks: [],
   finish: { error: { status: 413, message: "request too large" } },
@@ -89,6 +95,23 @@ describe("pictures that make a request too large", () => {
         .map((one) => count(one, "[image]")),
     ).toEqual([2, 1, 0]);
     expect(heard(server).at(-1)).not.toContain("[shortened");
+  });
+
+  it("stay when only the newest ones have to have room, because an older one is not sent again and weighs nothing", async () => {
+    expect((await shop.cli(["flags", "set", "context.compaction", "off"])).exit).toBe(0);
+    const all = MOST_PICTURES + 4;
+    const each = Math.floor(100_000 / MOST_PICTURES);
+    expect(all * each).toBeGreaterThan(128_000);
+    const server = await shop.scene([
+      ...[0, all / 2].map((from) => calls(...readings(from, all / 2))),
+      says(text("Όλες.")),
+    ]);
+    shop.sees(each);
+    shots(all);
+    const said = await shop.cli(["run", "Δες τις όλες", "--no-check"]);
+    expect(said.exit, said.err).toBe(0);
+    expect(count(heard(server).at(-1) ?? "", "[image]")).toBe(MOST_PICTURES);
+    expect(said.err).not.toContain("left the conversation");
   });
 
   it.each([

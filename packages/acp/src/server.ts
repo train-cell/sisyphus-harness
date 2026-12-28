@@ -32,6 +32,11 @@ export interface Brought {
   readonly name: string;
   /** The absolute place of the file, or null when the text is of none. */
   readonly file: string | null;
+  /**
+   * When it is of none: the place in the project, or else the name, that its address has in it. `git:/project/.env` is an older `.env`, so a rule
+   * that closes the one closes the other.
+   */
+  readonly like?: string;
   readonly lines: { readonly from: number; readonly to: number } | null;
   /** As it stands in the window. The file on the disk can be another one. */
   readonly text: string;
@@ -92,17 +97,20 @@ const MOST_TITLE = 200;
 
 const refused = (message: string): RequestError => new RequestError(INVALID_PARAMS, message);
 
+/** How the kind of an address is written is the same to everybody. */
+const FILE = /^file:/iu;
+
 /** A place that the person has named in their text: a file as its path, which is all that the model gets of it, and anything else as it came. */
 function placeIn(uri: string): string {
   try {
-    return uri.startsWith("file:") ? fileURLToPath(uri) : uri;
+    return FILE.test(uri) ? fileURLToPath(uri) : uri;
   } catch {
     throw refused("a link of the prompt leads to no file of this computer");
   }
 }
 
 /** The lines that an editor names behind the address of a file: `#L3`, `#L3:9` or `#L3-L9`. Another ending names none. */
-const LINES = /^#L(\d+)(?:[:-]L?(\d+))?$/u;
+const LINES = /#L(\d+)(?:[:-]L?(\d+))?$/u;
 const MOST_NAME = 300;
 
 /** The place of a file in the project, or null when it lies elsewhere. A folder above the project can have a second name, through a link. */
@@ -117,11 +125,26 @@ function placeBelow(root: string, file: string): string | null {
   return null;
 }
 
+/** What an address of another kind calls its text, for the rules about names. */
+function likeOf(uri: string, root: string): string {
+  let path = URL.canParse(uri) ? new URL(uri).pathname : uri;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // intentionally ignored: a sign that stands for nothing is a part of the name as it is
+  }
+  return (isAbsolute(path) ? placeBelow(root, path) : null) ?? basename(path);
+}
+
 /** What the editor brings along, by its address and its text. Its name in the words is short, and says where it is in the project. */
 function broughtBy(uri: string, text: string, root: string): Brought {
-  if (!uri.startsWith("file:"))
-    return { name: oneLine(uri, MOST_NAME), file: null, lines: null, text };
-  const at = uri.indexOf("#");
+  const isPath = isAbsolute(uri);
+  if (!isPath && !FILE.test(uri)) {
+    const [name, like] = [oneLine(uri, MOST_NAME), likeOf(uri, root)];
+    return { name, file: null, ...(like === "" ? {} : { like }), lines: null, text };
+  }
+  // In a plain path the sign can be a part of the name.
+  const at = isPath ? uri.search(LINES) : uri.indexOf("#");
   const file = placeIn(at < 0 ? uri : uri.slice(0, at));
   const found = at < 0 ? null : LINES.exec(uri.slice(at));
   const from = Number(found?.[1] ?? 0);

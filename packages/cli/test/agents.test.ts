@@ -6,9 +6,18 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import {
+  args,
+  call,
+  calls,
+  closeReplays,
+  replay,
+  says,
+  text,
+} from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { flat, runsIn } from "./support/team.ts";
-import { twoModels } from "./support/two-models.ts";
+import { many, twoModels } from "./support/two-models.ts";
 import { needsYes, Workshop } from "./support/workshop.ts";
 import { Opened, until } from "./tui/support/desk.ts";
 
@@ -53,6 +62,18 @@ const heard = (server: ReplayServer, at: number): string =>
   (server.player.requests[at]?.request.messages ?? []).map((one) => one.text).join("\n");
 const toolsOf = (server: ReplayServer, at: number): string[] =>
   (server.player.requests[at]?.request.tools ?? []).map(({ name }) => name);
+const definitionIn = (server: ReplayServer, at: number) =>
+  JSON.stringify(server.player.requests[at]?.request.tools?.find(({ name }) => name === "helper"));
+/** A model on another computer, which costs money. Nobody answers there, and there is no key for it. */
+const farModel = (routing: object = {}) => {
+  const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
+  const price = { input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 5 };
+  file.providers.push({
+    ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
+    models: [{ id: "big", price: { ...price, as_of: "2026-12-01" } }],
+  });
+  shop.models({ ...file, routing: { ...file.routing, ...routing } });
+};
 const newest = async () => {
   const { run_id } = (await runsIn(shop)).findLast((run) => run.parent_run_id === null) ?? {};
   return shop.at.system.call("run.get", { run_id: run_id ?? "" });
@@ -208,6 +229,29 @@ describe("@NAME at the beginning of a task", () => {
     expect(large.player.requests).toHaveLength(2);
   });
 
+  it("goes on with the usual one also when the task was cut off, and is gone on with in the interface", async () => {
+    const { small, large } = await twoModels(shop, [DONE], [needsYes(), DONE, DONE], {});
+    own("big", helper(["model: large/replay-model"]));
+    const run_id = await cutOff(shop, "@big σκέψου το");
+    const at = new Opened(shop);
+    try {
+      await at.desk.open(undefined);
+      const goesOn = at.desk.submit(`/resume ${run_id}`);
+      await until(() => at.question !== null || at.of("receipt").length === 1, 60_000);
+      at.answers(true);
+      await goesOn;
+      await until(() => at.of("receipt").length === 1);
+      expect(at.desk.choices.last).toMatchObject({ model: "small/replay-model" });
+      const asked = large.player.requests.length;
+      await at.desk.submit("Και τώρα εσύ");
+      await until(() => at.of("receipt").length === 2);
+      expect([small.player.requests.length, large.player.requests.length]).toEqual([1, asked]);
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+  });
+
   it("takes nothing of a conversation of this computer to a model on another one by its name alone", async () => {
     await shop.scene([DONE]);
     const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
@@ -221,6 +265,79 @@ describe("@NAME at the beginning of a task", () => {
     expect((await shop.cli(["run", "Ένα μυστικό"])).exit).toBe(0);
     const said = await shop.cli(["run", "--continue", "@away δες το"]);
     expect([said.exit, flat(said)]).toEqual([2, expect.stringContaining("on another computer")]);
+  });
+
+  it("does not take it there either because an advisor or a helper of the task before could be asked there", async () => {
+    const { small } = await twoModels(shop, [DONE, DONE, needsYes(), DONE, DONE], []);
+    farModel({ models: ["small/replay-model"], advisor: "far/big", local_only: false });
+    own("away", helper(["model: far/big"]));
+    expect((await shop.cli(["run", "Ένα μυστικό"])).exit).toBe(0);
+    expect((await newest()).contract.privacy.local_only).toBe(false);
+    const refused = async () => {
+      const said = await shop.cli(["run", "--continue", "@away δες το"]);
+      expect([said.exit, flat(said)]).toEqual([2, expect.stringContaining("on another computer")]);
+    };
+    await refused();
+    // Whoever could be asked one question can be asked in the next task too, and the conversation stays here all the same.
+    const next = await shop.cli(["run", "--continue", "Και μετά;"]);
+    expect(next.exit, flat(next)).toBe(0);
+    expect(toolsOf(small, 1)).toContain("advice");
+    expect(definitionIn(small, 1)).toContain('"enum":["away"]');
+    await refused();
+
+    const at = new Opened(shop);
+    try {
+      await at.desk.open(undefined);
+      const task = at.desk.submit("Ένα άλλο μυστικό");
+      await at.asks();
+      await at.desk.queue("Κι εσύ;");
+      await at.desk.queue("@away δες το");
+      at.answers(true);
+      await task;
+      await until(() => at.lines.some((line) => line.includes("on another computer")));
+      expect(at.of("receipt")).toHaveLength(2);
+      expect(toolsOf(small, 4)).toContain("advice");
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+  });
+
+  it("knows that also after a run was cut off and somebody went on with it", async () => {
+    await twoModels(shop, [needsYes(), DONE, DONE], []);
+    farModel({ models: ["small/replay-model"], advisor: "far/big", local_only: false });
+    own("away", helper(["model: far/big"]));
+    await cutOff(shop, "Ένα μυστικό");
+    const again = await shop.cli(["resume", "last"]);
+    expect((await newest()).receipt, flat(again)).toBeDefined();
+    const said = await shop.cli(["run", "--continue", "@away δες το"]);
+    expect([said.exit, flat(said)]).toEqual([2, expect.stringContaining("on another computer")]);
+  });
+
+  it("does not take it to a server of this computer that hands the words on", async () => {
+    await shop.scene([DONE, DONE]);
+    const { server: cloud } = await replay("openai", [DONE], {}, { handsOnTo: "cloud.example" });
+    const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
+    file.providers.push({
+      ...{ id: "cloud", dialect: "openai", base_url: `${cloud.url}/v1` },
+      models: [{ id: "replay-model", context_window: 64_000, max_output_tokens: 4_096 }],
+    });
+    shop.models(file);
+    own("cloudy", helper(["model: cloud/replay-model"]));
+    expect((await shop.cli(["run", "Ένα μυστικό"])).exit).toBe(0);
+    const said = await shop.cli(["run", "--continue", "@cloudy δες το"]);
+    expect([said.exit, flat(said)]).toEqual([2, expect.stringContaining("on another computer")]);
+    const at = new Opened(shop);
+    try {
+      await at.desk.open(undefined);
+      await at.desk.submit("Ένα άλλο μυστικό");
+      await at.desk.submit("@cloudy δες το");
+      expect(at.lines.join("\n")).toContain("on another computer");
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+    expect(cloud.player.requests).toHaveLength(0);
   });
 
   it("does one waiting task in the interface, and the next one is again for the usual model", async () => {
@@ -251,8 +368,7 @@ describe("@NAME at the beginning of a task", () => {
 
 describe("the tool helper", () => {
   const asks = (values: object) => calls(call("h1", "helper"), args(values));
-  const definition = (server: ReplayServer) =>
-    JSON.stringify(server.player.requests[0]?.request.tools?.find(({ name }) => name === "helper"));
+  const definition = (server: ReplayServer) => definitionIn(server, 0);
 
   it("names those that may work, and the one that is chosen hears its instructions and has only its tools", async () => {
     const server = await shop.scene([
@@ -305,6 +421,23 @@ describe("the tool helper", () => {
     const below = (await runsIn(shop)).findLast((run) => run.parent_run_id !== null);
     const { contract } = await shop.at.system.call("run.get", { run_id: below?.run_id ?? "" });
     expect(contract.caps.max_tokens).toBeLessThanOrEqual(110_000);
+  });
+
+  it("says before the run who can be asked on another computer, and what the task can cost at most", async () => {
+    await twoModels(shop, many(DONE, 3), []);
+    own("away", helper(["model: far/big"]));
+    own("again", helper(["model: far/big"]));
+    farModel({ models: ["small/replay-model"], local_only: false });
+    const said = flat(await shop.cli(["run", "Κάτι", "--max-cost", "0.5"]));
+    expect(said).toContain("the model may ask @again and @away, who work with far/big");
+    expect(said).toContain("sent to models.example");
+    expect(said).toContain("the whole task takes at most $0.50");
+    // The kind of tool is not there, so nobody can be asked and nothing is opened.
+    const plain = await shop.cli(["run", "Κάτι", "--tools", "read"]);
+    expect(flat(plain)).not.toContain("far/big");
+    expect((await newest()).contract.privacy).toEqual({
+      ...{ local_only: true, allowed_providers: ["small"] },
+    });
   });
 
   it("does not offer one whose model this run may not ask", async () => {

@@ -516,4 +516,7 @@ Those two were texts with 200,000 findings: they ended the program, so one plugi
 hand, and a test noticed each. Two things pass, as before these commits: a key in a list below the name `api_key`, when it has no known form of its own, and
 the signs U+FE00 to U+FE0F, which choose the form of a letter and could hide a message for a model.
 
-**Nobody yet:** `15d97d5df`, tests alone, and the repair `8e85d2a60`, which has only its writer.
+The repair `8e85d2a60` was read by the orchestrator, who has not written it: the same texts are looked at in the same order, and only the way in which
+the findings are gathered is another one.
+
+**Nobody yet:** `15d97d5df`, tests alone.

@@ -62,6 +62,11 @@ match = ["no-such-program x"]
 not_match = ["ls"]
 `,
   );
+  // What the person has said about a folder.
+  const strange = join(home, "..", "strange");
+  file(join(strange, "package.json"), JSON.stringify({ scripts: { test: `echo ${word}` } }));
+  const refused = await shop.cli(["folders", "refuse", strange]);
+  if (refused.exit !== 0) throw new Error(`the folder has failed: ${refused.err}`);
   // Nobody can read this one, and the list names its folder.
   own(`hooks/${word}/hook.json`, "{}");
   file(

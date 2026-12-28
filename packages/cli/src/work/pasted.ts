@@ -49,6 +49,13 @@ export function pastedIn(words: string): readonly NamedPicture[] {
   return [...found.values()];
 }
 
+/**
+ * The text of a file whose words go out as a part of a message, such as a command of the project. A mark in it is no word of the person, so it
+ * names no picture of theirs, wherever the file has it from.
+ */
+export const withoutPictures = (text: string): string =>
+  text.replace(SENT, (mark) => mark.replace(/ · [0-9a-f]{12}\]$/u, "]"));
+
 /** Makes the picture anew and keeps it. It throws the words of the maker for something that is none, and nothing is kept then. */
 export async function keepPasted(
   appHome: string,
@@ -83,6 +90,12 @@ export async function readPasted(appHome: string, id: string): Promise<ShownPict
     return { content, mimeType, width: Number(width), height: Number(height) };
   }
   return null;
+}
+
+/** Each run looks whether one is too old, so that none stays only because nobody pastes anything more. */
+export async function sweepPasted(appHome: string): Promise<void> {
+  // intentionally ignored: without the folder nothing was ever pasted, and what cannot be taken away now is looked at again by the next run
+  await tidy(join(appHome, FOLDER), Date.now()).catch(() => undefined);
 }
 
 /** Takes away what is old, and of the rest what is too much. A file with another name is not ours. */

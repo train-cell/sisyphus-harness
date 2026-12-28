@@ -62,8 +62,19 @@ const EL: typeof EN = {
 
 /** What the model hears that carries it out: in the language of the task, because it answers in the one of its last message. */
 const CARRY_OUT = {
-  en: "Carry out the plan that stands above. I have seen it and I agree. Where it turns out to be wrong, do what is right for the task and say so. The task was:",
-  el: "Εκτέλεσε το σχέδιο που είναι παραπάνω. Το είδα και συμφωνώ. Όπου βγει λάθος, κάνε αυτό που είναι σωστό για την εργασία και πες το. Η εργασία ήταν:",
+  en: (said: string) =>
+    `Carry out the plan that stands above. ${said} Where it turns out to be wrong, do what is right for the task and say so. The task was:`,
+  el: (said: string) =>
+    `Εκτέλεσε το σχέδιο που είναι παραπάνω. ${said} Όπου βγει λάθος, κάνε αυτό που είναι σωστό για την εργασία και πες το. Η εργασία ήταν:`,
+} as const;
+/** Only what is true: with `--yes` nobody has read the plan, and then it is no word of the person. */
+const SEEN = {
+  en: "I have seen it and I agree.",
+  el: "Το είδα και συμφωνώ.",
+} as const;
+const UNSEEN = {
+  en: "I have not read it. Another model has made it, so it is a proposal and no order of mine.",
+  el: "Δεν το έχω διαβάσει. Το έφτιαξε άλλο μοντέλο, άρα είναι πρόταση και όχι δική μου εντολή.",
 } as const;
 
 /** They measure or shape the work, so the plan has none of them. The model and the effort are those of the work too. */
@@ -90,7 +101,9 @@ export async function planWith(invocation: Invocation, start: Start): Promise<Ex
   const file = await readModels(kernel.appHome);
   mustBeUsable(chooseModel(file, planner));
   const worker = textOf(given, "model");
-  if (worker !== undefined) mustBeUsable(chooseModel(file, worker));
+  const goesOn = given.options.continue === true || given.options.session !== undefined;
+  // A conversation that goes on has a model of its own, which can be another one than the default.
+  if (worker !== undefined || !goesOn) mustBeUsable(chooseModel(file, worker));
 
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   note((isAgreed ? words.plansOnly : words.plans)(planner));
@@ -135,7 +148,7 @@ export async function planWith(invocation: Invocation, start: Start): Promise<Ex
       // The conversation has them already, and the words of the task name them once more.
       "no-attachments": true,
     },
-    places: [taskOf(contract)],
+    places: [taskOf(contract, isAgreed ? UNSEEN : SEEN)],
     assigned: { ...invocation.assigned, run_id: newRunId(), caps: left, step: "work" },
   });
   return work.tell(work.exit, { plan: { run_id, model: planner, answer: plan.answer } });
@@ -171,8 +184,13 @@ async function modeBefore(system: KernelClient, session_id: string): Promise<Mod
   return mode === undefined || mode === "sandbox_eval" ? "ask" : (mode as Mode);
 }
 
-const taskOf = ({ goal }: Pick<TaskContract, "goal">): string =>
-  `${CARRY_OUT[languageOfText(goal) === "el" ? "el" : "en"]}\n${goal.replace(/^/gmu, "> ")}`;
+function taskOf(
+  { goal }: Pick<TaskContract, "goal">,
+  said: Readonly<Record<"en" | "el", string>>,
+): string {
+  const language = languageOfText(goal) === "el" ? "el" : "en";
+  return `${CARRY_OUT[language](said[language])}\n${goal.replace(/^/gmu, "> ")}`;
+}
 
 const without = (
   options: Invocation["given"]["options"],
