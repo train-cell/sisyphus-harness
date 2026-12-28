@@ -338,7 +338,7 @@ describe("a prompt", () => {
       { name: `${name}:4-5`, file: place, lines: lines(4, 5), text: `of ${said[1]}` },
       { name: `${name}:7`, file: place, lines: lines(7, 7), text: `of ${said[2]}` },
       { name, file: place, lines: null, text: `of ${said[3]}` },
-      { name: "untitled:1 2", file: null, lines: null, text: `of ${said[4]}` },
+      { name: "untitled:1 2", file: null, like: "12", lines: null, text: `of ${said[4]}` },
     ]);
   });
 

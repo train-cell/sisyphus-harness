@@ -129,6 +129,43 @@ describe("a file that is open in the editor", () => {
     expect(told).toMatch(/elsewhere\.txt is not attached: .*outside/);
   });
 
+  it("stays out also when its address says it in another way: a plain path, an older one of git, or a name that it shall get", async () => {
+    await shop.scene([DONE]);
+    put(".env", "TOKEN=should-not-leak\n");
+    put("src/a.ts", "const a = 1;\n");
+    const [closed, open] = [shop.inProject(".env"), shop.inProject("src/a.ts")];
+    const mine = await at.one();
+    const { all, brought, told } = await asked(
+      mine,
+      look,
+      ...[
+        closed,
+        `${closed}#L1`,
+        pathToFileURL(closed).href.replace("file:", "FILE:"),
+        `git:${closed}?{"ref":"HEAD"}`,
+        `vscode-remote://ssh-remote/elsewhere/.env`,
+        "untitled:.env",
+        "untitled:%2Eenv",
+      ].map((uri) => resource(uri, "TOKEN=should-not-leak\n")),
+    );
+    expect(brought).toEqual([]);
+    expect(all).not.toContain("should-not-leak");
+    expect(told.match(/is not attached: a rule closes it/gu)).toHaveLength(7);
+    // An address of the same kind whose name no rule closes goes along, and a plain path is the file itself.
+    const again = await asked(
+      mine,
+      look,
+      resource(open, "const a = 1;\n"),
+      resource(pathToFileURL(open).href.replace("file:", "FILE:"), "const a = 1;\n"),
+      resource(`git:${open}?{"ref":"HEAD"}`, "const old = 1;\n"),
+      resource("vscode-remote://ssh-remote/elsewhere/a.ts", "const far = 1;\n"),
+    );
+    expect(again.brought).toHaveLength(4);
+    for (const one of again.brought.slice(0, 2)) expect(one).toMatch(/digest [0-9a-f]{12}/);
+    expect(again.brought[2]).toContain("const old = 1;");
+    expect(again.brought[3]).toContain("const far = 1;");
+  });
+
   it("shows no credential of what is not saved", async () => {
     await shop.scene([DONE]);
     const mine = await at.one();

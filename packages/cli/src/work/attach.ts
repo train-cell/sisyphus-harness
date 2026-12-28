@@ -363,7 +363,10 @@ const closed = (name: string) => `${name} is not attached: a rule closes it`;
 async function fromEditor(one: Brought, room: number, options: AttachOptions): Promise<Found> {
   const { name, lines } = one;
   if (room < LEAST_TOKENS) return only(`${name} is not attached: the others have taken the room`);
-  if (one.file === null) return asInWindow(one, room, options);
+  if (one.file === null) {
+    const isClosed = one.like !== undefined && !(await options.mayShow(one.like));
+    return isClosed ? only(closed(name)) : asInWindow(one, room, options);
+  }
   const place = await placeOf(options.root, one.file).catch((error: unknown) => {
     if (error instanceof ToolError) return error;
     throw error;
