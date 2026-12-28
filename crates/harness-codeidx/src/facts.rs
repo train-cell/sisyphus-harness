@@ -95,7 +95,7 @@ pub enum GapKind {
     TooLarge,
     /// The name of what is called, or of the module that is loaded, is made at run time.
     DynamicCall,
-    /// The file could not be read, or it is not UTF-8 or a kind of file that is not read here.
+    /// The file could not be read or not in its time, or it is not UTF-8 or a kind of file that is not read here.
     Unreadable,
     /// What was asked about is used by the language itself: an operator, a conversion, the end of a value.
     ImplicitUse,

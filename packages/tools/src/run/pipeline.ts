@@ -194,9 +194,19 @@ export class Pipeline {
     if (open.length > 0) {
       const changed = await rulesChanged(this.#options.kernel, prepared.asks, open, signal);
       if (changed !== null) return changed;
+      // Somebody can have written a rule while the question stood there, also with their answer to it. What a rule allows needs no approval, and the
+      // kernel takes none for it.
+      if (prepared.approvalId !== undefined && (await this.#isAllowed(prepared.asks, signal)))
+        prepared.approvalId = undefined;
     }
     prepared.state = "allowed";
     return { allow: true };
+  }
+
+  async #isAllowed(requests: readonly ActionRequest[], signal: AbortSignal): Promise<boolean> {
+    for (const request of requests)
+      if ((await this.#options.kernel.check(request, signal)).verdict !== "allow") return false;
+    return true;
   }
 
   /** The work, within its time. It never throws: a failure is an outcome, and it says what became of a change. */

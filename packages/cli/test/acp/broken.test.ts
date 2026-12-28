@@ -36,13 +36,13 @@ describe("an editor that is broken", () => {
     const sessionId = await mine.opens(at.shop.root);
     const over = mine.says(sessionId, "Δούλεψε").catch(() => "gone");
     await until("the command", () => sleepers(NAP).length > 0);
-    // As an editor would that puts a picture into the prompt. It never comes to its end.
+    // As an editor would that puts a very large file into the prompt. It never comes to its end.
     mine.child.stdin.write(
-      `{"jsonrpc":"2.0","id":9,"method":"session/prompt","params":"${"x".repeat(3 << 20)}`,
+      `{"jsonrpc":"2.0","id":9,"method":"session/prompt","params":"${"x".repeat(18 << 20)}`,
     );
     expect(await mine.gone).toBe(2);
     expect(await over).toBe("gone");
-    expect(mine.notes).toContain("more than 1 MB");
+    expect(mine.notes).toContain("more than 16 MB");
     // The log of an editor is a file that others can read, so nothing of the person stands in it.
     expect(mine.notes).not.toMatch(/Δούλεψε|xxx/);
     expect(await newest(sessionId)).toMatchObject({ state: "cancelled" });

@@ -15,21 +15,37 @@ import {
 import type { NewEvent, RunGrant } from "@harness/runtime";
 import type { Answer, AskedWords, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
+import { messageOf } from "../cause.ts";
 import { NOT_ALLOWED } from "../show/events.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
 import { everySign } from "../show/signs.ts";
+import { type Draft, kindOf, kindText } from "./always.ts";
+import { alwaysWordsOf } from "./always-words.ts";
 import { decisionOn } from "./decision.ts";
+
+export type Reply = boolean | "always" | null;
+
+/** What the person decides when it is not whether one act may happen once. Each row has a name and its text, in the language of the person. */
+export interface ToDecide {
+  readonly title: string;
+  readonly rows: readonly (readonly [name: string, text: string])[];
+}
 
 /** Whoever sits at this surface. */
 export interface Sitting {
-  /** Shows the text and asks for a yes. Null: nobody has answered. A surface that draws takes `about` instead of the text. */
-  ask(text: string, signal: AbortSignal, about: Asked): Promise<boolean | null>;
+  /**
+   * Shows the text and asks for a yes. Null: nobody has answered. `always`: they want to see what a yes to all commands like this would be, and that is
+   * no yes yet. A surface that draws takes `about` instead of the text.
+   */
+  ask(text: string, signal: AbortSignal, about: Asked): Promise<Reply>;
   /**
    * Shows a question of the model and reads the answer here, in words. Null or nothing: they give none. Without it the surface shows the question
    * from the record, and its answer comes as a message.
    */
   words?(asked: AskedWords, signal: AbortSignal): Promise<string | null>;
+  /** Asks for something that counts from now on. Only a surface has it where nobody but the person can answer. */
+  decide?(asked: ToDecide, signal: AbortSignal): Promise<boolean | null>;
   /**
    * The surface, when it is a program that shows the question to somebody, such as an editor. Nothing proves who answers there, and such a
    * program can answer by itself. So a no from there counts and a yes does not (plan §6.2: a client cannot create a right).
@@ -45,6 +61,16 @@ export const mayAllow = (sitting: Sitting | null): sitting is Sitting =>
 export interface Asked {
   readonly question: Question;
   readonly kept: ApprovalQuestion | null;
+  /** The kind of command that the person can allow for good, in words. Without it there is only a yes for this one time. */
+  readonly always?: string;
+}
+
+/** Where a yes for all commands like this is made and kept (`always.ts`). */
+export interface AlwaysDesk {
+  /** What it would be, judged by the kernel. It throws the reason when it cannot be. */
+  draft(shell: string, signal: AbortSignal): Promise<Draft>;
+  /** From here on it counts. */
+  keep(draft: Draft): Promise<void>;
 }
 
 /** What the person has said and is asked in one task. All runs of the task that this program works on have the same one. */
@@ -73,6 +99,8 @@ export interface RunApproverOptions {
    * says the model chose the command.
    */
   readonly trial?: boolean;
+  /** Without it a yes is always for one time. */
+  readonly always?: AlwaysDesk;
 }
 
 const LOOK_EVERY_MS = 400;
@@ -139,7 +167,7 @@ export class RunApprover implements PersonApprover {
     const yes = mayAllow(sitting)
       ? await sitting.ask(this.#textOf(question), signal, { question, kept: null })
       : null;
-    return this.#answer(yes, undefined, signal);
+    return this.#answer(yes === true || (yes === false ? false : null), undefined, signal);
   }
 
   async #inKernel(question: Question, signal: AbortSignal): Promise<Answer> {
@@ -173,8 +201,7 @@ export class RunApprover implements PersonApprover {
       // Where nobody can say yes, the time that the person has given for it runs from the beginning.
       const others = isProven ? [elsewhere] : [elsewhere, this.#late(either)];
       if (sitting === null) return this.#answer(await Promise.race(others), approval_id, signal);
-      const about = { question, kept: asked };
-      const here = sitting.ask(questionText(asked, look), either, about).then(async (yes) => {
+      const here = this.#hear(sitting, question, asked, either).then(async (yes) => {
         // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
         if (yes === null || (yes && !isProven))
           return Promise.race([elsewhere, this.#late(either)]);
@@ -191,6 +218,53 @@ export class RunApprover implements PersonApprover {
     } finally {
       over.abort();
     }
+  }
+
+  /** What the person here says to this one command. A yes to all like it is asked for in a question of its own, and then it is a yes to this one too. */
+  async #hear(
+    sitting: Sitting,
+    question: Question,
+    kept: ApprovalQuestion,
+    signal: AbortSignal,
+  ): Promise<boolean | null> {
+    const { look, note } = this.#options;
+    const words = alwaysWordsOf(look.language);
+    const shell = this.#shellOf(question);
+    for (let kind = shell === null ? null : kindOf(shell); ; ) {
+      const about = { question, kept, ...(kind === null ? {} : { always: kindText(kind) }) };
+      const said = await sitting.ask(questionText(kept, look), signal, about);
+      if (said !== "always") return said;
+      const { always: desk } = this.#options;
+      if (desk === undefined || shell === null || kind === null) continue;
+      try {
+        const draft = await desk.draft(shell, signal);
+        const isYes = await sitting.decide?.(draft.asked, signal);
+        if (isYes === true) {
+          await desk.keep(draft);
+          note(look.good(words.kept(draft.kind, draft.id)));
+          return true;
+        }
+        if (signal.aborted || isYes == null) return null;
+      } catch (error) {
+        if (signal.aborted) return null;
+        note(look.warn(visible(messageOf(error))));
+        kind = null;
+      }
+    }
+  }
+
+  /**
+   * The command, when a rule of the person could answer for it. A rule reaches nothing that only a person may allow each time, and silences no hook. In
+   * the mode `ask` it would change nothing, and a job in the background needs an approval of its own.
+   */
+  #shellOf({ request, contract, ring, byHook, background }: Question): string | null {
+    const { always, sitting } = this.#options;
+    const isWork = contract.mode === "accept_edits" || contract.mode === "worktree";
+    const mayDecide = mayAllow(sitting) && sitting.decide !== undefined;
+    if (always === undefined || !mayDecide || !isWork) return null;
+    if (ring !== null || byHook === true || background === true || request === null) return null;
+    const command = request.permission === "process_exec" ? request.command : undefined;
+    return command !== undefined && "shell" in command ? (command.shell ?? null) : null;
   }
 
   /**

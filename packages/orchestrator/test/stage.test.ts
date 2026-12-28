@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Copy, carryOver, keep, Stage, type Work } from "../src/stage/stage.ts";
 
 let place: string;
@@ -108,6 +108,29 @@ describe("the work of a copy", () => {
     put(copy.folder, "μεγάλο.big", "x\n");
     await expect(keep(copy, work("a"))).rejects.toThrow(/μεγάλο.big needs the filter own/);
     expect(existsSync(trap)).toBe(false);
+  });
+
+  it("keeps no file in a wrong form when the project names a program for a filter of the person", async () => {
+    const settings = join(place, "settings");
+    writeFileSync(
+      settings,
+      '[filter "large"]\n\tclean = tr a-z n-za-m\n\tsmudge = tr a-z n-za-m\n',
+    );
+    vi.stubEnv("GIT_CONFIG_GLOBAL", settings);
+    try {
+      const copy = { ...copyOf(base) };
+      put(copy.folder, ".gitattributes", "*.big filter=large\n");
+      put(copy.folder, "a.big", "x\n");
+      // The filter of the person works, as long as the project says nothing about it.
+      const { commit } = await keep(copy, work("a"));
+      expect(git(project, "show", `${commit}:a.big`)).toBe("k\n");
+      git(project, "config", "lfs.extension.own.clean", "true");
+      put(copy.folder, "b.big", "x\n");
+      await expect(keep(copy, work("a"))).rejects.toThrow(/big needs the filter large/);
+    } finally {
+      vi.unstubAllEnvs();
+      git(project, "config", "--unset", "lfs.extension.own.clean");
+    }
   });
 });
 

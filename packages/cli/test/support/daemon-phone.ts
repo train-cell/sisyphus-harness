@@ -26,8 +26,8 @@ export class DaemonPhone extends OwnerChat {
     this.shop = shop;
   }
 
-  static async open(): Promise<DaemonPhone> {
-    const shop = await Workshop.open();
+  static async open(options?: Parameters<typeof Workshop.open>[0]): Promise<DaemonPhone> {
+    const shop = await Workshop.open(options);
     // The gateway works in a real project folder with one commit.
     await shop.scene([says(text("Γεια σου."))]);
     const channel = await startFakeChannel();
@@ -48,8 +48,13 @@ export class DaemonPhone extends OwnerChat {
 
   /** The lasting program of this home. A channel that ends is started again soon. */
   start(...words: string[]): Promise<DaemonProcess> {
+    return this.startBehind([], ...words);
+  }
+
+  /** The same behind something, such as a wall: `behind` are the words that go before the program. */
+  startBehind(behind: readonly string[], ...words: string[]): Promise<DaemonProcess> {
     const env = { ...this.shop.env, ...this.place, LANG: "el_GR.UTF-8" };
-    return startDaemon(env, ["--channel-first-ms", "200", ...words]);
+    return startDaemon(env, ["--channel-first-ms", "200", ...words], { behind });
   }
 
   /** Kills the program at the end of a test, and its channel ends with it. */

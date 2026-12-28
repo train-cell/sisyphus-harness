@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import type { Around } from "./support/terminal.ts";
-import { Workshop, writes } from "./support/workshop.ts";
+import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
 
@@ -78,6 +78,31 @@ it("runs only after a yes to its whole text, is told in the story of the run, an
   await shop.scene([writes("γ.txt", "x"), says(text("Έτοιμο."))]);
   await shop.cli(["run", "Γράψε", "-m", "accept-edits"]);
   expect(existsSync(shop.inProject("γ.txt"))).toBe(true);
+});
+
+it("tells a hook after a call how the call ended, and what the hook says stands in the story of the run", async () => {
+  const folder = join(shop.at.home, "hooks", "tells-ends");
+  mkdirSync(folder, { recursive: true });
+  const script = `import { readFileSync } from "node:fs";
+const { arguments: given, result } = JSON.parse(readFileSync(0, "utf8"));
+const reason = \`\${given.command}: \${result.ok ? "green" : "red"}, \${result.text.includes("No such file")}\`;
+process.stdout.write(JSON.stringify({ action: "log", reason }));
+`;
+  writeFileSync(join(folder, "ends.mjs"), script);
+  const manifest = {
+    ...{ hook_id: "tells-ends", event: "PostToolUse", priority: 10, security: false },
+    ...{ timeout_ms: 5000, command: ["node", "ends.mjs"], tool_pattern: "bash" },
+  };
+  writeFileSync(join(folder, "hook.json"), JSON.stringify(manifest));
+  expect((await shop.cli(["hooks", "approve", "tells-ends", "--yes"])).exit).toBe(0);
+  const red = "ls δεν-υπάρχει";
+  await shop.scene([bash("true"), bash(red, "c2"), says(text("Έτοιμο."))]);
+  await shop.cli(["run", "Δοκίμασε", "-m", "accept-edits"]);
+  // A hook after the calls of a turn stands with the turn that comes next, because it ran before that one.
+  const story = async (turn: string) => (await shop.cli(["inspect", "last", "--turn", turn])).out;
+  expect(await story("2")).toContain("tells-ends at PostToolUse: log, true: green, false");
+  expect(await story("3")).toContain(`tells-ends at PostToolUse: log, ${red}: red, true`);
+  rmSync(folder, { recursive: true });
 });
 
 it("says that no hook runs while they are switched off", async () => {

@@ -295,7 +295,7 @@ export async function carryOver(copy: Copy, commit: string): Promise<boolean> {
   }
 }
 
-/** The filters that the repository itself brings are switched off here, so a file that needs one would be kept in a wrong form. */
+/** `gitIn` has switched off the filters that the repository itself brings, so a file that needs one would be kept in a wrong form. */
 async function mustNeedNoFilter(folder: string, files: readonly string[]): Promise<void> {
   const git = gitIn(folder);
   const settings = await git([
@@ -309,7 +309,7 @@ async function mustNeedNoFilter(folder: string, files: readonly string[]): Promi
   const parts = settings.split("\0");
   const filters = new Set(
     parts
-      .filter((_, at) => at % 2 === 1 && ["local", "worktree"].includes(parts[at - 1] ?? ""))
+      .filter((_, at) => at % 2 === 1 && parts[at - 1] === "command")
       .map((name) => name.slice("filter.".length, name.lastIndexOf("."))),
   );
   if (filters.size === 0) return;

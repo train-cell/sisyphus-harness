@@ -2,8 +2,8 @@
 import type { SiteNight, SiteNightStep } from "@harness/bff";
 import { oneLine } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
+import { CURATED_SENTENCES } from "./curated.ts";
 
-const SENTENCE = 400;
 const NAME = 80;
 
 interface NightWords {
@@ -54,12 +54,16 @@ const WORDS: Readonly<Record<Language, NightWords>> = {
 };
 
 export function nightLines(night: SiteNight, language: Language): string[] {
-  return [sentenceOf(night, language), ...night.steps.map((step) => stepLine(step, language))];
+  return [
+    sentenceOf(night, language),
+    ...(night.curated === undefined ? [] : [oneLine(night.curated[language], CURATED_SENTENCES)]),
+    ...night.steps.map((step) => stepLine(step, language)),
+  ];
 }
 
 /** The sentence of the engine. A night that was killed has none. */
 export const sentenceOf = ({ said }: SiteNight, language: Language): string =>
-  said[language] === "" ? WORDS[language].goesOn : oneLine(said[language], SENTENCE);
+  said[language] === "" ? WORDS[language].goesOn : oneLine(said[language], CURATED_SENTENCES);
 
 function stepLine(step: SiteNightStep, language: Language): string {
   const words = WORDS[language];

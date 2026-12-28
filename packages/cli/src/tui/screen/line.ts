@@ -18,7 +18,7 @@ import { VimLine } from "./vim-line.ts";
 export interface OpenQuestion {
   readonly box: QuestionBox;
   readonly answering: Answering;
-  answer(yes: boolean): void;
+  answer(said: boolean | "always"): void;
 }
 
 /** A question of the model. It is answered in words. */

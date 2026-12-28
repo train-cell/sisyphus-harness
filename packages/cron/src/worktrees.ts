@@ -32,15 +32,57 @@ export interface Changes {
 /** What the scheduler needs from worktrees. */
 export type WorktreeKeeper = Pick<Worktrees, "open" | "close" | "pathOf">;
 
+async function ask(
+  folder: string,
+  args: readonly string[],
+  more: Readonly<Record<string, string>> = {},
+): Promise<Buffer> {
+  const { stdout } = await run("git", ["-C", folder, ...STILL, ...args], {
+    encoding: "buffer",
+    env: {
+      ...cleanEnvironment(process.env),
+      ...{ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", ...more },
+    },
+    maxBuffer: MAX_PATCH_BYTES,
+    timeout: GIT_DEADLINE_MS,
+  });
+  return stdout;
+}
+
+/** The filters, and what one of them, git-lfs, starts: a program for each file, and others on the way to a file that is missing. */
+const FILTERS =
+  "^(filter\\..*\\.(clean|smudge|process|required)|lfs\\..*\\.(clean|smudge|path)|core\\.(sshcommand|askpass)|credential\\.(.*\\.)?helper)$";
+
+/**
+ * What switches the filters off that the repository brings, as `gitIn` of `packages/context` does it for a run. The ones of the person go on,
+ * unless the repository names a program that git-lfs would start for each file. When it names one on the way to a missing file, git-lfs fetches
+ * nothing.
+ */
+async function withoutFilters(folder: string): Promise<Record<string, string>> {
+  const asked = ["config", "--show-scope", "--includes", "--name-only", "-z"];
+  const said = await ask(folder, [...asked, "--get-regexp", FILTERS]).catch((error: unknown) => {
+    // Git ends with 1 when there is none, and with 128 outside of a repository, which the command itself says then.
+    if ([1, 128].includes((error as { code?: unknown }).code as number)) return "";
+    throw error;
+  });
+  const parts = said.toString("utf8").split("\0");
+  const found = parts.flatMap((name, at) => (at % 2 === 1 ? [{ name, scope: parts[at - 1] }] : []));
+  const own = found.filter(({ scope }) => scope === "local" || scope === "worktree");
+  const isEach = own.some(({ name }) => /^lfs\..*\.(?:clean|smudge)$/u.test(name));
+  const off = (isEach ? found : own).filter(({ name }) => name.startsWith("filter."));
+  return Object.fromEntries([
+    ...(own.some(({ name }) => !name.startsWith("filter.")) ? [["GIT_LFS_SKIP_SMUDGE", "1"]] : []),
+    ["GIT_CONFIG_COUNT", `${off.length}`],
+    ...off.flatMap(({ name }, at) => [
+      [`GIT_CONFIG_KEY_${at}`, name],
+      [`GIT_CONFIG_VALUE_${at}`, name.endsWith(".required") ? "false" : ""],
+    ]),
+  ]) as Record<string, string>;
+}
+
 async function git(folder: string, args: readonly string[]): Promise<Buffer> {
   try {
-    const { stdout } = await run("git", ["-C", folder, ...STILL, ...args], {
-      encoding: "buffer",
-      env: { ...cleanEnvironment(process.env), GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
-      maxBuffer: MAX_PATCH_BYTES,
-      timeout: GIT_DEADLINE_MS,
-    });
-    return stdout;
+    return await ask(folder, args, await withoutFilters(folder));
   } catch (error) {
     const said = String((error as { stderr?: unknown }).stderr ?? "").trim();
     const why = said.split("\n").at(-1) || (error as Error).message;

@@ -1,4 +1,4 @@
-/** What a person reads when the provider of a model has ended a run: its words, and what can be done now. */
+/** What a person reads when a run has ended for a reason that they can do something about, most of all by the provider of its model. */
 import { BRAND, type JsonValue } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
@@ -36,6 +36,10 @@ const NEXT: Readonly<Record<string, Readonly<Record<Language, string>>>> = {
     ["rate_limit", "overloaded", "error", "timeout"].map((kind) => [`provider_${kind}`, LATER]),
   ),
   answer_cut: LATER,
+  calls_refused: {
+    en: `One call after the other was not allowed, by a rule or because nobody is here, so the run has ended before its last turn. After how many it ends: ${C} flags set run.refused_calls NUMBER`,
+    el: `Η μία κλήση μετά την άλλη δεν επιτράπηκε, από κανόνα ή επειδή δεν είναι κανείς εδώ, γι' αυτό η εκτέλεση τελείωσε πριν από τον τελευταίο της γύρο. Μετά από πόσες τελειώνει: ${C} flags set run.refused_calls ΑΡΙΘΜΟΣ`,
+  },
 };
 
 /** What a person can do about the reason for which a run has ended, or null. */

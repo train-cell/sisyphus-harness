@@ -12,6 +12,26 @@ import { liveParts } from "../parts/in-use.ts";
 
 type System = Pick<KernelClient, "call">;
 
+/** Where a version came from that `plugin get` has brought. */
+export interface From {
+  readonly address: string;
+  readonly commit: string;
+}
+
+/** A version that is in use. */
+export interface Live {
+  readonly is: "live";
+  readonly sha256: string;
+  readonly manifest: OrganManifest;
+  /** The pin that the person has seen when they said yes to it. Null for a part that came in another way. */
+  readonly pin: string | null;
+  /** Null when it came from a folder, or in another way. */
+  readonly from: From | null;
+  /** The licence that was named then. */
+  readonly license: string | null;
+  readonly files: ReadonlyMap<string, Uint8Array>;
+}
+
 export type Standing =
   | { readonly is: "new" }
   /** The store takes no version of it until it is back. What the owner has turned off comes back in another way than what went unused. */
@@ -19,13 +39,7 @@ export type Standing =
   | { readonly is: "damaged" }
   /** The name belongs to a part in use that is no plugin, for example a rule. */
   | { readonly is: "taken" }
-  | {
-      readonly is: "live";
-      readonly sha256: string;
-      readonly manifest: OrganManifest;
-      /** The pin that the person has seen when they said yes to it. Null for a part that came in another way. */
-      readonly pin: string | null;
-    };
+  | Live;
 
 /** What is in the archive, and by whose word, and what is in use, each by its name. */
 export interface InTheStore {
@@ -37,9 +51,13 @@ const PAGE = 200;
 /** A manifest is a small text: the kit reads no larger one either. */
 const MOST_BYTES = 256 * 1024;
 
-/** What `plugin add` writes down about where a version comes from. */
-export const referenceOf = (pin: string): string => `plugin add, pin ${pin}`;
-const SEEN = /^plugin add, pin ([0-9a-f]{64})$/;
+/** What `plugin add` and `plugin get` write down about where a version comes from. An address has no blank in it (`fetch.ts`). */
+export const referenceOf = (pin: string, from: From | null = null): string =>
+  from === null
+    ? `plugin add, pin ${pin}`
+    : `plugin get ${from.address} at ${from.commit}, pin ${pin}`;
+const SEEN =
+  /^plugin (?:add|get (?<address>\S{1,300}) at (?<commit>[0-9a-f]{40,64})), pin (?<pin>[0-9a-f]{64})$/;
 
 export const standingOf = async (
   system: System,
@@ -64,12 +82,20 @@ export async function standingIn(
   if (!manifest.files.some(({ path }) => path === "organ.json")) return { is: "taken" };
   const files = await whatReads(versionFiles(join(appHome, "store", "artifacts"), manifest));
   const said = files?.get("organ.json");
-  if (said === undefined) return { is: "damaged" };
+  if (said === undefined || files == null) return { is: "damaged" };
   try {
     const value = parseStrict(said.toString("utf8"), MOST_BYTES);
-    const { kind, reference } = manifest.origin;
-    const pin = (kind === "imported" && SEEN.exec(reference)?.[1]) || null;
-    return { is: "live", sha256, manifest: decode("OrganManifest", value), pin };
+    const { kind, reference, license = null } = manifest.origin;
+    const {
+      pin = null,
+      address,
+      commit,
+    } = (kind === "imported" && SEEN.exec(reference)?.groups) || {};
+    const from = address === undefined || commit === undefined ? null : { address, commit };
+    return {
+      ...{ is: "live", sha256, manifest: decode("OrganManifest", value) },
+      ...{ pin, from, license, files },
+    };
   } catch {
     // intentionally ignored: the digest is right and the text is no manifest, so nobody knows what this version may do
     return { is: "damaged" };

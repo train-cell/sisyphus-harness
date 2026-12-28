@@ -6,6 +6,7 @@ import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
+import type { Growing, GrowthWish } from "./grow-wire.ts";
 import type { RecordedNumbers } from "./metrics.ts";
 import type { ModelsNow } from "./models-now.ts";
 import type { ChangeNotShown, ChannelState, Heard, Spoken } from "./phone-wire.ts";
@@ -208,6 +209,8 @@ export interface SiteNight {
   readonly code: string | null;
   /** One sentence for the person. */
   readonly said: { readonly en: string; readonly el: string };
+  /** What the same night did about unused skills and notes that say something twice, when that is new. */
+  readonly curated?: { readonly en: string; readonly el: string };
   readonly steps: readonly SiteNightStep[];
 }
 
@@ -315,6 +318,7 @@ export interface SiteNetworkRow {
     | "feeds"
     | "allowed_hosts"
     | "stored_computers"
+    | "repository"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;
@@ -771,6 +775,12 @@ export interface Site {
   readonly pairWhatsApp?: () => Promise<WhatsAppPairing | string | null>;
   /** Ends a pairing that is under way. Nothing of it is kept. */
   readonly stopPairing?: () => Promise<WhatsAppPairing | null>;
+  /** The tool that is being made for this page, or the last one. Null: nobody has asked for one since the server began. */
+  readonly growing?: () => Growing | null;
+  /** Begins to make a tool, or gives the one that is under way. The answer comes at once, and `growing` tells the rest. */
+  readonly grow?: (wish: GrowthWish) => Growing;
+  /** Ends the work that is under way. What the engine has kept is used the next time. */
+  readonly stopGrowing?: () => Promise<Growing | null>;
   /** How the channel to the owner's messenger stands, in one word. It opens no connection. */
   readonly channelState?: () => Promise<ChannelState>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */

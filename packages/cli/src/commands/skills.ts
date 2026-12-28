@@ -1,11 +1,11 @@
-/** `skills`, `skills lock NAME` and `skills unlock NAME` (plan §7.7, §10.7). */
+/** `skills`, `skills lock NAME`, `skills unlock NAME`, `skills archive NAME` and `skills restore NAME` (plan §7.7, §9.3, §10.7). */
 import { BRAND } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { lockText, skillsText } from "../show/skills.ts";
+import { lockText, movedText, skillsText } from "../show/skills.ts";
 import { chooseProject } from "../work/choose.ts";
-import { lockSkill, skillsFor } from "../work/skills.ts";
+import { archiveSkill, lockSkill, restoreSkill, skillsFor } from "../work/skills.ts";
 
 const run = BRAND.command;
 const PROJECT = { project: { type: "string", short: "C" } } as const;
@@ -46,6 +46,41 @@ export const skillsUnlock = locking(
   "let the harness propose changes of a skill again",
   "Nothing changes by itself: a proposal still goes its usual way, through its trial and your yes.",
 );
+
+export const skillsArchive: Command = {
+  name: "skills archive",
+  places: ["NAME"],
+  options: PROJECT,
+  summary: "put a skill away that you do not need, with every byte of it",
+  help: `NAME is the name of the skill or its ID, as ${run} skills shows it. No task gets it from then on. Nothing is deleted, and
+${run} skills restore NAME brings it back. A locked one has to be unlocked first.
+At night the harness names skills that nobody has used for 30 days, while evolve.homeostasis is on.
+${PROJECT_HELP}`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    // The memory program asks a kernel that is there, and starts none.
+    await kernel.system();
+    const root = await rootOf(invocation);
+    const { skill, name } = await archiveSkill(kernel, root, given.places[0] ?? "");
+    output.result({ skill, is_away: true }, () => movedText(name, true, look));
+    return EXIT.success;
+  },
+};
+
+export const skillsRestore: Command = {
+  name: "skills restore",
+  places: ["NAME"],
+  options: {},
+  summary: "bring back a skill that was put away, as it was",
+  help: `NAME is the name of the skill or its ID. ${run} skills shows what is put away, by the harness or by you. It comes back with the same
+bytes, and the days in which nobody uses it count from today.`,
+  async run({ given, output, kernel, look }) {
+    await kernel.system();
+    const { skill, name } = await restoreSkill(kernel, given.places[0] ?? "");
+    output.result({ skill, is_away: false }, () => movedText(name, false, look));
+    return EXIT.success;
+  },
+};
 
 function locking(isLocked: boolean, summary: string, help: string): Command {
   return {

@@ -6,6 +6,7 @@ import { basename } from "node:path";
 import type { ContractTypes, KernelClient, RouteRecord } from "@harness/protocol";
 import type { Counted } from "@harness/router";
 import { ASIDE } from "@harness/runtime";
+import { localDayOf } from "../local-day.ts";
 import { everyRun, hasEnded, isNoTask } from "../runs.ts";
 import { chosenIn } from "./split.ts";
 
@@ -38,6 +39,8 @@ export interface StatsRun {
   readonly project_id: string;
   readonly state: string;
   readonly model: string | null;
+  /** When it began. Its receipt says it only at its end. */
+  readonly created_at: string;
   readonly started_utc: string | null;
   readonly finished_utc: string | null;
   readonly usage: UsageOf | null;
@@ -59,6 +62,8 @@ export interface Group {
 export interface Summary extends Omit<Group, "key" | "label"> {
   readonly projects: readonly Group[];
   readonly models: readonly Group[];
+  /** By the day of this computer on which a run began (`2026-12-28`), the newest first. A day without a run is not there. */
+  readonly by_day: readonly Group[];
 }
 
 const NO_ENDS: Ends = { succeeded: 0, failed: 0, cancelled: 0, budget_exhausted: 0, open: 0 };
@@ -125,7 +130,7 @@ function byKey(
     .sort((a, b) => b.runs - a.runs || a.label.localeCompare(b.label));
 }
 
-/** The totals, and the runs by project and by model. `names` gives a project the name of its folder. */
+/** The totals, and the runs by project, by model and by day. `names` gives a project the name of its folder. */
 export function statsOf(
   runs: readonly StatsRun[],
   names: ReadonlyMap<string, string> = new Map(),
@@ -148,6 +153,11 @@ export function statsOf(
       ({ model }) => model,
       (key) => key ?? "unknown",
     ),
+    by_day: byKey(
+      runs,
+      ({ created_at }) => localDayOf(new Date(created_at)),
+      (key) => key ?? "unknown",
+    ).sort((a, b) => b.label.localeCompare(a.label)),
   };
 }
 
@@ -207,6 +217,7 @@ export async function summaryOf(
       project_id: run.project_id,
       state: run.state,
       model: modelOf.get(run.run_id) ?? null,
+      created_at: run.created_at,
       started_utc: receipt?.started_utc ?? null,
       finished_utc: receipt?.finished_utc ?? null,
       usage: receipt?.usage ?? null,

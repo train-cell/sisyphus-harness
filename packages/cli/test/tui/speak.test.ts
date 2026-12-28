@@ -194,6 +194,7 @@ describe("speaking in the terminal", () => {
       // The end of the first one takes nothing from the second.
       await until(() => !isThere(first));
       expect(speech.now?.phase).toBe("listens");
+      expect(one.givenBack).toEqual([]);
     },
   );
 
@@ -206,6 +207,7 @@ describe("speaking in the terminal", () => {
     on.type("\n");
     await on.hears("heard: Τι έχει το a.txt;");
     on.type("\n");
+    await on.hears("It is dropped.");
     await pause(300);
     expect(server.player.requests).toHaveLength(0);
     const times = (words: string) => on.screen.raw.split(words).length - 1;

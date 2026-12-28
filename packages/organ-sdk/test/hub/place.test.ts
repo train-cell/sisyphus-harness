@@ -240,6 +240,29 @@ describe("the step at which a plugin ends", () => {
   });
 });
 
+describe("a plugin whose JSON is deeper than a program can call itself", () => {
+  // It costs its writer a few bytes, and one plugin of a place must not end the look at all the others.
+  const deep = (inside: string) => `${"[".repeat(100_000)}${inside}${"]".repeat(100_000)}`;
+
+  it("is read to its ground in its list of tools", () => {
+    for (const [inside, end] of [
+      ["", null],
+      ['"a\\u200bb"', ["scan", "ERR_HIDDEN_CHARACTER"]],
+    ] as const) {
+      const place = newPlace({ csv: plugin("csv-tools", { "tools.json": deep(inside) }) });
+      expect(endOf(see(place, "csv-tools"))).toEqual(end);
+    }
+  });
+
+  it("is no organ.json", () => {
+    const place = newPlace({ csv: plugin("csv-tools") });
+    const file = join(place, "csv", "organ.json");
+    const own = JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), purpose: 0 });
+    writeFileSync(file, own.replace('"purpose":0', `"purpose":${deep("")}`));
+    expect(endOf(see(place, "csv-tools"))?.[0]).toBe("manifest");
+  });
+});
+
 describe("how much one look reads", () => {
   it("512 plugins are listed, 512 files are read, and each of the others can be named", () => {
     const plugins = Array.from({ length: 512 }, (_, at): [string, (folder: string) => unknown] => {

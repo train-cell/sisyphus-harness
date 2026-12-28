@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from harness_experiments.errors import ExperimentError
+from harness_experiments.pilot.grown import faults_in
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.stories import Story
 
@@ -20,6 +21,9 @@ RESULTS: Final = "results"
 ABOUT: Final = "pilot.json"
 COMMIT: Final = "commit"
 SUITE_A: Final = ("a1", "a2", "a4")
+G1: Final = "g1"
+# In the note about a run: what was written down before it, for the scenarios and for the gaps.
+SETTINGS, GAPS = "settings", "gaps"
 CODE: Final = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
 # Where the way of a story ends when its trial is left out.
 STAGED: Final = "staged"
@@ -171,18 +175,25 @@ def whole(found: Mapping[str, Json]) -> Json:
     if not found:
         raise ExperimentError("ERR_PILOT_RECORD", "this folder has no result")
     parts = {name: value for name, value in found.items() if name in SUITE_A}
-    stories = [value for name, value in found.items() if name not in SUITE_A]
+    stories = [value for name, value in found.items() if name not in (*SUITE_A, G1)]
+    growth = found.get(G1)
     seen = {name: is_right(name, value) for name, value in found.items()}
     return {
         "ok": all(seen.values()),
         "quick": any(one["quick"] for one in found.values()),
         "scenarios": [{"id": name, "ok": seen[name], **value} for name, value in parts.items()],
         "stories": stories,
+        "growth": None
+        if growth is None
+        else {**growth, "ok": seen[G1], "faults": faults_in(growth)},
     }
 
 
 def is_right(name: str, value: Json) -> bool:
-    """The rule of the plan for a scenario of Suite A. A story of E6 has its wanted end with it."""
+    """The rule of the plan for a scenario of Suite A and for G1. A story of E6 has its wanted end
+    with it."""
+    if name == G1:
+        return not faults_in(value)
     if name not in SUITE_A:
         return bool(value["ok"])
     if name == "a1":

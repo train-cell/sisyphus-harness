@@ -22,7 +22,12 @@ export interface Shown {
   readonly change: FileChange | null;
   /** The words of the call when there are no lines to show, or why there are none. */
   readonly text: string | null;
+  /** There is a third answer, and a row says what it means. */
+  readonly always?: true;
 }
+
+/** What a person says to a question. `always`: they want to see what a yes to all commands like this would be. */
+export type Said = boolean | "always" | null;
 
 export interface QuestionContext {
   /** Why the rules do not decide it alone. */

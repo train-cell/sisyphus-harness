@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,22 +27,24 @@ def a_bench(folder: Path, patch: pytest.MonkeyPatch) -> Iterator[Bench]:
     patch.setenv("HARNESS_SENSORS", str(quiet_computer(folder / "home")))
     out = folder / "out"
     out.mkdir()
-    base = short_base(folder.name[-6:].strip("_-") or "x")
+    # Not the name of the test: the same test can run in another checkout at the same time.
+    base = short_base(secrets.token_hex(3))
     with alone(out / "at-work", base):
         yield Bench(out, base, lambda _: None, is_quick=True)
 
 
-def the_gate_says_yes(played: Path) -> None:
+def the_gate_says_yes(played: Path, shown: Json | None = None, step: str = "word") -> None:
     """stands in: a whole trial of the Arena, about two thousand attempts in an hour or more. The
     kernel has never judged this change here. The word is written down by the function of the
     kernel, with its mark, and what comes after it is real. `eval pilot e6` plays the whole
-    trial."""
+    trial. `shown` is the change, when the story has not kept its proposal, and `step` the name
+    under which the story looks for the word."""
     steps = played / "steps"
-    made: Json = json.loads((steps / "proposed.json").read_text(encoding="utf-8"))
-    shown: Json = made["kept"]["candidate"]
+    if shown is None:
+        shown = json.loads((steps / "proposed.json").read_text("utf-8"))["kept"]["candidate"]
     word = {
         "format": "gate_decision/1",
-        "candidate_id": made["candidate_id"],
+        "candidate_id": shown["candidate_id"],
         "artifact_id": shown["artifact_id"],
         "trust_ring": shown["trust_ring"],
         "candidate_sha256": shown["candidate_sha256"],
@@ -77,4 +80,4 @@ def the_gate_says_yes(played: Path) -> None:
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    (steps / "word.json").write_text(json.dumps({"decision": word}), encoding="utf-8")
+    (steps / f"{step}.json").write_text(json.dumps({"decision": word}), encoding="utf-8")

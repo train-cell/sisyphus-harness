@@ -22,6 +22,7 @@ from harness_protocol.reader import parse_strict
 
 from harness_memory.distill.lesson import Lesson
 from harness_memory.errors import MemoryFailure
+from harness_memory.long_command import told_first
 
 ANSWER_BYTES: Final = 256 * 1024
 # Between the request to end and the end.
@@ -69,17 +70,19 @@ class CommandAuthor:
         author started is left when this returns."""
         mark = f"author-{secrets.token_hex(16)}"
         try:
-            done = run_bounded(
-                self._command,
-                cwd=Path.cwd(),
-                env={**os.environ, "HARNESS_AUTHOR": mark},
-                deadline_s=self._seconds,
-                grace_s=min(GRACE_SECONDS, self._seconds),
-                output_limit=ANSWER_BYTES,
-                copy_dir=None,
-                stdin_text=json.dumps(request, ensure_ascii=False),
-                mark=mark,
-            )
+            with told_first() as begins:
+                done = run_bounded(
+                    self._command,
+                    cwd=Path.cwd(),
+                    env={**os.environ, "HARNESS_AUTHOR": mark},
+                    deadline_s=self._seconds,
+                    grace_s=min(GRACE_SECONDS, self._seconds),
+                    output_limit=ANSWER_BYTES,
+                    copy_dir=None,
+                    stdin_text=json.dumps(request, ensure_ascii=False),
+                    mark=mark,
+                    on_start=begins,
+                )
         except ArenaError as problem:
             code = NOT_STARTED if problem.code in _BEFORE_IT_RAN else "ERR_AUTHOR"
             raise MemoryFailure(code, f"the author: {problem.message}") from None

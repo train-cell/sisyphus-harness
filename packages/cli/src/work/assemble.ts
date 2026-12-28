@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
@@ -114,6 +115,7 @@ import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
+import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { formattersIn } from "./formatters.ts";
 import { RunHosts } from "./hosts.ts";
@@ -129,6 +131,7 @@ import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { scopeOfRead } from "./read-scope.ts";
+import { mostRefusedCalls } from "./refused-calls.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
@@ -147,6 +150,8 @@ export interface WorkOptions {
   readonly snapshots?: boolean;
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
+  /** What the editor of the person has sent along with their words. */
+  readonly brought?: readonly Brought[];
   /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
   readonly servers?: TaskServers;
   readonly grant: RunGrant;
@@ -159,8 +164,10 @@ export interface WorkOptions {
   readonly hookFolders: readonly string[];
   readonly asking: Pick<
     RunApproverOptions,
-    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial" | "always"
   >;
+  /** What the person has said about what the folder starts. Without it the tests of a folder do not run. */
+  readonly folder?: FolderWord;
   readonly note: (text: string) => void;
   /** Whether the task may wait for the end of a limit of its provider. Absent: it ends then, and nobody is asked. */
   readonly waits?: LimitWaits;
@@ -382,7 +389,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({
-            ...{ system, run, model: model.name, note },
+            ...{ system, appHome, run, model: model.name, note },
             hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
           })
         : null,
@@ -510,9 +517,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       : options.from?.kind === "escalation"
         ? await wishOf(system, run.run_id)
         : "";
+  const brought = words === "" ? [] : (options.brought ?? []);
   const isAsked =
     options.attachments !== false &&
-    namesAnything(words, servers ?? undefined) &&
+    (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
@@ -612,6 +620,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     contract,
     kernel,
     approver,
+    ...(options.folder === undefined ? {} : { folder: options.folder.gate }),
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
     goal: await goalFor(store, system, contract, options.goal),
   });
@@ -673,7 +682,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           tools.steering(
             withSteering(
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
-              attachedSteering(isAsked ? words : null, {
+              attachedSteering(isAsked ? words : null, brought, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
                 record: async (attached) => {
                   await store.append({
@@ -716,6 +725,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      // A trial goes on to its end, because the judge knows what each end of one means (`exam.rs` of the kernel).
+      ...(mayAllow(options.asking.sitting) || options.asking.patienceMs > 0 || isTrial
+        ? {}
+        : { maxRefusedCalls: mostRefusedCalls(rows) }),
       ...(setOnce?.parallelism === undefined ? {} : { parallelism: setOnce.parallelism }),
       ...(thinks === undefined ? {} : { effort: thinks }),
     },

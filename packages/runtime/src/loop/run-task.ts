@@ -57,7 +57,7 @@ import type {
   ToolSpec,
 } from "./ports.ts";
 import { receiptOf } from "./receipt.ts";
-import { RefusedAnswers } from "./refused.ts";
+import { RefusedAnswers, RefusedCalls } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
@@ -186,6 +186,7 @@ class TaskRun {
   readonly #control = new RunControl();
   readonly #repeats = new Repeats();
   readonly #refused: RefusedAnswers;
+  readonly #refusedCalls: RefusedCalls;
   readonly #journal: Journal;
   /** The thinking that the provider has refused. The conversation goes on without it. */
   readonly #notTaken = new Set<string>();
@@ -230,6 +231,7 @@ class TaskRun {
     this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
     this.#refused = new RefusedAnswers(this.#repeats, this.#settings.maxRefusedAnswers);
+    this.#refusedCalls = new RefusedCalls(this.#settings.maxRefusedCalls);
     this.#stopped = new StoppedAnswers({
       watch: deps.watch,
       most: this.#settings.maxStoppedAnswers,
@@ -352,6 +354,9 @@ class TaskRun {
       gate: this.#deps.gate,
       control: this.#control,
       repeats: this.#repeats,
+      counts: (code) => {
+        if (this.#refusedCalls.count(code)) this.#control.end("failed", "calls_refused");
+      },
       maxOutputBytes: this.#settings.maxToolOutputBytes,
       width: this.#settings.parallelism,
       ...(this.#deps.inbox === undefined ? {} : { inbox: this.#deps.inbox }),
@@ -373,7 +378,7 @@ class TaskRun {
       }
       seen = fateLines(fates);
     }
-    countAgain(recorded, this.#repeats, this.#refused);
+    countAgain(recorded, this.#repeats, { answers: this.#refused, calls: this.#refusedCalls });
     this.#repairs = recorded.repairs;
     this.#formAsks = recorded.formAsks;
     this.#nearLimits.sayAgain(recorded.nearLimits);
