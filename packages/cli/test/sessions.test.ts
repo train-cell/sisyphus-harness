@@ -168,6 +168,30 @@ describe("sessions", () => {
     expect((await shop.cli(["cancel", id])).exit).toBe(0);
   });
 
+  it("does not list the account of a part of the harness, in which nobody speaks, as one whose program is gone", async () => {
+    const { system, owner } = shop.at;
+    const session_id = "evolve-engine";
+    // What the engine of learning makes for a trial (`python/harness_evolve/propose/runs.py`): a run that has money, and never a program.
+    await system.call("ledger.session_create", {
+      ...{ command_id: "account.create", session_id, project_id: "harness" },
+      ...{ surface: "cron", mode: "ask", model_profile: "none" },
+    });
+    const newest = (await shop.at.system.call("run.list", { limit: 1 })).runs[0]?.run_id ?? "";
+    const { contract } = await system.call("run.get", { run_id: newest });
+    const run_id = "evolve-one-0";
+    await owner.call("run.submit", {
+      command_id: "account.submit",
+      contract: {
+        ...{ ...contract, run_id, session_id, goal: "Try one change." },
+        project: { ...contract.project, project_id: "harness" },
+      },
+    });
+    const isLost = async () => (await system.call("run.review", { run_id })).is_lost;
+    await expect.poll(isLost).toBe(true);
+    expect((await listed()).sessions.map((one) => one.session_id)).not.toContain(session_id);
+    expect((await shop.cli(["cancel", run_id])).exit).toBe(0);
+  });
+
   it("keeps the list new with --watch, one line for each change, until Ctrl-C", async () => {
     await shop.scene([bash("touch x"), says(text("Έγινε."))]);
     const stop = new AbortController();

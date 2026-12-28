@@ -8,6 +8,8 @@ type Session = MethodResults["ledger.session_list"]["sessions"][number];
 /** A run that has said nothing for so long is told as quiet: its model may think, or its command may run. */
 const QUIET_MS = 2 * 60_000;
 const MOST = 500;
+/** The engine of learning gives its conversations this word for a model: they hold the money of a trial, and nobody speaks in them. */
+const NO_MODEL = "none";
 
 export interface OpenQuestion {
   readonly code: string;
@@ -62,6 +64,10 @@ export async function conversations(
     // Nobody has talked in the conversation of a trial, nor in that of an agent that helps another one.
     .filter(({ surface }) => surface !== TRIAL_SURFACE)
     .filter(({ session_id }) => tasks.has(session_id) || !helped.has(session_id))
+    // No program was ever at work there, so none is gone, and there is nothing to go on with. A question would still be one.
+    .filter(
+      ({ model_profile, session_id }) => model_profile !== NO_MODEL || waiting.has(session_id),
+    )
     .map((session) => {
       const { session_id } = session;
       const now = standingOf(tasks.get(session_id) ?? [], waiting.get(session_id) ?? [], nowMs);
