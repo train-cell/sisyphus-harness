@@ -37,6 +37,9 @@ BEFORE: Final[tuple[Work, ...]] = ("usual", "weak", "usual", "weak", "usual")
 WATCHED, TRIED = 5, 20
 # One conversation of five gets the new version, so nobody has to wait longer than this for enough.
 MOST_TALKS: Final = 400
+# When the kernel has no clear answer yet, so many more with the new version come before it is asked
+# again: "a doubt is no pass, and the next ones end it" (`harness-ledger/src/evolution/look.rs`).
+MORE: Final = 5
 # In a conversation of the canary: every fourth one is about the weakness.
 EVERY_WEAK: Final = 4
 # So many conversations follow when the change is in use for good, or was taken back. Were it still
@@ -224,12 +227,18 @@ class Learning:
             number += 1
             self._talk(person, number, "usual")
         self._steps.once("canary", lambda: person.engine("rollout"))
-        new = 0
-        while new < TRIED and number < MOST_TALKS and self._is_tried(person, name, number):
-            number += 1
-            new += self._talk(person, number, "usual" if number % EVERY_WEAK else "weak").is_told
-        before: str = self._steps.once(UNASKED, lambda: _stands(person, name))
-        self._steps.once("last", lambda: person.engine("rollout"))
+        new, enough, look = 0, TRIED, 1
+        while True:
+            while new < enough and number < MOST_TALKS and self._is_tried(person, name, number):
+                number += 1
+                work: Work = "usual" if number % EVERY_WEAK else "weak"
+                new += self._talk(person, number, work).is_told
+            again = "" if look == 1 else f"-{look}"
+            before: str = self._steps.once(UNASKED + again, lambda: _stands(person, name))
+            asked = self._steps.once(f"last{again}", lambda: person.engine("rollout"))
+            if _status(asked, name) != "canary" or number >= MOST_TALKS:
+                break
+            enough, look = new + MORE, look + 1
         others = range(number + 1, number + 1 + LATER)
         after = self._steps.once(
             AFTER, lambda: [self._works(person, other, "usual") for other in others]

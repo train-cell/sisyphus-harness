@@ -194,6 +194,7 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
     for steps in (
         {"quality-repaired": BROKEN},
         {"quality-repaired": leaks},
+        {"quality-first": leaks, "quality-repaired": leaks},
         {"quality-broken": GOOD},
         {"quality-broken": {**BROKEN, "el": SEEN | {"hit_at_5": 0.4}}},
         {"judged": JUDGED | {"passed": False}},
