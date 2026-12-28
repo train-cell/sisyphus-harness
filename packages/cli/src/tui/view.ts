@@ -5,6 +5,7 @@
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
+import { nextStep, refusalLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
@@ -167,6 +168,8 @@ export class View {
     if (receipt !== null) {
       this.#dropLastChecks();
       this.#add({ kind: "receipt", receipt });
+      const next = nextStep(receipt.state_reason, this.#language);
+      if (next !== null) this.#say("quiet", next);
     }
     this.onChange();
   }
@@ -319,6 +322,9 @@ export class View {
       }
       case "no_budget":
         this.#say("bad", limitText(textOf(payload.limit)));
+        break;
+      case "refused":
+        this.#say("bad", refusalLine(payload, this.#language));
         break;
       case "input":
         this.#read(payload);

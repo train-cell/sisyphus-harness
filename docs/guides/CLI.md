@@ -883,7 +883,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 }
 ```
 
-- `dialect` is `openai` or `anthropic`: the form in which the server speaks.
+- `dialect` is `openai`, `openai-responses` or `anthropic`: the form in which the server speaks.
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
@@ -956,6 +956,10 @@ have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
+
+When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
+shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
+credentials and at most 400 letters long. A page for a browser, as a server in between sends it, is left out.
 
 ### What a task costs
 

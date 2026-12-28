@@ -256,3 +256,24 @@ describe("the view of a run", () => {
     ]);
   });
 });
+
+describe("a provider that ends a run", () => {
+  it("is quoted, and below the receipt stands what helps now", () => {
+    const [view, ev] = [begun(), told()];
+    const said = "prompt is\n too\u001b[2J long";
+    view.show(
+      ev("status", { phase: "refused", turn: 1, reason: "request_too_large", status: 400, said }),
+    );
+    view.ends(receipt({ terminal_state: "failed", state_reason: "request_too_large" }));
+    const [, words, end, next] = short(view);
+    expect(words).toBe("note: the provider refuses (HTTP 400): prompt is too[2J long");
+    expect(end).toBe("receipt failed");
+    expect(next).toMatch(/^note: .*\/compact/);
+  });
+
+  it("says nothing more when the reason says it all", () => {
+    const view = begun();
+    view.ends(receipt({ terminal_state: "failed", state_reason: "repeated_failure" }));
+    expect(short(view).at(-1)).toBe("receipt failed");
+  });
+});

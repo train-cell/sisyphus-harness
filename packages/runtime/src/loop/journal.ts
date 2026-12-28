@@ -181,6 +181,26 @@ export class Journal {
     });
   }
 
+  /**
+   * The provider, or a rule of ours, has refused for the last time, and the run ends because of it. `said`: the words of the refusal, or null.
+   * Without words and without a number the receipt says it all.
+   */
+  async refused(
+    turn: number,
+    { reason, status }: AttemptFailure,
+    said: string | null,
+  ): Promise<void> {
+    if (said === null && (status === null || status < 400)) return;
+    await this.event({
+      type: "status",
+      payload: {
+        ...{ phase: "refused", turn, reason },
+        ...(status === null ? {} : { status }),
+        ...(said === null ? {} : { said }),
+      },
+    });
+  }
+
   /** An answer that somebody who reads along has ended. For whoever shows it, it is a repeat like any other. */
   async stopped(turn: number, rule: string, use: AttemptUse): Promise<void> {
     await this.event({

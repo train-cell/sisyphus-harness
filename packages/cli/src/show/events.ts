@@ -2,6 +2,7 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
+import { refusalLine } from "./ended.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { checkLine } from "./receipt.ts";
@@ -125,6 +126,8 @@ export class EventLines {
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
+      case "refused":
+        return bad(hung(`✗ ${refusalLine(payload, this.#look.language)}`, width));
       case "answer":
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))

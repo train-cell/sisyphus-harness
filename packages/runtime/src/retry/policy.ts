@@ -5,6 +5,7 @@
  */
 import type { ContractTypes } from "@harness/protocol";
 import type { ModelAttempt } from "../providers/types.ts";
+import { wordsOfProvider } from "./provider-words.ts";
 
 export type RetryRule = ContractTypes["RetryRule"];
 
@@ -38,6 +39,8 @@ export interface AttemptFailure {
   readonly retryAfterMs: number | null;
   /** The moment, on the clock of the world, from which the provider says that it takes requests again. Null when it names none. */
   readonly untilMs: number | null;
+  /** Why it was refused, for a person: in the words of the provider, or in ours when the request was not sent. Null when nobody has said why. */
+  readonly said: string | null;
 }
 
 /** The provider takes no request at the moment. */
@@ -125,10 +128,13 @@ export function classify(
 ): AttemptFailure {
   const http = attempt.http();
   const status = http?.status ?? null;
-  const of = (kind: FailureClass | null, reason: string): AttemptFailure => ({
-    kind,
-    reason,
-    status,
+  const of = (
+    kind: FailureClass | null,
+    reason: string,
+    // An answer that broke off is told by the vendor client, and those are no words of the provider.
+    said = status !== null && status >= 400 ? wordsOfProvider(errorText) : null,
+  ): AttemptFailure => ({
+    ...{ kind, reason, status, said },
     retryAfterMs: http?.retryAfterMs ?? null,
     untilMs: reason === QUOTA_REASON ? regainedAt(errorText) : null,
   });
@@ -138,12 +144,13 @@ export function classify(
   if (attempt.wire().tooLarge) return of(null, "answer_too_large");
   // Also when the time was over before the request could leave: nobody has refused that one.
   if (stoodStill) return broken("timeout");
-  if (attempt.refused() !== null) return of(null, "provider_not_allowed");
+  const own = attempt.refused();
+  if (own !== null) return of(null, "provider_not_allowed", own.message);
   if (status === null) return broken("connection");
   if (status >= 200 && status < 300) {
     // The provider ended the answer itself, for example because of a content filter. A reason without the end signal is
     // no end: the answer was cut after it.
-    if (attempt.wire().ended) return of(null, "provider_stopped");
+    if (attempt.wire().ended) return of(null, "provider_stopped", wordsOfProvider(errorText));
     return broken("cut");
   }
   if (status === 408) return broken("timeout");

@@ -102,7 +102,8 @@ export interface ModelCall {
   /** Before the wait. What it writes must be written before the next attempt begins. */
   readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
-  readonly onFailure: (failure: AttemptFailure) => void;
+  /** When the attempts are over and none has gone through. What it writes stands in the record before the end of the run. */
+  readonly onFailure: (failure: AttemptFailure) => Promise<void>;
   /** An error of the runtime itself, not of the provider. */
   readonly onBroken: (error: unknown) => void;
 }
@@ -207,7 +208,7 @@ export function streamAnswer(
           ? 0
           : waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
         if (wait === null) {
-          call.onFailure(failure);
+          await call.onFailure(failure);
           return end(out, last, "error");
         }
         await call.onRetry(failure, made, wait);

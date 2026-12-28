@@ -651,6 +651,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     observe,
     trace,
+    redact: byForm,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),

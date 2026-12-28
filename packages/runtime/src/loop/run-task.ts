@@ -19,6 +19,7 @@ import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
 import { jobEventOf } from "../jobs/report.ts";
 import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { Redact } from "../learning/guard.ts";
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
@@ -104,6 +105,8 @@ export interface RunDeps {
   readonly trace?: RunTrace;
   readonly clock?: Clock;
   readonly random?: () => number;
+  /** Takes the credentials out of the words of a provider, which can repeat them. The kernel knows only the ones that it stores. */
+  readonly redact?: Redact;
   readonly projectExists?: (root: string) => Promise<boolean>;
 }
 
@@ -625,7 +628,12 @@ class TaskRun {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);
       },
-      onFailure: (failure) => this.#control.end("failed", failure.reason),
+      onFailure: async (failure) => {
+        const { said } = failure;
+        const words = said === null ? null : (this.#deps.redact?.(said) ?? said);
+        await this.#journal.refused(turn, failure, words);
+        this.#control.end("failed", failure.reason);
+      },
       onBroken: (error) => this.#control.broken(error),
     };
   }
