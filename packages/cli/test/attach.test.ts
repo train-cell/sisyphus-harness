@@ -89,7 +89,7 @@ describe("a file that a goal names with @", () => {
     const names = (attached(server)[0] ?? "").normalize("NFC").split("\n");
     expect(names).toContain("README.md");
     expect(names).toContain("Καλημέρα ς.md");
-    expect(names.join()).not.toContain("two");
+    expect(names.join()).not.toContain("lines");
   });
 
   it("names what is changed and not committed with @diff, and what is staged with @staged", async () => {
