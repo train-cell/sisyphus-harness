@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ModelFacts } from "@harness/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { carefulProfile } from "../../router/src/profiles/careful.ts";
+import { claudeAnswers, type Step, thinkingIn } from "../../runtime/test/support/claude-server.ts";
 import {
   closeRawServers,
   openaiSse,
@@ -153,6 +154,51 @@ describe("the effort of a task", () => {
     const server = await thinker({ ...THREE, max_output_tokens: 32_000 });
     expect((await shop.cli(["run", "--mode", "plan", "Τι κάνει;"])).exit).toBe(0);
     expect(sent(server)[0]?.max_tokens).toBe(32_000);
+  });
+
+  it("is told before the run with what so long an answer can cost", async () => {
+    const price = { input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 20 };
+    const long = { max_output_tokens: 32_000, price: { ...price, as_of: "2026-12-28" } };
+    const said = async (more: object) => {
+      await thinker({ ...long, ...more });
+      const { err } = await shop.cli(["run", "--mode", "plan", "Τι κάνει;"]);
+      return Number(/The first request can cost \$([\d.]+)\./u.exec(err)?.[1]);
+    };
+    shop.limits({ day: { max_cost_usd: 1_000 } });
+    const [thinks, plain] = [await said(THREE), await said({})];
+    expect(thinks - plain).toBeCloseTo(((32_000 - 8_192) * 20) / 1_000_000, 3);
+    // It never costs more than the run may.
+    expect(await said({ ...THREE, max_output_tokens: 60_000 })).toBe(1);
+    shop.limits({});
+  });
+
+  // Its requests are what they were before anybody spoke of an effort, and so is the money that is kept for each of them.
+  it("asks a model of which nobody has said that it takes one for no longer answer than before", async () => {
+    const server = await thinker({ max_output_tokens: 32_000 });
+    expect((await shop.cli(["run", "--mode", "plan", "Τι κάνει;"])).exit).toBe(0);
+    expect(sent(server)[0]?.max_tokens).toBe(8_192);
+  });
+
+  it("goes to a model in the form of Anthropic through the kernel, and its signed thinking comes back to it", async () => {
+    const readA = (id: string): Step => ({ call: id, name: "read", input: { path: "a.txt" } });
+    await shop.scene([says(text("—"))]);
+    const steps = [readA("c1"), readA("c2"), { say: "έτοιμο" }];
+    const answers = claudeAnswers(steps, { changedOnTheWay: true });
+    const server = await rawServer((asked) =>
+      asked.url.startsWith("/v1/messages")
+        ? answers(asked)
+        : { headers: { "content-type": "application/json" }, body: '{"data":[{"id":"claude"}]}' },
+    );
+    const model = { id: "claude", context_window: 128_000, efforts: ["low", "high"] };
+    const provider = { id: "near", dialect: "anthropic", base_url: server.url, models: [model] };
+    shop.models({ default: "near/claude", providers: [provider] });
+    expect((await shop.cli(["run", "--effort", "max", "Διάβασε το a.txt"])).exit).toBe(0);
+    const asked = server.seen.filter(({ url }) => url.startsWith("/v1/messages"));
+    // The second one was refused, because somebody on the way had changed it, and went out once more without the thinking.
+    expect(asked.map((one) => thinkingIn(one).length)).toEqual([0, 1, 0, 1]);
+    for (const { body } of asked)
+      expect(JSON.parse(body)).toMatchObject({ output_config: { effort: "high" } });
+    expect((await shop.cli(["inspect", "last"])).out).toContain("asked again: thinking not taken");
   });
 });
 

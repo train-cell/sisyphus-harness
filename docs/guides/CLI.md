@@ -385,8 +385,8 @@ sisyphus run --effort high "Why does the login fail now and then?"
 ```
 
 In the interface `/effort high` is for the next tasks of the conversation, and `/effort auto` leaves it to the profile again. It says how much the
-server reads again because of the change, and `/model` says it too. A level that the model does not take becomes the next lower one, and the run
-says so. What a model thinks counts into its answer, so give a model that thinks a long one (`--answer`).
+server reads again because of the change, and `/model` says it too. A level that the model does not take becomes the next lower one, or its
+lowest when there is none lower, and the run says so. What a model thinks counts into its answer, so give a model that thinks a long one (`--answer`).
 
 **A second look.** With `--prefer thorough` another agent reads every change of a task that has succeeded. While `orchestration.critic`
 is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
