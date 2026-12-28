@@ -7,7 +7,7 @@ import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { shortId } from "../runs.ts";
+import { shortId, stateWords } from "../runs.ts";
 import { duration, fit, type Look, localTime, table } from "../show/look.ts";
 import { type Conversations, conversations, type OpenQuestion } from "../show/standing.ts";
 import { empty, LIST, limitOf, signOf, USUAL } from "./history.ts";
@@ -131,10 +131,14 @@ function wordOf({ now: { state, run } }: Row, nowMs: number): string {
   if (state === "works") return `· works, ${duration(nowMs - Date.parse(run.created_at))}`;
   if (state === "quiet") return `· quiet, ${duration(nowMs - Date.parse(run.updated_at))}`;
   if (state === "paused") return "- paused";
-  return `${signOf(run.state)}${run.state.replaceAll("_", " ")}`;
+  return `${signOf(run)}${stateWords(run)}`;
 }
 
 function questionLines({ now: { state, run, questions } }: Row, look: Look): string[] {
+  if (state === "gone" && run !== null)
+    return [
+      `    ${fit(`to go on with it: ${BRAND.command} resume ${shortId(run)}`, look.width - 4)}`,
+    ];
   if (state !== "waits" || run === null) return [];
   if (questions.length > 0) return asked(questions, look);
   const why =

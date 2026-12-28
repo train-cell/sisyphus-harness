@@ -35,6 +35,8 @@ export interface PhoneRun
 }
 export interface PhoneRunView {
   readonly run: PhoneRun;
+  /** Its program should be at work and is gone. */
+  readonly is_lost: boolean;
   readonly branch: string | null;
   /** The questions of this run that this phone may answer. */
   readonly approvals: OpenApprovals;

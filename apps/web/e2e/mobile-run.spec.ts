@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
+import { killedAtWork } from "../../../packages/cli/test/support/cut-off.ts";
 import { type PageInside, pageInside } from "../../../packages/cli/test/support/page-inside.ts";
 import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { closeReplays, says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -158,6 +159,26 @@ test.describe("a task on the phone", () => {
     const [newest] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
     await done("Say something from the terminal", "--session", newest?.session_id ?? "");
     await expect(phone.getByText("The terminal has asked, and here is the answer.")).toBeVisible(
+      LONG,
+    );
+    await phone.close();
+  });
+
+  test("a run whose program was killed at the computer does not work any more, and the phone says so", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await phoneIn(context, page.server, "Knowing phone", false);
+    const [newest] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+    const doing = answer(phone, "What it does or waits for");
+    await killedAtWork(
+      shop,
+      "Think for a very long time",
+      () => expect(doing).toHaveText("works", LONG),
+      ["--session", newest?.session_id ?? ""],
+    );
+    await expect(doing).toHaveText(
+      "its program has ended without a word: go on with it at the computer",
       LONG,
     );
     await phone.close();

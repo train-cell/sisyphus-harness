@@ -2,7 +2,7 @@
 import type { MethodResults } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { EXIT, exitOfRun } from "../exit.ts";
-import { findRun } from "../runs.ts";
+import { findRun, openStateText } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { fit, type Look, localTime, table } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
@@ -25,7 +25,7 @@ export const review: Command = {
   },
 };
 
-function reviewText({ run, effects, approvals }: Review, look: Look): string {
+function reviewText({ run, is_lost, effects, approvals }: Review, look: Look): string {
   const parts = [contractText(run.contract, look)];
   if (effects.length > 0) {
     const rows = effects.map(({ kind, state, target }) => [
@@ -53,9 +53,7 @@ function reviewText({ run, effects, approvals }: Review, look: Look): string {
     parts.push(...approvals.questions.map((question) => questionText(question, look)));
   }
   parts.push(
-    run.receipt === undefined
-      ? `State: ${run.state.replaceAll("_", " ")}`
-      : receiptText(run.receipt, look),
+    run.receipt === undefined ? openStateText({ ...run, is_lost }) : receiptText(run.receipt, look),
   );
   return parts.join("\n\n");
 }

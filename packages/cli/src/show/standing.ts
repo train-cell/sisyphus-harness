@@ -1,11 +1,11 @@
-/** How each conversation stands: whether it waits for the person, works, or has ended. It is told from three lists, however many there are. */
+/** How each conversation stands: whether it waits for the person, works, has lost its program, or has ended. Three lists tell it. */
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
 import { hasEnded, isRewind } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
 
 type Session = MethodResults["ledger.session_list"]["sessions"][number];
 
-/** A run that has said nothing for so long is told as quiet: its model may think, its command may run, or its program may be gone. */
+/** A run that has said nothing for so long is told as quiet: its model may think, or its command may run. */
 const QUIET_MS = 2 * 60_000;
 const MOST = 500;
 
@@ -16,7 +16,7 @@ export interface OpenQuestion {
 }
 
 export interface Standing {
-  readonly state: "waits" | "works" | "quiet" | "paused" | "ended" | "empty";
+  readonly state: "waits" | "gone" | "works" | "quiet" | "paused" | "ended" | "empty";
   /** The newest task of the conversation. */
   readonly run: RunSummary | null;
   readonly questions: readonly OpenQuestion[];
@@ -28,7 +28,7 @@ export interface Conversations {
   readonly questions: readonly OpenQuestion[];
 }
 
-/** Those that wait for the person first, then those at work, then the rest, each part with the last used first. */
+/** Those that wait for the person first, then those whose program is gone, those at work, and the rest, each part with the last used first. */
 export async function conversations(
   system: Pick<KernelClient, "call">,
   project_id: string | undefined,
@@ -70,7 +70,7 @@ export async function conversations(
   return { sessions: listed.toSorted((a, b) => rank(a.now) - rank(b.now)), questions: loose };
 }
 
-const RANK: readonly Standing["state"][] = ["waits", "works", "quiet", "paused"];
+const RANK: readonly Standing["state"][] = ["waits", "gone", "works", "quiet", "paused"];
 const rank = ({ state }: Standing): number =>
   RANK.includes(state) ? RANK.indexOf(state) : RANK.length;
 
@@ -108,6 +108,7 @@ function standingOf(
   // The question of a run in one of these states may be one that no list has, such as an action whose end nobody knows.
   if (["waiting_input", "waiting_approval", "reconciling"].includes(run.state))
     return told("waits");
+  if (run.is_lost) return told("gone");
   if (run.state === "paused") return told("paused");
   return told(nowMs - Date.parse(run.updated_at) > QUIET_MS ? "quiet" : "works");
 }

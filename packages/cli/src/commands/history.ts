@@ -8,7 +8,7 @@ import { changesText } from "../history/changes.ts";
 import { newest } from "../history/commands.ts";
 import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
-import { shortId } from "../runs.ts";
+import { shortId, stateWords } from "../runs.ts";
 import { type Look, localTime, table } from "../show/look.ts";
 
 export const USUAL = 20;
@@ -97,13 +97,14 @@ export function runsText(runs: readonly RunSummary[], look: Look): string {
   const rows = runs.map((run) => [
     shortId(run),
     localTime(run.created_at),
-    signOf(run.state) + run.state.replaceAll("_", " "),
+    signOf(run) + stateWords(run),
     run.goal,
   ]);
   return table(rows, look.width);
 }
 
-export function signOf(state: RunSummary["state"]): string {
+export function signOf({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): string {
+  if (is_lost) return "? ";
   if (state === "succeeded") return "✓ ";
   if (state === "failed" || state === "budget_exhausted") return "✗ ";
   if (state === "cancelled") return "- ";

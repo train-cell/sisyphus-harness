@@ -138,6 +138,8 @@ export interface QuestionList extends OpenApprovals {
 
 export interface RunView {
   readonly run: Run;
+  /** Its program should be at work and is gone. */
+  readonly is_lost: boolean;
   /** The branch on which the run works, or null when nobody has written it down. */
   readonly branch: string | null;
   readonly effects: readonly EffectRecord[];

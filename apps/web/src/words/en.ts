@@ -103,6 +103,7 @@ export const en = {
     waiting_approval: "Waits for your answer",
     paused: "Paused",
     reconciling: "Not known what became of a change",
+    gone: "Its program has ended without a word",
     succeeded: "Done",
     failed: "Failed",
     cancelled: "Stopped",
@@ -430,6 +431,7 @@ export const en = {
     waiting_input: "Answer in the terminal:",
     paused: "Go on in the terminal:",
     reconciling: "Go on in the terminal:",
+    gone: "What it has done is still there. Another program can go on with it, in the terminal:",
     succeeded:
       "Look at the changes. They are in the folder of the project and in no commit, so you decide what becomes of them. In the terminal:",
     succeededApart:

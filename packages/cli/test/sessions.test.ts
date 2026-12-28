@@ -1,6 +1,6 @@
 /** `sessions` says which conversation needs the person (extras §2). The program, the kernel and the runs are real, and the model is played. */
 
-import { ensureKernel } from "@harness/protocol";
+import { BRAND, ensureKernel } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   kernelBinary,
@@ -9,7 +9,9 @@ import {
   stopKernelAt,
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortId } from "../src/runs.ts";
 import { type Conversations, conversations } from "../src/show/standing.ts";
+import { killedAtWork } from "./support/cut-off.ts";
 import { cli } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
@@ -117,6 +119,38 @@ describe("sessions", () => {
     const of = (ms: number) => conversations({ call: later }, undefined, Date.now() + ms);
     expect((await of(0)).sessions[0]?.now.state).toBe("works");
     expect((await of(3_600_000)).sessions[0]?.now.state).toBe("quiet");
+  });
+
+  it("says of a run whose program was killed that it is gone, in every command, with the way on", async () => {
+    const goal = "Σκέψου πολύ";
+    const word = async (...words: readonly string[]) => (await shop.cli(words)).out;
+    await shop.scene([says(text("Κανείς δεν ρώτησε."))]);
+    const id = await killedAtWork(shop, goal, async (runId) => {
+      expect(stand(await listed())[0]).toEqual([goal, "works", 0]);
+      expect(await word("history", "--limit", "1")).toContain("· running");
+      expect(await word("inspect", runId)).toContain("State: running");
+    });
+    const [first] = (await listed()).sessions;
+    expect(first?.now).toMatchObject({ state: "gone", run: { run_id: id, is_lost: true } });
+    const wayOn = `${BRAND.command} resume ${shortId({ run_id: id })}`;
+    const told = `State: its program has ended without a word. To go on with it: ${wayOn}`;
+    expect(await word("sessions", "--limit", "1")).toMatch(
+      new RegExp(`\\? program gone.*\\n {4}to go on with it: ${wayOn}`),
+    );
+    expect(await word("history", "--limit", "1")).toContain("? program gone");
+    expect(await word("inspect", id)).toContain(told);
+    expect(await word("review", id)).toContain(told);
+    expect((await shop.cli(["inspect", id, "--json"])).json()).toMatchObject({
+      ...{ state: "running", is_lost: true },
+    });
+    // The way that they name is a way: another program goes on with the run and ends it.
+    await shop.modelSays([says(text("Το σκέφτηκα."))]);
+    const on = await shop.cli(["resume", id]);
+    expect(on.exit, on.screen).toBe(0);
+    expect((await listed()).sessions[0]?.now).toMatchObject({
+      ...{ state: "ended", run: { state: "succeeded", is_lost: false } },
+    });
+    expect(await word("inspect", id)).not.toContain("its program has ended");
   });
 
   it("keeps the list new with --watch, one line for each change, until Ctrl-C", async () => {

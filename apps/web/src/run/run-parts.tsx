@@ -100,7 +100,7 @@ export function useRunParts(given: Given) {
       {
         name: "checks",
         label: words.checks.title,
-        content: <Checks run={run} timeline={timeline} />,
+        content: <Checks run={run} isLost={view.is_lost} timeline={timeline} />,
       },
       {
         name: "details",

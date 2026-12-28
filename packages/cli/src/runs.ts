@@ -1,11 +1,12 @@
 /** Finds a run by what a person has typed: its ID, the beginning of it, or `last`. */
 import { setTimeout as sleep } from "node:timers/promises";
-import type {
-  ContractTypes,
-  KernelClient,
-  MethodParams,
-  MethodResults,
-  RunSummary,
+import {
+  BRAND,
+  type ContractTypes,
+  type KernelClient,
+  type MethodParams,
+  type MethodResults,
+  type RunSummary,
 } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
 
@@ -30,6 +31,16 @@ const HAS_ENDED: ReadonlySet<string> = new Set([
 ]);
 
 export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
+
+/** The state in words. In the record a run whose program is gone still works, so the kernel says it beside the state. */
+export const stateWords = ({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): string =>
+  is_lost ? "program gone" : state.replaceAll("_", " ");
+
+/** The state of a run that has not ended, for a person who looks at this one run, with the way on when nobody works on it. */
+export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string =>
+  run.is_lost
+    ? `State: its program has ended without a word. To go on with it: ${BRAND.command} resume ${shortId(run)}`
+    : `State: ${run.state.replaceAll("_", " ")}`;
 
 /** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
 export async function findRun(

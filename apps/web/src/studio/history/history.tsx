@@ -228,7 +228,7 @@ function projectsIn(
 function RunLine({ run, project = run.project_id }: { run: Run; project: string | undefined }) {
   const usual = useWords();
   const format = useFormat();
-  const { text, sign, tone } = endOfState(run.state, usual);
+  const { text, sign, tone } = endOfState(run.is_lost ? "gone" : run.state, usual);
   return (
     <li>
       <a

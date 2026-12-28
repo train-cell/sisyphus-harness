@@ -201,6 +201,8 @@ export interface SiteDaemon {
   readonly channels: readonly {
     readonly name: string;
     readonly on: boolean;
+    /** Whether a phone is paired. Null while the channel is off, and when its part of the program is not there: then nobody has looked. */
+    readonly paired: boolean | null;
     readonly running: boolean;
     readonly pid: number | null;
     readonly last_end: string | null;
