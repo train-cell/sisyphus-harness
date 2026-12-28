@@ -194,6 +194,15 @@ export {
 } from "./record/show-once.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";
 export { languageMix } from "./trace/attributes.ts";
+export {
+  type Asked,
+  askedOf,
+  type Cause,
+  type Front,
+  frontHash,
+  type Miss,
+  missesOf,
+} from "./trace/cache-miss.ts";
 export { toolSpanId, turnSpanId } from "./trace/ids.ts";
 export { KernelTrace, type KernelTraceOptions } from "./trace/kernel.ts";
 export {

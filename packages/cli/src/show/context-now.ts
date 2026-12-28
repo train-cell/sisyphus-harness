@@ -2,13 +2,16 @@
  * What fills the window of the model, by the newest request of a run. The sizes of the prompt and of the conversation are those that the
  * harness has counted for that request. Who has written how much of the conversation is told by the length of the texts.
  */
+import type { CacheMiss } from "@harness/bff";
 import type { KernelClient, MethodResults } from "@harness/protocol";
-import { type Said, SessionTrees } from "@harness/runtime";
+import { askedOf, missesOf, type Said, SessionTrees } from "@harness/runtime";
 import type { Language } from "../history/language.ts";
 import { shortId } from "../runs.ts";
+import { eventsOf } from "../work/split.ts";
 import { storyOf } from "../work/story.ts";
 import { contextOf } from "../work/turns.ts";
 import { cells, type Look, wrapped } from "./look.ts";
+import { missText } from "./run-costs.ts";
 
 type Run = MethodResults["run.get"];
 /** `talk` is the whole conversation where nobody can say any more who has written what of it. */
@@ -25,6 +28,11 @@ export interface ContextNow {
   /** A summary stands in the place of the oldest messages. */
   readonly was_shortened: boolean;
   readonly parts: readonly { readonly name: Part; readonly tokens: number }[];
+  /** What the provider read of the newest request from its cache, and what the record knows when it read less than the one before. */
+  readonly cache?:
+    | { readonly cached: number | null; readonly miss: CacheMiss | null }
+    | null
+    | undefined;
 }
 
 /** Null when the run has asked no model yet. */
@@ -39,8 +47,14 @@ export async function contextNow(system: KernelClient, run: Run): Promise<Contex
   const answer = counted.output_reserve ?? 0;
   const window = story.setup?.context_window ?? null;
   const was_shortened = await wasShortened(system, session_id);
+  const { events } = await eventsOf(system, run_id);
+  const asked = askedOf(events);
+  // A miss is named only against the request before the newest one, and only when it read less from the cache.
+  const [miss = null] = missesOf(asked.slice(-2));
+  const newest = asked.at(-1);
   return {
     ...{ run_id, session_id, window, answer, was_shortened },
+    cache: newest === undefined ? null : { cached: newest.cached, miss },
     free: window === null ? 0 : Math.max(0, window - prompt - history - answer),
     parts: [
       { name: "prompt", tokens: prompt },
@@ -178,11 +192,23 @@ export function contextNowText(now: ContextNow, look: Look): string {
     words.about,
     ...(isLarge ? [words.large(words[largest.name])] : []),
   ];
+  // A view that was made without the cache (an older caller) has nothing to say about it.
+  const cache = now.cache ?? null;
+  const cacheLines =
+    cache === null
+      ? []
+      : [
+          cache.cached === null
+            ? "The provider says nothing about its cache for the newest request."
+            : `The provider read ${number(cache.cached)} tokens of the newest request from its cache.`,
+          ...(cache.miss === null ? [] : missText(cache.miss)),
+        ];
   return [
     look.strong(
       wrapped(words.head(shortId(now), window === null ? null : number(window)), look.width),
     ),
     ...table,
     ...notes.map((note) => look.quiet(wrapped(note, look.width))),
+    ...cacheLines.map((line) => look.quiet(wrapped(line, look.width))),
   ].join("\n");
 }

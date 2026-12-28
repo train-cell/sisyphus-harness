@@ -52,7 +52,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it |
-| `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
+| `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, and names each request that read less from the provider's cache than the one before it, with what changed in front of it. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
@@ -548,7 +548,7 @@ When a task has worked for more than 30 seconds and then ends or asks, the termi
 
 A model reads only so much at once. `/context` shows for this conversation how many tokens the rules and tools take, your words, the answers and
 what the tools have answered, what is kept for the next answer, and what is free. The sizes of the prompt and of the conversation were counted
-for the newest request; the shares inside the conversation are about right.
+for the newest request; the shares inside the conversation are about right. It also says how many tokens of the newest request the provider read from its cache. When it read less than the request before, it names that request and what the record knows of the change in front of it, as `costs --run` does; when the provider did not say, it says so.
 
 The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. The record keeps every message. The

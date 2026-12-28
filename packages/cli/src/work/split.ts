@@ -4,7 +4,7 @@
  */
 import type { RunCosts } from "@harness/bff";
 import type { ContractTypes, KernelClient, RouteRecord, RunSummary } from "@harness/protocol";
-import { type Duty, type SplitRun, splitOf } from "@harness/runtime";
+import { type Asked, askedOf, type Duty, missesOf, type SplitRun, splitOf } from "@harness/runtime";
 import { everyRun, hasEnded } from "../runs.ts";
 import { spansOf } from "./spans.ts";
 
@@ -40,11 +40,13 @@ export async function costsOfRun(system: Reads, run_id: string): Promise<RunCost
 
   const duties = new Map<string, Duty>([[run_id, first]]);
   const read: SplitRun[] = [];
+  const asked: Asked[] = [];
   const decisions: RunCosts["decisions"][number][] = [];
   let isCut = isMore;
   for (const one of [run_id, ...below.map((summary) => summary.run_id)]) {
     const { events, isWhole } = await eventsOf(system, one);
     isCut ||= !isWhole;
+    asked.push(...askedOf(events));
     // Whoever leads a task writes down what it asks each run for, before that run begins.
     for (const { payload } of events) {
       const change = payload as {
@@ -68,6 +70,7 @@ export async function costsOfRun(system: Reads, run_id: string): Promise<RunCost
   return {
     ...{ run_id, runs: read.length, is_open: isOpen, is_cut: isCut, decisions },
     ...splitOf(read),
+    misses: missesOf(asked),
   };
 }
 
@@ -108,7 +111,7 @@ async function runsBelow(system: Reads, run: Run): Promise<Family> {
 }
 
 /** `isWhole` is false when the first events are gone: then what they said is in no number. */
-async function eventsOf(
+export async function eventsOf(
   system: Reads,
   run_id: string,
 ): Promise<{ readonly events: readonly RunEvent[]; readonly isWhole: boolean }> {

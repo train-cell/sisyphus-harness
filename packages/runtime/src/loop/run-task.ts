@@ -23,6 +23,7 @@ import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts
 import { estimateTokens, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
+import { type Front, frontHash } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
@@ -173,6 +174,7 @@ class TaskRun {
   #tools: ToolRunner | null = null;
   readonly #offered: readonly ToolSpec[];
   readonly #shapes: ReadonlyMap<string, ToolShape>;
+  readonly #hashes = new WeakMap<Message, string>();
   #spend: Spend | null = null;
   #checked: CheckedAnswer | null = null;
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
@@ -440,7 +442,7 @@ class TaskRun {
       },
       convertToLlm: (all) => all as Message[],
       toolExecution: "parallel",
-      prepareRequest: async ({ context }) => this.#beforeRequest(context),
+      prepareRequest: async ({ context }) => this.#beforeRequest(context, model),
       refuseToolCalls: () => {
         const refusal = this.#runner().refusal();
         return refusal === null ? undefined : (call) => refusal(call.id);
@@ -462,7 +464,10 @@ class TaskRun {
   }
 
   /** The last point before money and time are spent on a turn. */
-  async #beforeRequest(context: AgentContext): Promise<{ context: AgentContext } | undefined> {
+  async #beforeRequest(
+    context: AgentContext,
+    model: ModelInfo,
+  ): Promise<{ context: AgentContext } | undefined> {
     // The turn begins here, before its context is assembled, so that the spans of the context lie inside it.
     const startedMs = this.#clock.now();
     this.#leaveIfStopped();
@@ -480,7 +485,12 @@ class TaskRun {
     this.#leaveIfStopped();
     this.#endTurn();
     spend.beginTurn();
-    await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
+    // What stands in front of this request is written down, so that a cache that reads less later can be explained (plan 7.3).
+    const sent = this.#asWritten(messages ?? (context.messages as Message[]));
+    await this.#journal.event({
+      type: "status",
+      payload: { phase: "request", turn: spend.turns, front: this.#frontOf(model, sent) },
+    });
     this.#turnEnd =
       this.#deps.trace?.turn(spend.turns, { language_mix: this.#language }, startedMs) ?? null;
     this.#leaveIfStopped();
@@ -513,6 +523,26 @@ class TaskRun {
 
   #leaveIfStopped(): void {
     if (this.#control.stop !== null) throw new Left();
+  }
+
+  /** What stands in front of a request, as hashes: the same hash means the same bytes. A message is hashed once, as it never changes. */
+  #frontOf(model: ModelInfo, messages: readonly Message[]): Front {
+    return {
+      model: model.id,
+      effort: this.#settings.effort ?? null,
+      rules: frontHash(this.#deps.systemPrompt),
+      tools: frontHash([...this.#shapes.values()]),
+      earlier: messages.map((message) => this.#hashOf(message)),
+    };
+  }
+
+  #hashOf(message: Message): string {
+    let hash = this.#hashes.get(message);
+    if (hash === undefined) {
+      hash = frontHash(message);
+      this.#hashes.set(message, hash);
+    }
+    return hash;
   }
 
   #callOf(model: ModelInfo, given: readonly Message[]): Parameters<typeof streamAnswer>[0] {
