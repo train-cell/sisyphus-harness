@@ -3,6 +3,7 @@
  * model, or a model (model-writer.ts). It may lose things, because the pinned state stands outside of it. Only the open
  * failures must be in it.
  */
+import { MOST_WISH_LETTERS } from "@harness/runtime";
 import type { ContextMessage } from "../messages.ts";
 import { isOfProgram, textOf } from "../messages.ts";
 import type { ContextLanguage, PinnedState } from "../state.ts";
@@ -17,6 +18,8 @@ export interface SummaryInput {
   /** Older open failures that are not among them. */
   readonly moreFailures: number;
   readonly maxChars: number;
+  /** What the person asked to keep, in their own words (`/compact WORDS`). It is their wish about the summary, not a rule of the system. */
+  readonly wish?: string;
 }
 
 export type SummaryWriter = (input: SummaryInput, signal: AbortSignal) => Promise<string>;
@@ -28,6 +31,7 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
   el: {
     earlier: "Από πριν",
     failures: "Αποτυχίες που είναι ακόμη ανοιχτές",
+    wished: "Τι ζήτησε ο χρήστης να μείνει",
     said: "Τι είπε ο χρήστης",
     noted: "Τι σημείωσε το πρόγραμμα, όχι ο χρήστης",
     done: "Τι έγινε",
@@ -38,6 +42,7 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
   en: {
     earlier: "From before",
     failures: "Failures that are still open",
+    wished: "What the user asked to keep",
     said: "What the user said",
     noted: "What the program noted, not the user",
     done: "What was done",
@@ -67,10 +72,15 @@ export const extractSummary: SummaryWriter = async (input) => {
     ...(moreFailures === 0 ? [] : [`- (${moreFailures} ${words.more})`]),
     ...failures.map((failure) => `- ${failureLine(failure)}`),
   ]);
-  // The facts are whole. Everything else shares what is left.
-  const room = Math.max(0, Math.min(maxChars, MOST_SUMMARY_CHARS) - facts.length - 600);
+  const wished = section(words.wished, wishTextOf(input.wish));
+  // The facts and the wish are whole. Everything else shares what is left.
+  const room = Math.max(
+    0,
+    Math.min(maxChars, MOST_SUMMARY_CHARS) - facts.length - wished.length - 600,
+  );
   const parts = [
     facts,
+    wished,
     section(words.said, listed(users, room * 0.25, words.more ?? "")),
     section(words.noted, listed(notes, room * 0.1, words.more ?? "")),
     section(words.done, listed(doneIn(own, words.failed ?? ""), room * 0.25, words.more ?? "")),
@@ -83,6 +93,13 @@ export const extractSummary: SummaryWriter = async (input) => {
   const text = parts.filter((part) => part !== "").join("\n\n");
   return text === "" ? `${words.said}: —` : text;
 };
+
+/** What the person wants kept, as one line of their own words, cut to the most letters. Nothing when there is no wish. */
+export function wishTextOf(wish: string | undefined): string[] {
+  if (wish === undefined) return [];
+  const text = cut(wish.replace(/\s+/g, " ").trim(), MOST_WISH_LETTERS);
+  return text === "" ? [] : [`- ${text}`];
+}
 
 function section(head: string | undefined, lines: readonly string[]): string {
   return lines.length === 0 ? "" : `## ${head}\n${lines.join("\n")}`;

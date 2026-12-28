@@ -558,6 +558,8 @@ for the newest request; the shares inside the conversation are about right.
 The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. The record keeps every message. The
 page has the same button.
+`/compact` with words after it says what has to stay: `/compact keep the file names of the tests` sends those words into the summary as your
+wish, at most 1000 letters. Longer words are refused, and no words means the same summary as before.
 
 ### Where you are: `/status`, `/name`, `/session`
 

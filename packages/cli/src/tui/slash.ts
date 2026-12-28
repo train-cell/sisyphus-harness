@@ -294,9 +294,9 @@ export const SLASH: readonly Slash[] = [
   },
   {
     name: "compact",
-    takes: "",
+    takes: "[what to keep]",
     summary: "a summary in the place of the oldest messages, before the next request",
-    run: (desk) => acts.compact(desk),
+    run: (desk, _words, rest) => acts.compact(desk, rest),
   },
   {
     name: "copy",

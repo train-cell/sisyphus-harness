@@ -69,7 +69,7 @@ export interface RunContextOptions {
   /** What the model has before it in the next request, without the prompt. */
   readonly onMessages?: (messages: readonly ContextMessage[]) => void;
   /** What a person has asked for: the conversation made shorter now, however full the window is. */
-  readonly wishes: Pick<ShortenWishes, "waiting" | "done">;
+  readonly wishes: Pick<ShortenWishes, "wanted" | "done">;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
   /** Where the spans of the counts, of the context and of a compaction go (plan §15). Without it nothing is written. */
@@ -290,11 +290,11 @@ export function runContext(options: RunContextOptions): RunContext {
       ...{ readState, handoffs, snapshots, counter, signal },
       ...(onStep === undefined ? {} : { onStep }),
     };
-    const wishes = await options.wishes.waiting();
+    const { ids: wishes, words } = await options.wishes.wanted();
     const endCompaction = options.trace?.note("harness.compaction", turn, {});
     const compacting =
       wishes.length > 0
-        ? shortened(input, history, ports)
+        ? shortened(input, history, ports, words)
         : beside === null
           ? compactWhenFull({ flags, room, policy }, input, ports)
           : beside.atBorder({ room, policy, input, ports });
@@ -374,10 +374,14 @@ async function shortened(
   input: CompactionInput,
   history: number,
   ports: Omit<CompactionPorts, "writer">,
+  wish: string,
 ): Promise<CompactionResult> {
   const keepTokens = Math.min(input.keepTokens, Math.floor(history / 2));
+  // What the person asked to keep goes into the summary as their wish; the rules write it, as before.
+  const writer: SummaryWriter = (summary, signal) =>
+    extractSummary({ ...summary, ...(wish === "" ? {} : { wish }) }, signal);
   try {
-    return await compact({ ...input, keepTokens }, { ...ports, writer: extractSummary });
+    return await compact({ ...input, keepTokens }, { ...ports, writer });
   } catch (error) {
     if (ports.signal?.aborted) throw error;
     // The run did not need it: it goes on with the conversation as it is, and says why.
