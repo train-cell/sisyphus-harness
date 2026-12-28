@@ -122,6 +122,22 @@ describe("sessions export", () => {
     expect([none.exit, none.err]).toEqual([2, expect.stringContaining("nothing-like-this")]);
   });
 
+  it("asks for more of the ID when two conversations begin with the same letters", async () => {
+    const first = await talked();
+    const { project_id } = await shop.at.system.call("ledger.session_get", { session_id: first });
+    const { session_id: second } = await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "ask", model_profile: "replay/replay-model", project_id },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    let shared = 0;
+    while (first[shared] === second[shared]) shared += 1;
+    const typed = first.slice(0, shared);
+    expect(typed.length).toBeGreaterThan(0);
+    const ambiguous = await shop.cli(["sessions", "export", typed]);
+    expect([ambiguous.exit, ambiguous.err]).toEqual([2, expect.stringContaining("Type more of it")]);
+    expect((await shop.cli(["sessions", "export", first])).exit).toBe(0);
+  });
+
   it("holds no key in a name of a call, at the cut of a long one or behind an order to a terminal", async () => {
     const [first, rest] = [STORED.slice(0, 9), STORED.slice(9)];
     await shop.scene([
