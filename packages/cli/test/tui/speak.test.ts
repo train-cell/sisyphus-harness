@@ -137,14 +137,24 @@ describe("speaking in the terminal", () => {
   });
 
   it("drops the recording with Esc and stops no task with it", async () => {
-    await shop.scene([says(text("Έτοιμο."))]);
+    let go: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      go = done;
+    });
+    // The answer has no end until then, so the task works all the time.
+    const server = await shop.scene([says(text("Έτοιμο."))], { sleep: () => held });
     const on = start({ env: voices("κάτι", ["tone:2"]) });
     await on.sees("nothing works and nothing waits");
+    on.type("Κάνε κάτι\r");
+    await until(() => server.player.requests.length === 1);
     on.type("\u0014");
     await on.sees("it listens");
     on.type(KEY.esc);
     await on.sees("dropped");
     await on.seesNot("it listens");
+    expect(on.text).toContain("Esc stops");
+    expect(on.text).not.toContain("stopping");
+    go();
     expect(written(0)).not.toContain("hear");
   });
 
