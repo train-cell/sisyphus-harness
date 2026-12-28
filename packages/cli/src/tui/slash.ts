@@ -15,6 +15,14 @@ import { hooks } from "../commands/hooks.ts";
 import { init } from "../commands/init.ts";
 import { explain, inspect } from "../commands/inspect.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
+import {
+  memory,
+  memoryConfirm,
+  memoryFind,
+  memoryForget,
+  memoryRefuse,
+  memoryShow,
+} from "../commands/memory.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { modelsAdd } from "../commands/models-add.ts";
 import { review } from "../commands/review.ts";
@@ -30,6 +38,7 @@ import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { mcp } from "./mcp.ts";
+import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
@@ -367,6 +376,17 @@ export const SLASH: readonly Slash[] = [
       return decide.approveLesson(desk, words);
     },
   },
+  page(memory),
+  { ...page(memoryShow), takes: "NOTE" },
+  { ...page(memoryFind), takes: "WORDS" },
+  ...(["confirm", "refuse", "forget"] as const).map((decision) => {
+    const from = { confirm: memoryConfirm, refuse: memoryRefuse, forget: memoryForget }[decision];
+    const { name, summary } = from;
+    return {
+      ...{ name, takes: "NOTE", summary, from },
+      run: (desk: Desk, words: readonly string[]) => decideNote(desk, decision, words),
+    };
+  }),
   page(sandbox),
   page(doctor),
   page(changelog),

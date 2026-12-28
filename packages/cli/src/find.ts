@@ -50,6 +50,10 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["gateway questions, gateway answer", () => import("./commands/gateway-questions.ts")],
   ["flags, flags set", () => import("./commands/flags.ts")],
   ["servers", () => import("./commands/servers-list.ts")],
+  [
+    "memory, memory show, memory find, memory confirm, memory refuse, memory forget",
+    () => import("./commands/memory.ts"),
+  ],
   ["learn, learn yes, learn on, learn off", () => import("./commands/learn.ts")],
   ["sandbox, sandbox open, sandbox close", () => import("./commands/sandbox.ts")],
   ["places add, places list, places remove", () => import("./commands/places.ts")],

@@ -147,6 +147,12 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
+| `memory` | what the harness may look into by itself, and the notes that it keeps of this project, those that wait for your yes first ([MEMORY.md](MEMORY.md#in-the-terminal)) |
+| `memory show NOTE` | one note, whole |
+| `memory find WORDS` | the notes that a run would find for these words |
+| `memory confirm NOTE` | your yes to a note that waits: it is shown, you are asked once, and it counts from then on |
+| `memory refuse NOTE` | your no to a note that waits. No answer uses it |
+| `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet |
