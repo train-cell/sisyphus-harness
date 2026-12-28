@@ -4,57 +4,92 @@ was taken out) is there too, and is called so."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Final
 from xml.etree.ElementTree import Element
 
-from harness_documents.lines import Lines
-from harness_documents.package import Package
+from harness_documents.lines import Lines, named
+from harness_documents.looks import NOTHING, Look, inherited, is_white
+from harness_documents.package import Package, beside, nearest
+from harness_documents.slides import drawn_elsewhere
 
-MAIN: Final = "word/document.xml"
-_WHITE: Final = frozenset({"FFFFFF", "FEFEFE"})
 _OFF: Final = frozenset({"0", "false", "off", "none"})
-
-
 # Half points. Nobody reads letters of two points.
 _TINY: Final = 4
+# What stands beside the text, and how one of it is called at its place in the text.
+_BESIDE: Final = (
+    ("header", "header of the pages", ""),
+    ("footer", "footer of the pages", ""),
+    ("footnotes", "footnotes", "note"),
+    ("endnotes", "endnotes", "endnote"),
+    ("comments", "comments", "comment"),
+)
+_PLACES: Final = {
+    "footnoteReference": "note",
+    "endnoteReference": "endnote",
+    "commentReference": "comment",
+}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class Styles:
     """What the styles of this file say, by their IDs: the level of a heading, and how letters are
     kept from the eye."""
 
     levels: dict[str, int] = field(default_factory=dict)
-    looks: dict[str, str] = field(default_factory=dict)
+    looks: dict[str, Look] = field(default_factory=dict)
+    # The style of a paragraph that names none.
+    usual: str = ""
+    # What holds for every letter of which no style says anything.
+    base: Look = NOTHING
+
+    def of_paragraph(self, paragraph: Element) -> Look:
+        own = _value(paragraph.find("pPr/pStyle"))
+        look = self.looks.get(own if own in self.looks else self.usual, NOTHING)
+        return look.over(self.base)
 
 
-def read(package: Package, lines: Lines) -> None:
-    styles = _styles(package.optional("word/styles.xml"))
-    body = package.xml(MAIN).find("body")
-    _blocks(Element("body") if body is None else body, lines, styles)
-    for start, title in (
-        ("word/header", "header of the pages"),
-        ("word/footer", "footer of the pages"),
-        ("word/footnotes", "footnotes"),
-        ("word/endnotes", "endnotes"),
-        ("word/comments.xml", "comments"),
-    ):
-        for name in sorted(one for one in package.names if one.startswith(start)):
+def read(package: Package, main: str, lines: Lines) -> None:
+    folder = main.rpartition("/")[0]
+    links = package.links(main)
+    styles = _styles(package.optional(beside(links, "styles", f"{folder}/styles.xml")))
+    body = package.xml(main).find("body")
+    _blocks([] if body is None else body, lines, styles)
+    drawn_elsewhere(package, main, lines)
+    for kind, title, word in _BESIDE:
+        linked = {link.path for link in links if link.kind == kind}
+        usual = {name for name in package.names if name.startswith(f"{folder}/{kind}")}
+        for name in sorted(linked or usual):
+            part = package.optional(name)
             inner = Lines()
-            _blocks(package.xml(name), inner, styles)
+            for one in [] if part is None else part:
+                _beside(one, word, inner, styles)
             if not inner.is_empty:
                 lines.title(title)
                 for line in filter(None, inner.text.splitlines()):
                     lines.add(line)
 
 
+def _beside(element: Element, word: str, lines: Lines, styles: Styles) -> None:
+    own = Lines()
+    _blocks([element], own, styles)
+    name = f"{word} {_short(element, 'id')}: " if word and element.get("main:id") else ""
+    for line in filter(None, own.text.splitlines()):
+        lines.add(name + line)
+        name = ""
+
+
 def _styles(styles: Element | None) -> Styles:
     """The style of a heading has another ID in each language of Word, and always the same name."""
     found = Styles()
+    if styles is None:
+        return found
+    found.base = _look(styles.find("docDefaults/rPrDefault/rPr"))
+    looks: dict[str, Look] = {}
     above: dict[str, str] = {}
-    for style in [] if styles is None else styles.iter("style"):
+    for style in styles.iter("style"):
         own = style.get("main:styleId", "")
         name = _value(style.find("name")).casefold()
         word, _, level = name.partition(" ")
@@ -62,53 +97,49 @@ def _styles(styles: Element | None) -> Styles:
             found.levels[own] = max(1, min(int(level[:3]), 6))
         elif name == "title":
             found.levels[own] = 1
-        found.looks[own] = _look(style.find("rPr"))
+        looks[own] = _look(style.find("rPr"))
         above[own] = _value(style.find("basedOn"))
-    for own, look in list(found.looks.items()):
-        seen = {own}
-        higher = above[own]
-        while not look and higher in above and higher not in seen:
-            seen.add(higher)
-            look, higher = found.looks[higher], above[higher]
-        found.looks[own] = look
+        is_usual = style.get("main:default", "0").casefold() not in _OFF
+        if is_usual and style.get("main:type", "paragraph") == "paragraph":
+            found.usual = own
+    found.looks = inherited(looks, above)
     return found
 
 
-def _look(about: Element | None) -> str:
-    """How letters are kept from the eye, in one word. Empty when they are not."""
+def _look(about: Element | None) -> Look:
     if about is None:
-        return ""
-    if _is_on(about.find("vanish")) or _is_on(about.find("webHidden")):
-        return "hidden"
-    if _value(about.find("color")).upper() in _WHITE:
-        return "white"
+        return NOTHING
+    hides = [one for one in (about.find("vanish"), about.find("webHidden")) if one is not None]
     size = _value(about.find("sz"))
-    is_tiny = size.isascii() and size.isdecimal() and int(size[:4]) <= _TINY
-    return "tiny" if is_tiny else ""
+    return Look(
+        any(map(_is_on, hides)) if hides else None,
+        is_white(_value(about.find("color"))),
+        int(size[:4]) <= _TINY if size.isascii() and size.isdecimal() else None,
+    )
 
 
-def _blocks(element: Element, lines: Lines, styles: Styles) -> None:
-    for block in element:
+def _blocks(blocks: Iterable[Element], lines: Lines, styles: Styles) -> None:
+    for block in blocks:
         if block.tag == "p":
-            text = "".join(_words(block, styles, _look_of(block, "pPr/pStyle", styles)))
+            text = "".join(_words(block, styles, styles.of_paragraph(block)))
             if text.strip():
                 lines.add(_mark(block, styles) + text)
         elif block.tag == "tbl":
-            for row in block.iter("tr"):
-                cells = [" ".join(_cell(cell, styles).split()) for cell in row if cell.tag == "tc"]
-                lines.add(f"| {' | '.join(cells)} |")
-        elif block.tag != "sectPr":
+            for row in nearest(block, "tr"):
+                cells = [_cell(cell, styles) for cell in nearest(row, "tc")]
+                said = f"| {' | '.join(cells)} |"
+                lines.add(named("hidden", said) if _is_on(row.find("trPr/hidden")) else said)
+        elif block.tag == "altChunk":
+            lines.add("[a part in another form, which is not read]")
+        elif block.tag not in ("sectPr", "Fallback"):
             # A control, a comment, a note: a box around more of the same.
             _blocks(block, lines, styles)
 
 
 def _cell(cell: Element, styles: Styles) -> str:
-    said = (_words(one, styles, _look_of(one, "pPr/pStyle", styles)) for one in cell.iter("p"))
-    return " ".join("".join(words) for words in said)
-
-
-def _look_of(element: Element, path: str, styles: Styles) -> str:
-    return styles.looks.get(_value(element.find(path)), "")
+    """A table in a cell stands there as its words, one after the other."""
+    said = ("".join(_words(one, styles, styles.of_paragraph(one))) for one in nearest(cell, "p"))
+    return " ".join(" ".join(said).split())
 
 
 def _mark(paragraph: Element, styles: Styles) -> str:
@@ -121,25 +152,29 @@ def _mark(paragraph: Element, styles: Styles) -> str:
     return "- " if about.find("numPr") is not None else ""
 
 
-def _words(element: Element, styles: Styles, look: str) -> Iterator[str]:
+def _words(element: Element, styles: Styles, look: Look) -> Iterator[str]:
     """`look`: how the letters of this paragraph are kept from the eye by its style."""
     for one in element:
         if one.tag == "r":
             yield from _run(one, styles, look)
+        elif one.tag == "p":
+            # A box of text has paragraphs of its own.
+            yield " "
+            yield from _words(one, styles, styles.of_paragraph(one))
+        elif one.tag == "moveFrom":
+            text = "".join(_words(one, styles, look))
+            yield named("moved away", text) if text.strip() else text
         # The second form of a drawing, for old programs, says the same once more.
         elif one.tag not in ("pPr", "Fallback"):
             yield from _words(one, styles, look)
 
 
-def _run(run: Element, styles: Styles, look: str) -> Iterator[str]:
+def _run(run: Element, styles: Styles, look: Look) -> Iterator[str]:
     text = "".join(_letters(run, styles))
-    about = run.find("rPr")
-    off = about.find("vanish") if about is not None else None
     # What a run says itself stands above its styles.
-    kept = _look(about) or _look_of(run, "rPr/rStyle", styles) or look
-    if kept == "hidden" and off is not None and not _is_on(off):
-        kept = ""
-    yield f"[{kept}: {text}]" if kept and text.strip() else text
+    by_name = styles.looks.get(_value(run.find("rPr/rStyle")), NOTHING)
+    kept = _look(run.find("rPr")).over(by_name).over(look).word
+    yield named(kept, text) if kept and text.strip() else text
 
 
 def _letters(run: Element, styles: Styles) -> Iterator[str]:
@@ -147,19 +182,37 @@ def _letters(run: Element, styles: Styles) -> Iterator[str]:
         if one.tag == "t":
             yield one.text or ""
         elif one.tag == "delText":
-            yield f"[deleted: {one.text or ''}]"
-        elif one.tag in ("tab", "br", "cr"):
+            yield named("deleted", one.text or "")
+        elif one.tag in ("tab", "br", "cr", "ptab"):
             yield " "
         elif one.tag == "noBreakHyphen":
             yield "-"
+        elif one.tag in _PLACES:
+            yield f"[{_PLACES[one.tag]} {_short(one, 'id')}]"
+        elif one.tag == "sym":
+            yield f"[sign {_short(one, 'char')} of {_short(one, 'font')}]"
+        elif one.tag == "fldChar":
+            box = one.find("ffData/checkBox")
+            if box is not None:
+                tick = box.find("checked")
+                yield "[x]" if _is_on(box.find("default") if tick is None else tick) else "[ ]"
+        elif one.tag == "ruby":
+            # The reading that stands above the letters says the same once more.
+            for base in one.iter("rubyBase"):
+                yield from _words(base, styles, NOTHING)
         elif one.tag in ("drawing", "pict", "object"):
             yield "[picture]" if one.tag != "object" else "[embedded file]"
-            yield from (f" {word}" for word in _words(one, styles, ""))
+            yield from _words(one, styles, styles.base)
         elif one.tag == "AlternateContent":
             chosen = one.find("Choice")
             yield from _letters(chosen if chosen is not None else one, styles)
         elif one.tag == "Fallback":
             yield from _letters(one, styles)
+
+
+def _short(element: Element, name: str) -> str:
+    """A name or a number. Anybody can write there, so only a short word is taken."""
+    return re.sub(r"[^\w -]", "", element.get(f"main:{name}", ""))[:40] or "?"
 
 
 def _value(element: Element | None) -> str:

@@ -14,10 +14,11 @@ MOST_BYTES: Final = 32 << 20
 _ZIP: Final = b"PK\x03\x04"
 # What older versions of Office write, and also a file that is closed with a password.
 _OLD: Final = b"\xd0\xcf\x11\xe0"
-_KINDS: Final[tuple[tuple[str, Callable[[Package, Lines], None]], ...]] = (
-    (word.MAIN, word.read),
-    (sheets.MAIN, sheets.read),
-    (slides.MAIN, slides.read),
+# The part with which each begins, where it usually lies.
+_KINDS: Final[tuple[tuple[str, Callable[[Package, str, Lines], None]], ...]] = (
+    ("word/document.xml", word.read),
+    ("xl/workbook.xml", sheets.read),
+    ("ppt/presentation.xml", slides.read),
     (open_document.MAIN, open_document.read),
 )
 
@@ -30,7 +31,7 @@ def text_of(data: bytes) -> tuple[str, list[str]]:
         if data.startswith(_ZIP):
             package = Package(data)
             notes += _beside(package)
-            _reader(package)(package, lines)
+            _read(package, lines)
         # What a mail or a browser has written before it does not matter to any reader.
         elif pdf.MARK in data[:1024]:
             notes += pdf.read(data, lines)
@@ -47,11 +48,23 @@ def text_of(data: bytes) -> tuple[str, list[str]]:
     return lines.text, notes
 
 
-def _reader(package: Package) -> Callable[[Package, Lines], None]:
-    for main, read in _KINDS:
-        if main in package.names:
-            return read
-    raise DocumentFailure("ERR_DOCUMENT_KIND", "it is a zip and no document that can be read here")
+def _read(package: Package, lines: Lines) -> None:
+    """Office opens the part that the file names as its beginning, whatever lies below the usual
+    name. So this one is read, or the model would have another text than the person."""
+    named = [link.path for link in package.links("") if link.kind == "officeDocument"]
+    found = []
+    for usual, read in _KINDS:
+        folder = f"{usual.partition('/')[0]}/"
+        for main in [path for path in named if path.startswith(folder)] if named else [usual]:
+            if main in package.names:
+                found.append((read, main))
+    if not found:
+        why = "it is a zip and no document that can be read here"
+        raise DocumentFailure("ERR_DOCUMENT_KIND", why)
+    if len(found) > 1:
+        raise broken("it is more than one document, and each program would show another one")
+    read, main = found[0]
+    read(package, main, lines)
 
 
 def _unknown(data: bytes) -> DocumentFailure:
@@ -65,10 +78,15 @@ def _unknown(data: bytes) -> DocumentFailure:
 def _beside(package: Package) -> list[str]:
     found: list[str] = []
     names = [name.casefold() for name in package.names]
-    if any(name.endswith("vbaproject.bin") or name.startswith("basic/") for name in names):
+    if any(
+        name.endswith("vbaproject.bin") or name.startswith("basic/") or "/macrosheets/" in name
+        for name in names
+    ):
         found.append("it has macros: none was run, and their text is not here")
     if any("/embeddings/" in name for name in names):
         found.append("it has other files inside, which are not read")
     if any("/externallinks/" in name for name in names):
         found.append("it points to other files, which are not read")
+    if package.has_twins:
+        found.append("two of its parts have one name, so another program can show another text")
     return found

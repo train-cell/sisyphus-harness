@@ -52,11 +52,19 @@ def run(text: str, about: str = "") -> str:
     return f'<w:r>{given}<w:t xml:space="preserve">{text}</w:t></w:r>'
 
 
-def links(targets: Mapping[str, str]) -> str:
+def links(targets: Mapping[str, tuple[str, str]]) -> str:
+    """What a part points to: the kind and the place of each, by its ID."""
     inner = "".join(
-        f'<Relationship Id="{name}" Target="{target}"/>' for name, target in targets.items()
+        f'<Relationship Id="{name}" Type="{LINKS}/{kind}" Target="{target}"/>'
+        for name, (kind, target) in targets.items()
     )
     return f'<Relationships xmlns="{_OFFICE}/package/2006/relationships">{inner}</Relationships>'
+
+
+def more(data: bytes, parts: Mapping[str, str | bytes]) -> bytes:
+    """The same document with these parts, beside its own or in their place."""
+    with zipfile.ZipFile(io.BytesIO(data)) as old:
+        return zipped({name: old.read(name) for name in old.namelist()} | dict(parts))
 
 
 def xlsx(
@@ -68,7 +76,7 @@ def xlsx(
     states: Mapping[str, str] | None = None,
 ) -> bytes:
     """The rows of each sheet by its name."""
-    states = states or {}
+    states, count = states or {}, len(sheets)
     listed = "".join(
         f'<sheet name="{name}" sheetId="{at}" r:id="r{at}"'
         f"{f' state="{states[name]}"' if name in states else ''}/>"
@@ -78,7 +86,7 @@ def xlsx(
         "xl/workbook.xml": f'<workbook xmlns="{SHEET}" xmlns:r="{LINKS}">{about}'
         f"<sheets>{listed}</sheets></workbook>",
         "xl/_rels/workbook.xml.rels": links(
-            {f"r{at}": f"worksheets/sheet{at}.xml" for at in range(1, len(sheets) + 1)}
+            {f"r{at}": ("worksheet", f"worksheets/sheet{at}.xml") for at in range(1, count + 1)}
         ),
     }
     for at, rows in enumerate(sheets.values(), start=1):
@@ -102,14 +110,14 @@ def pptx(slides: list[str], notes: Mapping[int, str], *, order: list[int] | None
         "ppt/presentation.xml": f"<p:presentation {spaces}><p:sldIdLst>{shown}</p:sldIdLst>"
         "</p:presentation>",
         "ppt/_rels/presentation.xml.rels": links(
-            {f"s{at}": f"slides/slide{at}.xml" for at in range(1, count + 1)}
+            {f"s{at}": ("slide", f"slides/slide{at}.xml") for at in range(1, count + 1)}
         ),
     }
     for at, slide in enumerate(slides, start=1):
         parts[f"ppt/slides/slide{at}.xml"] = slide.replace("<p:sld", f"<p:sld {spaces}", 1)
     for at, text in notes.items():
         parts[f"ppt/slides/_rels/slide{at}.xml.rels"] = links(
-            {"n": f"../notesSlides/notesSlide{at}.xml"}
+            {"n": ("notesSlide", f"../notesSlides/notesSlide{at}.xml")}
         )
         number = '<a:fld type="slidenum"><a:t>7</a:t></a:fld>'
         parts[f"ppt/notesSlides/notesSlide{at}.xml"] = (
@@ -199,7 +207,7 @@ def pdf(
             f"{first + 2 * nth + 1} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>".encode(),
             _stream(words.encode()),
         ]
-    return _numbered(objects, trailer)
+    return numbered(objects, trailer)
 
 
 def _stream(data: bytes, about: str = "") -> bytes:
@@ -210,7 +218,7 @@ def packed(data: bytes) -> bytes:
     return _stream(zlib.compress(data, 9), "/Filter /FlateDecode")
 
 
-def _numbered(objects: list[bytes], trailer: str) -> bytes:
+def numbered(objects: list[bytes], trailer: str) -> bytes:
     out, places = bytearray(b"%PDF-1.7\n"), []
     for number, body in enumerate(objects, 1):
         places.append(len(out))

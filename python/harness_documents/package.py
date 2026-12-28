@@ -8,6 +8,7 @@ import posixpath
 import re
 import zipfile
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Final
 from xml.etree.ElementTree import Element, TreeBuilder
 from xml.parsers import expat
@@ -24,8 +25,19 @@ MOST_ELEMENTS: Final = 4_000_000
 MOST_AT_ONCE: Final = 1_000_000
 DEEPEST: Final = 400
 _PIECE: Final = 1 << 16
+_PLAIN_NAME: Final = re.compile(r"[A-Za-z0-9_./-]{1,80}")
 
 type Each = Mapping[str, Callable[[Element], None]]
+
+
+@dataclass(frozen=True, slots=True)
+class Link:
+    """From one part of an Office file to another one inside of it. `kind` is one word, for example
+    `styles`."""
+
+    own: str
+    kind: str
+    path: str
 
 
 class Package:
@@ -40,6 +52,8 @@ class Package:
         if any(one.flag_bits & 1 for one in members):
             raise broken("it is closed with a password")
         self._members = {one.filename: one for one in members}
+        # Programs differ in which of two they open. For Office a large letter is a small one.
+        self.has_twins = len({one.filename.casefold() for one in members}) < len(members)
         self._left = MOST_UNPACKED
         self._elements = MOST_ELEMENTS
 
@@ -56,16 +70,16 @@ class Package:
                     used += len(piece)
                     self._left -= len(piece)
                     if used > most or self._left < 0:
-                        raise too_large(f"{name} is larger than a document may be")
+                        raise too_large(f"{called(name)} is larger than a document may be")
                     yield piece
         except KeyError as problem:
-            raise broken(f"{name} is missing in it") from problem
+            raise broken(f"{called(name)} is missing in it") from problem
         except (zipfile.BadZipFile, EOFError, OSError, NotImplementedError, ValueError) as problem:
-            raise broken(f"{name} is damaged in it") from problem
+            raise broken(f"{called(name)} is damaged in it") from problem
         except Exception as problem:
             # `zlib.error` and what other ways to pack have of their own.
             if type(problem).__module__ in ("zlib", "_lzma", "_bz2"):
-                raise broken(f"{name} is damaged in it") from problem
+                raise broken(f"{called(name)} is damaged in it") from problem
             raise
 
     def xml(self, name: str, each: Each | None = None) -> Element:
@@ -81,18 +95,30 @@ class Package:
     def optional(self, name: str) -> Element | None:
         return self.xml(name) if name in self._members else None
 
-    def links(self, name: str) -> dict[str, str]:
-        """What a part of an Office file points to inside of the file, by the ID of the link."""
+    def links(self, name: str) -> list[Link]:
+        """What a part of an Office file points to in the same file. The empty name is the file."""
         folder, _, own = name.rpartition("/")
         found = self.optional(f"{folder}/_rels/{own}.rels" if folder else f"_rels/{own}.rels")
-        inside: dict[str, str] = {}
+        inside: list[Link] = []
         for one in [] if found is None else found:
             if one.get("TargetMode") == "External":
                 continue
             target = one.get("Target", "")
             path = target.lstrip("/") if target.startswith("/") else posixpath.join(folder, target)
-            inside[one.get("Id", "")] = posixpath.normpath(path)
+            kind = one.get("Type", "").rpartition("/")[2]
+            inside.append(Link(one.get("Id", ""), kind, posixpath.normpath(path)))
         return inside
+
+
+def called(name: str) -> str:
+    """How a refusal names a part. Whoever made the file has chosen the name, and a refusal is read
+    as words of ours."""
+    return name if _PLAIN_NAME.fullmatch(name) else "one of its parts"
+
+
+def beside(links: list[Link], kind: str, usual: str) -> str:
+    """The one part of this kind. The program of a person goes by the link and not by the name."""
+    return next((link.path for link in links if link.kind == kind), usual)
 
 
 class _Tree:
@@ -100,7 +126,7 @@ class _Tree:
     last word of that list in front (`relationships:id`), because one word can stand there twice."""
 
     def __init__(self, name: str, each: Each, room: int) -> None:
-        self._name = name
+        self._name = called(name)
         self._each = each
         self.room = room
         self._builder = TreeBuilder()
@@ -156,6 +182,15 @@ class _Tree:
 
     def _says(self, text: str) -> None:
         self._builder.data(text)
+
+
+def nearest(element: Element, tag: str) -> Iterator[Element]:
+    """The elements of this kind below this one, and none that lies in another one of them."""
+    for one in element:
+        if one.tag == tag:
+            yield one
+        else:
+            yield from nearest(one, tag)
 
 
 def _attribute(name: str) -> str:
