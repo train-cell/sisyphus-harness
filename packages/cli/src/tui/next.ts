@@ -11,8 +11,9 @@ import { shortId } from "../runs.ts";
 import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
+import { fullCopy } from "../work/bring.ts";
 import { outsideTools } from "../work/browser.ts";
-import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
+import { type Copy, dropCopy, leftOut } from "../work/copy.ts";
 import { isOn, maySchedule, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
@@ -63,10 +64,13 @@ export async function startNext(given: Given): Promise<Next | null> {
     if (mode !== "worktree" || hasCopy) return project;
     const { repo_root } = await system.call("ledger.session_get", { session_id: sessionId });
     const from = project.ref.root;
+    const name = shortId({ run_id: runId });
+    const full = await fullCopy({ appHome, env }, project, name, repo_root ?? from);
     copy = {
       from,
-      made: await copyFor(project, shortId({ run_id: runId }), env, repo_root ?? from),
+      made: full.copy,
     };
+    for (const text of full.notes) note(text);
     const left = leftOut(project);
     if (left !== null) note(left);
     note(`it works in ${copy.made.folder} on the branch ${copy.made.branch}`);

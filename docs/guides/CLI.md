@@ -55,6 +55,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
 | `commit-words [BASE]` | proposes the words of a commit from what is staged, or with BASE those of a pull request. It commits nothing |
+| `copies NAME` | what each new copy of the project gets although git does not know it, such as `node_modules`. See [What a copy of the project has](#what-a-copy-of-the-project-has) |
 | `ci-file PLACE` | prints a file with which a model reads each pull request. PLACE is `github` or `gitlab`. See [CI](CI.md) |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
@@ -337,6 +338,23 @@ below your project. A script can still write over a file that `.gitignore` leave
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
 
+### What a copy of the project has
+
+With `--mode worktree`, in the parts of a task, in a fork with `--files` and when a lesson is tried, the work is done in a copy of the project that begins
+with a commit. What git leaves out is not in it, and a run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and
+you read a line about it. Name such a folder once, and each new copy gets its own:
+
+```bash
+sisyphus copies node_modules
+sisyphus copies                          # what the copies of this project get
+sisyphus copies --remove node_modules
+```
+
+A name without a slash is meant in every folder of the project, as in `.gitignore`. What a run changes in its copy changes nothing in your project. On a
+disk that can do that, as that of a Mac, the bytes are shared until somebody changes them. What a commit has of such a folder stays as the commit has it.
+Files with the names of keys, such as `.env`, never go into a copy. The names stand in `config/copies.json` in the folder of the program and never in the
+project, because that one can be written by a stranger.
+
 ### Several tasks from a file: `run --batch`
 
 A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode`, `checks`, `project` (a folder, counted from the
@@ -484,8 +502,7 @@ Add the option --quick:
 
 **Where they work.** Parts and scripts work in copies of the project, which begin with your last commit. A part that was tested joins the
 others on one branch, `sisyphus/` with a short name, and your own files stay as they are. When the task has ended, look at the branch and take it over
-with git as usual. A copy has nothing that git does not know, so also no `node_modules`: a test that needs them has to install them first,
-and a run has no network. With `--plan-first` everybody works in your project, one after the other.
+with git as usual. A copy has nothing that git does not know, so also no `node_modules`, unless [you have named it](#what-a-copy-of-the-project-has). With `--plan-first` everybody works in your project, one after the other.
 
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
@@ -895,6 +912,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
 | `config/sandbox.json` | the folders that commands may use |
+| `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |

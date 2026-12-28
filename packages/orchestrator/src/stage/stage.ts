@@ -33,6 +33,13 @@ export interface Kept {
 
 export type Tried = { readonly commit: string } | { readonly conflicts: readonly string[] };
 
+/** What each copy gets although no commit has it, such as the folder in which a tool keeps what the tests need. */
+export interface Filler {
+  readonly into: (folder: string, signal?: AbortSignal) => Promise<void>;
+  /** Those of the ignored names in a copy which are somebody's work, and not what `into` has brought. */
+  readonly made: (folder: string, ignored: readonly string[]) => Promise<readonly string[]>;
+}
+
 const OURS = [
   ["core.hooksPath", "/dev/null"],
   ["commit.gpgSign", "false"],
@@ -72,11 +79,13 @@ export class Stage {
   readonly folder: string;
   readonly branch: string;
   readonly #git: GitRunner;
+  readonly #filler: Filler | null;
 
-  constructor(folder: string, branch: string) {
+  constructor(folder: string, branch: string, filler: Filler | null = null) {
     this.folder = folder;
     this.branch = branch;
     this.#git = inLine(writerIn(folder));
+    this.#filler = filler;
   }
 
   /** Where the copy for this try of a part will be, beside the stage. It makes nothing. */
@@ -85,8 +94,15 @@ export class Stage {
     return { folder: `${this.folder}-${name}`, branch: `${this.branch}-${name}` };
   }
 
-  async copy({ folder, branch, base }: Copy): Promise<void> {
+  async copy({ folder, branch, base }: Copy, signal?: AbortSignal): Promise<void> {
     await this.#git(["worktree", "add", "--quiet", "-b", branch, "--", folder, base]);
+    await this.#filler?.into(folder, signal);
+  }
+
+  /** What a worker has made in its copy and git ignores there. It is in no commit, and it goes with the copy. */
+  async ignoredWork(copy: Pick<Copy, "folder">): Promise<readonly string[]> {
+    const ignored = await ignoredIn(copy);
+    return this.#filler === null ? ignored : this.#filler.made(copy.folder, ignored);
   }
 
   /** Takes a copy away. What is in no commit makes git refuse that. The branch stays, and with it the work. */
