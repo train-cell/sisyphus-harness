@@ -108,7 +108,7 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
 - Show who works for a run: its helpers, and whoever does a part of it, plans or judges. Each one stands there with what it was asked, what it does now
   or how it ended, its time and its cost, and leads to its own page. The numbers are those of `/helpers` in the terminal. An agent hears nothing of you there.
-  While it works, the list is up to three seconds old. A cost that nobody knows is said so, and a model without a price is never shown as $0.
+  While it works, the list is up to three seconds old. When nobody knows what one costs, or its model has no price, the list says that and shows no amount.
 - Give pictures along with a task or a message: paste one into the field, drop it there, or choose it with "Add a picture". PNG and JPEG, 8 MB each
   and eight for one message. The server looks at each one, makes it anew from its points as `/paste` in the terminal does ([CLI.md](CLI.md), "Pictures"),
   and says before you send when the model of the conversation gets none. One press takes a picture out again.
