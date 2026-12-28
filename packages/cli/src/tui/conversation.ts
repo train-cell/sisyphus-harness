@@ -36,9 +36,9 @@ export async function findConversation(system: KernelClient, typed: string): Pro
     sessionId: session_id,
     runs,
     before: isFork ? await earlier(system, session_id, "") : null,
-    // The ends of jobs and the lines of watched jobs go to the run, not to the person: they are not words that wait for her.
+    // The ends of jobs, the lines of watched jobs and what helpers say go to the run: they are no words of the person that wait.
     waiting: waiting.flatMap(({ id, text, kind }) =>
-      kind === "job" || kind === "watch" ? [] : [{ id, text, kind }],
+      kind === "steer" || kind === "queue" ? [{ id, text, kind }] : [],
     ),
   };
 }

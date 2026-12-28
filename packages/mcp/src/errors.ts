@@ -6,7 +6,7 @@ import {
   McpHttpError,
   McpTimeoutError,
 } from "@earendil-works/pi-mcp";
-import { byForm, oneLine } from "@harness/tools";
+import { byForm, oneLine, ToolError } from "@harness/tools";
 
 const MAX_WORDS = 500;
 
@@ -28,6 +28,8 @@ export function failureOf(error: unknown): Failure {
   if (error instanceof McpTimeoutError) return { kind: "timeout" };
   if (error instanceof McpAbortError) return { kind: "stopped" };
   const text = wordsOf(error);
+  if (error instanceof ToolError && error.code === "ERR_MCP_SIGN_IN")
+    return { kind: "refused", text };
   if (error instanceof McpHttpError && REFUSED.includes(error.status))
     return { kind: "refused", text };
   if (error instanceof McpError) {

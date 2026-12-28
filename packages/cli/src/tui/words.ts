@@ -12,6 +12,9 @@ import type { Contract } from "./task.ts";
 
 export { spelledIn };
 
+/** Why the words for a run whose contract has no servers cannot name one. */
+export const NO_SERVERS = "this conversation has no servers";
+
 /** Every text that can be sent by its name. */
 export async function textsOf(root: string | undefined, appHome: string): Promise<OwnText[]> {
   const own = await readOwn(appHome);
@@ -47,6 +50,8 @@ export async function contractFor(
   around: {
     readonly env: Io["env"];
     readonly appHome: string;
+    /** What the person has switched off for the tasks of the conversation. */
+    readonly offServers: readonly string[];
     /** Who does it, and so to whom the words may go, and whether that model may use the browser or propose a job. */
     readonly choose: (
       goal: string,
@@ -56,7 +61,9 @@ export async function contractFor(
   },
 ): Promise<Contract> {
   const { root } = last.project;
-  const { goal } = await spelledIn(text, root, around.appHome);
+  const hasServers = last.tool_classes.includes("mcp");
+  const servers = { none: hasServers ? null : NO_SERVERS, off: around.offServers };
+  const { goal } = await spelledIn(text, root, around.appHome, servers);
   const chosen = await around.choose(goal);
   const found = { ...(await projectAt(root, around.env)), ref: last.project };
   const project = await around.inCopy(found);
@@ -73,6 +80,6 @@ export async function contractFor(
     ...chosen,
     caps,
     scope,
-    hasServers: last.tool_classes.includes("mcp"),
+    hasServers,
   });
 }

@@ -30,6 +30,7 @@ import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
+import { TaskServers } from "./task-servers.ts";
 import { useOfTask } from "./task-use.ts";
 
 type Lines = Pick<EventLines, "show" | "endText">;
@@ -40,6 +41,8 @@ export interface Stage extends Lines {
   begins(job: Job): Promise<void>;
   /** The run has ended, and another model goes on with the task. */
   goesOver(notice: string): Promise<void>;
+  /** The servers of the task, for a person who wants to see or to switch one while it works. */
+  hasServers?(servers: TaskServers): void;
   /** The task has its result, and this is what the harness still does of its own. Whatever the person does next ends it. */
   afterwards(work: Afterwards): void;
   readonly sitting: Sitting;
@@ -70,11 +73,12 @@ export async function attend(
 ): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
-  const word = new PersonsWord();
   // What the task may wait is counted once, whoever goes on with it.
-  const waits = surface.assigned?.waits ?? new LimitWaits(first.waitForLimitMs);
+  const { waits = new LimitWaits(first.waitForLimitMs) } = surface.assigned ?? {};
+  const task = { ...ofTask(first), waits };
+  stage?.hasServers?.(task.servers);
   for (let job = first; ; ) {
-    const { result, model } = await oneRun(surface, job, word, waits);
+    const { result, model } = await oneRun(surface, job, task);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
     const next =
@@ -85,7 +89,7 @@ export async function attend(
       if (next !== null && "why" in next)
         output.note(look.quiet(`· nobody takes over: ${next.why}`));
       const { receipt } = result;
-      const around = await aroundOf(surface, job, { word, waits });
+      const around = await aroundOf(surface, job, task);
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
@@ -126,11 +130,24 @@ async function learnFrom(surface: Surface, first: Job, model: KnownModel): Promi
   else stage.afterwards(learn);
 }
 
+/** What all runs of a task have together, whoever does them. */
+export interface OfTask {
+  readonly word: PersonsWord;
+  readonly waits: LimitWaits;
+  readonly servers: TaskServers;
+}
+
+export const ofTask = (job: Job): OfTask => ({
+  word: new PersonsWord(),
+  waits: new LimitWaits(job.waitForLimitMs),
+  servers: new TaskServers(job.withoutServers),
+});
+
 /** What a run and every agent below it get from this surface. */
 async function aroundOf(
   surface: Surface,
   job: Job,
-  { word, waits }: { readonly word: PersonsWord; readonly waits: LimitWaits },
+  { word, waits, servers }: OfTask,
   lines?: Lines,
 ): Promise<Around> {
   const { output, kernel, look, stage } = surface;
@@ -148,7 +165,7 @@ async function aroundOf(
     },
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
-    waits,
+    ...{ waits, servers },
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined ? {} : { effort }),
     ...(setOnce === undefined ? {} : { setOnce }),
@@ -182,8 +199,7 @@ function goalOf(
 export async function oneRun(
   surface: Surface,
   job: Job,
-  word: PersonsWord,
-  waits = new LimitWaits(job.waitForLimitMs),
+  task: OfTask,
 ): Promise<{ readonly result: WorkResult; readonly model: KnownModel }> {
   const { io, output, kernel, look, stage } = surface;
   const { run } = job.grant;
@@ -194,7 +210,7 @@ export async function oneRun(
 
   // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
   const lines = stage ?? new EventLines(output, look, false);
-  const plain = await aroundOf(surface, job, { word, waits }, lines);
+  const plain = await aroundOf(surface, job, task, lines);
   // The run and its helpers can ask at the same time, and one person sits here.
   const asking = { ...plain.asking, sitting: inTurn(plain.asking.sitting) };
   // Another model that may go on is no reason to wait, unless the person has said that this one waits.
@@ -235,14 +251,12 @@ export async function oneRun(
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
       attachments: job.attachments !== false,
-      ...(job.withoutServers === undefined || job.withoutServers.length === 0
-        ? {}
-        : { withoutServers: job.withoutServers }),
       helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
+      ...(job.asksNobody === undefined ? {} : { asksNobody: job.asksNobody }),
       ...(job.route?.from === undefined ? {} : { from: job.route.from }),
     };
     const { team: given, route, planner = model.name } = job;
@@ -316,7 +330,7 @@ async function tell(
       receiptText(receipt, look, nearLimits),
     );
   }
-  if (answerTo !== undefined) await writeAnswer(answerTo, answer, { output, look });
+  const isKept = answerTo === undefined || (await writeAnswer(answerTo, answer, { output, look }));
   if (seen !== null) output.note(secondLookText(seen, look));
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;
@@ -331,5 +345,6 @@ async function tell(
     );
     if (exit !== EXIT.success) return EXIT.personNeeded;
   }
-  return exit;
+  // A program would read a file that is not the answer, or none.
+  return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;
 }

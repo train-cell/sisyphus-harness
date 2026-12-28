@@ -17,6 +17,7 @@ import { ALL_OFF, byForm, KernelTools, RunTools, ToolRegistry } from "@harness/t
 import type { Look } from "../show/look.ts";
 import { RunApprover, type Sitting } from "./approver.ts";
 import { giveUp, newRunId } from "./begin.ts";
+import { GitCommits } from "./commit.ts";
 
 export interface Bang {
   readonly command: string;
@@ -135,6 +136,7 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
         record: store,
         settings: ALL_OFF,
         approver,
+        ...(mode === "plan" ? {} : { commits: new GitCommits(project.root) }),
       });
       try {
         const outcome = await tools.ofPerson(

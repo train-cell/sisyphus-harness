@@ -18,8 +18,8 @@ export interface EnsureOptions {
   /** The kernel binary. Defaults to the value of HARNESS_KERNEL_BIN. */
   readonly binary?: string;
   /**
-   * How long to wait for the socket after a start. Default one minute, or ten seconds after the started program has
-   * ended: it could not start, or another kernel holds the lock and comes up in these seconds.
+   * How long to wait for the socket after a start. Default one minute. A program that has ended and said why is not waited for. After one
+   * that has ended for another kernel, which holds the lock or runs already, that one has ten seconds to answer.
    */
   readonly deadlineMs?: number;
   /**
@@ -50,6 +50,8 @@ const POLL_MS = 50;
 /** More than a refusal of the kernel has. The refusal is the last thing that it says. */
 const LONGEST_WORDS = 4_096;
 const LONGEST_REASON = 500;
+/** What a kernel says that was too late (`crates/harness-kernel/src/cli.rs`): the one with the lock may only be slow, for example with a large ledger. */
+const OTHER_HAS_THE_LOCK = /^another instance holds the lock/;
 
 /** One start per app home at a time in this process; keyed by the resolved path. */
 const flights = new Map<string, Promise<KernelInfo>>();
@@ -106,21 +108,25 @@ async function started(
   const idleExit = options.idleExitSeconds ?? DEFAULT_IDLE_EXIT_SECONDS;
   const child = start(binary, ["--app-home", appHome, "--idle-exit", String(idleExit)]);
   const begun = Date.now();
-  let isOver = false;
+  /** How the program has ended, when nothing of its own says it. Null while it runs. */
+  const end: { how: string | null } = { how: null };
   let until = begun + (options.deadlineMs ?? DEFAULT_START_DEADLINE_MS);
-  const ended = () => {
-    isOver = true;
+  child.once("exit", (_code, signal) => {
+    end.how = signal === null ? "" : `the system or somebody has ended it (${signal})`;
     until = Math.min(until, Date.now() + ENDED_DEADLINE_MS);
-  };
-  child.once("exit", ended);
-  child.once("error", ended);
+  });
+  child.once("error", (error) => {
+    end.how = `its program cannot be run: ${error.message}`;
+  });
 
   for (;;) {
+    // Before the look at the socket: another kernel can have come up while this one ended. What one says that still runs is no reason.
+    const reason = end.how === null ? "" : reasonIn(words) || end.how;
+    const isRefused = reason !== "" && !OTHER_HAS_THE_LOCK.test(reason);
     const up = await probe(appHome);
     if (up !== null) return { ...up, started: true };
-    if (Date.now() >= until) {
+    if (isRefused || Date.now() >= until) {
       const waitedMs = Date.now() - begun;
-      const reason = isOver ? reasonIn(words) : "";
       throw new KernelError({
         code: "ERR_KERNEL_START",
         message:
@@ -208,7 +214,7 @@ function reasonIn(words: number | null): string {
     .slice(0, LONGEST_REASON);
 }
 
-/** A start that outlives this process. A failed start shows as a socket that never answers, so its error is ignored. */
+/** A start that outlives this process. Its error is heard by whoever waits for the socket, and by nobody after that. */
 function detachedSpawn(binary: string, args: string[], words: number | null): ChildProcess {
   const stdio = ["ignore", "ignore", words ?? "ignore"] as const;
   const child = spawn(binary, args, { stdio: [...stdio], detached: true });

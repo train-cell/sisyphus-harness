@@ -18,23 +18,44 @@ const run = promisify(execFile);
 /** How often a question is asked once more whose git somebody else has ended. */
 const MOST_AGAIN = 3;
 /** The commands here that write are begun once. */
-const WRITES: readonly string[] = ["worktree", "branch"];
+const WRITES: readonly string[] = [
+  ...["worktree", "branch", "add", "write-tree", "commit-tree", "update-ref"],
+];
 
 /** When git is ended before it has answered. */
 export interface GitLimits {
   /** Nobody waits for the answer any more. */
   readonly signal?: AbortSignal;
-  /** Milliseconds for each question. Without them git may take as long as it wants. */
+  /** Milliseconds for each command. Without them a question has a minute, and a change as long as it takes. */
   readonly timeout?: number;
+  /** Another index or another place for new objects, for whoever only wants to see what a change would be. */
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+/** A disk that is far away, or a settings file that nobody writes, can hold git for ever, and the task with it. */
+const QUESTION_MS = 60_000;
+/** The commands that change nothing. One that is not here may leave half a change when it is ended in the middle. */
+const QUESTIONS: ReadonlySet<string> = new Set([
+  ...["status", "diff", "log", "show", "config", "ls-files", "ls-tree", "cat-file"],
+  ...["rev-parse", "rev-list", "merge-base", "for-each-ref", "check-ignore", "check-attr"],
+]);
+
+/** The limits of this command: those that were given, and else those of its kind. */
+export function limitsOf(args: readonly string[], given: GitLimits): GitLimits {
+  let at = 0;
+  // What stands before the command: `-c` with its setting, and options that are whole in themselves.
+  while (args[at]?.startsWith("-") === true) at += args[at] === "-c" ? 2 : 1;
+  return QUESTIONS.has(args[at] ?? "") ? { timeout: QUESTION_MS, ...given } : given;
 }
 
 /** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
-export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
+export function gitIn(folder: string, { env = {}, ...limits }: GitLimits = {}): GitRunner {
   const git = async (
     args: readonly string[],
     more: Readonly<Record<string, string>> = {},
     again = MOST_AGAIN,
   ): Promise<string> => {
+    const own = limitsOf(args, limits);
     try {
       const { stdout } = await run(
         "git",
@@ -43,10 +64,10 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
           // A repository can say that a part of it lies elsewhere, and name the program that gets it.
           env: {
             ...outside(),
-            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...more },
+            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...env, ...more },
           },
           maxBuffer: 64 << 20,
-          ...limits,
+          ...own,
         },
       );
       return stdout;
@@ -62,8 +83,8 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
       )
         return git(args, more, again - 1);
       // Ended by the time limit. The error itself only repeats the whole command.
-      if (killed === true && code === null && limits.timeout !== undefined)
-        throw new Error(`git gave no answer within ${limits.timeout / 1_000} s`);
+      if (killed === true && code === null && own.timeout !== undefined)
+        throw new Error(`git gave no answer within ${own.timeout / 1_000} s`);
       if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
         throw Object.assign(new Error("the answer of git is longer than 64 MB"), { code });
       throw error;

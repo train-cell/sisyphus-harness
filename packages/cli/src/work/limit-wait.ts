@@ -82,7 +82,11 @@ export interface WaitAsking {
 /** The waits of one task, for all its agents together: when several of them wait for the same limit, it is one wait. */
 export class LimitWaits {
   #left: number;
+  /** The end of the last limit for which the task may wait. */
   #until = 0;
+  /** The end of the last one for which the person has said no. */
+  #refused = 0;
+  #last: Promise<unknown> = Promise.resolve();
   readonly #isSaid: boolean;
 
   constructor(mostMs: number | undefined) {
@@ -90,7 +94,14 @@ export class LimitWaits {
     this.#isSaid = mostMs !== undefined;
   }
 
-  async may(
+  /** One after the other: agents that wait for the same limit at the same time are one question for the person. */
+  may(wait: LimitWait, asking: WaitAsking): Promise<boolean> {
+    const mine = this.#last.then(() => this.#may(wait, asking));
+    this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  }
+
+  async #may(
     { untilMs, waitMs, fits }: LimitWait,
     { note, ask, language = "en" }: WaitAsking,
   ): Promise<boolean> {
@@ -107,7 +118,13 @@ export class LimitWaits {
       this.#until = Math.max(this.#until, untilMs);
       return true;
     }
-    if (ask !== null) return ask(words.may(untilText(untilMs, waitMs, language)), holds);
+    if (ask !== null) {
+      if (untilMs <= this.#refused) return false;
+      const yes = await ask(words.may(untilText(untilMs, waitMs, language)), holds);
+      if (yes) this.#until = Math.max(this.#until, untilMs);
+      else this.#refused = untilMs;
+      return yes;
+    }
     note(`${holds}. ${this.#isSaid ? `${words.over} ` : ""}${words.alone}`);
     return false;
   }

@@ -1,5 +1,5 @@
 /** The receipt of a run in words (plan H1). What is not known is called unknown, never zero. */
-import { OPINION } from "@harness/orchestrator";
+import { isOpinion } from "@harness/orchestrator";
 import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { NearLimit } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
@@ -66,7 +66,7 @@ export function checkLine(
   before?: string,
 ): string {
   const line = `${signOf(outcome)} ${check_id}: ${detail}`;
-  return outcome === "passed" && check_id !== OPINION
+  return outcome === "passed" && !isOpinion(check_id)
     ? fit(line, width)
     : hung(line, width, before);
 }

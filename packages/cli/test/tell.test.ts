@@ -5,6 +5,7 @@ import { args, call, calls, closeReplays, says, text } from "../../runtime/test/
 import { sendTo } from "../src/commands/tell.ts";
 import { shortId } from "../src/runs.ts";
 import { killedAtWork } from "./support/cut-off.ts";
+import { switchOff, switchOn } from "./support/team.ts";
 import { Thinking } from "./support/two-models.ts";
 import { needsYes, Workshop } from "./support/workshop.ts";
 import { Opened, until } from "./tui/support/desk.ts";
@@ -109,6 +110,26 @@ describe("tell", () => {
     const target = `session/${session_id}`;
     expect(await shop.at.system.call("ledger.outbox_pending", { target, limit: 10 })).toEqual([]);
     expect((await shop.cli(["cancel", id])).exit).toBe(0);
+  });
+
+  it("sends nothing to a task that several agents do, because none of them would read it", async () => {
+    const model = new Thinking();
+    const server = await shop.scene([says(text("Σχέδιο.", 1))], { sleep: model.sleep });
+    await switchOn(shop, "planned");
+    const working = shop.cli(["run", "Φτιάξε το", "--mode", "accept-edits", "--plan-first"]);
+    await until(() => server.player.requests.length === 1);
+    const said = await shop.cli(["tell", "last", "κι αυτό"]);
+    const [lead] = (await shop.at.system.call("run.list", { open: true })).runs.filter(
+      ({ parent_run_id }) => parent_run_id === null,
+    );
+    const target = `session/${lead?.session_id}`;
+    const waiting = await shop.at.system.call("ledger.outbox_pending", { target, limit: 10 });
+    expect((await shop.cli(["cancel", lead?.run_id ?? ""])).exit).toBe(0);
+    model.goOn();
+    await working;
+    await switchOff(shop, "planned");
+    expect([said.exit, inOne(said.err).includes("several agents")], said.err).toEqual([2, true]);
+    expect(waiting).toEqual([]);
   });
 
   it("says nothing into the conversation of a job", async () => {

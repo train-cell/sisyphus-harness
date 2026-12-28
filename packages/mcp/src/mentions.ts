@@ -1,19 +1,11 @@
 /**
- * What a person writes to reach a server (plan M1.5): `@server:address` names a resource, and `/server:prompt key=value` starts
- * a prompt. Only names of servers that are configured count. Every other word is left exactly as it came.
+ * What a person writes to reach a server (plan M1.5): `@server:address` names a resource, and `/server:name words` starts a prompt or a
+ * skill that the server offers. Only names of servers that are configured count. Every other word is left exactly as it came.
  */
-import type { Outcome } from "@harness/tools";
-import type { McpServers } from "./servers.ts";
+import type { ListedPrompt } from "./reading.ts";
 
-export interface Expanded {
-  /** The message as it was written, and below it the text of each resource that was named and could be read. */
-  readonly text: string;
-  /** Why a named resource was not read, one line each. */
-  readonly notes: readonly string[];
-}
-
-/** `@name:address`, at the start of a word. The address runs up to a space. */
-const MENTION = /(?<![\p{L}\p{N}_@.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,30}):(\S+)/gu;
+/** `@name:address`, at the start of a word. The address runs up to a space, and the name is as long as one in the settings may be. */
+const MENTION = /(?<![\p{L}\p{N}_@.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,31}):(\S+)/gu;
 /** Punctuation that comes after an address in a sentence, and is not part of it. */
 const AFTER = /[.,;:!?)\]}>"']+$/;
 
@@ -23,10 +15,17 @@ export interface ResourceName {
   readonly address: string;
 }
 
-/** What a message names of the servers that are there: its resources, and the prompt that it starts when it is only that. */
+/** `/server:name words`. What the words mean depends on what the server has under this name. */
+export interface Start {
+  readonly server: string;
+  readonly name: string;
+  readonly words: string;
+}
+
+/** What a message names of the servers that are there: its resources, and what it starts when it begins with that. */
 export interface Names {
   readonly resources: readonly ResourceName[];
-  readonly prompt: PromptCommand | null;
+  readonly start: Start | null;
 }
 
 export function namesIn(text: string, names: readonly string[]): Names {
@@ -37,53 +36,57 @@ export function namesIn(text: string, names: readonly string[]): Names {
     if (!known.has(server) || address === "") continue;
     named.set(`${server}:${address}`, { server, address });
   }
-  return { resources: [...named.values()], prompt: parsePromptCommand(text, names) };
+  return { resources: [...named.values()], start: startIn(text, known) };
 }
 
-export async function expandMentions(
-  text: string,
-  servers: McpServers,
-  signal: AbortSignal,
-): Promise<Expanded> {
-  const { resources } = namesIn(
-    text,
-    servers.status().map(({ name }) => name),
-  );
-  if (resources.length === 0) return { text, notes: [] };
-  const blocks: string[] = [];
-  const notes: string[] = [];
-  for (const { server, address } of resources) {
-    const read: Outcome = await servers.readResource(server, address, signal);
-    if (read.ok) blocks.push(read.text);
-    else notes.push(`@${server}:${address}: ${read.text}`);
-  }
-  return {
-    text: blocks.length === 0 ? text : [text, ...blocks].join("\n\n"),
-    notes,
-  };
+/** What a person can type after `/server:`. */
+export const START_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/;
+const START =
+  /^\/([A-Za-z0-9][A-Za-z0-9_-]{0,31}):([A-Za-z0-9][A-Za-z0-9_.-]{0,60})(?:\s+([\s\S]*))?$/;
+
+function startIn(text: string, known: ReadonlySet<string>): Start | null {
+  const [, server = "", name = "", words = ""] = START.exec(text.trim()) ?? [];
+  return known.has(server) ? { server, name, words } : null;
 }
 
-export interface PromptCommand {
-  readonly server: string;
-  readonly prompt: string;
-  readonly args: { readonly [argument: string]: string };
-}
+export type Arguments = { readonly [argument: string]: string };
+type Fitted =
+  | { readonly fits: true; readonly args: Arguments }
+  | { readonly fits: false; readonly why: string };
 
-const COMMAND =
-  /^\/([A-Za-z0-9][A-Za-z0-9_-]{0,30}):([A-Za-z0-9][A-Za-z0-9_.-]{0,60})(?:\s+([\s\S]*))?$/;
+/** Quotes count only around a whole value, so `code=print("a")` is what it looks like. */
+const WORD = /([^\s=]+)=(?:"([^"]*)"|'([^']*)'|(\S*))(?=\s|$)/y;
 
 /**
- * `/server:prompt key=value ...` when `server` is one of the names. Null for anything else, including a word that is not
- * `key=value`, so that the person's text goes on as it was written.
+ * The words behind a prompt as its arguments: `key=value`, with quotes where a value has spaces. A prompt that takes one argument gets the
+ * words as they are when they are not of that form. Words that fit nowhere are refused, because nobody would hear of them.
  */
-export function parsePromptCommand(text: string, names: readonly string[]): PromptCommand | null {
-  const found = COMMAND.exec(text.trim());
-  if (found === null || !names.includes(found[1] ?? "")) return null;
-  const args: Record<string, string> = {};
-  for (const word of (found[3] ?? "").split(/\s+/).filter((one) => one !== "")) {
-    const equal = word.indexOf("=");
-    if (equal <= 0) return null;
-    args[word.slice(0, equal)] = word.slice(equal + 1);
+export function argumentsOf({ arguments: takes = [] }: ListedPrompt, words: string): Fitted {
+  const named = pairsIn(words);
+  const names = takes.map(({ name }) => name);
+  const [only] = names;
+  if (named !== null && Object.keys(named).every((key) => names.includes(key)))
+    return { fits: true, args: named };
+  if (only === undefined) return { fits: false, why: "it takes no words" };
+  if (named === null && names.length === 1)
+    return { fits: true, args: { [only]: withoutName(words.trim(), only) } };
+  return { fits: false, why: `it takes ${names.map((name) => `${name}=…`).join(" ")}` };
+}
+
+const withoutName = (words: string, name: string): string =>
+  words.startsWith(`${name}=`) ? words.slice(name.length + 1) : words;
+
+/** Null when a word is no `key=value`. */
+function pairsIn(words: string): Record<string, string> | null {
+  const found: Record<string, string> = Object.create(null);
+  const text = words.trim();
+  for (let at = 0; at < text.length; ) {
+    WORD.lastIndex = at;
+    const [whole = "", key = "", double, single, bare] = WORD.exec(text) ?? [];
+    if (whole === "") return null;
+    found[key] = double ?? single ?? bare ?? "";
+    at += whole.length;
+    while (/\s/.test(text[at] ?? "")) at += 1;
   }
-  return { server: found[1] ?? "", prompt: found[2] ?? "", args };
+  return { ...found };
 }

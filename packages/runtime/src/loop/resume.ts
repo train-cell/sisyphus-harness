@@ -9,7 +9,7 @@ import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
 import { ANSWER_FORM } from "./answer-form.ts";
 import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
-import { NEAR_LIMIT, type NearLimit } from "./near-limits.ts";
+import { type NearLimit, nearOf } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
@@ -91,11 +91,16 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       started.add(Number(payload.call));
     } else if (event.event_type === "tool_result") {
       const message = await kept<ToolResultMessage>(store, event);
-      // A result goes into the conversation only for the call at its place in the open answer, and only when it names that call. Any
-      // other one is a broken record, and a provider would refuse the request for it.
+      // A result counts only for the call at its place in the open answer, when it names that call and is the first one of it. Any other
+      // one is a broken record, and a provider would refuse the request for it.
       const place = Number(payload.call);
-      if (answer !== null && callsIn(answer)[place]?.id === message.toolCallId)
-        answered.set(place, message);
+      if (
+        answer === null ||
+        answered.has(place) ||
+        callsIn(answer)[place]?.id !== message.toolCallId
+      )
+        continue;
+      answered.set(place, message);
       results.push({
         turn: Number(payload.turn),
         message,
@@ -139,13 +144,12 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       repairs += 1;
     } else if (payload.phase === ANSWER_FORM) {
       formAsks += 1;
-    } else if (payload.phase === NEAR_LIMIT) {
-      const { phase: _phase, turn: _turn, ...said } = payload;
-      nearLimits.push(said as unknown as NearLimit);
+    } else {
+      const near = nearOf(payload);
+      if (near !== null) nearLimits.push(near);
     }
   }
-  const calls = answer?.content.filter((part) => part.type === "toolCall") ?? [];
-  const unanswered = calls
+  const unanswered = (answer === null ? [] : callsIn(answer))
     .map((call, index) => ({
       index,
       id: call.id,

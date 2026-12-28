@@ -21,6 +21,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun, shortId } from "../runs.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
+import { carryAim } from "../work/aim.ts";
 import { newRunId, refuseJobTalk } from "../work/begin.ts";
 import { fullCopy } from "../work/bring.ts";
 import { dropFilled } from "../work/copy.ts";
@@ -89,7 +90,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const told: Told = { run, story, routes: [], next_run_id: null, forked_from: null };
   const here = { system, env: invocation.io.env, appHome: kernel.appHome };
   const gaps = await gapsOf(here, told, turn, last, files);
-  const begin = async () => (await trees.fork(tree, place.entry.entry_id)).sessionId;
+  const begin = async () => {
+    const { sessionId } = await trees.fork(tree, place.entry.entry_id);
+    await carryAim(kernel.appHome, run.session_id, sessionId);
+    return sessionId;
+  };
   const made = files
     ? await withFiles(invocation, { system, run, turn, begin })
     : { session_id: await begin(), gaps: [] };
@@ -151,7 +156,10 @@ async function withFiles(
   const changed =
     first === undefined ? [] : logOf(records, { session: session_id, run: first.runId }).paths;
   const { copy, notes } = await fullCopy(
-    { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+    {
+      ...{ appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+      tell: (text) => output.note(look.quiet(`· ${text}`)),
+    },
     project,
     shortId({ run_id: newRunId() }),
   );

@@ -159,9 +159,9 @@ export async function withServers(
     readonly nobody?: boolean;
     /** The owner has written nothing about these programs. */
     readonly hasNoRules?: boolean;
-  } & Partial<Pick<McpServersOptions, "fetch">> = {},
+  } & Partial<Pick<McpServersOptions, "wayTo" | "off">> = {},
 ): Promise<McpWorld> {
-  const { begin = true, nobody = false, hasNoRules = false, fetch, ...rest } = options;
+  const { begin = true, nobody = false, hasNoRules = false, wayTo, off = [], ...rest } = options;
   // A program never starts without a person, so in most tests there is one.
   const approver = nobody ? {} : { approver: rest.approver ?? saysYes };
   const made: McpServers[] = [];
@@ -179,8 +179,9 @@ export async function withServers(
         kernel,
         registry,
         homes: folder(),
+        off,
         ...approver,
-        ...(fetch === undefined ? {} : { fetch }),
+        ...(wayTo === undefined ? {} : { wayTo }),
       });
       open.push(servers);
       made.push(servers);

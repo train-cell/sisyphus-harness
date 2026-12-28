@@ -54,12 +54,16 @@ export interface Setup {
   readonly no_attachments?: true;
   /** Nothing before a change was kept in this run (`--no-snapshots`). `resume` keeps that. */
   readonly no_snapshots?: true;
+  /** Servers that the person had switched off (`--without-server`, `/mcp off`), by their names. `resume` keeps that. */
+  readonly without_servers?: readonly string[];
   /** The run read the parts of a folder of a trial (`--parts`). Only that folder can give them again, and no path of it is kept. */
   readonly parts_trial?: true;
   /** What was set for this run only (`--set`). `resume` keeps that. */
   readonly set_once?: SetOnce;
   /** What the last answer has to fit (`--schema`). `resume` keeps that. */
   readonly answer_schema?: AnswerSchema;
+  /** The tool web was on for this run only (`--web`). `resume` keeps that. */
+  readonly web_now?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */

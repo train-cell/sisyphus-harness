@@ -49,6 +49,13 @@ export interface Behavior {
   readonly tools?: readonly object[];
   /** What the server offers beside its tools. Without it, both: resources and prompts. */
   readonly offers?: readonly ("resources" | "prompts")[];
+  /** Prompts in place of the usual ones, one page for each list. After the last page a list ends, or it begins anew with `endless`. */
+  readonly promptPages?: readonly (readonly object[])[];
+  readonly endless?: boolean;
+  /** Resources beside the usual ones, by their address, with the text of each. */
+  readonly more?: { readonly [uri: string]: string };
+  /** Whatever a server can send as its whole result, by the method that it answers. */
+  readonly results?: { readonly [method: string]: unknown };
 }
 
 /** Resources of the stand-ins: their list, and the text that each one has when it is read. */

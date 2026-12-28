@@ -28,6 +28,7 @@ import { taskWordsOf } from "../work/job-words.ts";
 import { chooseModel } from "../work/provider.ts";
 import { scopeOf } from "../work/scope.ts";
 import { storyOf } from "../work/story.ts";
+import type { TaskServers } from "../work/task-servers.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
 import { LastAnswer } from "./proposal.ts";
@@ -94,6 +95,7 @@ export class Task {
   #keep: string | null = null;
   #written = new Set<string>();
   #looks: Promise<void> | null = null;
+  #servers: TaskServers | null = null;
 
   constructor(options: TaskOptions) {
     this.#options = options;
@@ -119,6 +121,11 @@ export class Task {
     return this.#isStopping && !this.#hasHeard;
   }
 
+  /** The servers of a task that works in this program. Null for one that works in another program, and before it works. */
+  get servers(): TaskServers | null {
+    return this.#servers;
+  }
+
   /** What `attend` tells and asks while the run works here. */
   get stage(): Stage {
     const sitting: Sitting = {
@@ -139,6 +146,9 @@ export class Task {
       goesOver: async (notice) => {
         await this.#finish();
         this.#options.view.goesOver(notice);
+      },
+      hasServers: (servers) => {
+        this.#servers = servers;
       },
       afterwards: (work) => this.#options.onAfterwards?.(work),
       show: (event) => this.#inOrder(event),

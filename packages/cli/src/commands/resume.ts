@@ -113,8 +113,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
     ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
     ...(story.setup?.all_off === true ? { allOff: true as const } : {}),
+    ...(story.setup?.web_now === true ? { webNow: true as const } : {}),
     ...(story.setup?.no_attachments === true ? { attachments: false } : {}),
     ...(story.setup?.no_snapshots === true ? { snapshots: false } : {}),
+    ...(story.setup?.without_servers === undefined
+      ? {}
+      : { withoutServers: story.setup.without_servers }),
     ...(story.setup?.set_once === undefined ? {} : { setOnce: story.setup.set_once }),
     ...(story.setup?.answer_schema === undefined
       ? {}

@@ -2,6 +2,7 @@
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BRAND, type KernelClient } from "@harness/protocol";
+import type { AskedWords } from "@harness/tools";
 import { readTakenOut } from "../archive.ts";
 import { textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
@@ -11,6 +12,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { foldedWords, readNames } from "../names.ts";
 import { everyRun, shortId, stateWords } from "../runs.ts";
 import { duration, fit, type Look, localTime, table } from "../show/look.ts";
+import { everySignInALine } from "../show/signs.ts";
 import { type Conversations, conversations, type OpenQuestion } from "../show/standing.ts";
 import { empty, LIST, limitOf, signOf, USUAL } from "./history.ts";
 
@@ -30,7 +32,7 @@ export const sessions: Command = {
   --archived      only the conversations that were taken out of this list (sessions archive). They stay in the history
   --watch         keeps the list new until Ctrl-C. With --jsonl one line for each change
 WORDS           only the conversations whose name, or whose asked words, have all of them. Case and accents do not count
-Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with a conversation: ${BRAND.command} tui --session ID or its name (sessions name)
+Answer a question with: ${BRAND.command} approve CODE, or deny CODE. When the model asks you in words: ${BRAND.command} tell SESSION "WORDS". Go on with a conversation: ${BRAND.command} tui --session ID or its name (sessions name)
 "quiet" says that nothing was heard of a run for some minutes: it may think, or its program may be gone. ${BRAND.command} resume RUN finds out.`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
@@ -149,6 +151,7 @@ const standOf = ({ sessions, questions }: Conversations) => [
     now.state === "quiet" ? "works" : now.state,
     now.run?.run_id,
     now.questions.map(({ code }) => code),
+    now.asks?.question,
   ]),
   questions.map(({ code }) => code),
 ];
@@ -187,11 +190,13 @@ function wordOf({ now: { state, run } }: Row, nowMs: number): string {
   return `${signOf(run)}${stateWords(run)}`;
 }
 
-function questionLines({ now: { state, run, questions } }: Row, look: Look): string[] {
+function questionLines({ session_id, now }: Row, look: Look): string[] {
+  const { state, run, questions, asks } = now;
   if (state === "gone" && run !== null)
     return [
       `    ${fit(`to go on with it: ${BRAND.command} resume ${shortId(run)}`, look.width - 4)}`,
     ];
+  if (asks !== null) return asksLines(session_id, asks, look);
   if (state !== "waits" || run === null) return [];
   if (questions.length > 0) return asked(questions, look);
   const why =
@@ -199,6 +204,12 @@ function questionLines({ now: { state, run, questions } }: Row, look: Look): str
       ? "nobody knows how one of its actions has ended"
       : "it cannot go on without you";
   return [`    ${fit(`${why}: ${BRAND.command} explain ${shortId(run)}`, look.width - 4)}`];
+}
+
+function asksLines(session_id: string, { question, choices }: AskedWords, look: Look): string[] {
+  const words = [question, ...choices.map((choice, at) => `(${at + 1}) ${choice}`)].join(" ");
+  const answer = `${BRAND.command} tell ${session_id.slice(0, 20)} "…"`;
+  return [everySignInALine(words), answer].map((line) => `    ${fit(line, look.width - 4)}`);
 }
 
 function asked(questions: readonly OpenQuestion[], look: Look): string[] {

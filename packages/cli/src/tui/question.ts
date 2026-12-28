@@ -93,8 +93,11 @@ const recordOf = (approval: ApprovalQuestion["approval"]): Row[] => [
 export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
   const { request, summary, reason, tool } = question;
   const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
+  const command = request !== null && "command" in request ? request.command : undefined;
   const rows: Row[] = [
     { name: "what", text: summary },
+    // The whole command, not only the beginning that the summary has.
+    ...(command === undefined ? [] : [{ name: "command", text: commandText(command) }]),
     ...(paths.length === 0 ? [] : [{ name: "where", text: paths.join(", ") }]),
     ...(request?.target === undefined ? [] : [{ name: "to", text: request.target }]),
     ...(request === null ? [] : [{ name: "rights", text: request.permission }]),

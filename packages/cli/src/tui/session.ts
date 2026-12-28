@@ -247,6 +247,13 @@ async function close(
   } else if (task !== null && id === null) output.note("· nothing was begun");
   else if (task !== null && !isCut)
     output.note(`· the run goes on without this screen: ${BRAND.command} watch ${id}`);
+  const waits = desk.view.waiting.filter(({ kind }) => kind === "queue").length;
+  if (waits > 0)
+    output.note(
+      waits === 1
+        ? "· one message waits in this conversation, and nothing reads it before you go on with it"
+        : `· ${waits} messages wait in this conversation, and nothing reads them before you go on with it`,
+    );
   if (sessionId !== null) {
     const how = wayBack((await readNames(kernel.appHome)).get(sessionId), sessionId);
     output.note(`· to go on with this conversation: ${BRAND.command} tui --session ${how}`);

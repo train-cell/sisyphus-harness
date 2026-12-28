@@ -133,6 +133,14 @@ export interface WaitingMessage {
   readonly holds: boolean;
 }
 
+/** Agents that work beside a run, which goes on meanwhile. The run does not end before it has heard them. */
+export interface Beside {
+  /** How many of them have not said their last word. */
+  atWork(): number;
+  /** Until one of them has ended, or for a moment: the person may say something meanwhile. Ends at once with the signal. */
+  moment(signal: AbortSignal): Promise<void>;
+}
+
 /**
  * What waits for this run in the record, oldest first. To ask changes nothing: a message is delivered by the event that brings
  * it into the conversation. So it comes once, also when a worker is lost in between.

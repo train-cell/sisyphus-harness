@@ -1,25 +1,20 @@
 /**
- * `$APP_HOME/config/worktrees.json`: a command of the person that gets each new copy of a project ready, for example one that links its packages
- * (plan §1.4, H12 `--mode worktree`). A copy has only what stands in a commit. The command is a run of its own with no model, in the sandbox and
+ * The command of the person that gets each new copy of a project ready (`ready-file.ts`), for example one that links its packages (plan §1.4,
+ * H12 `--mode worktree`). A copy has only what stands in a commit. The command is a run of its own with no model, in the sandbox and
  * under the same rules and questions as every command, and a project cannot name one.
  */
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
 import { ASIDE } from "@harness/runtime";
 import { oneLine, visible } from "@harness/tools";
-import { Interrupted, PersonNeeded, Refused, UsageError } from "../errors.ts";
+import { Interrupted, PersonNeeded, Refused } from "../errors.ts";
 import type { KernelDoor } from "../kernel.ts";
-import { realAt } from "../look-at.ts";
-import { ownSettings } from "../private-file.ts";
 import { hung, type Look } from "../show/look.ts";
 import type { Sitting } from "./approver.ts";
 import { sittingIn } from "./attend.ts";
 import { type Copy, dropFilled } from "./copy.ts";
 import { personCommand } from "./person-command.ts";
+import { copyCommand, READY_FILE } from "./ready-file.ts";
 
-export const READY_FILE = "config/worktrees.json";
-const MOST_BYTES = 64 << 10;
 /** The most that a command may take (`bash`). Whoever installs packages needs more than a question of a model. */
 const SECONDS = 600;
 const MOST_SHOWN = 2_000;
@@ -52,29 +47,6 @@ export const aroundIn = (surface: Parameters<typeof sittingIn>[0]): Around => ({
   sitting: sittingIn(surface, { endText: () => undefined }),
   note: (text) => surface.output.note(surface.look.quiet(hung(`· ${text}`, surface.look.width))),
 });
-
-/** The command for the copies of the project in `root`, or null. */
-export async function copyCommand(
-  appHome: string,
-  root: string,
-  env: Around["env"],
-): Promise<string | null> {
-  const found = await ownSettings(appHome, READY_FILE, MOST_BYTES);
-  const here = await realAt(root);
-  for (const [folder, command] of Object.entries(found ?? {})) {
-    const whole = folder.replace(/^~(?=\/|$)/, () => env.HOME ?? homedir());
-    if (!isAbsolute(whole))
-      throw new UsageError(
-        `${READY_FILE} cannot be read: "${oneLine(folder, 200)}" is no whole path of a project`,
-      );
-    if (typeof command !== "string" || command.trim() === "")
-      throw new UsageError(
-        `${READY_FILE} cannot be read: beside ${oneLine(folder, 200)} stands no command`,
-      );
-    if (resolve(whole) === resolve(root) || (await realAt(whole)) === here) return command.trim();
-  }
-  return null;
-}
 
 /**
  * Runs the command of the project in its new copy. When it does not come to a good end, the copy goes again and this throws: a run that began in

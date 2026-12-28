@@ -106,6 +106,43 @@ describe("a question of the model", () => {
     expect(at.said).toEqual(["submit 1"]);
   });
 
+  it("stays when the call of an earlier one ends, and when a call that asked nobody is refused", async () => {
+    const at = await asked();
+    const say = told();
+    at.view.show(say("status", { phase: "asks_over", answer: "answered" }));
+    at.view.show(say("status", { phase: "asks", question: "Πού;", choices: ["Εδώ", "Αλλού"] }));
+    at.view.show(say("tool_result", { turn: 1, call: 0, tool: "ask", ok: true }));
+    const refused = { turn: 1, call: 2, tool: "ask", ok: false, code: "ERR_ASKED_ENOUGH" };
+    at.view.show(say("tool_result", refused));
+    await settle();
+    expect(screen(at)).toContain("› 1. Εδώ");
+  });
+
+  it("leaves the screen when it was answered in another place, also when it came through tool_search", async () => {
+    const at = await asked();
+    at.view.show(told()("status", { phase: "asks_over", answer: "answered" }));
+    await settle();
+    expect(screen(at)).not.toContain("The model asks you");
+    expect(at.terminal.screen.title).not.toContain("waits for you");
+  });
+
+  it("stands there again when the answer did not arrive", async () => {
+    const at = await asked();
+    // stands in: a kernel that does not answer in this moment, so the words do not arrive.
+    at.desk.answerAsked = async () => false;
+    await read();
+    await type(at, "2", KEY.enter);
+    await settle();
+    expect(screen(at)).toContain("The model asks you");
+  });
+
+  it("leaves the screen when somebody goes on with the run, which asks anew", async () => {
+    const at = await asked();
+    at.view.show(told()("status", { phase: "resumed" }));
+    await settle();
+    expect(screen(at)).not.toContain("The model asks you");
+  });
+
   it("waits behind a question about a right", async () => {
     const at = await asked();
     const answer = at.screen.ask(shown([{ name: "command", text: "ls" }]), never);

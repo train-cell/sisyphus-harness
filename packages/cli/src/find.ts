@@ -49,6 +49,8 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["gateway", () => import("./commands/gateway.ts")],
   ["gateway whatsapp", () => import("./commands/gateway-whatsapp.ts")],
   ["acp", () => import("./commands/acp.ts")],
+  ["mcp serve", () => import("./commands/mcp-serve.ts")],
+  ["mcp signin, mcp signout", () => import("./commands/mcp-signin.ts")],
   ["gateway token, gateway tokens, gateway revoke", () => import("./commands/gateway-tokens.ts")],
   ["gateway hook, gateway hooks, gateway unhook", () => import("./commands/gateway-hooks.ts")],
   ["gateway questions, gateway answer", () => import("./commands/gateway-questions.ts")],
@@ -69,7 +71,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
   ["models prices", () => import("./commands/models-prices.ts")],
-  ["key set, key status, key delete", () => import("./commands/key.ts")],
+  ["key set, key command, key status, key delete", () => import("./commands/key.ts")],
   ["jobs, jobs read, jobs stop", () => import("./commands/jobs.ts")],
   [
     "cron, cron add, cron run, cron pause, cron resume, cron history",

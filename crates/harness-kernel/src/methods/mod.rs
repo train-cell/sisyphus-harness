@@ -32,6 +32,7 @@ mod sandbox_settings;
 pub mod store;
 pub mod token_count;
 pub mod tokenizer;
+mod tool_servers;
 pub mod trace;
 pub mod trust;
 pub mod trust_approvals;
@@ -346,6 +347,12 @@ pub fn handler(name: &str) -> Option<Handler> {
         "jobs.stop" => Some(jobs::stop),
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
+        "trust.secret_command" => Some(trust::secret_command),
+        "mcp.sign_in" => Some(tool_servers::sign_in),
+        "mcp.sign_out" => Some(tool_servers::sign_out),
+        "mcp.sign_ins" => Some(tool_servers::sign_ins),
+        "mcp.open_request" => Some(tool_servers::open_request),
+        "mcp.read_answer" => Some(tool_servers::read_answer),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
         "trust.redact" => Some(trust::redact),

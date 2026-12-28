@@ -93,7 +93,7 @@ export const run: Command = {
     "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
     "no-check": { type: "boolean" },
-    until: { type: "string" },
+    until: { type: "string", multiple: true },
     goal: { type: "string" },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
@@ -131,12 +131,14 @@ ${MODE_HELP}
   --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
-  --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
+  --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force.
+                      When it cannot be written, the exit code is 6
   --force             lets --answer write over a file that is there
   --schema FILE       the last answer is one JSON value that fits the JSON Schema in this file, for a program that reads it. When it does not fit,
                       the model is asked twice more, and then the exit code is 1. One agent does the task
 ${SET_HELP}
-  --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay
+  --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay.
+                      One agent does the task, and a plan has no such tool
   --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
   --goal WORDS        a goal that stands beside this task and every later one of the conversation, until you end it with goal --done or
@@ -199,6 +201,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (form !== null && form.unchecked.length > 0)
     output.note(look.warn(`! not checked in --schema: ${form.unchecked.join(", ")}`));
   const allOff = allOffIn(given);
+  if (allOff.webNow === true && !["single", null].includes(askedWay(given)))
+    throw new UsageError("--web goes with one agent: the agents of a task have no tool web");
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
   const withoutServers = (given.options["without-server"] ?? []) as readonly string[];
@@ -212,6 +216,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`,
     { name: "project", root: found.ref.root, setup },
     { name: "own", root: kernel.appHome, setup: own },
+    { none: whyNoServers(given), off: withoutServers },
   );
   if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
   const file = await readModels(kernel.appHome);
@@ -330,9 +335,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Another model of this computer opens the way to it and to no planner or reviewer elsewhere.
   const localOnly = staysByModel || staysHome;
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
+  // Several agents have no last answer of one of them, and none of them has the tool web.
+  const isForOne = form !== null || allOff.webNow === true;
   const cast = await castFor({
     ...{ chosen: one, file, localOnly, note, goesOn, goal, cwd: io.cwd },
-    given: form === null ? given : { ...given, options: { ...given.options, single: true } },
+    given: isForOne ? { ...given, options: { ...given.options, single: true } } : given,
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
     ...{ rows, preference, changes: mode !== "plan" },
@@ -384,7 +391,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const tree = before?.tree ?? brought?.tree;
   const made = needsCopy
     ? await fullCopy(
-        { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+        { appHome: kernel.appHome, env: io.env, signal: io.interrupted, tell: note },
         kept,
         shortId({ run_id }),
         home,
@@ -398,10 +405,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Its files are in no commit, so they stay out of the way when the copy has to go again.
   const isReady =
     copy !== null && (await getReady(copy, { home, from: kept.ref.root }, aroundIn(invocation)));
-  const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  const hasServers = !isWithoutServers(given);
   const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
   const wantsBrowser = origin === undefined && mode !== "plan" && outside.length > 0;
+  if (allOff.webNow === true && mode === "plan")
+    output.note(look.warn("! a plan has no tool web, so --web changes nothing here"));
   if (wantsBrowser && staysHome)
     for (const tool of outside) note(`${tool} is not there, ${AT_HOME}`);
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
@@ -490,6 +499,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
+    ...(invocation.assigned?.asksNobody === true ? { asksNobody: true } : {}),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
@@ -637,6 +647,15 @@ function nameWithAt(place: string, root: string): string {
 }
 
 /** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
+const isWithoutServers = (given: Given): boolean =>
+  given.options["no-servers"] === true || kindsOf(given) !== undefined;
+
+/** Why a goal cannot name anything of a server. Null when it can. */
+function whyNoServers(given: Given): string | null {
+  if (isWithoutServers(given)) return "this run has no servers";
+  return given.options["no-attachments"] === true ? "--no-attachments holds" : null;
+}
+
 async function webServiceOf(given: Given, appHome: string): Promise<void> {
   if (given.options.web !== true) return;
   if ((await readSearchFile(appHome)) === null)

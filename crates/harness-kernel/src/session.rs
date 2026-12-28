@@ -571,14 +571,6 @@ impl Session {
 
 pub use harness_ledger::runs::HOME_PROJECT;
 
-pub fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
-        })
-}
-
 /// The current time in unix seconds, on the clock of the ledger, so that a debug build can move it (`HARNESS_CLOCK`). Tokens and
 /// the renewal of a run are judged by this clock.
 pub fn ledger_now(app: &App) -> i64 {

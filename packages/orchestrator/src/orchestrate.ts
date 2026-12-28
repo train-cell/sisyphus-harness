@@ -34,7 +34,7 @@ export interface Orchestration extends Omit<LeadDeps, "checks" | "isInCopy"> {
   /** One command as a check, under the rights of the run that leads the task. */
   readonly command: RunCommand;
   /** Somebody who begins the runs below this one. No run may work longer than until the time that it gets. */
-  readonly hands: (at: Pick<Leading, "until">) => Hands;
+  readonly hands: (at: Pick<Leading, "until" | "events" | "append">) => Hands;
   /** Where the parts come together. The project of the contract is its folder. A task without parts has none. */
   readonly stage: Stage | null;
   /** Writes the joins of the parts into the record of the task, so that a rewind can take them back. */

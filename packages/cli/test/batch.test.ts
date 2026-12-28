@@ -209,6 +209,23 @@ describe("one budget for all tasks", () => {
     expect((await told(...PLAN, "--max-minutes", "3")).exit).toBe(0);
   });
 
+  it("does not begin with a state that is broken, and says the way out", async () => {
+    await shop.scene(answers("ένα", "δύο"));
+    file("Πες ένα που χαλάει");
+    const { all } = await told(...PLAN);
+    const { place } = keptWith(all.tasks[0]?.run_id ?? "?");
+    for (const broken of ["", "null", "[]", '{"version":1,"elapsed_ms":0}', '{"version":2}']) {
+      writeFileSync(place, broken);
+      const said = await batch(...PLAN);
+      expect([broken, said.exit, said.err]).toEqual([
+        broken,
+        2,
+        expect.stringContaining("--from-start begins anew"),
+      ]);
+    }
+    expect((await told(...PLAN, "--from-start")).exit).toBe(0);
+  });
+
   it("ends the batch when it is used up, and a larger one goes on with the rest", async () => {
     const server = await shop.scene(answers("ένα", "δύο", "τρία"));
     file("Πες ένα", "Πες δύο", "Πες τρία");

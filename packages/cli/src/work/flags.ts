@@ -12,6 +12,7 @@ import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
 import { NIGHT_DOLLARS, NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
+import { MCP_SERVE_FLAG } from "../serve/flag.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
 export type FlagValue = ContractTypes["FlagValue"];
@@ -91,6 +92,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   asSwitch(ACP_FLAG),
+  asSwitch(MCP_SERVE_FLAG),
   WHATSAPP,
   ...Object.values(VOICE_FLAGS).map(asSwitch),
   HOOKS,
