@@ -2,7 +2,8 @@
  * A kernel that refuses to start says why. The person hears it, and what to do next (plan H12: a clear message with the next step). The
  * program, the kernel and the ledger are the real ones.
  */
-import { chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND, ensureKernel, KernelError } from "@harness/protocol";
@@ -89,6 +90,50 @@ describe("a kernel that cannot start", () => {
     expect(again.exit, again.err).toBe(0);
   });
 
+  it("names the part of the folder that is closed, and doctor has the command that opens it", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    const ledger = join(used, "state", "ledger.sqlite");
+    chmodSync(ledger, 0o000);
+    const said = await started(used, ["history"]);
+    expect(said.err).toMatch(
+      /the kernel did not start: the ledger cannot be opened: .*state\/ledger\.sqlite/,
+    );
+    expect(said.err).toContain(`${BRAND.command} doctor`);
+    const looked = await cli(["doctor", "--no-servers"], {
+      env: { PATH: process.env.PATH, APP_HOME: used, HARNESS_KERNEL_BIN: kernelBinary() },
+      columns: 400,
+    });
+    expect(looked.exit).toBe(6);
+    const command = looked.out.split("\n").find((line) => line.includes("chmod")) ?? "";
+    execFileSync("/bin/sh", ["-c", command.replace(/^ *→ /, "")]);
+    expect(statSync(ledger).mode & 0o777).toBe(0o600);
+    const again = await started(used, ["history"]);
+    await stopKernelAt(used);
+    expect(again.exit, again.err).toBe(0);
+  });
+
+  it("reads on with a ledger that is closed for writing, and a change says why it is refused and what to do", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    const ledger = join(used, "state", "ledger.sqlite");
+    chmodSync(ledger, 0o400);
+    const read = await started(used, ["history"]);
+    const refused = await started(used, ["flags", "set", "gateway.whatsapp", "on"]);
+    const greek = await started(used, ["flags", "set", "gateway.whatsapp", "on"], {
+      LANG: "el_GR.UTF-8",
+    });
+    await stopKernelAt(used);
+    chmodSync(ledger, 0o600);
+    expect(read.exit, read.err).toBe(0);
+    expect(refused.exit).toBe(6);
+    expect(refused.err).toMatch(/the ledger cannot be written: .*\(ERR_FILE_CLOSED\)/);
+    expect(refused.err).toContain(`What is missing or closed: ${BRAND.command} doctor`);
+    expect(greek.err).toContain(`Τι λείπει ή τι είναι κλειστό: ${BRAND.command} doctor`);
+  });
+
   it("does not take the name of the folder for the reason", async () => {
     const open = join(await makeHome(), "my database");
     mkdirSync(join(open, "state"), { recursive: true });
@@ -106,8 +151,14 @@ it.each([
   ["the ledger has migration 41, which this build does not know (its newest is 40)", true],
   ["the ledger is damaged: integrity check failed: row 3 missing", true],
   ["free disk space is too low: database or disk is full", false],
-  ["internal ledger error: unable to open database file: state/ledger.sqlite", false],
-  ["internal ledger error: attempt to write a readonly database", false],
+  [
+    "the ledger cannot be opened: look whether state/ledger.sqlite and its folder are open for this program",
+    false,
+  ],
+  [
+    "the ledger cannot be written: state/ledger.sqlite or its folder is closed for this program, or the disk only reads",
+    false,
+  ],
 ])("%s: put the folder aside is the right advice: %s", (reason, isAside) => {
   const message = `the kernel did not start: ${reason}`;
   const error = new KernelError({ code: "ERR_KERNEL_START", message, outcome: "not_sent" });

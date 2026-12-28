@@ -28,7 +28,8 @@ running: no
   `/settings/away` uses the same method, and so does `/away on` or `/away off` in your own WhatsApp chat ([WhatsApp](WHATSAPP.md)) and the Status tab of a phone that may act
   ([phone](MOBILE.md)), each for ten hours.
 - It ends at its time, with `away off`, with the kernel, and below 20 % of battery. A battery that cannot be read is unknown and never full: away
-  mode is refused with it, and ends with it. More charge does not bring it back. When the battery has ended it, the lasting program tells you once
+  mode is refused with it, and ends with it. More charge does not bring it back. Neither does an `/away on` that you sent before the end and that
+  arrives late: `ended_utc` in `away --json` says when the last one ended, until the next one begins or the kernel ends. When the battery has ended it, the lasting program tells you once
   in the channel that is on.
 - The kernel reads the battery itself: from IOKit on macOS and from `/sys/class/power_supply` on Linux. No text of `pmset` is read.
 - It gives no right to anything: approvals, budgets and quiet hours stay as they were. `--may-run` names what may begin meanwhile: the jobs that you
@@ -95,9 +96,13 @@ no run of the harness is at work. The night of a day begins at that hour and run
 runs it at the first look after waking. A clock set back, and the hour that comes twice in autumn, give no second night. A night that was written
 down for a day after tomorrow came from a clock that was wrong, and it is not believed.
 
-The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review`, `radar`, and at last `improve`, with
+The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review`, `skills`, `notes`, `radar`, and at last `improve`, with
 `evolve.propose`: the harness tries one change of itself ([EVOLVE.md](EVOLVE.md), "What the harness tries at night"). A step that fails waits five minutes, then longer, and is tried three times at most; the other steps go on, and a new
 start of the program does not begin again from zero. The ledger is pruned at the end of each night, also when no switch is on.
+
+`skills` is the look at skills that nobody uses, with `evolve.homeostasis`. It puts nothing away that nobody has counted for 30 days ([SKILLS.md](SKILLS.md#the-curator)).
+`notes` tidies the notes, with `tools.note`: it only proposes, and stops when somebody needs the computer or a limit of yours is nearly used up
+([SKILLS.md](SKILLS.md#tidying-the-notes)).
 
 **The time of a night.** All steps of one night together may work for four hours, or for the time that you set with
 `flags set daemon.night_minutes 90` (10 to 720, [source](../../packages/cli/src/daemon/night-settings.ts)). That is the limit of each step too: it gets an equal share of what is left, and what it does not use
@@ -115,7 +120,7 @@ up in the middle of a proof. The other steps are short and come all the same.
 
 `daemon status` shows the last night of `improve`: one sentence, and each step with its time, its tokens and its end. `history --nights` shows all of
 them, and so does the page of away mode. When something was tried, the same sentence goes to your phone, if WhatsApp is on, at eight in the
-morning and not at night.
+morning and not at night. What `skills` and `notes` have done stands there too, in one message with it, and only when it is new.
 
 `daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
 or a kill goes on at the step that was not done.

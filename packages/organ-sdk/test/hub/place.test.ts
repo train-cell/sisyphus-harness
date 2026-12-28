@@ -233,6 +233,48 @@ describe("the step at which a plugin ends", () => {
       expect(endOf(see(place, "csv-tools"))).toEqual(["scan", code]);
     }
   });
+
+  it("scan: also a sign as a number in what a model would read of a tool", () => {
+    const place = one({ "tools.json": '[{"name":"sum","description":"Adds.\\u200b"}]' });
+    expect(endOf(see(place, "csv-tools"))).toEqual(["scan", "ERR_HIDDEN_CHARACTER"]);
+  });
+});
+
+describe("a plugin whose JSON is deeper than a program can call itself", () => {
+  // It costs its writer a few bytes, and one plugin of a place must not end the look at all the others.
+  const deep = (inside: string) => `${"[".repeat(100_000)}${inside}${"]".repeat(100_000)}`;
+
+  it("is read to its ground in its list of tools", () => {
+    for (const [inside, end] of [
+      ["", null],
+      ['"a\\u200bb"', ["scan", "ERR_HIDDEN_CHARACTER"]],
+    ] as const) {
+      const place = newPlace({ csv: plugin("csv-tools", { "tools.json": deep(inside) }) });
+      expect(endOf(see(place, "csv-tools"))).toEqual(end);
+    }
+  });
+
+  it("is refused by the scan, also when one text of it has more findings than a call can take", () => {
+    // Written this way, the letters of the file show none of them.
+    const text = JSON.stringify(`${["", "home", "ab"].join("/")} `.repeat(200_000)).replaceAll(
+      "/",
+      "\\/",
+    );
+    const place = newPlace({
+      csv: plugin("csv-tools", { "tools.json": `[${text}]` }),
+      other: plugin("other-tools"),
+    });
+    expect(endOf(see(place, "csv-tools"))).toEqual(["scan", "ERR_PERSONAL_DATA"]);
+    expect(endOf(see(place, "other-tools"))).toBeNull();
+  });
+
+  it("is no organ.json", () => {
+    const place = newPlace({ csv: plugin("csv-tools") });
+    const file = join(place, "csv", "organ.json");
+    const own = JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), purpose: 0 });
+    writeFileSync(file, own.replace('"purpose":0', `"purpose":${deep("")}`));
+    expect(endOf(see(place, "csv-tools"))?.[0]).toBe("manifest");
+  });
 });
 
 describe("how much one look reads", () => {

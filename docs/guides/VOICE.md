@@ -5,9 +5,9 @@ you have installed yourself. The harness downloads nothing and brings no model. 
 write, or the answer stays text.
 
 Both parts are off until you turn them on: the switches `voice.hear` and `voice.speak`, on the page Settings, Voice, or with
-`sisyphus flags set voice.hear on`. Three places use them: the voice notes of WhatsApp and the answers to them, the large button of the phone
+`sisyphus flags set voice.hear on`. Four places use them: the terminal (`/speak` and Ctrl-T, see [CLI.md](CLI.md)), the voice notes of WhatsApp and the answers to them, the large button of the phone
 page, and the button "Read it aloud" beside every answer in the Studio and on a phone that may act for you. The program behind all of them is
-`python -m harness_voice`.
+`.venv/bin/python -m harness_voice`.
 
 ## What you need
 
@@ -32,7 +32,7 @@ nothing for that.
 - **The program** has to lie in `/usr/bin`, `/usr/local/bin` or `/opt/homebrew/bin`. A program that `pip`, `pipx` or `uv` has put into your home needs a link
   there, for example `ln -s ~/.local/bin/mlx_whisper /opt/homebrew/bin/`.
 - **The model** can be named with what you know about it: `"model": {"path": "/models/ggml-small.bin", "license": "MIT", "sha256": "…"}`. The digest is what
-  `python -m harness_voice --digest /models/ggml-small.bin` says; it also works for a folder. Then the content is checked before it is used, and another
+  `.venv/bin/python -m harness_voice --digest /models/ggml-small.bin` says; it also works for a folder. Then the content is checked before it is used, and another
   content is refused. Without a digest nothing is checked, and `status` says `"is_checked": false`. The license is yours to look up: it is only written down.
 - **The wall:** `sandbox-exec` of macOS, or `bwrap` on Linux (package `bubblewrap`). Without it no program starts.
 
@@ -63,11 +63,11 @@ A long answer is cut at a sentence, and the whole text is always there. The word
 
 ## Wake word
 
-There is none, and nothing here opens the microphone. Whoever wants one starts `hear` from a program of their own; that program records, and decides when.
+There is none. The microphone opens only when you press a key for it: the button of a page in your browser, or Ctrl-T in the terminal. Whoever wants a wake word starts `hear` from a program of their own; that program records, and decides when.
 
 ## For programs
 
-`python -m harness_voice --app-home "$APP_HOME"`: one JSON request on each line, one answer on each line.
+`.venv/bin/python -m harness_voice --app-home "$APP_HOME"`: one JSON request on each line, one answer on each line.
 
 | Operation | Members | Answer |
 |---|---|---|
@@ -79,12 +79,12 @@ A failure has `code`, `detail` (for a log, without words or names of files), `te
 
 ## What is tested, and what you have to try
 
-The programs in the tests are stand-ins, and the sounds are made and not recorded. So the tests show that a sound goes the right way and is gone
+The programs in the tests are stand-ins, also the one that records in the terminal, and the sounds are made and not recorded: no test opens a microphone. So the tests show that a sound goes the right way and is gone
 afterwards. No real model and no real voice was ever started. To check them:
 
-1. Install one program and one model, and write them into `$APP_HOME/config/voice.json`. `echo '{"id":"1","op":"status"}' | python -m harness_voice --app-home "$APP_HOME"`
+1. Install one program and one model, and write them into `$APP_HOME/config/voice.json`. `echo '{"id":"1","op":"status"}' | .venv/bin/python -m harness_voice --app-home "$APP_HOME"`
    must say `"missing": ""` for it, and a name for `wall`.
 2. Record three notes with your phone: a Greek one, an English one and a mixed one with a "δεν" or a "not" in it. For each one:
-   `echo '{"id":"1","op":"hear","path":"/whole/path/note.ogg","from_channel":true}' | python -m harness_voice --app-home "$APP_HOME"`. The words must be yours, and `$APP_HOME/plugins/voice/tmp` empty.
+   `echo '{"id":"1","op":"hear","path":"/whole/path/note.ogg","from_channel":true}' | .venv/bin/python -m harness_voice --app-home "$APP_HOME"`. The words must be yours, and `$APP_HOME/plugins/voice/tmp` empty.
 3. `echo '{"id":"1","op":"say","text":"Πέρασαν 21 δοκιμές σε 3,5 λεπτά."}'` in the same way gives `data`; decode it with `base64 -d` into a file and listen to it. Above all this
    shows whether the program works behind the wall.

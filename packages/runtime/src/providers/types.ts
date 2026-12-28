@@ -94,6 +94,8 @@ export interface HttpAnswer {
   readonly status: number;
   /** How long the provider asks to wait. Null when it does not say. */
   readonly retryAfterMs: number | null;
+  /** The provider says that the same request will not go through, whatever its status promises. Absent: it says nothing about that. */
+  readonly isFinal?: boolean;
 }
 
 /** One request to a model. The stream never throws: a failure is its last event. */

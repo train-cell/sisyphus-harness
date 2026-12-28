@@ -60,17 +60,22 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only forty-two routes are beyond Appendix C: the name of a conversation that the person gives at the computer, the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
+  it("only the routes named here are beyond Appendix C: the files that a run itself wrote, the order of its changes, the name of a conversation that the person gives at the computer, the picture for a message, the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, the rule of a yes to all commands like one (read and given at this computer alone) and the list of what counts for good, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
         "DELETE /api/v1/auth/session",
         "GET /api/v1/auth/session",
+        "GET /api/v1/approvals/:id/always",
+        "POST /api/v1/approvals/:id/always",
+        "GET /api/v1/permissions",
         "GET /api/v1/approvals/:id/change",
         "GET /api/v1/budget",
         "GET /api/v1/capabilities",
         "GET /api/v1/costs",
         "GET /api/v1/record-numbers",
+        "GET /api/v1/files/made",
+        "GET /api/v1/files/order",
         "GET /api/v1/files/preview/:id",
         "GET /api/v1/first-guide",
         "GET /api/v1/providers/answering",
@@ -79,9 +84,11 @@ describe("Appendix C", () => {
         "GET /api/v1/network",
         "GET /api/v1/storage",
         "GET /api/v1/voice",
+        "POST /api/v1/pictures",
         "POST /api/v1/soul/count",
         "GET /api/v1/runs",
         "GET /api/v1/runs/:id/costs",
+        "GET /api/v1/runs/:id/agents",
         "GET /api/v1/runs/:id/unread",
         "GET /api/v1/cron/view",
         "GET /api/v1/daemon",
@@ -111,12 +118,8 @@ describe("Appendix C", () => {
   });
 
   it("no route of the table answers that it is missing, except the ones named here, each with its reason", () => {
-    // A route that answers `missing` says why, and what it waits for. Only the routes below may do so, and each with its reason.
-    const NAMED: Readonly<Record<string, string>> = {
-      "POST /api/v1/evolve/grow": "the kernel has no method for growth",
-      "GET /api/v1/evolve/candidates/:id/bundle":
-        "no bundle is served yet: the engine writes it with",
-    };
+    // A route that answers `missing` says why, and what it waits for. Only the routes below may do so, and each with its reason. None does now.
+    const NAMED: Readonly<Record<string, string>> = {};
     const key = (entry: Pick<Entry, "method" | "path">) => `${entry.method} ${entry.path}`;
     const answering = TABLE.filter((entry) => entry.missing !== null);
     const unnamed = answering.filter((entry) => NAMED[key(entry)] === undefined);
@@ -290,6 +293,7 @@ describe("the routes", () => {
       "POST /api/v1/runs/:id/cancel",
       "POST /api/v1/runs/:id/resume",
       "POST /api/v1/runs/:id/reconcile",
+      "POST /api/v1/approvals/:id/always",
       "POST /api/v1/approvals/:id/approve",
       "POST /api/v1/approvals/:id/deny",
       "POST /api/v1/evolve/candidates/:id/approve",

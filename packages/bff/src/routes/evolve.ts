@@ -10,6 +10,7 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
+import { withConversation } from "../conversation-names.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
@@ -230,6 +231,22 @@ export function evolveRoutes(app: App, server: Server): void {
     return answer(c, { candidate_id, files: found.files });
   });
 
+  // What the engine has found out about a change of the program, for the person who decides about it. The engine writes the folder when the
+  // gate has accepted the change, and here it is only read.
+  route(app, server, "GET", "/api/v1/evolve/candidates/:id/bundle", async (c) => {
+    const candidate_id = idOf(idIn(c));
+    const found = await of(server, "bundleOfChange")(candidate_id);
+    if (found === null)
+      throw new ApiError(
+        404,
+        "ERR_NOT_FOUND",
+        "there is no bundle of this change: the engine writes one when the gate has accepted a change of the program itself",
+      );
+    if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
+    const { folder, report, state, why } = found;
+    return answer(c, { candidate_id, folder, report, state, why });
+  });
+
   route(app, server, "POST", "/api/v1/evolve/candidates/:id/approve", async (c, session, input) => {
     const candidate_id = idOf(idIn(c));
     const candidate_sha256 = textIn(input.fields, "candidate_sha256", 64);
@@ -447,7 +464,10 @@ export function evolveRoutes(app: App, server: Server): void {
     );
     // A hit of another project is not shown, whatever the kernel found.
     return answer(c, {
-      items: page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      items: await withConversation(
+        server,
+        page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      ),
       next_cursor: page.next_cursor,
     });
   });

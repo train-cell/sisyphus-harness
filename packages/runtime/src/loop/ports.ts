@@ -76,6 +76,8 @@ export interface ToolOutcome {
    * no proof that nothing happened.
    */
   readonly effect?: "done" | "none" | "unknown";
+  /** The command has not ended: it goes on as a job, and nobody has seen what it changes from here on. */
+  readonly goesOn?: boolean;
   readonly facts?: WorkFacts;
   /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
   readonly pictures?: readonly ShownPicture[];
@@ -133,6 +135,14 @@ export interface WaitingMessage {
   readonly holds: boolean;
 }
 
+/** Agents that work beside a run, which goes on meanwhile. The run does not end before it has heard them. */
+export interface Beside {
+  /** How many of them have not said their last word. */
+  atWork(): number;
+  /** Until one of them has ended, or for a moment: the person may say something meanwhile. Ends at once with the signal. */
+  moment(signal: AbortSignal): Promise<void>;
+}
+
 /**
  * What waits for this run in the record, oldest first. To ask changes nothing: a message is delivered by the event that brings
  * it into the conversation. So it comes once, also when a worker is lost in between.
@@ -141,7 +151,8 @@ export type Inbox = () => Promise<readonly WaitingMessage[]>;
 
 /** A place in a session from which a new run goes on: an entry, and the conversation up to it (`SessionTrees`). */
 export interface History {
-  readonly entry: string;
+  /** Null: the run begins the conversation anew, and the session has other entries beside it. */
+  readonly entry: string | null;
   /** The last turn of the session, whatever branch it is on. The turns of the new run are counted on from it. */
   readonly turn: number;
   readonly messages: readonly Message[];

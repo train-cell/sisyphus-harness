@@ -83,6 +83,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
     "it asks this computer for its own name, to take that name out of what a test has said",
   "python/harness_evolve/overlay/source.py": FOLDER_ONLY,
   "python/harness_evolve/overlay/update.py": FOLDER_ONLY,
+  "python/harness_evolve/radar/company.py":
+    "it reads the file with the proxy and the certificates of a company, and the transport beside it is the one that connects",
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
   "packages/testkit/src/egress/patches.ts":
@@ -111,14 +113,17 @@ describe("the table of the network", () => {
     expect(callers.filter((path) => !named.has(path) && !(path in NO_ADDRESS))).toEqual([]);
   });
 
-  it("names only files that do so, and the two that begin something of somebody else", () => {
+  it("names only files that do so, and the three that begin something of somebody else", () => {
     const others = [...named].filter((path) => !callers.includes(path)).sort();
-    // The first one loads the library that the person has installed for WhatsApp, the second one starts a tool server that is a program.
-    const [library, program] = [
+    // The first one starts git for an address of a plugin, the second one loads the library that the person has installed for WhatsApp, and the
+    // third one starts a tool server that is a program.
+    const [git, library, program] = [
+      "packages/cli/src/plugins/fetch.ts",
       "packages/gateways/src/whatsapp/loader.ts",
       "packages/mcp/src/program.ts",
     ];
-    expect(others).toEqual([library, program]);
+    expect(others).toEqual([git, library, program]);
+    expect(readFileSync(join(ROOT, git), "utf8")).toMatch(/\b(?:spawn|execFile)\(/);
     expect(readFileSync(join(ROOT, library), "utf8")).toMatch(/\bawait import\(pathToFileURL\(/);
     expect(readFileSync(join(ROOT, program), "utf8")).toMatch(/\bspawn\(/);
   });
@@ -332,6 +337,15 @@ describe("what is on now", () => {
       expect(await row(withUrl(url))).toMatchObject({ on_now: null, host, reach });
     });
 
+    it("names the host also when a key goes along, and says nothing of the key", async () => {
+      const url = "https://otel.example/v1/traces";
+      for (const more of [{ key: "planted-9c4e" }, { key: "planted-9c4e", header: "x-api-key" }]) {
+        const found = await row(withFile(JSON.stringify({ otlp: { url, ...more } })));
+        expect(found).toMatchObject({ on_now: null, host: "otel.example" });
+        expect(JSON.stringify(found)).not.toMatch(/planted|x-api-key/);
+      }
+    });
+
     it.each([
       "http://otel.example/v1/traces",
       "http://localhost:4318/v1/traces",
@@ -377,6 +391,10 @@ describe("what is on now", () => {
         `{"otlp": {"url": "${url}", "url": "${url}"}}`,
         JSON.stringify({ otlp: { url, headers: { authorization: "planted-9c4e" } } }),
         JSON.stringify({ otlp: { url }, more: 1 }),
+        JSON.stringify({ otlp: { url, key: 7 } }),
+        JSON.stringify({ otlp: { url, key: "Planted 9c4e" } }),
+        JSON.stringify({ otlp: { url, header: "x-api-key" } }),
+        JSON.stringify({ otlp: { url, key: "stored", header: "host" } }),
         JSON.stringify({ otlp: url }),
         "[]",
         good + " ".repeat(1 << 21),

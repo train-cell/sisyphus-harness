@@ -24,7 +24,9 @@ use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
 use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
-use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
+use harness_trust::secrets::{
+    KeyCommand, Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -461,8 +463,20 @@ fn secret_name(params: &Value) -> Result<SecretName, KernelError> {
 pub fn secret_status(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["name"])?;
     let name = secret_name(params)?;
-    let status = context.app.trust.secrets.open()?.status(&name)?;
-    Ok(json!({"name": name.as_str(), "is_set": status == SecretStatus::Present}))
+    let secrets = &context.app.trust.secrets;
+    if secrets.open()?.status(&name)? == SecretStatus::Present {
+        return Ok(json!({"name": name.as_str(), "is_set": true}));
+    }
+    Ok(state_of(&name, secrets.has_command(&name)?))
+}
+
+/// A key that a program prints counts as set, and the answer says where it is from. The program is not asked for that.
+fn state_of(name: &SecretName, has_command: bool) -> Value {
+    if has_command {
+        json!({"name": name.as_str(), "is_set": true, "from_command": true})
+    } else {
+        json!({"name": name.as_str(), "is_set": false})
+    }
 }
 
 /// `trust.secret_set`: the owner gives a secret. The value goes to the store of secrets and nowhere else: not into the answer, the log, an
@@ -480,6 +494,36 @@ pub fn secret_set(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     Ok(json!({"name": name.as_str(), "is_set": true}))
 }
 
+#[derive(Serialize, Deserialize)]
+struct SecretCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command_id: Option<String>,
+    name: String,
+    command: Vec<String>,
+}
+
+/// `trust.secret_command`: the owner names a program that prints the key, such as a password manager. It is run once now, while the owner is
+/// there, and nothing is stored when it prints no key. The answer says nothing of what it has printed.
+pub fn secret_command(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: SecretCommand = decode(params)?;
+    let name = SecretName::new(&ask.name)?;
+    let command = KeyCommand::new(ask.command)?;
+    command.check_apart(&project_folder::of_every_run(context.app)?)?;
+    let secrets = &context.app.trust.secrets;
+    // Before the act: it can wait for a finger on a sensor, and the acts of the others do not wait with it.
+    let printed = secrets.try_out(&name, &command)?;
+    once(
+        context,
+        "trust.secret_command",
+        params,
+        || Ok(json!({})),
+        || {
+            secrets.set_command(&name, &command, printed)?;
+            Ok(state_of(&name, true))
+        },
+    )
+}
+
 /// `trust.secret_delete`.
 pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["name"])?;
@@ -490,7 +534,7 @@ pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         params,
         || Ok(json!({})),
         || {
-            let deleted = context.app.trust.secrets.open()?.delete(&name)?;
+            let deleted = context.app.trust.secrets.delete(&name)?;
             Ok(json!({"name": name.as_str(), "deleted": deleted}))
         },
     )

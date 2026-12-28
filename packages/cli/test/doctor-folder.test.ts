@@ -4,7 +4,7 @@
  * key. No kernel is started here: a home without a state has none.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
@@ -52,6 +52,25 @@ it("says the real folder at the terminal, and the command that closes it stays i
   // As a person would do it: the line goes into a shell as it stands.
   execFileSync("/bin/sh", ["-c", command?.replace(/^ *→ /, "") ?? "false"]);
   expect(statSync(appHome).mode & 0o777).toBe(0o700);
+});
+
+it("says which part of the folder is closed for the program itself, and the command that opens it does it", async () => {
+  const { appHome, env } = person();
+  const config = join(appHome, "config");
+  mkdirSync(config, { mode: 0o500 });
+  const closed = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  const report = await cli(["doctor", "--no-servers", "--json"], { env });
+  expect(closed.exit).toBe(6);
+  expect(closed.out).toContain(`config in ${appHome} is closed for this program`);
+  const { checks } = report.json() as { checks: { id: string; key: string; next: string }[] };
+  const found = checks.find(({ id }) => id === "home");
+  expect(found?.key).toBe("home.closed");
+  expect(found?.next).not.toContain("giannis");
+  const command = closed.out.split("\n").find((line) => line.includes("chmod"));
+  execFileSync("/bin/sh", ["-c", command?.replace(/^ *→ /, "") ?? "false"]);
+  expect(statSync(config).mode & 0o777).toBe(0o700);
+  const open = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  expect(open.out).toContain(`${appHome}, only for you`);
 });
 
 it("names in --json no folder, no person, no model, no provider and no key, also for an open folder", async () => {
@@ -108,4 +127,58 @@ it("takes a name out of any text in both ways to write its accents, and leaves t
     other: "/Χρήστες/[name]-2 and planning",
   });
   expect(tally).toEqual({ credentials: 0, home: 2, names: 2 });
+});
+
+it("says of a git that never answers, and that hears no friendly word, that it was too slow, and goes on", async () => {
+  const { home, env } = person();
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  // stands in: a git that cannot be stopped, as on a disk that is away. The real one stops when it is asked to.
+  const script = [
+    "#!/bin/sh",
+    '[ "$1" = first ] && exit 0',
+    'trap "" TERM',
+    `echo $$ > "${bin}/number"`,
+    "while :; do /bin/sleep 0.1; done",
+  ];
+  writeFileSync(join(bin, "git"), script.join("\n"), { mode: 0o755 });
+  // A new program is looked at by the system before it begins. On a busy computer that has taken 19 seconds.
+  execFileSync(join(bin, "git"), ["first"]);
+  const said = await cli(["doctor", "--no-servers"], {
+    env: { ...env, PATH: `${bin}:${PATH}` },
+    columns: 400,
+  });
+  expect(said.out).toMatch(/Git +it gave no answer in 10 seconds/);
+  // And it is not left behind.
+  const number = Number(readFileSync(join(bin, "number"), "utf8"));
+  expect(() => process.kill(number, 0)).toThrow("ESRCH");
+});
+
+it("names the servers that start with npx and look into a project first, and a report has only their number", async () => {
+  const { appHome, env } = person();
+  const servers = (all: unknown) =>
+    writeFileSync(join(appHome, "config/mcp.json"), JSON.stringify({ mcpServers: all }), {
+      mode: 0o600,
+    });
+  mkdirSync(join(appHome, "config"), { mode: 0o700 });
+  const shut = { command: "npx", args: ["--prefix=/", "-y", "rain-server"] };
+  servers({ rain: shut });
+  expect((await cli(["doctor", "--no-servers"], { env, columns: 400 })).out).not.toContain(
+    "Tool servers",
+  );
+  servers({ rain: shut, "giannis-notes": { command: "npx", args: ["-y", "notes-server"] } });
+  const said = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  expect(said.out).toMatch(/Tool servers .*npx looks into the project first/u);
+  expect(said.out).toContain("giannis-notes");
+  expect(said.out).toContain("write --prefix=/ right behind npx in config/mcp.json");
+  const report = await cli(["doctor", "--no-servers", "--json"], { env });
+  const { checks } = report.json() as { checks: { id: string; key: string; says: string }[] };
+  const found = checks.find(({ id }) => id === "servers");
+  expect(found).toMatchObject({
+    key: "servers.npx",
+    state: "limited",
+    next_key: "servers.npx.next",
+  });
+  expect(found?.says).toContain("1 server");
+  expect(report.out).not.toContain("giannis");
 });

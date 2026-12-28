@@ -3,6 +3,8 @@
  * and the pages take turns, so nobody writes over what another one has just said it did.
  */
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { UsageError } from "../errors.ts";
 import { inTurn } from "../in-turn.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { writePrivate } from "../private-file.ts";
@@ -21,16 +23,25 @@ export const changeModels = (
 ): Promise<ModelsFile> =>
   inTurn(kernel, MODELS_FILE, async () => {
     const { appHome } = kernel;
-    // The aliases have a file of their own: the kernel reads config/models.json and refuses a key that it does not know.
     const before = await readModels(appHome);
-    // A change that does not mention the aliases keeps them, and each change is checked against the models that it leaves.
-    const { aliases = before.aliases ?? {}, ...models } = change(before);
+    // The aliases have a file of their own: the kernel reads config/models.json and refuses a key that it does not know.
+    const { aliases, aliases_problem: _, ...models } = change(before);
     const text = `${JSON.stringify(models, null, 2)}\n`;
     // Read back by the same rules, so a file that would be refused later is never written.
     const after = modelsIn(text);
-    const aliasText = `${JSON.stringify(aliases, null, 2)}\n`;
-    aliasesIn(aliasText, after.providers);
+    const old = before.aliases ?? {};
+    // A change that says nothing of the aliases leaves their file as it is, whatever stands in it.
+    const names = aliases === undefined || isDeepStrictEqual(aliases, old) ? null : aliases;
+    if (names !== null) {
+      if (before.aliases_problem !== undefined) throw new UsageError(before.aliases_problem);
+      // A name that is given now needs a model that is there. An older one may wait for its model.
+      const isNew = ([name, target]: [string, string]) => old[name] !== target;
+      const given = Object.fromEntries(Object.entries(names).filter(isNew));
+      aliasesIn(JSON.stringify(given), after.providers);
+      aliasesIn(JSON.stringify(names), null);
+    }
     await writePrivate(join(appHome, MODELS_FILE), text);
-    if (Object.keys(aliases).length > 0) await writePrivate(join(appHome, ALIASES_FILE), aliasText);
-    return Object.keys(aliases).length === 0 ? after : { ...after, aliases };
+    if (names !== null)
+      await writePrivate(join(appHome, ALIASES_FILE), `${JSON.stringify(names, null, 2)}\n`);
+    return readModels(appHome);
   });

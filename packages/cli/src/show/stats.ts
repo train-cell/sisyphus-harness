@@ -2,7 +2,11 @@
 import { BRAND } from "@harness/protocol";
 import type { Counted } from "@harness/router";
 import type { Ends, Group, Summary } from "../work/stats.ts";
-import { count, duration, facts, type Look, wrapped } from "./look.ts";
+import { count, duration, facts, type Look, table, wrapped } from "./look.ts";
+
+/** So many days stand on the screen. */
+const MOST_DAYS = 14;
+const BAR = 10;
 
 export interface StatsTold extends Summary {
   readonly days: number;
@@ -29,10 +33,42 @@ export function statsText(told: StatsTold, look: Look): string {
       look.width,
     ),
   ];
+  lines.push(look.strong("By day"), ...dayLines(told.by_day, look));
   if (told.projects.length > 0)
     lines.push(look.strong("By project"), ...groupLines(told.projects, look));
   if (told.models.length > 0) lines.push(look.strong("By model"), ...groupLines(told.models, look));
   return lines.join("\n");
+}
+
+/** One line for each day. The bar compares the runs, and whoever listens hears the numbers alone. */
+function dayLines(days: readonly Group[], look: Look): string[] {
+  const shownDays = days.slice(0, MOST_DAYS);
+  const most = Math.max(...shownDays.map(({ runs }) => runs));
+  const bar = (runs: number) =>
+    look.speaks === true
+      ? []
+      : ["█".repeat(Math.max(1, Math.round((runs / most) * BAR))).padEnd(BAR)];
+  const rows = shownDays.map(({ label, runs, tokens, usd }) => [
+    ...[label, ...bar(runs), count(runs, "run")],
+    `${atLeast(tokens, tokensText, "tokens", runs)}, ${atLeast(usd, usdText, "money", runs)}`,
+  ]);
+  const earlier = days.length - shownDays.length;
+  const more = `${count(earlier, "earlier day")} with runs: --json has them`;
+  return [
+    table(rows, look.width),
+    ...(earlier === 0 ? [] : [look.quiet(wrapped(more, look.width))]),
+  ];
+}
+
+/** The same as `shown` with less room: how many runs are unknown stands above, for all days together. */
+function atLeast(
+  { sum, unknown }: Counted,
+  of: (sum: number) => string,
+  what: string,
+  runs: number,
+): string {
+  if (unknown >= runs) return `${what} unknown`;
+  return unknown === 0 ? of(sum) : `at least ${of(sum)}`;
 }
 
 const groupLines = (groups: readonly Group[], look: Look): string[] =>

@@ -2,6 +2,7 @@
 import { contractSchemas, type MethodResults } from "@harness/protocol";
 import { Accounts } from "../accounts.ts";
 import { boolOptionalIn, textIn } from "../body.ts";
+import { withConversation } from "../conversation-names.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import { phoneRun } from "../phone-view.ts";
@@ -31,6 +32,7 @@ import {
   type RunView,
 } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
+import { wordsIn } from "./message-words.ts";
 import { of } from "./setup.ts";
 import {
   type App,
@@ -96,11 +98,12 @@ export function runRoutes(app: App, server: Server): void {
             return runs;
           },
         ).then(({ shown, has_more }) => ({ shown, has_more, next_cursor: null }));
+    const shown = await accounts.mark(page.shown);
     const names: Record<string, string> = {};
-    for (const { project_id: id, run_id } of page.shown)
+    for (const { project_id: id, run_id } of shown)
       names[id] ??= await projects.ofRun(session, id, run_id);
     const list: RunList = {
-      runs: await accounts.mark(page.shown),
+      runs: await withConversation(server, shown),
       has_more: page.has_more,
       next_cursor: page.next_cursor,
       projects: names,
@@ -110,7 +113,7 @@ export function runRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/runs", async (c, session, input) => {
     const wish = {
-      goal: textIn(input.fields, "goal", LONGEST_GOAL),
+      goal: await wordsIn(server, input.fields, "goal", LONGEST_GOAL),
       mode: modeIn(input.fields.mode),
       // A goal that was held to the models of this computer is held to them again when somebody runs it again.
       ...(boolOptionalIn(input.fields, "local_only") === true ? { local_only: true } : {}),
@@ -148,12 +151,14 @@ export function runRoutes(app: App, server: Server): void {
       const known: PhoneRunView = { run: phoneRun(run), is_lost, branch, approvals: seen };
       return answer(c, known, 200, run.lease_epoch);
     }
+    const kinds = open.questions.flatMap(({ approval }) => {
+      const kind = ports.always?.kindOf(approval, run) ?? null;
+      return kind === null ? [] : [[approval.approval_id, kind] as const];
+    });
+    const hasHidden = open.tampered.length > seen.tampered.length;
     const view: RunView = {
-      run,
-      is_lost,
-      branch,
-      effects,
-      approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
+      ...{ run, is_lost, branch, effects },
+      approvals: { ...seen, answers, hasHidden, always: Object.fromEntries(kinds) },
     };
     return answer(c, view, 200, run.lease_epoch);
   });
@@ -170,6 +175,12 @@ export function runRoutes(app: App, server: Server): void {
     const { run_id } = await runFor(session, idIn(c));
     if (ports.costsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.costs);
     return answer(c, await ports.costsOf(run_id));
+  });
+
+  route(app, server, "GET", "/api/v1/runs/:id/agents", async (c, session) => {
+    const { run_id } = await runFor(session, idIn(c));
+    if (ports.agentsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.agents);
+    return answer(c, await ports.agentsOf(run_id));
   });
 
   // The costs of this month, as the terminal's `costs` counts them (plan §15, R18). It only reads: a change of them is not a route.

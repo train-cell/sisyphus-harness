@@ -14,6 +14,7 @@ export const sessionsArchive: Command = {
   options: { back: { type: "boolean" } },
   summary: "take a conversation out of the lists. Nothing is deleted: it stays in the history",
   help: `  --back          puts it back into the lists
+The lists are \`sessions\` here and in the terminal, the page, a phone and an editor. A task that begins in the conversation later brings it back.
 SESSION is the beginning of an ID, "last", or the name that it has now. \`sessions --archived\` shows the ones that are out of the lists.
 A conversation that waits for you stays in the list until you have answered it: ${BRAND.command} approve CODE, or deny CODE.`,
   async run({ given, output, kernel }) {

@@ -110,6 +110,46 @@ how = "The reading pace of 400 lines an hour (this guide's own estimate), and 78
 stored = "no stored file"
 
 [[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["124", "157"]
+kind = "measured"
+how = "Counted twice in git, by the reader and for this list: the commits of 3c453c45a..fc16d53d8 without merges that change a file which policy/ring0.toml names and which is still there, and those of them without the words Ring 0 in the title."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["42", "40"]
+kind = "measured"
+how = "Two readings, each counted by its reader while the rules were taken out by hand, one after the other. Only the rules that no test had missed left something in the repository, two in the first reading and four in the second: a test each."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["40"]
+kind = "measured"
+how = "Counted by the second reader, who took the rules of the sign-in and of the program of a key out by hand, one after the other. Only the four that no test had missed left something in the repository: a test each (28fc17868)."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["15"]
+kind = "measured"
+how = "Counted by the reader of the password of a proxy and of the key of a collector, who took the rules out by hand. Only the two that no test had missed left something in the repository: a test each (15d97d5df)."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["19", "300,000", "8", "200,000"]
+kind = "measured"
+how = "Sizes and count of the values with which the second reader of the scan of a stranger's plugin tried it by hand. The one that ended the program is a test now, with the same size: packages/organ-sdk/test/hub/place.test.ts."
+stored = "no stored file"
+
+[[entry]]
 guide = "SKILLS.md"
 heading = "Which skill fits"
 numbers = ["1", "10", "15", "16", "22", "3", "30", "32", "5", "95"]

@@ -11,7 +11,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the provider out of the models file, or use only a model that runs on this computer.
 - **Setting:** `config/models.json`
-- **Code:** `crates/harness-kernel/src/provider/transport.rs`, `packages/runtime/src/providers/transport.ts`, `python/harness_evolve/night/hands.py`
+- **Code:** `crates/harness-kernel/src/provider/transport.rs`, `crates/harness-kernel/src/provider/company.rs`, `packages/runtime/src/providers/transport.ts`, `python/harness_evolve/night/hands.py`
 
 ## Tool servers at a web address
 
@@ -20,7 +20,16 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the server out on the page of the tool servers.
 - **Setting:** `config/mcp.json`
-- **Code:** `packages/mcp/src/connection.ts`
+- **Code:** `packages/mcp/src/connection.ts`, `packages/cli/src/work/company-fetch.ts`, `crates/harness-kernel/src/provider/transport.rs`
+
+## Sign-in at a tool server
+
+- **Connects to:** The address of the tool server
+- **What it sends:** The name of this program and the rights that you want there, after your yes. You sign in on a page of your browser, and its answer comes back to this computer. The kernel renews the token later.
+- **In a new profile:** Only while its command runs
+- **How to switch it off:** Do not run the command. What it has kept goes with `mcp signout`.
+- **Setting:** `mcp signin`
+- **Code:** `packages/mcp/src/sign-in.ts`, `packages/cli/src/work/company-fetch.ts`
 
 ## Tool servers that are a program
 
@@ -31,10 +40,19 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **Setting:** `config/mcp.json`
 - **Code:** `packages/mcp/src/program.ts`
 
+## Plugins from an address
+
+- **Connects to:** Only the address of the repository that you name
+- **What it sends:** The address that you name, to its own server, after your yes. Git on this computer asks for it without your settings and passwords. With an address of ssh your agent answers for you. `plugin updates` and `plugin update` ask there again, and only when you call them.
+- **In a new profile:** Only while its command runs
+- **How to switch it off:** Do not run the command. What has come stays until you take the plugin out.
+- **Setting:** `plugin get`
+- **Code:** `packages/cli/src/plugins/fetch.ts`
+
 ## Steps of a run for your own collector (OTLP)
 
 - **Connects to:** The collector that you have set
-- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.
+- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the address out of the telemetry file.
 - **Setting:** `config/telemetry.json`
@@ -65,7 +83,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off
 - **How to switch it off:** Turn the switch off.
 - **Setting:** `browser.enabled`
-- **Code:** `packages/browser/src/door.ts`
+- **Code:** `packages/browser/src/door.ts`, `packages/browser/src/onward.ts`
 
 ## Web pages as text, and search
 
@@ -74,7 +92,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off
 - **How to switch it off:** Turn the switch off.
 - **Setting:** `tools.web`
-- **Code:** `packages/browser/src/reader.ts`, `packages/cli/src/work/web.ts`
+- **Code:** `packages/browser/src/reader.ts`, `packages/browser/src/onward.ts`, `packages/cli/src/work/web.ts`, `packages/cli/src/work/company.ts`
 
 ## Commands on another computer
 

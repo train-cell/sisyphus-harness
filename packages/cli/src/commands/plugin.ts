@@ -1,4 +1,4 @@
-/** `plugin look`, `plugin add`, `plugin try`, `plugin off` and `plugin on`: plugins of somebody else, and what the person does with them (plan §12). */
+/** `plugin look`, `plugin get`, `plugin updates`, `plugin update`, `plugin add`, `plugin try`, `plugin off` and `plugin on`: plugins of somebody else, and what the person does with them (plan §12). */
 import { withdrawHook } from "@harness/hooks";
 import { BRAND } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
@@ -7,6 +7,7 @@ import { languageOf } from "../history/language.ts";
 import { yesOfLive } from "../parts/live-hooks.ts";
 import { addFolder } from "../plugins/add.ts";
 import { makeBundle } from "../plugins/bundle.ts";
+import { getFrom, lookForUpdates, updateOne } from "../plugins/get.ts";
 import { lookInto } from "../plugins/hub.ts";
 import { turnOn } from "../plugins/moves.ts";
 import { tryFolder } from "../plugins/try.ts";
@@ -34,9 +35,61 @@ export const pluginLook: Command = {
   help: `PLACE is a folder or a git repository on this computer with an index (hub.json), or the folder of one plugin. It is only read.
   ${BRAND.command} plugin look PLACE         every plugin of the place: what it may do, and what you should know
   ${BRAND.command} plugin look PLACE NAME    one of them, whole. Exit code 1: it cannot be added
-Nothing is fetched from the net. For an address: git clone ADDRESS FOLDER, and then look at FOLDER.
+Nothing is fetched from the net. For an address: ${BRAND.command} plugin get ADDRESS.
 That nothing was found is no proof that a plugin is good.`,
   run: lookInto,
+};
+
+const AT = { at: { type: "string" } } as const;
+const AT_HELP =
+  "  --at TAG|COMMIT     what this tag stands for, or this commit with its whole number. Without it: the newest";
+
+export const pluginGet: Command = {
+  name: "plugin get",
+  places: ["ADDRESS", "NAME?"],
+  options: {
+    ...AT,
+    to: { type: "string" },
+    license: { type: "string" },
+    rights: { type: "string" },
+  },
+  summary:
+    "fetch a plugin of somebody else from a git address, after your yes, and add it as a candidate",
+  help: `ADDRESS is https://HOST/PATH, ssh://USER@HOST/PATH or USER@HOST:PATH. You are asked before anything is fetched, and git brings one commit
+into a folder of its own: no history, no program of it, no other repository that it points to, at most 64 MiB.
+Then it goes the way of plugin add, with its look, its kit and its question. The address and the commit are written down.
+  ${BRAND.command} plugin get ADDRESS         a repository that is one plugin, or the list of one with an index (hub.json)
+  ${BRAND.command} plugin get ADDRESS NAME    one of the plugins, skills or profiles of its index
+${AT_HELP}
+  --to FOLDER         leave the files there too, so that you can read them and try the plugin
+  --license TEXT      the licence, when the repository is one plugin
+  --rights a,b        fewer rights than the plugin asks for, as in plugin add
+Nobody is asked for a password. For a repository that is not open to all take its ssh address.`,
+  run: getFrom,
+};
+
+export const pluginUpdates: Command = {
+  name: "plugin updates",
+  places: [],
+  options: {},
+  summary: "ask the addresses of your plugins whether they have a newer version",
+  help: `It asks only for plugins that are in use and came with plugin get, and only when you call it. Nothing is added or changed.
+Exit code 6: at least one address did not answer.`,
+  run: lookForUpdates,
+};
+
+export const pluginUpdate: Command = {
+  name: "plugin update",
+  places: ["NAME"],
+  options: { ...AT, rights: { type: "string" } },
+  summary:
+    "see what a newer version of a plugin has different, and add it as a candidate after your yes",
+  help: `NAME is the ID of a plugin that is in use and came with plugin get. Its address is asked again, and before the question stands what is
+different: files, tools, words that a model reads, and rights.
+${AT_HELP}
+  --rights a,b        what it may do. Without it the new version gets no right that the one in use does not have
+The version in use stays until the new one has won its trial, and it stays in the store after that.`,
+  run: updateOne,
 };
 
 export const pluginAdd: Command = {

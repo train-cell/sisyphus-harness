@@ -166,9 +166,14 @@ describe("what it refuses", () => {
     ["a picture", [text("x"), { type: "image", data: "", mimeType: "image/png" }], "not image"],
     ["a sound", [{ type: "audio", data: "", mimeType: "audio/wav" }], "not audio"],
     [
-      "a file that it brings along",
-      [{ type: "resource", resource: { uri: "file:///a", text: "x" } }],
-      "not resource",
+      "a file that it brings along as bytes",
+      [text("x"), { type: "resource", resource: { uri: "file:///a", blob: "eA==" } }],
+      "as text",
+    ],
+    [
+      "nothing but a file of another computer",
+      [{ type: "resource", resource: { uri: "file://elsewhere/a", text: "x" } }],
+      "no file",
     ],
     ["a link to a file of another computer", [link("file://elsewhere/a")], "no file"],
     ["more than a prompt may hold", [text("α".repeat(MAX_PROMPT_BYTES / 2 + 1))], "too large"],
@@ -285,7 +290,7 @@ describe("what it refuses", () => {
 
 describe("a prompt", () => {
   it("brings the text, with the files that the person has named as their paths", async () => {
-    const got: Omit<Prompt, "signal" | "editor" | "mode">[] = [];
+    const got: Omit<Prompt, "brought" | "signal" | "editor" | "mode">[] = [];
     wire = await wired({
       work: async ({ sessionId, folder, text: words }) => {
         got.push({ sessionId, folder, text: words });
@@ -301,6 +306,39 @@ describe("a prompt", () => {
     expect(got).toEqual([
       { sessionId, folder: place, text: `Κοίτα το \`${join(root, "a.txt")}\` και πες\nτέλος` },
       { sessionId, folder: place, text: "`https://example.org/a?b`" },
+    ]);
+  });
+
+  it("brings the text of a file that the editor sends along, apart from the words, with its place and its lines", async () => {
+    const got: Pick<Prompt, "text" | "brought">[] = [];
+    wire = await wired({
+      work: async ({ text: words, brought }) => {
+        got.push({ text: words, brought });
+        return "end_turn";
+      },
+    });
+    const first = await wire.asks("initialize", { protocolVersion: 1 });
+    expect(first.result).toMatchObject({
+      agentCapabilities: {
+        promptCapabilities: { image: false, audio: false, embeddedContext: true },
+      },
+    });
+    const place = join(root, "κώδικας", "a b.ts");
+    const file = pathToFileURL(place).href;
+    const brings = (uri: string) => ({ type: "resource", resource: { uri, text: `of ${uri}` } });
+    const said = [`${file}#L3:9`, `${file}#L4-L5`, `${file}#L7`, `${file}#top`, "untitled:1\n2"];
+    await wire.says(await wire.opens(), text("Κοίτα "), ...said.map(brings), text(" και πες"));
+    const name = "κώδικας/a b.ts";
+    const lines = (from: number, to: number) => ({ from, to });
+    expect(got[0]?.text).toBe(
+      `Κοίτα \`${name}:3-9\`\`${name}:4-5\`\`${name}:7\`\`${name}\`\`untitled:1 2\` και πες`,
+    );
+    expect(got[0]?.brought).toEqual([
+      { name: `${name}:3-9`, file: place, lines: lines(3, 9), text: `of ${said[0]}` },
+      { name: `${name}:4-5`, file: place, lines: lines(4, 5), text: `of ${said[1]}` },
+      { name: `${name}:7`, file: place, lines: lines(7, 7), text: `of ${said[2]}` },
+      { name, file: place, lines: null, text: `of ${said[3]}` },
+      { name: "untitled:1 2", file: null, like: "12", lines: null, text: `of ${said[4]}` },
     ]);
   });
 

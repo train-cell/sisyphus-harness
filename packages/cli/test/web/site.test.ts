@@ -294,3 +294,61 @@ describe("the count of the persona for the page", () => {
     expect(counted).not.toHaveProperty("tokens");
   });
 });
+
+describe("a second name of a model, and the page", () => {
+  it("stays in its own file when the page takes its model away", async () => {
+    await nothingYet();
+    const names = join(app, "config", "aliases.json");
+    await mkdir(join(app, "config"), { recursive: true });
+    const lab = { ...provider, models: [...provider.models, { ...provider.models[0], id: "big" }] };
+    await writeFile(
+      join(app, "config", "models.json"),
+      JSON.stringify({ default: "lab/small", providers: [lab] }),
+    );
+    await writeFile(names, JSON.stringify({ strong: "lab/big" }));
+    try {
+      const site = siteOf(app);
+      const { revision } = await site.models();
+      const next = { default: "lab/small", providers: [provider] };
+      expect((await site.changeModels(revision, next)).kind).toBe("written");
+      const now = await readModels(app);
+      expect(now.providers.flatMap(({ models }) => models.map(({ id }) => id))).toEqual(["small"]);
+      expect(now.aliases).toEqual({ strong: "lab/big" });
+      // The next change of the page does not stumble over it either.
+      const again = await site.models();
+      expect(again.aliases).toEqual([{ name: "strong", model: "lab/big", is_gone: true }]);
+      expect((await site.changeModels(again.revision, next)).kind).toBe("written");
+    } finally {
+      await rm(names, { force: true });
+      await nothingYet();
+    }
+  });
+
+  it("is told with its model, and a file of names that is broken takes no model away from the page", async () => {
+    await nothingYet();
+    const names = join(app, "config", "aliases.json");
+    await mkdir(join(app, "config"), { recursive: true });
+    await writeFile(
+      join(app, "config", "models.json"),
+      JSON.stringify({ default: "lab/small", providers: [provider] }),
+    );
+    try {
+      const site = siteOf(app);
+      expect((await site.models()).aliases).toEqual([]);
+      await writeFile(names, JSON.stringify({ quick: "lab/small" }));
+      const { aliases, aliases_problem } = await site.models();
+      expect([aliases, aliases_problem]).toEqual([
+        [{ name: "quick", model: "lab/small", is_gone: false }],
+        null,
+      ]);
+      await writeFile(names, "{ no json");
+      const broken = await site.models();
+      expect(broken.providers).toHaveLength(1);
+      expect(broken.aliases).toEqual([]);
+      expect(broken.aliases_problem).toContain("config/aliases.json");
+    } finally {
+      await rm(names, { force: true });
+      await nothingYet();
+    }
+  });
+});

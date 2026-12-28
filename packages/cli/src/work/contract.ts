@@ -3,6 +3,7 @@ import type { ContractTypes } from "@harness/protocol";
 import type { AcceptanceCheck, TaskContract } from "@harness/runtime";
 import { type Given, textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import { taskGoal } from "../runs.ts";
 import type { Caps } from "./budget.ts";
 import type { FoundProject } from "./project.ts";
 
@@ -28,6 +29,9 @@ export function modeOf(given: Given): Mode {
     throw new UsageError(`--mode is ${Object.keys(MODES).join(", ")}, not "${typed}"`);
   return mode;
 }
+
+/** As a person types it. */
+export const typedMode = (mode: Mode): string => mode.replaceAll("_", "-");
 
 type Kind = TaskContract["tool_classes"][number];
 
@@ -125,7 +129,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     project: project.ref,
     base_revision: project.base,
     contract_revision: 1,
-    goal: parts.goal,
+    goal: taskGoal(parts.goal),
     acceptance_checks: [...parts.checks],
     mode,
     editable_scope: changes ? (scope.length === 0 ? ["."] : [...scope]) : [],

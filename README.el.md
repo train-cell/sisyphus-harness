@@ -79,7 +79,7 @@ now      it waits for a model: /models find asks this computer for one. Without 
 
 Οι τρεις τελευταίες γραμμές λένε σε ποιο έργο είσαι, τι επιτρέπεται να κάνει (τίποτα ακόμα, γιατί δεν έχεις διαλέξει μοντέλο) και τι περιμένει.
 
-Το δοκιμαστικό δεν χρειάζεται μοντέλο, λογαριασμό ή δίκτυο. **Είναι μια εγγραφή:** οι απαντήσεις του μοντέλου γράφτηκαν από πριν, και το λέει η πρώτη γραμμή. Όλα τα άλλα είναι
+Μετά την [εγκατάσταση](#ξεκίνα-από-ένα-αντίγραφο), το δοκιμαστικό παίζει μια ολόκληρη εργασία, και δεν χρειάζεται μοντέλο, λογαριασμό ή δίκτυο. **Είναι μια εγγραφή:** οι απαντήσεις του μοντέλου γράφτηκαν από πριν, και το λέει η πρώτη γραμμή. Όλα τα άλλα είναι
 αληθινά: οι εντολές, ο πυρήνας, τα αρχεία, οι έλεγχοι.
 
 <!-- check: run timeout=600 -->
@@ -131,7 +131,7 @@ The judge
 
 ## Ξεκίνα από ένα αντίγραφο
 
-Χρειάζεσαι Rust 1.95 ή νεότερο, Node 26, pnpm 12, Python 3.12, uv και git. Έτοιμο αρχείο εγκατάστασης δεν υπάρχει ακόμα. Κατέβασε το έργο με `git clone` και
+Δημοσιευμένη έκδοση δεν υπάρχει ακόμα, γι' αυτό το πρόγραμμα το φτιάχνεις από τον κώδικά του. Χρειάζεσαι Rust 1.95 ή νεότερο, Node 26, pnpm 12, Python 3.12, uv και git. Κατέβασε το έργο με `git clone` και
 τη διεύθυνση όπου διαβάζεις αυτό το κείμενο, και μπες στον φάκελό του με `cd`. Εκεί γράφεις αυτές τις γραμμές:
 
 <!-- check: reason the first command downloads the pinned packages, and the build takes minutes; docs/guides/check/fresh_clone.py does all of it in a new clone -->
@@ -214,7 +214,7 @@ flowchart LR
   άνθρωπο. Ο προστατευμένος πυρήνας (Ring 0) δεν αλλάζει ποτέ έτσι.
 - **Τι υπάρχει σήμερα:** κάθε βήμα για τα κείμενα και τις ρυθμίσεις, δοκιμασμένο με απαντήσεις που είχαν γραφτεί από πριν. Η `sisyphus eval pilot all` παίζει όλον τον δρόμο μαζί, και με μια κακή αλλαγή
   που πρέπει να γυρίσει πίσω μόνη της ([αποτελέσματα](docs/PILOT.md)). Με την `sisyphus grow` ένα δυνατό μοντέλο γράφει ένα νέο
-  εργαλείο, που περιμένει μετά τη δοκιμή του και το ναι σου. Μπορεί και να γράψει διόρθωση του δικού του κώδικα: η `python -m harness_evolve core`, από
+  εργαλείο, που περιμένει μετά τη δοκιμή του και το ναι σου. Μπορεί και να γράψει διόρθωση του δικού του κώδικα: η `.venv/bin/python -m harness_evolve core`, από
   ένα αντίγραφο του έργου, φτιάχνει έναν φάκελο με ένα patch. Τίποτα από αυτό δεν χρησιμοποιείται πριν το ενώσεις ([CORE-CHANGES](docs/guides/CORE-CHANGES.md)).
 
 Περισσότερα, στα αγγλικά: [οι προτάσεις](docs/guides/EVOLVE.md) · [ο κριτής](docs/guides/PROMOTION.md) · [η σύγκριση δύο τρόπων δουλειάς](docs/guides/ARENA.md)
@@ -237,9 +237,10 @@ flowchart LR
 | Ό,τι έχει μάθει | στη Studio, το `/learn` δείχνει τι άλλαξε, τι περιμένει το ναι σου και τι απορρίφθηκε. Στο τερματικό: `sisyphus history --changes` | [STUDIO](docs/guides/STUDIO.md) |
 | WhatsApp | εργασίες, απαντήσεις και το ναι ή το όχι σου, στη δική σου συνομιλία. Δοκιμάστηκε με ένα ψεύτικο: κανένας αληθινός λογαριασμός δεν συνδέθηκε ποτέ | [WHATSAPP](docs/guides/WHATSAPP.md) |
 | Άλλα μέρη για δουλειά | εντολές σε κλειστό κουτί (container) ή σε άλλον υπολογιστή, ένας browser για μια εργασία, δουλειά μέσα στο πρόγραμμα που γράφεις κώδικα. Κανένα αληθινό Docker και κανένα τέτοιο πρόγραμμα δεν ήταν σε δοκιμή | [BACKENDS](docs/guides/BACKENDS.md), [BROWSER](docs/guides/BROWSER.md), [ACP](docs/guides/ACP.md) |
+| Εργαλεία άλλων | τα εργαλεία και τα κείμενα που δίνουν διακομιστές MCP. Για τον καθένα σε ρωτά πριν ξεκινήσει και πριν κάνει κάτι | [MCP](docs/guides/MCP.md) |
 | Άλλα προγράμματα | μια πόρτα για προγράμματα του υπολογιστή σου, στη μορφή που έχει και το OpenAI, και υπογεγραμμένα μηνύματα που ξεκινούν δικές σου εργασίες | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
 | Πρόσθετα | οκτώ έτοιμα δείγματα, ένας έλεγχος, και ένας λογαριασμός για το ποια δεν χρειάζεται κανείς | [PLUGINS](docs/guides/PLUGINS.md) |
-| Βελτίωση του εαυτού του | το ναι σου, το όχι σου, το ιστορικό, η επιστροφή, το κόστος, και ένα νέο εργαλείο με `grow`. Οι προτάσεις και οι δοκιμές ξεκινούν με το χέρι, με `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
+| Βελτίωση του εαυτού του | το ναι σου, το όχι σου, το ιστορικό, η επιστροφή, το κόστος, και ένα νέο εργαλείο με `grow`. Τις προτάσεις και τις δοκιμές τις ξεκινά η νύχτα, αν το έχεις ανοίξει, και μία μόνη της ξεκινά με το χέρι, με `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Μετρήσεις | πόση δουλειά αντέχει αυτός ο υπολογιστής, και τι μπορεί να κάνει εδώ ένα μοντέλο | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
 **Φτιαγμένα και δοκιμασμένα, αλλά όχι μέρος της εντολής `sisyphus`:** η [φωνή στα ελληνικά και στα αγγλικά](docs/guides/VOICE.md), που τη χρησιμοποιούν το κανάλι του WhatsApp, η σελίδα του τηλεφώνου και η Studio μέσω της `python -m harness_voice`, και [το
@@ -297,12 +298,12 @@ flowchart LR
 | Θέλεις να | Διάβασε |
 | --- | --- |
 | Αρχίσεις | [GREEK](docs/guides/GREEK.md), βήμα βήμα στα ελληνικά · [USE](docs/guides/USE.md), το ίδιο στα αγγλικά · [PROVIDERS](docs/guides/PROVIDERS.md), μοντέλα εδώ ή στο ίντερνετ · [INSTALL](docs/guides/INSTALL.md), εγκατάσταση, ενημέρωση, επιστροφή και απεγκατάσταση |
-| Το χρησιμοποιήσεις | [CLI](docs/guides/CLI.md) · [CI](docs/guides/CI.md), δεύτερη ματιά σε κάθε pull request · [STUDIO](docs/guides/STUDIO.md), η σελίδα · [MOBILE](docs/guides/MOBILE.md), η σελίδα του τηλεφώνου · [MEMORY](docs/guides/MEMORY.md) · [SKILLS](docs/guides/SKILLS.md) · [PLUGINS](docs/guides/PLUGINS.md) · [HUB](docs/guides/HUB.md), πρόσθετα άλλων και τα δικά σου για αυτούς · [CRON](docs/guides/CRON.md) · [GATEWAYS](docs/guides/GATEWAYS.md) · [VOICE](docs/guides/VOICE.md) · [WEB](docs/guides/WEB.md), σελίδες του ίντερνετ ως κείμενο |
+| Το χρησιμοποιήσεις | [CLI](docs/guides/CLI.md) · [CI](docs/guides/CI.md), δεύτερη ματιά σε κάθε pull request · [STUDIO](docs/guides/STUDIO.md), η σελίδα · [MOBILE](docs/guides/MOBILE.md), η σελίδα του τηλεφώνου · [MEMORY](docs/guides/MEMORY.md) · [SKILLS](docs/guides/SKILLS.md) · [PLUGINS](docs/guides/PLUGINS.md) · [HUB](docs/guides/HUB.md), πρόσθετα άλλων και τα δικά σου για αυτούς · [CRON](docs/guides/CRON.md) · [GATEWAYS](docs/guides/GATEWAYS.md) · [PROGRAMS](docs/guides/PROGRAMS.md), δικό σου πρόγραμμα που το χρησιμοποιεί · [VOICE](docs/guides/VOICE.md) · [WEB](docs/guides/WEB.md), σελίδες του ίντερνετ ως κείμενο · [MCP](docs/guides/MCP.md), διακομιστές εργαλείων |
 | Το αφήσεις να δουλέψει αλλού, ή χωρίς εσένα | [AWAY](docs/guides/AWAY.md) · [WHATSAPP](docs/guides/WHATSAPP.md) · [BACKENDS](docs/guides/BACKENDS.md), σε κλειστό κουτί ή σε άλλον υπολογιστή · [BROWSER](docs/guides/BROWSER.md) · [ACP](docs/guides/ACP.md), στο πρόγραμμα που γράφεις κώδικα · [DESKTOP](docs/guides/DESKTOP.md) |
 | Μάθεις τι του επιτρέπεται | [ABILITY](docs/guides/ABILITY.el.md), στα ελληνικά · [NETWORK](docs/NETWORK.md) · [SECURITY](SECURITY.md) |
 | Καταλάβεις πώς μαθαίνει | [EVOLVE](docs/guides/EVOLVE.md) · [PROMOTION](docs/guides/PROMOTION.md) · [ARENA](docs/guides/ARENA.md) · [PILOT](docs/PILOT.md) · [DISTILLATION](docs/guides/DISTILLATION.md) · [BENCHMARKS](docs/BENCHMARKS.md) |
 | Δουλέψεις πάνω του | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [CORE-CHANGES](docs/guides/CORE-CHANGES.md), αλλαγή του δικού του κώδικα · [OVERLAY](docs/guides/OVERLAY.md), η δική σου εκδοχή δίπλα σε νέες εκδόσεις · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), οι κανόνες · [TRIAL](docs/guides/TRIAL.el.md), δοκιμή με έναν άνθρωπο, στα ελληνικά · [GOVERNANCE](GOVERNANCE.md), ποιος αποφασίζει · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [PAGE](docs/guides/PAGE.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [WINDOWS](docs/guides/WINDOWS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
-| Το ελέγξεις πριν το εμπιστευτείς | [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [βιβλίο αποδείξεων](docs/EVIDENCE-LEDGER.md) · [πειράματα](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
+| Το ελέγξεις πριν το εμπιστευτείς | [COMPARISON](docs/COMPARISON.md), δίπλα σε άλλα προγράμματα και τι κάνουν εκείνα καλύτερα · [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [βιβλίο αποδείξεων](docs/EVIDENCE-LEDGER.md) · [πειράματα](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Μάθεις γιατί είναι έτσι | [PLAN](docs/PLAN.md), με σύνοψη στα ελληνικά · [DECISIONS](docs/DECISIONS.md) · [commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 
 ## Άδεια, και κλειστό προς το παρόν

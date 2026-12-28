@@ -27,7 +27,7 @@ _CASES: Final = {
 }
 _SHORTEST_STEM: Final = 3
 # After a long stem any few letters may follow. No ordinary word begins like that.
-_ANY_ENDING: Final = r"[^\W_]{0,3}"
+_ANY_ENDING: Final = r"[^\W_]{0,4}"
 # Some people write their family name first, and only its ending says so.
 _OF_A_FAMILY: Final = ("opoulos", "opoulou", "idis", "idou", "akis", "akos", "oglou", "eas")
 _LONG_NAME: Final = 8
@@ -39,16 +39,18 @@ _INITIAL: Final = rf"(?:[^\W_]{{1,2}}{GAP})?"
 # What people type for a Greek letter on a Latin keyboard, by its sound or by its look.
 _TYPED: Final = {
     **dict.fromkeys(("ei", "oi", "i", "y"), "(?:[eo][ihyu]|[ihyu])"),
-    **dict.fromkeys(("ai", "e"), "(?:ai|e)"),
+    # `ay` and `ae` are in passports, and with `h` people type `αη`: `Mixahlidou`.
+    "ai": "(?:a[ihye]|e)",
+    "e": "(?:ai|e)",
     **dict.fromkeys(("av", "af", "au"), "a[vbfuy]"),
     **dict.fromkeys(("ev", "ef", "eu"), "e[vbfuy]"),
     **dict.fromkeys(("ks", "x"), "(?:x|ks|3)"),
     **dict.fromkeys(("mp", "b"), "(?:mp|b)"),
-    **dict.fromkeys(("nt", "d"), "(?:nt|d)"),
+    **dict.fromkeys(("nt", "d"), "(?:nt|dh?)"),
     "tz": "(?:[td][zj]|ts|j)",
-    **dict.fromkeys(("gk", "gg"), "(?:gk|gg|g)"),
+    **dict.fromkeys(("gk", "gg"), "(?:gk|gg|gh?)"),
     "ou": "(?:o[uy]|u)",
-    "th": "(?:th|8)",
+    "th": "(?:th|8|9)",
     "ch": "(?:ch|x|h)",
     "ps": "(?:ps|4)",
     "f": "(?:ph|f)",

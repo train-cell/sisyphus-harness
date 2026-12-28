@@ -2,7 +2,8 @@
  * What the server gets from the command line (plan Appendix C: the shared command layer). The server knows neither how a kernel is
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
-import type { KernelClient, ModelLevel } from "@harness/protocol";
+import type { ApprovalQuestion, KernelClient, ModelLevel } from "@harness/protocol";
+import type { RunAgents } from "./agents.ts";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
@@ -10,12 +11,14 @@ import type { Growing, GrowthWish } from "./grow-wire.ts";
 import type { RecordedNumbers } from "./metrics.ts";
 import type { ModelsNow } from "./models-now.ts";
 import type { ChangeNotShown, ChannelState, Heard, Spoken } from "./phone-wire.ts";
+import type { GivenPicture } from "./picture-wire.ts";
 import type {
   Begun,
   CommandLine,
   FileChange,
   MessageMode,
   NewRun,
+  OrderView,
   Run,
   UnreadWords,
 } from "./wire.ts";
@@ -55,6 +58,18 @@ export interface SiteModels {
   readonly providers: readonly SiteProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names that the person has given models, by their letters. */
+  readonly aliases: readonly SiteAlias[];
+  /** Why the file of the names cannot be read. The models are there all the same. */
+  readonly aliases_problem: string | null;
+}
+
+export interface SiteAlias {
+  readonly name: string;
+  /** `provider/model`. */
+  readonly model: string;
+  /** This model is not set up any more, and the name waits for it. */
+  readonly is_gone: boolean;
 }
 
 export interface SiteProviderWrite {
@@ -140,6 +155,22 @@ export interface SiteJobs {
   readonly next_cursor: string | null;
 }
 
+/** The pictures that a person puts into a message field. Neither part says where one lies. */
+export interface SitePictures {
+  /**
+   * Makes it anew from its points and keeps it. `model` is the one of the conversation, and null is the chosen one. Refused: that model gets none,
+   * or it is no picture that can be read here.
+   */
+  readonly give: (
+    bytes: Uint8Array,
+    model: string | null,
+  ) => Promise<
+    GivenPicture | { readonly refused: "ERR_PICTURE_UNSEEN" | "ERR_PICTURE"; readonly why: string }
+  >;
+  /** What stands in the words of a message for each of them, in this order. Null: one of them is not kept any more. */
+  readonly marks: (ids: readonly string[]) => Promise<readonly string[] | null>;
+}
+
 /** What a person has written for a new job: when, in words, and what the job says. */
 export interface SiteJobWish {
   readonly name: string;
@@ -196,6 +227,8 @@ export interface SiteNight {
   readonly code: string | null;
   /** One sentence for the person. */
   readonly said: { readonly en: string; readonly el: string };
+  /** What the same night did about unused skills and notes that say something twice, when that is new. */
+  readonly curated?: { readonly en: string; readonly el: string };
   readonly steps: readonly SiteNightStep[];
 }
 
@@ -303,6 +336,7 @@ export interface SiteNetworkRow {
     | "feeds"
     | "allowed_hosts"
     | "stored_computers"
+    | "repository"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;
@@ -387,6 +421,38 @@ export interface SiteHook {
 export interface SiteHooks {
   readonly is_on: boolean;
   readonly hooks: readonly SiteHook[];
+}
+
+/** One permission rule that the person has, in their file. The kernel reads it, and nobody else decides by it. */
+export interface SiteRule {
+  readonly id: string;
+  readonly decision: string;
+  readonly about: "command" | "path";
+  readonly reason: string;
+  /** It came from a yes to all commands of one kind, so `rules withdraw` takes it back. The others are in the hand of the person alone. */
+  readonly is_always: boolean;
+  /** The day of that yes, when the rule still says it. */
+  readonly said_on: string | null;
+}
+
+/** What a project folder may start by itself, as the person has said, and which of it is another one since. */
+export interface SiteFolder {
+  readonly root: string;
+  readonly answer: "yes" | "no";
+  readonly decided_at: string;
+  readonly starts: readonly {
+    readonly kind: "server" | "tests";
+    readonly name: string;
+    readonly file: string;
+    readonly what: string;
+    readonly is_same: boolean;
+  }[];
+}
+
+/** Every yes and no of the person that counts from one task to the next. */
+export interface SitePermissions {
+  readonly rules: readonly SiteRule[];
+  readonly folders: readonly SiteFolder[];
 }
 
 /** One thing that the doctor looked at: what it says, and the next step when something is missing. */
@@ -548,6 +614,20 @@ export type SiteChangeLines =
   | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
   | { readonly kind: "damaged"; readonly reason: string };
 
+/** The folder that the engine has written about a change of the program: what was found out about it, and whether that still holds. */
+export type SiteBundle =
+  | {
+      readonly kind: "answered";
+      /** Below the home of the harness. */
+      readonly folder: string;
+      /** Its `REPORT.md`, for a person to read. */
+      readonly report: string;
+      readonly state: "current" | "outdated";
+      /** Why it is outdated, in the words of the engine. */
+      readonly why: readonly string[];
+    }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
 /** What a person has changed by hand in the files of a part that is in use, against the version that the harness has written. */
 export interface SitePartEdits {
   readonly artifact_id: string;
@@ -695,6 +775,11 @@ export interface Site {
     candidate_id: string,
     onlyNumbers?: boolean,
   ) => Promise<SiteChangeLines | null>;
+  /**
+   * The bundle of a change of the program (`store/prs/ID`). Reading only: `null` when the engine has written none. `unavailable`: the
+   * engine cannot say whether it still holds, for example in an installed program, which has no checkout to compare it with.
+   */
+  readonly bundleOfChange?: (candidate_id: string) => Promise<SiteBundle | null>;
   /** The edits of a person in the files of one part, in both versions. Reading only. */
   readonly editsOfPart?: (artifact_id: string) => Promise<SitePartEdits>;
   /** The level of every model that is set up. The servers of this computer are asked for the version of their models, and nobody else is. */
@@ -722,6 +807,8 @@ export interface Site {
   }) => Promise<SiteMemory<{ readonly mode: string; readonly hits: readonly unknown[] }>>;
   /** The hooks of the product and of the person, as the `hooks` command lists them. Reading only. */
   readonly hooks?: () => Promise<SiteHooks>;
+  /** Reading only: whoever takes something back does it in the terminal. */
+  readonly permissions?: () => Promise<SitePermissions>;
   /** What the `doctor` command finds. It changes nothing, sends no key and starts no model. */
   readonly doctor?: () => Promise<SiteDoctor>;
   /** The skills with their descriptions, as the curator lists them. */
@@ -732,6 +819,7 @@ export interface Site {
   readonly hear?: (sound: Uint8Array) => Promise<Heard>;
   /** The sound of an answer, from the same program, with the owner's switch for it. */
   readonly say?: (text: string, form: "ogg" | "wav") => Promise<Spoken>;
+  readonly pictures?: SitePictures;
   /** All that the owner sees of the messenger channel. It opens no connection. Null: the plugin of the channel is not in this installation. */
   readonly whatsApp?: () => Promise<WhatsAppStatus | null>;
   /**
@@ -865,7 +953,33 @@ export interface SiteMemoryProblem {
   readonly reason: string;
 }
 
+type Both<T> = { readonly en: T; readonly el: T };
+
+/** The rule that a yes to all commands like one would be. The kernel has judged it, and nothing is written yet. */
+export interface AlwaysRule {
+  /** Of the lines of the rule. */
+  readonly sha256: string;
+  readonly title: Both<string>;
+  readonly rows: Both<readonly (readonly [name: string, text: string])[]>;
+}
+
+/** A yes to all commands like the one of a question (plan §6.2). It is a rule of the person, and only the person at this computer gives it. */
+export interface AlwaysPort {
+  /** The kind of the command of a question, in words, or null when a yes can be for one time only. */
+  readonly kindOf: (approval: ApprovalQuestion["approval"], run: Run) => string | null;
+  /** Throws an error whose words are for the person when there can be no such rule. */
+  readonly draft: (approval: ApprovalQuestion["approval"], run: Run) => Promise<AlwaysRule>;
+  /** From here on it counts. Null when the rule would be another one than the one with this digest, and then nothing is written. */
+  readonly keep: (
+    approval: ApprovalQuestion["approval"],
+    run: Run,
+    sha256: string,
+  ) => Promise<AlwaysRule | null>;
+}
+
 export interface Ports {
+  /** Without it a yes in the page is always for one time. */
+  readonly always?: AlwaysPort;
   /** A new connection that speaks for the person. It finds the kernel of this computer, or starts it. */
   readonly openKernel: () => Promise<KernelClient>;
   /** Begins a run in the project of this server, and lets it work on its own. Null when the server stands in no project. */
@@ -884,6 +998,12 @@ export interface Ports {
     written: readonly string[],
     signal: AbortSignal,
   ) => Promise<readonly FileChange[]>;
+  /** In which order a person reads these changes. The first question makes the index of the project, so it can take a while. */
+  readonly order?: (
+    run: Run,
+    files: readonly FileChange[],
+    signal: AbortSignal,
+  ) => Promise<OrderView>;
   /** Only a person at a terminal may allow what this run asks for. A script can sign in here, because it can read a code. */
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
@@ -919,6 +1039,8 @@ export interface Ports {
   }) => Promise<Begun>;
   /** What the requests of a task were for, over all of its runs. */
   readonly costsOf?: (run_id: string) => Promise<RunCosts>;
+  /** Who works for a run, as `/helpers` lists them in the terminal. The page asks again and again while the run works. */
+  readonly agentsOf?: (run_id: string) => Promise<RunAgents>;
   /**
    * The names that the person gives conversations, as `sessions name` gives them in the terminal. The lists and the head show them; the page
    * of this computer may change one, and a phone only reads. Without it the conversations have no name on the pages.
@@ -932,6 +1054,8 @@ export interface Ports {
     ) => Promise<{ readonly name: string } | { readonly refused: string }>;
     readonly take: (session_id: string) => Promise<void>;
   };
+  /** The conversations that the person has taken out of the lists (`sessions archive`), as the terminal leaves them out. Without it none is. */
+  readonly archived?: () => Promise<ReadonlySet<string>>;
   /** The look of a fork, and the fork with the files of its turn. Without it a fork has the words only, and nobody says what it lacks. */
   readonly forks?: Forks;
   /** The way to a session that goes on. Without it those routes answer unavailable. */

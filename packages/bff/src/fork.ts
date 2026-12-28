@@ -75,4 +75,6 @@ export interface Forks {
   /** Null: nothing of such a turn was kept. It changes nothing. */
   readonly look: (at: ForkPlace) => Promise<Look | null>;
   readonly withFiles: (at: ForkPlace) => Promise<ForkedFiles>;
+  /** What stands beside a conversation and not in the record of the kernel, such as its goal, goes along to a copy that the server has made. */
+  readonly carry: (from: string, to: string) => Promise<void>;
 }

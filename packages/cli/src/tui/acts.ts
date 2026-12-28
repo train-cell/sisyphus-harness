@@ -14,6 +14,8 @@ import { run } from "../commands/run.ts";
 import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
+import { isGoal } from "../review/goal.ts";
+import { oneMoreIn, statesText } from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
@@ -97,9 +99,33 @@ export async function details(desk: Desk, [typed]: Words): Promise<void> {
   if (typed === undefined) return desk.view.note(words.now(desk.view.details));
   if (!(DETAILS as readonly string[]).includes(typed)) throw new UsageError(words.takes);
   const level = typed as Details;
-  await rememberTerminal(desk.kernel.appHome, "details", level);
+  await desk.inTurnOfFile(() => rememberTerminal(desk.kernel.appHome, "details", level));
   desk.view.details = level;
   desk.view.note(words.set(level));
+}
+
+const VIM_WORDS = {
+  en: {
+    takes: "/vim takes on or off, or nothing for the other one",
+    on: "the keys of vim are on: Esc goes to the commands, i back to writing. Ctrl-C stops the task. The program remembers it in terminal.json",
+    off: "the keys of vim are off, and the program remembers it in terminal.json",
+  },
+  el: {
+    takes: "Το /vim παίρνει on ή off, ή τίποτα για το άλλο από τα δύο",
+    on: "τα πλήκτρα του vim άνοιξαν: το Esc πάει στις εντολές, το i πίσω στο γράψιμο. Το Ctrl-C σταματά την εργασία. Το πρόγραμμα το θυμάται στο terminal.json",
+    off: "τα πλήκτρα του vim έκλεισαν, και το πρόγραμμα το θυμάται στο terminal.json",
+  },
+} as const;
+
+/** `/vim`: the keys of vim in the line for words. It is remembered in terminal.json. */
+export async function vim(desk: Desk, [typed, ...more]: Words): Promise<void> {
+  const words = VIM_WORDS[languageOf(desk.env)];
+  if (more.length > 0 || !["on", "off", undefined].includes(typed))
+    throw new UsageError(words.takes);
+  const isOn = typed === undefined ? !desk.view.vim : typed === "on";
+  await desk.inTurnOfFile(() => rememberTerminal(desk.kernel.appHome, "vim", isOn));
+  desk.view.vim = isOn;
+  desk.view.note(isOn ? words.on : words.off);
 }
 
 /**
@@ -296,16 +322,27 @@ const WAYS: Readonly<Record<Preference, string>> = {
   thorough: "with more checks",
 };
 
-/** About the next task that begins with words from this line. */
+/** About the next task that begins with words from this line. Without words it shows how each condition of the task on the screen stands. */
 export function until(desk: Desk, rest: string): void {
   const words = rest.trim();
+  const { until: before } = desk.choices;
+  const more = before === null ? null : oneMoreIn(words);
   if (words === "off") desk.choices.until = null;
+  else if (more !== null) desk.choices.setUntil(`${before}\n${more}`);
   else if (words !== "") desk.choices.setUntil(words);
+  else {
+    const contract = desk.task?.known?.contract ?? desk.choices.last?.contract;
+    if (contract !== undefined && isGoal(contract))
+      desk.view.page(
+        "the task on the screen is done when",
+        statesText(contract.acceptance_checks, desk.view.checked),
+      );
+  }
   const { until: condition } = desk.choices;
   desk.view.note(
     condition === null
-      ? "the next task has no condition of its own. /until CONDITION says when it is done"
-      : `the next task that you begin here is done when: ${condition}`,
+      ? "the next task has no condition of its own. /until CONDITION says when it is done, and /until and CONDITION adds one"
+      : `the next task that you begin here is done when: ${condition.replaceAll("\n", "; and ")}`,
   );
 }
 

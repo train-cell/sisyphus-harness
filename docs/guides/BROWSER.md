@@ -59,6 +59,8 @@ The run gets one sentence with the command that installs it. The harness downloa
 - **One door.** Chromium gets a small proxy of ours on 127.0.0.1, with a port and a password that are made for this browser
   (`packages/browser/src/door.ts`). It has no exceptions, not even for this computer. The door asks for a name once, judges every address of the
   answer and connects to exactly the address that it has judged. A name that has another address the second time changes nothing.
+  Behind the [proxy of a company](PROVIDERS.md#behind-the-proxy-of-a-company) it judges in the same way, and asks the proxy for exactly that address.
+  Only when you have written there that the proxy looks names up, an https page whose name is unknown here is asked for by name.
 - **No other way.** Chromium itself looks up no name that a page has named. WebRTC may not send anything past the proxy, and QUIC and the prefetch of names
   are off. Workers, sockets and service workers go through the door like their page. Without the door Chromium reaches nothing.
 - **Its own sandbox.** Chromium runs in the sandbox that it brings, and gets six variables, all of them its own, and nothing of your environment.

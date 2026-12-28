@@ -2,6 +2,7 @@
 import { readPart } from "@harness/orchestrator";
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
+import { shortId } from "../runs.ts";
 import type { SecondLook } from "../team/second-look.ts";
 import { type Look, wrapped } from "./look.ts";
 
@@ -43,6 +44,28 @@ export function boardLine(payload: Payload): { readonly text: string; readonly t
     default:
       return null;
   }
+}
+
+/** A helper that works beside the run has begun or has said its word, or null for any other event. */
+export function helperLine(
+  payload: Payload,
+): { readonly text: string; readonly tone: Tone } | null {
+  const { phase, change, below, question, why, count } = payload;
+  if (phase === "waits_for_helpers")
+    return {
+      text: `it waits for ${count === 1 ? "its helper" : `${count} helpers`}`,
+      tone: "quiet",
+    };
+  if (typeof below !== "string") return null;
+  const name = `helper ${shortId({ run_id: below })}`;
+  if (change === "begins")
+    return {
+      text: `${name} works beside it: ${oneLine(visible(String(question)), 200)}`,
+      tone: "quiet",
+    };
+  return typeof why === "string"
+    ? { text: `${name} has no answer: ${oneLine(visible(why), 200)}`, tone: "warn" }
+    : { text: `${name} has answered`, tone: "quiet" };
 }
 
 const STEPS: Readonly<Record<string, string>> = {

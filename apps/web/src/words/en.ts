@@ -149,12 +149,14 @@ export const en = {
     toRun: "Tell the run something",
     toSession: "Go on in this session",
     steers: "It reads this after the step that it does now. ⌘ or Ctrl with Enter sends it.",
+    waits: "Nobody works on this run now. It reads this when it goes on, in the terminal:",
     begins:
       "The run has ended, so a new one begins with this. It knows what was said before. ⌘ or Ctrl with Enter sends it.",
     empty: "Write something first.",
     send: "Send",
     sending: "Sending…",
     steered: "Sent. The run reads it after the step that it does now.",
+    kept: "Kept. The run reads it when it goes on.",
     modelAsks: "The model asks you",
     choices: "Choices for the answer",
     ownAnswer: "Or write your own answer below. An answer is words and allows nothing.",
@@ -168,7 +170,27 @@ export const en = {
     forget: "Leave it",
   },
 
+  pictures: {
+    add: "Add a picture",
+    hint: "PNG or JPEG, up to 8 MB. You can paste or drop one here too.",
+    going: "Pictures that go along",
+    one: (nth: number, width: number, height: number) => `Picture ${nth}, ${width} × ${height}`,
+    takeOut: (nth: number) => `Take picture ${nth} out`,
+    making: "The picture is being made ready…",
+    faults: {
+      kind: () => "Only a PNG or JPEG picture can go along.",
+      large: () => "This picture is larger than 8 MB.",
+      many: (most: number) => `${most} pictures go along with one message at most.`,
+      unseen: () =>
+        "The model gets no pictures, so this one was not added. When it can see, say once in the terminal what a picture costs there at most:",
+      unread: () => "This picture cannot be read. It is damaged, or it has too many points.",
+      later: () => "Another picture is being made ready. Try again in a moment.",
+      failed: () => "The picture did not arrive. Try again.",
+    },
+  },
+
   strip: {
+    conversation: "Conversation",
     project: "Project",
     branch: "Branch",
     mode: "Mode",
@@ -180,6 +202,21 @@ export const en = {
     files: "Its files",
     beside: "Show it beside others",
     stop: "Stop",
+  },
+  /** The name that a person gives a conversation. */
+  naming: {
+    none: "no name",
+    /** What is seen, and what is heard behind it. */
+    give: ["Give a name", "to the conversation"],
+    change: ["Change the name", "of the conversation"],
+    title: "The name of this conversation",
+    name: "Name of the conversation",
+    hint: "At most 60 letters. It helps you to find it again, here and in the terminal. No model reads it.",
+    keep: "Keep the name",
+    take: "Take the name away",
+    empty: "Write a name first.",
+    refused:
+      "Another conversation has this name, or it would look like an ID (“last”, “session-…”). Choose another one.",
   },
   stop: {
     title: "Stop this run?",
@@ -223,13 +260,34 @@ export const en = {
     nothing: "Nothing works now",
     begins: "Begins",
     thinks: "Waits for the model",
+    waits: "Waits for the limit of the provider to end",
     writes: "Writes",
     works: "Works",
     checks: "Runs the checks",
     asks: "Waits for your answer",
     calls: "Runs",
+    soFar: (count: number) => `${Math.round(count * 10) / 10} so far`,
     showMore: "Show all",
     showLess: "Show less",
+  },
+  steps: {
+    title: "Steps of the task",
+    how: (done: string, all: string) => `${done} of ${all} done`,
+    about: "The model keeps this list by itself. It is no proof: that is what the checks are for.",
+    open: "open",
+    now: "works on it",
+    done: "done",
+    dropped: "left out",
+  },
+  agents: {
+    title: "Agents of this run",
+    how: (all: string, atWork: string) =>
+      atWork === "0" ? `${all}, none at work` : `${atWork} of ${all} at work`,
+    /** The number is the one of `/helpers` in the terminal. */
+    name: (at: number) => `Helper ${at}`,
+    noPrice: "no price",
+    more: (n: string) =>
+      `${n} more have worked for it. /helpers in the terminal lists all of them.`,
   },
   call: {
     running: "runs",
@@ -246,6 +304,16 @@ export const en = {
   remarks: {
     resumed: "The run goes on from its record.",
     retry: "The answer of the model did not come through, so it is asked again.",
+    waits:
+      "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
+    pictures_left:
+      "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
+    attached: "This went to the model along with your words:",
+    not_attached: "This did not go along with your words:",
+    near_run: "This run has used most of its budget.",
+    near_provider: "Most of what you allow this provider for a day is used.",
+    near_day: "Most of what you allow for a day is used.",
+    near_month: "Most of what you allow for a month is used.",
     refused: "The answer of the model was refused.",
     message_refused: "A check of yours (hook) has refused your message. No model has read it.",
     run_refused: "A check of yours (hook) did not let the run go on.",
@@ -306,6 +374,9 @@ export const en = {
     exact: "Everything that the yes covers",
     allow: "Allow once",
     deny: "Do not allow",
+    always: (kind: string) => `Always for ${kind}…`,
+    allowAlways: "Allow from now on",
+    notAlways: "Back, only this once",
     allowing: "Allowing…",
     denying: "Refusing…",
     soon: "This is new. The yes works in a moment, so that you can read it first.",
@@ -314,6 +385,7 @@ export const en = {
     hidden:
       "This command has signs that one cannot see, or that only look like a space. They are written out here as ⟨U+…⟩.",
     allowed: "Allowed once.",
+    forGood: "Allowed from now on. The rule stands in the settings, under Rules and folders.",
     denied: "Not allowed. The run is told so.",
     expired:
       "The question was too old, so nothing was done. The run asks again if it still needs it.",
@@ -372,6 +444,30 @@ export const en = {
     added: "added",
     removed: "removed",
     failed: "The changes cannot be read",
+    byWeight: "First what others use",
+    ordering: "Looks which files use the changed ones. The first time it can take half a minute…",
+    ordered:
+      "First the files that others use, the most used first. Last what a program has written.",
+    notAllOrdered: "Nobody could say of all files who uses them",
+    noOrder: "The order cannot be worked out",
+    usedBy: ({ place, users }: { place: "used" | "alone" | "made"; users: number | null }) =>
+      place === "made"
+        ? "a program makes it"
+        : users === null
+          ? "nobody has said who uses it"
+          : users === 0
+            ? "used by no other file that the index knows"
+            : users === 1
+              ? "used by 1 other file"
+              : `used by ${users} other files`,
+  },
+  made: {
+    title: "Files that the run wrote",
+    failed: "The files that the run wrote cannot be read",
+    how: { made: "new", changed: "changed" } as Readonly<Record<"made" | "changed", string>>,
+    gone: "not there any more",
+    hidden: "its name says that it holds secrets, so the page does not open it",
+    more: (n: number) => (n === 1 ? "and 1 more file" : `and ${n} more files`),
   },
   checks: {
     title: "Checks",
@@ -451,6 +547,8 @@ export const en = {
     codes: {
       ERR_NOT_FOUND: "This is not here, or this page may not see it.",
       ERR_UNAVAILABLE: "This is not available here.",
+      ERR_FILE_CLOSED:
+        "A file of the app folder is closed for the program. `doctor` says which one, and how to open it.",
       ERR_UNREACHABLE: "The server does not answer.",
       ERR_STALE_BASE: "Things have changed in the meantime. Look at them again.",
       ERR_ABILITY_LEVEL:
@@ -476,6 +574,8 @@ export const en = {
       ERR_NO_OPEN_RUN:
         "The run had ended before it could read this. Send it again to begin a new one.",
       ERR_PATH_HIDDEN: "It holds secrets, or belongs to git, so the page does not show it.",
+      ERR_PICTURE_GONE: "A picture is not kept any more. Take it out, and put it in again.",
+      ERR_RUN_OPEN: "A run of this conversation has not ended, so no other one begins.",
       ERR_NO_PICTURE:
         "This is no picture that the page can show. It shows PNG, JPEG, GIF and WebP.",
       ERR_FILE_TOO_LARGE: "The file is too large for the page. Open it at your computer.",

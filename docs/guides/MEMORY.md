@@ -5,8 +5,8 @@ else is made from these files and can be made again.
 
 You read, confirm, correct and forget notes in the browser, under `/learn/memory` ([STUDIO](STUDIO.md#memory-and-settings-μνήμη-και-ρυθμίσεις)). A run looks
 into them only when you have switched that on: `tools.recall` for the notes, `tools.past` for old conversations and `tools.note` for a note
-that the model proposes and that waits for your yes ([CLI](CLI.md)). The terminal has no command of its own for them. Everything goes through
-the memory program (see [For programs](#for-programs)).
+that the model proposes and that waits for your yes ([CLI](CLI.md)). In the terminal `sisyphus memory` and `/memory` do the same
+([In the terminal](#in-the-terminal)). Everything goes through the memory program (see [For programs](#for-programs)).
 
 ```text
 $APP_HOME/memory/
@@ -49,6 +49,24 @@ members that it lacks when you ask for it (`adopt`). All values are read as text
 the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
 the folder. These files never enter the index. `problems` lists files and folders that could not be read, with the reason
 and without their text. A file whose broken header still says `ai: false` is not even named.
+
+## In the terminal
+
+<!-- check: help each of them needs a project with notes -->
+```bash
+sisyphus memory                      # what the harness may do by itself, and the notes of this project
+sisyphus memory show note-api-port   # one note, whole
+sisyphus memory find "θύρα του API"  # what a run would find
+sisyphus memory confirm note-api-port
+sisyphus memory refuse note-api-port --why "wrong port"
+sisyphus memory forget note-api-port
+```
+
+`memory` begins with the three switches and says how to turn one on. The notes that wait for your yes come first. A note is named by its ID or by
+the beginning of it. `confirm`, `refuse` and `forget` show the whole note and ask once. Your yes counts for the text that you were shown: when the
+file changes while the question stands there, nothing happens and the command ends with 7
+([source](../../packages/cli/src/exit.ts)). Where nobody sits, nothing happens without `--yes`. In
+the interface the same words begin with `/memory`, and the question stands on the screen. Correcting a note is done on the page, or in its file.
 
 ## What the AI may use
 
@@ -191,7 +209,7 @@ finishes it.
 
 <!-- check: reason it waits for requests on its input, and it needs the Python packages of the checkout -->
 ```console
-python -m harness_memory --app-home "$APP_HOME"
+.venv/bin/python -m harness_memory --app-home "$APP_HOME"
 ```
 
 One JSON request on each line of the input, one answer on each line of the output. The program ends when its

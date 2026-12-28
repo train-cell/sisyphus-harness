@@ -2,7 +2,7 @@
  * The files that are different since the run has begun: a diff for each, in one column or in two, and the file itself as a page where it is
  * one. A comment on a line becomes an instruction for the run.
  */
-import type { DiffView, FileText, PreviewKind } from "@harness/bff/wire";
+import type { DiffView, FileText, OrderView, PreviewKind } from "@harness/bff/wire";
 import { memo, useEffect, useMemo, useState } from "react";
 import { isSignedOut } from "../api/client.ts";
 import { useRead } from "../api/read.ts";
@@ -16,7 +16,7 @@ import { Loaded, Redacted } from "../ui/loaded.tsx";
 import { Box, Button, State, Wrong } from "../ui/parts.tsx";
 import { exposedName, plain } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
-import type { useDiff } from "./data.ts";
+import { type useDiff, useOrder } from "./data.ts";
 import { Diff } from "./diff.tsx";
 
 /** More files begin closed, so that the list of them can still be seen at once. */
@@ -31,14 +31,19 @@ interface ChangesProps {
 export function Changes({ diff, run }: ChangesProps) {
   const words = useWords();
   const isWide = useWide();
-  const { diff: look, set } = useLayout();
+  const { diff: look, order: by, set } = useLayout();
   const { data, error, isPlaceholderData, isFetching, refetch } = diff;
+  const isByWeight = by === "weight";
+  const paths = useMemo(() => data?.files.map(({ path }) => path) ?? [], [data]);
+  const order = useOrder(run.run_id, paths, isByWeight);
   const failure = error !== null && !isSignedOut(error) && (
     <Wrong error={error} title={words.changes.failed} onAgain={() => void refetch()} />
   );
   if (data === undefined) return failure || <p role="status">{words.loading}</p>;
   const { files, base_revision } = data;
   const isSplit = isWide && look === "split";
+  const weights = isByWeight ? order.data : undefined;
+  const sorted = inOrder(files, weights);
   return (
     <div className="space-y-4" aria-busy={isFetching}>
       {failure}
@@ -49,18 +54,31 @@ export function Changes({ diff, run }: ChangesProps) {
             ? words.changes.sinceNothing
             : words.changes.since(base_revision.slice(0, 12))}
         </p>
-        {/* Two columns need room. A narrow window has one, whatever was chosen in a wide one. */}
-        {isWide && files.length > 0 && (
-          <Button
-            isSmall
-            look="quiet"
-            aria-pressed={isSplit}
-            onClick={() => set({ diff: isSplit ? "unified" : "split" })}
-          >
-            {words.changes.split}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {files.length > 1 && (
+            <Button
+              isSmall
+              look="quiet"
+              aria-pressed={isByWeight}
+              onClick={() => set({ order: isByWeight ? "name" : "weight" })}
+            >
+              {words.changes.byWeight}
+            </Button>
+          )}
+          {/* Two columns need room. A narrow window has one, whatever was chosen in a wide one. */}
+          {isWide && files.length > 0 && (
+            <Button
+              isSmall
+              look="quiet"
+              aria-pressed={isSplit}
+              onClick={() => set({ diff: isSplit ? "unified" : "split" })}
+            >
+              {words.changes.split}
+            </Button>
+          )}
+        </div>
       </div>
+      {isByWeight && files.length > 1 && <OrderState order={order} />}
       {isPlaceholderData && (
         <p>
           <State sign="again" tone="warn">
@@ -69,10 +87,11 @@ export function Changes({ diff, run }: ChangesProps) {
         </p>
       )}
       {files.length === 0 && !isPlaceholderData && <p>{words.changes.none}</p>}
-      {files.map((file, at) => (
+      {sorted.map(({ file, weight }, at) => (
         <File
           key={file.path}
           file={file}
+          weight={weight}
           runId={run.run_id}
           isOpen={at < OPEN_FILES}
           isSplit={isSplit}
@@ -83,14 +102,44 @@ export function Changes({ diff, run }: ChangesProps) {
 }
 
 type Changed = DiffView["files"][number];
+type Weight = OrderView["files"][number] | null;
+
+/** A file of which the answer does not know yet stands behind the others. */
+function inOrder(files: readonly Changed[], weights: OrderView | undefined) {
+  if (weights === undefined) return files.map((file) => ({ file, weight: null as Weight }));
+  const places = new Map(weights.files.map((one, at) => [one.path, { at, one }]));
+  return files
+    .map((file) => ({ file, known: places.get(file.path) }))
+    .toSorted((a, b) => (a.known?.at ?? files.length) - (b.known?.at ?? files.length))
+    .map(({ file, known }) => ({ file, weight: known?.one ?? null }));
+}
+
+/** The first answer can take a while, and the files stay where they are until then. */
+function OrderState({ order }: { order: ReturnType<typeof useOrder> }) {
+  const { changes } = useWords();
+  const { data, error, refetch } = order;
+  if (error !== null && !isSignedOut(error))
+    return <Wrong error={error} title={changes.noOrder} onAgain={() => void refetch()} />;
+  return (
+    <p role="status" className="text-sm text-secondary">
+      {data === undefined
+        ? changes.ordering
+        : data.unknown === null
+          ? changes.ordered
+          : `${changes.notAllOrdered}: ${plain(data.unknown)}`}
+    </p>
+  );
+}
 
 const File = memo(function File({
   file,
+  weight,
   runId,
   isOpen,
   isSplit,
 }: {
   file: Changed;
+  weight: Weight;
   runId: string;
   isOpen: boolean;
   isSplit: boolean;
@@ -122,6 +171,7 @@ const File = memo(function File({
         </span>
         <span className="text-sm text-muted">
           {by_run ? words.changes.byRun : words.changes.notByRun}
+          {weight !== null && ` · ${words.changes.usedBy(weight)}`}
         </span>
       </summary>
       <div className="border-t border-subtle">

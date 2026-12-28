@@ -2,11 +2,19 @@
  * The way of an answer (plan H13 "Review flow"). Nothing is shown as decided before the server has said it. One question takes one answer:
  * a second click does nothing, and the same answer that is sent again has the same number, so it counts once.
  */
-import type { Decided, DecisionBody, GivenAnswer, Question, RunView } from "@harness/bff/wire";
+import type {
+  AlwaysBody,
+  Decided,
+  DecisionBody,
+  GivenAnswer,
+  Question,
+  RunView,
+} from "@harness/bff/wire";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailed, change, isSignedOut, isUncertain, newCommand } from "../api/client.ts";
 
-type Word = "approve" | "deny";
+/** `always`: a yes to this one and to all commands like it, by a rule that the person has read. */
+type Word = "approve" | "deny" | "always";
 
 export type Step =
   | { readonly at: "open"; readonly note: "stale" | "notYet" | null }
@@ -16,7 +24,7 @@ export type Step =
   | { readonly at: "refused"; readonly error: unknown }
   | {
       readonly at: "settled";
-      readonly how: "allowed" | "denied" | "expired" | "elsewhere" | "gone";
+      readonly how: "allowed" | "forGood" | "denied" | "expired" | "elsewhere" | "gone";
       readonly answer: GivenAnswer | null;
     };
 
@@ -36,10 +44,12 @@ interface Kept {
 }
 
 const OPEN: Step = { at: "open", note: null };
+const HOW = { approve: "allowed", deny: "denied", always: "forGood" } as const;
 
 export interface Deciding {
   readonly cards: readonly Card[];
-  readonly decide: (question: Question, word: Word) => Promise<void>;
+  /** `rule`: the digest of the rule, for `always`. */
+  readonly decide: (question: Question, word: Word, rule?: string) => Promise<void>;
   /** Asks the server how things stand. */
   readonly look: () => Promise<unknown>;
 }
@@ -64,23 +74,24 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
   }, []);
 
   const decide = useCallback(
-    async (question: Question, word: Word) => {
+    async (question: Question, word: Word, rule?: string) => {
       const { approval_id: id, decision_revision, payload_sha256 } = question;
       if (sending.current.has(id)) return;
       sending.current.add(id);
       put(id, { word, step: { at: "sending", word } });
-      const key = [id, word, decision_revision, payload_sha256].join(" ");
+      const key = [id, word, decision_revision, payload_sha256, rule ?? ""].join(" ");
       const command_id = commands.current.get(key) ?? newCommand();
       commands.current.set(key, command_id);
-      const body: DecisionBody = {
+      const body: DecisionBody | AlwaysBody = {
         command_id,
         expected_revision: decision_revision,
         payload_sha256,
+        ...(rule === undefined ? {} : { rule_sha256: rule }),
       };
       let step: Step;
       try {
         await change<Decided>("POST", `/approvals/${encodeURIComponent(id)}/${word}`, body);
-        step = { at: "settled", how: word === "approve" ? "allowed" : "denied", answer: null };
+        step = { at: "settled", how: HOW[word], answer: null };
       } catch (error) {
         step = stepAfter(error, word);
       }
@@ -151,9 +162,9 @@ function settledBy(
     const isTooOld = Date.parse(question.expires_at_utc) <= Date.parse(now);
     return settled(isTooOld || answer !== undefined ? "expired" : "gone");
   }
-  const own = word === "approve" ? "approved" : "denied";
+  const own = word === "deny" ? "denied" : "approved";
   // The answer of this page has arrived after all, and only the word about it was lost.
   if (step.at === "uncertain" && answer.surface === "studio" && answer.status === own)
-    return settled(word === "approve" ? "allowed" : "denied");
+    return settled(HOW[word ?? "approve"]);
   return settled("elsewhere");
 }

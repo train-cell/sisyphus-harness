@@ -88,7 +88,7 @@ export async function leadTask(
   given: TaskContract,
   deps: LeadDeps,
   lead: Lead,
-): Promise<Omit<RunResult, "flagsFired">> {
+): Promise<Omit<RunResult, "flagsFired" | "nearLimits">> {
   const contract = decode("TaskContract", given);
   const { store, clock = systemClock, graceMs = DEFAULT_SETTINGS.graceMs } = deps;
   const { run, events } = await store.open();

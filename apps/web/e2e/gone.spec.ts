@@ -2,6 +2,7 @@
  * A run whose program was killed (plan H12, H13): in the record it works for ever, and every page says what is true, with the way on. The run,
  * its program and the kill are real; only the model is played.
  */
+import { BRAND } from "@harness/protocol";
 import { openAccount } from "../../../packages/cli/test/support/account.ts";
 import { killedAtWork, killedInCommand } from "../../../packages/cli/test/support/cut-off.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -61,6 +62,56 @@ test("a page that is open sees it, the lists say the same, and the line for the 
   expect(on.exit, on.screen).toBe(0);
   await page.reload();
   await expect(line).not.toContainText(GONE);
+});
+
+test("words for a run whose program is gone wait for whoever goes on with it, and the page says so beside the field", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "en" });
+  const goal = "Think about words that wait";
+  const { origin } = new URL(web.url);
+  const id = await killedAtWork(stage.shop, goal, async (runId) => {
+    await signIn(page, `${origin}/runs/${runId}`, await web.anotherCode());
+    // While somebody works on it, the field says when the words are read.
+    await expect(page.getByText("It reads this after the step that it does now.")).toBeVisible();
+  });
+  const waits = page.getByText("Nobody works on this run now. It reads this when it goes on");
+  await expect(waits).toBeVisible(LONG);
+  await expect(page.getByText("after the step that it does now")).toHaveCount(0);
+  await expect(page.getByText(`${BRAND.command} resume ${id}`, { exact: true })).toBeVisible();
+  await page.getByLabel("Tell the run something").fill("Think of the number seven.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Kept. The run reads it when it goes on.")).toBeVisible();
+  await isAccessible(page);
+  await picture(page, "gone-words", true);
+
+  // A comment on a line of its files waits in the same way.
+  await page.goto(`${origin}/work/files/${id}#file=a.txt`);
+  const file = page.getByRole("region", { name: "Text of a.txt" });
+  await file.getByRole("button", { name: "Comment on line 1", exact: true }).click();
+  await page.keyboard.type("This line stays.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const list = page.getByRole("region", { name: "1 comment that is not sent yet" });
+  await expect(
+    list.getByText("Nobody works on this run now. It gets them when it goes on."),
+  ).toBeVisible();
+  await list.getByRole("button", { name: "Send it to the agent" }).click();
+  await expect(page.getByText("Kept. The run reads them when it goes on.")).toBeVisible();
+  await page.goto(`${origin}/runs/${id}`);
+  await expect(waits).toBeVisible();
+
+  const server = await stage.shop.modelSays([says(text("Seven it is."))]);
+  const on = await stage.shop.cli(["resume", id]);
+  expect(on.exit, on.screen).toBe(0);
+  const heard = server.player.requests
+    .at(-1)
+    ?.request.messages.map((one) => one.text)
+    .join("\n");
+  expect(heard).toContain("Think of the number seven.");
+  expect(heard).toContain("This line stays.");
+  await expect(page.getByText("Seven it is.").first()).toBeVisible();
+  await expect(waits).toHaveCount(0);
 });
 
 test("of a run with an action whose end nobody knows the pages say that, although nobody works on it either", async ({

@@ -336,7 +336,9 @@ describe("the names of the sessions", () => {
     const browser = await Browser.signIn(server);
     const first = await sessionOf(browser, "run-named-a");
     const second = await sessionOf(browser, "run-named-b");
-    const given = await browser.change("PUT", `/sessions/${first}/name`, { name: "Ταξίδι" });
+    // The page sends a number with every wish, as for each other change.
+    const wish = { command_id: "wish-name-1", name: "Ταξίδι" };
+    const given = await browser.change("PUT", `/sessions/${first}/name`, wish);
     expect([given.status, codeOf(given)]).toEqual([200, "ok"]);
     const listed = await browser.read<{ sessions: { session_id: string; name: string | null }[] }>(
       "/sessions",
@@ -346,6 +348,26 @@ describe("the names of the sessions", () => {
     expect(byId.get(second)).toBeNull();
     const head = await browser.read<{ name: string | null }>(`/sessions/${first}`);
     expect(head.name).toBe("Ταξίδι");
+  });
+
+  it("stands with each run of the conversation and with each place where words were found", async () => {
+    await lab.run("run-named-h");
+    const browser = await Browser.signIn(await withNames());
+    const id = await sessionOf(browser, "run-named-h");
+    await lab.at.system.call("ledger.append_entry", {
+      ...{ entry_id: "entry-named-h", session_id: id, turn_index: 1, role: "assistant" },
+      ...{ body: "Η πυξίδα δείχνει βόρεια.", command_id: "cmd-named-h" },
+    });
+    const search = `/sessions/search?q=${encodeURIComponent("πυξιδα")}`;
+    const nameOf = async () => [
+      (await browser.read<RunList>(`/runs?session_id=${id}`)).runs.map((run) => run.conversation),
+      (await browser.read<{ items: { conversation: string | null }[] }>(search)).items.map(
+        (hit) => hit.conversation,
+      ),
+    ];
+    expect(await nameOf()).toEqual([[null], [null]]);
+    await browser.change("PUT", `/sessions/${id}/name`, { name: "Πυξίδα" });
+    expect(await nameOf()).toEqual([["Πυξίδα"], ["Πυξίδα"]]);
   });
 
   it("is taken away by an empty name, and the list says null again", async () => {

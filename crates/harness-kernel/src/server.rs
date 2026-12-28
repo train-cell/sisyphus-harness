@@ -120,6 +120,7 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
         if app.guards.look(&app.ledger) {
             app.servers.look();
             app.flights.look(&app.ledger, &app.workers);
+            app.messages.look(&app.ledger, &app.workers);
             crate::jobs::Jobs::look(app);
         }
         // Only a mistake of ours ends it before the kernel stops. The next kernel writes down what this one can no longer.
@@ -146,7 +147,7 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    if !app.guards.close() {
+    if !app.guards.close(&app.ledger) {
         logs::line(&app.home, "a command in the sandbox did not end in time");
     }
     drain(app);

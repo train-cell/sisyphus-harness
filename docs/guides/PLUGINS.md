@@ -244,7 +244,8 @@ in its own store, and keeps the receipt that the gate reads (`promotion.check_pa
 it asks for another right, another scope or another ring, the owner has to approve it again (`ERR_RIGHT_CHANGED`). A plugin with another ID,
 owner or kind is no new version (`ERR_OTHER_PLUGIN`).
 
-Nothing here needs an account or a server. The SDK opens no connection.
+Nothing here needs an account or a server. The SDK opens no connection. Only `plugin get`, `plugin updates` and `plugin update` do, each time you call
+them, and it is git that connects ([HUB.md](HUB.md#from-an-address)).
 
 `plugin add FOLDER --license TEXT [--rights a,b]` takes such a folder in, with the owner's yes. A link, a folder inside the app home (also
 by way of a link above it), a folder without a licence, or a folder that the scan refuses is refused, and nothing is stored. The licence is

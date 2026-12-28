@@ -5,11 +5,12 @@
  * follows the newest words only while the person is at the end; whoever reads further up stays there, and has a button to the end.
  */
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { alongIn } from "../run/staying.ts";
 import { type Item, NOTHING, reduce, type Timeline } from "../run/timeline.ts";
 import { exposed } from "../ui/text.ts";
 import { isWithdrawn, PhoneFailed } from "./api.ts";
 import { AskTurn } from "./asks.tsx";
-import { useLive } from "./context.ts";
+import { timeIn, useLive } from "./context.ts";
 import { State } from "./icons.tsx";
 import { Proof } from "./proof.tsx";
 import { Sheet } from "./sheet.tsx";
@@ -232,7 +233,7 @@ function Turn({
   readonly sessionId: string;
   readonly onOpen: (text: string) => void;
 }) {
-  const { words, acts } = useLive();
+  const { words, acts, language } = useLive();
   switch (item.kind) {
     case "person":
       return (
@@ -281,7 +282,8 @@ function Turn({
       return (
         <li className="turn help">
           {words.remarks[item.remark]}
-          {item.detail === "" ? null : ` ${exposed(item.detail)}`}
+          {item.detail === "" ? null : ` ${exposed(alongIn(language, item.remark, item.detail))}`}
+          {item.until === undefined ? null : ` ${timeIn(language, item.until)}`}
         </li>
       );
     case "gap":

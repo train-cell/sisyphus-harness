@@ -2,7 +2,7 @@
 import { onTestFailed } from "vitest";
 import { KernelDoor } from "../../../src/kernel.ts";
 import { Desk, type Front } from "../../../src/tui/desk.ts";
-import type { Shown } from "../../../src/tui/question.ts";
+import type { Said, Shown } from "../../../src/tui/question.ts";
 import { themeOf } from "../../../src/tui/theme.ts";
 import { type Block, View } from "../../../src/tui/view.ts";
 import type { Workshop } from "../../support/workshop.ts";
@@ -46,7 +46,7 @@ export class Opened {
   readonly view = new View();
   readonly kernel: KernelDoor;
   /** The question on the screen. */
-  question: { readonly shown: Shown; readonly answer: (yes: boolean | null) => void } | null = null;
+  question: { readonly shown: Shown; readonly answer: (yes: Said) => void } | null = null;
   asked: Shown[] = [];
   givenBack: string[] = [];
   toggled: (string | null)[] = [];
@@ -63,12 +63,17 @@ export class Opened {
       readonly model?: string;
       readonly pauses?: Pauses;
       readonly clock?: () => number;
+      /** Beside the environment of the shop, for example the language of the person. */
+      readonly env?: Readonly<Record<string, string>>;
+      /** As the screen of a terminal does, and `--plain` does not. */
+      readonly takesGuess?: boolean;
     } = {},
   ) {
     this.kernel = new KernelDoor(shop.env);
     // stands in: the screen of a person. `terminal.test.ts` has the real one, in a real terminal.
     const front: Front = {
       look: () => themeOf({ width: 80, colors: "none" }),
+      ...(given.takesGuess === undefined ? {} : { takesGuess: given.takesGuess }),
       ask: (shown, signal) => this.#ask(shown, signal),
       putBack: (text) => this.givenBack.push(text),
       toggleChanges: (path) => this.toggled.push(path),
@@ -77,7 +82,9 @@ export class Opened {
         this.isLeft = true;
       },
     };
-    const io = { env: shop.env, cwd: shop.root } as ConstructorParameters<typeof Desk>[0]["io"];
+    const io = { env: { ...shop.env, ...given.env }, cwd: shop.root } as ConstructorParameters<
+      typeof Desk
+    >[0]["io"];
     this.desk = new Desk({
       io,
       front,
@@ -112,10 +119,10 @@ export class Opened {
     return [`the desk: ${JSON.stringify(now)}`, ...this.lines].join("\n  ");
   }
 
-  #ask(shown: Shown, signal: AbortSignal): Promise<boolean | null> {
+  #ask(shown: Shown, signal: AbortSignal): Promise<Said> {
     this.asked.push(shown);
     return new Promise((done) => {
-      const answer = (yes: boolean | null) => {
+      const answer = (yes: Said) => {
         this.question = null;
         done(yes);
       };
@@ -134,7 +141,7 @@ export class Opened {
       .join("\n");
   }
 
-  answers(yes: boolean): void {
+  answers(yes: Said): void {
     this.question?.answer(yes);
   }
 
@@ -160,6 +167,8 @@ export class Opened {
           return `changes: ${block.files.map(({ path, how }) => `${path} ${how}`).join(", ")}`;
         case "receipt":
           return `receipt: ${block.receipt.terminal_state}`;
+        case "output":
+          return `output: ${block.head ?? "…"}\n${block.text}`;
         default:
           return `page: ${block.title}`;
       }

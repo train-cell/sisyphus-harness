@@ -95,9 +95,10 @@ not_match = ["git branch new"]
 [[command]]
 id = "which-version"
 decision = "allow"
-# Not `cargo`, `rustc` and `yarn`: `rust-toolchain.toml` and `.yarnrc` can name a program of the project that answers in their place.
 prefix = [
-  # Not `cargo`, `rustc`, `yarn`, `pnpm` and `go`: a file of the project can name the program that they start or fetch, also for this question.
+  # Not `cargo`, `rustc`, `yarn`, `pnpm` and `go`: a file of the project, such as `rust-toolchain.toml` or `.yarnrc`, can name the program
+  # that they start or fetch, also for this question. The shims of `pyenv` and `asdf` do the same for some of those below: they choose
+  # among what the person has installed, and the sandbox gives this command no place to write.
   ["python3", "python", "node", "npm", "bun", "deno", "tsc", "uv", "pip", "pip3", "ruby", "git", "make", "cmake", "gcc", "clang", "swift"],
   "--version",
 ]

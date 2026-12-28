@@ -189,6 +189,7 @@ pub fn roundtrip_named(
         "HookAction" => roundtrip::<hook_generated::HookAction>(value),
         "HookStatus" => roundtrip::<hook_generated::HookStatus>(value),
         "HookManifest" => roundtrip::<hook_generated::HookManifest>(value),
+        "HookResult" => roundtrip::<hook_generated::HookResult>(value),
         "HookInput" => roundtrip::<hook_generated::HookInput>(value),
         "HookDecision" => roundtrip::<hook_generated::HookDecision>(value),
         "HookExecution" => roundtrip::<hook_generated::HookExecution>(value),

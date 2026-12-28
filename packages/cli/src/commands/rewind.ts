@@ -28,13 +28,15 @@ import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
-import { findRun, hasEnded, isRewind, rewindGoal, shortId } from "../runs.ts";
+import { findRun, firstOf, hasEnded, isNoTask, isRewind, rewindGoal, shortId } from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { newRunId } from "../work/begin.ts";
 import { mustBeThere } from "../work/project.ts";
 
 const UNCHANGED = "nothing was changed";
+/** How the answer begins when no file is brought back. */
+export const NOTHING = "nothing to bring back";
 
 export type Owner = Awaited<ReturnType<Invocation["kernel"]["owner"]>>;
 
@@ -94,10 +96,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (plan.actions.length === 0) {
     const said = summaryOf(plan);
     output.result(emptyOf(plan), () =>
-      [
-        look.quiet(said === "nothing to bring back" ? said : `nothing to bring back: ${said}`),
-        ...stayLines(plan, look),
-      ].join("\n"),
+      [look.quiet(said === NOTHING ? said : `${NOTHING}: ${said}`), ...stayLines(plan, look)].join(
+        "\n",
+      ),
     );
     return EXIT.success;
   }
@@ -126,11 +127,13 @@ export async function applying(
   plan: Plan,
 ): Promise<Done> {
   const runId = newRunId();
+  const { privacy } = (await system.call("run.get", { run_id: where.run })).contract;
   const contract = rewindContract({
     run_id: runId,
     session_id: where.session,
     project: where.project,
     goal: rewindGoal({ run_id: where.run }),
+    privacy,
   });
   const grant = await system.call("run.submit", { contract, command_id: runId });
   // Two rewinds that start together both see each other here, and both refuse: a run that sees another open run gives way.
@@ -322,6 +325,31 @@ async function lastChanged(
   return null;
 }
 
+/** How many tasks before the one on the screen are looked at for one that changed files. */
+const MOST_EARLIER = 20;
+
+/**
+ * The newest task before this run, in the same conversation and folder, of which something can still be brought back. Null when there is none.
+ * It only looks: a person decides about the files of a task that is not the one in front of them.
+ */
+export async function earlierChange(owner: Owner, system: KernelClient, run_id: string) {
+  const here = await system.call("run.get", { run_id });
+  const { root } = here.contract.project;
+  const session = here.session_id;
+  const { runs } = await owner.call("run.list", { session_id: session, limit: SESSION_RUNS });
+  const at = runs.findIndex((run) => run.run_id === run_id);
+  if (at < 0) return null;
+  for (const run of runs.slice(at + 1, at + 1 + MOST_EARLIER)) {
+    if (isNoTask(run) || !(await eventsOf(system, run.run_id)).some(isFileEvent)) continue;
+    // The whole task: also what a model did that another one has replaced.
+    const task = await firstOf(system, await system.call("run.get", { run_id: run.run_id }));
+    const records = await recordsFrom(owner, system, { session, root }, task.run_id);
+    const plan = await planRewind(root, records, { session, run: task.run_id });
+    if (plan.actions.length > 0) return { run_id: task.run_id, goal: task.contract.goal };
+  }
+  return null;
+}
+
 /** The runs of a session, as the kernel lists them, and whether the list is full: then older runs are not in it. */
 async function sessionRunsOf(
   owner: Owner,
@@ -408,7 +436,7 @@ export function summaryOf(plan: Plan): string {
     files > 0 ? `${count(files, "file")} not touched` : null,
     commands > 0 ? `${count(commands, "command")} whose changes nobody knows` : null,
   ].filter((part): part is string => part !== null);
-  return parts.length === 0 ? "nothing to bring back" : parts.join(", ");
+  return parts.length === 0 ? NOTHING : parts.join(", ");
 }
 
 /** A run that a lead has begun for its task is a part of the task: the lead is its parent. */

@@ -180,7 +180,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE`, `ERR_STALE_EXPORT` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_LANGUAGE`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_SECRET_COMMAND`, `ERR_SIGN_IN_NEEDED`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_FILE_CLOSED` (the system does not let the kernel read or write a file, for example the ledger), `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -206,10 +206,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 94 reads, 90 writes with a
-`command_id`, one same-key write and twelve `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 95 reads, 92 writes with a
+`command_id`, one same-key write and fifteen `not_safe` methods.
 
-- `command_id` (90 writes, every write except the thirteen below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (92 writes, every write except the sixteen below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -222,8 +222,8 @@ A client may send a write again, for example after a lost connection. The method
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
-- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, `provider.open_request`,
-  `provider.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`,
+  `codeidx.talk_server`, `provider.open_request`, `provider.read_answer`, `mcp.sign_in`, `mcp.open_request`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -657,6 +657,61 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the provider has
   counted the request.
 
+### A key that a program prints (M2.1, H12)
+
+The owner can name a program for a key, such as a password manager, with `trust.secret_command` (M2.1, the owner alone). It takes `name` and
+`command`, a list of 1 to 64 words. The first word is the whole path of a program. The words are stored under a name of the kernel in the store of
+the keys, beside no key: one name has a key or a command, and the later one takes the place of the other.
+
+- **No shell reads the words.** The program is a file of this user or of the system that nobody else can write, and so are the folders above it: none of
+  them is open to everybody, but for one with the sticky bit. A folder that a group can write is taken, because package managers give theirs to the
+  administrators. All of it is looked at when the program is stored and again before each start, behind every link.
+- **It lies in no project.** A model can write in the folder of every project, and no sandbox is around this program. So it does not start when its file,
+  a link to it or a file in its words lies in a folder in which a run works or has worked. That is asked when it is stored and for each request.
+- **It gets little.** `HOME`, `USER`, `LOGNAME` and a fixed `PATH`, the folder `/`, no input, a process group of its own and 30 seconds. At the end
+  its whole group is stopped. A program that leaves its group on purpose is not found again: it is one that the owner has chosen.
+- **One line comes back**, of at most 4096 bytes. Everything else is `ERR_SECRET_COMMAND`, and no message, record or log has any of what it printed
+  or of its errors: `stderr` goes nowhere.
+- **When it runs.** Once when the owner names it, and nothing is stored when it prints no key. Then when a request is sent that needs the key: by the
+  thread of that request, so a program that waits for a finger keeps nobody else waiting. What it printed counts for an hour, in the memory of the
+  kernel alone, and one request at a time asks.
+- **Where nobody sits it does not run.** A run in a conversation of the calendar or of a trial uses what was printed before, or ends with
+  `ERR_SECRET_COMMAND`.
+- **What a text may not show.** Every key that a program has printed to this kernel is taken out of texts like a stored one, also after its hour. One
+  that no program has printed yet is not known to the kernel, so nothing finds it in a text.
+- `trust.secret_status` says `is_set` and `from_command`, and asks no program.
+
+### A server of tools with a sign-in (M8.2, H4, H12)
+
+A server of tools (MCP over HTTP) can want to know who asks. The owner signs in on a page of their browser, their program gets the tokens, and hands
+them over with `mcp.sign_in` (the owner alone). From then on the kernel carries the messages of a run to this server, as it carries requests to a
+provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone). **No method gives a token out.**
+
+- **One token, one address.** A sign-in belongs to the name of the server and to its whole address, letter by letter. The address is `https` with a
+  plain host and path, or `http` to `127.0.0.1` or `[::1]`. For any other name or address the answer is `ERR_SIGN_IN_NEEDED`, and nothing is sent.
+- **What a run may say.** `GET`, `POST` with at most 4 MiB, `DELETE`, and four headers: `accept`, `last-event-id`, `mcp-protocol-version`,
+  `mcp-session-id`. A message with a part of a token in it is refused.
+- **What comes back** goes through the redactor, with the headers that every answer shows and `mcp-session-id` and `www-authenticate`. A redirect
+  is refused, as it is for a provider.
+- **A token that ends** is renewed by the kernel: one minute before its end, or once when the server answers with 401. The renewing word goes to the
+  address that the owner has approved at the sign-in, and nowhere else. One renewal at a time, because many places take each renewing word once. A
+  run of which nothing leaves this computer renews nothing on the internet. When the place says no, the run hears `ERR_SIGN_IN_NEEDED`, and no word
+  of the other side.
+- **The rules hold.** Each message is judged as `network_connect` of the class `mcp` to this host, and a no of the rules or of the contract ends it. A
+  question of the rules is asked by the program of the run before it connects, as for a server without a sign-in.
+- **The way is that of each address.** A server elsewhere is reached through the proxy of `config/network.json`, as a provider is, and so is the place
+  that renews its tokens. What is on this computer never goes through it. A proxy can want a password: the file names the person (`user`) and a
+  stored key (`password_key`), and the kernel alone writes it into the request for a way (`Proxy-Authorization: Basic`). The site behind the proxy
+  does not hear it. A key that is not stored, or that a program would have to print, stops the request before anybody is asked.
+- **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
+  no place from the model.
+- `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
+  tokens are in the store of the keys. They are taken out of every text like a stored key. The store of the system is one for all homes of a person, and
+  a sign-in counts only in the home whose list has it.
+- `mcp.sign_out` (the owner alone) forgets the tokens. A renewal that was on its way brings nothing back. The place that gave them still knows them:
+  the kernel does not ask it to forget them.
+- `mcp.sign_in` is not safe to repeat, and it has no `command_id`, for the same reason as `trust.secret_set`.
+
 ## Looking for a run or a question
 
 Appendix B can read a run whose ID is known, and nothing in it finds one. M1.9 adds two reads for the owner and the system. A person at a
@@ -765,7 +820,7 @@ review has said yes, and no person and no rule, the command runs with a tighter 
   their own (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.hypothesis`, `htmlcov`) are an exception, or the second `ruff check` would fail.
 
 `git add` and `git commit` go to a person at once: they write in `.git`, and the sandbox keeps that closed for every command, also after the yes of a
-person. The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
+person. A plain commit is no such command: after the yes the harness makes it itself, outside of the sandbox and without a program of the project (D164). The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
 
 The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
 somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
@@ -1738,8 +1793,13 @@ no gateway and no job can ask for either.
   answer repeats what stands in it. The address follows the rule of the providers (`is_plain_address`): `https` to a plain host, or `http` to
   `127.0.0.1` or `[::1]`, and a plain path. A host that ends in a number is an address and has one spelling, four numbers: `2130706433`,
   `0x7f000001` and `127.1` lead to this computer, and nobody reads it there. An address with a user name, a password or a question mark is
-  refused. A collector that wants a key is not served: a key would need a grant of the broker, with a name in the file and the value in
-  the secret store.
+  refused.
+- **A key (decision D177).** A collector can want one. The file names it (`key`) and its header (`header`; without it `authorization` with
+  `Bearer`), and the value stays in the secret store. `AuthHeader::for_collector` refuses the headers that no grant may set, and `collector_key`
+  hands the header over once, for this one address: beside the headers of the broker and the password of a proxy it is the third place where a
+  secret leaves `harness-trust`. The look answers both names (`key_name`, `key_header`), and they stand in the digest, so a yes counts for them. A
+  key that is not stored, or that a program would have to print, is `ERR_SETTINGS_INVALID` before the question, and the answer does not
+  repeat the name: somebody can have written the key itself there. A redirect is not followed, so no other host gets it.
 - **What the person sees.** The path goes into the look, because on a host that serves many people it says who gets the spans. Some collectors
   want a key in it, so of a part with 20 signs or more only the first six are said. No other answer, no record and no log has any of it.
 - **What goes.** `src/otlp.rs` has the list of the spans and of the attributes, with the form that each value may have: a number, yes or no, or a
@@ -1752,14 +1812,15 @@ no gateway and no job can ask for either.
   and all of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (that request was
   not sent, or the collector said no) or `unknown`, the status, a code for the reason and the numbers. A request was not sent when its body
   was not read yet: that begins after the connection, the certificate and the head, and the kind of an error does not say it. So the head
-  can have left all the same, with the host, the path, the name of this program and the length of the body, and no span. A redirect is a no,
+  can have left all the same, with the host, the path, the key, the name of this program and the length of the body, and no span. A redirect is a no,
   and so is a number from 400 to 511 without 502 and 504. Those two and the ones from 512 on come from somebody in between, and any other
   number is neither a yes nor a no. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent,
   and the next start gives it to the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
 - **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
   ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
 - **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.
-  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host and the name of this program.
+  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host, the name of this program and the
+  key that the look has named.
 
 **Away mode ends with its kernel (M6.5).** The kernel starts `caffeinate -di -w <its own pid>`, one program for as long as away mode is on. The `-w`
 is for a kernel that is killed: nobody is left to stop the program, and macOS lets it end with the pid. Away mode itself is only in the memory of

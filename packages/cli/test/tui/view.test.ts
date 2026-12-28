@@ -75,6 +75,18 @@ describe("the view of a run", () => {
     ]);
   });
 
+  it("knows what the last look at each check has found, and forgets it with the next run", () => {
+    const [view, ev] = [begun(), told()];
+    const check = (outcome: string) =>
+      view.show(ev("status", { phase: "check", check_id: "goal-file-1", outcome, detail: "x" }));
+    check("failed");
+    check("passed");
+    expect([...view.checked]).toEqual([["goal-file-1", { outcome: "passed", detail: "x" }]]);
+    // The next task can have a check of the same name, and nobody has looked at that one.
+    view.begins({ runId: "run-2", goal: "και το άλλο", contextWindow: null });
+    expect(view.checked.size).toBe(0);
+  });
+
   it("does not say that a call still runs when nobody knows it any more", () => {
     const [view, ev] = [begun(), told()];
     view.show(ev("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: sleep 9" }));
@@ -99,6 +111,26 @@ describe("the view of a run", () => {
     view.show(ev("status", { phase: "inside_result", ...inside, ok: true, ms: 12 }));
     const [, , nested] = view.blocks;
     expect(nested).toMatchObject({ kind: "call", isInside: true, state: "done", ms: 12 });
+  });
+
+  it("says how far a long call is, before its name, until the call ends", () => {
+    const [view, ev] = [begun(), told()];
+    const call = { turn: 1, call: "c", tool: "mcp__demo__far" };
+    view.show(ev("tool_start", { ...call, summary: "demo: far {}" }));
+    const far = (said: object) => {
+      view.show(ev("status", { phase: "call_progress", ...said }));
+      return view.activity;
+    };
+    expect(far({ ...call, done: 4, of: 10, text: "reads" })).toBe("40 %, reads · demo: far {}");
+    // More than all of it, and a share that would be rounded up to all of it.
+    expect(far({ ...call, done: 12, of: 10 })).toBe("100 % · demo: far {}");
+    expect(far({ ...call, done: 999, of: 1_000 })).toBe("99 % · demo: far {}");
+    const inside = { turn: 1, parent: "c", inside: 1, tool: "mcp__demo__add" };
+    expect(far({ ...inside, done: 17.04 })).toBe("17 so far · mcp__demo__add");
+    expect(far({ ...call, done: "much" })).toBe("17 so far · mcp__demo__add");
+    expect(view.blocks).toHaveLength(2);
+    view.show(ev("tool_result", { ...call, ok: true }));
+    expect(view.activity).toBe("works");
   });
 
   it("counts what is used and what the last request had in its context", () => {
@@ -173,6 +205,17 @@ describe("the view of a run", () => {
     view.show(ev("status", { phase: "input", turn: 2, role: "steer", delivers: "m1" }));
     expect(view.waiting).toEqual([]);
     expect(short(view)[1]).toBe("steer: όχι έτσι");
+  });
+
+  it("says until when a run waits for the limit of its provider, and nothing of a failure", () => {
+    const [view, ev] = [begun(), told()];
+    const until = new Date(2026, 11, 28, 17, 30).toISOString();
+    const waits = { phase: "retry", turn: 1, reason: "provider_rate_limit", status: 429 };
+    view.show(ev("status", { ...waits, wait_ms: 3 * 3_600_000, until }));
+    expect(short(view).slice(1)).toEqual([
+      "note: the provider takes nothing more until 2026-12-28 17:30 (3 h 0 min). The run waits.",
+    ]);
+    expect(view.activity).toBe("waits for the limit of the provider");
   });
 
   it("says that a hook has refused a message, and does not go on showing it as waiting", () => {
@@ -254,5 +297,26 @@ describe("the view of a run", () => {
       "changes",
       "receipt",
     ]);
+  });
+});
+
+describe("a provider that ends a run", () => {
+  it("is quoted, and below the receipt stands what helps now", () => {
+    const [view, ev] = [begun(), told()];
+    const said = "prompt is\n too\u001b[2J long";
+    view.show(
+      ev("status", { phase: "refused", turn: 1, reason: "request_too_large", status: 400, said }),
+    );
+    view.ends(receipt({ terminal_state: "failed", state_reason: "request_too_large" }));
+    const [, words, end, next] = short(view);
+    expect(words).toBe("note: the provider refuses (HTTP 400): prompt is too[2J long");
+    expect(end).toBe("receipt failed");
+    expect(next).toMatch(/^note: .*\/compact/);
+  });
+
+  it("says nothing more when the reason says it all", () => {
+    const view = begun();
+    view.ends(receipt({ terminal_state: "failed", state_reason: "repeated_failure" }));
+    expect(short(view).at(-1)).toBe("receipt failed");
   });
 });

@@ -13,7 +13,9 @@ from typing import IO, Any
 
 import pytest
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.overlay import switch
 from harness_evolve.overlay.journal import JOURNAL, Move, Ref
+from harness_evolve.overlay.moves import exchange
 from harness_evolve.overlay.names import BRANCH, TIP
 from harness_evolve.overlay.paths import FOLDER
 from harness_evolve.overlay.standing import look
@@ -132,6 +134,90 @@ def test_a_folder_that_is_written_in_other_letters_keeps_what_else_is_in_it(
     assert said.value.kept == ("docs/b.md",)
     assert own.on_disk() == was | {"docs/b.md": ("file", "του χρήστη\n".encode())}
     assert (look(own.root).commit, look(own.root).changed) == (old, ("docs/b.md",))
+
+
+@pytest.mark.parametrize("late", ["", "μια γραμμή που ήρθε αργά\n"], ids=["same", "written"])
+def test_a_file_in_the_place_of_a_folder_stays_and_the_rest_goes_back(at: Made, late: str) -> None:
+    """The files of `was-folder` have gone, and somebody saves a file with that name. It stays, so
+    the folder cannot come back: every later command ended with "could not be put back" and left
+    half of the new files there. `late`: a program had one of the old files open."""
+    repo, state, old, new = at
+    mine = repo.root / "was-folder"
+    with (mine / "d/x.txt").open("a", encoding="utf-8") as opened:
+
+        def tells(now: str) -> None:
+            if now == "file was-folder/d/x.txt":
+                opened.write(late)
+                opened.flush()
+                mine.write_text("του χρήστη\n", encoding="utf-8")
+
+        with pytest.raises(Disturbed) as said:
+            Switch(repo.root, state, tells).go(to_overlay(old, new))
+    assert said.value.kept == ("was-folder", "was-folder/d/x.txt", "was-folder/x.txt")
+    here = {path: data.decode("utf-8", "replace") for path, data in words_of(repo).items()}
+    assert here.pop("was-folder") == "του χρήστη\n"
+    beside = {path for path in here if ".before-overlay" in path}
+    assert [here.pop(path) for path in beside] == ([f"ψ\n{late}"] if late else [])
+    before = {path: data for path, (_, data) in tree(repo, old).items()}
+    assert here == {
+        path: data.decode("utf-8", "replace")
+        for path, data in before.items()
+        if not path.startswith("was-folder")
+    }
+    assert (look(repo.root).branch, look(repo.root).commit) == ("main", old)
+    assert Switch(repo.root, state).recover() is None
+    # What is not there any more is in git, and the next command names it.
+    assert {"was-folder/d/x.txt", "was-folder/x.txt"} <= set(look(repo.root).changed)
+
+
+def test_a_save_right_before_a_file_goes_back_keeps_its_place(
+    at: Made, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the last look at the file and its exchange with the old one."""
+    repo, state, old, new = at
+    place, seen = repo.root / "a.txt", list[Path]()
+
+    def late(one: Path, other: Path) -> None:
+        if one == place and not seen:
+            seen.append(one)
+            part = place.with_name(".a.txt.swp")
+            part.write_text("του χρήστη\n", encoding="utf-8")
+            part.replace(place)
+        exchange(one, other)
+
+    def tells(now: str) -> None:
+        if now == "index":
+            # watches: the moment before the exchange, which is the real one
+            monkeypatch.setattr(switch, "exchange", late)
+            # The branch is there already, so everything goes back.
+            repo.git.ask("update-ref", TIP, old)
+
+    with pytest.raises(Disturbed) as said:
+        Switch(repo.root, state, tells).go(to_overlay(old, new))
+    assert (said.value.kept, seen) == (("a.txt",), [place])
+    was = {path: data for path, (_, data) in tree(repo, old).items()}
+    assert words_of(repo) == was | {"a.txt": "του χρήστη\n".encode()}
+    assert Switch(repo.root, state).recover() is None
+
+
+def test_a_link_in_the_place_of_a_folder_stays_and_nothing_is_written_behind_it(
+    at: Made, tmp_path: Path
+) -> None:
+    repo, state, old, new = at
+    mine, elsewhere = repo.root / "was-folder", tmp_path / "elsewhere"
+    (elsewhere / "d").mkdir(parents=True)
+
+    def tells(now: str) -> None:
+        if now == "file was-folder/d/x.txt":
+            mine.symlink_to(elsewhere)
+
+    with pytest.raises(Disturbed) as said:
+        Switch(repo.root, state, tells).go(to_overlay(old, new))
+    assert said.value.kept == ("was-folder", "was-folder/d/x.txt", "was-folder/x.txt")
+    assert mine.is_symlink()
+    assert [str(one.relative_to(elsewhere)) for one in elsewhere.rglob("*")] == ["d"]
+    assert (look(repo.root).branch, look(repo.root).commit) == ("main", old)
+    assert Switch(repo.root, state).recover() is None
 
 
 def test_a_full_disk_in_a_folder_that_was_a_file_gives_the_file_back(

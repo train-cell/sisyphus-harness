@@ -95,6 +95,9 @@ def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
     assert removed.returncode == 0, removed.stderr
     assert not program.exists() and ledger.is_file(), "the data stays"
     assert sorted(path.name for path in home.iterdir()) == [HOME_DIR], "no other file was made"
+    # Nor beside the files that were loaded: Python likes to leave a folder there.
+    for folder in (first, second):
+        assert list(folder.rglob("__pycache__")) == []
 
 
 def test_the_guide_lies_beside_the_archive_of_a_release(release_folder: Path) -> None:

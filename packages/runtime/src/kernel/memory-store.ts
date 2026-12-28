@@ -14,6 +14,7 @@ import {
   type Entry,
   handleOf,
   type KeptMessage,
+  type LimitUse,
   type MessageNames,
   type NewEvent,
   type OpenedRun,
@@ -220,6 +221,22 @@ export class MemoryRunStore implements RunStore {
       tokens: known.tokens ?? Math.min(charge.tokens, atMost.tokens ?? Number.POSITIVE_INFINITY),
       costUsd: known.costUsd ?? (charge.costUsd === null ? null : left),
     });
+  }
+
+  /** The limits of the contract alone, as `reserve` counts them. */
+  async limitsUsed(): Promise<readonly LimitUse[]> {
+    const counted = [...this.charges.values()].filter(({ state }) => state !== "refunded");
+    const tokens = counted.reduce((sum, charge) => sum + charge.tokens, 0);
+    const money = counted.reduce((sum, charge) => sum + (charge.costUsd ?? 0), 0);
+    const { max_tokens, max_cost_usd } = this.#run.contract.caps;
+    return [
+      ...(max_tokens === undefined
+        ? []
+        : [{ limit: "run", what: "tokens", spent: tokens, most: max_tokens } as const]),
+      ...(max_cost_usd === undefined
+        ? []
+        : [{ limit: "run", what: "money", spent: money, most: max_cost_usd } as const]),
+    ];
   }
 
   /** Nobody knows whether an attempt was made whose worker is gone. */

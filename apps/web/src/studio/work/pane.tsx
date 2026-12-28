@@ -10,6 +10,7 @@ import { Scroller } from "../../run/activity.tsx";
 import { type Followed, useFollowed, useRunView } from "../../run/data.ts";
 import { Connection, RunTabs, useRunParts } from "../../run/run-parts.tsx";
 import { Say } from "../../run/say.tsx";
+import { goneRunOf } from "../../run/states.ts";
 import { Now, Part, Stop } from "../../run/strip.tsx";
 import type { Model } from "../../run/timeline.ts";
 import { linkTo, runPath } from "../../ui/address.ts";
@@ -23,6 +24,8 @@ import { useWorkWords } from "./words.ts";
 
 interface PaneProps {
   readonly runId: string;
+  /** `Pane 2`. */
+  readonly pane: string;
   /** All runs that the page knows, for the question who else writes in the same folder. */
   readonly runs: readonly Listed[];
   /** It scrolls inside of itself. A narrow window has one pane at a time, and then the whole page scrolls. */
@@ -32,14 +35,14 @@ interface PaneProps {
 }
 
 export function RunPane(props: PaneProps) {
-  const { runId, isBox, onClose } = props;
+  const { runId, pane, isBox, onClose } = props;
   const words = useWords();
   const followed = useFollowed(runId);
   const found = useRunView(runId, followed.record);
   if (found.data !== undefined)
     return <Shown {...props} view={found.data} followed={followed} refetch={found.refetch} />;
   return (
-    <PaneFrame name={runId} title={runId} isBox={isBox} onClose={onClose}>
+    <PaneFrame pane={pane} name={runId} title={runId} isBox={isBox} onClose={onClose}>
       <div className="p-4">
         {found.error === null || isSignedOut(found.error) ? (
           <p role="status">{words.loading}</p>
@@ -57,7 +60,7 @@ interface ShownProps extends PaneProps {
   readonly refetch: () => Promise<unknown>;
 }
 
-function Shown({ view, followed, refetch, runs, isBox, onRun, onClose }: ShownProps) {
+function Shown({ view, followed, refetch, pane, runs, isBox, onRun, onClose }: ShownProps) {
   const words = useWords();
   const { split } = useWorkWords();
   const { run, branch } = view;
@@ -75,6 +78,7 @@ function Shown({ view, followed, refetch, runs, isBox, onRun, onClose }: ShownPr
   return (
     <CommentsOn value={run.session_id}>
       <PaneFrame
+        pane={pane}
         name={title}
         title={
           <a {...linkTo(runPath(run.run_id))} className="underline-offset-4 hover:underline">
@@ -112,7 +116,15 @@ function Shown({ view, followed, refetch, runs, isBox, onRun, onClose }: ShownPr
             </dl>
           </>
         }
-        foot={<Say isShort sessionId={run.session_id} isAtWork={!isOver} onBegun={onRun} />}
+        foot={
+          <Say
+            isShort
+            sessionId={run.session_id}
+            isAtWork={!isOver}
+            goneRun={goneRunOf(view)}
+            onBegun={onRun}
+          />
+        }
       >
         <p role="status" className="sr-only">
           {told !== "" && `${oneLine(title, 60)}: ${told}`}
@@ -148,6 +160,7 @@ function Shown({ view, followed, refetch, runs, isBox, onRun, onClose }: ShownPr
 
 /** The border of a pane, its heading and the way to close it. */
 export function PaneFrame({
+  pane,
   name,
   title,
   heading,
@@ -158,6 +171,8 @@ export function PaneFrame({
   foot,
   children,
 }: {
+  /** `Pane 2`. Two panes can say the same, and whoever hears the page has to know which one it is. */
+  pane: string;
   /** What the pane is called where there is only text. */
   name: string;
   title: ReactNode;
@@ -179,9 +194,12 @@ export function PaneFrame({
   }, [isNew, place]);
   return (
     <section
-      aria-labelledby={id}
+      aria-labelledby={`${id} ${id}-pane`}
       className={`flex min-w-0 flex-col rounded-md border border-strong bg-canvas ${isBox ? "min-h-0 overflow-hidden" : ""}`}
     >
+      <span id={`${id}-pane`} hidden>
+        {pane}
+      </span>
       <div className="space-y-2 border-b border-subtle bg-surface px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <h2 ref={place} id={id} tabIndex={-1} className="line-clamp-2 min-w-0 font-semibold">

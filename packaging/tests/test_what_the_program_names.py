@@ -35,11 +35,11 @@ ONLY_IN_A_CHECKOUT = {
     "python/harness_experiments/": "the experiments: `eval experiment` says that they need one",
     "python/harness_eval/core/": "the judge of a change of the program itself, which is made there",
     "python/harness_evolve/core/": "the way of a change of the program itself: it says so first",
-    "python/harness_evolve/overlay/": "the person's own commits upon a release, in their checkout",
 }
 # A name in the code that is not a file for the program to open, and what it is.
 ONLY_A_NAME = {
     "scripts/setup.sh": "the next step in a sentence for whoever works in a checkout",
+    "scripts/env.sh": "a part of the line that builds the kernel, in the same sentences",
     "evals/experiments/README.md": "how `eval experiment` sees whether this is a checkout",
     "docs/PLAN.md": "where a rule of the radar comes from, for whoever reads its list",
     "docs/BENCHMARKS.md": "the page that `harness_eval.report` writes in a checkout",

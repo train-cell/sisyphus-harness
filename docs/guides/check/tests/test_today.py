@@ -124,6 +124,15 @@ PARTS = {
             MAP: "Installers and releases",
         },
     ),
+    "an installer, where the installation begins": Part(
+        lambda: (ROOT / "packaging" / "installer.py").is_file(),
+        {
+            README: "There is no installer yet",
+            README_EL: "Έτοιμο αρχείο εγκατάστασης δεν υπάρχει ακόμα",
+            USE: "There is no installer yet",
+            GREEK: "Έτοιμο αρχείο εγκατάστασης δεν υπάρχει ακόμα",
+        },
+    ),
     "changes of its own code": Part(
         lambda: has_command(r"evolve core\b") or "core" in engine_commands(),
         {
@@ -192,8 +201,8 @@ PARTS = {
         lambda: is_built("GET /api/v1/gateways/whatsapp/status"),
         {STUDIO: "The page does not know WhatsApp yet"},
     ),
-    "a command for skills that nobody uses": Part(
-        lambda: has_command(r"skills?\b"),
+    "a look of the night at skills that nobody uses": Part(
+        lambda: 'name: "skills"' in text(NIGHT),
         {
             MAP: "the daily look at skills that nobody uses",
             "docs/guides/CLI.md": "nothing in the program calls their review yet",
@@ -218,6 +227,15 @@ PARTS = {
             "docs/guides/EVOLVE.md": "`propose` and `prove` are begun by a person",
             README: "A proposal and its trial are still begun by a person",
             README_EL: "Μια πρόταση και τη δοκιμή της τις ξεκινά ακόμα άνθρωπος",
+            USE: "a night that begins proposals by itself",
+            GREEK: "νύχτα που ξεκινά προτάσεις μόνη της",
+        },
+    ),
+    "a night that proposes, in the table of what works": Part(
+        lambda: 'missing: "propose waits' not in one_line(text(NIGHT)),
+        {
+            README: "Proposals and trials are started by hand",
+            README_EL: "Οι προτάσεις και οι δοκιμές ξεκινούν με το χέρι",
         },
     ),
     "a command that lowers the level of a model": Part(

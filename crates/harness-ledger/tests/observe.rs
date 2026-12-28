@@ -727,6 +727,41 @@ fn a_follow_up_is_a_request_of_its_own() {
     assert_eq!(page.runs.last().unwrap().task_id, "run-d");
 }
 
+/// A person who runs the same command twice has asked nobody for the same thing twice, and a task after it follows no words.
+#[test]
+fn a_command_of_the_person_is_no_request() {
+    let desk = Desk::new();
+    for talk in ["talk-two", "talk-three", "talk-four", "talk-five"] {
+        desk.session(talk, Surface::Tui);
+    }
+    desk.commanded("cmd-a", "talk-two", "npm test");
+    desk.commanded("cmd-b", "talk-two", "npm test");
+    desk.done("run-a", "talk-two", "Φτιάξε την αναφορά");
+    desk.done("run-b", "talk-three", "Φτιάξε την αναφορά");
+    // A person can write the same words to a model, and with the shell alone. Those are requests.
+    desk.done("run-c", "talk-four", "! npm test");
+    desk.done("run-d", TALK, "! npm test");
+    desk.with_the_shell_alone("run-e", "talk-five", "npm test", "-");
+    let page = desk.unread();
+    let same: Vec<_> = page
+        .runs
+        .iter()
+        .map(|run| (run.run_id.as_str(), run.same_request_as.as_deref()))
+        .collect();
+    assert_eq!(
+        same,
+        [
+            ("cmd-a", None),
+            ("cmd-b", None),
+            ("run-a", None),
+            ("run-b", Some("run-a")),
+            ("run-c", None),
+            ("run-d", Some("run-c")),
+            ("run-e", Some("run-c")),
+        ]
+    );
+}
+
 /// Nobody has asked for `Rewind of run …` with words. What is said after it is still no follow-up of it, when nothing was said before.
 #[test]
 fn a_rewind_is_no_request_and_no_words_come_from_it() {

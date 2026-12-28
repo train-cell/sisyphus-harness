@@ -13,6 +13,7 @@ and asks. `--yes` is the yes for a script; without a person and without `--yes` 
 
 A local git branch with the name `overlay`, in the checkout out of which the program runs. It begins at a release, and every commit after that is yours.
 
+<!-- check: help it works on the branches of your checkout -->
 ```sh
 sisyphus overlay                 # where it stands: the release, your changes, what waits
 sisyphus overlay begin           # makes the branch. Your other branches stay as they are
@@ -34,8 +35,10 @@ sisyphus overlay drop CHANGE     # takes it back with a new commit
 
 ## A new release
 
+<!-- check: help it works on the branches of your checkout -->
 ```sh
-sisyphus overlay update --from PATH [--release NAME]
+sisyphus overlay update --from PATH
+sisyphus overlay update --from PATH --release NAME
 sisyphus overlay back
 ```
 
@@ -51,14 +54,15 @@ is never taken for a release.
    them stop the update. `--keep-own-ring0` keeps them, and a person has to say yes to that at a terminal: `--yes` is not enough.
 3. **Tried in a folder of its own**, `$APP_HOME/updates/…`: `scripts/setup.sh`, then `scripts/check.sh --full`, then a whole task with the `demo`.
    This fetches the libraries of the release, needs some gigabytes and can take hours. When a check fails, nothing here changes, the exit code is 1,
-   and you read which tests it was. What it said stays in that folder until you say yes to an update again. When the checks are green and a program that they started still runs, the answer names its number and the program is left alone: nobody can read the environment of some programs of macOS, so nothing proves that it is yours.
+   and you read which tests it was. What it said stays in that folder until you say yes to an update again. A program that the checks started and that still runs after them is ended. When nothing proves that it came from there, because nobody can read the environment of some programs of macOS, it is left alone and the
+   answer names its number.
    Ctrl-C ends what was started, and so does closing the window. When the command itself was killed, a check can go on alone until the next `overlay update` ends it.
    **These programs of the release run as you, and nothing holds them back.** Your keys are not in their environment, and the harness inside of the trial
    has a home of its own. But they can read and write every file that you can, also `$APP_HOME`, and they can use the network. So say yes only to a
    release from a place that you trust. The question says that too.
 4. **The change of your files.** Only now, in one go of a few seconds, with a journal. Ctrl-C waits until it is through. When the program is killed in
    that moment, the next `overlay` command finishes the change or takes it back, and says so. A file that you save in the middle is never written over:
-   it stays as you have written it, and everything else goes back. Something that git does not hold and that stands where a new file would come is
+   it stays as you have written it, and everything else goes back. When it stands where a folder was, the files of that folder cannot come back: they are named, and git has them. Something that git does not hold and that stands where a new file would come is
    named before the checks begin. When a run of the harness works at the moment in which the checks end, the command waits for it, for an hour at most.
 5. **The kernel that runs is still the one from before.** The command says how you build and start the one that belongs to the files of now.
 
@@ -70,6 +74,7 @@ command says (`refs/harness/left/…`), until you delete that name yourself. It 
 This is about `kill -9` or a power cut inside of those few seconds. `sisyphus overlay` puts it in order. It starts out of the files that were half changed,
 though, so it can happen that it does not start any more. Then your own git helps, in the checkout:
 
+<!-- check: reason it throws away what is not committed in your checkout -->
 ```sh
 git switch --force overlay
 sisyphus overlay                 # ends what is left, and says what it was
@@ -84,6 +89,7 @@ is there, another home of the harness has begun the change, and every command he
 
 ## A change for the public project
 
+<!-- check: help it writes a folder with your changes, and wants a name for them -->
 ```sh
 sisyphus overlay export --all --to ../for-the-project
 sisyphus overlay export CHANGE --to ../for-the-project --name "A. Contributor" --mail contributor@example.org
@@ -105,28 +111,39 @@ the kind. For something in a message you read the commit too. A database that th
 | --- | --- |
 | your names, your home folder, your computer | this computer |
 | your names and addresses in git | the settings of git, and your own commits |
+| the site behind your mail address (`git.my-company.gr`) | the same address. The sites where everybody has an address, such as Gmail, are not looked for, and neither is one that stands in the public release |
 | your projects and the titles of your notes | the kernel and your notes. What stands in the public release too is counted and not looked for. The kernel gives the 500 newest conversations: when you have more, the answer says that older projects were not looked for |
 | the secrets that you have stored | the kernel. This program never sees them |
 | your own words | `$APP_HOME/config/private-words.toml` |
 | keys, tokens, mail addresses, phone numbers, folders of people | the rules of the project itself, `policy/private-scan.toml` |
 
-A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. Not yet found: a `x` for `χ` and a `h` for `η` in one name (`Mixahlidou`), and a `ye` for `γε` (`Karayeorgou`).
+A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. So are a `x` for `χ`
+with a `h` for `η` (`Mixahlidou`), a `ye` for `γε` (`Karayeorgou`), a `dh` for `δ` (`Dhimitriou`), and the older spellings `Demetriou`, `Hadjigeorgiou`, `Lambrou` and `Ghikas`.
+When git has your name in Latin letters, the Greek one is looked for from it in the same way.
 
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
 same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, also when somebody has saved them with the wrong one
-(`Êáñáôæ…`), and as a program writes them: `%`-signs, base64, hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site. In a database
+(`Êáñáôæ…`), and as a program writes them: `%`-signs, base64, hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, LaTeX, Markdown, the address of a site. A file that stands in a text as base64 or as hexadecimal, on one line or on many (a notebook, a copy of a database, RTF), is opened. In a database
 each value is read for itself. An account that is made of the first letter of one name and of the other name (`gpapadopoulos`) is found too.
 
-What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, something too large,
-a line that is wrapped in too many ways. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
+What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, a document of Pages, Numbers or Keynote, a table in Parquet, Avro, Arrow or HDF5, something too large,
+a line that is wrapped in too many ways, something packed in the middle of another file, a patch of git for a file that is no text. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
 
 **What no program finds.** Read everything yourself before you send it. The command says this too, before the two commands:
 
 - a first name alone, a nickname, people who stand in none of your notes, projects or lists
-- a name, an account or a project of fewer than five letters. In your own list a short word is looked for
+- a name, an account or a project of fewer than five letters. In your own list a short word is looked for, and in a font, a picture or a program
+  from four letters on: three letters stand there by chance
 - a street, the number of a bank account, of an identity card or of a tax office
-- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32)
+- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32, base85)
+- a name as a list of numbers, as a program or a dump writes its bytes (`71, 105, 97, …`, `0x47, 0x69, …`)
+- a name with something in the middle of it: a hyphen, the end of a cell of a table, two strings of a program that are put together
+- a Greek name that was typed with the keyboard set to English, or in Cyrillic letters
+- a name that somebody has saved with the wrong letters twice, or with those of an old DOS or Mac. With the ones of Windows (`Êáñáôæ…`) it is found
+- the name of your company or site without its ending: `my-company-prod`, when your address ends in `my-company.gr`. Put it into your own list
+- something small that is encrypted and stands as one value in a JSON or YAML file
+- the private address of a computer in your home (`192.168.…`)
 - what can be seen on a picture or heard in a recording. Their hidden data is read, among it the place where a photo was taken, and the command names each one
   for you to look at
 
@@ -136,6 +153,7 @@ so one that you have put there meanwhile stays. When the command is killed, the 
 
 ### Your own list
 
+<!-- check: parse -->
 ```toml
 version = 1
 words = ["the name of my cat", "Project Falcon"]
@@ -152,6 +170,7 @@ let out is named again each time, with your reason. A stored secret cannot be le
 Is your account called like a first name, `maria` for example? Then every other Maria in your changes is a finding. This lets the name of the account out
 everywhere and keeps looking for your full name:
 
+<!-- check: parse -->
 ```toml
 [[allow]]
 rule = "owner-data"
@@ -167,6 +186,7 @@ A name of two or three words that ends like a Greek family name is taken for a p
 A line that a later commit has removed still leaves with the earlier one. Make that commit anew, or export only the changes without it. The command prints this
 with the number of your commit:
 
+<!-- check: reason it opens an editor on a commit of yours -->
 ```sh
 git rebase --interactive --rebase-merges --empty=drop 1a2b3c4d5e^   # a list opens: write `edit` in the place of `pick` before 1a2b3c4d5e
 git commit --all --amend                                            # after you have taken it out of the file. Its message opens too

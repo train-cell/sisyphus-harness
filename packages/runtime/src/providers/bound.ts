@@ -1,8 +1,8 @@
 /**
- * Thinking that a provider wants back (plan H8, §7.3). A model signs it, and models of today refuse a whole conversation when a piece of
- * thinking comes back behind other instructions, other tools or other messages than those it was made for: after a conversation was made
- * shorter, or in the next task of it, when that one has other instructions (platform.claude.com, "Prefix checks on thinking blocks", read on
- * 2026-12-28). So each piece remembers what stood before it, and it goes back only behind the same. Without it the answer is still valid.
+ * Thinking that a provider wants back (plan H8, §7.3). A model signs it, and models of today refuse a whole conversation, some of them always
+ * and some only at times, when a piece of thinking comes back behind other instructions, other tools or other messages than those it was made
+ * for: after a conversation was made shorter, or in the next task of it, when that one has other instructions
+ * (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks, read on 2026-12-28). So each piece remembers what stood before it, and it goes back only behind the same. Without it the answer is still valid.
  */
 import { createHash } from "node:crypto";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";

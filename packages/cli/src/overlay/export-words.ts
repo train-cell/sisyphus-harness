@@ -29,7 +29,7 @@ const EN = {
   pictures: (names: string) =>
     `Look at these pictures and listen to these recordings yourself. Nobody has done that: ${names}`,
   nobodyFinds:
-    "No program finds these, so read everything yourself before you send it: a first name alone, a nickname, a name of fewer than five letters that does not stand in your list, people who stand in none of your notes, projects or lists, a street, the number of a bank account, of an identity card or of a tax office, a name written backwards, with spaces between its letters or in a secret writing (ROT13, UTF-7), and what can be seen on a picture or heard in a recording.",
+    "No program finds these, so read everything yourself before you send it: a first name alone, a nickname, a name of fewer than five letters that does not stand in your list, people who stand in none of your notes, projects or lists, a street, the number of a bank account, of an identity card or of a tax office, a name written backwards, with spaces between its letters or in a secret writing (ROT13, UTF-7) or as a list of numbers, the private address of a computer in your home, and what can be seen on a picture or heard in a recording.",
   unreadable:
     "What cannot be read may have everything in it. Put it into your change as plain text, or without a password. If you have looked at it yourself and want it to leave, write it into your list.",
   letOut: "You let these out:",
@@ -69,6 +69,7 @@ const KINDS: Readonly<Record<string, string>> = {
   "your home folder name": "το όνομα του προσωπικού σου φακέλου",
   "your computer name": "το όνομα του υπολογιστή σου",
   "your mail address": "η διεύθυνση email σου",
+  "your mail domain": "το site της διεύθυνσης email σου",
   "your project name": "το όνομα ενός project σου",
   "your title of a note": "ο τίτλος μιας σημείωσής σου",
   "a word of your list": "μια λέξη από τη λίστα σου",
@@ -99,6 +100,8 @@ const CLOSED: Readonly<Record<string, string>> = {
   "a document of an old office program": "έγγραφο παλιού προγράμματος γραφείου",
   "a film, a recording or a photo of a phone": "βίντεο, ηχογράφηση ή φωτογραφία κινητού",
   "a font of the kind WOFF2": "γραμματοσειρά του τύπου WOFF2",
+  "a document of Pages, Numbers or Keynote": "έγγραφο του Pages, του Numbers ή του Keynote",
+  "a table that packs its pieces": "πίνακας με συμπιεσμένα κομμάτια (Parquet, Avro, Arrow, HDF5)",
   "a repository of its own": "άλλο αποθετήριο του git (submodule)",
   "something packed or encrypted": "κάτι συμπιεσμένο ή κρυπτογραφημένο",
   "too large": "πολύ μεγάλο",
@@ -130,6 +133,10 @@ function whyClosed(said: string): string | null {
   const [, count] = TOO_MANY.exec(said) ?? [];
   if (count !== undefined) return `έχει μέσα πάνω από ${count} αρχεία`;
   if (said === "too many archives in each other") return "πολλά συμπιεσμένα το ένα μέσα στο άλλο";
+  if (said === "something packed stands in the middle of it")
+    return "έχει κάτι συμπιεσμένο μέσα του";
+  if (said === "it holds a file that its own list does not name")
+    return "έχει μέσα ένα αρχείο που δεν το λέει ο δικός του κατάλογος";
   if (said === "this Python cannot read a database in memory")
     return "αυτή η Python δεν μπορεί να διαβάσει βάση δεδομένων από τη μνήμη";
   const what = said.startsWith("it is ") ? CLOSED[said.slice("it is ".length)] : undefined;
@@ -161,7 +168,7 @@ const EL: typeof EN = {
   pictures: (names: string) =>
     `Δες και άκουσε εσύ αυτές τις εικόνες και τις ηχογραφήσεις. Δεν το έκανε κανείς: ${names}`,
   nobodyFinds:
-    "Αυτά δεν τα βρίσκει κανένα πρόγραμμα, οπότε διάβασέ τα όλα εσύ πριν τα στείλεις: ένα μικρό όνομα μόνο του, ένα παρατσούκλι, ένα όνομα με λιγότερα από πέντε γράμματα που δεν είναι στη λίστα σου, ανθρώπους που δεν υπάρχουν σε σημειώσεις, project ή λίστα σου, μια διεύθυνση σπιτιού, έναν αριθμό λογαριασμού, ταυτότητας, ΑΦΜ ή ΑΜΚΑ, ένα όνομα γραμμένο ανάποδα, με κενά ανάμεσα στα γράμματα ή σε κρυφή γραφή (ROT13, UTF-7), και ό,τι φαίνεται σε μια εικόνα ή ακούγεται σε μια ηχογράφηση.",
+    "Αυτά δεν τα βρίσκει κανένα πρόγραμμα, οπότε διάβασέ τα όλα εσύ πριν τα στείλεις: ένα μικρό όνομα μόνο του, ένα παρατσούκλι, ένα όνομα με λιγότερα από πέντε γράμματα που δεν είναι στη λίστα σου, ανθρώπους που δεν υπάρχουν σε σημειώσεις, project ή λίστα σου, μια διεύθυνση σπιτιού, έναν αριθμό λογαριασμού, ταυτότητας, ΑΦΜ ή ΑΜΚΑ, ένα όνομα γραμμένο ανάποδα, με κενά ανάμεσα στα γράμματα ή σε κρυφή γραφή (ROT13, UTF-7) ή ως λίστα αριθμών, την ιδιωτική διεύθυνση ενός υπολογιστή στο σπίτι σου, και ό,τι φαίνεται σε μια εικόνα ή ακούγεται σε μια ηχογράφηση.",
   unreadable:
     "Ό,τι δεν διαβάζεται μπορεί να έχει μέσα τα πάντα. Βάλε το στην αλλαγή σου ως απλό κείμενο ή χωρίς κωδικό. Αν το κοίταξες ο ίδιος και θέλεις να φύγει, γράψε το στη λίστα σου.",
   letOut: "Αυτά τα αφήνεις εσύ να φύγουν:",

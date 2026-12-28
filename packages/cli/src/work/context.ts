@@ -33,13 +33,16 @@ import {
 } from "@harness/context";
 import { HookError } from "@harness/hooks";
 import type { CalibratedModel, ContractTypes, KernelClient } from "@harness/protocol";
-import type {
-  ContextDoor,
-  ModelInfo,
-  RunTrace,
-  ShortenWishes,
-  SpanAttributes,
-  TaskContract,
+import {
+  type ContextDoor,
+  type Fewer,
+  fewerPictures,
+  type ModelInfo,
+  type RunTrace,
+  type ShortenWishes,
+  type SpanAttributes,
+  sentOf,
+  type TaskContract,
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { decisionsIn } from "./decisions.ts";
@@ -123,6 +126,8 @@ function compactionAttributes(
   };
 }
 
+type Asked = Parameters<ContextDoor>[0];
+
 /** After a compaction the newest messages fill at most this part of the window. */
 const KEEP = 0.25;
 const MOST_CHANGED = 10_000;
@@ -176,11 +181,11 @@ export function runContext(options: RunContextOptions): RunContext {
     const known = sizes.get(message);
     if (known !== undefined) return known;
     const counted = await count(JSON.stringify(message.content));
-    const pictures = (message.pictures?.length ?? 0) * (model.mostTokensPerPicture ?? 0);
-    const size = { ...counted, tokens: counted.tokens + pictures + AROUND };
+    const size = { ...counted, tokens: counted.tokens + AROUND };
     sizes.set(message, size);
     return size;
   };
+  const forPicture = model.mostTokensPerPicture ?? 0;
   const beside = flags.isOn("background_compaction")
     ? new BackgroundCompaction({
         writer: options.writer ?? extractSummary,
@@ -216,10 +221,14 @@ export function runContext(options: RunContextOptions): RunContext {
     const all = async () => {
       prefixSize ??= await countPrefix();
       const found = { system: prefixSize.tokens, history: 0, appended: 0, way: prefixSize.way };
+      // Only the newest pictures go along, so an older one weighs nothing.
+      const going: ReadonlySet<unknown> = forPicture === 0 ? new Set() : sentOf(given);
       for (const message of messages) {
         const size = await sizeOf(message);
-        found.history += size.tokens;
-        if (!sent.has(message)) found.appended += size.tokens;
+        const pictures = (message.pictures ?? []).filter((one) => going.has(one)).length;
+        const tokens = size.tokens + pictures * forPicture;
+        found.history += tokens;
+        if (!sent.has(message)) found.appended += tokens;
         found.way = worse(found.way, size.way);
       }
       return found;
@@ -291,6 +300,16 @@ export function runContext(options: RunContextOptions): RunContext {
       ...(onStep === undefined ? {} : { onStep }),
     };
     const { ids: wishes, words } = await options.wishes.wanted();
+    // Pictures are the heaviest and are found again, so the older ones leave before a word is made shorter, or the model refuses all of it.
+    const point = flags.isOn("compaction") ? window * policy.trigger_ratio : window + 1;
+    const fewer =
+      room.used >= point && wishes.length === 0 && forPicture > 0
+        ? withoutPictures(given, room.used - point, forPicture)
+        : null;
+    if (fewer !== null) {
+      note(leftText(fewer.left));
+      return (await door({ turn, messages: fewer.messages, signal })) ?? fewer.messages;
+    }
     const endCompaction = options.trace?.note("harness.compaction", turn, {});
     const compacting =
       wishes.length > 0
@@ -365,6 +384,23 @@ export function runContext(options: RunContextOptions): RunContext {
     },
   };
 }
+
+/**
+ * The conversation without its older pictures, when that alone makes it as much lighter as it has to be. Null: it does not, and the words have
+ * to become fewer anyway.
+ */
+function withoutPictures(given: Asked["messages"], tokens: number, each: number): Fewer | null {
+  let [messages, left] = [[...given], 0];
+  while (left * each <= tokens) {
+    const next = fewerPictures(messages);
+    if (next === null) return null;
+    [messages, left] = [next.messages, left + next.left];
+  }
+  return { messages, left };
+}
+
+const leftText = (count: number): string =>
+  `${count === 1 ? "1 picture has" : `${count} pictures have`} left the conversation, because it was nearly full: the words about ${count === 1 ? "it" : "them"} stay`;
 
 /**
  * The compaction that a person has asked for. The rules write the summary, so the same conversation gives the same one, and no model is

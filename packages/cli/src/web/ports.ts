@@ -12,13 +12,18 @@ import type { Io } from "../io.ts";
 import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
 import { giveName, readNames, takeName } from "../names.ts";
 import { askForRun } from "../work/ask-for-run.ts";
+import { oldText } from "../work/own-changes.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
+import { AgentsOfRuns } from "./agents.ts";
 import { forksOf } from "./forks.ts";
 import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
+import { alwaysPort } from "./permissions.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
+/** The same for the question who uses the changed files. What has no answer by then stands in the order of git. */
+const ORDER_MS = 30_000;
 
 export function portsOf(
   io: Pick<Io, "env" | "interrupted">,
@@ -26,6 +31,7 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
+  const agents = new AgentsOfRuns();
   const models = new ModelsNowReader({
     appHome: appHomeOf(io.env),
     recorded: () => recorded.read(),
@@ -80,7 +86,14 @@ export function portsOf(
       },
       take: (session_id) => takeName(appHomeOf(io.env), session_id),
     },
+    // The same rule as for `sessions` in the terminal, so the page and a phone have the same list.
+    archived: () =>
+      kernelFor(io.env)(async (kernel) => {
+        const { outOfLists } = await import("../show/standing.ts");
+        return outOfLists(kernel.appHome, () => kernel.system());
+      }),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
+    always: alwaysPort(io),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.
     openSystem: () => new KernelDoor(io.env).system(),
     // A paired phone speaks for itself: the kernel knows it by the token that it gave this phone once, and by nothing else.
@@ -122,6 +135,8 @@ export function portsOf(
       const { costsOfRun } = await import("../work/split.ts");
       return kernelFor(io.env)(async (kernel) => costsOfRun(await kernel.system(), run_id));
     },
+    agentsOf: (run_id) =>
+      kernelFor(io.env)(async (kernel) => agents.of(await kernel.system(), run_id)),
     talk: talkTo(io),
     review: reviewFor(io),
     changes: async ({ contract }, written, signal) => {
@@ -139,6 +154,30 @@ export function portsOf(
         const why = late.aborted ? `it takes longer than ${LOOK_MS / 1_000} s` : whyOf(error);
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
+    },
+    order: async ({ contract }, files, signal) => {
+      const [{ weighed }, { gitIn }] = await Promise.all([
+        import("../work/weight.ts"),
+        import("@harness/context"),
+      ]);
+      const { project, base_revision: base } = contract;
+      const git = gitIn(project.root, { signal, timeout: LOOK_MS });
+      const isOld = ({ how }: (typeof files)[number]) => how !== "new" && base !== null;
+      return kernelFor(io.env)(async (kernel) => {
+        const { files: sorted, unknown } = await weighed({
+          ...{ appHome: kernel.appHome, system: await kernel.system(), root: project.root, git },
+          ...{ signal, patience: ORDER_MS },
+          changes: {
+            known: files.filter(isOld).map(({ path }) => path),
+            fresh: files.filter((file) => !isOld(file)).map(({ path }) => path),
+            before: (path) => (base === null ? Promise.resolve(null) : oldText(git, base, path)),
+          },
+        });
+        return {
+          files: sorted.map(({ file, place, users }) => ({ path: file, place, users })),
+          unknown,
+        };
+      });
     },
   };
 }

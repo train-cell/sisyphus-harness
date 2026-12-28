@@ -1,10 +1,12 @@
 /** What one can do with a run afterwards: go on with it, look into it and ask why (plan H1, H12). */
 
+import { createHash } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortDigest } from "../../tools/src/files/edit-format.ts";
 import { shortId } from "../src/runs.ts";
 import { submit } from "../src/work/begin.ts";
 import { cutOff, startRun } from "./support/cut-off.ts";
@@ -200,6 +202,41 @@ describe("inspect and explain", () => {
     ]);
     const twice = await shop.cli([...way, "--turn", "1"]);
     expect([twice.exit, twice.err]).toEqual([2, expect.stringContaining("two questions")]);
+  });
+
+  it("name each file that the run wrote, with its size and what became of it, and never one that only the model names", async () => {
+    const LONGER = "άλλη γραμμή, πιο μεγάλη\n";
+    // The first scene of every project has this file.
+    const digest = shortDigest(createHash("sha256").update("ένα\n").digest("hex"));
+    await shop.scene([
+      writes("νέο.md", "μια γραμμή\n"),
+      calls(call("c2", "read"), args({ path: "a.txt" })),
+      calls(call("c3", "write"), args({ path: "a.txt", text: LONGER, digest })),
+      writes("σβήνει.txt", "λίγο\n", "c4"),
+      bash("rm σβήνει.txt; printf 12345 > by-command.txt", "c5"),
+      says(text("Έγραψα το νέο.md και το ποτέ.md.")),
+    ]);
+    const words = ["run", "Γράψε", "-m", "accept-edits"];
+    const done = await shop.cli(words, {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    expect(done.exit).toBe(0);
+    const { files } = (await shop.cli(["inspect", "last", "--json"])).json() as { files: unknown };
+    const [bytes, changed] = ["μια γραμμή\n", LONGER].map((one) => Buffer.byteLength(one));
+    // A command says nothing about the files that it writes, and the words of the model are no record.
+    expect(files).toEqual([
+      { path: "νέο.md", how: "made", bytes },
+      { path: "a.txt", how: "changed", bytes: changed },
+      { path: "σβήνει.txt", how: "made", bytes: null },
+    ]);
+    const { out } = await shop.cli(["inspect", "last"]);
+    expect(out).toMatch(
+      new RegExp(`Files that it wrote\\n  νέο\\.md +new, ${bytes} bytes\\n`, "u"),
+    );
+    expect(out).toMatch(new RegExp(`\\n  a\\.txt +changed, ${changed} bytes\\n`, "u"));
+    expect(out).toMatch(/\n {2}σβήνει\.txt +new, and not there any more/u);
+    expect(out).not.toContain("by-command.txt  ");
   });
 
   it("tell each turn, what the model had, and what did not happen", async () => {

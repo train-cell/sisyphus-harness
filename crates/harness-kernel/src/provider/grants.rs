@@ -2,12 +2,13 @@
 //! command line program writes the same file. The kernel reads it again for each request, so a change counts at once, and a file that
 //! somebody else could have written does not count.
 
+use super::company::is_near;
 use crate::errors::KernelError;
 use harness_guards::{Fault, Settings};
 use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{AuthHeader, BodyClass, Endpoint, ModelGrant, ProviderGrant};
 use serde::Deserialize;
-use std::net::Ipv4Addr;
+
 use std::path::Path;
 
 const NAME: &str = "models.json";
@@ -112,15 +113,7 @@ pub fn is_far(home: &Path, alias: &str) -> Result<bool, KernelError> {
     let Some(provider) = listed(home, alias)? else {
         return Ok(false);
     };
-    let address = provider.base_url.split_once("://");
-    let host = address.map_or("", |(_, rest)| rest.split('/').next().unwrap_or(rest));
-    let (name, port) = host.rsplit_once(':').unwrap_or((host, ""));
-    // The last part of an address in brackets is no port.
-    let name = if port.ends_with(']') { host } else { name };
-    let is_near = name == "[::1]"
-        || name.eq_ignore_ascii_case("localhost")
-        || name.parse().is_ok_and(|ip: Ipv4Addr| ip.is_loopback());
-    Ok(!is_near)
+    Ok(!is_near(&provider.base_url))
 }
 
 fn listed(home: &Path, alias: &str) -> Result<Option<Provider>, KernelError> {

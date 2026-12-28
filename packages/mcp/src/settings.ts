@@ -2,7 +2,8 @@
  * What the user has said about a server (plan H4). Everything that decides about rights is here and comes from the user:
  * which tools the run may use, and which of them only read. What a server says about itself changes nothing of that.
  */
-import { validateMcpServerConfig } from "@earendil-works/pi-mcp";
+import { type McpOAuthConfig, validateMcpServerConfig } from "@earendil-works/pi-mcp";
+import { isLoopback, thisComputer, WRITE_IT_SO } from "@harness/runtime";
 import { type ActionRequest, byForm, ToolError } from "@harness/tools";
 
 export interface ServerLimits {
@@ -59,6 +60,14 @@ export interface HttpSettings extends CommonSettings {
   readonly url: string;
   /** Added to every request. No credentials. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** For a sign-in there: what the person would else say to `mcp signin` each time. */
+  readonly signIn?: SignInSettings;
+}
+
+export interface SignInSettings {
+  readonly clientId?: string;
+  readonly scope?: string;
+  readonly port?: number;
 }
 
 export type ServerSettings = ProgramSettings | HttpSettings;
@@ -70,7 +79,6 @@ export const isSecretName = (name: string): boolean =>
 /** An argument whose value is a credential: `--token=x`, or `--token` with the value after it. */
 const SECRET_ARGUMENT =
   /^--?(?:[a-z0-9-]+-)?(?:token|secret|password|passwd|credentials?|(?:api-?)?key)(=.+)?$/i;
-const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 
 /** Throws `ERR_MCP_SETTINGS` with the reason, before anything is started. */
 export function checkSettings(settings: ServerSettings): void {
@@ -123,7 +131,9 @@ function addressProblem(address: string): string | null {
   if (url.username !== "" || url.password !== "") return "has a password in its address";
   if ([...url.searchParams.keys()].some((name) => isSecretName(name)))
     return "has a credential in its address. It would be stored as plain text";
-  const isOpen = url.protocol === "http:" && !LOOPBACK.test(url.hostname);
+  if (thisComputer(url.hostname) === "other")
+    return `has an address that not everybody reads the same way: ${WRITE_IT_SO}`;
+  const isOpen = url.protocol === "http:" && !isLoopback(url.hostname);
   return isOpen ? "is on another computer and needs https" : null;
 }
 
@@ -170,14 +180,32 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
     return settings;
   }
   const { url, headers, oauth } = found.config;
-  if (oauth !== undefined) refuse("needs a sign-in, which this build does not have");
+  const signIn = oauth === undefined ? null : signInOf(oauth, refuse);
   const settings: ServerSettings = {
     kind: "http",
     name,
     url,
     ...(headers === undefined ? {} : { headers }),
+    ...(signIn === null ? {} : { signIn }),
     ...limits,
   };
   checkSettings(settings);
   return settings;
+}
+
+/** The member `oauth`, as other clients have it too. */
+function signInOf(
+  { clientId, scope, callbackPort: port, clientRegistration = "auto", ...others }: McpOAuthConfig,
+  refuse: (why: string) => never,
+): SignInSettings {
+  if (others.clientSecret !== undefined)
+    refuse("has a secret in its file. It would be stored as plain text");
+  const [other] = clientRegistration === "cimd" ? ["clientRegistration"] : Object.keys(others);
+  if (other !== undefined)
+    refuse(`has oauth.${other} in its file, which this program does not know`);
+  return {
+    ...(clientId === undefined ? {} : { clientId }),
+    ...(scope === undefined ? {} : { scope }),
+    ...(port === undefined ? {} : { port }),
+  };
 }

@@ -107,6 +107,47 @@ def test_one_more_patch_in_the_folder_is_seen(place: Place) -> None:
     assert list(below.iterdir()) == []
 
 
+def test_nothing_is_written_at_the_place_when_something_is_found(place: Place) -> None:
+    """The place can be a folder that goes to another computer by itself. What is found may not
+    stand there for a moment, and that it is taken away afterwards is not enough."""
+    place.repo.commit({"docs/a.md": f"{FAMILY}\n"}, "Ένα")
+    below, steps = place.bench.folder / "έξω", list[str]()
+    below.mkdir()
+    overlay = place.overlay()
+    # watches: the steps, of which "write" is the first at the place
+    overlay.tells = steps.append
+    with pytest.raises(Refused) as said:
+        export(overlay, Leaving((), "a", below, "A", "a@example.org"))
+    assert said.value.code == "ERR_PRIVATE_FOUND"
+    assert "look" in steps
+    assert "write" not in steps
+
+
+def test_a_message_that_somebody_changes_meanwhile_is_read_again(place: Place) -> None:
+    """The files are compared with the commits, and the words of a message are not: only the second
+    look finds what has come into one."""
+    place.repo.commit({"docs/a.md": "x\n"}, "Ένα")
+    below = place.bench.folder / "έξω"
+    below.mkdir()
+
+    def tells(step: str) -> None:
+        if step == "look again":
+            patch = below / "a/0001.patch"
+            old = patch.read_bytes()
+            patch.write_bytes(
+                old.replace(b"\ndiff --git ", f"\n{FAMILY}\n\ndiff --git ".encode(), 1)
+            )
+            assert patch.read_bytes() != old
+
+    overlay = place.overlay()
+    # watches: the step before the second look, in which an editor adds a line to the message
+    overlay.tells = tells
+    with pytest.raises(Refused) as said:
+        export(overlay, Leaving((), "a", below, "A", "a@example.org"))
+    assert said.value.code == "ERR_PRIVATE_FOUND"
+    assert list(below.iterdir()) == []
+
+
 def test_a_folder_that_was_moved_away_is_not_followed_and_the_new_one_stays(place: Place) -> None:
     """Somebody takes the folder while it is looked at, and it turns out that it may not leave."""
     place.repo.commit({"docs/a.md": "x\n"}, "Ένα")

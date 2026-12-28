@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
@@ -27,7 +28,7 @@ import {
   runWithHooks,
   toolHooks,
 } from "@harness/hooks";
-import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
+import { instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -39,6 +40,7 @@ import {
   type ProfileSettings,
 } from "@harness/router";
 import {
+  type Beside,
   type Effort,
   effortFor,
   FlagSet,
@@ -64,6 +66,7 @@ import {
   withSnapshots,
 } from "@harness/runtime";
 import {
+  type AdviceDesk,
   type Approver,
   byForm,
   CODE_SOURCE,
@@ -76,7 +79,6 @@ import {
   problems,
   RunTools,
   type Schema,
-  type SkillLine,
   skillList,
   systemPrompt,
   type Tool,
@@ -93,7 +95,9 @@ import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
-import { type Added, addedBy } from "./adds.ts";
+import { type Added, addedBy, skillLine } from "./adds.ts";
+import { type Aim, aimWords, readAim } from "./aim.ts";
+import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
 import {
@@ -103,29 +107,41 @@ import {
   namesAnything,
   withSteering,
 } from "./attach.ts";
-import { askedByPerson } from "./begin.ts";
+import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
+import { GitCommits } from "./commit.ts";
+import { companyFetch } from "./company-fetch.ts";
 import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
+import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
+import { formattersIn } from "./formatters.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
+import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
-import { type PersonaFile, personaOf } from "./persona.ts";
+import { readPasted, sweepPasted } from "./pasted.ts";
+import type { PersonaFile } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { scopeOfRead } from "./read-scope.ts";
+import { mostRefusedCalls } from "./refused-calls.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
+import type { SetOnce } from "./set-once.ts";
+import { wayOfRun } from "./signed-in.ts";
+import { stepsDesk } from "./steps.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
+import { mannerOf, type Style } from "./style.ts";
+import type { TaskServers } from "./task-servers.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
 import { webOf } from "./web.ts";
@@ -136,8 +152,10 @@ export interface WorkOptions {
   readonly snapshots?: boolean;
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
-  /** Servers that do not start for this run, by their names (`--without-server`). */
-  readonly withoutServers?: readonly string[];
+  /** What the editor of the person has sent along with their words. */
+  readonly brought?: readonly Brought[];
+  /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
+  readonly servers?: TaskServers;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -148,18 +166,26 @@ export interface WorkOptions {
   readonly hookFolders: readonly string[];
   readonly asking: Pick<
     RunApproverOptions,
-    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial" | "always"
   >;
+  /** What the person has said about what the folder starts. Without it the tests of a folder do not run. */
+  readonly folder?: FolderWord;
   readonly note: (text: string) => void;
+  /** Whether the task may wait for the end of a limit of its provider. Absent: it ends then, and nobody is asked. */
+  readonly waits?: LimitWaits;
   readonly signal: AbortSignal;
   readonly observe?: Observer;
   readonly history?: History;
   readonly goalMessage?: string;
+  /** Whoever began the run sees no question of its model, so it gets no tool for one. */
+  readonly asksNobody?: true;
   readonly preference?: Preference;
   /** How much the model works on each answer. Absent: what its profile says for this kind of task. */
   readonly effort?: Effort;
   /** The run that this one takes over from, for the record. */
   readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
+  /** It sees its goal and nothing else: no notes, no skill and no state of git. Whoever sets it leaves the words of the project out too. */
+  readonly seesOnlyItsGoal?: true;
   /** Tools beside the usual ones. */
   readonly tools?: readonly Tool[];
   /** Where several runs wait for one model. */
@@ -168,8 +194,14 @@ export interface WorkOptions {
   readonly lineOf?: (model: KnownModel) => Promise<Line>;
   /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
   readonly reviewer?: string;
+  /** What the person has set for this run only (`--set`). */
+  readonly setOnce?: SetOnce;
+  /** What the last answer fits (`--schema`). Only the run that answers the person has it. */
+  readonly answerSchema?: AnswerSchema;
   /** For a run with an end condition. */
   readonly goal?: GoalAround;
+  /** For an agent of a task that several do: the goal of the conversation, from the run that leads it. Absent: the run looks for itself. */
+  readonly aim?: { readonly aim: Aim | null; readonly answersPerson: boolean };
   /** For a run below another one: the questions of this one, for whoever follows the other. */
   readonly tellAbove?: (event: NewEvent) => Promise<unknown>;
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
@@ -186,19 +218,33 @@ export interface WorkOptions {
   readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
+  /** Only a helper or the advisor may be asked on another computer, for the record. */
+  readonly asksAway?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
   readonly origin?: "test";
+  /** The helper of a file that does the task (`@NAME`), for the record. */
+  readonly asHelper?: string;
+  /** `provider/model` that the run may ask for advice, for the record. */
+  readonly advisor?: string;
   /**
    * The persona of the person as this run starts (`persona.ts`). Only a conversation of the person has it: a trial, an exam, a helper
    * and a job never set it, so they get no persona.
    */
   readonly persona?: PersonaFile;
+  /** The form of the answers that the person has chosen for this conversation (`style.ts`). Whoever gets no persona gets none either. */
+  readonly style?: Style | null;
 }
 
-interface RunHelpers extends HelperDesk {
+interface RunHelpers extends HelperDesk, Beside {
+  /** For a run that may ask a stronger model for advice. */
+  readonly advice: AdviceDesk | null;
+  /** For whoever goes on with a run: what became of the helpers that worked beside it. */
+  takeUp(): Promise<void>;
+  /** Stops those that still work beside it. After that all that they have used is in the record. */
+  settle(): Promise<void>;
   /** How often a hook has said something about a helper. */
   readonly fired: number;
-  close(): void;
+  close(): Promise<void>;
 }
 
 export interface WorkResult extends RunResult {
@@ -260,15 +306,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
-  const persona =
-    options.persona === undefined
-      ? null
-      : await personaOf(options.persona, (text) => sizeOf(counter, text));
-  if (persona?.kind === "unreadable") note(persona.reason);
-  if (persona?.kind === "given" && persona.cut)
-    note(
-      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
-    );
+  const { persona, style = null } = options;
+  const spoken = await mannerOf({ persona, style }, (text) => sizeOf(counter, text));
+  for (const text of spoken.notes) note(text);
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
@@ -344,7 +384,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ? null
       : opened.add(
           options.helpers({
-            ...{ system, tell, grant, providerId: model.provider.id },
+            ...{ system, tell, grant, providerId: model.provider.id, signal, redact: byForm },
             guard: { ...forHooks, onProblem, approver },
           }),
           close,
@@ -353,15 +393,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
-      // A helper answers its run, and only that run speaks with the person.
+      steps: options.helpers === undefined ? null : stepsDesk({ system, run_id: run.run_id, tell }),
+      advice: isTrial ? null : (helpers?.advice ?? null),
+      // A helper answers its run, and only that run speaks with the person. The conversation of a job takes no words, so there nobody can answer.
       asker:
-        options.helpers === undefined
+        options.helpers === undefined || options.asksNobody === true || surface === JOB_SURFACE
           ? null
           : askerOf({ ...options.asking, runId: run.run_id, messages, tell }),
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({
-            ...{ system, run, model: model.name, note },
+            ...{ system, appHome, run, model: model.name, note },
             hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
           })
         : null,
@@ -429,7 +471,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   if (hooks !== null) opened.add(hooks, close);
 
-  const servers = await startServers(options, contract, { kernel, approver, registry }, opened);
+  const servers = await startServers(
+    options,
+    contract,
+    { kernel, approver, registry, system },
+    opened,
+  );
   const filters = outputFilters({
     system,
     runId: run.run_id,
@@ -450,6 +497,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...{ git, known: setup.instructions, note },
   });
   const reader = documents();
+  const formatters = await formattersIn(appHome);
   // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
   const watches = messages.watchesOf(run.run_id);
   const tools = new RunTools({
@@ -463,8 +511,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
+    ...(formatters === null ? {} : { formatters }),
     ...(reader === undefined ? {} : { documents: reader }),
     ...(sees ? { pictures: preparePicture } : {}),
+    // In a trial nobody says yes. In a plan the kernel refuses a commit as every other change.
+    ...(isTrial ? {} : { commits: new GitCommits(root) }),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -480,20 +531,33 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       : options.from?.kind === "escalation"
         ? await wishOf(system, run.run_id)
         : "";
+  const brought = words === "" ? [] : (options.brought ?? []);
   const isAsked =
     options.attachments !== false &&
-    namesAnything(words, servers ?? undefined) &&
+    (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
   const isWanted =
-    isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
+    isNew &&
+    options.seesOnlyItsGoal !== true &&
+    !isCall(contract.goal) &&
+    isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
-  const learned = await parts.words(profile);
+  const learned = options.seesOnlyItsGoal === true ? [] : await parts.words(profile);
+  // The goal is the person's word to whoever does their task, also when several agents do it. A helper that a model has asked has its own order.
+  const isAlone = run.parent_run_id === undefined || options.from !== undefined;
+  const { aim, answersPerson } = options.aim ?? {
+    aim: isAlone ? await readAim(appHome, contract.session_id) : null,
+    answersPerson: true,
+  };
+  const wish = aim === null ? null : aimWords(aim, answersPerson);
+  const { answerSchema, setOnce } = options;
+  const manner = setOnce?.manner === undefined ? effort.words : EFFORTS[setOnce.manner].words;
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
-      ...{ contract, skills, manner: effort.words },
+      ...{ contract, skills, manner },
       deferred: tools.shelf.deferred(),
     }),
     tools: tools.tools.map(({ name, description, parameters }) => ({
@@ -501,18 +565,26 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       description,
       parameters,
     })),
-    ...(persona?.kind === "given" ? { persona: persona.text } : {}),
-    projectFiles: wordsFor(options),
+    ...(spoken.text === null ? {} : { persona: spoken.text }),
+    projectFiles: [
+      ...wordsFor(options),
+      ...(wish === null ? [] : [wish]),
+      ...(answerSchema === undefined ? [] : [schemaWords(answerSchema)]),
+    ],
     memory: learned,
   });
   const adds = addedBy({
-    core: `${corePrompt({ contract })}\n\n${effort.words}`,
+    core: `${corePrompt({ contract })}\n\n${manner}`,
     tools: tools.tools.flatMap(({ name }) => registry.get(name) ?? []),
     deferred: tools.shelf.deferred(),
     skills,
     words: [
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
+      ...(wish === null ? [] : [{ source: "goal of the conversation", text: wish.text }]),
+      ...(answerSchema === undefined
+        ? []
+        : [{ source: "form of the answer", text: schemaWords(answerSchema).text }]),
       { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
     ],
   });
@@ -532,6 +604,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
   await sweepScratch(system, appHome);
+  await sweepPasted(appHome);
   // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
   const recorded: ToolHost =
     options.snapshots === false
@@ -565,6 +638,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     contract,
     kernel,
     approver,
+    ...(options.folder === undefined ? {} : { folder: options.folder.gate }),
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
     goal: await goalFor(store, system, contract, options.goal),
   });
@@ -606,6 +680,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
   const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
+  if (!isNew) await helpers?.takeUp();
   const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
   const asked = await askedByPerson(system, run);
   const deps: RunDeps = {
@@ -618,15 +693,24 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     checks: { run: (check, stop) => checks.run(check, stop).finally(() => look.forget()) },
     steering: withNotices(
       notices,
-      async () => ({ date: today(), git: await look.read() }),
+      async () =>
+        options.seesOnlyItsGoal === true
+          ? { date: today() }
+          : { date: today(), git: await look.read() },
       once(
         skill,
         folderRules.steering(
           tools.steering(
             withSteering(
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
-              attachedSteering(isAsked ? words : null, {
+              attachedSteering(isAsked ? words : null, brought, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
+                record: async (attached) => {
+                  await store.append({
+                    type: "status",
+                    payload: { ...attached, phase: "attached" },
+                  });
+                },
                 ...(servers === null ? {} : { servers }),
                 shows: (values, stop) => tools.shows(values, stop),
                 mayShow: (path) => tools.mayShow(path, signal),
@@ -635,6 +719,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
                 ...(sees ? { pictureTokens } : {}),
+                pasted: (id) => readPasted(appHome, id),
               }),
             ),
           ),
@@ -648,16 +733,32 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
     // Whoever was at work on the run before may have had helpers that this one has not.
-    ...(asksOthers || !isNew ? { usageBelow: () => usesBelow(system, run) } : {}),
+    ...(asksOthers || !isNew
+      ? {
+          usageBelow: async () => {
+            await helpers?.settle();
+            return usesBelow(system, run);
+          },
+        }
+      : {}),
+    ...(helpers === null || !hasHelpers ? {} : { beside: helpers }),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      // A trial goes on to its end, because the judge knows what each end of one means (`exam.rs` of the kernel).
+      ...(mayAllow(options.asking.sitting) || options.asking.patienceMs > 0 || isTrial
+        ? {}
+        : { maxRefusedCalls: mostRefusedCalls(rows) }),
+      ...(setOnce?.parallelism === undefined ? {} : { parallelism: setOnce.parallelism }),
       ...(thinks === undefined ? {} : { effort: thinks }),
     },
     observe,
     trace,
+    redact: byForm,
+    ...(options.waits === undefined ? {} : { mayWait: waitsIn(options, person) }),
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(answerSchema === undefined ? {} : { answerForm: formOf(answerSchema) }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),
   };
@@ -707,6 +808,25 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
+/** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */
+const waitsIn =
+  (
+    { waits, asking: { sitting, look }, note, grant }: WorkOptions,
+    person: RunApprover,
+  ): NonNullable<RunDeps["mayWait"]> =>
+  async (wait, stop) =>
+    (await waits?.may(wait, {
+      ...{ note, language: look.language },
+      ask: mayAllow(sitting)
+        ? async (summary, reason) => {
+            const { contract } = grant.run;
+            const question = { contract, tool: "this run", summary, reason, request: null };
+            const about = { answeredBy: "person", ring: null, inKernel: false } as const;
+            return (await person.ask({ ...question, ...about }, stop)).yes;
+          }
+        : null,
+    })) === true;
+
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
   {
@@ -718,7 +838,14 @@ function setupOf(
     staysHome,
     attachments,
     snapshots,
+    servers,
     parts: folder,
+    answerSchema,
+    setOnce,
+    webNow,
+    asHelper,
+    advisor,
+    asksAway,
   }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
@@ -744,12 +871,23 @@ function setupOf(
     parts,
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
+    ...(webNow === undefined ? {} : { web_now: webNow }),
+    ...(asHelper === undefined ? {} : { as_helper: asHelper }),
+    ...(advisor === undefined ? {} : { advisor }),
+    ...(asksAway === undefined ? {} : { asks_away: asksAway }),
     ...(attachments === false ? { no_attachments: true } : {}),
     ...(snapshots === false ? { no_snapshots: true } : {}),
+    ...withoutServers(servers),
     ...(folder === undefined ? {} : { parts_trial: true }),
+    ...(answerSchema === undefined ? {} : { answer_schema: answerSchema }),
+    ...(setOnce === undefined ? {} : { set_once: setOnce }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
+
+/** For whoever goes on with the run: what the person has switched off stays off. */
+export const withoutServers = (servers?: TaskServers): Pick<Setup, "without_servers"> =>
+  servers === undefined || servers.off.length === 0 ? {} : { without_servers: servers.off };
 
 /** Files that speak to agents, first the ones of the person. They belong to the prefix, so they stay the same for the whole run. */
 function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[] {
@@ -758,11 +896,6 @@ function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[]
     { path: "(of this project)", text: instructionText(setup.instructions) },
   ].filter(({ text }) => text !== "");
 }
-
-const skillLine = ({ name, description, folder }: FoundSkill): SkillLine => ({
-  name,
-  trigger: `${description} (read ${folder}/SKILL.md first)`,
-});
 
 /** What is wrong with arguments that a hook has changed, by the schema of the tool. */
 function misfitOf(tool: Tool | undefined, values: unknown): string | null {
@@ -773,9 +906,9 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 
 /** Starts the servers of the run and returns them, so that the words of the person can name their resources and prompts. Null without MCP tools. */
 async function startServers(
-  { setup, own, appHome, asking, staysHome, note, signal, withoutServers }: WorkOptions,
+  { setup, own, appHome, grant, asking, staysHome, note, signal, servers: ofTask }: WorkOptions,
   contract: TaskContract,
-  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
+  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry; system: KernelClient },
   opened: Opened,
 ): Promise<McpServers | null> {
   if (!contract.tool_classes.includes("mcp")) return null;
@@ -784,33 +917,40 @@ async function startServers(
     ...own.servers,
     ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
   ];
-  // A server that the person has switched off for this run is not started, and its tools are not offered.
-  const off = new Set(withoutServers ?? []);
-  for (const { settings } of found.filter(({ settings }) => off.has(settings.name)))
-    note(`the server ${settings.name} is off for this run, as --without-server says`);
   // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
   const isAway = ({ settings }: (typeof found)[number]) =>
     staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
   for (const { settings } of found.filter(isAway))
     note(`the server ${settings.name} is not there, ${AT_HOME}`);
-  const servers = found
-    .filter((one) => !isAway(one) && !off.has(one.settings.name))
-    .map(({ settings }) => settings);
+  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
   const hasPerson = mayAllow(asking.sitting);
-  if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))
+  const off = ofTask?.off ?? [];
+  if (!hasPerson && servers.some(({ kind, name }) => kind === "stdio" && !off.includes(name)))
     note("servers that are programs do not start, because nobody is here to allow it");
   const all = new McpServers({
     contract,
     kernel: judges.kernel,
     approver: judges.approver,
     registry: judges.registry,
-    servers: servers.filter(({ kind }) => kind !== "stdio" || hasPerson),
+    // One that is off starts nothing, and its name says why it is not there.
+    servers: servers.filter(
+      ({ kind, name }) => kind !== "stdio" || hasPerson || off.includes(name),
+    ),
     homes: join(appHome, "run", "servers"),
+    wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
+    send: companyFetch(appHome),
+    off,
   });
-  opened.add(all, (one) => one.close());
+  const isGone = ofTask?.add(all);
+  opened.add(all, (one) => {
+    isGone?.();
+    return one.close();
+  });
   for (const { name, state, problem, refused } of await all.start(signal)) {
-    if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
+    // It is there without its tools, so that the person can switch it on while the run works.
+    if (state === "off") note(`the server ${name} is off for this run, as you have said`);
+    else if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
   return all;

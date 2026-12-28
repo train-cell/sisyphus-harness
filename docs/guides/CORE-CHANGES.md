@@ -8,13 +8,16 @@ review"). It says what the program does today, and what does not work yet stands
 
 ## The way of a change
 
+<!-- check: reason it needs a case that was found, a model, and the two files that a person writes -->
 ```sh
-source scripts/env.sh
-python -m harness_evolve cases  --app-home "$APP_HOME"
-python -m harness_evolve core   --app-home "$APP_HOME" --case CASE --arm arm.json \
+export APP_HOME="$HOME/.sisyphus"      # or the home that you have named yourself
+sisyphus evolve                        # starts the kernel of that home, and it stays for half an hour
+source scripts/env.sh                  # in the folder of the checkout, and only now: this names a kernel for tests
+.venv/bin/python -m harness_evolve cases  --app-home "$APP_HOME"
+.venv/bin/python -m harness_evolve core   --app-home "$APP_HOME" --case CASE --arm arm.json \
     --path packages/context/src/slots --author author.json
-python -m harness_evolve prove  --app-home "$APP_HOME" --candidate CANDIDATE --arm arm.json --critic critic.json
-python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
+.venv/bin/python -m harness_evolve prove  --app-home "$APP_HOME" --candidate CANDIDATE --arm arm.json --critic critic.json
+.venv/bin/python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
 ```
 
 1. **Something smaller first.** As long as a setting, a skill or a rule for this weakness has not been tried, `core` answers `covered` and
@@ -56,6 +59,7 @@ no part of the last good state, because the store never had it: `restore` does n
 The author needs a model of level 2 (`bench model` measures it). `author.json` names the program that writes, the exact model behind it and
 the most that both steps together may use:
 
+<!-- check: parse -->
 ```json
 {
   "command": [".venv/bin/python", "-m", "harness_evolve.core.by_harness", "--app-home", "/path/to/home", "--model", "PROVIDER/MODEL"],
@@ -78,7 +82,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | --- | --- |
 | `base` | The change starts from the last commit of this installation |
 | `has_tests` | It has code, and new tests |
-| `in_place` | No file stands where a tool would load it by its name or its place: in a folder of the tools, with a new name in the top folder or in `python/`, hidden, as a file of settings, or as a program that runs while a Rust package is built. No file belongs to what a change is measured with, and git names every file |
+| `in_place` | No file stands where a tool would load it by its name or its place: in a folder of the tools, with a new name in the top folder, in `python/`, in `scripts/` or in `docs/guides/check/`, hidden, as a file of settings, or as a program that runs while a Rust package is built. No file belongs to what a change is measured with or to the tests that only the full check runs, and git names every file |
 | `asks_no_test` | No new line of the code asks in plain words whether a test is looking: not for `VITEST`, `pytest`, `cfg!(test)` or a name of the judge. And none loads a file from among the tests, because nobody makes a mistake in one, and the old tests run without it. Only the kernel and its stores have such lines, for the faults that a test puts into them, and those files are yours |
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `prompt_budget` | What the model reads about the tools is not too long. This step starts code of the program, so it runs where the code of the change runs |
@@ -88,7 +92,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `red_first` | At least one of them fails without the change, in an assertion. Only when the old code cannot begin it, because it uses something new, the functions without anything in them are asked instead. An error that ends it there is a no too when the test also notices a small mistake: that is how a repair of code looks that broke off |
 | `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file and drawn by lot when there are more, without the tests that a file of Rust can hold itself: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. And it is to say no again: a few of the noticed mistakes, drawn by lot, come once more later, and the same test has to say no to the same one. When one no does not come again, all others have to. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version, both times that this one comes |
-| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted. When no old test works behind the wall, or, for a change of old files, none in the files that know most of the changed code, nothing old speaks about the change, and this is a no |
+| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted. The tests of the release (`packaging/tests`), of the guides (`docs/guides/check/tests`) and of the desktop app (`apps/desktop/*/tests`) only the full check runs: a change may not touch them, and the receipt names them as not judged. When no old test works behind the wall, or, for a change of old files, none in the files that know most of the changed code, nothing old speaks about the change, and this is a no |
 | `report` | The reports of the tests can be believed. See below |
 | `tested_tree` | After all of this the files are still the ones that were sent |
 
@@ -100,7 +104,7 @@ The receipt names the commit that the change was judged on. A receipt without on
   command that runs them outside of the wall. Run it before you say yes, and once more after the merge.
 - `not_judged` counts the tests that work neither on the old code nor on the new one behind the wall: they open a port, ask for the list of
   processes, start a sandbox of their own, need a browser, write beside the code, read what a change is measured with, or wait for something that
-  never comes there. The first 200 are named ([source](../../python/harness_eval/core/finding.py)), those of the near files before all others.
+  never comes there. Those of the release, of the guides and of the desktop app are among them, by the names of their files. The first 200 are named ([source](../../python/harness_eval/core/finding.py)), those of the near files before all others.
 - `not_run` names the languages that the change does not touch, with the number of their test files.
 - `not_noticed` names each place in the new lines where a small mistake was noticed by no new test. It also names the files in which nobody has made one,
   such as a table, a file that only helps the new tests, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
@@ -187,7 +191,7 @@ So read each line of the patch that starts a program, writes a file or knows a t
 - A new test that fails now and then, for example because a busy computer needs longer than it waits, is refused too. It is asked on the right code six times,
   and a word is final: a test with `retry` that passes at its second try has failed.
 - A new test that uses the memory that programs share, or a lock with a name such as those of `multiprocessing`, cannot pass behind the wall.
-- A new file in the top folder, a new package in `python/` and a new hidden file belong to a person.
+- A new file in the top folder or right below `docs/guides/check/`, a new package in `python/` and a new hidden file belong to a person.
 - When the code uses a new function already while it is loaded, the version with nothing in its functions cannot be loaded. If the old code has
   nothing that the new tests could ask either, `red_first` says that nobody knows whether they are red. Let one test ask something that the old
   code already does wrongly, or use the function later.
@@ -246,7 +250,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 ## What does not work yet
 
 - Nobody starts this by the clock. You start it, with the commands above.
-- The page and the command line do not show a bundle. It is a folder.
+- The command line shows no bundle: it is a folder. The Studio shows its report and whether it still fits, on the page of the change (Learn, "Before and after").
 - After a merge nobody watches how the new code does in your work, as the harness does with its other changes. `undo` is yours alone.
 - Sending a change to the public project is another step, with a search for private data before it (plan §10.8).
 - In Rust a test counts as red when its assertion has no words of its own, because a panic does not say where it comes from.

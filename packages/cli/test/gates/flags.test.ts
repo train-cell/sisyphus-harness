@@ -41,6 +41,8 @@ import {
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
+import { MCP_SERVE_FLAG } from "../../src/serve/flag.ts";
+import { mustServe } from "../../src/serve/tasks.ts";
 import { RunBrowser } from "../../src/work/browser.ts";
 import {
   EVOLVE_FLAGS,
@@ -51,6 +53,7 @@ import {
 } from "../../src/work/flags.ts";
 import { RunHosts } from "../../src/work/hosts.ts";
 import { OwnTools } from "../../src/work/own-tools.ts";
+import { mostRefusedCalls, REFUSED_CALLS } from "../../src/work/refused-calls.ts";
 import { RunWeb } from "../../src/work/web.ts";
 import { Workshop } from "../support/workshop.ts";
 
@@ -151,6 +154,7 @@ const readersOf = <Name extends string>(
 const TOOL_FIELDS = {
   code_mode: "codeMode",
   deferral: "deferral",
+  long_commands: "longCommands",
   shortlist: "shortlist",
 } as const satisfies Record<keyof typeof TOOL_FLAGS, string>;
 
@@ -169,7 +173,12 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         ...{ modelId: MODEL, isLocal: true, flags },
         system: shop.at.system,
         // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
-        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+        helpers: {
+          ask: () => Promise.reject(new Error("nobody asks here")),
+          begin: () => Promise.reject(new Error("nobody asks here")),
+        },
+        // stands in: the record of a run. Nobody writes a step here.
+        steps: { read: async () => [], write: async () => undefined },
         // stands in: the person. Nobody is asked here, and a question needs a run.
         asker: { ask: () => Promise.reject(new Error("nobody asks here")) },
         // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.
@@ -209,7 +218,20 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
       return here === there ? here : Number.NaN;
     },
   ],
+  [REFUSED_CALLS.flag_id, fromRows(mostRefusedCalls)],
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
+  // `mcp serve` begins with this question to the kernel, and does nothing after a no.
+  [
+    MCP_SERVE_FLAG.flag_id,
+    () =>
+      mustServe(shop.at.system).then(
+        () => true,
+        (error: unknown) => {
+          if (String(error).includes(MCP_SERVE_FLAG.flag_id)) return false;
+          throw error;
+        },
+      ),
+  ],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
@@ -236,10 +258,11 @@ async function engineSees(id: string, by = "is_on"): Promise<Seen> {
   return JSON.parse(stdout) as Seen;
 }
 
-/** The two that are not 0 when nothing is set: a number of the person for the nightly work, whose steps have switches of their own. */
+/** The ones that are not 0 when nothing is set: numbers of the person for the nightly work, whose steps have switches of their own, and one for every run. */
 const OTHER_NUMBERS: Readonly<Record<string, string>> = {
   [NIGHT_HOUR.flag_id]: "5",
   [NIGHT_MINUTES.flag_id]: "60",
+  [REFUSED_CALLS.flag_id]: "7",
 };
 const offOf = (flag_id: string): unknown =>
   flag_id in OTHER_NUMBERS

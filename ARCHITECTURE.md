@@ -172,7 +172,7 @@ undecided today, because the checks of host code are not built.
 | [orchestrator](packages/orchestrator) | How several agents do one task |
 | [hooks](packages/hooks) | Scripts around the events of a run, which can refuse and never allow more |
 | [mcp](packages/mcp) | MCP servers as tools |
-| [importers](packages/importers) | Reads instructions, skills and settings that other coding agents have left |
+| [importers](packages/importers) | Reads instructions, skills, helpers and settings that other coding agents have left |
 | [bff](packages/bff) | The local web server behind the page |
 | [gateways](packages/gateways) | The local API, signed webhooks, the core for message channels, and WhatsApp |
 | [cron](packages/cron) | Scheduled jobs: when they are due, and their scheduler |
@@ -202,7 +202,6 @@ undecided today, because the checks of host code are not built.
 These have code and tests, and a person cannot reach them through `sisyphus`:
 
 - learning from a recorded screen ([runtime/src/record](packages/runtime/src/record));
-- the daily look at skills that nobody uses, and the tidying of notes ([SKILLS.md](docs/guides/SKILLS.md));
 - the teaching of a small model by a strong one, a program of its own ([DISTILLATION.md](docs/guides/DISTILLATION.md));
 
 WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer and a foreign editor have commands and tests, and nobody has tried them with

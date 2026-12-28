@@ -1,0 +1,96 @@
+/** What a person reads when a run has ended for a reason that they can do something about, most of all by the provider of its model. */
+import { BRAND, type JsonValue } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
+import type { Language } from "../history/language.ts";
+import { holdsText } from "../work/limit-wait.ts";
+
+const C = BRAND.command;
+const LATER = {
+  en: `It can pass by itself. Go on later where it stopped: ${C} run --continue "go on"`,
+  el: `Μπορεί να περάσει μόνο του. Συνέχισε αργότερα από εκεί που σταμάτησε: ${C} run --continue "συνέχισε"`,
+};
+
+/** By the reason in the receipt (`retry/policy.ts`). A reason that is not here says all that there is to say. */
+const NEXT: Readonly<Record<string, Readonly<Record<Language, string>>>> = {
+  request_too_large: {
+    en: `The conversation is longer than this model reads at once, also after its older results were cut short. Make it shorter with /compact in the terminal, begin a new one, or take a model that reads more: ${C} models`,
+    el: `Η συνομιλία είναι μεγαλύτερη από όσα διαβάζει μαζί αυτό το μοντέλο, ακόμη και αφού κόπηκαν τα παλιά αποτελέσματα. Μίκρυνέ την με /compact στο τερματικό, άρχισε καινούργια, ή πάρε μοντέλο που διαβάζει περισσότερα: ${C} models`,
+  },
+  provider_quota: {
+    en: `This provider takes nothing more until somebody pays, raises the limit there, or the time of the limit is over. Another model: ${C} models use NAME`,
+    el: `Αυτός ο πάροχος δεν δέχεται άλλα, ώσπου κάποιος να πληρώσει, να ανεβάσει εκεί το όριο ή να λήξει ο χρόνος του ορίου. Άλλο μοντέλο: ${C} models use ΟΝΟΜΑ`,
+  },
+  provider_refused: {
+    en: `The provider does not take the request as it is, so asking again changes nothing. Its words say what is wrong: the key (${C} key set NAME), or the model and what it can do (${C} models).`,
+    el: `Ο πάροχος δεν δέχεται το αίτημα όπως είναι, οπότε δεν αλλάζει κάτι αν ξαναρωτηθεί. Τα λόγια του λένε τι φταίει: το κλειδί (${C} key set ΟΝΟΜΑ), ή το μοντέλο και όσα μπορεί (${C} models).`,
+  },
+  provider_stopped: {
+    en: `The provider ended the answer by a rule of its own. Say it in another way, or take another model: ${C} models use NAME`,
+    el: `Ο πάροχος έκοψε την απάντηση με δικό του κανόνα. Πες το αλλιώς, ή πάρε άλλο μοντέλο: ${C} models use ΟΝΟΜΑ`,
+  },
+  provider_unreachable: {
+    en: `Nobody answered at the address of the provider. Does its server run, and is there a network? ${C} doctor looks. Then go on where it stopped: ${C} run --continue "go on"`,
+    el: `Κανείς δεν απάντησε στη διεύθυνση του παρόχου. Τρέχει ο διακομιστής του, και υπάρχει δίκτυο; Το ελέγχει το ${C} doctor. Μετά συνέχισε από εκεί που σταμάτησε: ${C} run --continue "συνέχισε"`,
+  },
+  ...Object.fromEntries(
+    ["rate_limit", "overloaded", "error", "timeout"].map((kind) => [`provider_${kind}`, LATER]),
+  ),
+  answer_cut: LATER,
+  calls_refused: {
+    en: `One call after the other was not allowed, by a rule or because nobody is here, so the run has ended before its last turn. After how many it ends: ${C} flags set run.refused_calls NUMBER`,
+    el: `Η μία κλήση μετά την άλλη δεν επιτράπηκε, από κανόνα ή επειδή δεν είναι κανείς εδώ, γι' αυτό η εκτέλεση τελείωσε πριν από τον τελευταίο της γύρο. Μετά από πόσες τελειώνει: ${C} flags set run.refused_calls ΑΡΙΘΜΟΣ`,
+  },
+};
+
+/** What a person can do about the reason for which a run has ended, or null. */
+export const nextStep = (
+  reason: string | null | undefined,
+  language: Language = "en",
+): string | null =>
+  reason != null && Object.hasOwn(NEXT, reason) ? (NEXT[reason]?.[language] ?? null) : null;
+
+const WAITS = { en: "The run waits.", el: "Η εκτέλεση περιμένει." };
+
+/** The event `retry` of a run that waits for the end of a limit. */
+export const waitLine = (
+  { until, wait_ms }: { readonly [name: string]: JsonValue | undefined },
+  language: Language = "en",
+): string =>
+  `${holdsText(Date.parse(String(until)), Number(wait_ms), language)}. ${WAITS[language]}`;
+
+const LEAVE = {
+  en: (count: number) =>
+    `the request was too large: ${count === 1 ? "1 picture has" : `${count} pictures have`} left the conversation, and it goes out once more`,
+  el: (count: number) =>
+    `το αίτημα ήταν πολύ μεγάλο: ${count === 1 ? "1 εικόνα έφυγε" : `${count} εικόνες έφυγαν`} από τη συνομιλία, και ξαναστέλνεται`,
+};
+
+/** The event `retry` of a request out of which pictures have left. Null for any other one. */
+export const leftLine = (
+  { pictures_left }: { readonly [name: string]: JsonValue | undefined },
+  language: Language = "en",
+): string | null =>
+  typeof pictures_left === "number" && pictures_left > 0 ? LEAVE[language](pictures_left) : null;
+
+const MOST_LETTERS = 400;
+const SAID = {
+  en: {
+    provider: (number: string) => `the provider refuses${number}`,
+    ours: "the request was not sent",
+  },
+  el: {
+    provider: (number: string) => `ο πάροχος αρνείται${number}`,
+    ours: "το αίτημα δεν στάλθηκε",
+  },
+};
+
+/** The event `refused` of the record as one line. The words in it are those of a stranger, and the record has them without credentials. */
+export function refusalLine(
+  { reason, status, said }: { readonly [name: string]: JsonValue | undefined },
+  language: Language = "en",
+): string {
+  const words = SAID[language];
+  const number = typeof status === "number" && status >= 400 ? ` (HTTP ${status})` : "";
+  const head = reason === "provider_not_allowed" ? words.ours : words.provider(number);
+  return typeof said === "string" ? `${head}: ${oneLine(said, MOST_LETTERS)}` : head;
+}

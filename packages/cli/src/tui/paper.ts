@@ -26,6 +26,7 @@ const NOTHING_GIVEN: Given = {
   options: {},
   form: "human",
   plain: false,
+  reader: false,
   noBanner: false,
   help: false,
 };

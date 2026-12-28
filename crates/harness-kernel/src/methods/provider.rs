@@ -4,17 +4,20 @@
 use super::Context;
 use crate::errors::KernelError;
 use crate::growth::{Answer, Call};
+use crate::project_folder;
 use crate::provider::grants::{self, Granted};
-use crate::provider::transport::Http;
-use crate::provider::{Flights, Piece};
+use crate::provider::{Flights, Piece, company};
 use crate::session::Principal;
 use crate::tokens::RunClaims;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use harness_ledger::budget::{self, Sending};
-use harness_ledger::runs;
+use harness_ledger::{runs, sessions};
 use harness_protocol::brand;
+use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::error::{Code, ContractError};
+use harness_trust::Code::Internal;
+use harness_trust::TrustError;
 use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{Broker, ProviderRequest};
 use serde::{Deserialize, Serialize};
@@ -88,17 +91,21 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let alias = SecretName::new(&ask.provider)?;
     let secrets = &context.app.trust.secrets;
     let store = match &granted.grant.secret {
-        Some(name) => secrets.open_for(name)?,
+        // A program that prints the key can ask a person, for example for a finger. Nobody is there for a job or a trial.
+        Some(name) => {
+            let closed = || {
+                project_folder::of_every_run(context.app)
+                    .map_err(|error| TrustError::new(Internal, error.message))
+            };
+            secrets.open_for_request(name, has_person(context, &run)?, &closed)?
+        }
         None => secrets.open()?,
     };
     let broker = Broker::new(store, vec![granted.grant.clone()])?;
     // The name that every request gives itself, also in a list of the provider.
     let name = brand::COMMAND;
-    let http = if granted.is_encrypted() {
-        Http::of_the_system(name)?
-    } else {
-        Http::with_roots(name, &[])
-    };
+    let home = context.app.home.root();
+    let http = company::way_to(name, &granted.grant.origin, home, secrets)?;
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let model_id = ask
         .body
@@ -144,6 +151,12 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         context.app.growth.has_left(context.app, &call, answer);
     }
     Ok(json!({"request_id": id}))
+}
+
+/// Whether the run belongs to a conversation of a person. The calendar and the trials have conversations of their own.
+fn has_person(context: &Context<'_>, run: &runs::RunRecord) -> Result<bool, KernelError> {
+    let session = sessions::get(&context.app.ledger, &run.session_id)?;
+    Ok(!matches!(session.surface, Surface::Cron | Surface::Eval))
 }
 
 /// `provider.now`: how many requests each provider has now, and how many of them wait for the first piece of their answer. It names no run
@@ -206,6 +219,15 @@ struct Read {
 /// `provider.read_answer`: the next part of an answer. What was taken once is gone. With `stop` the request ends now, and the provider
 /// may have counted what it did so far.
 pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    read_flight(context, &context.app.flights, params)
+}
+
+/// The next part of an answer out of one of the lists.
+pub(super) fn read_flight(
+    context: &Context<'_>,
+    flights: &Flights,
+    params: &Value,
+) -> Result<Value, KernelError> {
     let lease = lease(context)?;
     let wish: Read = super::decode(params)?;
     if wish.wait_ms > LONGEST_WAIT_MS {
@@ -215,10 +237,7 @@ pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
             "one call waits at most half a minute",
         )));
     }
-    let flight = context
-        .app
-        .flights
-        .get(&lease.run_id, lease.lease_epoch, &wish.request_id)?;
+    let flight = flights.get(&lease.run_id, lease.lease_epoch, &wish.request_id)?;
     if wish.stop {
         flight.stop();
     }
@@ -237,7 +256,7 @@ pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         _ => Value::Null,
     };
     let most = match &end {
-        Some(Ok(receipt)) => json!(receipt.most_micro_usd),
+        Some(Ok(ended)) => json!(ended.most_micro_usd),
         _ => Value::Null,
     };
     Ok(json!({

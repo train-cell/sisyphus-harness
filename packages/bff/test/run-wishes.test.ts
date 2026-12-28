@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Ports } from "../src/ports.ts";
 import { NEEDS } from "../src/table.ts";
-import type { RunCosts } from "../src/wire.ts";
+import type { RunAgents, RunCosts } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf } from "./support/web.ts";
 
@@ -104,5 +104,34 @@ describe("what the requests of a run were for", () => {
     const refused = await (await signIn({})).get("/runs/run-costs-none/costs");
     expect([refused.status, codeOf(refused)]).toEqual([501, "ERR_UNAVAILABLE"]);
     expect(JSON.parse(refused.text).error.message).toBe(NEEDS.costs);
+  });
+});
+
+describe("who works for a run", () => {
+  // stands in: the reading of the record by the program, which packages/cli/test/web/agents.test.ts has.
+  const AGENTS = { agents: [], more: 3 } as RunAgents;
+
+  it("is asked for a run that is there and that the session may see, and for no other", async () => {
+    await lab.run("run-agents", "demo");
+    const asked: string[] = [];
+    const agentsOf = async (run_id: string) => {
+      asked.push(run_id);
+      return AGENTS;
+    };
+    const server = await lab.serve({ ports: { ...lab.ports, project, agentsOf } });
+    const mine = await Browser.signIn(server, { projects: new Set(["demo"]) });
+    expect(await mine.read<RunAgents>("/runs/run-agents/agents")).toEqual(AGENTS);
+    const theirs = await Browser.signIn(server, { projects: new Set(["elsewhere"]) });
+    for (const [browser, run] of [
+      [mine, "run-missing"],
+      [theirs, "run-agents"],
+    ] as const) {
+      const refused = await browser.get(`/runs/${run}/agents`);
+      expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
+    }
+    expect(asked).toEqual(["run-agents"]);
+    const none = await (await signIn({})).get("/runs/run-agents/agents");
+    expect([none.status, codeOf(none)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    expect(JSON.parse(none.text).error.message).toBe(NEEDS.agents);
   });
 });

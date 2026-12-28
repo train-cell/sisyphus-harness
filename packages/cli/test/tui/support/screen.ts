@@ -2,12 +2,12 @@
 import { vi } from "vitest";
 import type { Row } from "../../../src/art/card.ts";
 import type { Language } from "../../../src/history/language.ts";
+import type { Colors } from "../../../src/show/palette.ts";
 import type { SeenDesk } from "../../../src/tui/desk.ts";
 import type { Edited } from "../../../src/tui/own-editor.ts";
-import type { Shown } from "../../../src/tui/question.ts";
+import type { Said, Shown } from "../../../src/tui/question.ts";
 import { Screen } from "../../../src/tui/screen/screen.ts";
 import { DEFAULTS } from "../../../src/tui/settings.ts";
-import type { Colors } from "../../../src/tui/theme.ts";
 import { View } from "../../../src/tui/view.ts";
 import { columnsOf } from "./emulator.ts";
 import { facts } from "./facts.ts";
@@ -48,8 +48,9 @@ export function fakeDesk(said: string[]): FakeDesk {
       isBackground: false,
     },
     submit: async (text: string) => void said.push(`submit ${text}`),
-    answerAsked: async (words: string | null) => void said.push(`answers ${words}`),
+    answerAsked: async (words: string | null) => said.push(`answers ${words}`) > 0,
     queue: async (text: string) => void said.push(`queue ${text}`),
+    dropGuess: () => undefined,
     stop: () => {
       if (desk.task === null) return "nothing";
       const next = stops[stopped] ?? "leave";
@@ -146,7 +147,7 @@ export const never = new AbortController().signal;
 
 /** Asks, and collects what comes back. */
 export const ask = (at: Opened, question = shown(COMMAND), signal = never) => {
-  const answers: (boolean | null)[] = [];
+  const answers: Said[] = [];
   void at.screen.ask(question, signal).then((yes) => answers.push(yes));
   return answers;
 };

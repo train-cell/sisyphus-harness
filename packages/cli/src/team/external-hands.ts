@@ -47,7 +47,7 @@ import type { SharedSitting } from "./sitting.ts";
 type Run = ContractTypes["Run"];
 
 export interface ExternalHandsOptions {
-  readonly around: Pick<Around, "appHome" | "note" | "allOff"> & {
+  readonly around: Pick<Around, "appHome" | "note" | "allOff" | "folder"> & {
     readonly asking: Omit<Around["asking"], "sitting"> & { readonly sitting: SharedSitting | null };
   };
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -203,6 +203,7 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
       });
       const checks = new CommandChecks({
         ...{ contract, kernel, approver, triage: null },
+        ...(around.folder === undefined ? {} : { folder: around.folder.gate }),
         // Only a check that need not pass asks this, and a part has none.
         hasChanged: async () => true,
         // The end condition of the person is for the whole task. A part has only commands.

@@ -104,6 +104,23 @@ test.describe("the reducer", () => {
     ]);
   });
 
+  test("keeps a question of the model open until the record says that it is over, whatever calls end", () => {
+    const asks = (question: string) => status("asks", { question, choices: ["α", "β"] });
+    const result: Told = ["tool_result", { turn: 1, call: 0, tool: "ask", ok: true }];
+    const first = [asks("πρώτη"), status("asks_over", { answer: "answered" })];
+    const isOpen = ({ items }: Timeline) =>
+      items.flatMap((item) => (item.kind === "asks" ? [item.isOpen] : []));
+    // The result of the first call can come after the second question has begun.
+    expect(isOpen(read(...first, asks("δεύτερη"), result))).toEqual([false, true]);
+    const whole = read(
+      ...first,
+      asks("δεύτερη"),
+      result,
+      status("asks_over", { answer: "nobody" }),
+    );
+    expect([isOpen(whole), whole.doing.what]).toEqual([[false, false], "works"]);
+  });
+
   test("loads an answer from the record when its words are not kept any more", () => {
     const gone: Told = ["token_delta", { pruned: true }];
     const answer = status("answer", { message: ["evidence://whole"] });

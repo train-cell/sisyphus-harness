@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -62,7 +63,19 @@ def test_only_folders_of_an_update_are_ours(tmp_path: Path) -> None:
         {"group": "4711"},
         {"started": "today"},
     ],
-    ids=str,
+    # The mark is another one in each run. With it in its name a test would be a new one each
+    # time, and the judge of a change of the program would miss the old one.
+    ids=[
+        *["no mark", "one letter", "a letter less", "one more line", "no update", "mark is null"],
+        *[
+            "group 0",
+            "group 1",
+            "group below",
+            "group is a yes",
+            "group is text",
+            "started is text",
+        ],
+    ],
 )
 def test_a_damaged_note_names_nobody(tmp_path: Path, breaks: dict[str, object]) -> None:
     """The note says by which word our programs are known. An empty one would stand in the
@@ -92,6 +105,19 @@ def test_a_look_leaves_what_a_red_check_has_said(tmp_path: Path) -> None:
     assert (red.folder.exists(), report.folder.exists()) == (True, False)
     clear(tmp_path)
     assert left_by_updates(tmp_path) == []
+
+
+def test_a_program_that_is_just_ending_is_no_reason_to_refuse(tmp_path: Path) -> None:
+    """The child of a check that was ended a moment ago. On a busy computer the next update still
+    saw it, and told the person to end a program that was gone when they looked."""
+    left = Trial.new(tmp_path)
+    ends = subprocess.Popen(["/bin/sleep", "1"], cwd=left.folder)
+    try:
+        clear(tmp_path)
+        assert left_by_updates(tmp_path) == []
+    finally:
+        ends.kill()
+        ends.wait()
 
 
 @pytest.mark.parametrize(

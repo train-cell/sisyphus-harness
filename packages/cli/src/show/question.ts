@@ -1,8 +1,9 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
 import type { ApprovalQuestion } from "@harness/protocol";
-import { duration, type Look, localTime, wrapped } from "./look.ts";
+import { duration, facts, type Look, localTime, wrapped } from "./look.ts";
 import { linesOfJob, proposedJob } from "./proposed-job.ts";
-import { everySign } from "./signs.ts";
+import { everySign, everySignInALine } from "./signs.ts";
+import { exact } from "./spoken.ts";
 
 type Values = { readonly [name: string]: unknown };
 
@@ -20,10 +21,22 @@ export function questionText(question: ApprovalQuestion, look: Look): string {
     ].join("\n");
   });
   const kind = isJob ? "new job" : approval.kind.replaceAll("_", " ");
-  return [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
+  const whole = [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
+  return look.speaks === true ? exact(whole) : whole;
 }
 
 type Line = readonly [name: string, text: string];
+
+/** What the person decides about, for a terminal. The words can come from a file of a project: each sign that a terminal would obey is written out. */
+export const rowsText = (rows: readonly Line[], look: Look): string =>
+  facts(
+    rows.map(([name, text]) => [
+      everySignInALine(name),
+      text.split("\n").map(everySign).join("\n"),
+    ]),
+    look.width,
+    look.quiet,
+  );
 
 /** What one act of a run would do. */
 function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {

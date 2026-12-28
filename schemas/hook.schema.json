@@ -83,6 +83,30 @@
       "required": ["hook_id", "event", "priority", "security", "timeout_ms", "command"],
       "additionalProperties": false
     },
+    "HookResult": {
+      "type": "object",
+      "description": "How a tool call ended, for PostToolUse.",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the tool did what it was asked for."
+        },
+        "code": {
+          "type": "string",
+          "description": "The code of the error, when it did not.",
+          "maxLength": 64,
+          "minLength": 5,
+          "pattern": "^ERR_[A-Z0-9_]+$"
+        },
+        "text": {
+          "type": "string",
+          "description": "What the model reads of it, without credentials. A long text has its beginning and its end.",
+          "maxLength": 16000
+        }
+      },
+      "required": ["ok", "text"],
+      "additionalProperties": false
+    },
     "HookInput": {
       "type": "object",
       "description": "What a hook receives. Arguments are revalidated after the hook changes them.",
@@ -115,6 +139,9 @@
           "type": "object",
           "description": "Arguments of the tool call. Shape depends on the tool.",
           "x-any": true
+        },
+        "result": {
+          "$ref": "#/$defs/HookResult"
         }
       },
       "required": ["event", "session_id", "arguments"],

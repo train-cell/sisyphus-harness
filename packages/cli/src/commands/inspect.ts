@@ -1,14 +1,16 @@
 /** `inspect RUN` and `explain RUN`: what a run did turn by turn, and why it cost what it cost (plan H12). Both only read. */
 import type { KernelClient, MethodResults } from "@harness/protocol";
+import { madeFiles } from "@harness/tools";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun, followerOf, NO_MODEL } from "../runs.ts";
 import { checkOutputOf, checkOutputText } from "../show/check-output.ts";
-import { contextText, storyText, turnText } from "../show/story.ts";
+import { contextText, storyText, thoughtText, turnText } from "../show/story.ts";
 import { whyText } from "../show/why.ts";
 import { storyOf } from "../work/story.ts";
+import { thoughtOf } from "../work/thought.ts";
 import { contextOf, type Told } from "../work/turns.ts";
 
 export const inspect: Command = {
@@ -17,7 +19,7 @@ export const inspect: Command = {
   options: { turn: { type: "string" }, check: { type: "string" } },
   summary: "what a run did, turn by turn",
   help: `RUN is an ID, the beginning of one, or "last".
-  --turn N        one turn: its calls and what the model had before it
+  --turn N        one turn: its calls, what the model thought, and what it had before it
   --check NAME    everything that a check of the run has written, for example --check tests`,
   async run(invocation) {
     const { given, output, look } = invocation;
@@ -42,8 +44,13 @@ export const inspect: Command = {
       );
     }
     const context = await contextOf(system, told, number);
-    output.result({ run_id: told.run.run_id, turn, context }, () =>
-      [turnText(turn, look), contextText(context, look)].join("\n\n"),
+    const thought = await thoughtOf(system, told, number);
+    output.result({ run_id: told.run.run_id, turn, thought, context }, () =>
+      [
+        turnText(turn, look),
+        ...(thought === null ? [] : [thoughtText(thought, look)]),
+        contextText(context, look),
+      ].join("\n\n"),
     );
     return EXIT.success;
   },
@@ -80,7 +87,10 @@ async function read({ given, kernel }: Invocation): Promise<{ told: Told; system
   // In an account of the harness no program was ever at work, so none is gone.
   const is_lost = listed?.is_lost === true && session.model_profile !== NO_MODEL;
   const routes = items.toReversed();
-  return { told: { run, is_lost, story, routes, next_run_id, forked_from, came_from }, system };
+  const { effects } = await system.call("run.review", { run_id });
+  const made = await madeFiles(run.contract.project.root, effects);
+  const about = { run, is_lost, story, routes, next_run_id, forked_from, came_from, made };
+  return { told: about, system };
 }
 
 /** The record of a run does not carry who has asked for it and whether its program is gone, and the list does. */
@@ -98,7 +108,7 @@ async function inList(system: KernelClient, { run_id, session_id }: Told["run"])
   return null;
 }
 
-const plain = ({ run, is_lost, ...told }: Told) => ({
+const plain = ({ run, is_lost, made, ...told }: Told) => ({
   run_id: run.run_id,
   session_id: run.session_id,
   parent_run_id: run.parent_run_id ?? null,
@@ -109,6 +119,8 @@ const plain = ({ run, is_lost, ...told }: Told) => ({
   state_reason: run.state_reason ?? null,
   caps: run.contract.caps,
   usage: run.receipt?.usage ?? null,
+  files: made?.files ?? [],
+  more_files: made?.more ?? 0,
   routes: told.routes,
   next_run_id: told.next_run_id,
   ...told.story,

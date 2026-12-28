@@ -3,16 +3,23 @@
  * the kernel alone, so a run that is opened again looks the same as one that was watched.
  */
 import type { JsonValue } from "@harness/protocol";
-import type { AskedWords } from "@harness/tools";
+import type { NearLimit } from "@harness/runtime";
+import { type AskedWords, CALL_PROGRESS, type StepOfRun } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
-import { ASKS, askedIn } from "../show/asked.ts";
+import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
+import { leftLine, nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { farText } from "../show/far.ts";
+import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
+import { lastNear, nearIn, nearText } from "../show/near.ts";
+import { DARK, type Palette } from "../show/palette.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
-import { boardLine } from "../show/team.ts";
+import { changedSteps, STEPS, stepLine, stepsIn } from "../show/steps.ts";
+import { boardLine, helperLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
 import type { Details } from "./settings.ts";
 
@@ -60,11 +67,29 @@ export type Block = Base &
         /** The project folder, when the file names are links to it. Nothing when they are not. */
         readonly root?: string | null;
       }
-    | { readonly kind: "receipt"; readonly receipt: Receipt }
+    | {
+        readonly kind: "receipt";
+        readonly receipt: Receipt;
+        /** What was said about limits that came near, in the words of the person. */
+        readonly near?: readonly string[];
+      }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
+    /** What a command that the person runs with `!` prints. */
+    | {
+        readonly kind: "output";
+        text: string;
+        /** So many letters before the text are not here any more. */
+        cut: number;
+        /** How it ended. Null while it works. */
+        head: string | null;
+        tone: Tone;
+      }
   );
 type Call = Extract<Block, { kind: "call" }>;
+type Printed = Extract<Block, { kind: "output" }>;
+/** A command can print without an end. So much of the end of it stays on the screen; the record has all of it. */
+const MOST_PRINTED = 60_000;
 type NewBlock = Block extends infer B ? (B extends Block ? Omit<B, "id" | "rev"> : never) : never;
 
 export interface Waiting {
@@ -82,6 +107,12 @@ export interface Spent {
   isCounted: boolean;
 }
 
+/** An agent whose lines the person reads in the place of these, and what it is called here. */
+export interface LookedInto {
+  readonly name: string;
+  readonly view: View;
+}
+
 export interface NewRunInView {
   readonly runId: string;
   /** Null when the words are on the screen already. */
@@ -92,6 +123,7 @@ export interface NewRunInView {
   readonly startedAt?: number;
 }
 
+type Outcome = Receipt["checks"][number]["outcome"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
 const nothingYet = (): Spent => ({
   turns: 0,
@@ -100,6 +132,9 @@ const nothingYet = (): Spent => ({
   isCostKnown: true,
   isCounted: true,
 });
+
+/** What `activity` says from the request of a turn to the first word of its answer. */
+export const WAITS_FOR_MODEL = "waits for the model";
 
 export class View {
   readonly blocks: Block[] = [];
@@ -119,8 +154,13 @@ export class View {
   #endedAt: number | null = null;
   isWorking = false;
   #activity = "";
+  /** What the last look at each check of this run has found. */
+  readonly checked = new Map<string, { readonly outcome: Outcome; readonly detail: string }>();
   #calls = new Map<string, Call>();
   #lastId = 0;
+  #near: readonly NearLimit[] = [];
+  /** The list of steps of this run as it stands. */
+  steps: readonly StepOfRun[] = [];
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
@@ -141,12 +181,15 @@ export class View {
     this.runId = runId;
     this.startedAt = startedAt ?? this.#now();
     this.#endedAt = null;
+    this.#near = [];
+    this.steps = [];
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
     this.asks = null;
     this.#activity = "begins";
     this.#calls.clear();
+    this.checked.clear();
     if (goal !== null)
       this.#add({ kind: "person", how: "goal", text: visible(goal), at: this.#now() });
     this.onChange();
@@ -173,13 +216,31 @@ export class View {
     this.#calls.clear();
     if (receipt !== null) {
       this.#dropLastChecks();
-      this.#add({ kind: "receipt", receipt });
+      const near = this.#near.map((one) => nearText(one, this.language));
+      this.#add({ kind: "receipt", receipt, near });
+      const next = nextStep(receipt.state_reason, this.language);
+      if (next !== null) this.#say("quiet", next);
     }
+    this.onChange();
+  }
+
+  /** The agent into which the person looks now. The conversation goes on meanwhile. */
+  inside: LookedInto | null = null;
+  looksInto(agent: LookedInto | null): void {
+    this.inside = agent;
     this.onChange();
   }
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** The colors, or null for none: see `/theme`. */
+  palette: Palette | null = DARK;
+  /** The keys of vim in the line for words: see `/vim`. */
+  vim = false;
+  /** The person wants guesses of what comes next: see `/guess`. */
+  guesses = false;
+  /** The words that stand in the empty line now. They are the words of a model, so no command and no file stands in them. */
+  guess: string | null = null;
   /** Whether file names are links: see `linksOn` in settings.ts. */
   links = false;
 
@@ -188,6 +249,40 @@ export class View {
     this.#closeText();
     this.#add({ kind: "note", tone, text });
     this.onChange();
+  }
+
+  /** A command of the person prints. The block for it is there with the first lines, or with the end of the command. */
+  printing(): { lines(more: string, cut?: number): void; ends(head: string, tone: Tone): void } {
+    let block: Printed | null = null;
+    const open = (): Printed => {
+      this.#closeText();
+      block ??= this.#add({
+        kind: "output",
+        text: "",
+        cut: 0,
+        head: null,
+        tone: "quiet",
+      }) as Printed;
+      block.rev += 1;
+      return block;
+    };
+    return {
+      lines: (more, cut = 0) => {
+        const here = open();
+        here.cut += cut;
+        const text = here.text + more;
+        const over = text.length - MOST_PRINTED;
+        // Cut at the end of a line, and a long time from now again.
+        const from = over <= 0 ? 0 : text.indexOf("\n", over + MOST_PRINTED / 4) + 1;
+        here.text = text.slice(from);
+        here.cut += from;
+        this.onChange();
+      },
+      ends: (head, tone) => {
+        Object.assign(open(), { head, tone });
+        this.onChange();
+      },
+    };
   }
 
   /** Another model goes on with the task. */
@@ -262,8 +357,6 @@ export class View {
         this.#starts(keyOf(payload), payload, false, event.ts_utc);
         break;
       case "tool_result":
-        // Its question is over, however it has ended.
-        if (payload.tool === "ask") this.asks = null;
         this.#stops(keyOf(payload), payload, event.ts_utc);
         break;
       case "status":
@@ -297,6 +390,17 @@ export class View {
         this.asks = askedIn(payload);
         this.#activity = "waits for your answer";
         break;
+      case STEPS: {
+        const steps = stepsIn(payload);
+        if (steps === null) break;
+        for (const one of changedSteps(this.steps, steps)) this.#say("quiet", stepLine(one));
+        this.steps = steps;
+        break;
+      }
+      case ASKS_OVER:
+        this.asks = null;
+        this.#activity = "works";
+        break;
       case "resumed":
         // Whoever goes on with the run asks again if it still wants to know.
         this.asks = null;
@@ -305,7 +409,7 @@ export class View {
         break;
       case "request":
         this.spent.turns = Number(payload.turn);
-        this.#activity = "waits for the model";
+        this.#activity = WAITS_FOR_MODEL;
         break;
       case "answer":
         this.#answered(payload);
@@ -313,11 +417,17 @@ export class View {
       case "retry":
         if (payload.drop_text === true) this.#dropText();
         this.#uses(payload.use);
+        if (typeof payload.until === "string") {
+          this.#activity = "waits for the limit of the provider";
+          this.#say("warn", waitLine(payload, this.language));
+          break;
+        }
         this.#say(
           "warn",
-          `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
-            typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
-          }`,
+          leftLine(payload, this.language) ??
+            `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
+              typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
+            }`,
         );
         break;
       case "takeover":
@@ -329,13 +439,30 @@ export class View {
         if (line !== null) this.#say(line.tone, line.text);
         break;
       }
+      case "helper":
+      case "waits_for_helpers": {
+        const line = helperLine(payload);
+        if (line !== null) this.#say(line.tone, line.text);
+        if (payload.phase === "waits_for_helpers") this.#activity = "waits for a helper";
+        break;
+      }
       case "review": {
         const line = reviewLine(payload);
         if (line !== null) this.#say(line.tone, line.text);
         break;
       }
+      case "near_limit": {
+        const near = nearIn(payload);
+        if (near === null) break;
+        this.#near = lastNear([...this.#near, near]);
+        this.#say("warn", nearText(near, this.language));
+        break;
+      }
       case "no_budget":
         this.#say("bad", limitText(textOf(payload.limit)));
+        break;
+      case "refused":
+        this.#say("bad", refusalLine(payload, this.language));
         break;
       case "input":
         this.#read(payload);
@@ -346,6 +473,14 @@ export class View {
         this.#read(payload);
         this.#say("bad", `a hook has refused this message: ${textOf(payload.reason)}`);
         break;
+      case CALL_PROGRESS: {
+        const far = farText(payload, this.language);
+        const key = payload.inside === undefined ? keyOf(payload) : insideKey(payload);
+        const call = this.#calls.get(key)?.summary ?? textOf(payload.tool);
+        // How far it is stands first: the end of a long line is cut.
+        if (far !== null) this.#activity = `${far} · ${oneLine(call, 200)}`;
+        break;
+      }
       case "inside_call":
         this.#starts(insideKey(payload), payload, true, at);
         break;
@@ -357,6 +492,10 @@ export class View {
         break;
       case "check":
         this.#closeText();
+        this.checked.set(textOf(payload.check_id), {
+          outcome: payload.outcome as Outcome,
+          detail: oneLine(textOf(payload.detail), 2_000),
+        });
         this.#add({
           kind: "check",
           name: oneLine(textOf(payload.check_id), 80),
@@ -370,6 +509,9 @@ export class View {
         if (line !== null) this.#say(line.tone, `· ${line.text}`);
         break;
       }
+      case "answer_form":
+        this.#say("warn", formText(payload, this.language));
+        break;
       case "repair":
         this.#say(
           "warn",

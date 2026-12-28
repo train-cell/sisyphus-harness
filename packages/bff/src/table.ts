@@ -8,6 +8,7 @@
  */
 
 import { MOST_RECORDING_BYTES } from "./phone-wire.ts";
+import { MOST_PICTURE_BODY } from "./picture-wire.ts";
 
 export type Method = "GET" | "POST" | "PUT" | "DELETE" | "WS";
 export type Who = "public" | "session" | "local";
@@ -65,8 +66,10 @@ export type Need =
   | "site"
   | "forks"
   | "costs"
+  | "agents"
   | "review"
-  | "names";
+  | "names"
+  | "order";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -128,6 +131,8 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
   costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  agents: "this server cannot say who works for a run; the command that starts it gives a way",
+  order: "this server cannot say who uses a file; the command that starts it gives a way",
   review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
     "this server cannot look at the files of a conversation; the command that starts it gives a way",
@@ -152,7 +157,9 @@ export function missingOf(
     readonly site?: unknown;
     readonly forks?: unknown;
     readonly costsOf?: unknown;
+    readonly agentsOf?: unknown;
     readonly review?: unknown;
+    readonly order?: unknown;
     readonly names?: unknown;
   },
 ): string | null {
@@ -168,6 +175,8 @@ export function missingOf(
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
     if (need === "names" && ports.names === undefined) return NEEDS.names;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
+    if (need === "agents" && ports.agentsOf === undefined) return NEEDS.agents;
+    if (need === "order" && ports.order === undefined) return NEEDS.order;
     if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
   return null;
@@ -373,7 +382,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
-    body: ["command_id", "goal", "mode", "local_only"],
+    body: ["command_id", "goal", "mode", "local_only", "pictures"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
@@ -428,6 +437,14 @@ export const TABLE: readonly Entry[] = [
     needs: ["system", "costs"],
     via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
   }),
+  row("GET", "/api/v1/runs/:id/agents", "runs", "session", {
+    scope: "project",
+    answer:
+      "RunAgents: who works for the run (its helpers, whoever does a part of it or judges it, and theirs), the oldest first: what each was asked, how it stands, what it has cost so far, and the newest events of one that works, without the words of its model",
+    inPlan: false,
+    needs: ["system", "agents"],
+    via: ["run.get", "run.list", "run.events"],
+  }),
   row("GET", "/api/v1/costs", "runs", "session", {
     scope: "person",
     answer:
@@ -459,7 +476,7 @@ export const TABLE: readonly Entry[] = [
     query: ["project_id", "limit"],
     scope: "project",
     answer:
-      "SessionList: the last changed first; has_more says that there are others. A phone gets PhoneSessions: no folder and no model",
+      "SessionList: the last changed first; has_more says that there are others. What `sessions archive` has taken out of the lists is not in it. A phone gets PhoneSessions: no folder and no model",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
@@ -481,7 +498,7 @@ export const TABLE: readonly Entry[] = [
   // The name that the person gives a conversation at the computer, as `sessions name` gives it in the terminal. A phone is refused.
   row("PUT", "/api/v1/sessions/:id/name", "sessions", "session", {
     scope: "project",
-    body: ["name"],
+    body: ["command_id", "name"],
     answer: "the name as it is kept, or null when it is taken away",
     needs: ["names"],
     inPlan: false,
@@ -491,9 +508,10 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
     mobile: true,
-    body: ["command_id", "text", "mode"],
+    body: ["command_id", "text", "mode", "pictures"],
     command: true,
-    answer: "Begun; the run starts through the port that the command gives",
+    answer:
+      "Begun; the run starts through the port that the command gives. ERR_RUN_OPEN while a run of the conversation has not ended: it is told by `steer`",
     needs: ["system", "continue"],
     via: ["ledger.session_get"],
   }),
@@ -535,6 +553,22 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     needs: ["review"],
     via: ["trust.approval_list"],
+  }),
+  // A yes to all commands like this one is a rule of the person. They read it first, and only at this computer.
+  row("GET", "/api/v1/approvals/:id/always", "approvals", "local", {
+    scope: "project",
+    answer: "AlwaysRule: the rule that it would be, judged by the kernel. Nothing is written",
+    inPlan: false,
+    via: ["trust.approval_list"],
+  }),
+  row("POST", "/api/v1/approvals/:id/always", "approvals", "local", {
+    scope: "project",
+    body: ["command_id", "expected_revision", "payload_sha256", "rule_sha256"],
+    command: true,
+    revision: true,
+    answer: "Decided. The rule counts from here on, and the question has its yes",
+    inPlan: false,
+    via: ["trust.approval_list", "trust.approval_resolve"],
   }),
   row("POST", "/api/v1/approvals/:id/approve", "approvals", "session", {
     scope: "project",
@@ -753,6 +787,14 @@ export const TABLE: readonly Entry[] = [
     answer: "SiteHooks: is_on and the hooks, each with its state",
     needs: ["site"],
     via: ["flags.list"],
+  }),
+  row("GET", "/api/v1/permissions", "organs", "local", {
+    scope: "person",
+    answer:
+      "SitePermissions: the permission rules of the person, and what they have said about project folders. Taking one back is a command of the terminal",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
   }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
     scope: "person",
@@ -1078,6 +1120,18 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     via: [],
   }),
+  // A message then names the picture in `pictures`. It begins nothing by itself.
+  row("POST", "/api/v1/pictures", "sessions", "session", {
+    inPlan: false,
+    scope: "person",
+    mobile: true,
+    body: ["command_id", "picture", "session_id"],
+    bodyBytes: MOST_PICTURE_BODY,
+    command: true,
+    answer:
+      "GivenPicture: the ID by which a message names it, and its size as it was made anew; `picture` is a PNG or JPEG of at most 8 MiB in base64. `session_id` names the conversation, whose own model counts. ERR_PICTURE_UNSEEN when the model gets no pictures",
+    needs: ["site"],
+  }),
   // The recorder of the phone sends its recording here, and gets the words back. It begins nothing: the person reads the words first.
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
@@ -1240,10 +1294,10 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/evolve/candidates/:id/bundle", "evolution", "session", {
     scope: "person",
     inPlan: false,
-    answer: "The REPORT.md of the bundle as text, and its state (current or outdated, with why)",
-    missing:
-      "no bundle is served yet: the engine writes it with `python -m harness_evolve bundle`, which says where the folder is and whether it is still current. This server does not call that code (python/harness_evolve/core/bundle.py:351), so the route answers ERR_UNAVAILABLE.",
-    via: ["store.get_manifest"],
+    answer:
+      "What the engine has written about a change of the program: the REPORT.md of the bundle as text, its folder below the home, and its state (current or outdated, with why). 404 when there is none, and 503 ERR_UNAVAILABLE when the engine cannot compare it, as in an installed program without a checkout",
+    needs: ["site"],
+    via: ["promotion.candidates", "promotion.decision", "promotion.check_part"],
   }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     query: PAGE,
@@ -1261,7 +1315,7 @@ export const TABLE: readonly Entry[] = [
   row("POST", "/api/v1/sessions/:id/steer", "sessions", "session", {
     scope: "project",
     mobile: true,
-    body: ["command_id", "text"],
+    body: ["command_id", "text", "pictures"],
     command: true,
     answer:
       "{ run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread",
@@ -1309,6 +1363,24 @@ export const TABLE: readonly Entry[] = [
     mobile: true,
     answer: "DiffView",
     via: ["run.review"],
+  }),
+  // Outside Appendix C: the files that the run itself wrote, with their size.
+  row("GET", "/api/v1/files/made", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    answer: "MadeView",
+    via: ["run.review"],
+    inPlan: false,
+  }),
+
+  // Outside Appendix C: in which order a person reads the changes, asked only when somebody wants it: it can make the index of a project.
+  row("GET", "/api/v1/files/order", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    needs: ["order"],
+    answer: "OrderView",
+    via: ["run.review"],
+    inPlan: false,
   }),
 
   // Outside Appendix C: a frame needs an address of its own, whose answer puts it into a sandbox (plan H13 "Trust in previews").

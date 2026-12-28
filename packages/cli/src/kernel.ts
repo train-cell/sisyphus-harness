@@ -25,10 +25,20 @@ const PLACES = [
   ".cache/target/debug/harness-kernel",
 ];
 
+/** The line of the README. Its brackets keep the settings for tests, which name another kernel, out of the terminal of the person. */
+export const KERNEL_BUILD = "(source scripts/env.sh && cargo build --locked --release --workspace)";
+const NO_KERNEL = `the kernel is not there. In a checkout build it with: ${KERNEL_BUILD}. ${BRAND.command} doctor says more`;
+
 export function kernelBinary(env: Env): string | null {
   const given = env.HARNESS_KERNEL_BIN;
   if (given !== undefined && given !== "") return existsSync(given) ? given : null;
   return PLACES.map((place) => join(ROOT, place)).find(existsSync) ?? null;
+}
+
+export function neededKernel(env: Env): string {
+  const binary = kernelBinary(env);
+  if (binary === null) throw new NotAvailable(NO_KERNEL);
+  return binary;
 }
 
 export class KernelDoor {
@@ -58,7 +68,7 @@ export class KernelDoor {
 
   /** Finds the kernel, or starts it again. The connections of this door find the new one by themselves. */
   async wake(): Promise<void> {
-    await ensureKernel({ appHome: this.appHome, binary: this.#binary() });
+    await ensureKernel({ appHome: this.appHome, binary: neededKernel(this.#env) });
   }
 
   async close(): Promise<void> {
@@ -84,16 +94,6 @@ export class KernelDoor {
   async #connect(as: "owner" | "system"): Promise<KernelClient> {
     await this.wake();
     return KernelClient.connect({ appHome: this.appHome, as });
-  }
-
-  #binary(): string {
-    const binary = kernelBinary(this.#env);
-    if (binary === null) {
-      throw new NotAvailable(
-        `the kernel is not there. In a checkout build it with: cargo build --release -p harness-kernel. ${BRAND.command} doctor says more`,
-      );
-    }
-    return binary;
   }
 }
 

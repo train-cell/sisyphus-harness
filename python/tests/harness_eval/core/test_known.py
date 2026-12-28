@@ -264,6 +264,15 @@ def test_only_an_old_test_that_is_steady_and_has_begun_decides(
     assert known.mistakes == len(gone)
 
 
+@pytest.mark.parametrize("before", [0, 1])
+def test_an_old_test_that_failed_once_on_the_right_code_decides_nothing(before: int) -> None:
+    """Also when it passes again afterwards: whoever asks only the last time believes it."""
+    shaky = {**GOOD, SHAKY: SAYS_NO}
+    asks = Answers([*[GOOD] * before, shaky, GOOD], shaky)
+    known, gone = leave_the_count(asks, FILES, {}, MISTAKES, 60)
+    assert (known.mistakes, known.test_files, gone) == (0, set(), set())
+
+
 def test_what_nobody_had_the_time_to_ask_stays_in_the_count() -> None:
     many: dict[str, Change] = {f"line {number}": {"a.ts": None} for number in range(200)}
     asks = Answers([GOOD], {**GOOD, STEADY: SAYS_NO}, takes_s=0.02)

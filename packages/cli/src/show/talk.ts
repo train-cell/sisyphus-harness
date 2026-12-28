@@ -161,7 +161,7 @@ function aboutOf(values: Readonly<Record<string, unknown>>): string {
  * Without secrets, without orders to a terminal, and with a picture for each sign that has no business in a text. The orders go first: a
  * secret with one in the middle would be whole again after them, and the kernel would not have seen it.
  */
-async function cleaned(system: KernelClient, given: readonly string[]): Promise<string[]> {
+export async function cleaned(system: KernelClient, given: readonly string[]): Promise<string[]> {
   const texts = given.map((text) => stripVTControlCharacters(text.replaceAll("\r\n", "\n")));
   const clean: string[] = [];
   for (let from = 0; from < texts.length; ) {

@@ -227,7 +227,15 @@ describe("the events that a phone follows", () => {
     await status({ phase: "steered", note: "HIDDEN-steered" });
     // The model asks the person, and a phone is where the person may be.
     await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
+    await status({ phase: "asks_over", answer: "HIDDEN-answer" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
+    const until = "2026-12-28T14:30:00.000Z";
+    await status({ phase: "retry", reason: "quota", until, pictures_left: 3, said: "HIDDEN-said" });
+    const attached = { went: ["went.png"], stayed: ["stayed.txt: closed"], root: "HIDDEN-root" };
+    await status({ phase: "attached", ...attached });
+    await status({ phase: "near_limit", limit: "day", percent: 71, spent: 7.25, most: 4_321 });
+    const far = { turn: 1, call: "c", tool: "mcp__demo__far", done: 4, of: 10 };
+    await status({ phase: "call_progress", ...far, text: "HIDDEN-folder" });
     await worker.event({
       event_type: "tool_start",
       payload: { turn: 1, call: 0, tool: "read", summary: "read notes.md", more: "HIDDEN-call" },
@@ -255,11 +263,22 @@ describe("the events that a phone follows", () => {
         // The numbers by themselves: the ID of a command or a time can have the same digits in it.
         expect(text).not.toMatch(/HIDDEN-|(?<![\w.:-])(?:7\.25|4321)(?![\w.-])|"use"/u);
         // The parts from which its page is drawn are there.
-        const questions = ["Which one?", "red"];
-        const calls = ["read notes.md", "ERR_TOOL", "tests", "rate_limit"];
+        const questions = ["Which one?", "red", "asks_over"];
+        const calls = [
+          "read notes.md",
+          "ERR_TOOL",
+          "tests",
+          "rate_limit",
+          "went.png",
+          "stayed.txt",
+        ];
         for (const part of ["the last word", ...calls, ...questions])
           expect(text, part).toContain(part);
         expect(text).toContain('"drop_text":true');
+        expect(text).toContain(`"until":"${until}"`);
+        expect(text).toContain('"pictures_left":3');
+        // That a limit comes near, and how near, without what it is.
+        expect(text).toMatch(/"limit":"day","percent":71|"percent":71,"limit":"day"/);
         expect(text).toContain('"terminal_state":"cancelled"');
       }
     }

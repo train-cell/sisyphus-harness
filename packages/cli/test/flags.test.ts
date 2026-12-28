@@ -44,12 +44,14 @@ it("lists every flag of the program, all off", async () => {
     "hooks.enabled",
     "learning.corrections",
     "learning.experience",
+    "mcp.serve",
     "orchestration.critic",
     "orchestration.external",
     "orchestration.parallel",
     "orchestration.planned",
     "orchestration.scripted",
     "router.recipes",
+    "run.refused_calls",
     "runtime.check_repair",
     "runtime.input_check",
     "runtime.prompt_cache",
@@ -60,22 +62,25 @@ it("lists every flag of the program, all off", async () => {
     "tools.deferral",
     "tools.grown",
     "tools.helper",
+    "tools.long_commands",
     "tools.note",
     "tools.past",
     "tools.recall",
     "tools.schedule",
     "tools.shortlist",
+    "tools.steps",
     "tools.web",
     "trust.auto_review",
     "trust.night_dollars",
     "voice.hear",
     "voice.speak",
   ]);
-  // Every switch is off and every number is 0, except the hour and the time of the nightly work.
+  // Every switch is off and every number is 0, except the hour and the time of the nightly work and the refusals after which a run ends.
   const others = listed.filter(({ value }) => value !== false && value !== 0);
   expect(others.map(({ flag_id, value }) => [flag_id, value])).toEqual([
     ["daemon.night_hour", 3],
     ["daemon.night_minutes", 240],
+    ["run.refused_calls", 10],
   ]);
 });
 
@@ -116,6 +121,10 @@ describe("flags WORDS", () => {
     const listed = await found("acp");
     expect(listed.map(({ flag_id }) => flag_id)).toEqual(["acp.enabled"]);
     expect(listed[0]).toMatchObject({ value: false, where: "default" });
+  });
+
+  it("does not care about capitals and accents, as the other searches do not", async () => {
+    expect((await found("ÁCP")).map(({ flag_id }) => flag_id)).toEqual(["acp.enabled"]);
   });
 
   it("keeps a switch only when it has every word", async () => {

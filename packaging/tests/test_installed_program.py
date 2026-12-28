@@ -153,6 +153,25 @@ def test_an_installed_program_says_it_has_no_checkout_before_it_asks_the_kernel(
         assert "connect" not in done.stderr.lower(), done.stderr
 
 
+@pytest.mark.parametrize(
+    ("language", "says"),
+    [
+        ("en_US.UTF-8", "this needs a git checkout"),
+        ("el_GR.UTF-8", "αυτό χρειάζεται ένα git checkout"),
+    ],
+)
+def test_the_overlay_says_what_it_needs_before_it_begins_a_home(
+    computer: Computer, language: str, says: str
+) -> None:
+    home = short_home() / "home"
+    env = {**computer.environment, "LANG": language, "APP_HOME": str(home)}
+    for words in (("overlay",), ("overlay", "update", "--from", "nowhere", "--yes")):
+        done = computer.run(*words, env=env)
+        assert done.returncode == 6 and says in done.stderr, (words, done.stderr)
+        assert "docs/guides/INSTALL.md" in done.stderr
+    assert not home.exists()
+
+
 def test_the_formula_puts_the_same_program_together(
     release_folder: Path, computer: Computer, tmp_path: Path
 ) -> None:

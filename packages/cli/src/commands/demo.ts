@@ -1,10 +1,9 @@
 /** `demo`: a whole task from the first word to the receipt, with recorded answers in the place of a model (plan H12, H14:P0). */
-import { BRAND } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
-import { NotAvailable, UsageError } from "../errors.ts";
+import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
-import { kernelBinary } from "../kernel.ts";
+import { neededKernel } from "../kernel.ts";
 
 export const demo: Command = {
   name: "demo",
@@ -28,11 +27,7 @@ settings and your keys are neither read nor changed. The answers are recorded: i
   --port N        with --studio: the port of the page. Without it a free one
   --print-code    with --studio: show the code for signing in also where there is no terminal`,
   async run({ given, io, output, look }) {
-    const binary = kernelBinary(io.env);
-    if (binary === null)
-      throw new NotAvailable(
-        `the kernel is not there. In a checkout build it with: cargo build --release -p harness-kernel. ${BRAND.command} doctor says more`,
-      );
+    const binary = neededKernel(io.env);
     const { options } = given;
     if (options.studio === true) {
       if (options.greek === true && options.english === true)

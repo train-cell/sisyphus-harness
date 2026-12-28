@@ -158,6 +158,30 @@ export function decideHost(host: string, allowed: Allowed): Decision {
   return host === "" ? refuse("the address names no host") : ALLOW;
 }
 
+/** Ends that no name of the internet has. Whoever knows one knows it from inside of some network, or it is for nobody. */
+const INSIDE = new Set(
+  "alt arpa corp domain home host internal intranet invalid lan local localdomain localhost onion private test workgroup".split(
+    " ",
+  ),
+);
+const LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/i;
+const LONGEST_NAME = 253;
+
+/**
+ * The decision for a name that nobody here can look up and the proxy of a company could. Its form says only that it may be one of the internet.
+ * Where it leads, the proxy alone knows, so this is asked only when the person has written that it may (`names` in `config/network.json`).
+ */
+export function decideName(host: string): Decision {
+  const labels = host.split(".");
+  const end = labels.at(-1) ?? "";
+  const isOne =
+    labels.length > 1 &&
+    host.length <= LONGEST_NAME &&
+    labels.every((label) => LABEL.test(label)) &&
+    /[a-z]/i.test(end);
+  return isOne && !INSIDE.has(end.toLowerCase()) ? ALLOW : refuse("it is no name of the internet");
+}
+
 /** The decision for one written address, for example one that a name stands for. */
 export function decideAddress(
   address: string,
@@ -168,3 +192,7 @@ export function decideAddress(
   if (kind === null) return refuse(`${address} is not a written address`);
   return judge(kind, address, allowed);
 }
+
+/** Whether an address is this computer itself, also by an address of one of its cards. */
+export const isHere = (address: string, here: Here = networkInterfaces()): boolean =>
+  kindOf(address, here) === "loopback";

@@ -10,8 +10,8 @@ import { killedAtWork } from "../../../packages/cli/test/support/cut-off.ts";
 import { type PageInside, pageInside } from "../../../packages/cli/test/support/page-inside.ts";
 import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { closeReplays, says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
-import { phoneIn, smallControls } from "./support/phone.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, test } from "./support/pages.ts";
+import { phoneIn, smallControls, TRUSTING } from "./support/phone.ts";
 import { Stage } from "./support/stage.ts";
 
 const LONG = { timeout: 60_000 };
@@ -19,7 +19,7 @@ const LONG = { timeout: 60_000 };
 test.describe("a task on the phone", () => {
   // Each test goes on where the one before has left the conversation.
   test.describe.configure({ mode: "serial" });
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
   let shop: Workshop;
   let stage: Stage;
@@ -89,6 +89,25 @@ test.describe("a task on the phone", () => {
     await expect(sheet).toHaveCount(0);
     await expect(open).toBeFocused();
     await phone.close();
+  });
+
+  test("a conversation has the name that its person gave it, in the line and in the list, and the phone changes none", async ({
+    context,
+  }) => {
+    const [kept] = (await shop.at.system.call("ledger.session_list", { limit: 1 })).sessions;
+    const id = kept?.session_id ?? "";
+    const given = await shop.cli(["sessions", "name", id, "Δεύτερη", "γραμμή"]);
+    expect(given.exit, given.screen).toBe(0);
+    const phone = await phoneIn(context, page.server, "Name phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    const line = phone.getByRole("button", { name: /Δεύτερη γραμμή · έργο 1 · main/ });
+    await expect(line.first()).toBeVisible();
+    await line.first().click();
+    await expect(line).toHaveCount(2);
+    await fitsIn(phone);
+    await isAccessible(phone);
+    await picture(phone, "name-phone");
+    expect((await shop.cli(["sessions", "name", id, "--remove"])).exit).toBe(0);
   });
 
   test("a message begins one run in the same conversation, its question is answered on the phone, and the run goes on with the answer", async ({

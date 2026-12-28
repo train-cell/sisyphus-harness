@@ -4,7 +4,11 @@
  */
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { Output } from "../src/output.ts";
+import { EventLines } from "../src/show/events.ts";
+import { plainLook } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
+import { told } from "./tui/support/events.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -28,6 +32,32 @@ it("a command that nobody could allow is told once and whole, and the end says w
   expect(ran.err).toContain("2 questions of this run had no answer");
   expect(ran.err).toContain("config/rules.toml");
   expect(ran.err).toContain("--wait-minutes");
+  // The line that tells it has the command and the reason. A second one with a code says nothing more, and one mark is enough.
+  expect(all).not.toContain("ERR_APPROVAL_DENIED");
+  expect(all).not.toContain("· ?");
+});
+
+it("another failure of the same tool keeps its line, also right behind it", async () => {
+  await shop.scene([bash("touch c.txt"), bash("cat λείπει.txt", "c2"), says(text("Έτοιμο."))]);
+  const ran = await shop.cli(["run", "Φτιάξε το αρχείο", ...NONE]);
+  expect(times(ran.out, "✗ bash:"), ran.out).toBe(1);
+  expect(ran.out).toContain("✗ bash: ERR_EXIT_CODE");
+});
+
+it("only the call that was told goes without a line of its own: one beside it that failed by itself has one", () => {
+  const { stdout, stderr } = process;
+  const lines = new EventLines(new Output("human", stdout, stderr), plainLook());
+  const event = told();
+  const result = (tool: string, code: string) =>
+    lines.lineOf(event("tool_result", { tool, ok: false, code }));
+  expect(lines.lineOf(event("approval_needed", { summary: "bash: x", nobody_here: true }))).toBe(
+    `? ${SAID}: bash: x`,
+  );
+  // Two calls of one answer end in any order.
+  expect(result("read", "ERR_NOT_FOUND")).toBe("✗ read: ERR_NOT_FOUND");
+  expect(result("bash", "ERR_APPROVAL_DENIED")).toBeNull();
+  // Nobody has told this one: here a person has said no.
+  expect(result("bash", "ERR_APPROVAL_DENIED")).toBe("✗ bash: ERR_APPROVAL_DENIED");
 });
 
 it("whoever follows the run from another terminal reads it there", async () => {
@@ -37,6 +67,7 @@ it("whoever follows the run from another terminal reads it there", async () => {
   const seen = await shop.cli(["watch", run_id]);
   expect(times(seen.out, `${SAID}: bash: ${LONG}`), seen.out).toBe(1);
   expect(seen.out).not.toContain("an approval is needed");
+  expect(seen.out).not.toContain("ERR_APPROVAL_DENIED");
 });
 
 it.each(["--json", "--jsonl"])(

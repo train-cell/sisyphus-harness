@@ -2,8 +2,9 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { KernelClient } from "@harness/protocol";
-import { type History, type RunGrant, SessionTrees } from "@harness/runtime";
+import { type History, type RunGrant, type SessionTree, SessionTrees } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
+import type { Job } from "./begin.ts";
 import type { Story } from "./story.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -75,13 +76,46 @@ export async function takeAgain(
   return grant;
 }
 
-/** The conversation up to an entry, for the model that goes on with it. */
+/**
+ * Where the next task goes on. The words of `takenBack` stand in the line of the person again, so the next task does not follow them, as long as
+ * nothing has come after them. The record keeps them, as a branch.
+ */
+export function endOf(
+  { last, nodes }: SessionTree,
+  takenBack: string | null,
+): Pick<Job, "after" | "isAnew"> {
+  if (last === null || takenBack === null || last.run_id !== takenBack)
+    return { after: last?.entry.entry_id ?? null };
+  const after = nodes.find(({ run_id }) => run_id === takenBack)?.entry.parent_entry_id ?? null;
+  return after === null ? { after, isAnew: true } : { after };
+}
+
+/** The conversation up to an entry, for the model that goes on with it in this run. */
 export async function historyOf(
   system: System,
-  sessionId: string,
-  after: string | null,
+  { run_id, session_id }: { readonly run_id: string; readonly session_id: string },
+  { after, isAnew = false }: Pick<Job, "after" | "isAnew">,
 ): Promise<History | null> {
-  if (after === null) return null;
+  if (after === null && !isAnew) return null;
   const trees = new SessionTrees(system);
-  return trees.goTo(await trees.read(sessionId), after);
+  const tree = await trees.read(session_id);
+  const history: History =
+    after === null
+      ? { entry: null, turn: lastTurn(tree), messages: [] }
+      : await trees.goTo(tree, after);
+  // A request that was never answered has left no entry of its turn, but its context is kept under the number of it.
+  const { last } = tree;
+  if (last === null || last.run_id === run_id || last.entry.role === "assistant") return history;
+  const next = history.turn + 1;
+  const isTaken = await system
+    .call("ledger.get_turn_snapshots", { session_id, turn_index: next })
+    .then(() => true)
+    .catch((error: unknown) => {
+      if (codeOf(error) === "ERR_NOT_FOUND") return false;
+      throw error;
+    });
+  return isTaken ? { ...history, turn: next } : history;
 }
+
+const lastTurn = ({ nodes }: SessionTree): number =>
+  nodes.reduce((last, { entry }) => Math.max(last, entry.turn_index), 0);

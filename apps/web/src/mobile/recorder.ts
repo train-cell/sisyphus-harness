@@ -4,13 +4,15 @@
  */
 import { RECORDING_SECONDS } from "@harness/bff/wire";
 import workletUrl from "./recorder-worklet.js?url&no-inline";
+import { isTrusted } from "./trust.ts";
 import { wavOf } from "./wav.ts";
 
 /**
- * Why there is no recording: the page has no secure address, the person or the phone says no, there is no microphone, or the server has a
+ * Why there is no recording: the page has no secure address, the phone does not trust the certificate of the computer, the person or the phone says no, there is no microphone, or the server has a
  * newer page and no longer the part of this one that records.
  */
-export type NoMicrophone = "needsHttps" | "voiceRefused" | "voiceNoMicrophone" | "voiceOldPage";
+export type NoMicrophone =
+  "needsHttps" | "untrusted" | "voiceRefused" | "voiceNoMicrophone" | "voiceOldPage";
 
 /** Whether this page may ask for the microphone at all. A page without https may not. */
 export const canRecord = (): boolean =>
@@ -51,6 +53,7 @@ export class Recording {
     full: () => void,
   ): Promise<Recording> {
     if (!canRecord()) throw new Refused("needsHttps");
+    if (!(await isTrusted())) throw new Refused("untrusted");
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({

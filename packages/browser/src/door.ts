@@ -4,6 +4,10 @@
  * host, asks whether somebody has allowed it for this run, resolves the name once, judges every address that it stands for, and connects to
  * exactly the address that it has judged. What it refuses is written down. Of an https page it sees the host and nothing more.
  *
+ * With the proxy of a company the last step is another one: the proxy is asked for exactly that address. Every judgement stays before it, and an
+ * address of this computer never goes there. For a name that nobody here knows the person can let the proxy look it up (`names`). Then no address
+ * can be judged. What stays is the yes for this host, the form of its name, and the certificate that the site needs for it.
+ *
  * It listens on this computer only, at a random port, and knows its own browser by a secret of the run.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -17,7 +21,8 @@ import {
 } from "node:http";
 import { type AddressInfo, connect, isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { type Allowed, decideAddress, decideHost, hostOf } from "./policy.ts";
+import { askWay, type CompanyProxy, NO_PASSWORD } from "./onward.ts";
+import { type Allowed, decideAddress, decideHost, decideName, hostOf, isHere } from "./policy.ts";
 
 /** Every address that a name stands for. */
 export type Resolve = (host: string) => Promise<readonly string[]>;
@@ -55,6 +60,8 @@ export interface DoorOptions {
   readonly refused: (refusal: Refusal) => void;
   readonly resolve?: Resolve;
   readonly limits?: Partial<DoorLimits>;
+  /** The proxy that the person has named. Nobody goes around it to another computer. */
+  readonly proxy?: CompanyProxy;
 }
 
 const bySystem: Resolve = async (host) =>
@@ -208,7 +215,7 @@ export class Door {
     if (!this.#isOurs(request)) return answer(407);
     const authority = request.url ?? "";
     try {
-      const site = await this.#connect(tunnelOf(authority), authority.slice(0, 80));
+      const site = await this.#connect(tunnelOf(authority), authority.slice(0, 80), true);
       if (client.destroyed) return void site.destroy();
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       site.write(head);
@@ -223,7 +230,7 @@ export class Door {
   }
 
   /** The whole judgement and the connection, in this order. Nothing leaves this computer before the last step but the question for the name. */
-  async #connect(place: Place | null, written: string): Promise<Socket> {
+  async #connect(place: Place | null, written: string, isTunnel = false): Promise<Socket> {
     if (place === null) throw this.#refuse(written, "it names no host and port");
     const { host, port, target } = place;
     const { allowed, mayReach } = this.#options;
@@ -237,14 +244,13 @@ export class Door {
     this.#open += 1;
     try {
       const addresses = isIP(host) === 0 ? await this.#resolved(host) : [host];
-      if (addresses.length === 0)
-        throw this.#refuse(target, `${host} does not resolve, so it is refused`);
+      if (addresses.length === 0) return this.#counted(await this.#byName(place, isTunnel), target);
       for (const address of addresses) {
         const answer = decideAddress(address, allowed);
         if (!answer.allowed) throw this.#refuse(target, `${host}: ${answer.reason}`);
       }
       for (const address of addresses) {
-        const socket = await this.#dial(address, port);
+        const socket = await this.#reach(address, port, target);
         if (socket !== null) return this.#counted(socket, target);
       }
       throw new NotThere(target);
@@ -267,6 +273,42 @@ export class Door {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Directly, or through the proxy. Null when nobody answers there. */
+  #reach(address: string, port: number, target: string): Promise<Socket | null> {
+    const { proxy } = this.#options;
+    return proxy === undefined || isHere(address)
+      ? this.#dial(address, port)
+      : this.#through(proxy, { host: address, port, target });
+  }
+
+  /**
+   * For a name without an address. Only through a tunnel: there the site has to prove with a certificate that it has this name, so a server
+   * inside to which the name leads is not taken for it.
+   */
+  async #byName(place: Place, isTunnel: boolean): Promise<Socket> {
+    const { host, target } = place;
+    const { proxy } = this.#options;
+    if (proxy?.takesNames !== true) {
+      const how = proxy === undefined ? "" : `. ${TO_THE_PROXY}`;
+      throw this.#refuse(target, `${host} does not resolve, so it is refused${how}`);
+    }
+    if (!isTunnel) throw this.#refuse(target, `${host} does not resolve, and ${ONLY_HTTPS}`);
+    const answer = decideName(host);
+    if (!answer.allowed)
+      throw this.#refuse(target, `${host} does not resolve, and ${answer.reason}`);
+    return this.#through(proxy, place);
+  }
+
+  async #through(proxy: CompanyProxy, { host, port, target }: Place): Promise<Socket> {
+    if (proxy.wantsPassword === true) throw this.#refuse(target, NO_PASSWORD);
+    const socket = await this.#dial(proxy.host, proxy.port);
+    if (socket === null)
+      throw this.#refuse(target, "the proxy of config/network.json does not answer");
+    const why = await askWay(socket, { host, port }, this.#limits.connectMs);
+    if (why !== null) throw this.#refuse(target, why);
+    return socket;
   }
 
   /** Null when nobody answers there, and once the door has closed: the answer for a name can come after that. */
@@ -331,6 +373,10 @@ const WORDS: Readonly<Record<number, string>> = {
   407: "Proxy Authentication Required",
   502: "Bad Gateway",
 };
+
+const TO_THE_PROXY = `With "names": "proxy" in config/network.json your proxy looks up the name of an https page`;
+
+const ONLY_HTTPS = "only an https page is looked up by the proxy";
 
 const statusOf = (error: unknown): number => (error instanceof Refused ? 403 : 502);
 

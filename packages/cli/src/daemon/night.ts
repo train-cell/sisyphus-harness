@@ -18,8 +18,10 @@
  */
 import { isOn, LATE_MS } from "@harness/gateways";
 import { KernelClient } from "@harness/protocol";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
+import { localDayOf } from "../local-day.ts";
 import { type Answered, askPython } from "../trials/python.ts";
 import {
   EVERY_MODEL,
@@ -33,7 +35,7 @@ import {
   storeFlag,
 } from "../work/flags.ts";
 import { type PauseRule, pauseFor } from "./channels.ts";
-import { improving, sayImproved, tellMorning } from "./improve.ts";
+import { improving, sayCurated, sayImproved, tellMorning } from "./improve.ts";
 import { freeLock, takeLock } from "./lock.ts";
 import {
   NIGHT_DOLLARS,
@@ -88,6 +90,8 @@ export interface NightStep {
   readonly switches: readonly string[];
   /** The words of the engine's command. */
   readonly words: readonly string[];
+  /** It writes down what it did under the name of the night, and the person hears of it in the morning (`curated.ts`). */
+  readonly isTold?: true;
 }
 
 /** Carries one change of the harness as far as it goes. It is the last one, because the others end soon and it takes what they leave. */
@@ -98,6 +102,10 @@ export const NIGHT_STEPS: readonly NightStep[] = [
   { name: "learned", switches: [CORRECTIONS, PROPOSE], words: ["learned"] },
   { name: "rollout", switches: [PROPOSE], words: ["rollout"] },
   { name: "homeostasis", switches: [HOMEOSTASIS], words: ["homeostasis", "review"] },
+  // The account of the skills is the curator's (plan §9.3), and for the person it is the same account. It puts nothing away that nobody has counted.
+  { name: "skills", switches: [HOMEOSTASIS], words: ["skills"], isTold: true },
+  // Whoever lets the model keep notes gets notes that say the same. It only proposes, and what it proposes waits for a yes as those do.
+  { name: "notes", switches: [OWN_TOOL_FLAGS.note.flag_id], words: ["notes"], isTold: true },
   { name: "radar", switches: [RADAR], words: ["radar"] },
   IMPROVE,
 ];
@@ -217,7 +225,8 @@ async function nightWithLock(
     }
     const others = enabled.filter(({ name }) => name !== step.name && isOpen(book, name, key));
     const begin = step === IMPROVE ? improving({ appHome, kernel, start, night: key }) : start;
-    const { answer, why, workedMs } = await work(kernel, begin, step.words, {
+    const stepWords = step.isTold === true ? [...step.words, "--night", key] : step.words;
+    const { answer, why, workedMs } = await work(kernel, begin, stepWords, {
       ...options,
       stepMs: Math.ceil(left / (others.length + 1)),
       isHeavy: step === IMPROVE,
@@ -288,7 +297,8 @@ async function nightWithLock(
       );
   }
   if (enabled.length === 0) return "nothing_on";
-  if (enabled.includes(IMPROVE)) await tellMorning(kernel.call.bind(kernel), appHome, key, now());
+  if (enabled.some(({ isTold }) => isTold === true)) sayCurated(appHome, key, say);
+  await tellMorning(kernel.call.bind(kernel), appHome, key, now(), enabled.includes(IMPROVE));
   await put(
     book,
     NIGHT_FLAG,
@@ -385,11 +395,6 @@ export function nextNightAt(at: Date, hour: number): Date {
   if (next.getTime() <= at.getTime()) next.setDate(next.getDate() + 1);
   return next;
 }
-
-const localDayOf = (at: Date): string => {
-  const two = (part: number) => String(part).padStart(2, "0");
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-};
 
 async function anyOn(kernel: KernelClient, switches: readonly string[]): Promise<boolean> {
   for (const flag_id of switches) if (await isOn(kernel, { flag_id })) return true;

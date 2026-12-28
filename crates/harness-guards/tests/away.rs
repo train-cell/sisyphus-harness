@@ -67,6 +67,7 @@ fn it_begins_lasts_and_ends_by_itself() {
     let status = away.look(later(2), MAINS);
     assert!(!status.is_on && !status.keeps_awake);
     assert_eq!(status.ended, Some(Ended::Time));
+    assert_eq!(status.ended_ms, Some(later(2).wall_ms));
     // The program was stopped and collected, so its number is free.
     assert!(!is_alive(pid));
     assert_eq!(away.keeper_pid(), None);
@@ -118,10 +119,51 @@ fn a_person_ends_it_and_a_second_begin_replaces_the_first() {
     assert_eq!(status.until_ms, Some(later(5).wall_ms));
     // One program for one mode.
     assert_eq!(away.keeper_pid(), Some(first));
-    let status = away.end();
+    let status = away.end(later(1));
     assert_eq!((status.is_on, status.ended), (false, Some(Ended::Person)));
     assert!(!is_alive(first));
-    assert!(!away.end().is_on);
+    assert!(!away.end(later(2)).is_on);
+}
+
+/// Somebody who hears a wish late asks whether it is older than the end.
+#[test]
+fn it_says_when_it_ended_until_the_next_one_begins() {
+    let away = away();
+    let ended = |now, battery| {
+        let status = away.look(now, battery);
+        (status.ended, status.ended_ms)
+    };
+    assert_eq!(ended(NOW, MAINS), (None, None));
+    // An end of nothing is no end.
+    assert_eq!(away.end(NOW).ended_ms, None);
+
+    away.begin(plan(2), NOW, MAINS, 0).unwrap();
+    assert_eq!(ended(later(1), MAINS), (None, None));
+    let status = away.end(later(1));
+    assert_eq!(status.ended_ms, Some(later(1).wall_ms));
+    // Later looks and a second end do not move it.
+    away.end(later(3));
+    let person = (Some(Ended::Person), Some(later(1).wall_ms));
+    assert_eq!(ended(later(4), MAINS), person);
+
+    away.begin(plan(2), NOW, MAINS, 0).unwrap();
+    assert_eq!(ended(NOW, MAINS), (None, None));
+    let low = Battery::Battery { percent: 19 };
+    let battery = (Some(Ended::Battery), Some(later(1).wall_ms));
+    assert_eq!(ended(later(1), low), battery);
+
+    // The machine slept over the end, and nobody looked before the morning.
+    away.begin(plan(2), NOW, MAINS, 0).unwrap();
+    let time = (Some(Ended::Time), Some(later(2).wall_ms));
+    assert_eq!(ended(later(9), MAINS), time);
+    // Somebody has set the clock of the wall back meanwhile.
+    away.begin(plan(2), NOW, MAINS, 0).unwrap();
+    let back = Moment {
+        wall_ms: NOW.wall_ms - HOUR,
+        ..later(2)
+    };
+    let set_back = (Some(Ended::Time), Some(back.wall_ms));
+    assert_eq!(ended(back, MAINS), set_back);
 }
 
 #[test]

@@ -4,6 +4,8 @@ An editor that speaks the Agent Client Protocol (ACP, version 1, [source](../../
 words, the calls and the result. It is the same work as at a terminal. A prompt is `sisyphus run`, with the same checks before it, the same limits,
 hooks, memory and rules, and the same receipt. It is off until you switch it on.
 
+For another agent that gives it whole tasks there is [`mcp serve`](MCP.md#give-tasks-to-this-program-from-another-agent).
+
 ## Set it up
 
 <!-- check: run -->
@@ -77,16 +79,26 @@ of a terminal or of another project.
 
 ## What it takes
 
-Text, and links to files, which the model gets as their path. No pictures, no sound and no files inside of a message. At most 64 KiB for one prompt and
-1 MiB for one message ([source](../../packages/acp/src/server.ts)).
+Text, links to files, and files that the editor sends along: the one that is open, or the lines that you have chosen in it. No pictures and no sound. At
+most 64 KiB for the words of one prompt and 16 MiB for one message ([source](../../packages/acp/src/server.ts)).
+
+- **A link** reaches the model as the path of the file, and the model reads it when it wants to.
+- **A file that comes along** reaches it at once, as a file with `@` does ([USE.md](USE.md)): as evidence and no order, eight at most, and all of them
+  together in a fifth of what the model can read at once ([source](../../packages/cli/src/work/attach.ts)). The conversation says in one line what went along,
+  or why it did not. When you have chosen a part of a line, the model gets the whole line.
+- **What is not saved yet** goes along as it stands in the window, without what looks like a key, and the model hears that the disk has another text. Its
+  tools read and change the file on the disk, so save before you let it change something.
+- **The rules hold as for `read`.** A closed file such as `.env` stays out, also when the editor sends its text, and so does a file outside of the
+  project. A text that has no file yet, or an older one out of git, is judged by the name in its address. When no rule closes this name it goes
+  along: whoever sends it wants it read.
 
 The MCP servers in the settings of your editor do not start here, and the conversation names them once. This is a decision too, and the protocol asks for
 the other one. Such a server is a program of its own that no sandbox holds, and the plan lets one start only after a yes of the person that is bound to its
-exact content (§6.1, Ring 2B), which a client cannot give for them (§6.2). Set up in the project what a run needs ([CLI.md](CLI.md)). A server there that
+exact content (§6.1, Ring 2B), which a client cannot give for them (§6.2). Set up in the project what a run needs ([MCP.md](MCP.md)). A server there that
 is a program asks before it starts, so a run at a terminal can have it, and one in the editor cannot (see the questions above).
 
-The harness does not ask the editor for files or terminals: it reads and changes files itself, through the kernel. A file that you have not saved in the
-editor is not there for it.
+The harness does not ask the editor for files or terminals: it reads and changes files itself, through the kernel. Of a file that you have not saved it
+knows only what the editor has sent along with your words.
 
 ## When something does not work
 
@@ -98,7 +110,9 @@ What the server says beside the protocol is on stderr, and most editors have a w
 | `the folder lies outside of the project of this server` | the editor has opened another folder. Name its project with `--root` |
 | `the folder of this session leads to another place now` | a link stands where the folder was, or the folder was moved. Open the conversation again |
 | `no such session here; load it first` | the server is a new one. The editor has to open the conversation again |
-| `the editor has sent a message of more than 1 MB` | a picture or a whole file in the prompt, for example. The server has ended with exit code 2, and its run is cancelled. Start it again and name the file |
+| `the editor has sent a message of more than 16 MB` | a very large file in the prompt, for example. The server has ended with exit code 2, and its run is cancelled. Start it again and name the file |
+| `this server takes a file of a prompt as text only` | the editor has sent bytes, of a PDF for example. Name the file with a link |
+| `… is not attached: a rule closes it` | the model may not read this file, so its text did not go along. The prompt works without it |
 | `this mode is not offered` | the mode may do more than the one with which the server was started (`--mode`) |
 
 ## Not there

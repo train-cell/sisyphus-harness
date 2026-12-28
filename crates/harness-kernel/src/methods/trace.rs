@@ -4,15 +4,18 @@
 use super::{Context, command_key, decode};
 use crate::errors::KernelError;
 use crate::otlp::{self, Parcel};
+use crate::provider::company;
 use crate::provider::grants::is_here;
 use crate::provider::transport::{Http, Posted};
+use crate::secret_place::SecretPlace;
 use crate::{fault, logs};
 use harness_guards::{Fault, Settings};
 use harness_ledger::commands::Begun;
 use harness_ledger::{Space, clock, runs, spans};
 use harness_protocol::brand;
 use harness_protocol::error::{Code, ContractError};
-use harness_trust::secrets::broker::is_plain_address;
+use harness_trust::secrets::broker::{AuthHeader, collector_key, is_plain_address};
+use harness_trust::secrets::{SecretName, SecretStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -35,7 +38,7 @@ const BEGINNING: usize = 6;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TelemetryFile {
-    /// Only `url`. A map, because `serde` fills a struct from a list too.
+    /// `url`, and for a collector that wants a key its name (`key`) and its header. A map, because `serde` fills a struct from a list too.
     #[serde(default)]
     otlp: Option<BTreeMap<String, String>>,
 }
@@ -48,6 +51,25 @@ struct Place {
     /// As the look says it (`shown`). It stays out of every record.
     path: String,
     is_here: bool,
+    key: Option<Key>,
+}
+
+/// The stored key that goes along (decision D177). Its value is not in here.
+struct Key {
+    name: SecretName,
+    header: AuthHeader,
+}
+
+impl Place {
+    /// What a yes counts for beside the bodies. No address has the end of a line in it.
+    fn whole(&self) -> String {
+        match &self.key {
+            None => self.url.clone(),
+            Some(Key { name, header }) => {
+                format!("{}\n{} {}", self.url, header.name(), name.as_str())
+            }
+        }
+    }
 }
 
 /// It never says what stands in the file: somebody could have put a key there. `fault` is a word for the programs that translate it.
@@ -70,7 +92,7 @@ fn shown(path: &str) -> String {
     parts.collect::<Vec<_>>().join("/")
 }
 
-fn place(home: &Path) -> Result<Place, KernelError> {
+fn place(home: &Path, secrets: &SecretPlace) -> Result<Place, KernelError> {
     let file: TelemetryFile = match Settings::new(home, NAME).read() {
         Ok(file) => file,
         Err(Fault::Missing) => TelemetryFile { otlp: None },
@@ -79,7 +101,12 @@ fn place(home: &Path) -> Result<Place, KernelError> {
     let Some(mut otlp) = file.otlp else {
         return Err(missing(&format!("no collector is set in config/{NAME}")));
     };
-    let (Some(url), true) = (otlp.remove("url"), otlp.is_empty()) else {
+    let (url, key, header) = (
+        otlp.remove("url"),
+        otlp.remove("key"),
+        otlp.remove("header"),
+    );
+    let (Some(url), true) = (url, otlp.is_empty()) else {
         let fault = Fault::WrongShape.as_str();
         return Err(invalid(fault, fault));
     };
@@ -93,6 +120,7 @@ fn place(home: &Path) -> Result<Place, KernelError> {
         ));
     }
     Ok(Place {
+        key: key_of(key.as_deref(), header.as_deref(), secrets)?,
         is_here: is_here(origin),
         path: shown(path),
         host,
@@ -100,10 +128,44 @@ fn place(home: &Path) -> Result<Place, KernelError> {
     })
 }
 
+/// The errors do not repeat the name: somebody can have written the key itself there.
+fn key_of(
+    name: Option<&str>,
+    header: Option<&str>,
+    secrets: &SecretPlace,
+) -> Result<Option<Key>, KernelError> {
+    let Some(name) = name else {
+        return match header {
+            None => Ok(None),
+            Some(_) => Err(invalid("key_header", "there is a header and no key for it")),
+        };
+    };
+    let name = SecretName::new(name).map_err(|_| {
+        invalid(
+            "key_name",
+            "key is the NAME of a stored key, and never the key itself",
+        )
+    })?;
+    let header = AuthHeader::for_collector(header)
+        .map_err(|error| invalid("key_header", error.message()))?;
+    if secrets.open_for(&name)?.status(&name)? == SecretStatus::Missing {
+        // Such a program can wait for a person, and an export has two minutes.
+        return Err(if secrets.has_command(&name)? {
+            invalid(
+                "key_of_a_program",
+                "key names one that comes from a program, and the key of a collector has to be stored",
+            )
+        } else {
+            invalid("key_missing", "key names one that is not stored")
+        });
+    }
+    Ok(Some(Key { name, header }))
+}
+
 /// Everything that would go now, and to whom.
 fn packed(context: &Context<'_>, run_id: &str) -> Result<(Place, Parcel), KernelError> {
     let (app, ledger) = (context.app, &context.app.ledger);
-    let place = place(app.home.root())?;
+    let place = place(app.home.root(), &app.trust.secrets)?;
     let run = runs::get(ledger, run_id)?;
     if run.contract.privacy.local_only && !place.is_here {
         let text = "this run stays on this computer";
@@ -140,13 +202,15 @@ pub fn export_preview(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         "run_id": ask.run_id,
         "host": place.host,
         "path": place.path,
+        "key_name": place.key.as_ref().map(|key| key.name.as_str()),
+        "key_header": place.key.as_ref().map(|key| key.header.name()),
         "spans": parcel.spans,
         "attributes": parcel.names,
         "spans_left_out": parcel.left_out.spans,
         "attributes_left_out": parcel.left_out.attributes,
         "events_left_out": parcel.left_out.events,
         "bodies": bodies,
-        "sha256": parcel.sha256(&place.url),
+        "sha256": parcel.sha256(&place.whole()),
     }))
 }
 
@@ -177,15 +241,12 @@ pub fn export_run(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     if parcel.spans == 0 {
         return Err(missing("this run has no spans that could go"));
     }
-    if parcel.sha256(&place.url) != ask.agreed_sha256 {
+    if parcel.sha256(&place.whole()) != ask.agreed_sha256 {
         let text = "what would go is not what was shown any more. Look at it again";
         return Err(KernelError::new(-32002, "ERR_STALE_EXPORT", text));
     }
-    let http = if place.url.starts_with("https://") {
-        Http::of_the_system(brand::COMMAND)?
-    } else {
-        Http::with_roots(brand::COMMAND, &[])
-    };
+    let secrets = &app.trust.secrets;
+    let http = company::way_to(brand::COMMAND, &place.url, app.home.root(), secrets)?;
     let decision = json!({"run_id": ask.run_id, "host": place.host, "spans": parcel.spans});
     if let Begun::Replayed(answer) =
         app.ledger
@@ -195,7 +256,22 @@ pub fn export_run(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     }
     fault::point("kernel.trace_export.after_intent");
     let until = Instant::now() + LONGEST;
-    let end = send(&http, &place.url, &parcel, until, context.is_gone);
+    let sent = |key: Option<(&str, &[u8])>| {
+        let to = (place.url.as_str(), key);
+        send(&http, to, &parcel, until, context.is_gone)
+    };
+    let end = match &place.key {
+        None => sent(None),
+        // A key that went away since the look: nothing has left yet, and the answer says so.
+        Some(Key { name, header }) => secrets
+            .open_for(name)
+            .and_then(|store| {
+                collector_key(store.as_ref(), name, header, |header, value| {
+                    sent(Some((header, value)))
+                })
+            })
+            .unwrap_or(End::NO_KEY),
+    };
     fault::point("kernel.trace_export.after_send");
     let status = end
         .status
@@ -229,6 +305,9 @@ pub fn export_run(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     Ok(answer)
 }
 
+/// An address of the owner, and the header with its key.
+type To<'a> = (&'a str, Option<(&'a str, &'a [u8])>);
+
 /// What became of an export: of all its requests when each was taken, and else of the first that was not.
 struct End {
     outcome: &'static str,
@@ -238,11 +317,21 @@ struct End {
     rejected: usize,
 }
 
+impl End {
+    const NO_KEY: Self = Self {
+        outcome: "refused",
+        status: None,
+        reason: Some("key"),
+        taken: 0,
+        rejected: 0,
+    };
+}
+
 /// One request after the other and one try for each, and after `until` none begins any more. `refused` is said only when
 /// nothing was sent or the collector said no.
 fn send(
     http: &Http,
-    url: &str,
+    to: To<'_>,
     parcel: &Parcel,
     until: Instant,
     is_gone: &dyn Fn() -> bool,
@@ -256,7 +345,7 @@ fn send(
     };
     for (body, spans) in &parcel.bodies {
         let left = until.saturating_duration_since(Instant::now());
-        let (outcome, status, reason) = match post(http, url, body, left, is_gone) {
+        let (outcome, status, reason) = match post(http, to, body, left, is_gone) {
             Posted::NotSent(why) => ("refused", None, Some(why)),
             Posted::Unknown(status, why) => ("unknown", status, Some(why)),
             Posted::Answered(status @ 200..=299, answer) => match otlp::rejected(&answer) {
@@ -288,7 +377,13 @@ fn send(
 }
 
 /// Sends on a thread of its own, and stops when nobody waits for it any more.
-fn post(http: &Http, url: &str, body: &str, left: Duration, is_gone: &dyn Fn() -> bool) -> Posted {
+fn post(
+    http: &Http,
+    (url, key): To<'_>,
+    body: &str,
+    left: Duration,
+    is_gone: &dyn Fn() -> bool,
+) -> Posted {
     if left.is_zero() {
         return Posted::NotSent("timed_out");
     }
@@ -297,7 +392,7 @@ fn post(http: &Http, url: &str, body: &str, left: Duration, is_gone: &dyn Fn() -
     }
     thread::scope(|scope| {
         let (say, heard) = channel();
-        scope.spawn(move || say.send(http.post(url, body, left)));
+        scope.spawn(move || say.send(http.post(url, key, body, left)));
         loop {
             match heard.recv_timeout(LOOK) {
                 Ok(posted) => return posted,
@@ -321,7 +416,7 @@ mod tests {
         };
         let http = Http::with_roots("a-test", &[]);
         let url = "http://127.0.0.1:9/v1/traces";
-        let end = send(&http, url, &parcel, Instant::now(), &|| false);
+        let end = send(&http, (url, None), &parcel, Instant::now(), &|| false);
         assert_eq!(
             (end.outcome, end.reason, end.taken),
             ("refused", Some("timed_out"), 0)

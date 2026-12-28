@@ -27,6 +27,8 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     id: "model_provider",
     files: [
       "crates/harness-kernel/src/provider/transport.rs",
+      // Which proxy of a company it goes through, if the person has written one down.
+      "crates/harness-kernel/src/provider/company.rs",
       "packages/runtime/src/providers/transport.ts",
       // Before the work of a night it opens a connection to the server of the model and closes it again, without a word.
       "python/harness_evolve/night/hands.py",
@@ -38,9 +40,24 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   },
   {
     id: "tool_servers",
-    files: ["packages/mcp/src/connection.ts"],
+    files: [
+      "packages/mcp/src/connection.ts",
+      // Through the proxy of a company, if the person has written one down.
+      "packages/cli/src/work/company-fetch.ts",
+      // Where the person has signed in, the kernel carries the messages, because it alone has the token.
+      "crates/harness-kernel/src/provider/transport.rs",
+    ],
     setting: "config/mcp.json",
     default: "by_setting",
+    reach: "tool_server",
+    canBeOff: true,
+  },
+  {
+    // It asks the server and the place that gives its tokens, and waits on this computer for the page to come back.
+    id: "tool_server_sign_in",
+    files: ["packages/mcp/src/sign-in.ts", "packages/cli/src/work/company-fetch.ts"],
+    setting: "mcp signin",
+    default: "by_command",
     reach: "tool_server",
     canBeOff: true,
   },
@@ -51,6 +68,15 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     setting: "config/mcp.json",
     default: "by_setting",
     reach: "anywhere",
+    canBeOff: true,
+  },
+  {
+    // It opens no connection of ours either: the git of this computer fetches one commit, only from the address that the person has just seen.
+    id: "plugin_address",
+    files: ["packages/cli/src/plugins/fetch.ts"],
+    setting: "plugin get",
+    default: "by_command",
+    reach: "repository",
     canBeOff: true,
   },
   {
@@ -82,7 +108,8 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   },
   {
     id: "browser",
-    files: ["packages/browser/src/door.ts"],
+    // The second one asks the proxy of a company for the way, when there is one.
+    files: ["packages/browser/src/door.ts", "packages/browser/src/onward.ts"],
     setting: OWN_TOOL_FLAGS.browser.flag_id,
     default: "off",
     reach: "allowed_hosts",
@@ -91,7 +118,12 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   {
     // The same door and the same yes as the browser's. Of its own it has the search service of the person.
     id: "web_pages",
-    files: ["packages/browser/src/reader.ts", "packages/cli/src/work/web.ts"],
+    files: [
+      "packages/browser/src/reader.ts",
+      "packages/browser/src/onward.ts",
+      "packages/cli/src/work/web.ts",
+      "packages/cli/src/work/company.ts",
+    ],
     setting: OWN_TOOL_FLAGS.web.flag_id,
     default: "off",
     reach: "allowed_hosts",

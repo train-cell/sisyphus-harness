@@ -125,14 +125,39 @@ export function scanBytes(path: string, bytes: Uint8Array): Finding[] {
 }
 
 /**
- * The same for every text in a value of JSON, as the store would hold it. In the letters of the file a hidden sign can stand as a number, and a key
- * behind an escaped quote, and the scan of the file sees neither.
+ * The same for every text in a value of JSON, as the store would hold it, and for the names of its members: a model reads the name of an argument
+ * as it reads what stands beside it. In the letters of the file a hidden sign can stand as a number, and a key behind an escaped quote, and the
+ * scan of the file sees neither.
  */
 export function scanValue(path: string, value: unknown): Finding[] {
-  if (typeof value === "string") return scanBytes(path, new TextEncoder().encode(value));
-  return typeof value === "object" && value !== null
-    ? Object.values(value).flatMap((one) => scanValue(path, one))
-    : [];
+  const found: Finding[] = [];
+  /** Says whether the text is clean. The findings go in one by one, because a text can have more of them than a call can take. */
+  const isClean = (text: string): boolean => {
+    const inText = scanBytes(path, new TextEncoder().encode(text));
+    for (const one of inText) found.push(one);
+    return inText.length === 0;
+  };
+  // One after the other and without a call inside of a call: a few bytes of a stranger make a value deeper than those can go.
+  const rest: unknown[] = [value];
+  while (rest.length > 0) {
+    const one = rest.pop();
+    if (typeof one === "string") isClean(one);
+    if (typeof one !== "object" || one === null) continue;
+    if (Array.isArray(one)) {
+      for (const inside of one) rest.push(inside);
+      continue;
+    }
+    for (const [name, inside] of Object.entries(one)) {
+      const isNameClean = isClean(name);
+      if (typeof inside !== "string") {
+        rest.push(inside);
+        continue;
+      }
+      // `api_key` says of the text beside it that it is one.
+      if (isClean(inside) && isNameClean) isClean(`${name}: ${inside}`);
+    }
+  }
+  return found;
 }
 
 /**

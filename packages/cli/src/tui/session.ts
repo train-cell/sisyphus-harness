@@ -1,19 +1,31 @@
 /** The interface from its first line to its last: whatever ends it, the terminal comes back first and the work is ended in order after it. */
+
 import { stat } from "node:fs/promises";
 import process from "node:process";
 import { BRAND } from "@harness/protocol";
+import { oneLine } from "@harness/tools";
 import { textOf } from "../arguments.ts";
+import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { readNames } from "../names.ts";
 import { shortId } from "../runs.ts";
+import { colorsOf } from "../show/palette.ts";
 import { copied, copyProgram } from "./clipboard.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
+import {
+  LINE_FILE,
+  LineCommand,
+  lineFacts,
+  type OwnLine,
+  readLineCommand,
+} from "./line-command.ts";
 import { noticeOf } from "./notice.ts";
 import { edited } from "./own-editor.ts";
+import { changesOf, colorChanges } from "./reload.ts";
 import {
   linksOn,
   type Preferences,
@@ -21,7 +33,7 @@ import {
   readTerminalSettings,
   type TerminalSettings,
 } from "./settings.ts";
-import { colorsOf } from "./theme.ts";
+import { readTheme } from "./theme-files.ts";
 import { View } from "./view.ts";
 
 /** So long a task that is stopped may take for its record before the program ends without it. */
@@ -46,14 +58,24 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const folder = textOf(given, "project");
   if (folder !== undefined && !(await isFolder(folder)))
     throw new UsageError(`${folder} is no folder`);
-  const terminal = await readTerminalSettings(kernel.appHome);
+  let terminal = await readTerminalSettings(kernel.appHome);
   const preferences = preferencesOf(given, io.env, terminal);
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View(undefined, languageOf(io.env));
   view.details = terminal.details;
-  view.links = linksOn(terminal.links, io.env);
+  view.vim = terminal.vim;
+  try {
+    view.palette = await readTheme(kernel.appHome, terminal.theme);
+  } catch (error) {
+    // Nobody is kept from their work by a color.
+    view.note(messageOf(error), "warn");
+  }
+  view.guesses = terminal.guess;
   const isPlain = given.plain || io.env.TERM === "dumb";
+  // A link is a sequence of signs, and here nothing but words is written.
+  view.links = !isPlain && linksOn(terminal.links, io.env);
+  let own = await readLineCommand(kernel.appHome);
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
   const desk = new Desk({
     io,
@@ -63,6 +85,31 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     folder,
     model: undefined,
     keys: terminal.keys,
+    reload: async () => {
+      const now = await readTerminalSettings(kernel.appHome);
+      const palette = await readTheme(kernel.appHome, now.theme);
+      // These commands count at once and stand in the file too.
+      const said = { details: view.details, vim: view.vim, guess: view.guesses };
+      const theme = view.palette?.name ?? "none";
+      const settings = [
+        ...changesOf({ ...terminal, ...said, theme }, now),
+        ...colorChanges(view.palette, palette),
+      ];
+      view.palette = palette;
+      terminal = now;
+      view.details = now.details;
+      view.vim = now.vim;
+      view.guesses = now.guess;
+      view.links = !isPlain && linksOn(now.links, io.env);
+      front.use?.(now, preferencesOf(given, io.env, now));
+      const [before, line] = [own, await readLineCommand(kernel.appHome)];
+      if (lineText(before) === lineText(line)) return { settings, keys: now.keys };
+      own = line;
+      await asks?.stop();
+      askForLine();
+      const another = { name: LINE_FILE, before: lineText(before), now: lineText(line) };
+      return { settings: [...settings, { ...another, isLater: false }], keys: now.keys };
+    },
     notify: (turn, elapsedMs) => {
       const text = noticeOf(
         {
@@ -85,6 +132,22 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
       }),
   });
   front.attach(desk);
+  let asks = null as LineCommand | null;
+  const askForLine = () => {
+    front.ownLine?.(null);
+    // Where no line can stand, nothing is started for one.
+    asks =
+      own === null || front.ownLine === undefined
+        ? null
+        : new LineCommand({
+            ...own,
+            env: io.env,
+            facts: () => lineFacts(desk),
+            onLine: (line) => front.ownLine?.(line),
+            onFault: (why) => view.note(why, "warn"),
+          });
+    asks?.start();
+  };
   let isEnding = false;
   const release = guard(
     { program: process, stdin: io.stdin, stdout: io.stdout, stderr: io.stderr },
@@ -97,22 +160,28 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   );
   try {
     front.start();
+    askForLine();
     void desk
       .open(textOf(given, "session"))
       .then(() => front.offer?.(desk.facts?.project?.ref.root ?? io.cwd))
       .catch((error: unknown) => end({ why: "broken", error }));
     const ending = await ended;
     isEnding = true;
+    void asks?.stop();
     if (ending.why !== "gone") await front.drain?.();
     front.stop();
     return await close(invocation, desk, ending, isHurried);
   } finally {
     front.stop();
+    await asks?.stop();
     // What was written to a terminal that has gone fails only now.
     await new Promise((done) => setImmediate(done));
     release();
   }
 }
+
+const lineText = (own: OwnLine | null): string =>
+  own === null ? "none" : `${oneLine(own.command, 200)} (${own.seconds} s)`;
 
 const isFolder = (path: string): Promise<boolean> =>
   stat(path).then(
@@ -128,10 +197,11 @@ type Opens = (
   end: (ending: End) => void,
 ) => Promise<Surface>;
 
-const plainOf: Opens = async ({ io }, _preferences, _own, view, end) => {
+const plainOf: Opens = async ({ io, given }, _preferences, _own, view, end) => {
   const { Plain } = await import("./plain.ts");
   const write = (text: string) => void io.stdout.write(text);
-  return new Plain({ stdin: io.stdin, write, view, onLeave: () => end({ why: "left" }) });
+  const onLeave = () => end({ why: "left" });
+  return new Plain({ stdin: io.stdin, write, view, isReader: given.reader, onLeave });
 };
 
 const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
@@ -193,6 +263,13 @@ async function close(
   } else if (task !== null && id === null) output.note("· nothing was begun");
   else if (task !== null && !isCut)
     output.note(`· the run goes on without this screen: ${BRAND.command} watch ${id}`);
+  const waits = desk.view.waiting.filter(({ kind }) => kind === "queue").length;
+  if (waits > 0)
+    output.note(
+      waits === 1
+        ? "· one message waits in this conversation, and nothing reads it before you go on with it"
+        : `· ${waits} messages wait in this conversation, and nothing reads them before you go on with it`,
+    );
   if (sessionId !== null) {
     const how = wayBack((await readNames(kernel.appHome)).get(sessionId), sessionId);
     output.note(`· to go on with this conversation: ${BRAND.command} tui --session ${how}`);

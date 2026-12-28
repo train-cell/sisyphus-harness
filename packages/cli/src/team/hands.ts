@@ -3,10 +3,11 @@
  * contract of its own, below the run that leads the task, so the kernel holds it inside of the rights and the limits of that one (decision
  * D32). Everything that it may do is decided as always, and its questions come to the same person.
  */
-import { readProject } from "@harness/importers";
+import { type ProjectSetup, readProject } from "@harness/importers";
 import type { Ended, Errand, Hands, Listening } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import {
+  type AttemptUse,
   Cancelled,
   type NewEvent,
   type RunGrant,
@@ -19,6 +20,7 @@ import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
 import { ABOVE_ENDED, followerOf } from "../runs.ts";
 import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
+import type { Aim } from "../work/aim.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import type { Caps } from "../work/budget.ts";
@@ -44,6 +46,7 @@ export type Around = Pick<
   | "own"
   | "hookFolders"
   | "asking"
+  | "folder"
   | "note"
   | "preference"
   | "effort"
@@ -51,6 +54,9 @@ export type Around = Pick<
   | "parts"
   | "allOff"
   | "staysHome"
+  | "setOnce"
+  | "waits"
+  | "servers"
 >;
 
 export interface HandsOptions {
@@ -68,12 +74,20 @@ export interface HandsOptions {
   readonly until: number | null;
   /** Less than the run that leads the task has, for each agent. */
   readonly caps?: Partial<Caps>;
+  /** Only tools of these kinds, for a helper whose file says so. */
+  readonly kinds?: readonly TaskContract["tool_classes"][number][];
+  /** The agent sees its order and nothing else: no words of the project or of the person, no notes, no skill and no state of git. */
+  readonly seesOnlyItsGoal?: true;
   readonly guard: Pick<HelperGuard, "start" | "stop">;
   readonly rooms: Pick<Rooms, "at">;
   /** The last entry of the conversation before the task, or null when the task has begun it. */
   readonly talk: string | null;
+  /** The goal of the conversation of the person. Absent for a helper that a model has asked: it has its own order. */
+  readonly aim?: Aim | null;
   /** Tells whoever follows the task. */
   readonly tell: (event: NewEvent) => Promise<unknown>;
+  /** Hears what each request of an agent has used. */
+  readonly used?: (use: AttemptUse) => void;
 }
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
@@ -213,7 +227,7 @@ export class KernelHands implements Hands {
     sessionId: string,
     project: Awaited<ReturnType<typeof projectAt>>,
   ): TaskContract {
-    const { lead, until } = this.#options;
+    const { lead, until, kinds } = this.#options;
     const { mode, privacy, caps, tool_classes, deadline_utc } = lead.contract;
     const isPlan = scope.length === 0;
     // The checks and the tools of an evaluation are those of a copy.
@@ -233,7 +247,10 @@ export class KernelHands implements Hands {
       mode: modeFor(scope, mode),
       // An agent asks no other agent.
       tool_classes: contract.tool_classes.filter(
-        (one) => one !== "agent" && tool_classes.includes(one),
+        (one) =>
+          one !== "agent" &&
+          tool_classes.includes(one) &&
+          (kinds === undefined || kinds.includes(one)),
       ),
       ...(deadline_utc === undefined ? {} : { deadline_utc }),
     };
@@ -301,7 +318,7 @@ export class KernelHands implements Hands {
     listening: Listening,
     signal: AbortSignal,
   ): Promise<WorkResult> {
-    const { around, system, rooms, tell } = this.#options;
+    const { around, system, rooms, tell, lead, aim = null, seesOnlyItsGoal } = this.#options;
     const {
       appHome,
       own,
@@ -313,9 +330,17 @@ export class KernelHands implements Hands {
       parts,
       allOff,
       staysHome,
+      servers,
+      setOnce,
+      folder: word,
     } = around;
-    const [model, setup] = [await this.#model(name), await readProject(folder)];
-    const history = await historyOf(system, grant.run.session_id, after);
+    const [model, found] = [await this.#model(name), await readProject(folder)];
+    const forAgent = (words: ProjectSetup): ProjectSetup => ({
+      ...words,
+      ...(hasServers ? {} : { servers: [] }),
+      ...(seesOnlyItsGoal === true ? { instructions: [], skills: [], commands: [] } : {}),
+    });
+    const history = await historyOf(system, grant.run, { after });
     const stop = new AbortController();
     const cancel = () => stop.abort(new Cancelled(LEAD_STOPPED));
     if (signal.aborted) cancel();
@@ -329,10 +354,15 @@ export class KernelHands implements Hands {
         ...(parts === undefined ? {} : { parts }),
         ...(allOff === undefined ? {} : { allOff }),
         ...(staysHome === undefined ? {} : { staysHome }),
+        ...(servers === undefined ? {} : { servers }),
+        ...(setOnce === undefined ? {} : { setOnce }),
+        ...(word === undefined ? {} : { folder: word }),
+        // Whoever works in the conversation of the person is the one who answers them.
+        aim: { aim, answersPerson: grant.run.session_id === lead.session_id },
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
-        setup: hasServers ? setup : { ...setup, servers: [] },
-        own: hasServers ? own : { ...own, servers: [] },
+        ...{ setup: forAgent(word?.allowed(found) ?? found), own: forAgent(own) },
+        ...(seesOnlyItsGoal === undefined ? {} : { seesOnlyItsGoal }),
         asking: { ...this.#asking, sitting: this.#sitting?.of(title) ?? null },
         note: (text) => note(`${title}: ${text}`),
         // Whoever follows the task sees the questions of its agents, and can answer them.
@@ -342,7 +372,10 @@ export class KernelHands implements Hands {
             payload: { ...event.payload, asked_by: title, below: grant.run.run_id },
           }),
         observe: (seen) => {
-          if (seen.kind === "event" && seen.event.payload.phase === "answer") listening.answered();
+          if (seen.kind !== "event") return;
+          const { phase, use } = seen.event.payload;
+          if (phase === "answer") listening.answered();
+          if (phase === "answer" || phase === "retry") this.#options.used?.(use as AttemptUse);
         },
         ...(history === null ? {} : { history }),
         ...(route?.from === undefined ? {} : { from: route.from }),

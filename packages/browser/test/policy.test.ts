@@ -3,7 +3,7 @@
  * opens a connection; the browser tests show that the same decisions hold inside a real page.
  */
 import { describe, expect, it } from "vitest";
-import { decide, NOTHING_ALLOWED } from "../src/policy.ts";
+import { decide, decideName, NOTHING_ALLOWED } from "../src/policy.ts";
 
 describe("refusals of the address policy", () => {
   const refused: [string, string][] = [
@@ -91,5 +91,26 @@ describe("what is allowed", () => {
   it("refuses text that is not an address", () => {
     const answer = decide("not a url", NOTHING_ALLOWED);
     expect(answer.allowed).toBe(false);
+  });
+});
+
+describe("a name that only a proxy can look up", () => {
+  it.each([
+    "shop.example.com",
+    "a.b.example",
+    "xn--mxa.gr",
+    "my_site.example.com",
+    "1.example.com",
+  ])("may be one of the internet: %s", (host) =>
+    expect(decideName(host)).toEqual({ allowed: true }),
+  );
+
+  it.each([
+    ...["wiki", "", "a..b.com", ".example.com", "-a.example.com", "a.example.123"],
+    ...["db.internal", "nas.home.arpa", "1.0.0.127.in-addr.arpa", "x.LAN", "x.corp", "x.onion"],
+    ...["printer.local", "app.localhost", "x.test", "x.invalid", "x.localdomain"],
+    ...[`${"a".repeat(64)}.example.com`, `${"a.".repeat(130)}com`],
+  ])("may lead to an inside, or is no name: %s", (host) => {
+    expect(decideName(host)).toMatchObject({ allowed: false });
   });
 });

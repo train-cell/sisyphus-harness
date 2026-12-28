@@ -101,6 +101,12 @@ export const useSettingsWords = wordsOf(
       no: "No",
       profileNote:
         "A profile says how the harness works best with a model, and it comes from measuring the model. A measurement sends real requests, so with a paid model it costs money. Type this in the terminal to measure one:",
+      alsoCalled: (names: string) => `Also called ${names}`,
+      nameWaits: (name: string, model: string) =>
+        `The name ${name} waits for ${model}, which is not here any more`,
+      namesBroken: "The second names cannot be read",
+      namesAbout:
+        "A model can have a second name that is shorter to type. You give it one in the terminal:",
       defaultChoose: "Default model",
       defaultAbout: "The default is used when a run does not name a model.",
       defaultNow: (model: string) => `Now: ${model}`,
@@ -211,6 +217,7 @@ export const useSettingsWords = wordsOf(
           feeds: "Public lists of releases",
           allowed_hosts: "Only the hosts that you allow in a run",
           stored_computers: "Only the computers that you have stored as a place",
+          repository: "Only the address of the repository that you name",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -241,11 +248,23 @@ export const useSettingsWords = wordsOf(
               "What a run gives to a tool of that server. The run asks you before the first use.",
             off: "Take the server out on the page of the tool servers.",
           },
+          tool_server_sign_in: {
+            title: "Sign-in at a tool server",
+            sends:
+              "The name of this program and the rights that you want there, after your yes. You sign in on a page of your browser, and its answer comes back to this computer. The kernel renews the token later.",
+            off: "Do not run the command. What it has kept goes with `mcp signout`.",
+          },
           tool_programs: {
             title: "Tool servers that are a program",
             sends:
               "The harness sends nothing out here. But such a program is made by somebody else and works like any program of yours: the harness does not hold it back.",
             off: "Take the server out on the page of the tool servers.",
+          },
+          plugin_address: {
+            title: "Plugins from an address",
+            sends:
+              "The address that you name, to its own server, after your yes. Git on this computer asks for it without your settings and passwords. With an address of ssh your agent answers for you. `plugin updates` and `plugin update` ask there again, and only when you call them.",
+            off: "Do not run the command. What has come stays until you take the plugin out.",
           },
           model_facts: {
             title: "Questions about a local model",
@@ -272,7 +291,7 @@ export const useSettingsWords = wordsOf(
           trace_export: {
             title: "Steps of a run for your own collector (OTLP)",
             sends:
-              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.",
+              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.",
             off: "Take the address out of the telemetry file.",
           },
           whatsapp: {
@@ -549,6 +568,27 @@ export const useSettingsWords = wordsOf(
       measureAbout: "You cannot ask for a new measurement from here yet.",
       tokens: (count: string) => `${count} tokens`,
     },
+    permissions: {
+      title: "Rules and folders",
+      about:
+        "What you have allowed or refused for good. It counts from one task to the next until you take it back, and this page only shows it. What a rule allows still runs in the sandbox.",
+      rules: "Your permission rules",
+      noRules:
+        "You have none, so the rules of the program count. At a question about a command you can say yes to all commands like it, and then its rule stands here.",
+      decisions: { allow: "Allowed", ask: "You are asked", deny: "Refused" } as Readonly<
+        Record<string, string>
+      >,
+      saidOn: (day: string) => `You said yes to it at a question, on ${day}.`,
+      byHand: "You have written this rule yourself, in config/rules.toml. Change it there.",
+      takeBack: "This line in a terminal takes it back:",
+      folders: "What your project folders may start",
+      noFolders:
+        "You were not asked about any folder yet. It happens before the first task that would start the tests of a folder without a question.",
+      answers: { yes: "Yes, as it was then", no: "No: tasks work without them" },
+      tests: "Tests",
+      server: (name: string) => `Server ${name}`,
+      changed: "It is another one since. You are asked again",
+    },
     hooks: {
       title: "Hooks",
       about:
@@ -685,6 +725,8 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        servers: "Tool servers",
+        network: "Network",
         tokens: "Count of tokens",
         models: "Models",
         ability: "Its changes here",
@@ -1181,6 +1223,11 @@ export const useSettingsWords = wordsOf(
       no: "Όχι",
       profileNote:
         "Το προφίλ λέει πώς δουλεύει καλύτερα το harness με ένα μοντέλο, και βγαίνει από μια μέτρηση. Η μέτρηση στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Για να μετρήσεις ένα, γράψε αυτό στο τερματικό:",
+      alsoCalled: (names) => `Λέγεται και ${names}`,
+      nameWaits: (name, model) => `Το όνομα ${name} περιμένει το ${model}, που δεν είναι πια εδώ`,
+      namesBroken: "Τα δεύτερα ονόματα δεν διαβάζονται",
+      namesAbout:
+        "Ένα μοντέλο μπορεί να έχει και δεύτερο όνομα, πιο σύντομο για το πληκτρολόγιο. Του το δίνεις στο τερματικό:",
       defaultChoose: "Προεπιλεγμένο μοντέλο",
       defaultAbout: "Χρησιμοποιείται όταν μια εκτέλεση δεν λέει ποιο μοντέλο θέλει.",
       defaultNow: (model) => `Τώρα: ${model}`,
@@ -1294,6 +1341,7 @@ export const useSettingsWords = wordsOf(
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
           allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
           stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
+          repository: "Μόνο τη διεύθυνση του αποθετηρίου που ονομάζεις",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1324,11 +1372,23 @@ export const useSettingsWords = wordsOf(
             sends: "Όσα δίνει μια εκτέλεση σε ένα εργαλείο του. Πριν από την πρώτη χρήση σε ρωτά.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
           },
+          tool_server_sign_in: {
+            title: "Σύνδεση σε διακομιστή εργαλείων",
+            sends:
+              "Το όνομα αυτού του προγράμματος και τα δικαιώματα που θέλεις εκεί, αφού πεις ναι. Συνδέεσαι σε μια σελίδα του browser σου, και η απάντησή της γυρίζει σε αυτόν τον υπολογιστή. Αργότερα ο πυρήνας ανανεώνει το διακριτικό.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει κρατηθεί σβήνει με `mcp signout`.",
+          },
           tool_programs: {
             title: "Διακομιστές εργαλείων που είναι πρόγραμμα",
             sends:
               "Εδώ το harness δεν στέλνει τίποτα έξω. Όμως ένα τέτοιο πρόγραμμα το έφτιαξε κάποιος άλλος και δουλεύει όπως κάθε πρόγραμμά σου: το harness δεν το περιορίζει.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          plugin_address: {
+            title: "Πρόσθετα από μια διεύθυνση",
+            sends:
+              "Τη διεύθυνση που ονομάζεις, στον δικό της διακομιστή, αφού πεις ναι. Τη ζητά το git αυτού του υπολογιστή, χωρίς τις ρυθμίσεις και τους κωδικούς σου. Σε διεύθυνση ssh απαντά για σένα ο agent των κλειδιών σου. Οι εντολές `plugin updates` και `plugin update` ρωτούν ξανά εκεί, και μόνο όταν τις τρέξεις.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει έρθει μένει, ώσπου να βγάλεις το πρόσθετο.",
           },
           model_facts: {
             title: "Ερωτήσεις για ένα τοπικό μοντέλο",
@@ -1356,7 +1416,7 @@ export const useSettingsWords = wordsOf(
           trace_export: {
             title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)",
             sends:
-              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου, κανένα όνομα αρχείου και κανένα κλειδί.",
+              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου και κανένα όνομα αρχείου. Κλειδί πάει μαζί μόνο αν έχεις ορίσει ένα για αυτόν τον συλλέκτη.",
             off: "Βγάλε τη διεύθυνση από το αρχείο telemetry.",
           },
           whatsapp: {
@@ -1638,6 +1698,27 @@ export const useSettingsWords = wordsOf(
       measureAbout: "Από εδώ δεν μπορείς ακόμη να ζητήσεις νέα μέτρηση.",
       tokens: (count: string) => `${count} tokens`,
     },
+    permissions: {
+      title: "Κανόνες και φάκελοι",
+      about:
+        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω, και αυτή η σελίδα μόνο το δείχνει. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
+      rules: "Οι κανόνες σου",
+      noRules:
+        "Δεν έχεις κανέναν, άρα ισχύουν οι κανόνες του προγράμματος. Σε μια ερώτηση για εντολή μπορείς να πεις ναι σε κάθε τέτοια εντολή, και τότε ο κανόνας της φαίνεται εδώ.",
+      decisions: { allow: "Επιτρέπεται", ask: "Σε ρωτά", deny: "Απαγορεύεται" } as Readonly<
+        Record<string, string>
+      >,
+      saidOn: (day: string) => `Είπες ναι σε αυτό σε μια ερώτηση, στις ${day}.`,
+      byHand: "Αυτόν τον κανόνα τον έγραψες εσύ, στο config/rules.toml. Άλλαξέ τον εκεί.",
+      takeBack: "Αυτή η γραμμή σε τερματικό το παίρνει πίσω:",
+      folders: "Τι μπορούν να ξεκινούν οι φάκελοι των project σου",
+      noFolders:
+        "Δεν ρωτήθηκες ακόμα για κανέναν φάκελο. Γίνεται πριν από την πρώτη εργασία που θα ξεκινούσε τα τεστ ενός φακέλου χωρίς ερώτηση.",
+      answers: { yes: "Ναι, όπως ήταν τότε", no: "Όχι: οι εργασίες γίνονται χωρίς αυτά" },
+      tests: "Τεστ",
+      server: (name: string) => `Server ${name}`,
+      changed: "Άλλαξε από τότε. Σε ξαναρωτά",
+    },
     hooks: {
       title: "Έλεγχοι (hooks)",
       about:
@@ -1775,6 +1856,8 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        servers: "Διακομιστές εργαλείων",
+        network: "Δίκτυο",
         tokens: "Μέτρηση των tokens",
         models: "Μοντέλα",
         ability: "Αλλαγές που μπορεί να προτείνει",
@@ -1818,6 +1901,11 @@ export const useSettingsWords = wordsOf(
         "home.not_folder.next": "Πήγαινε εκείνο το αρχείο αλλού.",
         "home.open_to_others": "Μπορούν να τον δουν κι άλλοι χρήστες αυτού του υπολογιστή.",
         "home.open_to_others.next": "Κλείσε τον για τους άλλους με αυτή την εντολή.",
+        "home.closed":
+          "Ένα κομμάτι του είναι κλειστό για το πρόγραμμα, οπότε δεν κρατά τίποτα νέο.",
+        "home.closed.next": "Άνοιξέ το με αυτή την εντολή.",
+        "home.only_reads": "Ο δίσκος του μόνο διαβάζεται, οπότε δεν κρατά τίποτα νέο.",
+        "home.only_reads.next": "Κάνε τον δίσκο να γράφεται ξανά.",
         "home.private": "Είναι μόνο για σένα.",
         "space.ok": "Φτάνει.",
         "space.low": "Είναι λίγος.",
@@ -1845,6 +1933,26 @@ export const useSettingsWords = wordsOf(
         "own_parts.in_order": "Είναι σε τάξη.",
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
+        "servers.npx":
+          "Το npx κοιτά πρώτα μέσα στο έργο, άρα αρχεία ενός έργου μπορούν να ορίσουν ποιο πρόγραμμα ξεκινά.",
+        "servers.npx.next":
+          "Γράψε --prefix=/ αμέσως μετά το npx ή το npm στο config/mcp.json, εκτός αν ο διακομιστής χρειάζεται πακέτο ή αποθετήριο πακέτων του έργου.",
+        "network.wrong":
+          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε δεν ρωτιέται κανένας πάροχος αλλού, καμία σελίδα, καμία αναζήτηση και κανένας διακομιστής εργαλείων αλλού.",
+        "network.wrong.next":
+          "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
+        "network.proxy":
+          "Πάροχοι, σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων με διεύθυνση περνούν από τον διαμεσολαβητή (proxy) σου.",
+        "network.password":
+          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων χωρίς σύνδεση όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
+        "network.key":
+          "Ο διαμεσολαβητής (proxy) σου θέλει κωδικό, και το κλειδί που ονομάζει το password_key δεν είναι αποθηκευμένο. Ως τότε κανένας πάροχος αλλού δεν ρωτιέται.",
+        "network.key.next": "Αποθήκευσε το κλειδί με αυτή την εντολή, με το ίδιο όνομα.",
+        "network.environment":
+          "Το περιβάλλον ορίζει έναν διαμεσολαβητή (proxy), και δεν χρησιμοποιείται.",
+        "network.environment.next":
+          'Αν τον χρειάζεσαι, γράψε {"proxy": "http://HOST:PORT"} στο config/network.json του φακέλου της εφαρμογής.',
+        "network.certificates": "Τα πιστοποιητικά της εταιρείας σου μετράνε μαζί με τα άλλα.",
         "models.chosen": "Έχεις διαλέξει μοντέλο.",
         "models.none_chosen": "Υπάρχουν μοντέλα, αλλά δεν έχεις διαλέξει ποιο θα δουλεύει.",
         "models.none_chosen.next": "Διάλεξε ένα με αυτή την εντολή.",

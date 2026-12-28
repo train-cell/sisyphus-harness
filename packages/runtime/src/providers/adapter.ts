@@ -14,19 +14,19 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
-import { retryAfterMs } from "../retry/retry-after.ts";
+import { retryAfterMs, saysFinal } from "../retry/retry-after.ts";
 import { type Tied, withBoundThinking } from "./bound.ts";
 import type { CredentialBroker } from "./credentials.ts";
 import { EFFORT_LEVELS } from "./effort.ts";
 import { compatOf, habitsOf, withSignatures } from "./habits.ts";
 import { CLOSED_THINKING, withBoundReasoning } from "./reasoning.ts";
 import { ResponsesWire } from "./responses-wire.ts";
+import { isLoopback } from "./this-computer.ts";
 import {
   type Carrier,
   endpointUrl,
   type FetchFunction,
   guardedFetch,
-  isLoopback,
   NO_KEY,
   type SentRequest,
 } from "./transport.ts";
@@ -157,7 +157,8 @@ const OPENAI: DialectParts = {
 /**
  * The body without a word that the harness does not mean. The provider keeps nothing. The vendor client asks for a summary of the thinking,
  * which nobody here would read and which some owners get only after they have shown who they are. The closed thinking is asked for only where
- * a level of effort is named, because a model that does not think refuses a request that asks for its thinking.
+ * a level of effort is named: OpenAI gives it without the word too (`reasoning.ts`), and of a model that does not think it is known from reports
+ * of others that it refuses the word.
  */
 function plainly({ reasoning, include: _theirs, ...body }: Body): Body {
   const effort = fields(reasoning)?.effort;
@@ -211,7 +212,8 @@ const ANTHROPIC: DialectParts = {
       {
         ...modelOf("anthropic-messages", model, provider, baseUrl),
         // A thread keeps the conversation on the server, so the request would no longer show what the model reads.
-        // Its models that take an effort choose by themselves when they think (platform.claude.com, "Effort").
+        // Its models that take an effort choose by themselves when they think. Only Claude Opus 4.5 does not, and it is on its way out
+        // (https://platform.claude.com/docs/en/build-with-claude/effort, read on 2026-12-28).
         compat: { supportsMessageThreads: false, forceAdaptiveThinking: true },
       },
       context,
@@ -317,7 +319,10 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       identity: { attribution: null },
       onPayload: admit,
       onResponse: (answer) => {
-        http = { status: answer.status, retryAfterMs: retryAfterMs(answer.headers, now()) };
+        http = {
+          ...{ status: answer.status, retryAfterMs: retryAfterMs(answer.headers, now()) },
+          ...(saysFinal(answer.headers) ? { isFinal: true } : {}),
+        };
       },
       onProviderStreamEvent: (event) => {
         if (waiting !== null) void options.onBegun?.(waiting);

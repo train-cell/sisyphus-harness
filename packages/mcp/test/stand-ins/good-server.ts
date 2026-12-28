@@ -29,22 +29,32 @@ export function goodServer(behavior: Behavior): Server {
   if (offers.includes("resources")) {
     server.setRequestHandler(ListResourcesRequestSchema, async () => {
       log(behavior, { method: "resources/list" });
-      return { resources: [...RESOURCES] } as never;
+      const more = Object.keys(behavior.more ?? {}).map((uri) => ({ uri, name: uri }));
+      return { resources: [...RESOURCES, ...more] } as never;
     });
     server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
       log(behavior, { method: "resources/read", params: { uri: params.uri } });
-      const text = RESOURCE_TEXTS[params.uri];
+      const text = behavior.more?.[params.uri] ?? RESOURCE_TEXTS[params.uri];
       if (text === undefined) throw new McpError(-32002, "Resource not found", { uri: params.uri });
       return { contents: [{ uri: params.uri, mimeType: "text/plain", text }] };
     });
   }
   if (offers.includes("prompts")) {
-    server.setRequestHandler(ListPromptsRequestSchema, async () => {
+    server.setRequestHandler(ListPromptsRequestSchema, async ({ params }) => {
       log(behavior, { method: "prompts/list" });
-      return { prompts: [...PROMPTS] } as never;
+      const { promptPages: pages = [PROMPTS], endless = false, results = {} } = behavior;
+      if ("prompts/list" in results) return results["prompts/list"] as never;
+      const at = Number(params?.cursor ?? 0);
+      const next = endless ? (at + 1) % pages.length : at + 1;
+      return {
+        prompts: pages[at],
+        ...(next < pages.length ? { nextCursor: String(next) } : {}),
+      } as never;
     });
     server.setRequestHandler(GetPromptRequestSchema, async ({ params }) => {
       log(behavior, { method: "prompts/get", params: { name: params.name } });
+      const { results = {} } = behavior;
+      if ("prompts/get" in results) return results["prompts/get"] as never;
       const code = params.arguments?.code;
       if (params.name !== "review" || code === undefined)
         throw new McpError(-32602, "Missing required argument: code");
@@ -56,7 +66,7 @@ export function goodServer(behavior: Behavior): Server {
     log(behavior, { method: "tools/list" });
     return { tools } as never;
   });
-  server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, { signal, sendNotification }) => {
     const { name, arguments: given = {} } = request.params;
     log(behavior, { method: "tools/call", name, given });
     const say = (text: string) => ({ content: [{ type: "text" as const, text }] });
@@ -77,6 +87,25 @@ export function goodServer(behavior: Behavior): Server {
         });
       });
       return say("late");
+    }
+    if (name === "far") {
+      const progressToken = request.params._meta?.progressToken;
+      log(behavior, { method: "asked how far", params: { isAsked: progressToken !== undefined } });
+      const until = Date.now() + Number(given.ms ?? 0);
+      for (const params of (given.steps ?? []) as object[]) {
+        if (progressToken === undefined) break;
+        const said = { progressToken, ...params } as never;
+        await sendNotification({ method: "notifications/progress", params: said });
+      }
+      while (Date.now() < until && !signal.aborted) {
+        await new Promise((done) => setTimeout(done, 50));
+        if (given.goesOn === true)
+          await sendNotification({
+            method: "notifications/progress",
+            params: { progressToken: progressToken ?? 0, progress: Date.now() },
+          });
+      }
+      return say("arrived");
     }
     if (name === "environment")
       return say(JSON.stringify({ env: process.env, cwd: process.cwd() }));

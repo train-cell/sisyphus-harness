@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.overlay import Overlay
+from harness_evolve.overlay.checks import Trial
 from harness_evolve.overlay.names import BASE, BRANCH, KEPT, LEFT
 from harness_evolve.overlay.source import Source
 from harness_evolve.overlay.update import Wish, back, update
@@ -227,6 +229,23 @@ def test_a_red_check_changes_nothing_and_says_what_failed(place: Place) -> None:
     place.is_whole(place.updates()["commit"])
 
 
+def test_a_release_whose_program_does_not_start_changes_nothing(place: Place) -> None:
+    """Its own check is green, but no command of a person would work. So the demo is asked."""
+    place.repo.commit({"docs/δικό-μου.md": "κάτι\n"}, "Δικό μου")
+    broken = "throw new Error('nobody can start this');\n"
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη"), "packages/cli/src/bin.ts": broken})
+    failure = place.refuses("ERR_UPDATE_RED")
+    step, folder, *_ = failure.about
+    assert step == "demo"
+    said = (Path(folder) / "logs/demo/stderr").read_text(encoding="utf-8")
+    assert "nobody can start this" in said
+    # The next release starts, and comes in the ordinary way.
+    program = (place.repo.root / "packages/cli/src/bin.ts").read_text(encoding="utf-8")
+    place.releases("v3", {"packages/cli/src/bin.ts": program})
+    place.is_whole(place.updates()["commit"])
+    assert (place.repo.root / "docs/δικό-μου.md").read_text(encoding="utf-8") == "κάτι\n"
+
+
 def leaves_one(pid_file: Path) -> str:
     """What a check runs: a program in a session of its own, with its output closed, that goes on
     after the check has ended. Its number is written down for the test."""
@@ -256,6 +275,67 @@ def test_a_program_that_a_green_check_leaves_running_is_named_and_left_alone(
         if left is not None:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(left, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("ending", ["", "exit 1\n"], ids=["green", "red"])
+def test_a_program_that_a_check_leaves_running_in_our_home_is_ended(
+    place: Place, tmp_path: Path, ending: str
+) -> None:
+    """A program that starts others often gives them an environment of their own, with the home and
+    without what it does not know, such as the name of the step. That home goes with the update."""
+    pid_file = tmp_path / "left.pid"
+    waits = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(300)"
+    starts = (
+        "import os, subprocess, sys; "
+        "own = {k: v for k, v in os.environ.items() if k != 'HARNESS_UPDATE'}; "
+        "none = subprocess.DEVNULL; "
+        "subprocess.Popen([sys.executable, '-c', *sys.argv[1:]], env=own, start_new_session=True, "
+        "stdin=none, stdout=none, stderr=none)"
+    )
+    does = shlex.join([sys.executable, "-c", starts, waits, str(pid_file)])
+    until = f"while [ ! -s {shlex.quote(str(pid_file))} ]; do sleep 0.05; done\n"
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")}, f"{does}\n{until}{ending}")
+    left = None
+    try:
+        if ending:
+            place.refuses("ERR_UPDATE_RED")
+        else:
+            place.is_whole(place.updates()["commit"])
+        left = int(pid_file.read_text(encoding="utf-8"))
+        with pytest.raises(ProcessLookupError):
+            os.kill(left, 0)
+        left = None
+    finally:
+        if left is not None:
+            os.kill(left, signal.SIGKILL)
+
+
+def test_the_kernel_is_asked_while_the_checks_run(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real checks take hours. The kernel closes a connection that has asked nothing for five
+    minutes, and ends half an hour after its last one: at the end nobody could say any more whether
+    a run works here, and the hours were lost. Seen with the real kernel and its real times."""
+    kernel = place.bench.desk.system
+    said: list[str] = []
+    calls = kernel.call
+
+    def asked(method: str, *given: object, **more: object) -> object:
+        said.append(method)
+        return calls(method, *given, **more)  # type: ignore[arg-type]
+
+    # stands in: nothing. The real call goes on; its name is written down first.
+    monkeypatch.setattr(kernel, "call", asked)
+    monkeypatch.setattr("harness_evolve.overlay.update.AWAKE_EVERY_S", 0.1)
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")}, "sleep 1\n")
+    told = place.shows()
+    assert "kernel.ping" not in said
+    overlay = Overlay(place.repo.root, place.home, kernel, tells=said.append)
+    wish = Wish(str(place.public.root), place.bench.folder, onto=told["onto"], to=told["to"])
+    place.is_whole(update(overlay, wish)["commit"])
+    works = said[said.index("setup") : said.index("checked")]
+    assert works.count("kernel.ping") > 3
+    assert "kernel.ping" not in said[said.index("checked") :]
 
 
 def test_a_kill_in_the_middle_leaves_nothing_behind(place: Place) -> None:
@@ -449,6 +529,25 @@ def test_a_public_history_that_was_written_anew_is_no_obstacle(place: Place) -> 
     assert (repo.root / TEXT).read_text("utf-8") == text(_2="δική μου δεύτερη", _11="νέα ενδέκατη")
     said = place.overlay().stands()
     assert (said["base"], [one["title"] for one in said["own"]]) == (release, ["Δικό μου"])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
+def test_a_list_of_programs_that_nobody_may_read_is_a_refusal_and_no_crash(place: Place) -> None:
+    """Whoever types the command inside of a sandbox. An earlier update has left its folder, and
+    nobody can say then whether a program still works in it."""
+    left = Trial.new(place.home).folder
+    profile = '(version 1)(allow default)(deny sysctl-read (sysctl-name-prefix "kern.proc"))'
+    where = ["--app-home", str(place.home), "--checkout", str(place.repo.root)]
+    done = subprocess.run(
+        [
+            *("/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-m", "harness_evolve"),
+            *("overlay", "update", "--from", str(place.public.root), *where),
+        ],
+        cwd=PROJECT, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert (done.returncode, "Traceback" in done.stderr) == (1, False), done.stderr
+    assert json.loads(done.stdout)["code"] == "ERR_PROCESS_TABLE"
+    assert left.is_dir()
 
 
 def test_the_last_three_states_stay(place: Place) -> None:

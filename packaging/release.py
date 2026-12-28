@@ -308,8 +308,9 @@ def shipped(root: Path, parts: Parts) -> list[Shipped]:
         texts = []
         for file in sorted([*folder.glob("LICENSE*"), *(folder / "licenses").glob("*")]):
             texts.append((file.name, file.read_text(encoding="utf-8")))
-        licence = dist.metadata["License-Expression"] or dist.metadata["License"] or ""
-        found.append(Shipped("python", name, version, licence or "NOASSERTION", tuple(texts)))
+        said = dist.metadata.json
+        licence = str(said.get("license_expression") or said.get("license") or "NOASSERTION")
+        found.append(Shipped("python", name, version, licence, tuple(texts)))
     npm = {
         item.key: item
         for folder in (parts.modules, parts.page_modules)

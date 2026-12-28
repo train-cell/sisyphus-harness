@@ -1,26 +1,39 @@
 /** The receipt of a run in words (plan H1). What is not known is called unknown, never zero. */
-import { OPINION } from "@harness/orchestrator";
+import { isOpinion } from "@harness/orchestrator";
 import { BRAND, type ContractTypes } from "@harness/protocol";
+import type { NearLimit } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
+import { nextStep } from "./ended.ts";
 import { count, duration, fit, hung, type Look } from "./look.ts";
+import { nearText } from "./near.ts";
 
 export type Receipt = ContractTypes["ResultReceipt"];
 type Usage = ContractTypes["Usage"];
 
-export function receiptText(receipt: Receipt, look: Look): string {
+export function receiptText(
+  receipt: Receipt,
+  look: Look,
+  /** What the run has said about limits that came near. */
+  near: readonly NearLimit[] = [],
+): string {
   const { terminal_state: state, state_reason: reason } = receipt;
   const words = state.replaceAll("_", " ");
   const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
   const time = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
+  const next = nextStep(reason, look.language);
   const lines = [
     state === "succeeded" ? look.good(`✓ ${words}`) : look.bad(`✗ ${words}${why}`),
+    ...(next === null ? [] : [look.quiet(`  ${hung(next, look.width)}`)]),
     ...receipt.checks.map((check) => `  ${checkText(check, look)}`),
     ...wholeOutputOf(receipt).map((line) => look.quiet(fit(`    ${line}`, look.width))),
     ...receipt.outstanding_effects.map((effect) =>
       look.warn(fit(`  ! not known: ${effect.kind} ${effect.target}`, look.width)),
     ),
-    look.quiet(`  ${duration(time)} · ${usageText(receipt.usage)}`),
+    look.quiet(`  ${hung(`${duration(time)} · ${usageText(receipt.usage)}`, look.width)}`),
+    ...near.map((one) =>
+      look.warn(`  ${hung(`! ${nearText(one, look.language ?? "en")}`, look.width - 2, "    ")}`),
+    ),
   ];
   if (receipt.approvals.length > 0) {
     lines.push(look.quiet(`  ${count(receipt.approvals.length, "approval")} used`));
@@ -53,7 +66,7 @@ export function checkLine(
   before?: string,
 ): string {
   const line = `${signOf(outcome)} ${check_id}: ${detail}`;
-  return outcome === "passed" && check_id !== OPINION
+  return outcome === "passed" && !isOpinion(check_id)
     ? fit(line, width)
     : hung(line, width, before);
 }

@@ -352,6 +352,33 @@ fn a_redirect_is_not_followed_and_the_key_goes_nowhere_else() {
     assert!(elsewhere.got().is_empty());
 }
 
+/// Both are instructions to whoever asks again: how long to wait to the millisecond, and whether to ask again at all. They hold nothing of
+/// the owner, and what a provider writes into them goes through the redactor as in every header.
+#[test]
+fn what_a_provider_says_about_asking_again_comes_through_and_no_other_word_beside_it() {
+    let said = format!(
+        "Retry-After-Ms: 1500\r\nX-Should-Retry: false {key}\r\nx-should-retry-too: a\r\nretry-after-msx: b\r\nset-cookie: c={key}\r\nserver: d\r\n",
+        key = key()
+    );
+    let provider = Provider::saying(answer("429 Too Many", &said, "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&home, &mut worker, RUN, question("a"));
+    let (last, _) = read_all(&mut worker, RUN, &id);
+    assert_eq!(last["status"], json!(429));
+    assert_eq!(
+        last["headers"],
+        json!([
+            {"name": "content-type", "value": "application/json"},
+            {"name": "retry-after-ms", "value": "1500"},
+            {"name": "x-should-retry", "value": "false ***"},
+        ])
+    );
+}
+
 #[test]
 fn an_error_of_a_provider_comes_through_and_a_broken_answer_is_no_whole_one() {
     let provider = Provider::new(|got, mut stream| {

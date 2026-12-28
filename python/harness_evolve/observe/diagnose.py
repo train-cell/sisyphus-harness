@@ -76,6 +76,10 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_BROWSER_NO_PAGE", "ERR_BROWSER_ADDRESS"),
             # The same for the tool `web`, or it searches where nobody has set up a service.
             *("ERR_WEB_ADDRESS", "ERR_WEB_NO_SEARCH"),
+            # A commit in a form that the harness does not make, or with nothing in it.
+            "ERR_COMMIT_REFUSED",
+            # It has asked the person as often as one run may.
+            "ERR_ASKED_ENOUGH",
         }
     ),
     RETRIEVAL_FAILURE: frozenset(

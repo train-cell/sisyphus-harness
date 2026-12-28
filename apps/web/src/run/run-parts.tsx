@@ -11,13 +11,17 @@ import { Notice, Wrong } from "../ui/parts.tsx";
 import { firstLines, plain } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
 import { Activity } from "./activity.tsx";
+import { Agents } from "./agents.tsx";
 import { Changes } from "./changes.tsx";
 import { Checks } from "./checks.tsx";
 import { type Followed, useDiff } from "./data.ts";
 import { useDeciding } from "./decide.ts";
 import { Details } from "./details.tsx";
+import { Made } from "./made.tsx";
 import { endOf, yoursOf } from "./proof.ts";
 import { Questions } from "./question.tsx";
+import { goneRunOf } from "./states.ts";
+import { Steps } from "./steps.tsx";
 import { useTold } from "./told.ts";
 import { Trouble } from "./trouble.tsx";
 import { Unread } from "./unread.tsx";
@@ -62,11 +66,17 @@ export function useRunParts(given: Given) {
         isAsked={(approval) => open.some(({ question }) => question.approval_id === approval)}
       />
     ),
-    /** What a person has written and nobody has read: words that came too late, and comments on any line of the run. It stands beside every tab. */
+    /** How far the work is and who helps with it, and what a person has written and nobody has read: words that came too late, and comments on any line of the run. It stands beside every tab. */
     pending: (
       <>
+        <Steps steps={timeline.steps} />
+        <Agents run={run} />
         <Unread run={run} onBegun={onBegun} />
-        <PendingForRun sessionId={run.session_id} isAtWork={run.receipt === undefined} />
+        <PendingForRun
+          sessionId={run.session_id}
+          isAtWork={run.receipt === undefined}
+          isGone={goneRunOf(view) !== null}
+        />
       </>
     ),
     questions: (
@@ -78,6 +88,7 @@ export function useRunParts(given: Given) {
           checks={checks}
           files={diff.data?.files.length ?? null}
           now={approvals.now}
+          always={approvals.always}
           onSeeChanges={() => {
             // Drawn at once, because only the tab that is chosen takes the focus.
             flushSync(() => onPanel("changes"));
@@ -95,7 +106,12 @@ export function useRunParts(given: Given) {
             {diff.data !== undefined && <Count of={diff.data.files.length} />}
           </>
         ),
-        content: <Changes diff={diff} run={run} />,
+        content: (
+          <div className="space-y-6">
+            <Made runId={run.run_id} files={followed.files} />
+            <Changes diff={diff} run={run} />
+          </div>
+        ),
       },
       {
         name: "checks",

@@ -11,7 +11,7 @@ import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, dataOf, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
 import { proposeJob } from "../../../packages/gateways/test/whatsapp/cards.ts";
 import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
-import { phoneIn, smallControls } from "./support/phone.ts";
+import { phoneIn, smallControls, TRUSTING } from "./support/phone.ts";
 
 const SECRET = "kept-only-by-the-kernel-4471";
 const IN_TIME = { timeout: 15_000 };
@@ -45,7 +45,7 @@ async function swipe(
 
 test.describe("the questions on a phone", () => {
   test.use({
-    ignoreHTTPSErrors: true,
+    ...TRUSTING,
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
@@ -321,7 +321,7 @@ test.describe("the questions on a phone", () => {
   }) => {
     // Two browsers, because a browser has one cookie for the server, as a phone has.
     const elsewhere = await browser.newContext({
-      ignoreHTTPSErrors: true,
+      ...TRUSTING,
       viewport: { width: 390, height: 844 },
     });
     const [first, second] = [

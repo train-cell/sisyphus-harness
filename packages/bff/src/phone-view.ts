@@ -73,12 +73,18 @@ const PHASES: Readonly<Record<string, Names>> = {
   asks: ["question", "choices"],
   resumed: ["drop_text"],
   answer: ["refused"],
-  retry: ["drop_text", "reason"],
+  retry: ["drop_text", "reason", "until", "pictures_left"],
+  // The names as the person wrote them, and why one of them did not go along.
+  attached: ["went", "stayed"],
+  // How near, and nothing of how much it is.
+  near_limit: ["limit", "percent"],
   input: ["delivers", "role"],
   prompt_refused: ["delivers", "reason"],
   run_refused: ["reason"],
   inside_call: ["parent", "inside", "tool", "summary"],
   inside_result: ["parent", "inside", "tool", "ok", "code"],
+  // How far, and none of the words of a server: they can name a folder.
+  call_progress: ["turn", "call", "parent", "inside", "tool", "done", "of"],
   check: ["check_id", "outcome", "required"],
   repair: ["round"],
 };

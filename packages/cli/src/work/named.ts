@@ -6,16 +6,17 @@ import {
   type FoundCommand,
   type FoundSkill,
   type ProjectSetup,
+  readOwn,
+  readProject,
   skillText,
   withArguments,
 } from "@harness/importers";
+import { namesIn } from "@harness/mcp";
 import { UsageError } from "../errors.ts";
+import { withoutPictures } from "./pasted.ts";
 
 /** An accent can be a sign of its own (`\p{M}`). */
 const CALL = /^\/(?:(own|project):)?([\p{L}\p{N}_][\p{L}\p{M}\p{N}_.:-]*)(?:\s+(.*))?$/su;
-
-/** `server:prompt`: a name that no command or skill of the project has may be a prompt of a server (plan M1.5). The run decides about it. */
-const SERVER_PROMPT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,30}:[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/;
 
 /** Whether a goal names a text. One that does has its instructions already. */
 export const isCall = (goal: string): boolean => CALL.test(goal);
@@ -37,7 +38,19 @@ export interface Spelled {
   readonly from: string | null;
 }
 
-export async function spelledOut(goal: string, project: Home, own: Home): Promise<Spelled> {
+/** Which servers the run of these words has. */
+export interface ServersOfRun {
+  /** Why it has none at all. Null when it has them. */
+  readonly none: string | null;
+  readonly off: readonly string[];
+}
+
+export async function spelledOut(
+  goal: string,
+  project: Home,
+  own: Home,
+  servers: ServersOfRun = { none: null, off: [] },
+): Promise<Spelled> {
   const [, wanted, typed = "", words = ""] = CALL.exec(goal) ?? [];
   if (typed === "") return { goal, from: null };
   const name = typed.normalize("NFC");
@@ -45,7 +58,7 @@ export async function spelledOut(goal: string, project: Home, own: Home): Promis
   const found = homes.flatMap((home) => oneOf(home, name));
   const [first, second] = found;
   if (first === undefined) {
-    if (wanted === undefined && SERVER_PROMPT.test(name)) return { goal, from: null };
+    if (wanted === undefined && isOfServer(goal, name, homes, servers)) return { goal, from: null };
     throw new UsageError(nothing(name, homes));
   }
   if (second !== undefined && second.thing.sha256 !== first.thing.sha256) {
@@ -54,6 +67,39 @@ export async function spelledOut(goal: string, project: Home, own: Home): Promis
     );
   }
   return { goal: `${goal}\n\n${await textFor(first, words)}`, from: placeOf(first) };
+}
+
+/**
+ * `server:name`: a prompt or a skill of a server that is set up here (plan M1.5). Only the server knows its names, so the run asks it. What is
+ * known before is told before: nothing is paid for words that no run can fill.
+ */
+function isOfServer(
+  goal: string,
+  name: string,
+  homes: readonly Home[],
+  { none, off }: ServersOfRun,
+): boolean {
+  const names = homes.flatMap(({ setup }) => setup.servers.map(({ settings }) => settings.name));
+  const { start } = namesIn(goal, names);
+  if (start === null) return false;
+  const why = off.includes(start.server) ? `the server ${start.server} is off for this run` : none;
+  if (why !== null) throw new UsageError(`${why}, so /${name} is not there`);
+  return true;
+}
+
+/** `/NAME` as the text of the project or of the person that has this name. */
+export async function spelledIn(
+  text: string,
+  root: string,
+  appHome: string,
+  servers?: ServersOfRun,
+): Promise<Spelled> {
+  return spelledOut(
+    text,
+    { name: "project", root, setup: await readProject(root) },
+    { name: "own", root: appHome, setup: await readOwn(appHome) },
+    servers,
+  );
 }
 
 /** A command before a skill, as a person who writes a command for a skill wants it. */
@@ -70,7 +116,7 @@ const placeOf = ({ home, thing }: Named): string =>
   `${isCommand(thing) ? thing.path : thing.folder} (${home.name === "own" ? "your own" : "of the project"})`;
 
 async function textFor({ home, thing }: Named, words: string): Promise<string> {
-  if (isCommand(thing)) return withArguments(thing, words);
+  if (isCommand(thing)) return withArguments({ body: withoutPictures(thing.body) }, words);
   const text = await skillText(home.root, thing);
   if (text === null)
     throw new UsageError(`the skill ${thing.name} has changed just now. Try again`);
@@ -79,7 +125,7 @@ async function textFor({ home, thing }: Named, words: string): Promise<string> {
       ? "Its other files cannot be read here."
       : `Its other files are in ${thing.folder}.`;
   return withArguments(
-    { body: `Use the skill "${thing.name}" for this. ${where}\n\n${text}` },
+    { body: `Use the skill "${thing.name}" for this. ${where}\n\n${withoutPictures(text)}` },
     words,
   );
 }

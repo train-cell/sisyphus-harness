@@ -3,6 +3,7 @@
  * It draws nothing. A task goes through the same commands as on the command line (`run`, `resume`), so both do exactly the same.
  */
 import { resolve } from "node:path";
+import type { RunSummary } from "@harness/protocol";
 import { SessionMessages } from "@harness/runtime";
 import { oneLine, visible } from "@harness/tools/text";
 import { readArguments } from "../arguments.ts";
@@ -11,18 +12,27 @@ import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
+import { inTurn } from "../in-turn.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
-import { findRun, hasEnded, shortId } from "../runs.ts";
+import { findRun, hasEnded, isCommandOfPerson, shortId } from "../runs.ts";
 import { NO_ANSWER } from "../show/asked.ts";
-import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
+import type { Copy } from "../work/copy.ts";
+import { getReady, type Places } from "../work/copy-command.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
-import { type Bang, bangOf, personCommand } from "../work/person-command.ts";
+import {
+  type Bang,
+  bangOf,
+  type CommandBefore,
+  commandsBefore,
+  personCommand,
+} from "../work/person-command.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { Aftermath } from "./aftermath.ts";
 import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts";
@@ -31,43 +41,76 @@ import type { Copied } from "./clipboard.ts";
 import { findConversation } from "./conversation.ts";
 import { typedBefore } from "./earlier.ts";
 import type { Facts } from "./facts.ts";
+import { guessNext } from "./guess.ts";
+import { Inside } from "./helpers.ts";
 import { startNext } from "./next.ts";
 import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
+import { Pictures } from "./paste.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
-import { type Act, DEFAULTS } from "./settings.ts";
-import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
+import type { Changed, Reloaded } from "./reload.ts";
+import {
+  type Act,
+  DEFAULTS,
+  type Preferences,
+  TERMINAL_FILE,
+  type TerminalSettings,
+} from "./settings.ts";
+import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
+import { Speech } from "./speech.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
+import type { Theme } from "./theme.ts";
 import type { Tone, View } from "./view.ts";
-import { spelledIn, textsOf } from "./words.ts";
+import { NO_SERVERS, spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
 export interface Front {
   /** Columns and colors for the text that a command writes. */
-  look(): Look;
+  look(): Theme;
   readonly ask: Ask;
   /** Gives words back to the line that they were typed in. */
   putBack(text: string): void;
+  /** Words that the person has said: they go where the person writes. Without it they come as `putBack` gives them. */
+  takeWords?(text: string): void;
+  /** The mark of a picture goes where the person writes. Without it no line shows one, and it waits for the next message. */
+  takePicture?(mark: string): void;
   /** Opens or closes the changes of one file, or of all. */
   toggleChanges(path: string | null): void;
   /** Something beside the view is another one now. */
   changed(): void;
   /** The person wants to leave. */
   leave(): void;
+  /** A guess of the next words can stand in its empty line. Where it cannot, nobody pays for one. */
+  readonly takesGuess?: boolean;
   /** Reads what Tab can complete in this project. */
   offer?(root: string): Promise<void>;
+  /** One line of a command of the person, at the bottom. Null takes it away. */
+  ownLine?(line: string | null): void;
+  /** From now on these settings count, as far as the terminal can still change. */
+  use?(own: TerminalSettings, preferences: Preferences): void;
 }
 
 /** What a front reads of the desk, and what its keys do there. */
 export type SeenDesk = Pick<
   Desk,
-  "facts" | "place" | "caps" | "submit" | "answerAsked" | "queue" | "stop" | "completions" | "typed"
+  | "facts"
+  | "place"
+  | "caps"
+  | "submit"
+  | "answerAsked"
+  | "queue"
+  | "stop"
+  | "completions"
+  | "typed"
+  | "dropGuess"
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
+  readonly speech?: Pick<Speech, "drop" | "now" | "press">;
+  readonly leadBack?: Desk["leadBack"];
 };
 
 /** The reason of a run that was refused more money or tokens, by its own limit or by the one of the day or the month. */
@@ -86,6 +129,11 @@ export interface DeskOptions {
   readonly pauses?: Pauses | undefined;
   /** The key of each act of the screen. The keys of the file, or the ones that the program has. */
   readonly keys?: Readonly<Record<Act, string>> | undefined;
+  /** Reads the settings of the terminal anew and lets them count. */
+  readonly reload?: () => Promise<{
+    readonly settings: readonly Changed[];
+    readonly keys: Readonly<Record<Act, string>>;
+  }>;
   /** The time in milliseconds. */
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
@@ -101,21 +149,34 @@ export class Desk {
   readonly front: Front;
   readonly #io: Io;
   readonly #outlook: Outlook;
+  /** What the person says into the microphone, after `/speak`. */
+  readonly speech: Speech;
+  /** What `/paste` has taken out of the clipboard here. */
+  readonly pictures = new Pictures();
   readonly #aftermath = new Aftermath((error) => this.tell(error));
+  #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
+  readonly #inside: Inside;
   #sessionId: string | null = null;
   #name: string | null = null;
   #task: Task | null = null;
+  /** The run whose words went back into the line. The next task goes on where that one began. */
+  #takenBack: string | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
   /** The conversation with which the screen begins. Words that come before it is there wait for it. */
   #opening: Promise<void> | null = null;
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
+  /** Words that the person has sent and that are not in the record yet. */
+  readonly #onTheirWay = new Set<Promise<void>>();
   /** The `/again` that is on: its pause and its words. */
   #again: Again | null = null;
   readonly #pauses: Pauses;
   readonly #clock: () => number;
-  readonly #keys: Readonly<Record<Act, string>>;
+  #keys: Readonly<Record<Act, string>>;
+  readonly #reload: DeskOptions["reload"];
+  /** The texts of the project and of the person, as Tab has them. Null: nobody has asked for them yet. */
+  #texts: readonly OwnText[] | null = null;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
   readonly copy: (text: string) => Promise<Copied>;
   /** When the task on the screen began, while one works. */
@@ -127,12 +188,23 @@ export class Desk {
     this.#pauses = options.pauses ?? clockPauses;
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
+    this.#reload = options.reload;
+    this.speech = new Speech({
+      ...{ env: options.io.env, kernel: options.kernel },
+      onWords: (text) =>
+        options.front.takeWords === undefined
+          ? options.front.putBack(text)
+          : options.front.takeWords(text),
+      onSay: (text) => this.say(text),
+      onChange: () => options.front.changed(),
+    });
     this.#notify = options.notify;
     this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
     this.front = options.front;
     this.view = options.view;
     this.choices = new Choices({ folder, model });
+    this.#inside = new Inside(options.view, options.kernel, (error) => this.tell(error));
     this.#outlook = new Outlook({
       io: options.io,
       kernel: options.kernel,
@@ -274,10 +346,13 @@ export class Desk {
     const bang = bangOf(text);
     if (bang !== null) return this.safely(() => this.#bang(bang));
     const called = slashIn(text);
+    // What comes of the words stands in the conversation, and the person wants to see it.
+    if (called?.command.name !== "helpers") this.leadBack();
     if (called !== null)
       return this.safely(async () => called.command.run(this, called.words, called.rest));
-    if (this.#task !== null) return this.#send(text, "steer");
-    return this.#begin(text);
+    const words = this.pictures.into(text);
+    if (this.#task !== null) return this.#send(words, "steer");
+    return this.#begin(words);
   }
 
   /**
@@ -291,9 +366,13 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (sessionId === null || last === null)
       return this.say("a command of yours goes into a conversation: send a task first");
-    this.view.note(`${bang.tell ? "!" : "!!"} ${visible(bang.command)}`, "quiet");
-    if (!bang.tell) this.view.note(NOT_TOLD, "quiet");
+    this.#sayBang(bang);
     await this.command((stop) => this.#runBang(bang, { sessionId, last }, stop));
+  }
+
+  #sayBang({ command, tell }: Bang): void {
+    this.view.note(`${tell ? "!" : "!!"} ${visible(command)}`, "quiet");
+    if (!tell) this.view.note(NOT_TOLD, "quiet");
   }
 
   async #runBang(
@@ -301,6 +380,7 @@ export class Desk {
     { sessionId, last }: { readonly sessionId: string; readonly last: Last },
     stop: AbortSignal,
   ): Promise<void> {
+    const printed = this.view.printing();
     const done = await personCommand({
       system: await this.kernel.system(),
       owner: () => this.kernel.owner(),
@@ -309,6 +389,7 @@ export class Desk {
       project: last.contract.project,
       mode: last.contract.mode,
       scope: last.scope,
+      privacy: last.contract.privacy,
       command,
       tell,
       // The rules ask the person here, as they ask for a task. A question is shown with the scope of the conversation.
@@ -317,8 +398,18 @@ export class Desk {
       note: (text) => this.say(text),
       patienceMs: 0,
       signal: stop,
+      says: (lines) => printed.lines(lines),
     });
-    this.view.note(done.text, done.ok ? "good" : "bad");
+    printed.ends(done.head, done.ok ? "good" : "bad");
+  }
+
+  /** The command of the person for a new copy. Esc stops it like every command. */
+  #getReady(copy: Copy, places: Places, last: Last, signal: AbortSignal): Promise<boolean> {
+    return getReady(copy, places, {
+      ...{ kernel: this.kernel, env: this.#io.env, look: this.front.look(), signal },
+      sitting: { ask: (_text, end, asked) => this.ask(questionOf(asked, last), end) },
+      note: (text) => this.say(asTyped(text)),
+    });
   }
 
   /** False when the screen closed before the conversation was there. */
@@ -326,6 +417,16 @@ export class Desk {
     // intentionally ignored: whoever has opened it gets the error, and the screen ends with it
     await this.#opening?.catch(() => undefined);
     return !this.#isClosed;
+  }
+
+  /** Shows the lines of an agent in the place of the conversation, while the task goes on. */
+  lookInto(name: string, run: RunSummary): Promise<void> {
+    return this.#inside.open(name, run);
+  }
+
+  /** Back to the conversation. False when the person looks at it already. */
+  leadBack(): boolean {
+    return this.#inside.close();
   }
 
   /** Words for after the task that works. */
@@ -337,22 +438,46 @@ export class Desk {
       this.front.putBack(text);
       return this.say(`/${called.command.name} is done at once, it does not wait`);
     }
+    const words = this.pictures.into(text);
     // Before its first task a conversation has none after which something could wait.
-    if (this.#task === null && this.view.runId === null) return this.#begin(text);
-    await this.#send(text, "queue");
+    if (this.#task === null && this.view.runId === null) return this.#begin(words);
+    await this.#send(words, "queue");
     if (this.#task === null) await this.next();
   }
 
   /**
    * The answer to a question of the model: a message for the run, and never the name of a command, whatever the choice says. Null: the person gives
-   * none, and the run hears that.
+   * none, and the run hears that. False: it did not arrive, so the question still stands. Without its question an answer says nothing, so one that
+   * comes after the end of the task begins no other one.
    */
-  answerAsked(words: string | null): Promise<void> {
-    return this.#send(words ?? NO_ANSWER[this.view.language], "steer", true);
+  async answerAsked(words: string | null): Promise<boolean> {
+    const text = words === null ? NO_ANSWER[this.view.language] : this.pictures.into(words);
+    try {
+      const known = (await this.#task?.begun) ?? null;
+      if (known !== null) {
+        const messages = new SessionMessages(await this.kernel.system(), known.sessionId);
+        const sent = await messages.steer(known.runId, text);
+        if (sent.kind === "steer" || !(await messages.withdraw(sent.id))) {
+          this.view.waits(sent.id, text, "steer");
+          return true;
+        }
+      }
+      this.view.note("the task had ended before it could read your answer");
+      return true;
+    } catch (error) {
+      this.tell(error);
+      return false;
+    }
   }
 
-  /** `isAsIs`: the words are no command and name no file, such as a choice that the model has written. */
-  async #send(text: string, kind: "steer" | "queue", isAsIs = false): Promise<void> {
+  async #send(text: string, kind: "steer" | "queue"): Promise<void> {
+    const sent = this.#writeDown(text, kind);
+    this.#onTheirWay.add(sent);
+    await sent;
+    this.#onTheirWay.delete(sent);
+  }
+
+  async #writeDown(text: string, kind: "steer" | "queue"): Promise<void> {
     try {
       // A task that has just been asked for has no place yet to which the words could go.
       const known = (await this.#task?.begun) ?? null;
@@ -360,10 +485,12 @@ export class Desk {
       if (sessionId === null) return this.front.putBack(text);
       const isForRun = kind === "steer" && known !== null;
       // A waiting task is spelled out when it begins. These words are read at once.
-      const words =
-        isForRun && !isAsIs
-          ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
-          : null;
+      const words = isForRun
+        ? await spelledIn(text, known.contract.project.root, this.kernel.appHome, {
+            none: known.contract.tool_classes.includes("mcp") ? null : NO_SERVERS,
+            off: this.#task?.servers?.off ?? [],
+          })
+        : null;
       const said = words === null || words.from === null ? text : words.goal.slice(text.length);
       const messages = new SessionMessages(await this.kernel.system(), sessionId);
       const sent = isForRun
@@ -407,15 +534,29 @@ export class Desk {
     if (goal.trim() === "-") return this.say("say in your own words what you want");
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
-    const { until } = this.choices;
+    const { until, aim, style } = this.choices;
     this.choices.until = null;
-    await this.works(goal, act, () => {
+    this.choices.aim = null;
+    this.choices.style = null;
+    const onNothing = () => {
       // Nothing has begun, so the condition waits with the words.
       this.choices.until = until;
+      this.choices.aim = aim;
+      this.choices.style = style;
       if (isAgain) return;
       this.front.putBack(goal);
       if (goal.startsWith("/")) this.say("/help lists the commands");
-    });
+    };
+    const onTakenBack = (runId: string) => {
+      if (isAgain) return;
+      this.#takenBack = runId;
+      this.choices.until = until;
+      this.front.putBack(goal);
+      this.say(
+        "no answer had come yet: your words stand in the line again, and the next task does not know them",
+      );
+    };
+    await this.works(goal, act, onNothing, onTakenBack);
   }
 
   /** The first task that waits begins, if none works. */
@@ -424,15 +565,17 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
-    const { mode, caps, named, preference, effort } = this.choices;
+    const { mode, caps, named, preference, effort, offServers } = this.choices;
     const found = await startNext({
       system: await this.kernel.system(),
       sessionId,
-      choices: { mode, caps, named, preference, effort, last },
+      choices: { mode, caps, named, preference, effort, offServers, last },
       env: this.#io.env,
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),
       tell: (text) => this.view.note(asTyped(text)),
+      stoppable: (act) => this.command(act),
+      ready: (copy, places) => this.command((stop) => this.#getReady(copy, places, last, stop)),
     });
     if (found === null) return;
     const { messageId, text, runId, job } = found;
@@ -455,6 +598,7 @@ export class Desk {
     goal: string | null,
     act: (on: Invocation) => Promise<ExitCode>,
     onNothing: () => void = () => undefined,
+    onTakenBack: (runId: string) => void = () => undefined,
   ): Promise<void> {
     const how = this.choices.isBackground ? "background" : "here";
     // Whatever begins now goes first: the pause starts again once this task has ended.
@@ -479,10 +623,39 @@ export class Desk {
     this.#notify?.("ended", this.#clock() - since);
     this.#afterAgain(task, isDone, goal !== this.#again?.words, failure?.error);
     if (failure !== null && task.known === null) onNothing();
+    else if (task.known !== null && task.isTakenBack && !this.#isClosed)
+      onTakenBack(task.known.runId);
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
     // What the person has asked for goes first, so this begins when no task has followed.
-    if (this.#task === null && !this.#isClosed) this.#aftermath.begin();
+    if (this.#task !== null || this.#isClosed) return;
+    this.#aftermath.begin();
+    if (isDone && this.view.waiting.length === 0) this.#guess();
+  }
+
+  #guess(): void {
+    if (!this.view.guesses || this.front.takesGuess !== true) return;
+    const stop = new AbortController();
+    // A model on this computer does one thing at a time, and what was learned from this task goes first.
+    const over = this.#aftermath
+      .idle()
+      .then(() => (stop.signal.aborted ? null : guessNext(this, stop.signal)))
+      // intentionally ignored: nobody has asked for exactly this one, and the next task says what is wrong with the model
+      .catch(() => null)
+      .then((words) => {
+        if (stop.signal.aborted) return;
+        this.view.guess = words;
+        this.front.changed();
+      });
+    this.#guessing = { stop, over };
+  }
+
+  /** The person has gone on without it. One that is still thought about ends. */
+  dropGuess(): void {
+    this.#guessing?.stop.abort();
+    if (this.view.guess === null) return;
+    this.view.guess = null;
+    this.front.changed();
   }
 
   /** Follows a run that somebody else works on. */
@@ -510,6 +683,7 @@ export class Desk {
   #newTask(how: How, goal: string | null): Task {
     const { view, kernel, front } = this;
     this.#aftermath.stop();
+    this.dropGuess();
     const onBegin = (begun: Begun) => {
       this.#hasBegun(begun);
       // It can be another place: a copy with a branch of its own.
@@ -517,16 +691,22 @@ export class Desk {
     };
     const onAfterwards = (work: Afterwards) => this.#aftermath.add(work);
     const onAsks = () => this.#notify?.("waiting", this.#clock() - (this.#taskSince ?? 0));
-    const given = { onBegin, onAfterwards, onAsks };
+    const given = { onBegin, onAfterwards, onAsks, takenBack: this.#takenBack };
     const task = new Task({ how, goal, view, kernel, ask: this.ask, ...given });
     this.#task = task;
     front.changed();
     return task;
   }
 
-  #hasBegun({ contract, model, scope, sessionId }: Begun): void {
+  #hasBegun({ contract, model, scope, sessionId, byHelper }: Begun): void {
     this.#sessionId = sessionId;
-    this.choices.last = { contract, model, scope };
+    const { last } = this.choices;
+    // One task of a helper changes neither the model nor the servers of the conversation.
+    const hasServers = last?.hasServers ?? last?.contract.tool_classes.includes("mcp") ?? true;
+    this.choices.last =
+      byHelper === undefined
+        ? { contract, model, scope }
+        : { contract, model: byHelper.talkModel, scope, hasServers };
     this.front.changed();
   }
 
@@ -580,6 +760,7 @@ export class Desk {
   /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work, or not yet there. */
   async close(patienceMs: number): Promise<boolean> {
     this.#isClosed = true;
+    this.leadBack();
     this.#again?.disarm();
     this.#again = null;
     this.#command?.abort();
@@ -589,8 +770,16 @@ export class Desk {
     const late = new Promise<boolean>((done) => {
       timer = setTimeout(done, patienceMs, false);
     });
-    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long.
-    const cleaned = this.#aftermath.close();
+    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long. And words that were sent just now
+    // would be lost: the line that they could go back to is gone.
+    this.dropGuess();
+    const guessed = this.#guessing?.over;
+    const cleaned = Promise.all([
+      this.#aftermath.close(),
+      guessed,
+      this.speech.close(),
+      ...this.#onTheirWay,
+    ]);
     if (task === null) {
       await Promise.race([cleaned, late]);
       clearTimeout(timer);
@@ -615,6 +804,7 @@ export class Desk {
   /** Another conversation begins with the next task. */
   async leaveConversation(): Promise<void> {
     this.#aftermath.stop();
+    this.dropGuess();
     this.#sessionId = null;
     this.#name = null;
     this.choices.last = null;
@@ -654,14 +844,20 @@ export class Desk {
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
     const id = await idIn(this.kernel.appHome, typed);
-    const { sessionId, runs, before, waiting } = await findConversation(system, id);
+    const { sessionId, runs, shown, before, waiting } = await findConversation(system, id);
+    const commands = await commandsBefore(system, sessionId, shown.filter(isCommandOfPerson));
     this.#aftermath.stop();
+    this.dropGuess();
     this.view.clear();
     this.#leaveAgain();
     this.#sessionId = sessionId;
     this.#name = (await readNames(this.kernel.appHome)).get(sessionId) ?? null;
     this.choices.last = before;
-    for (const { run_id } of runs.toReversed()) await this.#readAgain(run_id);
+    for (const { run_id } of shown.toReversed()) {
+      const command = commands.get(run_id);
+      if (command === undefined) await this.#readAgain(run_id);
+      else this.#commandAgain(command);
+    }
     this.view.wait(waiting);
     if (waiting.length > 0) this.say(STILL_WAITS);
     const [last] = runs;
@@ -672,6 +868,13 @@ export class Desk {
       );
     }
     await this.look();
+  }
+
+  #commandAgain({ text, cut, head, ok, ...bang }: CommandBefore): void {
+    this.#sayBang(bang);
+    const printed = this.view.printing();
+    if (text !== "") printed.lines(text, cut);
+    printed.ends(head, ok ? "good" : "bad");
   }
 
   async #readAgain(runId: string): Promise<void> {
@@ -697,13 +900,14 @@ export class Desk {
   }
 
   /** With `only`, what the command says beside its result is shown only in this tone. */
-  paper(form: Form, stop: AbortSignal, only?: Tone): Paper {
+  /** With `only` the notes of one tone are shown, and with `none` no note at all. */
+  paper(form: Form, stop: AbortSignal, only?: Tone | "none"): Paper {
     return new Paper({
       form,
       stop,
       io: this.#io,
       kernel: this.kernel,
-      look: this.front.look(),
+      look: { ...this.front.look(), language: languageOf(this.#io.env) },
       cwd: this.facts?.project?.ref.root ?? this.#io.cwd,
       onNote: (text, tone) => {
         if (only === undefined || only === tone) this.view.note(asTyped(text), tone);
@@ -717,8 +921,33 @@ export class Desk {
 
   /** The commands of the table and the texts of the project and of the person, for whoever types. */
   async completions(): Promise<Completion[]> {
-    const texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
-    return completionsOf(texts);
+    return completionsOf(await this.#readTexts());
+  }
+
+  async #readTexts(): Promise<readonly OwnText[]> {
+    this.#texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
+    return this.#texts;
+  }
+
+  /** Two terminals can remember something in the same moment, and the file is written as a whole. */
+  inTurnOfFile(change: () => Promise<void>): Promise<void> {
+    return inTurn(this.kernel, TERMINAL_FILE, change);
+  }
+
+  /** A file that is wrong changes nothing: the error is told, and what counted before still does. */
+  async reload(): Promise<Reloaded> {
+    const own = await this.#reload?.();
+    if (own !== undefined) this.#keys = own.keys;
+    const [texts, model] = [this.#texts, this.facts?.model?.name ?? null];
+    await this.look();
+    const now = await this.#readTexts();
+    await this.front.offer?.(this.facts?.project?.ref.root ?? this.#io.cwd);
+    return {
+      settings: own?.settings ?? [],
+      texts: { before: texts ?? now, now },
+      model: { before: model, now: this.facts?.model?.name ?? null },
+      isWorking: this.#task !== null,
+    };
   }
 
   /** What was typed before in this project, newest first. */

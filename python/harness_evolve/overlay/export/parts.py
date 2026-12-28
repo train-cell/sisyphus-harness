@@ -28,6 +28,8 @@ from typing import Final
 from harness_dev.repo import decode_text
 
 LARGEST: Final = 8 << 20
+# How the reason begins when a file is not whole.
+DAMAGED: Final = ("it is damaged", "it cannot be opened")
 _MOST_BYTES: Final = 64 << 20
 _MOST_ENTRIES: Final = 2000
 _DEEPEST: Final = 4
@@ -62,6 +64,12 @@ _PACKED: Final = {
     b"\xd0\xcf\x11\xe0": "a document of an old office program",
     b"\x1a\x45\xdf\xa3": "a film, a recording or a photo of a phone",
     b"wOF2": "a font of the kind WOFF2",
+    # Each piece of these can be packed on its own, and a name in it is torn then.
+    b"PAR1": "a table that packs its pieces",
+    b"Obj\x01": "a table that packs its pieces",
+    b"ARROW1\x00\x00": "a table that packs its pieces",
+    b"\x89HDF\r\n\x1a\n": "a table that packs its pieces",
+    b"mozLz40\x00": "an lz4 archive",
 }
 _CHANCE: Final = 7.3
 # Below this size bytes of chance do not have every value yet. Then it counts how few come twice.
@@ -75,6 +83,13 @@ _NO_WRITING: Final = re.compile(rb"[\x00-\x07\x0e-\x1a\x1c-\x1f]")
 # What stands between letters in no language. A text has few of them.
 _ODD: Final = re.compile(r"[^\x00-\x7f\w]")
 _FEW: Final = 0.15
+# The beginning of a packed file in the middle of another one, with so much of each that chance does
+# not make it. The packages of Debian have them, and fonts with drawings.
+_IN_THE_MIDDLE: Final = re.compile(
+    rb"\x1f\x8b\x08[\x00-\x1f].{4}[\x00\x02\x04][\x00-\x13\xff]|PK\x03\x04[\x0a-\x3f]\x00"
+    rb"|\xfd7zXZ\x00|BZh[1-9]1AY&SY|7z\xbc\xaf\x27\x1c\x00|\x28\xb5\x2f\xfd|%PDF-[12]\.",
+    re.DOTALL,
+)
 # In the data beside a photo, also when nobody has packed it into Exif.
 _PLACE: Final = re.compile(rb"GPSLatitude|photoshop:City|Iptc4xmpCore:Location")
 
@@ -131,8 +146,17 @@ def parts_of(data: bytes) -> Iterator[Part]:
     yield from _parts(data, (), _Room())
 
 
+# Two bytes say too little about something as short as a checksum: one of 12,000 begins like a file.
+_CHECKSUM: Final = 64
+_BY_CHANCE: Final = re.compile(
+    rb"\x1f\x8b(?!\x08[\x00-\x1f])|\x1f\x9d(?![\x09-\x10\x89-\x90])|\xff[\xf2\xf3\xfb]", re.DOTALL
+)
+
+
 def must_be_opened(data: bytes) -> bool:
     """It is one of the kinds that this module knows, and its bytes alone say nothing."""
+    if len(data) <= _CHECKSUM and _BY_CHANCE.match(data):
+        return False
     return data.startswith((*_PACKED, *_SOUNDS)) or any(fits(data) for fits, _ in _KINDS)
 
 
@@ -145,14 +169,24 @@ def texts_of(data: bytes) -> list[str]:
     if _NO_WRITING.search(data):
         return []
     # Also as it is: one damaged letter does not make another writing of it.
-    every = (text, *(data.decode(name, "replace") for name in OLD))
+    every = (text, *(_with_old_lines(data, name) for name in OLD))
     return [one for one in every if _is_written(one)]
+
+
+def _with_old_lines(data: bytes, name: str) -> str:
+    """Somebody can have added lines with an old program to a file that was right."""
+    return b"\n".join(
+        line if _is_utf_8(line) else line.decode(name, "replace").encode()
+        for line in data.split(b"\n")
+    ).decode()
 
 
 def _is_whole(data: bytes) -> bool:
     """The sign for a letter that is lost can stand in the file itself."""
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return True
+    return data.startswith((b"\xff\xfe", b"\xfe\xff")) or _is_utf_8(data)
+
+
+def _is_utf_8(data: bytes) -> bool:
     try:
         data.decode("utf-8")
     except UnicodeDecodeError:
@@ -206,6 +240,8 @@ def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
         yield Part(inside, closed="it is something packed or encrypted")
     else:
         yield Part(inside, data=data, is_picture=data.startswith(_SOUNDS))
+        if _IN_THE_MIDDLE.search(data):
+            yield Part(inside, closed="something packed stands in the middle of it")
 
 
 def _unpacked(data: bytes) -> bytes | None:
@@ -244,6 +280,9 @@ def _zip(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         # Bytes before, between and after the files, the notes and the names of who packed it.
         yield Part(inside, data=_frame(data, archive))
+        # They are packed in a way of their own, in which a name is torn.
+        if any(entry.filename.endswith(".iwa") for entry in archive.infolist()):
+            raise _Closed("it is a document of Pages, Numbers or Keynote")
         for entry in archive.infolist():
             room.entry()
             way = (*inside, entry.filename)
@@ -266,6 +305,8 @@ def _frame(data: bytes, archive: zipfile.ZipFile) -> bytes:
         names = sum(struct.unpack("<HH", data[start + 26 : start + 30]))
         begin = start + 30 + names
         kept += data[at:begin]
+        if _IN_THE_MIDDLE.search(data, at, start):
+            raise _Closed("it holds a file that its own list does not name")
         at = max(at, begin + entry.compress_size)
     return bytes(kept + data[at:])
 
@@ -282,13 +323,33 @@ def _tar(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
             yield from (Part(way, text=one) for one in names)
             if entry.isreg() and (file := archive.extractfile(entry)) is not None:
                 yield from _parts(room.read(file.read), way, room)
+        # Python stops at the first end, and somebody can have hung two of them together.
+        yield from _behind(data[archive.offset :], inside, room)
 
 
 def _gzip(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
-    # The name of the file that was packed stands before the packed part, and a note.
-    yield Part(inside, data=data[:1024])
     with gzip.GzipFile(fileobj=io.BytesIO(data)) as file:
         yield from _parts(room.read(file.read), (*inside, "(gzip)"), room)
+    yield Part(inside, data=_heads(data, room))
+
+
+def _heads(data: bytes, room: _Room) -> bytes:
+    """The name of the file that was packed stands before the packed part, and a note. A program
+    that writes a log hangs many of them together."""
+    kept, rest = list[bytes](), data
+    while rest.startswith(b"\x1f\x8b"):
+        room.entry()
+        flags, at = rest[3], 10
+        if flags & 4:
+            at += 2 + struct.unpack("<H", rest[at : at + 2])[0]
+        for one in (8, 16):
+            if flags & one:
+                at = rest.index(b"\0", at) + 1
+        kept.append(rest[:at])
+        opened = zlib.decompressobj(-zlib.MAX_WBITS)
+        opened.decompress(rest[at + (flags & 2) :])
+        rest = opened.unused_data[8:].lstrip(b"\0")
+    return b"\n".join(kept)
 
 
 def _bz2(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
@@ -345,7 +406,7 @@ def _picture(inside: tuple[str, ...], data: bytes, has_place: bool = False) -> P
 
 def _behind(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     """After the end of a picture there can be another file: a phone puts a film there."""
-    if rest := data.strip(b"\0"):
+    if rest := data.lstrip(b"\0"):
         yield from _parts(rest, (*inside, "(behind it)"), room)
 
 
@@ -358,6 +419,8 @@ def _png(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     for kind, body in chunks:
         if kind == b"eXIf":
             yield Part((*inside, "Exif"), data=body, has_place=_has_place(body))
+        if kind == b"tEXt" and (profile := _profile(body.partition(b"\0")[2])):
+            yield from _camera((*inside, kind.decode()), profile)
         packed = None
         if kind in (b"zTXt", b"iCCP"):
             packed = body.partition(b"\0")[2][1:]
@@ -366,7 +429,24 @@ def _png(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
         if packed is not None:
             text = room.read(partial(zlib.decompressobj().decompress, packed))
             yield replace(_picture((*inside, kind.decode()), text), is_picture=False)
+            if profile := _profile(text):
+                yield from _camera((*inside, kind.decode()), profile)
     yield from _behind(data[end:], inside, room)
+
+
+def _profile(text: bytes) -> bytes | None:
+    """The data of a camera in hexadecimal: so ImageMagick writes them when it makes a PNG."""
+    told = _PROFILE.fullmatch(text)
+    return None if told is None else bytes.fromhex(told[1].decode())
+
+
+def _camera(inside: tuple[str, ...], data: bytes) -> Iterator[Part]:
+    yield replace(
+        _picture(inside, data, _has_place(data.removeprefix(b"Exif\0\0"))), is_picture=False
+    )
+
+
+_PROFILE: Final = re.compile(rb"\s*[\w-]+\s+\d+\s+((?:[0-9a-fA-F]{2}\s*)+)")
 
 
 def _chunks(data: bytes) -> tuple[list[tuple[bytes, bytes]], int]:

@@ -5,7 +5,12 @@
 use harness_store::fsx;
 #[cfg(debug_assertions)]
 use harness_trust::secrets::MemoryStore;
-use harness_trust::secrets::{OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore};
+use harness_trust::secrets::broker::{
+    NewSignIn, ServerDoor, ServerReceipt, ServerRequest, Shown, SignedIn, Transport, secrets_of,
+};
+use harness_trust::secrets::{
+    Fetched, KeyCommand, OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
+};
 use harness_trust::{Code, Result, TrustError};
 use nix::fcntl::OFlag;
 use serde::{Deserialize, Serialize};
@@ -45,6 +50,10 @@ pub struct SecretPlace {
     passphrase_file: Option<PathBuf>,
     folder: PathBuf,
     opened: Mutex<Option<Arc<dyn SecretStore>>>,
+    /// What the programs of the owner have printed.
+    fetched: Arc<Fetched>,
+    /// The way to the servers of tools at which the owner has signed in.
+    door: ServerDoor,
 }
 
 /// The names of the secrets that this kernel has stored. The stores cannot list them, and the output of a command is only
@@ -59,6 +68,13 @@ impl Names {
     fn has(&self, name: &SecretName) -> bool {
         self.names.iter().any(|known| known == name.as_str())
     }
+}
+
+/// Where the owner has signed in. The tokens are in the store.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignIns {
+    servers: Vec<SignedIn>,
 }
 
 const LONGEST_FILE: u64 = 64 * 1024;
@@ -107,6 +123,8 @@ impl SecretPlace {
             passphrase_file,
             folder,
             opened: Mutex::new(None),
+            fetched: Arc::default(),
+            door: ServerDoor::default(),
         }
     }
 
@@ -176,7 +194,148 @@ impl SecretPlace {
     pub fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
         let store = self.open()?;
         self.write_down(name)?;
-        store.set(name, secret)
+        store.set(name, secret)?;
+        // One name has one key: from now on it is this one, and no program is asked.
+        self.fetched.forget(name);
+        KeyCommand::drop_of(store.as_ref(), name).map(|_| ())
+    }
+
+    /// What a program prints now for a key of this name. It can wait for a person, so nobody may hold a lock meanwhile.
+    pub fn try_out(&self, name: &SecretName, command: &KeyCommand) -> Result<Secret> {
+        self.fetched.try_out(name, command)
+    }
+
+    /// Stores the words of a program that prints this key, and has printed one now.
+    pub fn set_command(
+        &self,
+        name: &SecretName,
+        command: &KeyCommand,
+        printed: Secret,
+    ) -> Result<()> {
+        self.fetched
+            .set(self.open()?.as_ref(), name, command, printed)
+    }
+
+    /// Forgets a key, and the program that prints it. The answer says whether there was one of them.
+    pub fn delete(&self, name: &SecretName) -> Result<bool> {
+        let store = self.open()?;
+        self.fetched.forget(name);
+        let had_command = KeyCommand::drop_of(store.as_ref(), name)?;
+        Ok(store.delete(name)? || had_command)
+    }
+
+    /// Whether a program of the owner prints this key. It is not asked here.
+    pub fn has_command(&self, name: &SecretName) -> Result<bool> {
+        Ok(KeyCommand::of(self.open()?.as_ref(), name)?.is_some())
+    }
+
+    /// The store for a request to a provider, with the key of this name. A program prints it when the owner has said so, and with `may_run`
+    /// false none starts. It is asked when the request is sent, because it can wait for a person. `closed`: the folders in which a model can
+    /// write. It is asked for them only when there is a program.
+    pub fn open_for_request(
+        &self,
+        name: &SecretName,
+        may_run: bool,
+        closed: &dyn Fn() -> Result<Vec<PathBuf>>,
+    ) -> Result<Arc<dyn SecretStore>> {
+        self.fetched
+            .store_for(self.open_for(name)?, name, may_run, closed)
+    }
+
+    /// The keys that programs have printed to this kernel. They stand in no store, and no text may show them either.
+    pub fn printed(&self) -> Result<Vec<Secret>> {
+        self.fetched.secrets()
+    }
+
+    /// Keeps the sign-in of the owner at a server. Where it counts is written down first, as the name of a key is.
+    pub fn sign_in(&self, given: NewSignIn, now_ms: i64) -> Result<SignedIn> {
+        let at = given.check()?;
+        let store = self.open()?;
+        self.change_sign_ins(|known| {
+            known.retain(|one| !one.is_at(&at.server, &at.resource));
+            known.push(at);
+        })?;
+        self.door.sign_in(store.as_ref(), given, now_ms)
+    }
+
+    /// Forgets the tokens of a server. The answer says whether there were any.
+    pub fn sign_out(&self, server: &str, resource: &str) -> Result<bool> {
+        let had_tokens = self
+            .door
+            .sign_out(self.open()?.as_ref(), server, resource)?;
+        self.change_sign_ins(|known| {
+            known.retain(|one| !one.is_at(server, resource));
+        })?;
+        Ok(had_tokens)
+    }
+
+    /// Where the owner has signed in, by the order in time.
+    pub fn sign_ins(&self) -> Result<Vec<SignedIn>> {
+        let damaged = || refused(Code::SecretStore, "the list of the sign-ins is damaged");
+        match private_text(&self.sign_ins_file())? {
+            None => Ok(Vec::new()),
+            Some(text) => serde_json::from_slice::<SignIns>(&text)
+                .map(|known| known.servers)
+                .map_err(|_| damaged()),
+        }
+    }
+
+    /// The tokens of every sign-in, as they are now. No text may show them.
+    pub fn tokens(&self) -> Result<Vec<Secret>> {
+        let mut found = Vec::new();
+        for at in self.sign_ins()? {
+            found.extend(secrets_of(self.open()?.as_ref(), &at)?);
+        }
+        Ok(found)
+    }
+
+    /// Sends a message of a run to its server with the token. The store of the system is one for all homes of a person, so another home can have
+    /// signed in there. That is no sign-in of this one: nobody could see it here, and its tokens would be taken out of no text.
+    pub fn send_message(
+        &self,
+        request: &ServerRequest,
+        transport: &dyn Transport,
+        now_ms: i64,
+        show: &mut dyn FnMut(Shown) -> Result<()>,
+    ) -> Result<ServerReceipt> {
+        let is_known = |one: &SignedIn| one.is_at(&request.server, &request.resource);
+        if !self.sign_ins()?.iter().any(is_known) {
+            return Err(refused(
+                Code::SignInNeeded,
+                "nobody has signed in at this server",
+            ));
+        }
+        self.door
+            .send(self.open()?.as_ref(), request, transport, now_ms, show)
+    }
+
+    fn sign_ins_file(&self) -> PathBuf {
+        self.folder.join("servers.json")
+    }
+
+    fn change_sign_ins(&self, change: impl FnOnce(&mut Vec<SignedIn>)) -> Result<()> {
+        let _one_at_a_time = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut servers = self.sign_ins()?;
+        let before = servers.clone();
+        change(&mut servers);
+        if servers == before {
+            return Ok(());
+        }
+        let text = serde_json::to_vec(&SignIns { servers })
+            .map_err(|_| refused(Code::Internal, "the list of the sign-ins cannot be written"))?;
+        // A longer one could not be read again.
+        if text.len() as u64 > LONGEST_FILE {
+            return Err(refused(
+                Code::InvalidInput,
+                "you have signed in at as many servers as this program keeps. Sign out at one of them first",
+            ));
+        }
+        fsx::atomic_write(&self.sign_ins_file(), &text, fsx::PRIVATE_FILE).map_err(|_| {
+            refused(
+                Code::SecretStore,
+                "the list of the sign-ins cannot be written",
+            )
+        })
     }
 
     /// The store, for whoever uses this secret now. The store of the system is one for all homes of a person, so another home can have
@@ -226,6 +385,7 @@ impl SecretPlace {
 mod tests {
     use super::*;
     use harness_trust::secrets::Inside;
+    use harness_trust::secrets::broker::{Event, Sealed, Way};
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
 
@@ -256,6 +416,62 @@ mod tests {
     #[test]
     fn a_kernel_of_a_test_that_is_told_nothing_leaves_the_keychain_of_the_person_alone() {
         assert_eq!(Kind::of_this_build(), Kind::Memory);
+    }
+
+    struct Net(Mutex<usize>);
+
+    // stands in: every server on the net. It counts what arrives, and answers that all is well.
+    impl Transport for Net {
+        fn send(
+            &self,
+            _request: &Sealed<'_>,
+            answer: &mut dyn FnMut(Event<'_>) -> Result<()>,
+        ) -> Result<()> {
+            *self.0.lock().unwrap() += 1;
+            let (status, headers) = (200, &[][..]);
+            answer(Event::Head { status, headers })
+        }
+    }
+
+    #[test]
+    fn a_sign_in_of_another_home_with_the_same_store_is_none_of_this_one() {
+        let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+        let homes = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let [first, second] = homes.each_ref().map(|home| {
+            let place = SecretPlace::new(home.path().to_owned(), Kind::Memory, None);
+            *place.opened.lock().unwrap() = Some(Arc::clone(&store));
+            place
+        });
+        let token = ["tok", "first", "Zx81QvLm2Rk09pTqWe"].join("-");
+        let given = serde_json::json!({
+            "server": "tickets", "resource": "https://mcp.example.com/mcp", "issuer": "https://login.example.com",
+            "token_endpoint": "https://login.example.com/token", "client_id": "a", "access_token": token,
+        });
+        let sign_in = |place: &SecretPlace| {
+            let given = serde_json::from_value(given.clone()).unwrap();
+            place.sign_in(given, 0).unwrap();
+        };
+        sign_in(&first);
+        let request = ServerRequest {
+            server: "tickets".into(),
+            resource: "https://mcp.example.com/mcp".into(),
+            way: Way::Get,
+            headers: Vec::new(),
+            body: String::new(),
+            stays_here: false,
+        };
+        let net = Net(Mutex::new(0));
+        let send = |place: &SecretPlace| {
+            let sent = place.send_message(&request, &net, 0, &mut |_| Ok(()));
+            sent.map(|receipt| receipt.status)
+        };
+        assert_eq!(send(&first), Ok(200));
+        assert!(second.tokens().unwrap().is_empty());
+        assert_eq!(send(&second).unwrap_err().code(), Code::SignInNeeded);
+        assert_eq!(*net.0.lock().unwrap(), 1);
+        sign_in(&second);
+        assert_eq!(second.tokens().unwrap().len(), 1);
+        assert_eq!(send(&second), Ok(200));
     }
 
     #[test]

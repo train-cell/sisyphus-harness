@@ -1,4 +1,6 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
+import { stripVTControlCharacters } from "node:util";
+import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -9,8 +11,10 @@ import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
 import { askedText, choiceOf } from "../show/asked.ts";
 import { EventLines } from "../show/events.ts";
+import { rowsText } from "../show/question.ts";
 import { receiptText } from "../show/receipt.ts";
 import { secondLookText } from "../show/team.ts";
+import { describedIn } from "../team/described.ts";
 import type { Around } from "../team/hands.ts";
 import { Helpers } from "../team/helpers.ts";
 import { lead } from "../team/lead.ts";
@@ -18,18 +22,28 @@ import { type LookOptions, oneLook } from "../team/one-look.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
 import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
+import { draftRule, keepDraft } from "./always.ts";
+import { alwaysWordsOf } from "./always-words.ts";
 import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
+import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
+import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
+import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
-import { takeoverAfter } from "./takeover.ts";
+import { styleFor } from "./style.ts";
+import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
+import { TaskServers } from "./task-servers.ts";
 import { useOfTask } from "./task-use.ts";
+
+/** The signs with which a line says by itself what it is. */
+const MARKED = /^[?!✗✓→] /u;
 
 type Lines = Pick<EventLines, "show" | "endText">;
 
@@ -39,15 +53,25 @@ export interface Stage extends Lines {
   begins(job: Job): Promise<void>;
   /** The run has ended, and another model goes on with the task. */
   goesOver(notice: string): Promise<void>;
+  /** The servers of the task, for a person who wants to see or to switch one while it works. */
+  hasServers?(servers: TaskServers): void;
   /** The task has its result, and this is what the harness still does of its own. Whatever the person does next ends it. */
   afterwards(work: Afterwards): void;
   readonly sitting: Sitting;
+  /** The run whose words stand in the line of the person again. */
+  readonly takenBack?: string | null;
+  /** What the editor of the person has sent along with their words. */
+  readonly brought?: readonly Brought[];
 }
+
+/** What the surface of a task says about the one before it. The command line says nothing: its words were never in a line of ours. */
+export const takenBackIn = (on: object): string | null =>
+  (on as { readonly stage?: Stage }).stage?.takenBack ?? null;
 
 export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
 /** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
-type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
+type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look" | "assigned"> & {
   readonly stage?: Stage;
   /** What a program gets beside the receipt. */
   readonly more?: object;
@@ -63,9 +87,12 @@ export async function attend(
 ): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
-  const word = new PersonsWord();
+  // What the task may wait is counted once, whoever goes on with it.
+  const { waits = new LimitWaits(first.waitForLimitMs) } = surface.assigned ?? {};
+  const task = { ...ofTask(first), waits };
+  stage?.hasServers?.(task.servers);
   for (let job = first; ; ) {
-    const { result, model } = await oneRun(surface, job, word);
+    const { result, model } = await oneRun(surface, job, task);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
     const next =
@@ -76,7 +103,8 @@ export async function attend(
       if (next !== null && "why" in next)
         output.note(look.quiet(`· nobody takes over: ${next.why}`));
       const { receipt } = result;
-      const around = await aroundOf(surface, job, word);
+      // Whoever only looks at the work has no check, so nothing of the folder starts there.
+      const around = await aroundOf(surface, job, task, null);
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
@@ -91,7 +119,8 @@ export async function attend(
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
     if (stage !== undefined) await stage.goesOver(next.notice);
     else {
-      if (output.form === "human") output.text(receiptText(result.receipt, look));
+      if (output.form === "human")
+        output.text(receiptText(result.receipt, look, result.nearLimits));
       output.note(look.warn(`→ ${next.notice}`));
     }
     await pause(next.waitMs, io.interrupted);
@@ -116,29 +145,62 @@ async function learnFrom(surface: Surface, first: Job, model: KnownModel): Promi
   else stage.afterwards(learn);
 }
 
+/** What all runs of a task have together, whoever does them. */
+export interface OfTask {
+  readonly word: PersonsWord;
+  readonly waits: LimitWaits;
+  readonly servers: TaskServers;
+}
+
+export const ofTask = (job: Job): OfTask => ({
+  word: new PersonsWord(),
+  waits: new LimitWaits(job.waitForLimitMs),
+  servers: new TaskServers(job.withoutServers),
+});
+
 /** What a run and every agent below it get from this surface. */
 async function aroundOf(
   surface: Surface,
   job: Job,
-  word: PersonsWord,
+  { word, waits, servers }: OfTask,
+  folder: FolderWord | null,
   lines?: Lines,
 ): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
   const { preference, effort, patienceMs, reviewer, parts, allOff, webNow, staysHome, origin } =
     job;
+  const { setOnce } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
-  const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
+  const sitting = sittingIn(surface, shown);
   return {
     ...{
       appHome,
       own: await readOwn(appHome),
       hookFolders: await hookFoldersLive(kernel, appHome),
     },
-    asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
-    note: (text) => output.note(look.quiet(`· ${text}`)),
+    asking: {
+      ...{ owner: () => kernel.owner(), sitting, look, patienceMs, word },
+      always: {
+        draft: (shell, signal) =>
+          draftRule(
+            {
+              ...{ appHome, env: io.env, folder: job.grant.run.contract.project.root },
+              ...{ language: look.language, signal },
+            },
+            shell,
+          ),
+        keep: (draft) => keepDraft({ appHome, language: look.language }, draft),
+      },
+    },
+    // A note that begins with a mark of its own, such as a question, gets no second one.
+    note: (text) =>
+      output.note(MARKED.test(stripVTControlCharacters(text)) ? text : look.quiet(`· ${text}`)),
+    ...{ waits, servers },
+    ...(folder === null ? {} : { folder }),
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined ? {} : { effort }),
+    ...(setOnce === undefined ? {} : { setOnce }),
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
     ...(allOff === undefined ? {} : { allOff }),
@@ -169,7 +231,7 @@ function goalOf(
 export async function oneRun(
   surface: Surface,
   job: Job,
-  word: PersonsWord,
+  task: OfTask,
 ): Promise<{ readonly result: WorkResult; readonly model: KnownModel }> {
   const { io, output, kernel, look, stage } = surface;
   const { run } = job.grant;
@@ -180,19 +242,41 @@ export async function oneRun(
 
   // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
   const lines = stage ?? new EventLines(output, look, false);
-  const plain = await aroundOf(surface, job, word, lines);
+  const { language } = look;
+  const root = await homeOf(system, contract);
+  // A task that begins on the command line has asked already. The next one on a screen, and one that goes on, begin here.
+  const here = sittingIn(surface, lines);
+  if (here?.decide !== undefined) {
+    const { mode, acceptance_checks: checks } = contract;
+    const { interrupted: signal } = io;
+    await askFolder({
+      ...{ appHome, root, mode, checks, sitting: here, language, signal },
+      note: () => undefined,
+    });
+  }
+  const folder = await folderWord({ appHome, root, contract, language });
+  const setup = folder.allowed(await readProject(contract.project.root));
+  const plain = await aroundOf(surface, job, task, folder, lines);
   // The run and its helpers can ask at the same time, and one person sits here.
   const asking = { ...plain.asking, sitting: inTurn(plain.asking.sitting) };
-  const around = { ...plain, asking };
+  // Another model that may go on is no reason to wait, unless the person has said that this one waits.
+  const { waits: mayWait, ...rest } = { ...plain, asking };
+  const isLeft = job.waitForLimitMs === undefined && goesOverAtLimit(job);
+  const around: Around = isLeft || mayWait === undefined ? rest : { ...rest, waits: mayWait };
   const { note } = around;
   const asked = new AbortController().signal;
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
   if (model.hint !== null && job.after === null) note(model.hint);
   for (const text of model.notes) note(text);
-  const setup = await readProject(contract.project.root);
   const { own } = around;
+  if (folder.isOff) note(folderWordsOf(language).isOff);
+  // A trial and a baseline measure the harness, and not the helpers of the person.
+  const described =
+    job.allOff === true || job.parts !== undefined
+      ? []
+      : await describedIn({ appHome, project: contract.project, file: await readModels(appHome) });
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
-  const history = await historyOf(system, contract.session_id, job.after);
+  const history = await historyOf(system, job.grant.run, job);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));
@@ -214,17 +298,25 @@ export async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
       persona: await personaFileFor(appHome, io.env),
+      style: await styleFor(appHome, io.env, run.session_id, note),
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
       attachments: job.attachments !== false,
-      ...(job.withoutServers === undefined || job.withoutServers.length === 0
-        ? {}
-        : { withoutServers: job.withoutServers }),
-      helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
+      ...(stage?.brought === undefined ? {} : { brought: stage.brought }),
+      helpers: (own) =>
+        new Helpers(own, {
+          ...{ around, env: io.env, worker: model.name, described },
+          advisor: job.advisor,
+        }),
+      ...(job.advisor === undefined ? {} : { advisor: job.advisor }),
+      ...(job.asHelper === undefined ? {} : { asHelper: job.asHelper }),
+      ...(job.asksAway === undefined ? {} : { asksAway: job.asksAway }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
+      ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
+      ...(job.asksNobody === undefined ? {} : { asksNobody: job.asksNobody }),
       ...(job.route?.from === undefined ? {} : { from: job.route.from }),
     };
     const { team: given, route, planner = model.name } = job;
@@ -244,15 +336,33 @@ export async function oneRun(
   return { result, model };
 }
 
+/** Whoever sits at this surface, or null. `lines` are what a question comes between. */
+export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitting | null {
+  return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
+}
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output, look }: Surface, lines: Lines): Sitting {
+function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
+  const words = alwaysWordsOf(look.language);
   return {
-    async ask(text, signal) {
+    async ask(text, signal, { always }) {
       const person = new Person(io);
       try {
         lines.endText();
         output.note(text);
-        return await person.yesToThis("Allow this once?", signal);
+        if (always === undefined) return await person.yesToThis("Allow this once?", signal);
+        output.note(rowsText([[words.always, words.offer(always)]], look));
+        return await person.yesOrAlways("Allow this once?", signal);
+      } finally {
+        person.close();
+      }
+    },
+    async decide({ title, rows }, signal) {
+      const person = new Person(io);
+      try {
+        lines.endText();
+        output.note(rowsText(rows, look));
+        return await person.yesToThis(title, signal);
       } finally {
         person.close();
       }
@@ -281,18 +391,19 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, refused, answer } = result;
+  const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
     // For a program the answer is in the same value. A person has read it while it came.
     const second_look = seen === null ? {} : { second_look: seen };
     const task = output.form === "json" ? { task: await useOfTask(system, run_id) } : {};
-    output.result({ ...receipt, answer, ...task, ...more, ...second_look }, () =>
-      receiptText(receipt, look),
+    const near = { near_limits: nearLimits };
+    output.result({ ...receipt, answer, ...near, ...task, ...more, ...second_look }, () =>
+      receiptText(receipt, look, nearLimits),
     );
   }
-  if (answerTo !== undefined) await writeAnswer(answerTo, answer, { output, look });
+  const isKept = answerTo === undefined || (await writeAnswer(answerTo, answer, { output, look }));
   if (seen !== null) output.note(secondLookText(seen, look));
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;
@@ -307,5 +418,6 @@ async function tell(
     );
     if (exit !== EXIT.success) return EXIT.personNeeded;
   }
-  return exit;
+  // A program would read a file that is not the answer, or none.
+  return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;
 }

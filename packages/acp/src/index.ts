@@ -2,6 +2,7 @@ export { type EditorQuestion, type EditorResult, EditorView, type RunEvent } fro
 export {
   type AcpOptions,
   type AcpServer,
+  type Brought,
   type Listed,
   MAX_MESSAGE_BYTES,
   MAX_PROMPT_BYTES,

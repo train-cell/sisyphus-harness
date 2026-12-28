@@ -5,10 +5,10 @@ that text. Only then there is a proposal for a skill. It takes the same way as a
 
 <!-- check: reason each step needs a finished run, a model, and a person who reads the draft in between -->
 ```console
-python -m harness_memory.distill draft --app-home "$APP_HOME" --run run-7 --task sum-one --model big --out draft.json
+.venv/bin/python -m harness_memory.distill draft --app-home "$APP_HOME" --run run-7 --task sum-one --model big --out draft.json
 # Read draft.json, shorten it, and say yes to exactly this text with the digest that `draft` has printed.
-python -m harness_memory.distill approve --draft draft.json --sha256 <digest> --out lesson.json
-python -m harness_memory.distill run --lesson lesson.json --suite examples/ --student student.json \
+.venv/bin/python -m harness_memory.distill approve --draft draft.json --sha256 <digest> --out lesson.json
+.venv/bin/python -m harness_memory.distill run --lesson lesson.json --suite examples/ --student student.json \
   --author "my-author --model big" --tokens 400000 --tokens-per-attempt 15000 --tokens-per-text 20000 --out work/
 ```
 

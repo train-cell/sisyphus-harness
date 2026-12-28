@@ -10,6 +10,7 @@ export {
   RUNTIME_FLAGS,
   type RuntimeFlag,
 } from "./flags/registry.ts";
+export { commandContract, isCommandRun, isKeptCommand } from "./interaction/command-run.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
 export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
 export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
@@ -47,7 +48,12 @@ export {
 export { ASIDE, type Said, SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
-export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
+export {
+  type CarrierOptions,
+  carriedMessage,
+  kernelCarrier,
+  type MessageOptions,
+} from "./kernel/kernel-carrier.ts";
 export { kernelBegun, kernelScale } from "./kernel/kernel-scale.ts";
 export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
@@ -95,6 +101,7 @@ export {
   type SkillVersions,
 } from "./learning/skill-desk.ts";
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
+export type { AnswerForm } from "./loop/answer-form.ts";
 export { Cancelled } from "./loop/control.ts";
 export { type Grace, withGrace } from "./loop/grace.ts";
 export type { Observer } from "./loop/journal.ts";
@@ -106,10 +113,19 @@ export {
   leadTask,
   TaskOver,
 } from "./loop/lead-task.ts";
-export type { Picture, ShownPicture } from "./loop/pictures.ts";
+export type { LimitWait } from "./loop/model-call.ts";
+export { NEAR_LIMIT, type NearLimit, NearTask } from "./loop/near-limits.ts";
+export {
+  type Fewer,
+  fewerPictures,
+  type Picture,
+  type ShownPicture,
+  sentOf,
+} from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
+  Beside,
   CheckAnswer,
   CheckResult,
   CheckRunner,
@@ -137,7 +153,7 @@ export { receiptOf } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
-export { NO_USE, totalUse, type Usage } from "./loop/spend.ts";
+export { type AttemptUse, NO_USE, totalUse, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,
@@ -162,6 +178,7 @@ export {
   isEffort,
   type TakenEffort,
 } from "./providers/effort.ts";
+export { type HereAs, isLoopback, thisComputer, WRITE_IT_SO } from "./providers/this-computer.ts";
 export type { Effort, ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,

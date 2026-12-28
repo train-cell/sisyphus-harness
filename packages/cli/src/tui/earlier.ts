@@ -1,16 +1,24 @@
 /** Ctrl-R: what the person has typed before in this project, newest first, and what of it has the words of the line in it (extras 3). */
 import type { KernelClient } from "@harness/protocol";
+import { byForm } from "@harness/tools";
 import { isNoTask } from "../runs.ts";
 
 const MOST = 500;
 
-/** The goals of the project's tasks that a person has begun. What a model or the clock has asked for was typed by nobody. */
+/**
+ * The goals of the project's tasks that a person has begun. What a model or the clock has asked for was typed by nobody. Words with a
+ * credential in them do not come back to the screen, where somebody else can stand beside it. Neither do words with a bang before them, which
+ * another surface takes: in this line they would run as a command.
+ */
 export async function typedBefore(
   system: Pick<KernelClient, "call">,
   project_id: string,
 ): Promise<readonly string[]> {
   const { runs } = await system.call("run.list", { project_id, origin_id: "user", limit: MOST });
-  return runs.filter((run) => run.parent_run_id === null && !isNoTask(run)).map(({ goal }) => goal);
+  return runs
+    .filter((run) => run.parent_run_id === null && !isNoTask(run))
+    .map(({ goal }) => goal)
+    .filter((goal) => byForm(goal) === goal && !goal.startsWith("!"));
 }
 
 /** Without accents and without a difference between large and small letters. */

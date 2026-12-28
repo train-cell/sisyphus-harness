@@ -58,6 +58,16 @@ describe("sessions find", () => {
     expect(human.screen).not.toContain(KEY);
   });
 
+  it("gives a program the passage without the key too", async () => {
+    await shop.scene([says(text(`Το αντικλείδι είναι ${KEY}, φύλαξέ το.`))]);
+    expect((await shop.cli(["run", "Πού το έβαλα;"])).exit).toBe(0);
+    const said = await shop.cli(["sessions", "find", "αντικλείδι", "--json"]);
+    const { hits } = said.json() as Found;
+    // The passage of the answer is there whole, so the key is not only cut off by a narrow line.
+    expect(hits.map(({ passage }) => passage).join("\n")).toContain("φύλαξέ το");
+    expect(said.out).not.toContain(KEY.slice(3));
+  });
+
   it("finds no question beside the task, because no list shows one", async () => {
     const aside = "aside-0f0f0f0f0f0f";
     await shop.at.system.call("ledger.session_create", {

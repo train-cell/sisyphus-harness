@@ -12,6 +12,8 @@ import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
 import { NIGHT_DOLLARS, NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
+import { MCP_SERVE_FLAG } from "../serve/flag.ts";
+import { REFUSED_CALLS } from "./refused-calls.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
 export type FlagValue = ContractTypes["FlagValue"];
@@ -62,7 +64,7 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   },
   {
     flag_id: HOMEOSTASIS,
-    what: "Counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
+    what: "Counts for 30 days what each plugin and each skill is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
   },
 ].map(asSwitch);
 
@@ -91,6 +93,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   asSwitch(ACP_FLAG),
+  asSwitch(MCP_SERVE_FLAG),
   WHATSAPP,
   ...Object.values(VOICE_FLAGS).map(asSwitch),
   HOOKS,
@@ -103,6 +106,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   NIGHT_DOLLARS,
   NIGHT_HOUR,
   NIGHT_MINUTES,
+  REFUSED_CALLS,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */

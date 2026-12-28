@@ -18,15 +18,24 @@ const SHORTEST = 4;
 const MOST = 500;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
-/** A rewind is a run of its own, and the kernel does not say what a run is for. So its goal says it. */
+/**
+ * A rewind is a run of its own, and the list of the kernel does not say what a run is for. So its goal says it: these words, the ID and
+ * nothing more. A person who writes about a rewind writes more than that.
+ */
 const REWIND = "Rewind of run ";
 export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
-export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
+export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean =>
+  goal.startsWith(REWIND) && /^[\w.:-]{1,12}$/.test(goal.slice(REWIND.length));
 
 /** A command that the person runs with `!` is a run of its own too, as a rewind is, and its goal says so (M1.9, point 2). */
 const COMMAND = "! ";
+export const commandGoal = (command: string): string => `${COMMAND}${command}`;
+export const commandIn = (goal: string): string => goal.slice(COMMAND.length);
 export const isCommandOfPerson = ({ goal }: Pick<RunSummary, "goal">): boolean =>
   goal.startsWith(COMMAND);
+/** What a person asks a model for can begin with the same two signs. Its space is another one from here on, which looks the same. */
+export const taskGoal = (goal: string): string =>
+  goal.startsWith(COMMAND) ? `!\u00a0${goal.slice(COMMAND.length)}` : goal;
 /** A run that is no task of the person: a rewind, or a command that the person ran with `!`. A task goes on from a task, never from these. */
 export const isNoTask = (run: Pick<RunSummary, "goal">): boolean =>
   isRewind(run) || isCommandOfPerson(run);
@@ -251,6 +260,29 @@ export async function runsOfTask(
   return [...found.values()];
 }
 
+/**
+ * The agents that have worked for a run, the oldest first: its helpers, whoever does a part of it or judges it, and theirs. Whoever took the
+ * run itself over after its end is none of them.
+ */
+export async function agentsOf(
+  kernel: Pick<KernelClient, "call">,
+  run_id: string,
+): Promise<readonly RunSummary[]> {
+  const { contract, created_at, receipt } = await kernel.call("run.get", { run_id });
+  const { project_id } = contract.project;
+  const family = new Set([run_id]);
+  const agents: RunSummary[] = [];
+  for (const one of await everyRun(kernel, { project_id, since: created_at, limit: MOST })) {
+    const above = one.parent_run_id;
+    if (above === null || !family.has(above)) continue;
+    if (above === run_id && receipt !== undefined && one.created_at >= receipt.finished_utc)
+      continue;
+    family.add(one.run_id);
+    agents.push(one);
+  }
+  return agents;
+}
+
 /** The oldest first, however many they are. */
 export async function everyRun(
   kernel: Pick<KernelClient, "call">,
@@ -292,13 +324,14 @@ const STEP_MS = 250;
 export const shortId = (run: Pick<RunSummary, "run_id">): string =>
   run.run_id.replace(/^run-(?=[0-9a-f]{12})/, "").slice(0, 12);
 
-/** The events of a run until now, or until one of them. */
+/** The events of a run until now, or until one of them, and only what comes after `from`. */
 export async function* eventsOf(
   system: Pick<KernelClient, "call">,
   run_id: string,
   last = Number.POSITIVE_INFINITY,
+  from = 0,
 ): AsyncGenerator<ContractTypes["RunEvent"]> {
-  for (let after_seq = 0; after_seq < last; ) {
+  for (let after_seq = Math.max(0, from); after_seq < last; ) {
     const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
     for (const event of page.events) if (event.run_seq <= last) yield event;
     after_seq = page.last_seq;

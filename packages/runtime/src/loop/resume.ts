@@ -7,9 +7,11 @@ import { RuntimeError } from "../errors.ts";
 import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
+import { ANSWER_FORM } from "./answer-form.ts";
 import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
+import { type NearLimit, nearOf } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
-import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
+import type { CountedAnswer, RefusedAnswers, RefusedCalls } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
 import { type AttemptUse, bytesOf, Spend } from "./spend.ts";
 
@@ -17,6 +19,8 @@ export interface RecordedResult {
   readonly turn: number;
   readonly message: ToolResultMessage;
   readonly ok: boolean;
+  /** Null when the call has worked. */
+  readonly code: string | null;
   readonly callKey: string;
   readonly failureKey: string | null;
 }
@@ -52,6 +56,10 @@ export interface Recorded {
   readonly stops: number;
   /** Rounds in which a failed check was given back to the model. */
   readonly repairs: number;
+  /** Times that an answer went back because of its form. */
+  readonly formAsks: number;
+  /** What was said about limits that are near. */
+  readonly nearLimits: readonly NearLimit[];
 }
 
 const callsIn = (answer: AssistantMessage) =>
@@ -68,6 +76,8 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   let retries = 0;
   let stops = 0;
   let repairs = 0;
+  let formAsks = 0;
+  const nearLimits: NearLimit[] = [];
   let answer: AssistantMessage | null = null;
   let answered = new Map<number, ToolResultMessage>();
   let started = new Set<number>();
@@ -83,15 +93,21 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       started.add(Number(payload.call));
     } else if (event.event_type === "tool_result") {
       const message = await kept<ToolResultMessage>(store, event);
-      // A result goes into the conversation only for the call at its place in the open answer, and only when it names that call. Any
-      // other one is a broken record, and a provider would refuse the request for it.
+      // A result counts only for the call at its place in the open answer, when it names that call and is the first one of it. Any other
+      // one is a broken record, and a provider would refuse the request for it.
       const place = Number(payload.call);
-      if (answer !== null && callsIn(answer)[place]?.id === message.toolCallId)
-        answered.set(place, message);
+      if (
+        answer === null ||
+        answered.has(place) ||
+        callsIn(answer)[place]?.id !== message.toolCallId
+      )
+        continue;
+      answered.set(place, message);
       results.push({
         turn: Number(payload.turn),
         message,
         ok: payload.ok === true,
+        code: payload.ok === true ? null : String(payload.code),
         callKey: String(payload.call_key),
         failureKey: typeof payload.failure_key === "string" ? payload.failure_key : null,
       });
@@ -129,10 +145,14 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       messages.push(answer);
     } else if (payload.phase === "repair") {
       repairs += 1;
+    } else if (payload.phase === ANSWER_FORM) {
+      formAsks += 1;
+    } else {
+      const near = nearOf(payload);
+      if (near !== null) nearLimits.push(near);
     }
   }
-  const calls = answer?.content.filter((part) => part.type === "toolCall") ?? [];
-  const unanswered = calls
+  const unanswered = (answer === null ? [] : callsIn(answer))
     .map((call, index) => ({
       index,
       id: call.id,
@@ -155,6 +175,8 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
     retries,
     stops,
     repairs,
+    formAsks,
+    nearLimits,
   };
 }
 
@@ -184,9 +206,14 @@ export function spentSoFar(
   return spend;
 }
 
-export function countAgain(recorded: Recorded, repeats: Repeats, refused: RefusedAnswers): void {
-  for (const answer of recorded.answers) refused.count(answer);
+export function countAgain(
+  recorded: Recorded,
+  repeats: Repeats,
+  refused: { readonly answers: RefusedAnswers; readonly calls: RefusedCalls },
+): void {
+  for (const answer of recorded.answers) refused.answers.count(answer);
   for (const result of recorded.results) {
+    refused.calls.count(result.code);
     if (result.failureKey === null) repeats.worked(result.callKey);
     else repeats.failed(result.callKey, result.failureKey, result.turn);
   }

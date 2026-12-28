@@ -13,6 +13,7 @@ import { CommentsOn } from "../../preview/lines.tsx";
 import { PendingForRun, PendingForTask } from "../../preview/pending.tsx";
 import { isTooLong, Preview, TooLong } from "../../preview/preview.tsx";
 import { usePreviewWords } from "../../preview/words.ts";
+import { goneRunOf } from "../../run/states.ts";
 import { linkTo, pathTo, runPath, useNamed } from "../../ui/address.ts";
 import { Icon } from "../../ui/icons.tsx";
 import { Empty, Loaded, Partial, Redacted } from "../../ui/loaded.tsx";
@@ -64,10 +65,14 @@ export default function Files({ rest: [runId] }: PageProps) {
       }
     >
       <Loaded found={run}>
-        {({ run: { session_id, receipt } }) => (
+        {(view) => (
           <>
-            <PendingForRun sessionId={session_id} isAtWork={receipt === undefined} />
-            {body(session_id)}
+            <PendingForRun
+              sessionId={view.run.session_id}
+              isAtWork={view.run.receipt === undefined}
+              isGone={goneRunOf(view) !== null}
+            />
+            {body(view.run.session_id)}
           </>
         )}
       </Loaded>

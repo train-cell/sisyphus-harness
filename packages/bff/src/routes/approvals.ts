@@ -6,7 +6,7 @@ import { type ApprovalQuestion, askedChange, isWorkingJob } from "@harness/proto
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
-import type { ChangeReview, ChangeVersion } from "../ports.ts";
+import type { AlwaysPort, ChangeReview, ChangeVersion } from "../ports.ts";
 import { allows, type Session } from "../sessions.ts";
 import {
   type ChangeCard,
@@ -40,6 +40,14 @@ export function approvalRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/approvals/:id/change", async (c, session) =>
     answer(c, await cardFor(session, idIn(c))),
   );
+  route(app, server, "GET", "/api/v1/approvals/:id/always", async (c, session) => {
+    const { approval, short_code, run } = await openQuestion(session, idIn(c));
+    await withoutSecret(approval, short_code);
+    return answer(c, await told(() => ruleOf(run).draft(approval, runOf(run))));
+  });
+  route(app, server, "POST", "/api/v1/approvals/:id/always", (c, session, input) =>
+    decide(c, session, input, true, textIn(input.fields, "rule_sha256", 64)),
+  );
   route(app, server, "POST", "/api/v1/approvals/:id/approve", (c, session, input) =>
     decide(c, session, input, true),
   );
@@ -47,7 +55,14 @@ export function approvalRoutes(app: App, server: Server): void {
     decide(c, session, input, false),
   );
 
-  async function decide(c: Request, session: Session, input: Input, isYes: boolean) {
+  /** `rule`: the digest of the rule that the person has read. It counts from here on for all commands like this one, and the yes for this one too. */
+  async function decide(
+    c: Request,
+    session: Session,
+    input: Input,
+    isYes: boolean,
+    rule: string | null = null,
+  ) {
     const approval_id = idIn(c);
     const command_id = input.commandId;
     const seen = {
@@ -60,7 +75,11 @@ export function approvalRoutes(app: App, server: Server): void {
     const decided = await server.commands.once(
       session,
       command_id,
-      { act: decision, approval_id, ...seen, ...(typed === null ? {} : { short_code: typed }) },
+      {
+        ...{ act: rule === null ? decision : "always", approval_id, ...seen },
+        ...(typed === null ? {} : { short_code: typed }),
+        ...(rule === null ? {} : { rule_sha256: rule }),
+      },
       "asks",
       async (): Promise<Decided> => {
         const { approval, short_code, run } = await openQuestion(session, approval_id);
@@ -103,6 +122,18 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `a phone cannot show the whole change here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
           );
+        if (rule !== null) await withoutSecret(approval, short_code);
+        // The rule goes first: when it cannot be written, the question still stands there. Whoever works on the run looks at the rules again
+        // after the answer, and needs no approval then.
+        if (
+          rule !== null &&
+          (await told(() => ruleOf(run).keep(approval, runOf(run), rule))) === null
+        )
+          throw new ApiError(
+            409,
+            "ERR_STALE_BASE",
+            "the rule is another one now. Look at it again",
+          );
         const { status, decision_revision } = await change(answeringLine(session), (kernel) =>
           kernel.call("trust.approval_resolve", {
             command_id,
@@ -123,6 +154,26 @@ export function approvalRoutes(app: App, server: Server): void {
       },
     );
     return answer(c, decided, 200, decided.decision_revision);
+  }
+
+  /** A rule has words of the command, and its file is no place for a secret. The person could not read it here either. */
+  async function withoutSecret(
+    approval: ApprovalQuestion["approval"],
+    short_code: string,
+  ): Promise<void> {
+    if ((await server.cleaner.value(shown(approval, short_code))).isChanged)
+      throw new ApiError(
+        409,
+        "ERR_DENIED",
+        "a stored secret stands in this command, so there can be no rule for it",
+      );
+  }
+
+  /** A phone never comes here (`local` in the table), and neither does a question of no run. */
+  function ruleOf(run: Run | null): AlwaysPort {
+    const { always } = server.ports;
+    if (always === undefined || run === null) throw notFound();
+    return always;
   }
 
   /** What a phone has to know of itself, to say why it has no button or no question. The person at this computer needs none of it. */
@@ -192,6 +243,26 @@ export function approvalRoutes(app: App, server: Server): void {
     if (lines.length > MOST_CHANGE_LINES || letters > MOST_CHANGE_LETTERS) return "too_big";
     // One text, so a secret that goes over two lines is found too.
     return (await server.cleaner.value(lines.join("\n"))).isChanged ? "secret" : null;
+  }
+}
+
+function runOf(run: Run | null): Run {
+  if (run === null) throw notFound();
+  return run;
+}
+
+/** Why there can be no such rule is for the person to read. */
+async function told<T>(act: () => Promise<T>): Promise<T> {
+  try {
+    return await act();
+  } catch (error) {
+    const { code, message } = (error ?? {}) as {
+      readonly code?: unknown;
+      readonly message?: unknown;
+    };
+    if (error instanceof ApiError || typeof code !== "string" || typeof message !== "string")
+      throw error;
+    throw new ApiError(409, code, message);
   }
 }
 

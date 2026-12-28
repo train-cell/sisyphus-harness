@@ -20,12 +20,14 @@ import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../providers/t
 import {
   type AttemptFailure,
   classify,
+  limitEnds,
   type RetryRule,
   type SharedRetries,
   THINKING_NOT_TAKEN,
   TOO_LARGE_REASON,
   waitBeforeRetry,
 } from "../retry/policy.ts";
+import type { Fewer } from "./pictures.ts";
 import type { StreamPiece } from "./ports.ts";
 
 /** A model on this computer may first have to be loaded, so the first sign of an answer may take long. */
@@ -37,8 +39,8 @@ export const DEFAULT_PATIENCE: Patience = { firstEventMs: 600_000, betweenEvents
 
 /**
  * How long a stream may stay quiet after this event. At `/v1/responses`, after a thought has begun (`start` or `thinking_start`), the
- * first-event wait applies, since a thought may stay silent for longer than a pause between two pieces of an answer (the order of this
- * form; not checked against OpenAI's docs). Everywhere else the wait between two pieces is the short one.
+ * first-event wait applies: the words of a thought are not shown there, and one can be tens of thousands of tokens long
+ * (https://developers.openai.com/api/docs/guides/reasoning, read on 2026-12-28; it does not say how long that takes). Everywhere else the wait between two pieces is the short one.
  */
 export function waitAfter(
   event: { readonly type: string },
@@ -67,6 +69,18 @@ export interface Attempted {
   readonly timing?: AttemptTiming;
 }
 
+/** A limit of the provider with a known end, for whoever says whether the run may wait for it. */
+export interface LimitWait {
+  /** As the receipt would name it: `provider_rate_limit` or `provider_quota`. */
+  readonly reason: string;
+  /** The words of the provider, or null. */
+  readonly said: string | null;
+  readonly untilMs: number;
+  readonly waitMs: number;
+  /** False when the time of the run is over before the limit is. Then the run does not wait, and whoever is asked can only say so. */
+  readonly fits: boolean;
+}
+
 export interface ModelCall {
   readonly adapter: ProviderAdapter;
   readonly request: Omit<ModelRequest, "context" | "signal" | "admit">;
@@ -93,16 +107,33 @@ export interface ModelCall {
   /** After an answer that a reader has ended, when its use is counted. */
   readonly onStopped?: () => Promise<void>;
   /**
+   * For a request that the provider says is too large, before anything else is cut: the conversation with fewer pictures, or null when none is
+   * left in it. It is asked again until then.
+   */
+  readonly fewerPictures?: (messages: readonly Message[]) => Fewer | null;
+  /**
    * For a request that the provider says is too large: the messages cut to be sent again, or null when nothing can be cut. It is asked
    * once per answer; the second refusal ends the attempts.
    */
   readonly shorter?: (messages: readonly Message[]) => Message[] | null;
   /** After every attempt, good or bad: its use counts. */
   readonly onAttempt: (done: Attempted) => Promise<void>;
-  /** Before the wait. What it writes must be written before the next attempt begins. */
-  readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
+  /**
+   * Before the wait. What it writes must be written before the next attempt begins. `untilMs`: the end of a limit that the run waits for.
+   * `fewer`: the conversation from now on, without the pictures that were too much.
+   */
+  readonly onRetry: (
+    failure: AttemptFailure,
+    made: number,
+    waitMs: number,
+    untilMs?: number,
+    fewer?: Fewer,
+  ) => Promise<void>;
+  /** When no repeat of its own is left and the limit of the provider has a known end: whether the run waits until then. */
+  readonly mayWait?: (failure: AttemptFailure, untilMs: number) => Promise<boolean>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
-  readonly onFailure: (failure: AttemptFailure) => void;
+  /** When the attempts are over and none has gone through. What it writes stands in the record before the end of the run. */
+  readonly onFailure: (failure: AttemptFailure) => Promise<void>;
   /** An error of the runtime itself, not of the provider. */
   readonly onBroken: (error: unknown) => void;
 }
@@ -117,7 +148,8 @@ export function streamAnswer(
   // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
   const before = [...context.messages];
   const work = async () => {
-    let messages = await call.filled(before);
+    let named: readonly Message[] = before;
+    let messages = await call.filled(named);
     let started = false;
     let shortened = false;
     for (let made = 1; ; made += 1) {
@@ -194,7 +226,17 @@ export function streamAnswer(
       if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
         if (wire.tooLarge) return finish(call, out, withoutContent(last), attempt);
         const failure = classify(attempt, last.errorMessage ?? "", stoodStill);
-        if (failure.reason === TOO_LARGE_REASON && !shortened && call.shorter !== undefined) {
+        const isTooLarge = failure.reason === TOO_LARGE_REASON;
+        const fewer = isTooLarge ? (call.fewerPictures?.(named) ?? null) : null;
+        if (fewer !== null) {
+          await call.onRetry(failure, made, 0, undefined, fewer);
+          named = fewer.messages;
+          messages = await call.filled(named);
+          // The provider is well: this attempt takes none away from a later trouble.
+          made -= 1;
+          continue;
+        }
+        if (isTooLarge && !shortened && call.shorter !== undefined) {
           const cut = call.shorter(messages);
           if (cut !== null) {
             shortened = true;
@@ -203,14 +245,24 @@ export function streamAnswer(
             continue;
           }
         }
-        const wait = leavesOut(call, failure, messages)
+        let wait = leavesOut(call, failure, messages)
           ? 0
           : waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
+        let until: number | undefined;
         if (wait === null) {
-          call.onFailure(failure);
-          return end(out, last, "error");
+          const ends = limitEnds(failure, call.clock.now());
+          const waits = ends !== null && (await call.mayWait?.(failure, ends)) === true;
+          if (signal.aborted) return end(out, last, "aborted");
+          if (!waits) {
+            await call.onFailure(failure);
+            return end(out, last, "error");
+          }
+          until = ends;
+          // The question can have taken long. After the limit the repeats of a request count from the beginning.
+          wait = Math.max(0, ends - call.clock.now());
+          made = 0;
         }
-        await call.onRetry(failure, made, wait);
+        await call.onRetry(failure, made, wait, until);
         try {
           await call.clock.sleep(wait, signal);
         } catch (error) {

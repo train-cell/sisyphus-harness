@@ -4,9 +4,16 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { parseStrict } from "@harness/protocol";
+import { BRAND, parseStrict } from "@harness/protocol";
 import { PREFERENCES, type Preference } from "@harness/router";
-import { EFFORT_LEVELS, effortsIn, type TakenEffort } from "@harness/runtime";
+import {
+  EFFORT_LEVELS,
+  effortsIn,
+  isLoopback as isLoopbackHost,
+  type TakenEffort,
+  thisComputer,
+  WRITE_IT_SO,
+} from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 
 /**
@@ -56,6 +63,8 @@ export interface RoutingSettings {
   readonly planner: string | null;
   /** `provider/model` that answers for you about commands, and judges a goal where no test does. Null: the model of the task itself. */
   readonly reviewer: string | null;
+  /** `provider/model` that a run may ask for advice in the middle of its work. Null: none has the tool `advice`. */
+  readonly advisor: string | null;
 }
 
 export interface ModelsFile {
@@ -65,8 +74,10 @@ export interface ModelsFile {
   readonly routing: RoutingSettings | null;
   /** Ports of this computer on which model servers usually answer. */
   readonly ask_ports: readonly number[];
-  /** A second name for a model: `name` to `provider/model`. Absent when nobody has written one. */
+  /** A second name for a model: `name` to `provider/model`, also when that model is gone. Absent when nobody has written one. */
   readonly aliases?: Readonly<Record<string, string>>;
+  /** What is wrong with the file of the second names. Then nobody knows them, and whatever uses none works as before. */
+  readonly aliases_problem?: string;
 }
 
 export const MODELS_FILE = "config/models.json";
@@ -86,7 +97,6 @@ const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** Twenty signs without a break, and digits among them: nobody calls a key so, and many keys look so. */
 const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
 export const isProviderId = (text: string): boolean => ID.test(text) && !looksLikeKey(text);
 export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
@@ -96,7 +106,8 @@ export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text.toLo
 export const quoted = (text: string): string =>
   looksLikeKey(text) ? "something that looks like a key" : `"${text}"`;
 
-export const isLoopback = (url: URL): boolean => LOOPBACK.test(url.hostname);
+/** Whether what goes to an address stays on this computer. */
+export const isLoopback = (url: URL): boolean => isLoopbackHost(url.hostname);
 
 export async function readModels(appHome: string): Promise<ModelsFile> {
   let text: string;
@@ -106,9 +117,7 @@ export async function readModels(appHome: string): Promise<ModelsFile> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return NO_MODELS;
     throw error;
   }
-  const settings = modelsIn(text);
-  const aliases = await readAliases(appHome, settings.providers);
-  return Object.keys(aliases).length === 0 ? settings : { ...settings, aliases };
+  return { ...modelsIn(text), ...(await readAliases(appHome)) };
 }
 
 type Values = { readonly [name: string]: unknown };
@@ -145,12 +154,13 @@ const ALIAS = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
  * The second names of models, from `config/aliases.json`: `{ "name": "provider/model" }`. The kernel does not read this file, so it is
- * kept out of `config/models.json`, whose keys the kernel refuses when it does not know them. Each name stands for a model that is set up,
- * and never for another name, so no two can go round in a circle.
+ * kept out of `config/models.json`, whose keys the kernel refuses when it does not know them. Each name stands for a model, and never for
+ * another name, so no two can go round in a circle. With `providers` the model has to be set up, as when a name is given. Without them its
+ * model may be gone: a server that is switched off for a day takes no name away.
  */
 export function aliasesIn(
   text: string,
-  providers: readonly ProviderSettings[],
+  providers: readonly ProviderSettings[] | null,
 ): Record<string, string> {
   const wrongAlias = (why: string): UsageError => new UsageError(`${ALIASES_FILE}: ${why}`);
   let value: unknown;
@@ -170,33 +180,49 @@ export function aliasesIn(
     if (typeof target !== "string") throw wrongAlias(`${name} is no text`);
     if (Object.hasOwn(value, target))
       throw wrongAlias(`${name} names ${quoted(target)}, which is another alias`);
-    if (findModel(providers, target) === null)
+    if (providers !== null && findModel(providers, target) === null)
       throw wrongAlias(`${name} names ${quoted(target)}, which is not in the file`);
     out[name] = target;
   }
   return out;
 }
 
-/** The aliases that are written, or none: a missing file has no alias. */
-export async function readAliases(
+/** The aliases that are written, or none: a missing file has no alias. A broken one is told, and stops nobody who uses no alias. */
+async function readAliases(
   appHome: string,
-  providers: readonly ProviderSettings[],
-): Promise<Record<string, string>> {
-  let text: string;
+): Promise<Pick<ModelsFile, "aliases" | "aliases_problem">> {
   try {
-    text = await readFile(join(appHome, ALIASES_FILE), "utf8");
+    const aliases = aliasesIn(await readFile(join(appHome, ALIASES_FILE), "utf8"), null);
+    return Object.keys(aliases).length === 0 ? {} : { aliases };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if (error instanceof UsageError) return { aliases_problem: error.message };
     throw error;
   }
-  return aliasesIn(text, providers);
 }
 
-/** The `provider/model` that a name stands for: an alias gives its model, and any other name stays as it is. */
-export function namedIn(file: Pick<ModelsFile, "aliases">, name: string): string {
-  const aliases = file.aliases ?? {};
-  return Object.hasOwn(aliases, name) ? (aliases[name] as string) : name;
+/** The aliases that stand for a model which is not set up any more. */
+export const goneIn = ({ aliases = {}, providers }: ModelsFile): string[] =>
+  Object.keys(aliases).filter((name) => findModel(providers, aliases[name] ?? "") === null);
+
+/** The `provider/model` that a name stands for: an alias gives its model, and any other name stays as it is. An alias that helps nobody says why. */
+export function namedIn(
+  file: Pick<ModelsFile, "aliases" | "aliases_problem" | "providers">,
+  name: string,
+): string {
+  // The name of a model has a slash, and no alias has one.
+  if (name.includes("/")) return name;
+  if (file.aliases_problem !== undefined) throw new UsageError(file.aliases_problem);
+  const { aliases = {} } = file;
+  if (!Object.hasOwn(aliases, name)) return name;
+  const target = aliases[name] as string;
+  if (findModel(file.providers, target) === null) throw new UsageError(goneText(name, target));
+  return target;
 }
+
+/** What is wrong with a name whose model is gone, and the two ways out. */
+export const goneText = (name: string, target: string): string =>
+  `"${name}" stands for ${target}, which is not set up any more. Give the name to another model: ${BRAND.command} models alias ${name} PROVIDER/MODEL. Or take it away: ${BRAND.command} models alias ${name} --remove`;
 
 function routingIn(
   value: unknown,
@@ -209,8 +235,10 @@ function routingIn(
     "prefer",
     "planner",
     "reviewer",
+    "advisor",
   ]);
-  const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
+  const { local_only = true, prefer = "balanced" } = given;
+  const { planner = null, reviewer = null, advisor = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
     throw wrong(`routing: models has ${quoted(String(name))}, which is not in the file`);
@@ -230,6 +258,7 @@ function routingIn(
   return {
     ...{ models, local_only, prefer: prefer as Preference },
     ...{ planner: oneIn("planner", planner), reviewer: oneIn("reviewer", reviewer) },
+    advisor: oneIn("advisor", advisor),
   };
 }
 
@@ -274,7 +303,7 @@ function providerIn(value: unknown): ProviderSettings {
  */
 function mustReadTheSame(written: string, host: string, id: string): void {
   const [, name] = /^https?:\/\/(\[[^\]]*\]|[^:/]*)/u.exec(written.toLowerCase()) ?? [];
-  if (LOOPBACK.test(host) && name !== host)
+  if (isLoopbackHost(host) && name !== host)
     throw wrong(`${id}: base_url: write ${host} for this computer`);
 }
 
@@ -285,6 +314,7 @@ export function addressIn(value: unknown, name: string): string {
     throw new UsageError(`${name} has no address like https://models.example/v1`);
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
     throw new UsageError(`${name} has more than host and path. A key does not belong there`);
+  if (thisComputer(url.hostname) === "other") throw new UsageError(`${name}: ${WRITE_IT_SO}`);
   // Only on this computer nobody can listen to it on the way.
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url)))
     throw new UsageError(`${name} needs https`);

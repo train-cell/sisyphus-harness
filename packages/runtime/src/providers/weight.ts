@@ -130,8 +130,9 @@ export function outputFor(price: Price, usd: number, mostInput: number): number 
 }
 
 /**
- * The least answer that `/v1/responses` takes. OpenAI rejects less, and the vendor client raises the limit to this
- * (node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js, `OPENAI_RESPONSES_MIN_OUTPUT_TOKENS`; pi issue 6265).
+ * The least answer that `/v1/responses` takes: `max_output_tokens` has `minimum: 16`
+ * (https://developers.openai.com/api/reference/resources/responses/methods/create, read on 2026-12-28). The vendor client raises the limit to it
+ * too.
  */
 export const LEAST_ANSWER_RESPONSES = 16;
 

@@ -127,9 +127,7 @@ class Listing:
     stays: tuple[str, ...]
 
     def text(self) -> str:
-        stays = (
-            f"; not made by this program, so it stays: {_some(self.stays)}" if self.stays else ""
-        )
+        stays = f"; yours, so it stays: {_some(self.stays)}" if self.stays else ""
         return (
             f"{self.files} files, {self.folders} folders, {self.bytes} bytes; "
             f"at the top: {_some(self.names) or 'nothing'}{stays}"

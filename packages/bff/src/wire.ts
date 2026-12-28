@@ -10,13 +10,21 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { MadeFile } from "@harness/tools";
 import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
-import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+import type {
+  SiteAlias,
+  SiteBundle,
+  SiteMemoryProblem,
+  SiteModelView,
+  SiteProviderView,
+} from "./ports.ts";
 
 export * from "./channel-wire.ts";
 export * from "./grow-wire.ts";
 export * from "./phone-wire.ts";
+export * from "./picture-wire.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -151,6 +159,8 @@ export interface RunView {
      * run may be among them.
      */
     readonly hasHidden: boolean;
+    /** The kinds of commands that the person at this computer can allow for good, in words, by the IDs of the questions. */
+    readonly always: Readonly<Record<string, string>>;
   };
 }
 
@@ -166,6 +176,13 @@ export interface UnreadWords {
  */
 export type ListedRun = MethodResults["run.list"]["runs"][number] & {
   readonly is_account: boolean;
+  /** The name that the person gave its conversation (null when none). */
+  readonly conversation: string | null;
+};
+
+/** A place in a conversation where the words were found, with the name of the conversation. */
+export type NamedHit = MethodResults["ledger.session_search"]["items"][number] & {
+  readonly conversation: string | null;
 };
 
 /** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
@@ -178,12 +195,12 @@ export interface RunList {
   readonly next_cursor: string | null;
 }
 
-/** Sessions, the last changed first. */
 /** A conversation as the list and the head show it: its record, and the name that the person gave it (null when none). */
 export type NamedSession = MethodResults["ledger.session_list"]["sessions"][number] & {
   readonly name: string | null;
 };
 
+/** Sessions, the last changed first. */
 export interface SessionList {
   readonly sessions: readonly NamedSession[];
   readonly has_more: boolean;
@@ -202,6 +219,11 @@ export type RunMode = (typeof RUN_MODES)[number];
 export const MESSAGE_MODES = ["plan", "worktree"] as const;
 export type MessageMode = (typeof MESSAGE_MODES)[number];
 
+/** What the engine has written about a change of the program itself, and whether it still fits. */
+export type ChangeBundle = Omit<Extract<SiteBundle, { kind: "answered" }>, "kind"> & {
+  readonly candidate_id: string;
+};
+
 export interface Begun {
   readonly run_id: string;
   readonly session_id: string;
@@ -219,6 +241,11 @@ export interface DecisionBody {
   /** The `decision_revision` and the digest of the question that the person saw. */
   readonly expected_revision: number;
   readonly payload_sha256: string;
+}
+
+/** The same with the digest of the rule that the person has read. */
+export interface AlwaysBody extends DecisionBody {
+  readonly rule_sha256: string;
 }
 
 export interface Decided {
@@ -255,6 +282,27 @@ export interface DiffView {
   readonly revision: string;
   /** The last event of the run when the files were read. */
   readonly seq: number;
+}
+
+/** In which order a person reads the changes of a run: what other files use comes first, and what a program has written comes last. */
+export interface OrderView {
+  readonly files: readonly {
+    readonly path: string;
+    readonly place: "used" | "alone" | "made";
+    /** So many other files use it, or used it before the change. Null when nobody could say. */
+    readonly users: number | null;
+  }[];
+  /** Why the index of the code did not say it of all of them, or null. */
+  readonly unknown: string | null;
+}
+
+/** The files that a run itself wrote, as its record names them: what a command wrote is not among them. */
+export interface MadeView {
+  readonly run_id: string;
+  /** `hidden`: it holds secrets by its name, so the page does not open it. */
+  readonly files: readonly (MadeFile & { readonly hidden: boolean })[];
+  /** So many more were written, and nobody looked at them. */
+  readonly more: number;
 }
 
 /** One folder of a project. A link is named and never followed, and a file that holds secrets by its name is `hidden`: nobody reads it. */
@@ -433,6 +481,7 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   return isWaiting ? "awaiting_approval" : status;
 };
 
+export type { RunAgent, RunAgents } from "./agents.ts";
 export type { RunCosts, Share, Tokens } from "./costs.ts";
 export type { ForkedFiles, Gap, LeftFile, Look, Pins, Way } from "./fork.ts";
 /** What the program says of a note that a person forgot: the note, and where its words may still be. */
@@ -471,16 +520,21 @@ export interface ModelsView {
   readonly providers: readonly ProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names of the models. They are given in the terminal. */
+  readonly aliases: readonly SiteAlias[];
+  readonly aliases_problem: string | null;
 }
 
 export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
 export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
+  AlwaysRule,
   SiteChangeFile,
   SiteDaemon,
   SiteDaemonJob,
   SiteDoctor,
   SiteFinding,
+  SiteFolder,
   SiteHook,
   SiteHooks,
   SiteJob,
@@ -496,8 +550,10 @@ export type {
   SiteNight,
   SiteNightStep,
   SitePartEdits,
+  SitePermissions,
   SitePolicies,
   SitePolicy,
+  SiteRule,
   SiteSkill,
   SiteSkills,
   SiteSoul,

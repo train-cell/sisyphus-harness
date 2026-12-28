@@ -1,10 +1,15 @@
 /** How the interface looks to this person: `$APP_HOME/config/terminal.json`, the environment and the options (plan §14, H13). */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import { appHomeOf } from "../kernel.ts";
+import { ONE_WORD } from "../one-word.ts";
+import { writePrivate } from "../private-file.ts";
+import { DARK, type Palette } from "../show/palette.ts";
 import type { NoticeSetting } from "./notice.ts";
+import { readTheme } from "./theme-files.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
 /** `less` is what the lines have always told; `more` adds the calls' full words and times, and the hour before each message. */
@@ -28,11 +33,45 @@ export function linksOn(
   );
 }
 
+/** `auto` begins the mode for screen readers only where the system says that one is there; `on` and `off` say it. */
+export const READERS = ["auto", "on", "off"] as const;
+export type ReaderSetting = (typeof READERS)[number];
+/** The one word for it that a system can give each program without a question to anybody. Others are set in every session of a desktop. */
+export const readerOn = (
+  setting: ReaderSetting,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => (setting === "auto" ? env.ACCESSIBILITY_ENABLED === "1" : setting === "on");
+
+/** The two that also count for the lines of the other commands. */
+export async function lookSettings(
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<{ readonly reader: boolean; readonly palette: Palette | null }> {
+  let setting: ReaderSetting = DEFAULTS.reader;
+  let palette: Palette | null = DARK;
+  try {
+    const appHome = appHomeOf(env);
+    const { reader, theme } = await readTerminalSettings(appHome);
+    setting = reader;
+    palette = await readTheme(appHome, theme);
+  } catch {
+    // intentionally ignored: the interface and `config` say what is wrong with a file, and no other command stops for it
+  }
+  return { reader: readerOn(setting, env), palette };
+}
+
 /** The acts that have a key today, in the order of the screen. */
-export const ACTS = ["cancel", "suspend", "changes", "leave", "editor", "earlier"] as const;
+export const ACTS = [
+  "cancel",
+  "suspend",
+  "changes",
+  "leave",
+  "editor",
+  "earlier",
+  "speak",
+] as const;
 export type Act = (typeof ACTS)[number];
 /** Acts that came later. A file from before may have their key for another act, so they give way and have none then. */
-const LATER: readonly Act[] = ["editor", "earlier"];
+const LATER: readonly Act[] = ["editor", "earlier", "speak"];
 
 /** The facts that the lines around the conversation can show today, in the order they have. */
 export const FACTS = [
@@ -67,6 +106,14 @@ export interface TerminalSettings {
   readonly details: Details;
   /** Clickable file names in our own lines (the changes of a run): `auto` asks the terminal. */
   readonly links: LinkSetting;
+  /** Whole lines with words in the place of signs, for a screen reader: `auto` asks the environment. */
+  readonly reader: ReaderSetting;
+  /** The colors: dark, light, none, or a file in `config/themes`. `/theme` sets it and remembers it here. */
+  readonly theme: string;
+  /** The keys of vim in the line for words: `/vim` sets it and remembers it here. */
+  readonly vim: boolean;
+  /** One request more after each task: what the person may want to say next. `/guess` sets it and remembers it here. */
+  readonly guess: boolean;
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -76,12 +123,16 @@ export const DEFAULTS: TerminalSettings = {
   notice: "bell",
   keys: {
     ...{ cancel: "escape", suspend: "ctrl+z", changes: "ctrl+o", leave: "ctrl+d" },
-    ...{ editor: "ctrl+g", earlier: "ctrl+r" },
+    ...{ editor: "ctrl+g", earlier: "ctrl+r", speak: "ctrl+t" },
   },
   line: [...FACTS],
   title: true,
   details: "less",
   links: "auto",
+  reader: "auto",
+  theme: "dark",
+  vim: false,
+  guess: false,
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
@@ -96,10 +147,10 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
 }
 
 /** Sets one thing that a command of the interface remembers. The other keys of the file stay as they are. */
-export async function rememberTerminal(
+export async function rememberTerminal<Name extends "details" | "guess" | "theme" | "vim">(
   appHome: string,
-  name: "details",
-  value: Details,
+  name: Name,
+  value: TerminalSettings[Name],
 ): Promise<void> {
   const path = join(appHome, TERMINAL_FILE);
   let text: string | null = null;
@@ -118,10 +169,7 @@ export async function rememberTerminal(
       throw wrong("it is no JSON, so the setting cannot be remembered in it");
     }
   }
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify({ ...given, [name]: value }, null, 2)}\n`);
-  await rename(temporary, path);
+  await writePrivate(path, `${JSON.stringify({ ...given, [name]: value }, null, 2)}\n`);
 }
 
 const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
@@ -156,7 +204,7 @@ function settingsIn(text: string): TerminalSettings {
   const given = value as Record<string, unknown>;
   for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
-    if (name === "notice" || name === "details" || name === "links") continue;
+    if (["notice", "details", "links", "reader", "theme"].includes(name)) continue;
     if (name === "keys" || name === "line") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
@@ -166,6 +214,12 @@ function settingsIn(text: string): TerminalSettings {
   const links = given.links ?? DEFAULTS.links;
   if (!LINKS.includes(links as LinkSetting))
     throw wrong(`links is auto, on or off, not ${JSON.stringify(links)}`);
+  const reader = given.reader ?? DEFAULTS.reader;
+  if (!READERS.includes(reader as ReaderSetting))
+    throw wrong(`reader is auto, on or off, not ${JSON.stringify(reader)}`);
+  const theme = given.theme ?? DEFAULTS.theme;
+  if (typeof theme !== "string" || !ONE_WORD.test(theme))
+    throw wrong(`theme is a name, such as dark, light or none, not ${JSON.stringify(theme)}`);
   const details = given.details ?? DEFAULTS.details;
   if (!DETAILS.includes(details as Details))
     throw wrong(`details is less or more, not ${JSON.stringify(details)}`);
@@ -175,6 +229,8 @@ function settingsIn(text: string): TerminalSettings {
     notice: notice as NoticeSetting,
     details: details as Details,
     links: links as LinkSetting,
+    reader: reader as ReaderSetting,
+    theme,
     keys: keysIn(given.keys),
     line: lineIn(given.line),
   };

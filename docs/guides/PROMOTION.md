@@ -24,7 +24,7 @@ installation, which reads the journals of the runs itself.
 
 <!-- check: reason a pattern with placeholders; it needs an app folder and a candidate -->
 ```bash
-python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
+.venv/bin/python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
 ```
 
 `FILE` of `--arm` is one arm (`docs/guides/ARENA.md`) whose command has `{part}` in it: a folder in which the files of one version lie
@@ -234,7 +234,7 @@ this page, because a skill serves every project.
 | canary | one new conversation in five of this project works with the new version. After 20 of them it is over, or after 30 days. When the 20 leave a doubt, it goes on until the next ones end it | more tasks without a result, more refused steps, more errors, or dearer tasks than with the old version, so much that luck does not explain it. One attack on a safety rule is enough, also in a task that you have stopped. When the old version shows the same attack too, its share counts |
 | in use | every new conversation, in every project | your undo, or the comparison below |
 
-`python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks
+`.venv/bin/python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks
 again at the switches, the rules, the live version, the new version, your yes, the levels of the models, the brake and the state of the
 computer before each step.
 
@@ -258,7 +258,7 @@ to more than five points.
 
 <!-- check: reason a pattern with placeholders; it needs an app folder and an arm file -->
 ```bash
-python -m harness_evolve drift --app-home <folder> --arm FILE
+.venv/bin/python -m harness_evolve drift --app-home <folder> --arm FILE
 ```
 
 It has about 2,000 attempts, on the open suites and on tasks that were made for these two states alone. The gate loads them itself, as it does

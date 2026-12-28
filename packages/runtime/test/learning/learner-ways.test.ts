@@ -207,6 +207,31 @@ describe("what is there comes first", () => {
       await program.close();
     }
   });
+
+  it("a skill that its person has locked keeps its text, and the line becomes a rule of its own", async () => {
+    const program = memoryProgram(at.home);
+    const person = memoryProgram(at.home, { asOwner: true });
+    try {
+      const before = await versionsOf(at, "skill.commit-message");
+      await person.ask("pin_skill", { skill: "skill.commit-message", pinned: true });
+      const talk = new Talk(at, "locked");
+      const wrong = "git log --oneline -10";
+      const right = "git log -5";
+      await talk.say("Γράψε ένα commit message για τις αλλαγές.", runs(wrong)());
+      await talk.say(`Όχι \`${wrong}\`, βάλε \`${right}\`.`, runs(right)());
+      const line = `Χρησιμοποίησε \`${right}\`, όχι \`${wrong}\`.`;
+      const { learner } = learnerFor(at, "locked", habit(line, right, wrong), { skills: program });
+      expect(await learner.watch(talk, never)).toMatchObject({
+        code: "proposed",
+        proposal: { kind: "prompt_module", is_new: true, reason: "nothing_fits", line },
+      });
+      expect(await versionsOf(at, "skill.commit-message")).toEqual(before);
+    } finally {
+      await person.ask("pin_skill", { skill: "skill.commit-message", pinned: false });
+      await person.close();
+      await program.close();
+    }
+  });
 });
 
 describe("a change that the person took back", () => {

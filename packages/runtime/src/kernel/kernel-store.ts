@@ -14,6 +14,7 @@ import {
   type EffectRecord,
   KernelClient,
   type MessageEntry,
+  type MethodResults,
   Token,
   type UsedInRun,
 } from "@harness/protocol";
@@ -28,6 +29,7 @@ import {
   followsIn,
   handleOf,
   type Interruption,
+  type LimitUse,
   type NewEvent,
   type OpenedRun,
   PIECE_BYTES,
@@ -339,6 +341,51 @@ export class KernelRunStore implements RunStore {
     );
   }
 
+  async limitsUsed(providerId: string): Promise<readonly LimitUse[]> {
+    const { run_id, lease_epoch, contract } = this.#run;
+    const now = await this.#held((options) =>
+      this.#system.call(
+        "guards.check_budget",
+        // A request that asks for nothing. Its number belongs to no attempt, because none is made.
+        {
+          ...{ run_id, lease_epoch, attempt: Number.MAX_SAFE_INTEGER, provider_id: providerId },
+          ...{ tokens_high: 0, cost_usd_high: 0 },
+        },
+        options,
+      ),
+    );
+    const limitAt = (path: string): number | null => {
+      const value = now.limits.find((one) => one.path === path)?.value;
+      return typeof value === "number" ? value : null;
+    };
+    const ofProvider = `/providers/${providerId.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+    // A provider that the file names has limits of its own, and those for every other one do not hold for it.
+    const isNamed = now.limits.some(({ path }) => path.startsWith(`${ofProvider}/`));
+    const { max_tokens = null, max_cost_usd = null } = contract.caps;
+    const all = [
+      { limit: "run", totals: now.run, tokens: max_tokens, money: max_cost_usd },
+      ...(
+        [
+          ["provider", isNamed ? ofProvider : "/provider_day", now.provider_day],
+          ["day", "/day", now.day],
+          ["month", "/month", now.month],
+        ] as const
+      ).map(([limit, place, totals]) => ({
+        ...{ limit, totals },
+        tokens: limitAt(`${place}/max_tokens`),
+        money: limitAt(`${place}/max_cost_usd`),
+      })),
+    ] as const;
+    return all.flatMap(({ limit, totals, tokens, money }) => [
+      ...(tokens === null
+        ? []
+        : [{ limit, what: "tokens", spent: tokensOf(totals), most: tokens }]),
+      ...(money === null
+        ? []
+        : [{ limit, what: "money", spent: totals.cost_known_usd, most: money }]),
+    ]) as readonly LimitUse[];
+  }
+
   async account(): Promise<RunAccount> {
     const { effects } = await this.#system.call(
       "run.review",
@@ -537,3 +584,7 @@ function refOf(effect: EffectRecord): EffectRef {
     ...(effect.after_sha256 === null ? {} : { expected_after_sha256: effect.after_sha256 }),
   };
 }
+
+/** All tokens that count against a limit, as the kernel adds them up. */
+const tokensOf = (totals: MethodResults["guards.check_budget"]["day"]): number =>
+  totals.reserved_tokens + totals.settled_tokens + totals.uncertain_tokens;

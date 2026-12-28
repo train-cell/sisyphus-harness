@@ -41,6 +41,8 @@ export interface ToolRunnerOptions extends Looker {
   readonly gate: ToolGate;
   readonly control: RunControl;
   readonly repeats: Repeats;
+  /** Hears the code of each result in the order of the record, and null for a call that has worked. */
+  readonly counts: (code: string | null) => void;
   readonly maxOutputBytes: number;
   readonly width: number;
   readonly inbox?: Inbox;
@@ -134,7 +136,9 @@ export class ToolRunner {
     if (written !== undefined) return written;
     const index = batch.ids.indexOf(message.toolCallId);
     const call = batch.checked.calls[index];
-    const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
+    // A call that is right in itself is not told by the mistake of another one.
+    const why = batch.checked.defect === null ? "ERR_RUN_STOPPED" : "ERR_ANSWER_REFUSED";
+    const code = call?.defect?.code ?? why;
     const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
     const own = call?.defect ?? null;
     batch.recorded.set(message.toolCallId, message);
@@ -146,6 +150,7 @@ export class ToolRunner {
       callKey: key,
       ...(own === null ? {} : { failureKey: failureKey(key, own.code, "") }),
     });
+    this.#options.counts(code);
     return message;
   }
 
@@ -294,7 +299,7 @@ export class ToolRunner {
     outcome: ToolOutcome,
     end?: EndSpan,
   ): Promise<AgentToolResult> {
-    const { journal, maxOutputBytes, repeats, store } = this.#options;
+    const { counts, journal, maxOutputBytes, repeats, store } = this.#options;
     // A lone half of a surrogate pair is no text, and no provider takes it.
     const whole = outcome.text.toWellFormed();
     const long = Buffer.byteLength(whole) > maxOutputBytes;
@@ -327,6 +332,7 @@ export class ToolRunner {
     };
     batch.recorded.set(callId, message);
     await journal.result(message, note);
+    counts(outcome.ok ? null : code);
     const { sandboxed, exitCode, outputBytes, handle } = outcome.facts ?? {};
     end?.(
       {

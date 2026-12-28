@@ -89,6 +89,16 @@ it("waits until the last command of the run before it has ended", async () => {
   await ending;
 });
 
+it("asks the other model that the person allows when a limit of money is reached at the provider", async () => {
+  const job = await begun("run-spent");
+  const receipt = await ends(shop.at, job.grant, "failed", "provider_quota");
+  const next = await takeoverAfter(shop.at.system, job, receipt, never);
+  expect(next).toMatchObject({
+    notice: expect.stringContaining("takes no more requests at the moment"),
+    job: { model: "large/replay-model" },
+  });
+});
+
 it("does not begin when that command does not end, and says why", async () => {
   const { job, receipt } = await inTheWay("run-second");
   const next = await takeoverAfter(shop.at.system, job, receipt, never);

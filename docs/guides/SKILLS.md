@@ -54,6 +54,25 @@ estimates. In both cases the upper end of the count has to fit, so with an estim
 In a run of `sisyphus` the list has the skills of the project only. A skill that came with the harness, or that is installed, reaches a run when
 the flag `skills.fitting` is on and its words fit the task: then its text is sent along with the goal.
 
+## In the terminal
+
+<!-- check: help the lock needs a skill of that name -->
+```bash
+sisyphus skills                  # where each is from, what its line costs, when it was last used
+sisyphus skills lock greek-text  # the harness proposes no change of this one
+sisyphus skills unlock greek-text
+```
+
+`/skills` shows the same in the interface. Three things to know about the list:
+
+- **What a line costs** is an estimate for one request. Only a skill of the project has a line in the list of a run, so every other one says
+  `no line`: it costs nothing until its text is used.
+- **When it was last used** is known while `evolve.observe` is on, because that is when the harness looks at tasks that have ended. Without it the list
+  says `not counted` and not `never used`. For a skill of the project it always says so: the model opens that file by itself.
+- **A lock** is the same mark as a pin on the page. Nobody proposes other words for a locked skill, a lesson does not go into it (it becomes a rule of
+  its own), it is proposed for no merge and it is not put away. A proposal that was there before the lock stays until you answer it. A skill of the
+  project, or one of your own, cannot be locked, because the harness never changes it.
+
 ## Which skill fits
 
 No model is asked. A phrase fits when all its words, in any of their forms, stand close together in the request. The phrase with
@@ -87,6 +106,19 @@ active ── 14 days without use ──> stale ── 30 days without use ─�
 - One review takes at most one step for a skill, so a wrong clock or two months of holidays put nothing away in one go.
 - By itself it only puts away what is text (Ring 2A), and only when you have turned automatic changes on. Otherwise it proposes.
 - Skills that say nearly the same are proposed for a merge. Which one stays is a change like any other and goes through the gate.
+- **Without a count nothing is unused.** As long as `evolve.observe` or `skills.fitting` is off, or either is on for fewer than 30 days, or a task has ended that
+  nobody has read yet, no skill is marked and none is put away ([source](../../python/harness_memory/curator/counted.py)). Without `skills.fitting` a task gets
+  a skill only when you write its name, so that nobody used one would say little.
+
+[The lasting program](AWAY.md#nightly-work) looks once in a night, while `evolve.homeostasis` is on (`evolve on` switches it on) and changes are not switched off.
+In the morning you hear what is new, and once: which skills nobody has used for 14 days, which were put away, and which are yours to decide. It stands in `daemon status`, in
+`history --nights`, on the page of away mode, and goes to your phone with the message of the night. Each of them is one command away from where it was:
+
+<!-- check: help they need a skill that was put away; the test packages/cli/test/skills-away.test.ts does both -->
+```bash
+sisyphus skills restore NAME   # brings it back with the same bytes
+sisyphus skills archive NAME   # puts one away in your name
+```
 
 ## Tidying the notes
 
@@ -98,6 +130,10 @@ in other words are shown as well, and very short sentences are not compared. Not
 Everything it writes waits for your yes; nothing is changed or deleted, and pinned notes are not looked at. What you refused is not
 proposed again.
 
+The night does this for each project that has notes, while `tools.note` is on, the switch that lets a model keep notes for you. It asks no model. When 85 % of a limit of yours for the
+day or the month is used, it leaves the rest of the night alone ([source](../../python/harness_evolve/night/curate.py)). In the morning you hear how many notes wait for your yes (`memory` shows
+them), and how many pairs contradict each other.
+
 ## For programs
 
 The memory program (see [MEMORY.md](MEMORY.md#for-programs)) has these operations. `project_root` is the folder of a project that the
@@ -108,8 +144,8 @@ person trusts; without it there are no project skills.
 | `skills` | `project_root`, `model_id`: the list for the prompt, every skill, and the folders that are none |
 | `choose_skill` | `request`, `project_root` |
 | `open_skill` | `skill` (name or ID), `project_root`, `asked_by_person`, `model_id` |
-| `review_skills` | One look of the curator, meant for once a day. Nothing in the program calls it yet, and nothing calls `consolidate` |
-| `consolidate` | `project` |
+| `review_skills` | One look of the curator, meant for once a day. `uncounted` says why no skill was called unused. The night makes the same look by itself |
+| `consolidate` | `project`: one tidying of its notes, as the night does it |
 | `pin_skill`, `archive_skill`, `restore_skill` | `skill`, and `pinned` for the first. Only with `--as-owner` |
 
 `model_id` names the model that reads the text. `tokens` is the most that the text can cost it, and `counted_with` in the list is the

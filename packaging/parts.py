@@ -135,6 +135,9 @@ def without_folders(names: list[tuple[str, str]], given: Mapping[str, str]) -> d
     environ = {name: value for name, value in given.items() if name != "RUSTFLAGS"}
     # One word for each option, whatever is in the name of a folder: a space does not cut it.
     flags = [f"--remap-path-prefix={folder}={name}" for folder, name in names]
+    # The linker takes no notes for a debugger over from the objects. They would be stripped later,
+    # but the number of the program (LC_UUID) is made before, and they name the build folder.
+    flags.append("-Clink-arg=-Wl,-S")
     environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     # The `cc` crate reads these from one line. With this switch it reads them as a shell does, so a
     # folder with a space in its name is one word here too.

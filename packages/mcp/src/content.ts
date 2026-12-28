@@ -42,7 +42,7 @@ function broken(why: string): Outcome {
 }
 
 /** Null when a block has not what its type needs. The client passes the blocks on as they came. */
-function textOf(given: unknown): string | null {
+export function textOf(given: unknown): string | null {
   const block = members(given);
   if (block === null) return null;
   const { type, text, data, mimeType, uri, name } = block;
@@ -65,7 +65,7 @@ function textOf(given: unknown): string | null {
   return `[a part of the type ${shown(type)}, not shown]`;
 }
 
-function members(value: unknown): { readonly [name: string]: unknown } | null {
+export function members(value: unknown): { readonly [name: string]: unknown } | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as { readonly [name: string]: unknown })
     : null;

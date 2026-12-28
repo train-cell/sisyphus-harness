@@ -21,17 +21,20 @@ import { eventsOf, limitsOf, takenOver } from "../runs.ts";
 import { ASKS } from "../show/asked.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
-import type { Asked, Sitting } from "../work/approver.ts";
+import { everySign, everySignInALine } from "../show/signs.ts";
+import { alwaysWordsOf } from "../work/always-words.ts";
+import type { Asked, Sitting, ToDecide } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
 import { taskWordsOf } from "../work/job-words.ts";
 import { chooseModel } from "../work/provider.ts";
 import { scopeOf } from "../work/scope.ts";
 import { storyOf } from "../work/story.ts";
+import type { TaskServers } from "../work/task-servers.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
 import { LastAnswer } from "./proposal.ts";
-import { rowsOf, rowsOfAsk, rowsOfJob, type Shown } from "./question.ts";
+import { rowsOf, rowsOfAsk, rowsOfJob, type Said, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
 
 export type Contract = TaskContract;
@@ -39,7 +42,7 @@ type Run = ContractTypes["Run"];
 /** `here`: it works in this program and ends with it. `background`: in one of its own. `elsewhere`: somebody else has it. */
 export type How = "here" | "background" | "elsewhere";
 /** Shows a question and waits for its answer. Null: nobody has answered. */
-export type Ask = (shown: Shown, signal: AbortSignal) => Promise<boolean | null>;
+export type Ask = (shown: Shown, signal: AbortSignal) => Promise<Said>;
 
 export interface Begun {
   readonly contract: Contract;
@@ -49,6 +52,8 @@ export interface Begun {
   readonly model: string;
   /** What the conversation may change, also when this run is a plan. */
   readonly scope: readonly string[];
+  /** Set when a helper of a file does this one task (`@NAME`): the model with which the conversation goes on. */
+  readonly byHelper?: { readonly talkModel: string | null };
 }
 
 export interface TaskOptions {
@@ -63,6 +68,8 @@ export interface TaskOptions {
   readonly onAfterwards?: (work: Afterwards) => void;
   /** The model asks the person something, now. */
   readonly onAsks?: () => void;
+  /** The run whose words the person has got back. */
+  readonly takenBack?: string | null;
 }
 
 /** A question that is older stands in a record that is read again, and nobody is called for it. */
@@ -82,12 +89,17 @@ export class Task {
   readonly #ended = Promise.withResolvers<void>();
   #known: Begun | null = null;
   #isStopping = false;
+  /** What has still to be shown, in its order. Null: everything is. */
+  #late: Promise<void> | null = null;
+  /** Something of a model has come. */
+  #hasHeard = false;
   #before: Before | null = null;
   /** The project folder of the task: the file names of its changes link to it. */
   #root: string | null = null;
   #keep: string | null = null;
   #written = new Set<string>();
   #looks: Promise<void> | null = null;
+  #servers: TaskServers | null = null;
 
   constructor(options: TaskOptions) {
     this.#options = options;
@@ -108,19 +120,33 @@ export class Task {
   get isStopping(): boolean {
     return this.#isStopping;
   }
+  /** The person has stopped it, and until then no model had said or done anything. */
+  get isTakenBack(): boolean {
+    return this.#isStopping && !this.#hasHeard;
+  }
+
+  /** The servers of a task that works in this program. Null for one that works in another program, and before it works. */
+  get servers(): TaskServers | null {
+    return this.#servers;
+  }
 
   /** What `attend` tells and asks while the run works here. */
   get stage(): Stage {
     const sitting: Sitting = {
       ask: async (_text, signal, asked) => this.#options.ask(await this.#shown(asked), signal),
+      decide: async ({ title, rows }, signal) =>
+        yesOrNo(await this.#options.ask(shownRows(title, rows), signal)),
     };
     return {
       sitting,
-      begins: async ({ grant: { run }, model }) => {
+      takenBack: this.#options.takenBack ?? null,
+      begins: async ({ grant: { run }, model, asHelper, talkModel }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
         const system = await this.#options.kernel.system();
         const scope = await scopeOf(system, sessionId, contract);
-        await this.#begins({ contract, runId, sessionId, model, scope }, run, true);
+        const byHelper = { talkModel: talkModel === undefined ? model : talkModel };
+        const begun = { contract, runId, sessionId, model, scope };
+        await this.#begins(asHelper === undefined ? begun : { ...begun, byHelper }, run, true);
         // It can have worked before, in a program that is gone.
         for await (const event of eventsOf(system, runId, run.last_seq))
           this.#options.view.hasUsed(event);
@@ -129,8 +155,11 @@ export class Task {
         await this.#finish();
         this.#options.view.goesOver(notice);
       },
+      hasServers: (servers) => {
+        this.#servers = servers;
+      },
       afterwards: (work) => this.#options.onAfterwards?.(work),
-      show: (event) => this.#show(event),
+      show: (event) => this.#inOrder(event),
       endText: () => undefined,
     };
   }
@@ -171,11 +200,41 @@ export class Task {
     return this.#keep;
   }
 
+  /** Words from another terminal are read from the record first, and what comes after them waits for that. */
+  #inOrder(event: RunEvent): void {
+    if (this.#late === null && !this.#isFromElsewhere(event)) {
+      this.#show(event);
+      return;
+    }
+    const before = this.#late ?? Promise.resolve();
+    const late = before.then(async () => {
+      const told = await this.#options.kernel
+        .system()
+        .then((system) => this.#withWords(system, event))
+        // intentionally ignored: the record has the words, and the run has read them
+        .catch(() => event);
+      this.#show(told);
+      if (this.#late === late) this.#late = null;
+    });
+    this.#late = late;
+  }
+
+  #isFromElsewhere({ payload }: RunEvent): boolean {
+    const { role, delivers } = payload as { readonly role?: string; readonly delivers?: string };
+    return role === "steer" && !this.#options.view.waiting.some(({ id }) => id === delivers);
+  }
+
   #show(event: RunEvent): void {
     this.#answer.take(event);
     this.#options.view.show(event);
     if (event.event_type === "tool_result") this.#changesSoon();
     const { phase } = event.payload as { readonly phase?: unknown };
+    if (
+      event.event_type === "token_delta" ||
+      event.event_type === "tool_start" ||
+      phase === "answer"
+    )
+      this.#hasHeard = true;
     if (phase === ASKS && Date.now() - Date.parse(event.ts_utc) < JUST_NOW_MS)
       this.#options.onAsks?.();
   }
@@ -284,14 +343,21 @@ export class Task {
     const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
     if (kept === undefined || this.#known === null) return;
     const shown = ofKernel(kept, this.#known.contract, reason);
-    const yes = await this.#options.ask(shown, over);
+    const yes = yesOrNo(await this.#options.ask(shown, over));
     if (yes !== null && !over.aborted)
       await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
   }
 
-  async #shown({ question, kept }: Asked): Promise<Shown> {
+  async #shown({ question, kept, always }: Asked): Promise<Shown> {
     const { contract } = question;
-    if (kept !== null) return ofKernel(kept, contract, question.reason);
+    if (kept !== null) {
+      const shown = ofKernel(kept, contract, question.reason);
+      if (always === undefined) return shown;
+      const { always: name, offer } = alwaysWordsOf(this.#options.view.language);
+      const row = { name, text: everySignInALine(offer(always)) };
+      const rows: Shown["rows"] = (now, isClose) => [...shown.rows(now, isClose), row];
+      return { ...shown, rows, always: true };
+    }
     const { request, tool } = question;
     const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
     const { project, run_id: runId } = contract;
@@ -339,6 +405,7 @@ export class Task {
 
   /** The last look at the files of a run, and its receipt. */
   async #finish(): Promise<void> {
+    await this.#late;
     if (this.#known === null) return;
     const { view, kernel } = this.#options;
     const owner = await kernel.owner();
@@ -397,7 +464,7 @@ export async function answer(
     void look().catch(() => undefined);
   }, STILL_WAITS_MS);
   try {
-    const yes = await ask(shown, over.signal);
+    const yes = yesOrNo(await ask(shown, over.signal));
     if (over.signal.aborted) return "over";
     if (yes !== null) await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
     return yes;
@@ -422,6 +489,19 @@ async function shownOf(
     ...{ change: null, text: null },
     rows: (now, isClose) => rowsOfJob(kept, language, { now, isClose }),
   };
+}
+
+/** Where a question has no third answer, no surface gives one. */
+const yesOrNo = (said: Said): boolean | null => (said === "always" ? null : said);
+
+/** What the person decides when it is not whether one act may happen once. */
+export function shownRows(title: string, rows: ToDecide["rows"]): Shown {
+  // The words can come from a file of a project, and a terminal would obey what stands in them.
+  const seen = rows.map(([name, text]) => ({
+    name: everySignInALine(name),
+    text: text.split("\n").map(everySign).join("\n"),
+  }));
+  return { runId: "", title, rows: () => seen, change: null, text: null };
 }
 
 const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({

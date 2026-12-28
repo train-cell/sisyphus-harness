@@ -21,6 +21,30 @@ vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
 const PROGRAM = resolve(import.meta.dirname, "../../src/bin.ts");
 const GREEK = { LANG: "el_GR.UTF-8" };
 
+/** They tune how the program works inside. Nobody wishes for one of them in words of their own. */
+const INSIDE = new Set([
+  "context.background_compaction",
+  "context.compaction",
+  "context.evidence_lines",
+  "context.follow_up_rules",
+  "context.model_summary",
+  "context.read_cache",
+  "context.triggered_rules",
+  "daemon.night_hour",
+  "daemon.night_minutes",
+  // What a person asks for here is the command `evolve on`, which opens both.
+  "evolve.observe",
+  "evolve.propose",
+  "run.refused_calls",
+  "runtime.check_repair",
+  "runtime.input_check",
+  "runtime.prompt_cache",
+  "tokenizer.calibrated",
+  "tools.deferral",
+  "tools.shortlist",
+  "trust.night_dollars",
+]);
+
 let shop: Workshop;
 let writer: string;
 let asked: string;
@@ -100,6 +124,13 @@ describe("grow", () => {
       expect(Object.keys(table).filter((name) => !names.includes(name))).toEqual([]);
       expect(things.some(({ greek }) => /[α-ω]/.test(greek ?? ""))).toBe(true);
     }
+  });
+
+  it("has Greek words for every command, and for every switch that a person would ask for", async () => {
+    const { COMMANDS } = await import("../../src/commands.ts");
+    const { commands, flags } = inventoryOf(COMMANDS, KNOWN_FLAGS);
+    const without = [...commands, ...flags].filter(({ greek }) => greek === undefined);
+    expect(without.map(({ name }) => name).filter((name) => !INSIDE.has(name))).toEqual([]);
   });
 
   it("without words and without a gap says what helps", async () => {
