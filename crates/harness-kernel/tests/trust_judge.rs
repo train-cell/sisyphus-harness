@@ -232,6 +232,7 @@ fn only_the_owner_gives_a_secret_and_nothing_shows_it_again() {
 fn a_program_of_the_harness_reaches_no_method_that_speaks_for_a_person() {
     let of = |name: &str| METHODS.iter().find(|spec| spec.name == name).unwrap().who;
     assert_eq!(of("trust.secret_set"), [Who::Owner]);
+    assert_eq!(of("trust.secret_command"), [Who::Owner]);
     assert_eq!(of("trust.approval_resolve"), [Who::Owner, Who::Device]);
     for spec in METHODS
         .iter()

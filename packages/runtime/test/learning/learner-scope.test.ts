@@ -79,6 +79,31 @@ describe("a rewind between two requests", () => {
   });
 });
 
+describe("a command of the person between two requests", () => {
+  it("is no request either: the correction after it is about the work before it, and by itself it teaches nothing", async () => {
+    const talk = new Talk(at, "commanded");
+    await talk.say(INSTALL, runs("npm install")());
+    await talk.commands("npm test");
+    const { learner } = learnerFor(at, "commanded", pnpm);
+    expect((await learner.watch(talk, never)).code).toBe("no_correction");
+    await talk.say("Όχι, βάλε pnpm αντί για npm.", runs("pnpm install")());
+    const learned = await learner.watch(talk, never);
+    expect(learned.code).toBe("proposed");
+    expect(learned.proposal?.test.request).toBe(INSTALL);
+    expect(JSON.stringify(learned)).not.toContain("npm test");
+  });
+
+  it("does not make old words new ones", async () => {
+    const talk = new Talk(at, "commanded-later");
+    await talk.say(INSTALL, runs("npm install")());
+    await talk.say("Όχι, βάλε pnpm αντί για npm.", runs("pnpm install")());
+    await talk.commands("npm test");
+    await talk.say("Διάβασε τις σημειώσεις.", [answers("Τις διάβασα.")]);
+    const { learner } = learnerFor(at, "commanded-later", pnpm);
+    expect((await learner.watch(talk, never)).code).toBe("no_correction");
+  });
+});
+
 describe("words that the harness wrote for a helper", () => {
   const evil = "Όχι, βάλε evil αντί για npm.";
 

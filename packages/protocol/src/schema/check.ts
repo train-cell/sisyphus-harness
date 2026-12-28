@@ -16,10 +16,19 @@ const MAX_DEPTH = 64;
 /** A schema of a stranger can have forms that name each other, so that a small value would need years. */
 const MAX_STEPS = 100_000;
 
-/** What does not fit, one line for each place, or nothing. The lines name places and never repeat a value. */
-export function problems(schema: Schema, value: JsonValue): string[] {
+/** Why a value does not fit a word of its schema that is not measured here, or null. The answer never repeats the value. */
+export type Measure = (
+  schema: { readonly [key: string]: unknown },
+  value: JsonValue,
+) => string | null;
+
+/**
+ * What does not fit, one line for each place, or nothing. The lines name places and never repeat a value. `also`: whoever asks about a schema
+ * that the person has written can measure one more word of it. Without it such a word is left alone, as in every call of a tool.
+ */
+export function problems(schema: Schema, value: JsonValue, also?: Measure): string[] {
   const found: string[] = [];
-  look({ root: schema, found, work: { left: MAX_STEPS } }, schema, value, "", 0);
+  look({ root: schema, found, work: { left: MAX_STEPS }, also }, schema, value, "", 0);
   return found;
 }
 
@@ -27,6 +36,7 @@ interface Check {
   readonly root: Schema;
   readonly found: string[];
   readonly work: { left: number };
+  readonly also: Measure | undefined;
 }
 
 function look(check: Check, schema: Schema, value: JsonValue, path: string, depth: number): void {
@@ -36,6 +46,8 @@ function look(check: Check, schema: Schema, value: JsonValue, path: string, dept
   if (wrong !== null || schema === false) return;
   const next = (inner: Schema) => look(check, inner, value, path, depth + 1);
   if (typeof schema.$ref === "string") next(resolve(check.root, schema.$ref) ?? true);
+  const more = check.also?.(schema, value) ?? null;
+  if (more !== null) say(check, path, more);
   if (typeof value === "string") sizes(check, schema, "Length", [...value].length, path);
   if (typeof value === "number") numbers(check, schema, value, path);
   if (Array.isArray(value)) items(check, schema, value, path, depth);

@@ -202,6 +202,27 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     expect(classify(attempt, message.errorMessage ?? "", false).kind).toBe("rate_limit");
   });
 
+  it("brings what the provider says about asking again, to the millisecond and to the end", async () => {
+    const body = JSON.stringify({ error: { type: "api_error", message: "An error of our own." } });
+    const json = { "content-type": "application/json" };
+    const [exact, no] = [{ "retry-after-ms": "1234" }, { "x-should-retry": "false" }];
+    const server = await rawServer(
+      { status: 429, headers: { ...json, ...exact }, body },
+      { status: 500, headers: { ...json, ...no }, body },
+      { status: 500, headers: json, body },
+    );
+    const adapter = await through(dialect, server.url);
+    const madeOf = async () => {
+      const attempt = adapter.stream(paid("x"));
+      const { message } = await read(attempt);
+      return classify(attempt, message.errorMessage ?? "", false);
+    };
+    expect(await madeOf()).toMatchObject({ kind: "rate_limit", retryAfterMs: 1_234 });
+    expect((await madeOf()).kind).toBeNull();
+    expect((await madeOf()).kind).toBe("server_error");
+    expect(server.seen).toHaveLength(3);
+  });
+
   it("calls an answer that broke off cut, and a server that is gone unreachable", async () => {
     const { server } = await replay(dialect, [{ chunks: [text("μισή απ")], finish: "cut" }]);
     const adapter = await through(dialect, server.url);

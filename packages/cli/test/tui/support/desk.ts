@@ -63,6 +63,8 @@ export class Opened {
       readonly model?: string;
       readonly pauses?: Pauses;
       readonly clock?: () => number;
+      /** Beside the environment of the shop, for example the language of the person. */
+      readonly env?: Readonly<Record<string, string>>;
       /** As the screen of a terminal does, and `--plain` does not. */
       readonly takesGuess?: boolean;
     } = {},
@@ -80,7 +82,9 @@ export class Opened {
         this.isLeft = true;
       },
     };
-    const io = { env: shop.env, cwd: shop.root } as ConstructorParameters<typeof Desk>[0]["io"];
+    const io = { env: { ...shop.env, ...given.env }, cwd: shop.root } as ConstructorParameters<
+      typeof Desk
+    >[0]["io"];
     this.desk = new Desk({
       io,
       front,
@@ -163,6 +167,8 @@ export class Opened {
           return `changes: ${block.files.map(({ path, how }) => `${path} ${how}`).join(", ")}`;
         case "receipt":
           return `receipt: ${block.receipt.terminal_state}`;
+        case "output":
+          return `output: ${block.head ?? "…"}\n${block.text}`;
         default:
           return `page: ${block.title}`;
       }

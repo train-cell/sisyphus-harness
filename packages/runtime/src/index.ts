@@ -10,6 +10,7 @@ export {
   RUNTIME_FLAGS,
   type RuntimeFlag,
 } from "./flags/registry.ts";
+export { commandContract, isCommandRun, isKeptCommand } from "./interaction/command-run.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
 export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
 export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
@@ -47,7 +48,12 @@ export {
 export { ASIDE, type Said, SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
-export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
+export {
+  type CarrierOptions,
+  carriedMessage,
+  kernelCarrier,
+  type MessageOptions,
+} from "./kernel/kernel-carrier.ts";
 export { kernelBegun, kernelScale } from "./kernel/kernel-scale.ts";
 export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";

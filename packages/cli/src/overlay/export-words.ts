@@ -100,6 +100,8 @@ const CLOSED: Readonly<Record<string, string>> = {
   "a document of an old office program": "έγγραφο παλιού προγράμματος γραφείου",
   "a film, a recording or a photo of a phone": "βίντεο, ηχογράφηση ή φωτογραφία κινητού",
   "a font of the kind WOFF2": "γραμματοσειρά του τύπου WOFF2",
+  "a document of Pages, Numbers or Keynote": "έγγραφο του Pages, του Numbers ή του Keynote",
+  "a table that packs its pieces": "πίνακας με συμπιεσμένα κομμάτια (Parquet, Avro, Arrow, HDF5)",
   "a repository of its own": "άλλο αποθετήριο του git (submodule)",
   "something packed or encrypted": "κάτι συμπιεσμένο ή κρυπτογραφημένο",
   "too large": "πολύ μεγάλο",

@@ -235,11 +235,24 @@ impl Http {
             }
         });
         let unwritten = |_| TrustError::new(Code::Denied, "the request cannot be written");
+        let agent = &self.cord.agent;
+        let longest = Some(request.patience().unwrap_or(LONGEST));
         let answer = if request.body().is_empty() {
-            self.cord.agent.run(builder.body(()).map_err(unwritten)?)
+            let bare = builder.body(()).map_err(unwritten)?;
+            agent.run(
+                agent
+                    .configure_request(bare)
+                    .timeout_global(longest)
+                    .build(),
+            )
         } else {
-            let body = builder.body(request.body()).map_err(unwritten)?;
-            self.cord.agent.run(body)
+            let full = builder.body(request.body()).map_err(unwritten)?;
+            agent.run(
+                agent
+                    .configure_request(full)
+                    .timeout_global(longest)
+                    .build(),
+            )
         };
         answer.map_err(|error| self.failed(&error))
     }

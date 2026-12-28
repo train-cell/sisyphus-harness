@@ -24,7 +24,7 @@ import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
 import { readAim } from "../work/aim.ts";
 import { RunApprover } from "../work/approver.ts";
-import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
+import { Opened, type WorkOptions, type WorkResult, withoutServers } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
 import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
@@ -65,6 +65,7 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
   const { appHome, own, hookFolders, preference, effort, parts, allOff, staysHome, history } = work;
+  const { servers } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal, setOnce } = work;
@@ -146,6 +147,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
           ...(parts === undefined ? {} : { parts }),
           ...(allOff === undefined ? {} : { allOff }),
           ...(staysHome === undefined ? {} : { staysHome }),
+          ...(servers === undefined ? {} : { servers }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
         ...{ talk: history?.entry ?? null, aim },
@@ -198,7 +200,7 @@ async function stageOf(
 }
 
 function setupOf(
-  { model, own, setup, reviewer, effort, setOnce, allOff, staysHome }: WorkOptions,
+  { model, own, setup, reviewer, effort, setOnce, allOff, staysHome, servers }: WorkOptions,
   planner: string,
 ): JsonRecord {
   const said: Setup = {
@@ -212,6 +214,7 @@ function setupOf(
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
+    ...withoutServers(servers),
   };
   return { ...said };
 }

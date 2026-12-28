@@ -6,9 +6,12 @@ import { SessionTrees, type TaskContract } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { OwnerRules } from "../../tools/test/support/rules.ts";
+import { applying } from "../src/commands/rewind.ts";
 import type { Io } from "../src/io.ts";
+import { findRun } from "../src/runs.ts";
 import { lookOf } from "../src/show/look.ts";
-import { bangOf, personCommand } from "../src/work/person-command.ts";
+import { typedBefore } from "../src/tui/earlier.ts";
+import { bangOf, type PersonCommandGiven, personCommand } from "../src/work/person-command.ts";
 import { atTerminal } from "./support/stand-ins.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -51,7 +54,7 @@ async function conversation(): Promise<{
 /** The command of the person in the conversation of the test: `given` names the conversation and the project of it. */
 const command = (
   words: string,
-  given: { sessionId: string; project: TaskContract["project"]; tell?: boolean },
+  given: Pick<PersonCommandGiven, "sessionId" | "project" | "privacy"> & { tell?: boolean },
 ) =>
   personCommand({
     system: shop.at.system,
@@ -131,6 +134,39 @@ describe("a command of the person", () => {
     const { run_id } = next.json() as { run_id: string };
     const went = await shop.at.system.call("run.get", { run_id });
     expect(went.contract.editable_scope).toEqual(task.contract.editable_scope);
+  });
+
+  it("leaves the conversation as free to leave this computer as it was, and so does a rewind", async () => {
+    const { session_id, project } = await conversation();
+    const { system, owner, home } = shop.at;
+    const privacy = { local_only: false, allowed_providers: ["elsewhere"] };
+    const { runId: run } = await command("perl say.pl", {
+      sessionId: session_id,
+      project,
+      privacy,
+    });
+    const where = { run, session: session_id, root: project.root, project, part: false };
+    const plan = { target: { session: session_id, run }, actions: [], kept: [], unknown: [] };
+    await applying(where, owner, system, home, plan);
+    const [back] = (await system.call("run.list", { session_id, limit: 1 })).runs;
+    expect(back?.goal).toMatch(/^Rewind of run /);
+    for (const run_id of [run, back?.run_id ?? ""])
+      expect((await system.call("run.get", { run_id })).contract.privacy).toEqual(privacy);
+  });
+
+  it("is told apart from a task whose words begin like one, and so is a rewind", async () => {
+    await shop.scene([says(text("Ναι.")), says(text("Ναι."))]);
+    for (const goal of ["! σημαντικό: κοίτα το", "Rewind of run 123 went wrong, why?"]) {
+      const made = await shop.cli(["run", goal, "--json", "--no-check"]);
+      const { run_id } = made.json() as { run_id: string };
+      const { contract } = await shop.at.system.call("run.get", { run_id });
+      // The space is another one, and it looks the same.
+      expect(contract.goal.replace("\u00a0", " ")).toBe(goal);
+      expect({ goal, last: await findRun(shop.at.system, "last") }).toEqual({ goal, last: run_id });
+      const typed = await typedBefore(shop.at.system, contract.project.project_id ?? "");
+      // In the line of the interface the first one would be a command.
+      expect(typed.includes(contract.goal)).toBe(!goal.startsWith("!"));
+    }
   });
 
   it("a command that the rules refuse ends as failed, and the refusal is what the person saw", async () => {

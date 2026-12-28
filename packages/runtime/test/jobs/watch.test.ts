@@ -1,7 +1,7 @@
 /** A job of the model that is watched for words (M1.5 §7.6): the new lines of the job that have a word reach the run between its calls, once,
  * at most 20 lines at once and 5 times a minute, the rest counted. The kernel is a stand-in at its two answers, the job's output and the
  * outbox of the session: the test sees each call and what the watch keeps, and the clock is set by the test. */
-import type { KernelClient } from "@harness/protocol";
+import { type KernelClient, KernelError, type Retry } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { SessionMessages } from "../../src/interaction/messages.ts";
 
@@ -11,6 +11,8 @@ class Kernel {
   readonly rows: { outbox_id: string; key: string; payload: unknown }[] = [];
   #output = "";
   #state: "running" | "ended" = "running";
+  /** What the kernel answers instead of the output of a job. */
+  readonly refuses = new Map<string, Error>();
 
   print(text: string): void {
     this.#output += text;
@@ -25,6 +27,8 @@ class Kernel {
   async call(method: string, params: Record<string, unknown>): Promise<unknown> {
     this.calls.push([method, params]);
     if (method === "jobs.read") {
+      const refusal = this.refuses.get(String(params.job_id));
+      if (refusal !== undefined) throw refusal;
       const offset = Number(params.offset);
       const limit = Number(params.limit);
       const bytes = Buffer.from(this.#output, "utf8");
@@ -49,6 +53,9 @@ class Kernel {
   }
 }
 
+const refusal = (code: string, retry: Retry, message = "no") =>
+  new KernelError({ code, message, retry, outcome: "answered" });
+
 const asKernel = (kernel: Kernel) => kernel as unknown as Pick<KernelClient, "call">;
 
 /** The lines that a watch has kept, as the run is told them, in order. */
@@ -69,6 +76,86 @@ function watching(redact?: (text: string) => string) {
     },
   };
 }
+
+describe("an output that cannot be read as it should be", () => {
+  it("ends its watch and not the run: the model hears it once, and the other jobs are watched as before", async () => {
+    const { kernel, watches } = watching((text) => text.replaceAll("SECRET", "***"));
+    await watches.watch("job-1", ["ERROR"]);
+    await watches.watch("job-2", ["ERROR"]);
+    kernel.refuses.set("job-1", refusal("ERR_IO", "never", "the file SECRET is gone"));
+    kernel.print("ERROR one\n");
+    await watches.collect();
+    await watches.collect();
+    expect(told(kernel)).toEqual([
+      expect.stringMatching(/^\[job job-1 is not watched any more.*the file \*\*\* is gone/),
+      expect.stringContaining("job job-2 printed"),
+    ]);
+  });
+
+  it("is read again at the next look when the kernel only asks for patience", async () => {
+    const { kernel, watches } = watching();
+    await watches.watch("job-1", ["ERROR"]);
+    kernel.refuses.set("job-1", refusal("ERR_BUSY", "safe"));
+    kernel.print("ERROR one\n");
+    await watches.collect();
+    expect(kernel.rows).toEqual([]);
+    kernel.refuses.clear();
+    await watches.collect();
+    expect(told(kernel)).toEqual([expect.stringContaining("ERROR one")]);
+  });
+
+  it("ends the run as everywhere when the kernel itself is gone", async () => {
+    const { kernel, watches } = watching();
+    await watches.watch("job-1", ["ERROR"]);
+    const gone = new KernelError({ code: "ERR_CLOSED", message: "gone", outcome: "not_sent" });
+    kernel.refuses.set("job-1", gone);
+    await expect(watches.collect()).rejects.toBe(gone);
+  });
+});
+
+describe("more output than one read has", () => {
+  const LONG = 65_536;
+
+  it("is read to its end in one look, and no line is cut in two, also not at the end of the job", async () => {
+    for (const ends of [false, true]) {
+      const { kernel, watches } = watching();
+      await watches.watch("job-1", ["ERROR"]);
+      // The line lies on the border of two reads.
+      kernel.print(
+        `${"x".repeat(LONG - 10)}\nERROR on the border\n${"y".repeat(LONG)}\nERROR last\n`,
+      );
+      if (ends) kernel.end();
+      await watches.collect();
+      const all = told(kernel).join("\n");
+      expect(all).toContain("\nERROR on the border");
+      expect(all).toContain("\nERROR last");
+    }
+  });
+
+  it("is still one message with at most 20 lines, and the count of all others", async () => {
+    const { kernel, watches } = watching();
+    await watches.watch("job-1", ["ERROR"]);
+    for (let n = 1; n <= 30; n += 1) kernel.print(`ERROR ${n} ${"z".repeat(LONG / 8)}\n`);
+    await watches.collect();
+    expect(kernel.rows).toHaveLength(1);
+    const [text = ""] = told(kernel);
+    expect(text.split("\n").filter((line) => line.startsWith("ERROR"))).toHaveLength(20);
+    expect(text).toContain("10 more lines with these words were not given");
+  });
+
+  it("cuts a line without an end between two letters and never in one", async () => {
+    for (const shift of [0, 1, 2, 3]) {
+      const { kernel, watches } = watching();
+      await watches.watch("job-1", ["ERROR"]);
+      kernel.print(`${"x".repeat(shift)}${"🙂".repeat(LONG / 4)}ERROR`);
+      kernel.end();
+      await watches.collect();
+      const all = told(kernel).join("\n");
+      expect(all).toContain("ERROR");
+      expect(all).not.toContain("\ufffd");
+    }
+  });
+});
 
 describe("a job is watched for words, and its new lines reach the run between its calls", () => {
   it("the new lines with a word are kept once, with the lines before the watch left out and a word matched without regard to case", async () => {

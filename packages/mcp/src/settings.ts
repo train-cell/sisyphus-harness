@@ -2,7 +2,7 @@
  * What the user has said about a server (plan H4). Everything that decides about rights is here and comes from the user:
  * which tools the run may use, and which of them only read. What a server says about itself changes nothing of that.
  */
-import { validateMcpServerConfig } from "@earendil-works/pi-mcp";
+import { type McpOAuthConfig, validateMcpServerConfig } from "@earendil-works/pi-mcp";
 import { type ActionRequest, byForm, ToolError } from "@harness/tools";
 
 export interface ServerLimits {
@@ -59,6 +59,14 @@ export interface HttpSettings extends CommonSettings {
   readonly url: string;
   /** Added to every request. No credentials. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** For a sign-in there: what the person would else say to `mcp signin` each time. */
+  readonly signIn?: SignInSettings;
+}
+
+export interface SignInSettings {
+  readonly clientId?: string;
+  readonly scope?: string;
+  readonly port?: number;
 }
 
 export type ServerSettings = ProgramSettings | HttpSettings;
@@ -170,14 +178,32 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
     return settings;
   }
   const { url, headers, oauth } = found.config;
-  if (oauth !== undefined) refuse("needs a sign-in, which this build does not have");
+  const signIn = oauth === undefined ? null : signInOf(oauth, refuse);
   const settings: ServerSettings = {
     kind: "http",
     name,
     url,
     ...(headers === undefined ? {} : { headers }),
+    ...(signIn === null ? {} : { signIn }),
     ...limits,
   };
   checkSettings(settings);
   return settings;
+}
+
+/** The member `oauth`, as other clients have it too. */
+function signInOf(
+  { clientId, scope, callbackPort: port, clientRegistration = "auto", ...others }: McpOAuthConfig,
+  refuse: (why: string) => never,
+): SignInSettings {
+  if (others.clientSecret !== undefined)
+    refuse("has a secret in its file. It would be stored as plain text");
+  const [other] = clientRegistration === "cimd" ? ["clientRegistration"] : Object.keys(others);
+  if (other !== undefined)
+    refuse(`has oauth.${other} in its file, which this program does not know`);
+  return {
+    ...(clientId === undefined ? {} : { clientId }),
+    ...(scope === undefined ? {} : { scope }),
+    ...(port === undefined ? {} : { port }),
+  };
 }

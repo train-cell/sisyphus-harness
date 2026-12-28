@@ -16,9 +16,10 @@ import type {
   ToolSpec,
   Values,
 } from "@harness/runtime";
-import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
+import { type AsJob, bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
+import { type CommitHands, commitsThrough } from "../core/git-commit.ts";
 import { type JobWatching, jobTool } from "../core/job-tool.ts";
 import { BASH, CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
@@ -54,10 +55,14 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly pictures?: PictureMaker;
   /** Makes the output of a command short by what it is. Without it the middle is cut out. */
   readonly shorten?: ShortenOutput;
+  /** Makes a plain commit, which no command in the sandbox can. Without it `git commit` is a command like every other one. */
+  readonly commits?: CommitHands;
   readonly insideLimits?: Partial<InsideLimits>;
   readonly scriptLimits?: Partial<ScriptLimits>;
   /** Watches a background job for words, for the lines that come to the model between its calls. Without it the job cannot be watched. */
   readonly jobWatch?: JobWatching;
+  /** How a command in the foreground runs, when it is no command of its own: for a person who looks on, or so that a long one goes on. */
+  readonly commandsAsJobs?: AsJob;
 }
 
 const INSIDE_LIMITS: InsideLimits = { calls: 200, width: 4 };
@@ -90,11 +95,15 @@ export class RunTools implements ToolHost, ToolGate {
     const changes = contract.mode !== "plan";
     // What `read` showed of each version of a file in this run: `write` replaces a file only when all of it was shown.
     const reads = new ShownLines();
+    const bash = bashTool(kernel, settings.outputBytes, options.shorten, options.commandsAsJobs);
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes, options, reads),
       editTool(format, options.watch, options.documents !== undefined, reads),
       writeTool(options.watch, reads),
-      { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
+      {
+        ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits)),
+        changes,
+      },
       runStatusTool(kernel),
       jobTool(kernel, settings.outputBytes, options.jobWatch),
     ]);
@@ -123,10 +132,10 @@ export class RunTools implements ToolHost, ToolGate {
     const tool = this.#callers.get(name) ?? this.shelf.find(name);
     const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal, call.callId);
     this.#waiting.set(call.values, prepared);
-    const { summary, effects, background, named } = prepared.action;
+    const { summary, effects, background, isAwaited, named } = prepared.action;
     return {
       ...{ summary: oneLine(summary, MAX_SUMMARY), effects },
-      ...(background === true ? { background } : {}),
+      ...(background === true && isAwaited !== true ? { background } : {}),
       ...(named === undefined ? {} : { named }),
     };
   }
@@ -193,15 +202,21 @@ export class RunTools implements ToolHost, ToolGate {
   /**
    * The command that the person typed with `!` (M1.9): the tool `bash` as a call of the model has it, with the same sandbox, rules, hooks and
    * questions. No model asks for it, and its outcome is what the person reads. A run with no right to `bash` refuses it, as it refuses the model.
+   * `says` hears the lines that it prints while it works, when commands run as jobs here (`commandsAsJobs`).
    */
-  async ofPerson(values: Values, signal: AbortSignal): Promise<ToolOutcome> {
+  async ofPerson(
+    values: Values,
+    signal: AbortSignal,
+    says?: (lines: string) => void,
+  ): Promise<ToolOutcome> {
     try {
       const prepared = await this.#pipeline.prepare(this.shelf.find(BASH), values, "model", signal);
       const decision = await this.#pipeline.judge(prepared, signal);
       if (!decision.allow) return { ok: false, code: decision.code, text: decision.reason };
-      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, async () => {
+      const alone = async () => {
         throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
-      });
+      };
+      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, alone, says);
       return outcome;
     } catch (error) {
       // A refusal before the command began has done nothing. The person reads it on the screen, as the model reads its own.

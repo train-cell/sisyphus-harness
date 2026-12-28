@@ -731,7 +731,7 @@ fn a_follow_up_is_a_request_of_its_own() {
 #[test]
 fn a_command_of_the_person_is_no_request() {
     let desk = Desk::new();
-    for talk in ["talk-two", "talk-three", "talk-four"] {
+    for talk in ["talk-two", "talk-three", "talk-four", "talk-five"] {
         desk.session(talk, Surface::Tui);
     }
     desk.commanded("cmd-a", "talk-two", "npm test");
@@ -741,6 +741,7 @@ fn a_command_of_the_person_is_no_request() {
     // A person can write the same words to a model, and with the shell alone. Those are requests.
     desk.done("run-c", "talk-four", "! npm test");
     desk.done("run-d", TALK, "! npm test");
+    desk.with_the_shell_alone("run-e", "talk-five", "npm test", "-");
     let page = desk.unread();
     let same: Vec<_> = page
         .runs
@@ -756,6 +757,7 @@ fn a_command_of_the_person_is_no_request() {
             ("run-b", Some("run-a")),
             ("run-c", None),
             ("run-d", Some("run-c")),
+            ("run-e", Some("run-c")),
         ]
     );
 }

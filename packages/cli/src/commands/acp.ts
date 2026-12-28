@@ -34,6 +34,13 @@ const MODES: Readonly<Record<ModeName, readonly [ModeName, ...ModeName[]]>> = {
   plan: ["plan"],
 };
 
+/** What another program may choose when the person has given it this mode: that one, and what may do less. */
+export function modesUnder(typed: string): (typeof MODES)[ModeName] {
+  if (!Object.hasOwn(MODES, typed))
+    throw new UsageError(`--mode is ${Object.keys(MODES).join(", ")}, not "${typed}"`);
+  return MODES[typed as ModeName];
+}
+
 export const acp: Command = {
   name: "acp",
   places: [],

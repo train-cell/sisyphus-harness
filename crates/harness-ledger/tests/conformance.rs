@@ -131,6 +131,19 @@ fn nothing_is_checked_again_once_the_gate_has_accepted_or_refused() {
     assert!(is_over, "{error:?}");
 }
 
+/// The receipt stands on every change that was checked. Only the word of the gate makes it one on which a change was accepted.
+#[test]
+fn a_refused_version_has_no_receipt_on_which_it_was_accepted() {
+    for word in ["defer", "reject"] {
+        let world = world();
+        world.note(&receipt("r-1", "v2", 11)).unwrap();
+        world.decide(word, "REJECT_CONTRACT");
+        let kept = candidates::get(&world.ledger, ID).unwrap();
+        assert!(kept.conformance_receipt_sha256.is_some(), "it is kept");
+        assert_eq!(conformance::accepted(&world.ledger, ID).unwrap(), None);
+    }
+}
+
 #[test]
 fn a_damaged_receipt_is_none_and_a_new_one_counts() {
     let world = world();

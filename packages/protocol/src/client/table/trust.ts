@@ -536,6 +536,17 @@ const partAnswer = object<PartAnswer>({
 /** The longest time of a part, and then some to lay it out and to end it. */
 const PART_MS = 180_000;
 
+export interface SecretCommand {
+  readonly name: string;
+  /** A program with its whole path, and its words. No shell reads them. */
+  readonly command: readonly string[];
+}
+
+const secretCommand = object<SecretCommand>({
+  name: str,
+  command: list(str),
+});
+
 export interface SecretDrop {
   readonly name: string;
 }
@@ -567,11 +578,14 @@ const secretValue = object<SecretValue>({
 export interface SecretState {
   readonly name: string;
   readonly is_set: boolean;
+  /** A program of the owner prints it. Absent for a key that is stored. */
+  readonly from_command?: boolean;
 }
 
 const secretState = object<SecretState>({
   name: str,
   is_set: bool,
+  from_command: optional(bool),
 });
 
 export interface SecretRef {
@@ -680,6 +694,7 @@ export interface TrustMethods {
   /** A command in a container or on another computer. A person says yes to every single one. */
   "trust.run_place": { params: PlaceRun; result: SandboxEnd };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
+  "trust.secret_command": { params: SecretCommand; result: SecretState };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
@@ -825,6 +840,16 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SandboxRun", result: "SandboxEnd" },
     params: sandboxRun,
     result: sandboxEnd,
+  },
+  "trust.secret_command": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "SecretCommand", result: "SecretState" },
+    params: secretCommand,
+    result: secretState,
+    // The program can wait for a finger on a sensor, and the kernel gives it 30 seconds.
+    deadlineMs: 45_000,
   },
   "trust.secret_delete": {
     principals: OWNER_SYSTEM,

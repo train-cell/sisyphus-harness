@@ -79,6 +79,36 @@ describe("a server over HTTP", () => {
   });
 });
 
+describe("a server over HTTP at which the person signs in while the run works", () => {
+  it("is asked about once more, because the run now acts in the name of the person", async () => {
+    const server = await overHttp();
+    const asked: string[] = [];
+    let signedIn = false;
+    const at = await withServers([server.settings], {
+      ...direct,
+      // stands in: the person at the screen, who says yes each time.
+      approver: {
+        ask: async ({ summary }) => {
+          asked.push(summary);
+          return { yes: true };
+        },
+      },
+      // stands in: the way through the kernel, which has tests of its own. Here only whether there is one counts.
+      wayTo: async () => (signedIn ? fetch : null),
+    });
+    const { url } = server.settings;
+    const plain = `Connect to the MCP server demo: ${url}`;
+    expect(asked).toEqual([plain]);
+    await at.servers.again("demo", new AbortController().signal);
+    expect(asked).toEqual([plain]);
+    signedIn = true;
+    await at.servers.again("demo", new AbortController().signal);
+    await at.servers.again("demo", new AbortController().signal);
+    expect(asked).toEqual([plain, `Connect to the MCP server demo with your sign-in: ${url}`]);
+    expect(at.servers.status()[0]?.state).toBe("ready");
+  });
+});
+
 describe("a server over HTTP that nobody has called", () => {
   it("is left when it sends lines without end that say nothing", async () => {
     const server = await overHttp({ mode: "flood-comments" });
@@ -126,7 +156,7 @@ describe("a call over HTTP that gets no result", () => {
   it.each([
     ["hang-call", "ERR_TOOL_TIMEOUT", "unknown", "did not answer within 0.5 seconds"],
     ["status-500", "ERR_MCP_LOST", "unknown", "status 500: σφάλμα inside"],
-    ["status-401", "ERR_MCP_REFUSED", "none", "requires authentication"],
+    ["status-401", "ERR_MCP_REFUSED", "none", "wants you to sign in: "],
     ["redirect", "ERR_MCP_LOST", "unknown", "leads to another address"],
     ["cut-stream", "ERR_MCP_LOST", "unknown", "response stream failed"],
     ["wrong-json", "ERR_MCP_LOST", "unknown", "JSON"],

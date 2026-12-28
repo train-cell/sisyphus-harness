@@ -4,6 +4,8 @@ An editor that speaks the Agent Client Protocol (ACP, version 1, [source](../../
 words, the calls and the result. It is the same work as at a terminal. A prompt is `sisyphus run`, with the same checks before it, the same limits,
 hooks, memory and rules, and the same receipt. It is off until you switch it on.
 
+For another agent that gives it whole tasks there is [`mcp serve`](MCP.md#give-tasks-to-this-program-from-another-agent).
+
 ## Set it up
 
 <!-- check: run -->
@@ -82,7 +84,7 @@ Text, and links to files, which the model gets as their path. No pictures, no so
 
 The MCP servers in the settings of your editor do not start here, and the conversation names them once. This is a decision too, and the protocol asks for
 the other one. Such a server is a program of its own that no sandbox holds, and the plan lets one start only after a yes of the person that is bound to its
-exact content (§6.1, Ring 2B), which a client cannot give for them (§6.2). Set up in the project what a run needs ([CLI.md](CLI.md)). A server there that
+exact content (§6.1, Ring 2B), which a client cannot give for them (§6.2). Set up in the project what a run needs ([MCP.md](MCP.md)). A server there that
 is a program asks before it starts, so a run at a terminal can have it, and one in the editor cannot (see the questions above).
 
 The harness does not ask the editor for files or terminals: it reads and changes files itself, through the kernel. A file that you have not saved in the

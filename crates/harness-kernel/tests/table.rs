@@ -92,6 +92,12 @@ const ADDED: &[(&str, &str)] = &[
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
     ("trust.review_allow", "M2.4"),
+    ("trust.secret_command", "M2.1"),
+    ("mcp.sign_in", "M8.2"),
+    ("mcp.sign_out", "M8.2"),
+    ("mcp.sign_ins", "M8.2"),
+    ("mcp.open_request", "M8.2"),
+    ("mcp.read_answer", "M8.2"),
     ("run.close", "M1.3"),
     ("run.dispatch_effect", "M1.3"),
     ("run.finish", "M1.3"),
@@ -326,9 +332,10 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 #[test]
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
-    // whose key is its content (`store.put_blob`), the one that ends the kernel, the three that carry a secret, because the log of
+    // whose key is its content (`store.put_blob`), the one that ends the kernel, the four that carry a secret, because the log of
     // commands keeps a digest of each request and the whole answer, the one that takes a place away, the two that talk with a program which remembers what was said,
-    // the two that talk with a provider, which would bill the same question again, and the three of a measurement, which lives in the
+    // the two that talk with a provider, which would bill the same question again, the two that talk with a server of tools, which can do
+    // the same thing twice, and the three of a measurement, which lives in the
     // memory of its connection.
     let not_safe: Vec<&str> = METHODS
         .iter()
@@ -349,7 +356,10 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
             "codeidx.open_server",
             "codeidx.talk_server",
             "provider.open_request",
-            "provider.read_answer"
+            "provider.read_answer",
+            "mcp.sign_in",
+            "mcp.open_request",
+            "mcp.read_answer"
         ],
         "nothing else is not_safe"
     );

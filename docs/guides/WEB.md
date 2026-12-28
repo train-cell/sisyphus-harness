@@ -44,7 +44,7 @@ app folder:
 A project cannot write that file. The service may stand on this computer or in your network; that opens no page there. SearXNG answers a program only when
 `json` stands under `search.formats` in its settings. The words of a search are sent as a form, so they stand in no address.
 
-For a service that wants a key, connect its MCP server (`config/mcp.json`, [CLI.md](CLI.md)): the key stays with the kernel, and you are asked about its tools.
+For a service that wants a key, look whether it has an MCP server ([MCP.md](MCP.md)): you are asked about each of its tools. One that wants a key in its settings is refused. Where you can sign in instead, use `mcp signin`.
 
 ## What a page cannot do
 
