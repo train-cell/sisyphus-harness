@@ -235,7 +235,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
       page.getByRole("heading", { level: 1, name: "Κανάλια και webhooks" }),
     ).toBeVisible();
     await expect(page.getByRole("region", { name: "WhatsApp" })).toContainText(
-      "Δεν είναι συνδεδεμένο",
+      "Για να συνδέσεις το τηλέφωνό σου, άνοιξε πρώτα το WhatsApp.",
     );
   });
 });

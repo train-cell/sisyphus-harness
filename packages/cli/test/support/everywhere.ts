@@ -163,17 +163,15 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   };
 }
 
-/** A command that has run in the background and says the word. The person says yes to it, as to every command that they do not know. */
+/** A command that has run in the background and says the word. The rules let `echo` run without a question. */
 async function inBackground(shop: Workshop, word: string): Promise<string> {
   await shop.modelSays([
     calls(call("c1", "bash"), args({ command: `echo ${word}`, background: true })),
     says(text("Τρέχει.")),
   ]);
-  const going = shop.cli(["run", "Τρέξε το", "-m", "accept-edits", "--wait-minutes", "2"]);
-  const yes = await shop.cli(["approve", await shop.questionCode(), "--yes"]);
-  const ended = await going;
+  const ended = await shop.cli(["run", "Τρέξε το", "-m", "accept-edits", "--wait-minutes", "1"]);
   const [job] = await shop.at.system.call("jobs.list", { limit: 1 });
-  if (yes.exit !== 0 || ended.exit !== 0 || job === undefined)
+  if (ended.exit !== 0 || job === undefined)
     throw new Error(`no command has run in the background: ${ended.err}`);
   return job.session_id;
 }

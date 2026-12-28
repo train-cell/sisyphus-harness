@@ -116,9 +116,9 @@ test.describe("scheduled jobs, in a fresh home", () => {
       calls(call("c1", "bash"), args({ command: "echo from the background", background: true })),
       says(text("Τρέχει.")),
     ]);
-    const going = stage.shop.cli(["run", "Τρέξε το", "-m", "accept-edits", "--wait-minutes", "2"]);
-    await stage.shop.cli(["approve", await stage.shop.questionCode(), "--yes"]);
-    expect((await going).exit).toBe(0);
+    // The rules let `echo` run without a question.
+    const ran = await stage.shop.cli(["run", "Τρέξε το", "-m", "accept-edits"]);
+    expect(ran.exit, ran.screen).toBe(0);
     // The page looks again by itself.
     await expect(part).toContainText("echo from the background", { timeout: 20_000 });
     await expect(part).toContainText("Ended, exit code 0", { timeout: 20_000 });
