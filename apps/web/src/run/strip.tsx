@@ -150,7 +150,7 @@ export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; wai
   );
 }
 
-function doingText(doing: Doing, words: Words, format: Format): string {
+export function doingText(doing: Doing, words: Words, format: Format): string {
   if (doing.what !== "calls") return words.activity[doing.what];
   const call = `${words.activity.calls}: ${oneLine(doing.summary, 100)}`;
   if (doing.far === undefined) return call;

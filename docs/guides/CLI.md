@@ -37,6 +37,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `app [SESSION]` | opens the [desktop app](DESKTOP.md#open-it-from-the-terminal), and in it the conversation when you name one: the beginning of its ID, its name, or `last`. When the app is not built, it says how |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
@@ -106,7 +107,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags set FLAG VALUE` | switches one |
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
-| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, and shows an address by its origin only |
+| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
@@ -851,7 +852,8 @@ sisyphus external off claude
 **Looking into one.** In the interface `/helpers` lists everybody who works for the task on the screen: the helpers of `tools.helper`, whoever
 does a part, and whoever plans or reviews, each with what it does now. `/helpers 2` shows the lines of the second one while the task goes on.
 Esc leads back and stops nothing, and so do words for the task. With `--plain` its lines come between those of the task, with its name before
-them, and `/helpers off` ends that. You can only look: whoever works for the task hears nothing of you there.
+them, and `/helpers off` ends that. You can only look: whoever works for the task hears nothing of you there. The page of the run has the same list, with
+the cost of each.
 
 `inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
 way.

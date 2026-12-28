@@ -106,6 +106,9 @@ the reason stands above: the computer, or the money of the month. It asks every 
 
 - Begin a run in the four modes, open a run by its ID, and see which runs wait for an answer.
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
+- Show who works for a run: its helpers, and whoever does a part of it, plans or judges. Each one stands there with what it was asked, what it does now
+  or how it ended, its time and its cost, and leads to its own page. The numbers are those of `/helpers` in the terminal. An agent hears nothing of you there.
+  While it works, the list is up to three seconds old. A cost that nobody knows is said so, and a model without a price is never shown as $0.
 - Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
 - Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is

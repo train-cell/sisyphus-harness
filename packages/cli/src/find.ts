@@ -13,6 +13,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["watch", () => import("./commands/watch.ts")],
   ["watch-files", () => import("./commands/watch-files.ts")],
   ["web", () => import("./commands/web.ts")],
+  ["app", () => import("./commands/app.ts")],
   [
     "devices, devices allow, devices disallow, devices remove",
     () => import("./commands/devices.ts"),

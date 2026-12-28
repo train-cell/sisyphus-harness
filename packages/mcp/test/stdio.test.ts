@@ -497,6 +497,27 @@ describe("the start of a server", () => {
     expect(status?.problem).toContain("ERR_APPROVAL_REQUIRED");
   });
 
+  it("says that npx would let the files of the project decide which program it is, and what to write", async () => {
+    const seen: string[] = [];
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
+    const approver = {
+      ask: async ({ summary }: Question) => {
+        seen.push(summary);
+        return { yes: false as const, reason: "όχι" };
+      },
+    };
+    const npx = (name: string, ...args: string[]) =>
+      ({ kind: "stdio", name, command: "npx", args }) as const;
+    const servers = [npx("open", "-y", "weather"), npx("shut", "--prefix=/", "-y", "weather")];
+    await withServers(servers, { approver, hasNoRules: true });
+    const [open, shut] = ["open", "shut"].map((name) => seen.find((one) => one.includes(name)));
+    expect(open).toContain(
+      "npx looks into the project first, so files there can decide which program this is: --prefix=/ right behind npx ends that",
+    );
+    expect(shut).toContain("Start the MCP server shut");
+    expect(shut).not.toContain("looks into the project");
+  });
+
   it("says when the rules let every call of its tools through", async () => {
     const seen: string[] = [];
     // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.

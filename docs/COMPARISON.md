@@ -15,7 +15,7 @@ change every week. No program was measured against another one here, so nothing 
   work with a model on your own computer or in Greek, and when a program that improves itself should have to prove it first.
 
 **In numbers.** The features of the others, as their pages and release notes tell them, fill 584 rows, and one feature can stand in the rows of several programs. On 2026-12-28 Sisyphus had
-447 of them and 73 in part; 14 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
+448 of them and 73 in part; 13 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
 good it is, and for how long the others have had it.
 
 ## What the others do better
@@ -72,7 +72,7 @@ good it is, and for how long the others have had it.
 | Words to a task that works | Enter while it works, or `tell` from another terminal | [Codex](https://learn.chatgpt.com/docs/developer-commands.md) |
 | Go back, with the files | `rewind RUN --turn N`. It also brings back what commands changed, and can be undone | [Claude Code](https://code.claude.com/docs/en/checkpointing.md), [Hermes](https://hermesagent.com/docs/user-guide/checkpoints-and-rollback), [OpenCode](https://opencode.ai/docs/snapshots) |
 | Go on until something is true | `run --until`, `/goal` | [Claude Code](https://code.claude.com/docs/en/goal.md) |
-| Several agents on one task | `--split`, `--part`, `--script`. The one that leads puts their work together, and they do not talk with each other | [Claude Code](https://code.claude.com/docs/en/agent-teams.md), where they do, and [Hermes](https://hermesagent.com/docs/user-guide/features/delegation) |
+| Several agents on one task | `--split`, `--part`, `--script`. The one that leads puts their work together, and they do not talk with each other. The terminal and the page of the run show what each one does and costs | [Claude Code](https://code.claude.com/docs/en/agent-teams.md), where they do, and [Hermes](https://hermesagent.com/docs/user-guide/features/delegation) |
 | Work by the clock | `cron task` ([CRON](guides/CRON.md)). The computer has to be awake | [Claude Code](https://code.claude.com/docs/en/scheduled-tasks.md), [Codex](https://learn.chatgpt.com/docs/automations.md), [Hermes](https://hermesagent.com/docs/user-guide/features/cron) |
 | A second look at changes | `check-changes`, also for a stack of branches; a file for GitHub and GitLab ([CI](guides/CI.md)) | [Claude Code](https://code.claude.com/docs/en/code-review-local.md), [Codex](https://learn.chatgpt.com/docs/developer-commands.md) |
 | A formatter after each edit | `config/formatters.json` | [OpenCode](https://opencode.ai/docs/formatters) |
@@ -112,7 +112,7 @@ good it is, and for how long the others have had it.
 | A picture from the clipboard | `/paste`, for a model that sees | [Claude Code](https://code.claude.com/docs/en/interactive-mode.md) |
 | A link that opens a conversation | `/s/ID` in the Studio, and a link for the desktop app. It shows and does nothing else | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.4.4), [Claude Code](https://code.claude.com/docs/en/deep-links.md), where a link also brings words |
 | Page in the browser | the Studio, on this computer only ([STUDIO](guides/STUDIO.md)) | [OpenCode](https://opencode.ai/docs/cli/web) |
-| Desktop app | for macOS, built by you and not signed ([DESKTOP](guides/DESKTOP.md)) | [Claude Code](https://code.claude.com/docs/en/desktop.md), [Codex](https://learn.chatgpt.com/docs/app.md), [Hermes](https://hermesagent.com/docs/user-guide/desktop) |
+| Desktop app | for macOS, built by you and not signed. `app SESSION` opens it at a conversation ([DESKTOP](guides/DESKTOP.md)) | [Claude Code](https://code.claude.com/docs/en/desktop.md), [Codex](https://learn.chatgpt.com/docs/app.md), [Hermes](https://hermesagent.com/docs/user-guide/desktop) |
 | Inside an editor | over the Agent Client Protocol, with the open file, also when it is not saved | [OpenCode](https://opencode.ai/docs/cli/acp), [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.2.0) |
 | Your voice | a program on this computer hears you, and you send the text yourself ([VOICE](guides/VOICE.md)) | [Claude Code](https://code.claude.com/docs/en/voice-dictation.md) |
 | Docker or another computer | places that you set up once ([BACKENDS](guides/BACKENDS.md)) | [Hermes](https://hermesagent.com/docs/user-guide/docker) |
