@@ -147,6 +147,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
+| `goal [WORDS]` | a goal that stands beside every task of a conversation: the last one, or `--session ID`. Without words it shows the goal and what the model has said last about how far it is. `--done` and `--drop` end it. It changes no right and no limit |
 | `memory` | what the harness may look into by itself, and the notes that it keeps of this project, those that wait for your yes first ([MEMORY.md](MEMORY.md#in-the-terminal)) |
 | `memory show NOTE` | one note, whole |
 | `memory find WORDS` | the notes that a run would find for these words |
@@ -236,6 +237,12 @@ The tests of the beginning stay the measure when the conversation goes on with `
 terminal: a test that a model has bent in one task still counts as changed in the next, also after a commit, and you hear it before
 anything begins. What you change yourself between two tasks is yours and counts from then on. After a task that was stopped nobody knows
 whose changes there are, so all of them count until they are back or you open the file.
+
+**A goal for the whole conversation.** `run --goal "all tests green before Friday" TASK`, or `/goal WORDS` in the terminal, stands beside this
+task and every later one of the conversation. The model ends each task with a line that says how far the goal is, and `goal` or `/goal` shows
+it. That line is what the model says and is not measured: `--until` measures. The goal changes no right, no limit and no check, and nothing
+begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. A copy of the conversation begins
+without it.
 
 **The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"

@@ -28,6 +28,7 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
+import { aimOf, readAim, writeAim } from "../work/aim.ts";
 import {
   type AnswerFile,
   begin,
@@ -75,6 +76,7 @@ export const run: Command = {
     check: { type: "string", multiple: true },
     "no-check": { type: "boolean" },
     until: { type: "string" },
+    goal: { type: "string" },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -112,6 +114,8 @@ ${MODE_HELP}
   --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay
   --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
+  --goal WORDS        a goal that stands beside this task and every later one of the conversation, until you end it with goal --done or
+                      goal --drop. The model says at the end of each task how far it is
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
   --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 5. Not with --max-minutes
@@ -120,7 +124,7 @@ ${BUDGET_HELP}
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
-  --no-attachments    a word with @ in GOAL names no file: for a text that somebody else has written
+  --no-attachments    a word with @ in GOAL names no for a text that somebody else has written
   --without-server NAME  a server of the project or of yours that does not start for this run. Can be given more than once
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
   --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
@@ -189,6 +193,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const scope = wordsOf(given.options.scope);
   const kinds = kindsOf(given);
   const until = untilIn(given, mode);
+  const goalTyped = textOf(given, "goal");
+  const aim = goalTyped === undefined ? null : aimOf(goalTyped);
+  // A goal that cannot be read is said before anything begins. A new one takes its place.
+  if (before !== null && aim === null) await readAim(kernel.appHome, before.tree.sessionId);
   const isUnchecked = given.options["no-check"] === true;
   if (isUnchecked && (until !== null || given.options.check !== undefined))
     throw new UsageError("--no-check goes neither with --check nor with --until");
@@ -381,6 +389,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     throw error;
   });
   const { grant } = begun;
+  // The conversation can be a new one, so its goal is written when it has its ID, and before anybody works.
+  if (aim !== null) await writeAim(kernel.appHome, grant.run.session_id, aim);
   const job: Job = {
     ...begun,
     model: model.name,

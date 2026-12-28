@@ -10,6 +10,7 @@ import { checkChanges } from "../commands/check-changes.ts";
 import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
 import { flags } from "../commands/flags.ts";
+import { goal } from "../commands/goal.ts";
 import { history } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { init } from "../commands/init.ts";
@@ -38,6 +39,7 @@ import * as acts from "./acts.ts";
 import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { sayGoal } from "./goal.ts";
 import { mcp } from "./mcp.ts";
 import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
@@ -140,6 +142,10 @@ export const SLASH: readonly Slash[] = [
     summary:
       "when the next task is done: files, commands and tests are measured, a model judges the rest",
     run: (desk, _words, rest) => acts.until(desk, rest),
+  },
+  {
+    ...{ name: goal.name, takes: "[WORDS | --done | --drop]", summary: goal.summary, from: goal },
+    run: (desk, words, rest) => sayGoal(desk, words, rest),
   },
   {
     name: "keys",

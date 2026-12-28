@@ -32,6 +32,7 @@ import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hoo
 import { gatewayAnswer, gatewayQuestions } from "./commands/gateway-questions.ts";
 import { gatewayRevoke, gatewayToken, gatewayTokens } from "./commands/gateway-tokens.ts";
 import { gatewayWhatsapp } from "./commands/gateway-whatsapp.ts";
+import { goal } from "./commands/goal.ts";
 import { history } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
@@ -153,6 +154,7 @@ export const COMMANDS: readonly Command[] = [
   learnYes,
   learnOn,
   learnOff,
+  goal,
   memory,
   memoryShow,
   memoryFind,

@@ -94,6 +94,7 @@ import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../rev
 import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
+import { aimWords, readAim } from "./aim.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
 import {
@@ -488,6 +489,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
   const learned = await parts.words(profile);
+  // The goal is the person's word to whoever answers them. A helper of a run has its own order, and whoever takes a task over goes on with it.
+  const isForPerson = run.parent_run_id === undefined || options.from !== undefined;
+  const aim = isForPerson ? await readAim(appHome, contract.session_id) : null;
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
@@ -502,7 +506,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       parameters,
     })),
     ...(persona?.kind === "given" ? { persona: persona.text } : {}),
-    projectFiles: wordsFor(options),
+    projectFiles: [...wordsFor(options), ...(aim === null ? [] : [aimWords(aim)])],
     memory: learned,
   });
   const adds = addedBy({
@@ -513,6 +517,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     words: [
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
+      ...(aim === null ? [] : [{ source: "goal of the conversation", text: aimWords(aim).text }]),
       { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
     ],
   });

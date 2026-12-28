@@ -28,6 +28,8 @@ export class Choices {
   isBackground = false;
   /** When the next task is done. It is about that task alone, so it is gone when the task has begun. */
   until: string | null = null;
+  /** The goal of a conversation that has not begun yet. Its first task takes it along. */
+  aim: string | null = null;
   /** What the settings of the person say as long as nobody has chosen here. */
   usualPreference: Preference = "balanced";
   #preference: Preference | undefined;
@@ -122,6 +124,7 @@ export class Choices {
       ...this.#budget,
       ...this.offServers.flatMap((name) => ["--without-server", name]),
       ...(this.until === null ? [] : [`--until=${this.until}`]),
+      ...(this.aim === null ? [] : [`--goal=${this.aim}`]),
       ...(this.isBackground ? ["--detach"] : []),
     ];
   }
