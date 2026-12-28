@@ -3,6 +3,7 @@
  * once each (plan H8, §14). The kernel counts and the limits are its own; the run only says how near it is.
  */
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { NearLimits } from "../../src/loop/near-limits.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { Secret } from "../../src/providers/credentials.ts";
 import {
@@ -166,5 +167,41 @@ describe("a run that costs money", () => {
     const { cost_known_usd } = (await at.budgetAt("near-money")).day;
     free.at.limits({ day: { max_cost_usd: cost_known_usd / 0.8 } });
     expect(said((await free.at.run(free.adapter)).events)).toEqual([]);
+  });
+});
+
+describe("the question to the kernel", () => {
+  const none = { tokens: 0, money: 0 };
+  const day = (spent: number) => [{ limit: "day", what: "tokens", spent, most: 100_000 }] as const;
+
+  it("comes at the beginning, when the own requests can have reached the next step, and else once a minute", () => {
+    const near = new NearLimits();
+    expect(near.isDue(0, none)).toBe(true);
+    expect(near.of(day(60_000), 0, none)).toEqual([]);
+    const own = (tokens: number) => ({ tokens, money: 0 });
+    expect([near.isDue(1, own(9_999)), near.isDue(1, own(10_000))]).toEqual([false, true]);
+    expect([near.isDue(59_999, none), near.isDue(60_000, none)]).toEqual([false, true]);
+    // Others have used it meanwhile, and the next step is the higher one.
+    expect(near.of(day(71_000), 60_000, own(10))).toMatchObject([{ step: 70 }]);
+    expect([near.isDue(60_001, own(14_009)), near.isDue(60_001, own(14_010))]).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("does not come with each turn of a run that is far from every limit", async () => {
+    const { at, adapter } = await scene(
+      [reads(usage(100, 10)), reads(usage(100, 10)), done(usage(100, 10))],
+      { caps: { max_tokens: 1_000_000 } },
+    );
+    const { limitsUsed } = at.store;
+    let asked = 0;
+    // watches: the real budget of the kernel, which answers.
+    at.store.limitsUsed = (...given) => {
+      asked += 1;
+      return limitsUsed.apply(at.store, given);
+    };
+    await at.run(adapter);
+    expect(asked).toBe(1);
   });
 });

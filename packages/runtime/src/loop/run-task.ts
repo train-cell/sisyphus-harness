@@ -367,6 +367,7 @@ class TaskRun {
     if (refusal !== null) this.#control.end("failed", refusal);
     if (model === null || this.#control.stop !== null) return;
     if (!this.#whole(messages)) return;
+    await this.#sayNearLimits(recorded.turns);
     await this.#loop(model, messages, recorded);
   }
 
@@ -756,11 +757,12 @@ class TaskRun {
   /** A person hears of a limit before it ends the work. The model hears nothing of it. */
   async #sayNearLimits(turn: number): Promise<void> {
     const { store, provider } = this.#deps;
-    const { costsMoney } = this.#spent();
+    const { costsMoney, own } = this.#spent();
+    const now = this.#clock.now();
+    if (!this.#nearLimits.isDue(now, own)) return;
     const used = await store.limitsUsed(provider.id);
-    for (const near of this.#nearLimits.of(
-      used.filter(({ what }) => what === "tokens" || costsMoney),
-    ))
+    const mine = used.filter(({ what }) => what === "tokens" || costsMoney);
+    for (const near of this.#nearLimits.of(mine, now, own))
       await this.#journal.event({
         type: "status",
         payload: { phase: NEAR_LIMIT, turn, ...near },

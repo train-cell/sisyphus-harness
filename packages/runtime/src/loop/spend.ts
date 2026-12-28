@@ -125,6 +125,11 @@ export class Spend {
     return this.#caps.max_cost_usd === undefined || this.#isFree || this.#model.price !== null;
   }
 
+  /** All that counts against the limits, also where nobody has said how much it was. */
+  get own(): { readonly tokens: number; readonly money: number } {
+    return { tokens: this.#tokens, money: this.#cost };
+  }
+
   /** A request to this model costs money, so the limits of money hold for it. */
   get costsMoney(): boolean {
     return !this.#isFree;
