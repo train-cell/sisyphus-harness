@@ -8,6 +8,7 @@ review"). It says what the program does today, and what does not work yet stands
 
 ## The way of a change
 
+<!-- check: reason it needs a case that was found, a model, and the two files that a person writes -->
 ```sh
 export APP_HOME="$HOME/.sisyphus"      # or the home that you have named yourself
 sisyphus evolve                        # starts the kernel of that home, and it stays for half an hour
@@ -58,6 +59,7 @@ no part of the last good state, because the store never had it: `restore` does n
 The author needs a model of level 2 (`bench model` measures it). `author.json` names the program that writes, the exact model behind it and
 the most that both steps together may use:
 
+<!-- check: parse -->
 ```json
 {
   "command": [".venv/bin/python", "-m", "harness_evolve.core.by_harness", "--app-home", "/path/to/home", "--model", "PROVIDER/MODEL"],

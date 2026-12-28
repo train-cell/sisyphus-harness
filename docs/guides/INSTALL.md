@@ -2,7 +2,7 @@
 
 For a Mac with Apple silicon, from the files of a release. You need Node 26 or newer and Python 3.12 (`brew install node python@3.12`, or from
 their own pages). Nothing here asks for `sudo`, needs a network, or changes a file outside of the folder that you name. Linux and Windows are not
-tested yet. There is no published release today: `python3.12 packaging/release.py --out FOLDER` builds one from a checkout, and it is not signed. The versions come from [package.json](../../package.json) and [pyproject.toml](../../pyproject.toml).
+tested yet. There is no published release today: [the last chapter](#build-a-release-yourself) builds one from a checkout, and it is not signed. The versions come from [package.json](../../package.json) and [pyproject.toml](../../pyproject.toml).
 
 ## Install
 
@@ -92,3 +92,17 @@ program. Where a guide says `python -m harness_evolve`, the installed one is `"$
 
 It is a file of its own beside the archive, `sisyphus-desktop-*-macos-arm64.dmg`, and brings no program: install the archive first, into
 `~/.sisyphus/program`. It is not signed, so macOS asks before it opens it for the first time.
+
+## Build a release yourself
+
+In the folder of a checkout that was set up ([README](../../README.md#start-from-a-clone)). It takes some minutes and no network:
+
+<!-- check: reason it builds the whole release, which takes minutes; the second line wants two of them -->
+```bash
+(source scripts/env.sh && python3.12 packaging/release.py --out FOLDER)
+python3.12 packaging/compare.py FOLDER OTHER_FOLDER
+```
+
+`FOLDER` is a new one, and the files that this page speaks of are in it afterwards. Built from the same commit with the same compilers, the archive is the same
+byte for byte, wherever it was built. So you can check a release of somebody else with one of your own: `compare.py` names each difference between
+two of them with its reason, such as the time in `provenance.intoto.json`, and says so when it knows none.

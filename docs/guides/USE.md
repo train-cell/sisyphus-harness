@@ -227,8 +227,8 @@ yours, in this order:
 
 ## Releases
 
-A release is built from a checkout with `python3.12 packaging/release.py --out FOLDER`. It is not signed, and no release is published yet. How to
-install it, upgrade it, go back and uninstall it is in [INSTALL](INSTALL.md). Never start a script that calls itself a release straight from the network.
+A release is built from a checkout. It is not signed, and none is published yet. How to build it, install it, upgrade it, go back and
+uninstall it is in [INSTALL](INSTALL.md). Never start a script that calls itself a release straight from the network.
 
 ## What does not exist yet
 

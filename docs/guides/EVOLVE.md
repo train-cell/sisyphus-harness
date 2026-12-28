@@ -107,6 +107,7 @@ whose price nobody knows does not fit into a limit of money. A model on this com
 
 ## What the harness tries at night
 
+<!-- check: help it switches parts on, and starts a program that stays -->
 ```bash
 sisyphus evolve on      # once: the switches `evolve.observe` and `evolve.propose`, and the one for new parts
 sisyphus daemon start   # the lasting program does the rest, each night
@@ -158,6 +159,7 @@ A night belongs to the day on which it begins, also after midnight, and the hour
 
 The lasting program starts two commands for it, and you can do the same:
 
+<!-- check: reason a pattern with placeholders in angle brackets; it needs a home with a kernel that runs -->
 ```bash
 .venv/bin/python -m harness_evolve night --app-home <folder> --night 2026-12-27 --look          # is there anything to do? asks no model
 .venv/bin/python -m harness_evolve night --app-home <folder> --night 2026-12-27 --hands FILE    # does it

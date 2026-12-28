@@ -328,6 +328,7 @@ read and can change after the yes.
 
 ### A second look at your own changes
 
+<!-- check: help it asks a model that is set up -->
 ```bash
 sisyphus check-changes
 sisyphus check-changes main --path "src/**"
@@ -457,6 +458,7 @@ gets the same one, so the same script has to make the same calls.
 longer, costs more and is slower. Say once which levels a model takes, as its provider names them, and then the profile of the model
 [decides by the kind of task](#profiles), or you do:
 
+<!-- check: help it changes the models of the reader, and asks one -->
 ```bash
 sisyphus models add anthropic MODEL --efforts low,medium,high,xhigh,max --answer 32000
 sisyphus run --effort high "Why does the login fail now and then?"
@@ -602,7 +604,8 @@ row by row.
 `read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
 A model gets pictures when you have said what one costs at most, in `config/models.json` or with the command:
 
-```sh skip reason="it changes the model of the reader"
+<!-- check: help it changes the models of the reader -->
+```bash
 sisyphus models add cloud big-model --picture 3200
 ```
 
@@ -714,6 +717,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 
 `config/terminal.json` takes `keys` and `line`:
 
+<!-- check: parse -->
 ```json
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
@@ -775,6 +779,7 @@ What will go is announced first, in the field `deprecated` of the same answer an
 more minor versions at least. Today the list is empty. This is how one entry would look, for an option `--count N` of `history` that is
 renamed to `--limit N` (an example, there was never such an option):
 
+<!-- check: parse -->
 ```json deprecated
 [
   {
@@ -1050,6 +1055,7 @@ keeps its level after these days, until it is measured again.
 
 A level can go down, never up. `bench lower` takes it away from a model, and the reason that you give is kept with the level:
 
+<!-- check: help it takes a level away from a model that is set up -->
 ```sh
 sisyphus bench lower work/big-model 1 --reason "it changes files that it should not touch"
 sisyphus bench lower local-11434/qwen3:8b 0 --reason "stop until it is measured again"
