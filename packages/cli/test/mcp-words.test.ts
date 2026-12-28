@@ -121,3 +121,24 @@ describe("a prompt that a message starts with /server:prompt", () => {
     expect(said.err).toContain("Missing required argument: code");
   });
 });
+
+describe("run --without-server NAME", () => {
+  it("starts no server that is named, and asks nobody about it", async () => {
+    const server = await shop.scene([says(text("Ναι."))]);
+    serverIn(shop.root);
+    const goal = "Read @demo:demo://notes";
+    const said = await shop.cli(["run", goal, "--without-server", "demo"]);
+    expect(said.exit).toBe(0);
+    expect(said.err).toContain("the server demo is off for this run, as --without-server says");
+    expect(said.err).not.toContain("Allow this once");
+    expect(noticeIn(asked(server))).toBeUndefined();
+  });
+
+  it("refuses a name that no server of the project or of the person has, before anything starts", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    serverIn(shop.root);
+    const said = await shop.cli(["run", "Πες", "--without-server", "nobody"]);
+    expect(said.exit).toBe(2);
+    expect(said.err).toContain("there is no MCP server named nobody here");
+  });
+});

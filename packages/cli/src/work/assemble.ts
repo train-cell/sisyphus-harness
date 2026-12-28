@@ -134,6 +134,8 @@ export interface WorkOptions {
   readonly snapshots?: boolean;
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
+  /** Servers that do not start for this run, by their names (`--without-server`). */
+  readonly withoutServers?: readonly string[];
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -746,7 +748,7 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 
 /** Starts the servers of the run and returns them, so that the words of the person can name their resources and prompts. Null without MCP tools. */
 async function startServers(
-  { setup, own, appHome, asking, staysHome, note, signal }: WorkOptions,
+  { setup, own, appHome, asking, staysHome, note, signal, withoutServers }: WorkOptions,
   contract: TaskContract,
   judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
   opened: Opened,
@@ -757,12 +759,18 @@ async function startServers(
     ...own.servers,
     ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
   ];
+  // A server that the person has switched off for this run is not started, and its tools are not offered.
+  const off = new Set(withoutServers ?? []);
+  for (const { settings } of found.filter(({ settings }) => off.has(settings.name)))
+    note(`the server ${settings.name} is off for this run, as --without-server says`);
   // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
   const isAway = ({ settings }: (typeof found)[number]) =>
     staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
   for (const { settings } of found.filter(isAway))
     note(`the server ${settings.name} is not there, ${AT_HOME}`);
-  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
+  const servers = found
+    .filter((one) => !isAway(one) && !off.has(one.settings.name))
+    .map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
   const hasPerson = mayAllow(asking.sitting);
   if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))

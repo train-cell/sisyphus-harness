@@ -73,6 +73,7 @@ export const run: Command = {
     "no-servers": { type: "boolean" },
     "no-snapshots": { type: "boolean" },
     "no-attachments": { type: "boolean" },
+    "without-server": { type: "string", multiple: true },
     parts: { type: "string" },
     "all-off": { type: "boolean" },
     tools: { type: "string" },
@@ -102,6 +103,7 @@ ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
   --no-attachments    a word with @ in GOAL names no file: for a text that somebody else has written
+  --without-server NAME  a server of the project or of yours that does not start for this run. Can be given more than once
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
   --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
                       behind a switch, so they do not run either
@@ -124,6 +126,13 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
+  const withoutServers = (given.options["without-server"] ?? []) as readonly string[];
+  const known = new Set([...setup.servers, ...own.servers].map(({ settings }) => settings.name));
+  const unknown = withoutServers.find((name) => !known.has(name));
+  if (unknown !== undefined)
+    throw new UsageError(
+      `there is no MCP server named ${unknown} here. See: ${BRAND.command} servers`,
+    );
   const { goal: words, from } = await spelledOut(
     typed,
     { name: "project", root: found.ref.root, setup },
@@ -356,6 +365,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     hasServers,
     snapshots: given.options["no-snapshots"] !== true,
     attachments: given.options["no-attachments"] !== true,
+    ...(withoutServers.length === 0 ? {} : { withoutServers }),
     patienceMs,
     preference,
     ...(effort === undefined ? {} : { effort }),
