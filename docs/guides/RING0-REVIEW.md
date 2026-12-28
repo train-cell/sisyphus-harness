@@ -489,4 +489,5 @@ and the release got tests of their own: a new file in `docs/guides/check` could 
 (`f727271da`), and nobody said that the judge asks no test of the release, of the guides and of the desktop app (`467327daf`). 85 rules were
 taken out by hand, most of them chosen before this page was read. Six of them no test had missed, and each has a test now.
 
-**These six commits nobody has read but the one who wrote them:** `f727271da` `467327daf` `8850cadd5` `3ed568532` `034be3245` `96aabae53`.
+**The six commits of the second reader** have a reader of their own, who wrote none of them: `f727271da` `467327daf` `8850cadd5` `3ed568532`
+`034be3245` `96aabae53`. In order. The first two change the judge and only make it refuse more, the other four are tests alone.
