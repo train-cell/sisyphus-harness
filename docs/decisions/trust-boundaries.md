@@ -28,7 +28,8 @@ without it.
   some shells sort `[a-Z]` like a dictionary, and for some `^` in brackets is a letter. A file whose name begins with `-` would be an option of the program,
   so a pattern that means one is a question. Only programs that no file of the project chooses say their version without one: `rustup` starts what
   `rust-toolchain.toml` names, yarn what `.yarnrc` names, and pnpm fetches what `package.json` names. What the sandbox would do if this judge were
-  wrong: `.env`, the keys and everything outside of the project stay closed for reading, and there is no place to write and no network.
+  wrong: `.env`, the keys and everything outside of the project stay closed for reading, and there is no place to write and no network
+  (seen on macOS: `what_a_judge_reads_wrongly_opens_nothing`).
 - **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about
   what it writes. So these are lines of the profile, whatever the command is: Ring 0, `.git`, hidden parts, what no rule lets anybody read
   (`Engine::unreadable`), and what no command may change (`Engine::unwritable`): the write patterns of every rule that says `deny` and of every rule

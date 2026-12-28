@@ -369,7 +369,13 @@ it("takes no call for the last one that ends in the future: a run can write any 
   await call("s-future", 40 * DAY, 1);
   const told = (await numbers().record.read())?.last_calls ?? [];
   expect(told.filter(({ model_id }) => model_id === "told")).toMatchObject([{ ttft_ms: 5 }]);
+  // A clock that goes back two hours: for a program that begins then, and for one that has read the runs before.
   const { clock, record } = numbers();
+  clock.ms += 60_000;
+  expect((await record.read())?.last_calls).not.toEqual([]);
   clock.ms -= DAY / 12;
   expect((await record.read())?.last_calls).toEqual([]);
+  const later = numbers();
+  later.clock.ms -= DAY / 12;
+  expect((await later.record.read())?.last_calls).toEqual([]);
 });
