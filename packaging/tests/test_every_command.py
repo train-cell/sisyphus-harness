@@ -9,7 +9,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from contents import command_name
+from contents import command_name, manifest
 from installed import Computer
 from played import project
 
@@ -114,7 +114,8 @@ def test_what_a_command_says_in_a_new_home(computer: Computer, tmp_path: Path) -
     """Each one works with the files of the release alone: no text of Node or of Python about a file
     that is missing, and the exit code that the guide names."""
     work = project(tmp_path / "έργο")
-    env = {**computer.environment, "APP_HOME": str(short_home() / "home")}
+    home = short_home() / "home"
+    env = {**computer.environment, "APP_HOME": str(home)}
     wrong = {}
     for words, code in ASKED.items():
         done = computer.run(*words.split(), env=env, cwd=work)
@@ -122,3 +123,6 @@ def test_what_a_command_says_in_a_new_home(computer: Computer, tmp_path: Path) -
         if done.returncode != code or BROKEN.search(said) or not said.strip():
             wrong[words] = (done.returncode, said[-600:])
     assert wrong == {}, "\n".join(f"{words}: {said}" for words, said in wrong.items())
+    # Whatever they have made there goes with a removal of the data.
+    made = {path.name for path in home.iterdir()}
+    assert made and made <= set(manifest()["home"]["names"]), made

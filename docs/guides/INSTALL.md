@@ -72,8 +72,9 @@ python3.12 installer.py uninstall --place "$HOME/.sisyphus/program"
 ```
 
 This keeps your data and says where it is. To remove that too, delete the stored keys first (`sisyphus key delete NAME`), because they lie in the keychain
-of the Mac, and then name the folder yourself: `--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`.
-What you have put into that folder yourself stays.
+of the Mac, and take a phone that you have connected out of your account (`sisyphus gateway whatsapp remove`). Then name the folder yourself:
+`--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`. What you have put into that folder yourself stays, and
+so do your own instructions, skills, commands and profiles of models, also the ones that `import home` has copied there.
 
 ## What an installed program does not change
 

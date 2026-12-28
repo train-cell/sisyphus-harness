@@ -92,8 +92,13 @@ license = "MIT"
 
 [home]
 # What the program makes at the top of its home. A removal of the data takes these and nothing else: somebody may keep
-# more in that folder, and only that person knows what it is.
-names = ["run", "state", "store", "logs", "config", "secrets", "memory", "evals", "cache", "candidates", "handoffs", "hooks", "plugins", "recordings", "try", "SOUL.md", ".DS_Store"]
+# more in that folder, and only that person knows what it is. The own instructions, skills, commands and profiles of models
+# are not here, because a person writes them. `packaging/tests/test_home_names.py` compares the names with the code.
+names = [
+  "run", "state", "store", "logs", "config", "secrets", "memory", "evals", "cache", "candidates", "handoffs", "hooks",
+  "hooks-live", "blueprints-live", "gateways", "plugins", "recordings", "scratch", "try", "SOUL.md", "SOUL.previous.md",
+  ".DS_Store",
+]
 
 [limits]
 # Limits of an archive that is read: files, one file, all files, and one small member read whole (bytes).
