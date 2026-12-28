@@ -1,6 +1,12 @@
 /** The proxy of a company, on this computer: it leads every way that it is asked for to one port of the test. */
 import type { Server } from "node:http";
-import { type AddressInfo, connect, createServer as createTcp, type Socket } from "node:net";
+import {
+  type AddressInfo,
+  connect,
+  createServer as createTcp,
+  type Socket,
+  type Server as TcpServer,
+} from "node:net";
 
 const closers: (() => unknown)[] = [];
 
@@ -11,7 +17,7 @@ export async function closeProxies(): Promise<void> {
   for (const close of closers.splice(0).reverse()) await close();
 }
 
-export async function listening(server: Server | ReturnType<typeof createTcp>): Promise<number> {
+export async function listening(server: Server | TcpServer): Promise<number> {
   const sockets = new Set<Socket>();
   server.on("connection", (socket: Socket) => {
     sockets.add(socket);

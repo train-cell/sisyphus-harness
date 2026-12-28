@@ -71,9 +71,13 @@ async function signInAt(invocation: Invocation): Promise<ExitCode> {
   const clientId = textOf(given, "client-id") ?? server.signIn?.clientId;
   const scope = textOf(given, "scope") ?? server.signIn?.scope;
   // Only here: every other command would start slower by it.
-  const { signIn } = await import("@harness/mcp/sign-in");
+  const [{ signIn }, { companyFetch }] = await Promise.all([
+    import("@harness/mcp/sign-in"),
+    import("../work/company-fetch.ts"),
+  ]);
   const result = await signIn({
     ...{ server: server.name, url: server.url, clientName: BRAND.name, signal: io.interrupted },
+    fetch: companyFetch(kernel.appHome),
     ...(clientId === undefined ? {} : { clientId }),
     ...(scope === undefined ? {} : { scope }),
     ...(port === undefined ? {} : { port }),

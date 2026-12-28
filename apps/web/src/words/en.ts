@@ -394,6 +394,22 @@ export const en = {
     added: "added",
     removed: "removed",
     failed: "The changes cannot be read",
+    byWeight: "First what others use",
+    ordering: "Looks which files use the changed ones. The first time it can take half a minute…",
+    ordered:
+      "First the files that others use, the most used first. Last what a program has written.",
+    notAllOrdered: "Nobody could say of all files who uses them",
+    noOrder: "The order cannot be worked out",
+    usedBy: ({ place, users }: { place: "used" | "alone" | "made"; users: number | null }) =>
+      place === "made"
+        ? "a program makes it"
+        : users === null
+          ? "nobody has said who uses it"
+          : users === 0
+            ? "used by no other file that the index knows"
+            : users === 1
+              ? "used by 1 other file"
+              : `used by ${users} other files`,
   },
   made: {
     title: "Files that the run wrote",

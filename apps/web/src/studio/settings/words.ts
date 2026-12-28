@@ -101,6 +101,12 @@ export const useSettingsWords = wordsOf(
       no: "No",
       profileNote:
         "A profile says how the harness works best with a model, and it comes from measuring the model. A measurement sends real requests, so with a paid model it costs money. Type this in the terminal to measure one:",
+      alsoCalled: (names: string) => `Also called ${names}`,
+      nameWaits: (name: string, model: string) =>
+        `The name ${name} waits for ${model}, which is not here any more`,
+      namesBroken: "The second names cannot be read",
+      namesAbout:
+        "A model can have a second name that is shorter to type. You give it one in the terminal:",
       defaultChoose: "Default model",
       defaultAbout: "The default is used when a run does not name a model.",
       defaultNow: (model: string) => `Now: ${model}`,
@@ -1188,6 +1194,11 @@ export const useSettingsWords = wordsOf(
       no: "Όχι",
       profileNote:
         "Το προφίλ λέει πώς δουλεύει καλύτερα το harness με ένα μοντέλο, και βγαίνει από μια μέτρηση. Η μέτρηση στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Για να μετρήσεις ένα, γράψε αυτό στο τερματικό:",
+      alsoCalled: (names) => `Λέγεται και ${names}`,
+      nameWaits: (name, model) => `Το όνομα ${name} περιμένει το ${model}, που δεν είναι πια εδώ`,
+      namesBroken: "Τα δεύτερα ονόματα δεν διαβάζονται",
+      namesAbout:
+        "Ένα μοντέλο μπορεί να έχει και δεύτερο όνομα, πιο σύντομο για το πληκτρολόγιο. Του το δίνεις στο τερματικό:",
       defaultChoose: "Προεπιλεγμένο μοντέλο",
       defaultAbout: "Χρησιμοποιείται όταν μια εκτέλεση δεν λέει ποιο μοντέλο θέλει.",
       defaultNow: (model) => `Τώρα: ${model}`,
@@ -1865,13 +1876,13 @@ export const useSettingsWords = wordsOf(
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
         "network.wrong":
-          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε κανένας πάροχος αλλού, καμία σελίδα και καμία αναζήτηση δεν ρωτιέται.",
+          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε δεν ρωτιέται κανένας πάροχος αλλού, καμία σελίδα, καμία αναζήτηση και κανένας διακομιστής εργαλείων αλλού.",
         "network.wrong.next":
           "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
         "network.proxy":
-          "Πάροχοι, σελίδες, αναζητήσεις και το ραντάρ περνούν από τον διαμεσολαβητή (proxy) σου.",
+          "Πάροχοι, σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων με διεύθυνση περνούν από τον διαμεσολαβητή (proxy) σου.",
         "network.password":
-          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις και το ραντάρ όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
+          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων χωρίς σύνδεση όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
         "network.key":
           "Ο διαμεσολαβητής (proxy) σου θέλει κωδικό, και το κλειδί που ονομάζει το password_key δεν είναι αποθηκευμένο. Ως τότε κανένας πάροχος αλλού δεν ρωτιέται.",
         "network.key.next": "Αποθήκευσε το κλειδί με αυτή την εντολή, με το ίδιο όνομα.",

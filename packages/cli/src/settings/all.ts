@@ -33,6 +33,7 @@ const TERMINAL_WORDS: Readonly<Record<keyof TerminalSettings, string>> = {
   title: "The title of the terminal says the project and how the task stands",
   details: "How much the lines of the interface tell: less or more",
   links: "File names in the changes are links: auto, on or off",
+  reader: "Whole lines with words in the place of signs, for a screen reader: auto, on or off",
   vim: "The keys of vim in the line for words",
   guess: "One request more after each task: what you may want to say next, in the empty line",
 };
@@ -59,7 +60,7 @@ const FILES: readonly {
   },
   {
     file: "config/network.json",
-    what: "The proxy and the certificates of a company, for providers, pages, searches and the radar",
+    what: "The proxy and the certificates of a company, for providers, pages, searches, the radar and tool servers",
     change: null,
   },
   {

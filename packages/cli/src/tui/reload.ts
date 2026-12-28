@@ -17,7 +17,7 @@ export interface Changed {
   readonly isLater: boolean;
 }
 
-const LATER: ReadonlySet<string> = new Set(["mouse", "banner"]);
+const LATER: ReadonlySet<string> = new Set(["mouse", "banner", "reader"]);
 
 export function changesOf(before: TerminalSettings, now: TerminalSettings): Changed[] {
   const [old, fresh] = [flat(before), flat(now)];

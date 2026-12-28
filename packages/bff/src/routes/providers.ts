@@ -143,8 +143,7 @@ export function providerRoutes(app: App, server: Server): void {
         };
       }),
     );
-    const { revision, routing, ask_ports } = view;
-    const shown = { revision, default: view.default, providers, routing, ask_ports };
+    const shown = { ...view, providers };
     return answer(c, shown, 200, null, { tells: true });
   });
 

@@ -548,7 +548,7 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
 ### A commit by a task
 
 Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
-branch, each file with `A` for new, `M` for changed and `D` for deleted ([the first 60](../../packages/tools/src/core/git-commit.ts), and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
+branch, each file with `A` for new, `M` for changed and `D` for deleted ([the first 60](../../packages/tools/src/core/git-commit.ts), and then how many more and in which folders), and how many lines come and go. Your yes counts for exactly this content. When a file
 changes while the question stands there, nothing is committed.
 
 The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
@@ -563,7 +563,8 @@ These are for you, at your own terminal, and the task is told so and gives you t
   sandbox, and it does not leave such a check out in silence
 - signed commits, and files that go through a filter that only this repository names, or that a repository inside of it names
 - the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
-- a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key
+- a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key, also in a file that is no text
+- a project whose settings of git say that its files lie in another folder
 - a file that a rule of yours keeps from the model, because the history would show it, and a change larger than 64 MB
 - `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
 
@@ -733,7 +734,8 @@ way.
 ```bash
 sisyphus tui
 sisyphus tui --project DIR --session ID     # go on with a conversation
-sisyphus tui --plain                        # line by line, for screen readers
+sisyphus tui --plain                        # line by line
+sisyphus tui --reader                       # line by line with words in the place of signs, for a screen reader
 ```
 
 It opens with the four answers and starts no task by itself. What you type and send with Enter is a task, with the same modes, limits,
@@ -766,6 +768,11 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 When the interface closes, after Ctrl-D, a window that closes or a crash, its last line says how to go on with this conversation: `tui --session`
 with its name (`/name` gives one), or its ID when it has none. Nothing is said when no conversation has begun.
 Words that you sent just before are written down first, and when some still wait for after the task it says so: they stand there again when you come back, and nothing reads them before.
+
+**For a screen reader**: `--reader`, with the interface and with every other command. It is `--plain` with words in the place of signs, without links, and with
+a line when the model begins to think, when it begins to write, and when it has ended and it is your turn. The same changes are said once. What a yes allows, the words of
+the model and what a command prints stay letter by letter. `"reader": "on"` in `config/terminal.json` keeps it for good, on a terminal and never for what goes into a
+file or to a program. `auto` (the default) begins it only when the environment says `ACCESSIBILITY_ENABLED=1`; `off` never does.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
@@ -1022,7 +1029,7 @@ sisyphus history --json
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line. A failure is `error` with `code`,
   `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found.
-  `--json`, `--jsonl`, `--plain` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
+  `--json`, `--jsonl`, `--plain`, `--reader` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
@@ -1090,7 +1097,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off) |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |

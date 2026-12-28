@@ -125,14 +125,20 @@ export function scanBytes(path: string, bytes: Uint8Array): Finding[] {
 }
 
 /**
- * The same for every text in a value of JSON, as the store would hold it. In the letters of the file a hidden sign can stand as a number, and a key
- * behind an escaped quote, and the scan of the file sees neither.
+ * The same for every text in a value of JSON, as the store would hold it, and for the names of its members: a model reads the name of an argument
+ * as it reads what stands beside it. In the letters of the file a hidden sign can stand as a number, and a key behind an escaped quote, and the
+ * scan of the file sees neither.
  */
 export function scanValue(path: string, value: unknown): Finding[] {
   if (typeof value === "string") return scanBytes(path, new TextEncoder().encode(value));
-  return typeof value === "object" && value !== null
-    ? Object.values(value).flatMap((one) => scanValue(path, one))
-    : [];
+  if (typeof value !== "object" || value === null) return [];
+  if (Array.isArray(value)) return value.flatMap((one) => scanValue(path, one));
+  return Object.entries(value).flatMap(([name, one]) => {
+    const found = [...scanValue(path, name), ...scanValue(path, one)];
+    // `api_key` says of the text beside it that it is one.
+    const isPair = found.length === 0 && typeof one === "string";
+    return isPair ? scanValue(path, `${name}: ${one}`) : found;
+  });
 }
 
 /**

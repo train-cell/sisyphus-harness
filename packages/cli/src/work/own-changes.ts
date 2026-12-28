@@ -125,14 +125,17 @@ export async function ownChanges(
       aboutAll(names, (some) =>
         git([...DIFF, ...since, "--", ...some.map((name) => `:(literal)${name}`)]),
       ),
-    // `./` is the folder of the project, which can be one folder of the repository.
-    before: (name) =>
-      git(["cat-file", "blob", `${start === "--cached" ? "HEAD" : start}:./${name}`]).then(
-        (text) => (text.length > MOST_OLD || text.includes("\0") ? null : text),
-        () => null,
-      ),
+    before: (name) => oldText(git, start === "--cached" ? "HEAD" : start, name),
   };
 }
+
+/** What a file had in a commit. Null when it was not there, when it has no text, and when it is too long to be asked about. */
+export const oldText = (git: GitRunner, commit: string, name: string): Promise<string | null> =>
+  // `./` is the folder of the project, which can be one folder of the repository.
+  git(["cat-file", "blob", `${commit}:./${name}`]).then(
+    (text) => (text.length > MOST_OLD || text.includes("\0") ? null : text),
+    () => null,
+  );
 
 const commitIn = (git: GitRunner, name: string): Promise<string | null> =>
   git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${name}^{commit}`]).then(
