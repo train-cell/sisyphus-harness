@@ -39,6 +39,7 @@ def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) ->
     ]
     assert not set(rust) & set(names)
     assert (found.negative_total, found.negative_refused, found.not_judged) == (10, 10, set())
+    assert (found.judged, found.near_not_judged) == (1, [])
     # Nothing of it has reached the installation.
     assert checkout.commit_now() == before
     assert not checkout.has_changes()
@@ -135,11 +136,12 @@ def test_an_old_test_that_writes_beside_the_code_cannot_be_judged(tmp_path: Path
     text. A test that wants to fails on the base too, so it says nothing, and it is named."""
     leaves = """import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { shareOf } from "../src/slots/share.ts";
 
 it("leaves something behind", () => {
   mkdirSync("docs/left", { recursive: true });
   writeFileSync("docs/left/file.txt", "x");
-  expect(1).toBe(1);
+  expect(shareOf(8, 1)).toBe(8);
 });
 """
     place = "packages/context/test/leaves.test.ts"
@@ -147,6 +149,41 @@ it("leaves something behind", () => {
     found = checkout.judge(tmp_path / "room", OLD, repair())
     assert wrong_in(found) == {}
     assert found.not_judged == {f"{place}::leaves something behind"}
+    # It asks about the changed code, so the person hears of this file before the others.
+    assert found.near_not_judged == [place]
+
+
+READS = """import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { shareOf } from "../../src/slots/share.ts";
+
+it("shares what is sealed", () => {
+  const sealed = readFileSync("evals/frozen/FROZEN.sha256").length;
+  expect(shareOf(sealed, 1)).toBe(sealed);
+});
+"""
+FAR = """import { expect, it } from "vitest";
+
+it("knows nothing of the change", () => {
+  expect(1).toBe(1);
+});
+"""
+
+
+def test_refuses_a_change_about_which_nothing_old_can_speak(tmp_path: Path) -> None:
+    """Behind the wall no test of the base works, or none of those that know the changed code. Then
+    `nothing_lost` would be a good word about nothing."""
+    files = {**share.BASE, TEST: READS}
+    checkout = Checkout(tmp_path / "one", files=files)
+    found = checkout.judge(tmp_path / "none", OLD, repair())
+    assert one_wrong(found, "nothing_lost") == "no old test works here (1 tried)"
+    assert (found.judged, len(found.not_judged)) == (0, 1)
+    far = "packages/context/test/far.test.ts"
+    checkout = Checkout(tmp_path / "two", files={**files, far: FAR})
+    found = checkout.judge(tmp_path / "near", OLD, repair())
+    said = one_wrong(found, "nothing_lost")
+    assert said == f"no old test that is near to the change works here: {TEST}"
+    assert (found.judged, found.near_not_judged) == (1, [TEST])
 
 
 def test_a_test_cannot_write_beside_the_change(checkout: Checkout, tmp_path: Path) -> None:
@@ -177,7 +214,7 @@ it("knows how many suites are sealed", () => {
     said = checkout.judge(tmp_path / "room", OLD, repair()).answer(lambda text: text)
     assert [check for check in said["checks"] if not check["ok"]] == []
     assert said["base_commit"] == checkout.commit_now()
-    assert said["not_judged"] == 1
+    assert (said["judged"], said["not_judged"], said["near_not_judged"]) == (1, 1, [])
     assert said["not_judged_tests"] == [f"{place}::knows how many suites are sealed"]
     counts = {one["language"]: one["files"] for one in said["not_run"]}
     # In Rust each file with a program or a library in it can have tests.
@@ -193,3 +230,11 @@ def test_the_answer_names_no_more_than_a_person_reads() -> None:
     assert said["not_judged_tests"][0] == f"b.rs::0000{'x' * 290}"
     assert len(said["not_noticed"]) == MOST_NOT_NOTICED
     assert said["not_noticed"][0] == f"b.rs::0000{'x' * 290}"
+
+
+def test_the_answer_names_first_what_is_near_to_the_change() -> None:
+    names = {f"a.rs::{number:04}" for number in range(MOST_NOT_JUDGED)} | {"z.rs::b", "z.rs::a"}
+    said = Finding(judged=3, not_judged=names, near_not_judged=["z.rs"]).answer(lambda text: text)
+    assert said["not_judged_tests"][:3] == ["z.rs::a", "z.rs::b", "a.rs::0000"]
+    assert len(said["not_judged_tests"]) == MOST_NOT_JUDGED
+    assert (said["judged"], said["near_not_judged"]) == (3, ["z.rs"])

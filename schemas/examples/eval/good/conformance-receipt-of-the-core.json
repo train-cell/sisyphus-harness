@@ -10,10 +10,14 @@
     "negative_total": 10,
     "negative_refused": 10,
     "base_commit": "0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33",
+    "judged": 4124,
     "not_judged": 2,
     "not_judged_tests": [
-      "crates/harness-kernel/tests/sockets.rs::a_port_is_open",
-      "packages/cli/test/demo.test.ts::(no result)"
+      "packages/cli/test/demo.test.ts::(no result)",
+      "crates/harness-kernel/tests/sockets.rs::a_port_is_open"
+    ],
+    "near_not_judged": [
+      "packages/cli/test/demo.test.ts"
     ],
     "not_noticed": [
       "packages/context/src/slots/share.ts:7: total > 0 => total >= 0"
