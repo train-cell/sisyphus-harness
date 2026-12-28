@@ -11,9 +11,10 @@
 import { chmodSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 
 /** Where the assistants that this project has looked at (plan §3) keep what they know and who is paired, and where this program itself does. */
-const OF_OTHERS = [".claude", ".codex", ".hermes", ".openclaw", ".pi", ".sisyphus"];
+const OF_OTHERS = [".claude", ".codex", ".hermes", ".openclaw", ".pi", BRAND.homeDir];
 /** `web`, the local API and the webhooks, when nobody has chosen a port. The programs of a test choose one. */
 const USUAL_PORTS = [7420, 7421, 7422];
 
