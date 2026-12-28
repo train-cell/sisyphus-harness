@@ -17,8 +17,7 @@ import { BudgetGone, Interrupted, NotAvailable, UsageError } from "../errors.ts"
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { Output } from "../output.ts";
-import { PersonsWord } from "./approver.ts";
-import { oneRun } from "./attend.ts";
+import { ofTask, oneRun } from "./attend.ts";
 import { submit } from "./begin.ts";
 import { nameOfProfile } from "./job-model.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "./provider.ts";
@@ -182,7 +181,7 @@ export async function workOnJob(invocation: Invocation, work: Work): Promise<Exi
       hasServers: contract.tool_classes.includes("mcp"),
       patienceMs: patienceFor(contract),
     };
-    const { result } = await oneRun({ io, output, kernel, look }, job, new PersonsWord());
+    const { result } = await oneRun({ io, output, kernel, look }, job, ofTask(job));
     const { answer, unanswered } = result;
     output.result({ answer, unanswered }, () => answer);
     return exitOfRun(await system.call("run.get", { run_id: contract.run_id }));

@@ -65,13 +65,17 @@ export class McpConnection {
   readonly #place: ConnectionPlace;
   readonly #onTools: (tools: readonly ListedTool[]) => void;
   #session: Session | null = null;
-  #opening: Promise<Session> | null = null;
+  /** A start that is on its way, and the signal of whoever has asked for it. */
+  #opening: { readonly work: Promise<Session>; readonly signal: AbortSignal } | null = null;
   /** Programs that have not ended yet, also when their session is over already. */
   readonly #programs = new Set<ServerProgram>();
   #starts = 0;
   #hasRun = false;
   /** Aborted when it is closed for good, also while somebody is still asked about a start. */
   readonly #closed = new AbortController();
+  /** Aborted when the session has to end now. Whatever starts later has a new one. */
+  #turn = new AbortController();
+  #isOff = false;
   /** Why the server was stopped by this side, for the next one who asks. */
   #trouble: string | null = null;
 
@@ -152,16 +156,33 @@ export class McpConnection {
     }
   }
 
-  /** Ends the session, if there is one. The connection stays usable: the next question starts it again. */
-  async pause(): Promise<void> {
-    const session = this.#session;
-    if (session !== null) await this.#stop(session, true);
+  /** Off: the session ends, also one that is only on its way, and nothing starts it, not even a call that was asked for before. */
+  async switchOff(): Promise<void> {
+    this.#isOff = true;
+    await this.#pause();
   }
 
-  /** The person asks again after a fall: the count of ends that stops a server starts over. Each start is asked for again. */
-  begin(): void {
+  /** The person wants it, so the count of ends that stops a server starts over. Each start is asked for again. */
+  switchOn(): void {
+    this.#isOff = false;
     this.#starts = 0;
     this.#trouble = null;
+  }
+
+  /** Whatever is there ends. The next question starts it as if it had never run. */
+  async anew(): Promise<void> {
+    await this.#pause();
+    this.switchOn();
+  }
+
+  async #pause(): Promise<void> {
+    this.#turn.abort();
+    this.#turn = new AbortController();
+    const opening = this.#opening;
+    this.#opening = null;
+    const session = this.#session;
+    if (session !== null) await this.#stop(session, true);
+    await opening?.work.catch(() => null); // intentionally ignored: whoever has asked for the start hears why it ended
   }
 
   /** Whether the server answers. */
@@ -172,7 +193,7 @@ export class McpConnection {
   /** Ends the connection and the program for good. */
   async close(): Promise<ProgramEnd | null> {
     this.#closed.abort();
-    const opening = await this.#opening?.catch(() => null); // intentionally ignored: it is closed in any case
+    const opening = await this.#opening?.work.catch(() => null); // intentionally ignored: it is closed in any case
     const session = this.#session ?? opening ?? null;
     const own = session === null ? null : await this.#stop(session, true);
     // One that is being stopped, or whose connection broke, belongs to no session any more. Nothing may be left of it either.
@@ -196,13 +217,34 @@ export class McpConnection {
     return null;
   }
 
-  #ready(signal: AbortSignal): Promise<Session> {
-    if (this.#closed.signal.aborted) throw closed();
-    if (this.#session !== null) return Promise.resolve(this.#session);
-    this.#opening ??= this.#connect(signal).finally(() => {
-      this.#opening = null;
+  /** Several wait for one start. When the one who has asked for it goes away, the others ask for another. */
+  async #ready(signal: AbortSignal): Promise<Session> {
+    for (;;) {
+      this.#mustBeWanted();
+      if (this.#session !== null) return this.#session;
+      const opening = this.#opening ?? this.#begin(signal);
+      try {
+        return await stoppable(opening.work, signal);
+      } catch (error) {
+        const isLeft = opening.signal.aborted && !signal.aborted;
+        if (!isLeft) throw error;
+      }
+    }
+  }
+
+  #begin(signal: AbortSignal) {
+    const work = this.#connect(signal).finally(() => {
+      if (this.#opening === opening) this.#opening = null;
     });
-    return this.#opening;
+    const opening = { work, signal };
+    this.#opening = opening;
+    return opening;
+  }
+
+  #mustBeWanted(): void {
+    if (this.#closed.signal.aborted) throw closed();
+    if (this.#isOff)
+      throw new NotAllowed("ERR_MCP_OFF", "it is off for this run. Switch it on first", "none");
   }
 
   async #connect(signal: AbortSignal): Promise<Session> {
@@ -211,8 +253,8 @@ export class McpConnection {
       const text = `the server ended ${this.#starts} times and is not started again. ${this.#trouble ?? ""}`;
       throw new ToolError("ERR_MCP_START", text.trim(), "none");
     }
-    const both = AbortSignal.any([signal, this.#closed.signal]);
-    const decision = await stoppable(this.#place.mayStart(this.#hasRun, both), both);
+    const stop = AbortSignal.any([signal, this.#closed.signal, this.#turn.signal]);
+    const decision = await stoppable(this.#place.mayStart(this.#hasRun, stop), stop);
     if (!decision.allow) throw new NotAllowed(decision.code, decision.reason, "none");
     this.#starts += 1;
     this.#hasRun = true;
@@ -230,12 +272,17 @@ export class McpConnection {
     const transport = this.#transport(session, give);
     this.#watch(session, transport, give);
     try {
-      await stoppable(client.connect(transport), signal);
-      await this.#list(session, signal);
-      if (this.#closed.signal.aborted) throw closed();
+      await stoppable(client.connect(transport), stop);
+      await this.#list(session, stop);
+      stop.throwIfAborted();
     } catch (error) {
       const words = byForm(session.program?.stderr.trim() ?? "");
       await this.#stop(session, true);
+      if (stop.aborted) {
+        // Somebody has ended it on purpose, so nothing is wrong with the server.
+        this.#mustBeWanted();
+        throw new ToolError("ERR_TOOL_STOPPED", "it was stopped", "none");
+      }
       const why = this.#trouble ?? `the server gives no usable answer: ${wordsOf(error)}`;
       this.#trouble = words === "" ? why : `${why}. Its last words: ${wordsOf(words.slice(-300))}`;
       if (error instanceof ToolError) throw error;

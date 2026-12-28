@@ -52,6 +52,7 @@ export type Around = Pick<
   | "allOff"
   | "staysHome"
   | "waits"
+  | "servers"
 >;
 
 export interface HandsOptions {
@@ -314,6 +315,7 @@ export class KernelHands implements Hands {
       parts,
       allOff,
       staysHome,
+      servers,
     } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
@@ -330,6 +332,7 @@ export class KernelHands implements Hands {
         ...(parts === undefined ? {} : { parts }),
         ...(allOff === undefined ? {} : { allOff }),
         ...(staysHome === undefined ? {} : { staysHome }),
+        ...(servers === undefined ? {} : { servers }),
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },

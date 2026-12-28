@@ -113,8 +113,9 @@ export const SLASH: readonly Slash[] = [
   },
   {
     name: "mcp",
-    takes: "[off NAME | on NAME]",
-    summary: "the MCP servers of this project and yours, and which are off for the next tasks",
+    takes: "[NAME | again NAME | off NAME | on NAME]",
+    summary:
+      "the MCP servers of this project and yours: what one offers, connect anew, switch it off or on",
     run: (desk, words) => mcp(desk, words),
   },
   {

@@ -63,6 +63,8 @@ export class Opened {
       readonly model?: string;
       readonly pauses?: Pauses;
       readonly clock?: () => number;
+      /** Beside the environment of the shop, for example the language of the person. */
+      readonly env?: Readonly<Record<string, string>>;
     } = {},
   ) {
     this.kernel = new KernelDoor(shop.env);
@@ -77,7 +79,9 @@ export class Opened {
         this.isLeft = true;
       },
     };
-    const io = { env: shop.env, cwd: shop.root } as ConstructorParameters<typeof Desk>[0]["io"];
+    const io = { env: { ...shop.env, ...given.env }, cwd: shop.root } as ConstructorParameters<
+      typeof Desk
+    >[0]["io"];
     this.desk = new Desk({
       io,
       front,

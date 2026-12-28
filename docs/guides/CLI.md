@@ -93,7 +93,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags` | the features that can be switched on and off |
 | `flags WORDS` | only the switches that have every one of these words in their name or in what they do, and where each stands: stored, or default |
 | `flags set FLAG VALUE` | switches one |
-| `servers` | the MCP servers that a run of this project would start, and where each one is set up. It starts nothing, and shows an address by its origin only |
+| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, and shows an address by its origin only |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
@@ -197,7 +197,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 `write` over a file of which this run has shown the model only a part is refused: the text written back would lose the rest. It goes through after `read` has shown every line, in one page or in pages that together reach the end. The digest that `write` needs stands on every page, so a digest alone does not say that all of it was read; `edit` changes only the lines it names.
 
-A server's resources and prompts are never offered to a model as tools. A person names a resource with `@server:address` in a goal, or in a message to a run that works, and gets its text beside the words, marked as text from outside, cut to the output limit and without credentials. The text counts against the room of the words, as a file of `@` does, and a name that no server has stays a word. `/server:prompt key=value` as the whole goal starts a prompt the same way, and the goal stays as written. A server starts for a run only with the yes of a person, as before. `servers` lists them without starting them. A run leaves one out with `--without-server NAME`, which can be given more than once. In the terminal, `/mcp` lists them and `/mcp off NAME` or `/mcp on NAME` switches one for the next tasks of this conversation. What a server offers and `/mcp again` need the servers of a task that works, which the terminal does not reach yet.
+A server's resources and prompts are never offered to a model as tools. You name a resource with `@server:address`, and start a prompt or a skill of a server with `/server:name words`. How that works, `/mcp`, and what a server may do stands in [MCP.md](MCP.md).
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
 project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal

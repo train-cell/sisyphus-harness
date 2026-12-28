@@ -51,6 +51,8 @@ export interface Setup {
   readonly no_attachments?: true;
   /** Nothing before a change was kept in this run (`--no-snapshots`). `resume` keeps that. */
   readonly no_snapshots?: true;
+  /** Servers that the person had switched off (`--without-server`, `/mcp off`), by their names. `resume` keeps that. */
+  readonly without_servers?: readonly string[];
   /** The run read the parts of a folder of a trial (`--parts`). Only that folder can give them again, and no path of it is kept. */
   readonly parts_trial?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */

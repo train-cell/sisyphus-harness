@@ -172,6 +172,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     typed,
     { name: "project", root: found.ref.root, setup },
     { name: "own", root: kernel.appHome, setup: own },
+    { none: whyNoServers(given), off: withoutServers },
   );
   if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
   const file = await readModels(kernel.appHome);
@@ -328,7 +329,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
-  const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  const hasServers = !isWithoutServers(given);
   const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
   const wantsBrowser = origin === undefined && mode !== "plan" && outside.length > 0;
@@ -550,6 +551,15 @@ async function withImage(goal: string, given: Given, cwd: string): Promise<strin
 }
 
 /** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
+const isWithoutServers = (given: Given): boolean =>
+  given.options["no-servers"] === true || kindsOf(given) !== undefined;
+
+/** Why a goal cannot name anything of a server. Null when it can. */
+function whyNoServers(given: Given): string | null {
+  if (isWithoutServers(given)) return "this run has no servers";
+  return given.options["no-attachments"] === true ? "--no-attachments holds" : null;
+}
+
 async function webServiceOf(given: Given, appHome: string): Promise<void> {
   if (given.options.web !== true) return;
   if ((await readSearchFile(appHome)) === null)
