@@ -68,9 +68,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   mustBeUsable(model);
   if (named === undefined) await sameModel(invocation, atFirst.setup, model);
   const change =
-    named === undefined || named === usual
+    named === undefined || model.name === usual
       ? null
-      : await anotherModel(invocation, run.contract, atFirst, decisions, named);
+      : await anotherModel(invocation, run.contract, atFirst, decisions, model.name);
   const { output, look } = invocation;
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   let isTold = false;
