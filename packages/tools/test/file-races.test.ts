@@ -305,8 +305,6 @@ describe("the rules of now", () => {
 describe("a file that is there", () => {
   it("keeps its line ends and its last end when the whole of it is written", async () => {
     const { call, root } = await world({ files: { "a.txt": "one\r\ntwo\r\n" } });
-    // A write over a file needs all of it read first: the digest alone is no permission.
-    expect((await call("read", { path: "a.txt" })).ok).toBe(true);
     const given = { path: "a.txt", digest: digest("one\r\ntwo\r\n"), text: "ένα\ntwo\r\n" };
     expect((await call("write", given)).ok).toBe(true);
     expect(read(root, "a.txt")).toBe("ένα\r\ntwo\r\n");

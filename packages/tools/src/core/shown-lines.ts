@@ -1,6 +1,7 @@
 /**
- * Which lines of each version of a file the model was shown in this run. A write that replaces a whole file may go on only when
- * every line of that version was shown: a page that holds a part leaves the rest unseen, and the text written back would lose it.
+ * Which lines of each version of a file the model was shown in this run. A write that replaces a whole file is held back when only a part of
+ * that version was shown: the text written back would lose the rest. A version of which this run has shown nothing holds nothing back: whoever
+ * has its digest knows it from before, for example from the part of the conversation in front of a `resume`.
  */
 
 interface Spans {
@@ -17,6 +18,11 @@ export class ShownLines {
     const known = this.#versions.get(version) ?? { total, spans: [] };
     const spans = to < from ? known.spans : joined([...known.spans, [from, to]]);
     this.#versions.set(version, { total, spans });
+  }
+
+  /** True when some of the version was shown, and not every line of it. */
+  partly(version: string): boolean {
+    return this.#versions.has(version) && !this.whole(version);
   }
 
   /** True when the version is known and every one of its lines was shown. */

@@ -3,8 +3,10 @@
  * the kernel alone, so a run that is opened again looks the same as one that was watched.
  */
 import type { JsonValue } from "@harness/protocol";
+import type { AskedWords } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
+import { ASKS, askedIn } from "../show/asked.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
@@ -51,7 +53,13 @@ export type Block = Base &
         readonly detail: string;
         readonly isRequired: boolean;
       }
-    | { readonly kind: "changes"; readonly files: readonly FileChange[]; readonly runId: string }
+    | {
+        readonly kind: "changes";
+        readonly files: readonly FileChange[];
+        readonly runId: string;
+        /** The project folder, when the file names are links to it. Nothing when they are not. */
+        readonly root?: string | null;
+      }
     | { readonly kind: "receipt"; readonly receipt: Receipt }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
@@ -96,6 +104,8 @@ const nothingYet = (): Spent => ({
 export class View {
   readonly blocks: Block[] = [];
   onChange: () => void = () => undefined;
+  /** A question of the model that is still open. */
+  asks: AskedWords | null = null;
   /** Messages that no run has read yet. */
   waiting: readonly Waiting[] = [];
   spent: Spent = nothingYet();
@@ -114,11 +124,12 @@ export class View {
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
-  readonly #language: Language;
+  /** Of the person. */
+  readonly language: Language;
 
   constructor(now: () => number = Date.now, language: Language = "en") {
     this.#now = now;
-    this.#language = language;
+    this.language = language;
   }
 
   /** What the run does now, in one line. Empty when nothing works. */
@@ -133,6 +144,7 @@ export class View {
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
+    this.asks = null;
     this.#activity = "begins";
     this.#calls.clear();
     if (goal !== null)
@@ -150,6 +162,7 @@ export class View {
 
   ends(receipt: Receipt | null): void {
     this.isWorking = false;
+    this.asks = null;
     this.lastReason = receipt?.state_reason ?? null;
     this.#endedAt = receipt === null ? this.#now() : Date.parse(receipt.finished_utc);
     this.#closeText();
@@ -167,6 +180,8 @@ export class View {
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** Whether file names are links: see `linksOn` in settings.ts. */
+  links = false;
 
   note(text: string, tone: Tone = "quiet"): void {
     if (text.trim() === "") return;
@@ -187,11 +202,13 @@ export class View {
   }
 
   /** The changed files of this run. There is one such block, below what has happened so far. */
-  changed(files: readonly FileChange[]): void {
+  changed(files: readonly FileChange[], root: string | null = null): void {
     const runId = this.runId ?? "";
     const old = this.blocks.findIndex((block) => block.kind === "changes" && block.runId === runId);
     if (old >= 0) this.blocks.splice(old, 1);
-    if (files.length > 0) this.#addBefore({ kind: "changes", files, runId });
+    // Only when the terminal can show links, and the file names of the run are links to its folder.
+    const link = this.links ? root : null;
+    if (files.length > 0) this.#addBefore({ kind: "changes", files, runId, root: link });
     this.onChange();
   }
 
@@ -245,6 +262,8 @@ export class View {
         this.#starts(keyOf(payload), payload, false, event.ts_utc);
         break;
       case "tool_result":
+        // Its question is over, however it has ended.
+        if (payload.tool === "ask") this.asks = null;
         this.#stops(keyOf(payload), payload, event.ts_utc);
         break;
       case "status":
@@ -257,6 +276,7 @@ export class View {
       case "done":
       case "error":
         this.isWorking = false;
+        this.asks = null;
         this.#closeText();
         if (textOf(payload.terminal_state) === "")
           this.#add({ kind: "note", tone: "bad", text: textOf(payload.message) || "error" });
@@ -272,7 +292,14 @@ export class View {
       case "started":
         this.#activity = "begins";
         break;
+      case ASKS:
+        this.#closeText();
+        this.asks = askedIn(payload);
+        this.#activity = "waits for your answer";
+        break;
       case "resumed":
+        // Whoever goes on with the run asks again if it still wants to know.
+        this.asks = null;
         if (payload.drop_text === true) this.#dropText();
         this.#say("quiet", "the run goes on from its record");
         break;
@@ -339,7 +366,7 @@ export class View {
         });
         break;
       case "job": {
-        const line = jobLine(payload, this.#language);
+        const line = jobLine(payload, this.language);
         if (line !== null) this.#say(line.tone, `· ${line.text}`);
         break;
       }

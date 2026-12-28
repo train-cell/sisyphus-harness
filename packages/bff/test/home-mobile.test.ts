@@ -22,6 +22,7 @@ const PHONE_ROWS: readonly string[] = [
   "GET /api/v1/runs/:id/events",
   "GET /api/v1/sessions",
   "POST /api/v1/sessions/:id/messages",
+  "POST /api/v1/sessions/:id/steer",
   "GET /api/v1/approvals",
   "GET /api/v1/approvals/:id/change",
   "POST /api/v1/approvals/:id/approve",

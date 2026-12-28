@@ -114,6 +114,8 @@ describe("the words", () => {
       price: ["10.00"],
       leftOut: [120],
       forReport: ["ERR_APPROVAL_REQUIRED"],
+      waitsForRoom: ["the battery is low"],
+      noRoom: ["the battery is low"],
       // The place is a path, which is as long as it is.
       isAt: [""],
     };
