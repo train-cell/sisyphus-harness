@@ -10,6 +10,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// After so many links the system gives up.
 const MOST_LINKS: usize = 40;
+/// What stands between the places of a list.
+const BETWEEN: [char; 3] = [':', ',', ';'];
 
 /// Whether a word, or a piece of it, names a place in one of these folders or a way that goes through one. The folders are real ones, and `from` is
 /// where the program starts.
@@ -17,10 +19,11 @@ pub(crate) fn leads_into(word: &str, from: &Path, folders: &[PathBuf]) -> bool {
     pieces(word).any(|piece| goes_through(&from.join(piece), folders))
 }
 
-/// `PATH` and its like have `:` between their folders, an option has a value behind its `=`, and a variable such as `NODE_OPTIONS` holds several
-/// words. A folder can have each of these signs in its name, so whatever begins behind one is also looked at up to the end.
+/// `PATH` and its like have `:` between their folders and other lists `,` or `;`, an option has a value behind its `=`, and a variable such as
+/// `NODE_OPTIONS` holds several words. A folder can have each of these signs in its name, so whatever begins behind one is also looked at up to the
+/// end.
 fn pieces(word: &str) -> impl Iterator<Item = &str> {
-    let is_sign = |sign: char| sign == ':' || sign == '=' || sign.is_whitespace();
+    let is_sign = |sign: char| BETWEEN.contains(&sign) || sign == '=' || sign.is_whitespace();
     let begins = word
         .match_indices(is_sign)
         .map(|(at, sign)| &word[at + sign.len()..]);
@@ -33,8 +36,10 @@ fn pieces(word: &str) -> impl Iterator<Item = &str> {
         })
         .flatten()
         .flat_map(|rest| {
-            let one = rest.split(':').next();
-            [Some(rest), one, rest.split(char::is_whitespace).next()]
+            let ends = BETWEEN.map(|sign| rest.split(sign).next());
+            [Some(rest), rest.split(char::is_whitespace).next()]
+                .into_iter()
+                .chain(ends)
         })
         .flatten()
 }
@@ -89,7 +94,7 @@ mod tests {
         let all = tempfile::tempdir().unwrap();
         let all = all.path().canonicalize().unwrap();
         // Signs that stand between the pieces of a list can be in the name of a folder too.
-        for name in ["Project", "a:b", "with space", "x=y"] {
+        for name in ["Project", "a:b", "with space", "x=y", "c,d;e"] {
             let folder = all.join(name);
             fs::create_dir_all(folder.join("bin")).unwrap();
             symlink("/usr", folder.join("out")).unwrap();
@@ -113,6 +118,8 @@ mod tests {
                 format!("{text}/bin:/usr/bin"),
                 format!("PATH={text}/bin:/usr/bin"),
                 format!("--x=/usr/lib:{text}/bin"),
+                format!("--allow-read=/usr,{text}/bin"),
+                format!("--x=/usr;{text}/bin"),
                 format!("--quiet --require {text}/x.js --more"),
                 format!("exec node {text}/x.js"),
                 format!("-I{text}/lib"),
@@ -121,7 +128,12 @@ mod tests {
                 assert!(leads(&word), "{word}");
             }
             // The folder itself, with the sign of a list right behind it.
-            assert!(name.contains(':') || leads(&format!("{text}:/usr/bin")));
+            for sign in [':', ',', ';'] {
+                assert!(
+                    name.contains(sign) || leads(&format!("--x={text}{sign}/usr")),
+                    "{sign}"
+                );
+            }
             assert!(name.contains(' ') || leads(&format!("--root {text} --more")));
             for word in [
                 "",
