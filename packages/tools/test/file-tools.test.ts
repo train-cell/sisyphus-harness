@@ -371,8 +371,6 @@ describe("write", () => {
     const gone = await call("write", { path: "b.txt", text: "x", digest: digest("other") });
     expect(gone.code).toBe("ERR_STALE_BASE");
     expect(read(root, "a.txt")).toBe("παλιό");
-    // The digest of a file counts only after all of the file was read.
-    expect((await call("read", { path: "a.txt" })).ok).toBe(true);
     expect((await call("write", { path: "a.txt", text: "νέο", digest: digest("παλιό") })).ok).toBe(
       true,
     );
@@ -415,11 +413,16 @@ describe("a write over a file that was read only in part", () => {
     expect(read(root, "a.txt")).toBe("four\n");
   });
 
-  it("holds nothing back over an empty file: there is no line that could be lost", async () => {
-    const { call, root } = await world({ files: { "empty.md": "" } });
-    const done = await call("write", { path: "empty.md", text: "νέο\n", digest: digest("") });
-    expect(done.ok, done.text).toBe(true);
-    expect(read(root, "empty.md")).toBe("νέο\n");
+  it("goes through when this run has shown nothing of it: who knows its digest has read it before, as after a resume", async () => {
+    const { call, root } = await world({ files: { "a.txt": "one\ntwo\n", "empty.md": "" } });
+    const known = { path: "a.txt", text: "νέο\n", digest: digest("one\ntwo\n") };
+    expect((await call("write", known)).ok).toBe(true);
+    expect(read(root, "a.txt")).toBe("νέο\n");
+    // An empty file has no line that could be lost, also when it was read.
+    expect((await call("read", { path: "empty.md" })).ok).toBe(true);
+    expect((await call("write", { path: "empty.md", text: "x\n", digest: digest("") })).ok).toBe(
+      true,
+    );
   });
 
   it("knows after an edit what the file is, when all of it was shown before, and not when a part was", async () => {

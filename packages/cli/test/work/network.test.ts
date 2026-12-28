@@ -44,7 +44,10 @@ const CALLS: readonly RegExp[] = [
   /\burllib\.request\b/,
   /\b(?:asyncio\.)?(?:open_connection|start_server|create_connection)\(/,
 ];
-const ROOTS = ["packages", "crates", "python", "apps/web/src", "apps/desktop", "vendor/pi-agent"];
+const ROOTS = [
+  ...["packages", "crates", "python", "packaging"],
+  ...["apps/web/src", "apps/desktop", "vendor/pi-agent"],
+];
 const SKIPPED = new Set(["node_modules", "test", "tests", "examples", "target", "dist", ".cache"]);
 
 function sourceFiles(folder: string): string[] {
@@ -58,6 +61,8 @@ function sourceFiles(folder: string): string[] {
 
 const KERNEL =
   "it speaks with the kernel through a file on this computer (a Unix socket), and no address is in it";
+const FOLDER_ONLY =
+  "git takes a release out of a folder on this computer, and it may go no other way (`GIT_ALLOW_PROTOCOL`)";
 /**
  * Files that have one of the words above and reach no address. Each one says why, so that a real caller cannot hide here unnoticed: a file
  * that stops having the word has to go from the list.
@@ -76,6 +81,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
     "it makes a socket without a name, to see whether the system still tells what a program has open",
   "python/harness_eval/core/person.py":
     "it asks this computer for its own name, to take that name out of what a test has said",
+  "python/harness_evolve/overlay/source.py": FOLDER_ONLY,
+  "python/harness_evolve/overlay/update.py": FOLDER_ONLY,
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
   "packages/testkit/src/egress/patches.ts":
