@@ -2,6 +2,7 @@
 import { type ProjectSetup, readOwn, readProject } from "@harness/importers";
 import { oneLine } from "@harness/tools/text";
 import type { Io } from "../io.ts";
+import { type Described, fewerKinds, goalOfCalled } from "../team/described.ts";
 import type { Caps } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { type ContractParts, contractOf, type Mode } from "../work/contract.ts";
@@ -39,6 +40,8 @@ export interface Waiting {
   readonly caps: Caps;
   /** The tests of the project have to pass too when the person has named a smaller check. */
   readonly isWide: boolean;
+  /** Whether the conversation has servers. The last task can have been one without. */
+  readonly hasServers: boolean;
 }
 
 /**
@@ -46,25 +49,33 @@ export interface Waiting {
  * of the model.
  */
 export async function contractFor(
-  { text, runId, sessionId, last, scope, mode, caps, isWide }: Waiting,
+  { text, runId, sessionId, last, scope, mode, caps, isWide, hasServers: ofTalk }: Waiting,
   around: {
     readonly env: Io["env"];
     readonly appHome: string;
     /** What the person has switched off for the tasks of the conversation. */
     readonly offServers: readonly string[];
+    /** The helper of a file to whom the words give the task (`@NAME`), or null. */
+    readonly called: (text: string) => Promise<Described | null>;
     /** Who does it, and so to whom the words may go, and whether that model may use the browser or propose a job. */
     readonly choose: (
       goal: string,
+      called: Described | null,
     ) => Promise<Pick<ContractParts, "privacy" | "hasBrowser" | "mayPropose">>;
     /** The copy of the project, when the task works in one of its own. */
     readonly inCopy: (project: FoundProject) => Promise<FoundProject>;
   },
 ): Promise<Contract> {
   const { root } = last.project;
-  const hasServers = last.tool_classes.includes("mcp");
+  const called = await around.called(text);
+  const kinds = called === null ? undefined : fewerKinds(called, undefined);
+  const hasServers = ofTalk && kinds === undefined;
   const servers = { none: hasServers ? null : NO_SERVERS, off: around.offServers };
-  const { goal } = await spelledIn(text, root, around.appHome, servers);
-  const chosen = await around.choose(goal);
+  const goal =
+    called === null
+      ? (await spelledIn(text, root, around.appHome, servers)).goal
+      : goalOfCalled(text, called);
+  const chosen = await around.choose(goal, called);
   const found = { ...(await projectAt(root, around.env)), ref: last.project };
   const project = await around.inCopy(found);
   return contractOf({
@@ -81,5 +92,6 @@ export async function contractFor(
     caps,
     scope,
     hasServers,
+    kinds,
   });
 }

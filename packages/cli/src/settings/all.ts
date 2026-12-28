@@ -94,6 +94,11 @@ const FILES: readonly {
     change: "external on",
   },
   { file: "config/hooks.json", what: "The hooks that you have approved", change: "hooks approve" },
+  {
+    file: "config/agents.json",
+    what: "The helpers of projects that you have said yes to",
+    change: "agents approve",
+  },
   { file: "config/rules.toml", what: "Your own permission rules", change: null },
   { file: "config/code.json", what: "The language servers for reading code", change: null },
   { file: "config/router.json", what: "Your own rules for the choice of a model", change: null },
@@ -214,6 +219,13 @@ async function modelSettings(appHome: string): Promise<Setting[]> {
       "The model that answers for you about commands",
       routing?.reviewer ?? null,
       routing?.reviewer != null,
+      null,
+    ),
+    row(
+      "models.routing.advisor",
+      "The model that a run may ask a short question while it works. Without one no run asks",
+      routing?.advisor ?? null,
+      routing?.advisor != null,
       null,
     ),
   ];

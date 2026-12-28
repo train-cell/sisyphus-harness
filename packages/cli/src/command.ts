@@ -28,6 +28,8 @@ export interface Assigned {
   readonly waits?: LimitWaits;
   /** Whoever begins the run shows no question of its model to anybody. */
   readonly asksNobody?: true;
+  /** Of `--plan-with`: one model makes the plan, and the usual one of the conversation does the work with words that are ours. */
+  readonly step?: "plan" | "work";
 }
 
 export interface Command extends CommandShape {

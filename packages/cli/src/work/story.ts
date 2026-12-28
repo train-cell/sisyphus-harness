@@ -39,6 +39,8 @@ export interface Setup {
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person, when it is another one. */
   readonly reviewer?: string;
+  /** `provider/model` that the run may ask for advice. */
+  readonly advisor?: string;
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
@@ -66,6 +68,8 @@ export interface Setup {
   readonly web_now?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
+  /** The helper of a file that did the task (`@NAME`). */
+  readonly as_helper?: string;
   /** The parts of the harness itself that the run worked with, each with its version. */
   readonly parts?: readonly UsedPart[];
 }

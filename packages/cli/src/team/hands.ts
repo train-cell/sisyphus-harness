@@ -73,6 +73,8 @@ export interface HandsOptions {
   readonly until: number | null;
   /** Less than the run that leads the task has, for each agent. */
   readonly caps?: Partial<Caps>;
+  /** Only tools of these kinds, for a helper whose file says so. */
+  readonly kinds?: readonly TaskContract["tool_classes"][number][];
   readonly guard: Pick<HelperGuard, "start" | "stop">;
   readonly rooms: Pick<Rooms, "at">;
   /** The last entry of the conversation before the task, or null when the task has begun it. */
@@ -222,7 +224,7 @@ export class KernelHands implements Hands {
     sessionId: string,
     project: Awaited<ReturnType<typeof projectAt>>,
   ): TaskContract {
-    const { lead, until } = this.#options;
+    const { lead, until, kinds } = this.#options;
     const { mode, privacy, caps, tool_classes, deadline_utc } = lead.contract;
     const isPlan = scope.length === 0;
     // The checks and the tools of an evaluation are those of a copy.
@@ -242,7 +244,10 @@ export class KernelHands implements Hands {
       mode: modeFor(scope, mode),
       // An agent asks no other agent.
       tool_classes: contract.tool_classes.filter(
-        (one) => one !== "agent" && tool_classes.includes(one),
+        (one) =>
+          one !== "agent" &&
+          tool_classes.includes(one) &&
+          (kinds === undefined || kinds.includes(one)),
       ),
       ...(deadline_utc === undefined ? {} : { deadline_utc }),
     };

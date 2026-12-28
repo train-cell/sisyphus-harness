@@ -43,8 +43,11 @@ const RIGHTS = [
 ]
   .map((name) => `config/${name}.json`)
   .concat("config/rules.toml");
-/** A program or a rule of the person. It works only after a yes to exactly its text, and that yes stays here. */
-const RIGHT_FOLDERS = ["hooks", "rules"];
+/**
+ * A program or a rule of the person: it works only after a yes to exactly its text, and that yes stays here. A helper of the person works at once and
+ * can name a model on another computer, so it is read before it comes in.
+ */
+const RIGHT_FOLDERS = ["hooks", "rules", "config/agents"];
 
 export interface Packed {
   readonly path: string;

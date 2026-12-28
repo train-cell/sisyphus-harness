@@ -172,7 +172,7 @@ undecided today, because the checks of host code are not built.
 | [orchestrator](packages/orchestrator) | How several agents do one task |
 | [hooks](packages/hooks) | Scripts around the events of a run, which can refuse and never allow more |
 | [mcp](packages/mcp) | MCP servers as tools |
-| [importers](packages/importers) | Reads instructions, skills and settings that other coding agents have left |
+| [importers](packages/importers) | Reads instructions, skills, helpers and settings that other coding agents have left |
 | [bff](packages/bff) | The local web server behind the page |
 | [gateways](packages/gateways) | The local API, signed webhooks, the core for message channels, and WhatsApp |
 | [cron](packages/cron) | Scheduled jobs: when they are due, and their scheduler |

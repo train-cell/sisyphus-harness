@@ -653,9 +653,15 @@ export class Desk {
     return task;
   }
 
-  #hasBegun({ contract, model, scope, sessionId }: Begun): void {
+  #hasBegun({ contract, model, scope, sessionId, byHelper }: Begun): void {
     this.#sessionId = sessionId;
-    this.choices.last = { contract, model, scope };
+    const { last } = this.choices;
+    // One task of a helper changes neither the model nor the servers of the conversation.
+    const hasServers = last?.hasServers ?? last?.contract.tool_classes.includes("mcp") ?? true;
+    this.choices.last =
+      byHelper === undefined
+        ? { contract, model, scope }
+        : { contract, model: byHelper.talkModel, scope, hasServers };
     this.front.changed();
   }
 

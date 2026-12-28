@@ -13,7 +13,13 @@ export {
 } from "./board/state.ts";
 export { MOST_WORKERS } from "./crew/crew.ts";
 export type { Ended, Errand, Hands, Listening, Role } from "./crew/hands.ts";
-export { helperStep, questionIn } from "./crew/helper.ts";
+export {
+  type AdviceAsked,
+  adviceStep,
+  type DescribedHelper,
+  helperStep,
+  questionIn,
+} from "./crew/helper.ts";
 export { type Leave, Room } from "./crew/room.ts";
 export { titleOf } from "./crew/words.ts";
 export { criticStep, ownChangesQuestion, withoutMentions } from "./critic/critic.ts";

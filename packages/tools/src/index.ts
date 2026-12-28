@@ -51,6 +51,7 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
+export { type AdviceDesk, type AdviceWanted, adviceTool, MOST_ADVICE } from "./own/advice.ts";
 export { type AskDesk, type AskEnd, type AskedWords, askTool } from "./own/ask.ts";
 export {
   type BrowserDesk,
@@ -67,6 +68,7 @@ export {
   type HelperDesk,
   helpedText,
   helperTool,
+  type NamedHelper,
 } from "./own/helper.ts";
 export type { MemoryDesk } from "./own/memory.ts";
 export { type NoteDesk, noteTool } from "./own/note.ts";

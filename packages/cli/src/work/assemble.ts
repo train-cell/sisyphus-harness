@@ -65,6 +65,7 @@ import {
   withSnapshots,
 } from "@harness/runtime";
 import {
+  type AdviceDesk,
   type Approver,
   byForm,
   CODE_SOURCE,
@@ -205,6 +206,10 @@ export interface WorkOptions {
   readonly staysHome?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
   readonly origin?: "test";
+  /** The helper of a file that does the task (`@NAME`), for the record. */
+  readonly asHelper?: string;
+  /** `provider/model` that the run may ask for advice, for the record. */
+  readonly advisor?: string;
   /**
    * The persona of the person as this run starts (`persona.ts`). Only a conversation of the person has it: a trial, an exam, a helper
    * and a job never set it, so they get no persona.
@@ -213,6 +218,8 @@ export interface WorkOptions {
 }
 
 interface RunHelpers extends HelperDesk, Beside {
+  /** For a run that may ask a stronger model for advice. */
+  readonly advice: AdviceDesk | null;
   /** For whoever goes on with a run: what became of the helpers that worked beside it. */
   takeUp(): Promise<void>;
   /** Stops those that still work beside it. After that all that they have used is in the record. */
@@ -374,6 +381,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
+      advice: isTrial ? null : (helpers?.advice ?? null),
       // A helper answers its run, and only that run speaks with the person. The conversation of a job takes no words, so there nobody can answer.
       asker:
         options.helpers === undefined || options.asksNobody === true || surface === JOB_SURFACE
@@ -800,6 +808,8 @@ function setupOf(
     answerSchema,
     setOnce,
     webNow,
+    asHelper,
+    advisor,
   }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
@@ -826,6 +836,8 @@ function setupOf(
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
     ...(webNow === undefined ? {} : { web_now: webNow }),
+    ...(asHelper === undefined ? {} : { as_helper: asHelper }),
+    ...(advisor === undefined ? {} : { advisor }),
     ...(attachments === false ? { no_attachments: true } : {}),
     ...(snapshots === false ? { no_snapshots: true } : {}),
     ...withoutServers(servers),

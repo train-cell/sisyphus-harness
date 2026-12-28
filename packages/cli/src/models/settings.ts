@@ -56,6 +56,8 @@ export interface RoutingSettings {
   readonly planner: string | null;
   /** `provider/model` that answers for you about commands, and judges a goal where no test does. Null: the model of the task itself. */
   readonly reviewer: string | null;
+  /** `provider/model` that a run may ask for advice in the middle of its work. Null: none has the tool `advice`. */
+  readonly advisor: string | null;
 }
 
 export interface ModelsFile {
@@ -226,8 +228,10 @@ function routingIn(
     "prefer",
     "planner",
     "reviewer",
+    "advisor",
   ]);
-  const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
+  const { local_only = true, prefer = "balanced" } = given;
+  const { planner = null, reviewer = null, advisor = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
     throw wrong(`routing: models has ${quoted(String(name))}, which is not in the file`);
@@ -247,6 +251,7 @@ function routingIn(
   return {
     ...{ models, local_only, prefer: prefer as Preference },
     ...{ planner: oneIn("planner", planner), reviewer: oneIn("reviewer", reviewer) },
+    advisor: oneIn("advisor", advisor),
   };
 }
 

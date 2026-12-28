@@ -1,6 +1,7 @@
 /** Public surface of @harness/importers (plan §7.7). */
 export { type FoundCommand, withArguments } from "./commands.ts";
 export { type Clean, isPrivateFile, withoutCredentials } from "./credentials.ts";
+export { type FoundHelper, HELPER_FOLDERS, helperIn, helpersOf } from "./helpers.ts";
 export {
   type Copied,
   type CopyOptions,

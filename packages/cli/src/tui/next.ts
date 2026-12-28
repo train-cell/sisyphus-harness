@@ -2,13 +2,22 @@
 import { readOwn, readProject } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import { EFFORTS } from "@harness/router";
-import { SessionQueue, SessionTrees } from "@harness/runtime";
+import { type Effort, SessionQueue, SessionTrees } from "@harness/runtime";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { PersonNeeded } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { needsJudge, withReviewer } from "../review/reviewer.ts";
 import { shortId } from "../runs.ts";
+import { withAdvisor } from "../team/advisor.ts";
 import { type Cast, castFor } from "../team/cast.ts";
+import {
+  calledIn,
+  type Described,
+  describedIn,
+  mustNotLeave,
+  withHelpers,
+} from "../team/described.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { fullCopy } from "../work/bring.ts";
@@ -59,9 +68,14 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { mode, caps, last, preference, effort, offServers } = choices;
   const { widerChecks: isWide } = EFFORTS[preference];
   let cast: Judged | null = null;
-  const choose = async (goal: string) => {
-    const found = await castIn(given, goal);
-    cast = found;
+  let by: Described | null = null;
+  const called = async (text: string) => {
+    const { project } = last.contract;
+    return calledIn(text, await describedIn({ appHome, project, file: await readModels(appHome) }));
+  };
+  const choose = async (goal: string, helper: Described | null) => {
+    const found = await castIn(given, goal, helper);
+    [cast, by] = [found, helper];
     const { privacy, model } = found.chosen;
     const mayPropose = await maySchedule(system, model.info.id);
     return { privacy, hasBrowser: found.hasBrowser, mayPropose };
@@ -91,8 +105,11 @@ export async function startNext(given: Given): Promise<Next | null> {
   const found = await new SessionQueue(system, sessionId)
     .startNext(({ text }, runId) =>
       contractFor(
-        { text, runId, sessionId, last: last.contract, scope: last.scope, mode, caps, isWide },
-        { env, appHome, offServers, choose, inCopy: (project) => inCopy(project, runId) },
+        {
+          ...{ text, runId, sessionId, last: last.contract, scope: last.scope, mode, caps, isWide },
+          hasServers: last.hasServers ?? last.contract.tool_classes.includes("mcp"),
+        },
+        { env, appHome, offServers, called, choose, inCopy: (project) => inCopy(project, runId) },
       ),
     )
     .catch(async (error: unknown) => {
@@ -103,31 +120,50 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { message, contract, grant } = found;
   const run = { messageId: message.id, text: message.text, runId: contract.run_id };
   if (grant === null || cast === null) return { ...run, job: null };
-  const { chosen: by, way, planner, reviewer, staysHome }: Judged = cast;
-  await system.call("route.record", recordOfChoice(by, contract.run_id, 0));
+  const { chosen, way, planner, reviewer, advisor, staysHome }: Judged = cast;
+  const helper: Described | null = by;
+  await system.call("route.record", recordOfChoice(chosen, contract.run_id, 0));
   const { nodes } = await new SessionTrees(system).read(sessionId);
   return {
     ...run,
     job: {
       grant,
-      model: by.model.name,
+      model: chosen.model.name,
       preference,
-      ...(effort === undefined ? {} : { effort }),
-      route: { routed: routedOf(by), tried: [by.choice.selected.route.routeId] },
+      ...effortOf(effort, helper),
+      route: { routed: routedOf(chosen), tried: [chosen.choice.selected.route.routeId] },
       after: nodes.findLast((node) => node.run_id !== contract.run_id)?.entry.entry_id ?? null,
       hasServers: contract.tool_classes.includes("mcp"),
+      ...talkOf(given, helper),
       ...(offServers.length === 0 ? {} : { withoutServers: offServers }),
       goalMessage: message.id,
       ...(planner === null ? {} : { planner }),
       ...(reviewer === null ? {} : { reviewer }),
+      ...(advisor === null ? {} : { advisor }),
       ...(staysHome ? { staysHome } : {}),
       ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
     },
   };
 }
 
+const effortOf = (typed: Effort | undefined, helper: Described | null): Pick<Job, "effort"> => {
+  const effort = typed ?? helper?.effort ?? undefined;
+  return effort === undefined ? {} : { effort };
+};
+
+/** The conversation goes on as it was before a helper has done one task of it. */
+function talkOf(
+  { choices: { last, named } }: Given,
+  helper: Described | null,
+): Pick<Job, "asHelper" | "talkModel"> {
+  if (helper === null) return {};
+  const isOwnModel = helper.model !== null && named === undefined;
+  return { asHelper: helper.name, ...(isOwnModel ? { talkModel: last.model } : {}) };
+}
+
 interface Judged extends Cast {
   readonly reviewer: string | null;
+  readonly advisor: string | null;
   /** The switch of the browser is on, as with the first task of the conversation, and `--local-only` does not hold. */
   readonly hasBrowser: boolean;
   /** An earlier message said `--local-only`. */
@@ -135,12 +171,15 @@ interface Judged extends Cast {
 }
 
 /** The same choices that `run` makes for a conversation that goes on: who does it, and who plans, reviews and judges when a flag says so. */
-async function castIn(given: Given, goal: string): Promise<Judged> {
+async function castIn(given: Given, goal: string, helper: Described | null): Promise<Judged> {
   const { system, choices, appHome, note, tell } = given;
-  const { mode, caps, last, named, preference } = choices;
+  const { mode, caps, last, preference } = choices;
+  const named = choices.named ?? helper?.model ?? undefined;
   const { root } = last.contract.project;
   const story = await storyOf(system, last.contract.run_id);
   const [setup, own] = [await readProject(root), await readOwn(appHome)];
+  if (helper !== null && choices.named === undefined)
+    mustNotLeave(helper, staysHere(last.contract, story));
   const file = await readModels(appHome);
   const changes = mode !== "plan";
   // What a conversation holds stays on this computer until the person names another place for it.
@@ -169,9 +208,14 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   if (noKey !== null) tell(noKey);
   const { contract, scope } = last;
   const rows = await storedFlags(system);
+  const canAsk = isOn(OWN_TOOL_FLAGS.helper.flag_id, chosen.model.info.id, rows);
+  const described = canAsk ? await describedIn({ appHome, project: contract.project, file }) : [];
   const cast = await castFor({
-    ...{ chosen, file, goal, caps, preference, localOnly, note, signal, changes, cwd: root },
-    ...{ given: { options: {} }, goesOn: true, isCommitted: false },
+    chosen: withHelpers(chosen, described, { localOnly, routing: file.routing }),
+    ...{ file, goal, caps, preference, localOnly, note, signal, changes, cwd: root },
+    // A helper does its task alone.
+    given: { options: helper === null ? {} : { single: true } },
+    ...{ goesOn: true, isCommitted: false },
     rows,
     contract: { project: contract.project, editable_scope: [...scope] },
   });
@@ -183,7 +227,12 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   if (wantsBrowser && staysHome)
     for (const tool of outside) note(`${tool} is not there, ${AT_HOME}`);
   const tools = { hasBrowser: wantsBrowser && !staysHome, staysHome };
-  if (!needsJudge({ mode, acceptance_checks }, rows)) return { ...cast, reviewer: null, ...tools };
-  const judged = await withReviewer({ ...cast, file, localOnly, caps, note, signal });
-  return { ...cast, ...judged, ...tools };
+  const judged = needsJudge({ mode, acceptance_checks }, rows)
+    ? { ...cast, ...(await withReviewer({ ...cast, file, localOnly, caps, note, signal })) }
+    : { ...cast, reviewer: null };
+  const isAlone = cast.way.plan === null && (helper === null || helper.kinds === null);
+  const advised = isAlone
+    ? await withAdvisor({ ...judged, file, localOnly, caps, note, signal })
+    : { advisor: null };
+  return { ...judged, ...advised, ...tools };
 }
