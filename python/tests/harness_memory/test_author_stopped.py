@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from harness_memory.long_command import told_first
 from tests.harness_protocol.client_support import REPO_ROOT
 
 # These programs do nothing but wait, so nobody needs longer.
@@ -77,3 +78,12 @@ def test_one_that_does_not_listen_is_ended_and_a_second_stop_does_not_wait_for_i
     assert engine.wait(PATIENCE_S) == 3
     # It would have had five seconds.
     assert time.monotonic() - begun < 4
+
+
+def test_after_the_answer_a_stop_is_heard_by_whoever_heard_it_before() -> None:
+    """Else a stop that comes later would go to a number that may be somebody else's by then."""
+    numbers = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    before = [signal.getsignal(number) for number in numbers]
+    with told_first():
+        assert signal.getsignal(signal.SIGINT) != before[0]
+    assert [signal.getsignal(number) for number in numbers] == before
