@@ -11,6 +11,7 @@ from pathlib import Path
 
 from archive import sha256_of
 from contents import Member, plan
+from harness_protocol.brand_generated import COMMAND
 from parts import Parts, make_the_rest
 from release import build, write_archive
 
@@ -85,7 +86,7 @@ def build_archive(
     if schema is not None:
         members = with_schema(members, schema)
     folder.mkdir(parents=True, exist_ok=True)
-    archive = folder / f"sisyphus-{version}-test.tar.gz"
+    archive = folder / f"{COMMAND}-{version}-test.tar.gz"
     write_archive(members, archive, 1_766_700_000)
     sums = folder / "SHA256SUMS"
     sums.write_text(f"{sha256_of(archive)}  {archive.name}\n", encoding="utf-8")

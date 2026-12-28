@@ -20,12 +20,13 @@ from compare import compare
 from conftest_archive import whole_release
 from contents import Refused, command_name
 from desktop import NOTICES, image_of, make_image, render_cask
+from harness_protocol.brand_generated import BUNDLE_ID, NAME
 from release import build
 
 from conftest import PACKAGING, ROOT
 from crates import linked
 
-APP = "Sisyphus.app"
+APP = f"{NAME}.app"
 
 
 def app_of(folder: Path, **other: str) -> Path:
@@ -34,8 +35,8 @@ def app_of(folder: Path, **other: str) -> Path:
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
     facts = {
-        "CFBundleName": "Sisyphus",
-        "CFBundleIdentifier": "dev.localhost.sisyphus",
+        "CFBundleName": NAME,
+        "CFBundleIdentifier": BUNDLE_ID,
         "CFBundleShortVersionString": "0.1.0",
         **other,
     }

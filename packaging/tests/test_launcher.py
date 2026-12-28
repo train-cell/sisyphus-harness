@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 from contents import launcher_bytes
+from harness_protocol.brand_generated import COMMAND
 
 
 def a_version(place: Path) -> Path:
@@ -19,7 +20,7 @@ def a_version(place: Path) -> Path:
     (version / "bin").mkdir(parents=True)
     (version / ".venv" / "bin").mkdir(parents=True)
     (version / "packages" / "cli" / "src").mkdir(parents=True)
-    launcher = version / "bin" / "sisyphus"
+    launcher = version / "bin" / COMMAND
     launcher.write_bytes(launcher_bytes())
     launcher.chmod(0o755)
     node = version / ".venv" / "bin" / "node"
@@ -35,8 +36,8 @@ def test_a_link_to_the_launcher_starts_the_program_of_its_own_version(tmp_path: 
     version = a_version(place)
     home = tmp_path / "home"
     (home / "bin").mkdir(parents=True)
-    link = home / "bin" / "sisyphus"
-    link.symlink_to(place / "current" / "bin" / "sisyphus")
+    link = home / "bin" / COMMAND
+    link.symlink_to(place / "current" / "bin" / COMMAND)
     done = subprocess.run(
         [str(link), "task"],
         capture_output=True,
@@ -52,7 +53,7 @@ def test_a_shell_that_looks_for_folders_elsewhere_starts_the_same_program(tmp_pa
     """`cd` takes a name without a slash in front from the folders of CDPATH first."""
     version = a_version(tmp_path / "place")
     done = subprocess.run(
-        ["bin/sisyphus", "task"],
+        [f"bin/{COMMAND}", "task"],
         capture_output=True,
         text=True,
         env={"PATH": "/usr/bin:/bin", "CDPATH": "/usr"},
