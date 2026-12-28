@@ -43,21 +43,22 @@ export function planChange(now: Setup, next: Partial<Setup>, sentTokens: number)
     );
   }
   const lostTokens = kinds.length === 0 ? 0 : sentTokens;
-  const { price } = wanted.model;
-  const extraCost =
-    price === null
-      ? null
-      : (lostTokens *
-          ((price.cacheWritePerMtok ?? price.inputPerMtok) - price.cachedInputPerMtok)) /
-        1_000_000;
+  const extraCost = costOfReading(wanted.model, lostTokens);
   return Object.freeze({
     kinds,
     next: wanted,
     lostTokens,
     extraCost,
     free: lostTokens === 0,
-    notice: noticeOf(kinds, lostTokens, extraCost),
+    notice: changeNotice(kinds, lostTokens, wanted.model),
   });
+}
+
+/** Dollars more than from the cache, for so many tokens that are read again. */
+function costOfReading({ price }: Pick<ModelInfo, "price">, tokens: number): number | null {
+  if (price === null) return null;
+  const { cacheWritePerMtok, inputPerMtok, cachedInputPerMtok } = price;
+  return (tokens * ((cacheWritePerMtok ?? inputPerMtok) - cachedInputPerMtok)) / 1_000_000;
 }
 
 const NAMES: Readonly<Record<ChangeKind, readonly [string, string]>> = {
@@ -66,7 +67,13 @@ const NAMES: Readonly<Record<ChangeKind, readonly [string, string]>> = {
   tools: ["τα εργαλεία", "the tools"],
 };
 
-function noticeOf(kinds: readonly ChangeKind[], lost: number, cost: number | null) {
+/** For the user, before the change applies. `isLocal`: the model runs on this computer, where reading again costs nobody money. */
+export function changeNotice(
+  kinds: readonly ChangeKind[],
+  lost: number,
+  model: Pick<ModelInfo, "price">,
+  isLocal = false,
+): ChangePlan["notice"] {
   if (kinds.length === 0) return { el: "Δεν αλλάζει τίποτα.", en: "Nothing changes." };
   const [el, en] = [0, 1].map((at) => kinds.map((kind) => NAMES[kind][at]).join(", "));
   if (lost === 0) {
@@ -75,9 +82,15 @@ function noticeOf(kinds: readonly ChangeKind[], lost: number, cost: number | nul
       en: `This changes ${en}. Nothing is lost.`,
     };
   }
+  const cost = costOfReading(model, lost);
   const price = cost === null ? null : `$${cost.toFixed(4)}`;
+  const [inGreek, inEnglish] = isLocal
+    ? ["Αυτό κοστίζει χρόνο και όχι χρήματα.", "That costs time and no money."]
+    : price === null
+      ? ["Η τιμή δεν είναι γνωστή.", "The price is not known."]
+      : [`Επιπλέον κόστος έως ${price}.`, `Extra cost up to ${price}.`];
   return {
-    el: `Αλλάζει: ${el}. Έως ${lost} tokens διαβάζονται ξανά. ${price === null ? "Η τιμή δεν είναι γνωστή." : `Επιπλέον κόστος έως ${price}.`}`,
-    en: `This changes ${en}. Up to ${lost} tokens are read again. ${price === null ? "The price is not known." : `Extra cost up to ${price}.`}`,
+    el: `Αλλάζει: ${el}. Έως ${lost} tokens διαβάζονται ξανά. ${inGreek}`,
+    en: `This changes ${en}. Up to ${lost} tokens are read again. ${inEnglish}`,
   };
 }

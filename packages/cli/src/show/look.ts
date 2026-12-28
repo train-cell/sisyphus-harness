@@ -26,23 +26,18 @@ const painted =
   (text) =>
     `\u001b[${on}m${text}\u001b[${off}m`;
 
+/** Without a color, for a file and for output that is no terminal. */
+export const plainLook = (width: number, language: Language): Look => ({
+  ...{ width, language },
+  ...{ strong: asIs, quiet: asIs, good: asIs, bad: asIs, warn: asIs, amber: asIs },
+});
+
 export function lookOf(io: Io, isPlain: boolean): Look {
   const out: Writable & { isTTY?: boolean; columns?: number } = io.stdout;
   const width = Math.max(20, out.columns ?? 80);
   const { NO_COLOR, TERM } = io.env;
   const hasColors = out.isTTY === true && !isPlain && !NO_COLOR && TERM !== "dumb";
-  if (!hasColors) {
-    return {
-      width,
-      language: languageOf(io.env),
-      strong: asIs,
-      quiet: asIs,
-      good: asIs,
-      bad: asIs,
-      warn: asIs,
-      amber: asIs,
-    };
-  }
+  if (!hasColors) return plainLook(width, languageOf(io.env));
   return {
     width,
     language: languageOf(io.env),

@@ -210,6 +210,16 @@ export const STANDING: readonly (readonly string[])[] = [
   ["στο", "project", "αυτο"],
 ];
 
+/** All comments of a project. `A comment` is one new thing. */
+export const COMMENTS = new WordList("comments docstrings σχολια σχολιων");
+/** These add something new, which then has a language. */
+export const NEW = new WordList("add include insert προσθεσε προσθετε βαλε προσθεστε");
+/** Whose comments they are. */
+export const OF = new WordList("of from by that which των του τησ που απο");
+export const CODE = new WordList(
+  "code project repo repository codebase file* function* κωδικα εργου εργο αρχειων συναρτησεων προγραμματοσ",
+);
+
 export const LANGUAGES: { readonly [plain: string]: "el" | "en" } = {
   greek: "el",
   ελληνικα: "el",

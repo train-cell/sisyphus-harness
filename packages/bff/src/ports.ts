@@ -31,6 +31,10 @@ export interface SiteModelView {
   readonly id: string;
   readonly context_window: number | null;
   readonly max_output_tokens: number | null;
+  /** The most that a picture costs with it. Null: it gets none. */
+  readonly most_tokens_per_picture: number | null;
+  /** The levels of effort that it takes. Null: it is told none. */
+  readonly efforts: readonly string[] | null;
   readonly priced: boolean;
 }
 

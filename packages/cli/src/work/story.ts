@@ -7,6 +7,7 @@ import {
   type WayChoice,
 } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
+import type { TakenEffort } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { isRewind } from "../runs.ts";
@@ -29,6 +30,8 @@ export interface Setup {
   readonly is_local: boolean;
   /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
   readonly context_window?: number | null;
+  /** How much the model worked on each answer. Absent when it was told nothing about it. */
+  readonly effort?: TakenEffort;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person, when it is another one. */

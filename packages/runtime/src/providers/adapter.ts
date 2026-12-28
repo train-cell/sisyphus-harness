@@ -14,7 +14,9 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
+import { type Tied, withBoundThinking } from "./bound.ts";
 import type { CredentialBroker } from "./credentials.ts";
+import { EFFORT_LEVELS } from "./effort.ts";
 import { compatOf, habitsOf, withSignatures } from "./habits.ts";
 import {
   type Carrier,
@@ -63,6 +65,17 @@ export interface AdapterOptions {
   readonly now?: () => number;
 }
 
+/** The body as it leaves, and what stood before its answer where the thinking of the model is bound to it. */
+type Finished = Pick<Tied, "body"> & Partial<Tied>;
+
+/** Each level of the vendor client under the name that the server reads, or null when this model does not take it. */
+const levelsOf = (efforts: NonNullable<ModelInfo["efforts"]>) => ({
+  ...{ off: efforts.includes("none") ? "none" : null, minimal: null },
+  ...Object.fromEntries(
+    EFFORT_LEVELS.map((level) => [level, efforts.includes(level) ? level : null]),
+  ),
+});
+
 interface DialectParts {
   readonly dialect: Dialect;
   readonly usageDialect: UsageDialect;
@@ -71,7 +84,7 @@ interface DialectParts {
   readonly headers: Readonly<Record<string, string>>;
   readonly reader: () => WireReader;
   /** What the server at this address wants to have changed in the body that the vendor client has written. */
-  readonly finish: (body: Body, request: ModelRequest, provider: string, host: string) => Body;
+  readonly finish: (body: Body, request: ModelRequest, provider: string, host: string) => Finished;
   readonly open: (
     model: ModelInfo,
     provider: string,
@@ -96,10 +109,13 @@ function modelOf<A extends Dialect>(
     api,
     provider: nameOf(provider),
     baseUrl,
-    input: ["text"],
+    // Without a number for it the vendor client leaves a picture out, and says so in its place.
+    input: info.mostTokensPerPicture === undefined ? ["text"] : ["text", "image"],
     // Costs are counted by usage.ts, which keeps an unknown number unknown.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    reasoning: info.reasoning ?? false,
+    // The vendor client says nothing of the effort to a model that does not take one, and only what stands here to one that does.
+    reasoning: info.efforts !== undefined,
+    ...(info.efforts === undefined ? {} : { thinkingLevelMap: levelsOf(info.efforts) }),
     contextWindow: info.contextWindow,
     maxTokens: info.maxOutputTokens,
   };
@@ -112,10 +128,11 @@ const OPENAI: DialectParts = {
   modelsPath: "models",
   headers: {},
   reader: () => new OpenAiWire(),
-  finish: (body, { model, context }, provider, host) =>
-    habitsOf(host).signsCalls
+  finish: (body, { model, context }, provider, host) => ({
+    body: habitsOf(host).signsCalls
       ? withSignatures(body, context, { provider: nameOf(provider), model: model.id })
       : body,
+  }),
   open: (model, provider, baseUrl, context, options) =>
     openAi.streamSimple(
       {
@@ -134,13 +151,14 @@ const ANTHROPIC: DialectParts = {
   modelsPath: "v1/models",
   headers: { "anthropic-version": "2023-06-01" },
   reader: () => new AnthropicWire(),
-  finish: (body) => body,
+  finish: (body, { context }) => withBoundThinking(body, context.messages),
   open: (model, provider, baseUrl, context, options) =>
     anthropic.streamSimple(
       {
         ...modelOf("anthropic-messages", model, provider, baseUrl),
         // A thread keeps the conversation on the server, so the request would no longer show what the model reads.
-        compat: { supportsMessageThreads: false },
+        // Its models that take an effort choose by themselves when they think (platform.claude.com, "Effort", read on 2026-12-28).
+        compat: { supportsMessageThreads: false, forceAdaptiveThinking: true },
       },
       context,
       options,
@@ -185,12 +203,16 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     let admitted: Admitted | null = null;
     /** What pays for the request that has left, until the first piece of its answer. */
     let waiting: string | null = null;
+    let stoodBefore: string | null = null;
     /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
     const admit = async (written: unknown) => {
       // Both vendor clients stream, and one of them says so only after this.
       const whole: Body = { ...(written as Body), stream: true };
-      const body = parts.finish(whole, request, options.id, base.hostname);
-      admitted = await request.admit(weightOf(body));
+      const finished = parts.finish(whole, request, options.id, base.hostname);
+      const { body } = finished;
+      stoodBefore = finished.stoodBefore ?? null;
+      const picture = request.model.mostTokensPerPicture ?? null;
+      admitted = await request.admit(weightOf(body, picture));
       if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
       return withAnswerOf(body, admitted.maxOutputTokens);
     };
@@ -218,7 +240,9 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       fetch: watched,
       signal: request.signal,
       maxTokens: request.maxOutputTokens,
-      ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
+      ...(request.effort === undefined || request.effort === "none"
+        ? {}
+        : { reasoning: request.effort }),
       // Always explicit: without a value pi-ai asks the environment.
       cacheRetention: request.cache ? "short" : "none",
       ...(request.cache && request.sessionId !== undefined ? { sessionId: request.sessionId } : {}),
@@ -240,6 +264,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       events,
       wire: () => reader.report(tooLarge),
       http: () => http,
+      stoodBefore: () => stoodBefore,
       // Budget that is still here at the end was for a request that a stop has kept from leaving.
       refused: () =>
         refused ??

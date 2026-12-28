@@ -1,20 +1,30 @@
 /** What the commands of the message line do beside the ones of the command line. */
+import { randomUUID } from "node:crypto";
+import { type ChangeKind, changeNotice } from "@harness/context";
 import { askedChange } from "@harness/protocol";
 import type { Preference } from "@harness/router";
+import { effortFor, ShortenWishes } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
+import { context } from "../commands/context.ts";
 import { fork } from "../commands/fork.ts";
 import { models } from "../commands/models.ts";
 import { resume } from "../commands/resume.ts";
+import { run } from "../commands/run.ts";
+import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
+import { answersOf, talkOf } from "../show/talk.ts";
+import { effortIn, effortNote, effortWords } from "../work/effort.ts";
 import { taskWordsOf } from "../work/job-words.ts";
+import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
+import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
 import { answer } from "./task.ts";
 
@@ -38,6 +48,83 @@ export async function page(
   });
 }
 
+const ROOM = {
+  en: {
+    none: "this conversation has sent no request yet",
+    nothing: "there is nothing to shorten yet",
+    asked:
+      "before the next request a summary takes the place of the oldest messages. All of them stay in the record",
+  },
+  el: {
+    none: "αυτή η συνομιλία δεν έχει στείλει ακόμη αίτημα",
+    nothing: "δεν υπάρχει τίποτα να συντομευτεί ακόμη",
+    asked:
+      "πριν από το επόμενο αίτημα μια περίληψη παίρνει τη θέση των παλιότερων μηνυμάτων. Όλα μένουν στο αρχείο",
+  },
+} as const;
+
+/** About the conversation on the screen, and never about the last run of another one. */
+export function contextOfTalk(desk: Desk): Promise<void> | void {
+  const run = desk.task?.known?.runId ?? desk.view.runId;
+  if (run === null || run === undefined) return desk.say(ROOM[languageOf(desk.env)].none);
+  return page(desk, context, [run]);
+}
+
+/** The same wish as the button of the page. The task that works now or the next one takes it before its next request. */
+export async function compact(desk: Desk): Promise<void> {
+  const words = ROOM[languageOf(desk.env)];
+  const { sessionId } = desk;
+  if (sessionId === null || (desk.task === null && desk.view.runId === null))
+    return desk.say(words.nothing);
+  await new ShortenWishes(await desk.kernel.system(), sessionId).ask(randomUUID());
+  desk.view.note(words.asked);
+}
+
+/** Words of the record and not of the screen, which cuts what is long. */
+export async function copy(desk: Desk, [typed = "1"]: Words): Promise<void> {
+  const words = COPY[languageOf(desk.env)];
+  const back = /^[1-9]\d{0,3}$/u.test(typed) ? Number(typed) : null;
+  if (back === null) throw new UsageError(words.takes);
+  const { sessionId } = desk;
+  if (sessionId === null) return desk.say(words.none);
+  const answers = answersOf(await talkOf(await desk.kernel.system(), sessionId));
+  const answer = answers[back - 1];
+  if (answer === undefined)
+    return desk.say(answers.length === 0 ? words.none : words.only(answers.length));
+  const how = await desk.copy(answer);
+  desk.view.note(words[how], how === "program" || how === "terminal" ? "quiet" : "warn");
+}
+
+const COPY = {
+  en: {
+    takes: "/copy takes the number of an answer, counted from the last one: /copy 2",
+    none: "there is no answer yet",
+    only: (count: number) => `this conversation has ${count} answers`,
+    program: "the answer is in the clipboard",
+    terminal:
+      "the terminal has the answer for its clipboard. If nothing comes when you paste, it does not allow that: /export FILE",
+    too_long: "the answer is too long for the clipboard of a terminal: /export FILE",
+    nowhere: "no clipboard can be reached from here: /export FILE",
+  },
+  el: {
+    takes: "το /copy παίρνει τον αριθμό μιας απάντησης, από την τελευταία προς τα πίσω: /copy 2",
+    none: "δεν υπάρχει απάντηση ακόμη",
+    only: (count: number) => `αυτή η συνομιλία έχει ${count} απαντήσεις`,
+    program: "η απάντηση είναι στο πρόχειρο",
+    terminal:
+      "το τερματικό πήρε την απάντηση για το πρόχειρό του. Αν δεν βγαίνει στην επικόλληση, δεν το επιτρέπει: /export FILE",
+    too_long: "η απάντηση είναι πολύ μεγάλη για το πρόχειρο ενός τερματικού: /export FILE",
+    nowhere: "κανένα πρόχειρο δεν είναι προσβάσιμο από εδώ: /export FILE",
+  },
+} as const;
+
+/** The conversation on the screen. A name with spaces needs no quotes here. */
+export function exportTalk(desk: Desk, file: string): Promise<void> | void {
+  const { sessionId } = desk;
+  if (sessionId === null) return desk.say(COPY[languageOf(desk.env)].none);
+  return page(desk, sessionsExport, [sessionId, ...(file === "" ? [] : [file])], "export");
+}
+
 /** Without a run it is about the one on the screen. */
 export const pageOfRun = (desk: Desk, command: Command, words: Words): Promise<void> =>
   page(desk, command, isRunNamed(words) ? words : [desk.runInSight, ...words]);
@@ -57,12 +144,61 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
   const before = desk.choices.named;
   desk.choices.model = name;
   await desk.look();
-  if (desk.facts?.model != null)
-    return desk.view.note(`the next tasks here are for ${name}. For good: /models use ${name}`);
+  const chosen = desk.facts?.model;
+  if (chosen != null)
+    return desk.view.note(
+      `the next tasks here are for ${name}. For good: /models use ${name}${effortThere(desk, chosen)}${costOf(desk, "model", chosen)}`,
+    );
   const why = desk.facts?.modelProblem ?? "it cannot be used";
   desk.choices.model = before;
   await desk.look();
   desk.say(why);
+}
+
+/** The effort that somebody has chosen for another model before. For one that takes none it ends, or each task would be refused. */
+function effortThere({ choices }: Desk, { info }: ChosenModel): string {
+  const wanted = choices.effort;
+  if (wanted === undefined) return "";
+  const taken = effortFor(info.efforts, wanted);
+  if (taken === wanted) return "";
+  if (taken !== undefined)
+    return `. It works with the effort ${taken}, because it does not take ${wanted}`;
+  choices.setEffort(undefined);
+  return `. It is told no effort: nobody has said that it takes ${wanted}`;
+}
+
+/** The way from here to another model or effort is a part of its price: whatever the server has read already, it reads again (plan §7.3). */
+function costOf(desk: Desk, kind: ChangeKind, { info, isLocal }: ChosenModel): string {
+  // Nothing was asked in this conversation yet.
+  if (desk.view.runId === null) return "";
+  const language = languageOf(desk.env);
+  const { used } = desk.view.context;
+  if (used === null) return `. ${READ_AGAIN[language]}`;
+  return `. ${changeNotice([kind], used, info, isLocal)[language]}`;
+}
+
+const READ_AGAIN = {
+  en: "The server reads the whole conversation again.",
+  el: "Ο server διαβάζει ξανά όλη τη συνομιλία.",
+} as const;
+
+export async function effort(desk: Desk, [word]: Words): Promise<void> {
+  const model = desk.facts?.model;
+  if (model == null) return desk.say(desk.facts?.modelProblem ?? "no model is chosen yet");
+  if (word === undefined)
+    return desk.view.note(
+      effortWords(model, desk.choices.effort) ??
+        `nobody has said that ${model.name} takes an effort`,
+    );
+  const wanted =
+    word === "auto" ? undefined : effortIn(readArguments(run, ["--effort", word, "x"]));
+  const note = wanted === undefined ? null : effortNote(model, wanted);
+  desk.choices.setEffort(wanted);
+  const how =
+    wanted === undefined
+      ? "with the effort that the profile of the model says for the kind of task"
+      : (note ?? `with the effort ${wanted}`);
+  desk.view.note(`the next tasks here are done ${how}${costOf(desk, "effort", model)}`);
 }
 
 export async function prefer(desk: Desk, [word]: Words): Promise<void> {
@@ -192,6 +328,24 @@ export async function forkOf(desk: Desk, words: Words): Promise<void> {
   const from = `turn ${turn} of ${shortId(made.parent)}`;
   desk.view.note(`a conversation of its own, from ${from}. No approval came along`, "good");
   for (const gap of made.gaps) desk.say(gap);
+}
+
+export async function status(desk: Desk): Promise<void> {
+  desk.view.page("status", await statusOf(desk));
+}
+
+export async function goTo(desk: Desk, typed: string): Promise<void> {
+  if (typed === "") throw new UsageError("which one? /sessions shows them with their names");
+  mustBeFree(desk);
+  await desk.goTo(typed);
+}
+
+export async function name(desk: Desk, typed: string): Promise<void> {
+  if (typed !== "") await desk.setName(typed === "--remove" ? null : typed);
+  const now = desk.place?.name ?? null;
+  desk.view.note(
+    now === null ? "this conversation has no name" : `this conversation is called ${now}`,
+  );
 }
 
 export async function newConversation(desk: Desk): Promise<void> {

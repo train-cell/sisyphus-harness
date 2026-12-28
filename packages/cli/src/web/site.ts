@@ -54,6 +54,8 @@ function viewOf(file: ModelsFile, revision: string | null): SiteModels {
         id: model.id,
         context_window: model.context_window,
         max_output_tokens: model.max_output_tokens,
+        most_tokens_per_picture: model.most_tokens_per_picture,
+        efforts: model.efforts,
         priced: model.price !== null,
       })),
     })),
@@ -71,16 +73,20 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
       dialect: provider.dialect,
       base_url: provider.base_url,
       secret: provider.secret,
-      models: provider.models.map((model) => ({
-        id: model.id,
-        context_window: model.context_window,
-        max_output_tokens: model.max_output_tokens,
-        // A price is kept as it was read: the page does not send it, and it is not a secret.
-        price:
-          before.providers
-            .find((known) => known.id === provider.id)
-            ?.models.find((known) => known.id === model.id)?.price ?? null,
-      })),
+      models: provider.models.map((model) => {
+        const old = before.providers
+          .find((known) => known.id === provider.id)
+          ?.models.find((known) => known.id === model.id);
+        return {
+          id: model.id,
+          context_window: model.context_window,
+          max_output_tokens: model.max_output_tokens,
+          // What the page does not send is kept as it was read. None of it is a secret.
+          most_tokens_per_picture: old?.most_tokens_per_picture ?? null,
+          efforts: old?.efforts ?? null,
+          price: old?.price ?? null,
+        };
+      }),
     })),
     routing: before.routing,
     ask_ports: before.ask_ports,

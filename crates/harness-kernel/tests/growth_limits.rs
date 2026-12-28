@@ -118,7 +118,7 @@ fn carried(world: &World, worker: &mut Session, entry_id: &str) -> String {
     let flight = world.app.flights.get(RUN, 0, &id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     // It takes no byte, so the answer stays where it is.
-    while flight.take(0, Duration::ZERO).head.is_none() {
+    while flight.take(0, Duration::ZERO, &|| false).head.is_none() {
         assert!(Instant::now() < deadline, "no answer comes");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -172,7 +172,7 @@ fn an_answer_about_the_context_window_is_no_refusal() {
     let flight = world.app.flights.get(RUN, 0, &id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while flight
-        .take(1 << 16, Duration::from_millis(50))
+        .take(1 << 16, Duration::from_millis(50), &|| false)
         .end
         .is_none()
     {

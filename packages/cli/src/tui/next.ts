@@ -25,7 +25,7 @@ import { contractFor } from "./words.ts";
 export interface Given {
   readonly system: KernelClient;
   readonly sessionId: string;
-  readonly choices: Pick<Choices, "mode" | "caps" | "named" | "preference"> & {
+  readonly choices: Pick<Choices, "mode" | "caps" | "named" | "preference" | "effort"> & {
     readonly last: Last;
   };
   readonly env: Io["env"];
@@ -47,7 +47,7 @@ export interface Next {
 /** Null: nothing waits, or a run of this conversation still works. */
 export async function startNext(given: Given): Promise<Next | null> {
   const { system, sessionId, choices, env, appHome, note } = given;
-  const { mode, caps, last, preference } = choices;
+  const { mode, caps, last, preference, effort } = choices;
   const { widerChecks: isWide } = EFFORTS[preference];
   let cast: Judged | null = null;
   const choose = async (goal: string) => {
@@ -96,6 +96,7 @@ export async function startNext(given: Given): Promise<Next | null> {
       grant,
       model: by.model.name,
       preference,
+      ...(effort === undefined ? {} : { effort }),
       route: { routed: routedOf(by), tried: [by.choice.selected.route.routeId] },
       after: nodes.findLast((node) => node.run_id !== contract.run_id)?.entry.entry_id ?? null,
       hasServers: contract.tool_classes.includes("mcp"),

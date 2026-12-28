@@ -67,6 +67,21 @@ describe("the sessions of the page", () => {
     ]);
   });
 
+  it("do not have a question that somebody has asked beside a task in the terminal", async () => {
+    await lab.run("run-before-the-aside");
+    const { system } = lab.at;
+    const { session_id } = await system.call("run.get", { run_id: "run-before-the-aside" });
+    // stands in: `/aside` of the terminal (packages/cli/src/tui/aside.ts), whose fork has such an ID.
+    const aside = await system.call("ledger.fork_session", {
+      ...{ source_id: session_id, at_turn: 0, new_id: "aside-0123456789abcdef" },
+    });
+    const browser = await Browser.signIn(await withPort());
+    const listed = await browser.read<{ sessions: Shown[] }>("/sessions");
+    const ids = listed.sessions.map((one) => one.session_id);
+    expect(ids).toContain(session_id);
+    expect(ids).not.toContain(aside.session_id);
+  });
+
   it("makes one session for one command, and not in a project that the person may not see", async () => {
     const server = await withPort();
     const browser = await Browser.signIn(server);

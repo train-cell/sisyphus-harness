@@ -102,7 +102,13 @@ export {
   noticeOf,
   textOf,
 } from "./messages.ts";
-export { type ChangeKind, type ChangePlan, planChange, type Setup } from "./prefix/change.ts";
+export {
+  type ChangeKind,
+  type ChangePlan,
+  changeNotice,
+  planChange,
+  type Setup,
+} from "./prefix/change.ts";
 export { type Moment, Notices, withNotices } from "./prefix/notices.ts";
 export {
   buildPrefix,

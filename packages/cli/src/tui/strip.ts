@@ -16,6 +16,8 @@ export const MODE_NAMES: Readonly<Record<Mode, string>> = {
 };
 
 export interface Place {
+  /** What the person calls this conversation. */
+  readonly name?: string | null;
   readonly project: string;
   readonly branch: string | null;
   readonly mode: Mode;
@@ -43,11 +45,14 @@ function chosen(parts: readonly Part[], shown: readonly Fact[]): Part[] {
 }
 
 export function headLine(place: Place, theme: Theme, shown: readonly Fact[] = FACTS): string {
-  const { project, branch, mode, model, isLocal, isBackground } = place;
+  const { name = null, project, branch, mode, model, isLocal, isBackground } = place;
   const room = Math.max(6, Math.floor(theme.width * 0.4));
   return joined(
     chosen(
       [
+        ...(name === null
+          ? []
+          : [{ text: fit(name, room), worth: 8, fact: "project" as const, paint: theme.strong }]),
         { text: fit(project, room), worth: 10, fact: "project", paint: theme.strong },
         ...(branch === null
           ? []

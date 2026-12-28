@@ -22,7 +22,9 @@ import {
   type OpenedPage,
   OWN_TOOL_FLAGS,
   type PictureSize,
+  preparePicture,
   type ReadPage,
+  shownOf,
   ToolError,
 } from "@harness/tools";
 import { UsageError } from "../errors.ts";
@@ -67,6 +69,7 @@ export async function readBrowserFile(appHome: string): Promise<Allowed> {
 }
 
 interface AroundBrowser extends Pick<RunBrowserOptions, "system"> {
+  readonly sees: boolean;
   readonly appHome: string;
   readonly contract: TaskContract;
   /** Whether somebody sits here. Only they can say yes to a host. */
@@ -83,7 +86,7 @@ export const outsideTools = (isOn: (flag: string) => boolean): readonly string[]
 
 /** The browser of a run, or null when the run has none. It has not started yet. */
 export async function browserOf(
-  { appHome, contract, system, hasPerson, hosts, note }: AroundBrowser,
+  { appHome, contract, system, sees, hasPerson, hosts, note }: AroundBrowser,
   isOn: (flag: string) => boolean,
 ): Promise<RunBrowser | null> {
   if (!contract.tool_classes.includes("browser") || !isOn(OWN_TOOL_FLAGS.browser.flag_id))
@@ -95,7 +98,7 @@ export async function browserOf(
   const folder = join(appHome, SCRATCH, contract.run_id);
   const { project_id: projectId } = contract.project;
   const allowed = await readBrowserFile(appHome);
-  return new RunBrowser({ folder, system, projectId, allowed, hosts });
+  return new RunBrowser({ folder, system, sees, projectId, allowed, hosts });
 }
 
 export interface RunBrowserOptions {
@@ -104,6 +107,8 @@ export interface RunBrowserOptions {
   readonly allowed: Allowed;
   readonly system: Pick<KernelClient, "call">;
   readonly projectId: string;
+  /** Whether the model gets the pictures that it takes. */
+  readonly sees?: boolean;
   readonly hosts?: RunHosts;
   readonly idleMs?: number;
 }
@@ -153,11 +158,12 @@ export class RunBrowser implements BrowserDesk {
     return this.#step(signal, async () => {
       const run = await this.#running(signal);
       const { url, width, height, image } = await run.screenshot(size, MOST_PICTURE);
-      const { system, projectId: project_id } = this.#options;
+      const { system, projectId: project_id, sees = false } = this.#options;
       const { sha256, bytes } = await system.call("store.put_blob", {
         ...{ project_id, retention_class: "session", data_hex: image.toString("hex") },
       });
-      return { url, width, height, bytes, handle: `evidence://${sha256}` };
+      const kept = { url, width, height, bytes, handle: `evidence://${sha256}` };
+      return sees ? { ...kept, shown: shownOf(await preparePicture(image, signal)) } : kept;
     });
   }
 

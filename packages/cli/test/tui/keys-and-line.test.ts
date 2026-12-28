@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { closeReplays } from "../../../runtime/test/support/replay.ts";
 import { UsageError } from "../../src/errors.ts";
 import { MessageLine } from "../../src/tui/screen/line.ts";
-import { DEFAULTS, readTerminalSettings } from "../../src/tui/settings.ts";
+import { DEFAULTS, keyName, readTerminalSettings } from "../../src/tui/settings.ts";
 import { helpText } from "../../src/tui/slash.ts";
 import { activityLine, budgetLine, headLine } from "../../src/tui/strip.ts";
 import { themeOf } from "../../src/tui/theme.ts";
@@ -42,7 +42,22 @@ describe("the keys of the interface", () => {
       suspend: "ctrl+z",
       changes: "ctrl+o",
       leave: "ctrl+d",
+      editor: "ctrl+g",
+      earlier: "ctrl+r",
     });
+  });
+
+  it("leaves a key to the act that an older file gives it to: the act that came later has none then", async () => {
+    const file = await settingsOf({ keys: { cancel: "ctrl+g", changes: "ctrl+r" } });
+    expect(file.keys).toMatchObject({
+      cancel: "ctrl+g",
+      editor: "",
+      changes: "ctrl+r",
+      earlier: "",
+    });
+    expect(keyName(file.keys.editor)).toBe("no key");
+    // Whoever names both has made a mistake, and hears of it.
+    await refused({ keys: { cancel: "ctrl+g", editor: "ctrl+g" } }, "cancel and editor");
   });
 
   it("takes another key for an act that has one today", async () => {
@@ -130,7 +145,7 @@ describe("the keys that the screen answers to", () => {
     return { editor, sent };
   };
   const meansOf = () => {
-    const count = { stops: 0, suspends: 0, changes: 0, leaves: 0 };
+    const count = { stops: 0, suspends: 0, changes: 0, leaves: 0, writes: 0, earlier: 0 };
     const means = {
       question: () => null,
       isWorking: () => true,
@@ -147,6 +162,12 @@ describe("the keys that the screen answers to", () => {
       },
       suspend: () => {
         count.suspends += 1;
+      },
+      write: () => {
+        count.writes += 1;
+      },
+      earlier: () => {
+        count.earlier += 1;
       },
       say: () => undefined,
       hold: () => undefined,
@@ -199,6 +220,18 @@ describe("the keys that the screen answers to", () => {
     expect(count.stops).toBe(1);
     line.handleInput("\x0f");
     expect(count.changes).toBe(1);
+    line.handleInput("\x07");
+    line.handleInput("\x12");
+    expect([count.writes, count.earlier]).toEqual([1, 1]);
+  });
+
+  it("means nothing by an act that has no key", () => {
+    const { count, means } = meansOf();
+    const { editor, sent } = editorOf();
+    const keys = { ...DEFAULTS.keys, editor: "", earlier: "" };
+    const line = new MessageLine(editor as unknown as Editor, means, keys);
+    for (const key of ["\x07", "\x12", "a"]) line.handleInput(key);
+    expect([count.writes, count.earlier, sent.at(-1)]).toEqual([0, 0, "a"]);
   });
 });
 

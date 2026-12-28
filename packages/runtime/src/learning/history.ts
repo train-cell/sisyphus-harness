@@ -20,6 +20,8 @@ export interface Act {
   readonly target: string;
   /** What was written into the file. */
   readonly text: string;
+  /** The old text that an edit named as its place. What stands in it too was there before, and nobody wrote it now. */
+  readonly old?: string;
   readonly ok: boolean;
   /** The code of a failure. */
   readonly code?: string;

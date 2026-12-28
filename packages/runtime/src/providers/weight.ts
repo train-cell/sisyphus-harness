@@ -36,14 +36,52 @@ export const mostInputTokens = (letters: number, tools: number, hasFormat = fals
   (tools === 0 ? 0 : ADDED_FOR_TOOLS + tools * ADDED_FOR_EACH_TOOL) +
   (hasFormat ? ADDED_FOR_FORMAT : 0);
 
-export function weightOf(body: Body): Weight {
+/** `mostTokensPerPicture`: null when nobody has said it. Then no picture may go out, and one that is there has its whole length. */
+export function weightOf(body: Body, mostTokensPerPicture: number | null = null): Weight {
   const wire = JSON.stringify(body);
   const tools = Array.isArray(body.tools) ? body.tools.length : 0;
   const hasFormat = FORMATS.some((name) => body[name] !== undefined);
+  const pictures = mostTokensPerPicture === null ? [] : picturesIn(body);
+  // A picture is paid by its number, and its data not once more by its length.
+  const data = pictures.reduce((all, one) => all + one, 0);
+  const forPictures = pictures.length * (mostTokensPerPicture ?? 0);
   return {
-    tokens: estimateTokens(Buffer.byteLength(wire)),
-    mostInputTokens: mostInputTokens(longestText(wire), tools, hasFormat),
+    tokens: estimateTokens(Buffer.byteLength(wire) - data) + forPictures,
+    mostInputTokens: mostInputTokens(longestText(wire) - data, tools, hasFormat) + forPictures,
   };
+}
+
+/** What a conversation is made of, and the members of a part that have more parts (`parts.rs`). */
+const CONVERSATION = ["messages", "input", "system", "instructions"] as const;
+const PARTS = ["content", "output", "summary"] as const;
+
+/** The length of the data of each picture. Whatever else looks like one, as in the arguments of a call, is text. */
+function picturesIn(body: Body): number[] {
+  const found: number[] = [];
+  const look = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    for (const part of value as (Body | null)[]) {
+      if (typeof part !== "object" || part === null) continue;
+      const data = dataOf(part);
+      if (data !== null) found.push(data.length);
+      else for (const name of PARTS) look(part[name]);
+    }
+  };
+  for (const name of CONVERSATION) look(body[name]);
+  return found;
+}
+
+function dataOf(part: Body): string | null {
+  if (part.type === "image") {
+    const { data } = (part.source ?? {}) as { data?: unknown };
+    return typeof data === "string" ? data : null;
+  }
+  if (part.type !== "image_url" && part.type !== "input_image") return null;
+  const given = part.image_url;
+  const url = typeof given === "string" ? given : (given as { url?: unknown } | undefined)?.url;
+  const mark = ";base64,";
+  const at = typeof url === "string" ? url.indexOf(mark) : -1;
+  return at < 0 ? null : (url as string).slice(at + mark.length);
 }
 
 /**

@@ -31,8 +31,16 @@ import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@ha
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
-import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
 import {
+  EFFORTS,
+  hasRecipes,
+  kindOf,
+  type Preference,
+  type ProfileSettings,
+} from "@harness/router";
+import {
+  type Effort,
+  effortFor,
   FlagSet,
   type History,
   KernelRunStore,
@@ -49,6 +57,7 @@ import {
   ShortenWishes,
   type Steering,
   settingsOf,
+  type TakenEffort,
   type TaskContract,
   type ToolHost,
   type Values,
@@ -63,6 +72,7 @@ import {
   type HelperDesk,
   KernelTools,
   oncePerHost,
+  preparePicture,
   problems,
   RunTools,
   type Schema,
@@ -142,6 +152,8 @@ export interface WorkOptions {
   readonly history?: History;
   readonly goalMessage?: string;
   readonly preference?: Preference;
+  /** How much the model works on each answer. Absent: what its profile says for this kind of task. */
+  readonly effort?: Effort;
   /** The run that this one takes over from, for the record. */
   readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
   /** Tools beside the usual ones. */
@@ -294,7 +306,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const hosts = new RunHosts();
   const around = { appHome, contract, note, hosts, hasPerson: mayAllow(options.asking.sitting) };
   const isSwitchedOn = (flag: string) => isOn(flag, model.info.id, rows);
-  const browser = await browserOf({ ...around, system }, isSwitchedOn);
+  const pictureTokens = model.info.mostTokensPerPicture;
+  const sees = pictureTokens !== undefined;
+  const browser = await browserOf({ ...around, system, sees }, isSwitchedOn);
   const web = await webOf(around, isSwitchedOn);
   const reviewed = reviewedBy(
     {
@@ -385,6 +399,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
+  const { effort: byKind } = profile.settings;
+  const wanted = options.effort ?? byKind[kindOf(contract.goal, contract.mode !== "plan")];
+  const thinks = effortFor(model.info.efforts, wanted);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
     ...forHooks,
@@ -432,6 +449,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
     ...(reader === undefined ? {} : { documents: reader }),
+    ...(sees ? { pictures: preparePicture } : {}),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -487,7 +505,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
   await store.append({
     type: "status",
-    payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
+    payload: { ...setupOf(options, thinks, tools, profile, adds, parts.used), phase: "setup" },
   });
   const notices = new Notices();
   const look = new SharedLook(git);
@@ -601,6 +619,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 count: (text) => sizeOf(counter, text),
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
+                ...(sees ? { pictureTokens } : {}),
               }),
             ),
           ),
@@ -619,6 +638,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      ...(thinks === undefined ? {} : { effort: thinks }),
     },
     observe,
     trace,
@@ -675,6 +695,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
   { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
+  thinks: TakenEffort | undefined,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -687,6 +708,7 @@ function setupOf(
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
     context_window: model.info.contextWindow,
+    ...(thinks === undefined ? {} : { effort: thinks }),
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,

@@ -51,12 +51,18 @@ export async function runProfile(options: RunProfileOptions): Promise<RunProfile
  * the window of this model. A token holds at least one byte, so a result of so many bytes fits into the window. Most servers cut the
  * beginning of a longer request without a word.
  */
-export function fitted(profile: RunProfile, { contextWindow }: ModelInfo): RunProfile {
+export function fitted(
+  profile: RunProfile,
+  { contextWindow, maxOutputTokens }: ModelInfo,
+): RunProfile {
   const { output_limits } = profile.settings;
   const max_tool_output_bytes = Math.min(output_limits.max_tool_output_bytes, contextWindow);
+  // Where nobody has measured the model, its owner knows best how long an answer may be. The thinking of a model counts into it.
+  const max_output_tokens =
+    profile.source === "careful" ? maxOutputTokens : output_limits.max_output_tokens;
   const settings = {
     ...profile.settings,
-    output_limits: { ...output_limits, max_tool_output_bytes },
+    output_limits: { max_output_tokens, max_tool_output_bytes },
   };
   return { ...profile, settings };
 }

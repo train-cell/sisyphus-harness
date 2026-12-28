@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import { PREFERENCES, type Preference } from "@harness/router";
+import { EFFORT_LEVELS, effortsIn, type TakenEffort } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 
 export type Dialect = "openai" | "anthropic";
@@ -23,6 +24,10 @@ export interface ModelSettings {
   /** Null: nobody has said it, and the model gets a small one that is safe. */
   readonly context_window: number | null;
   readonly max_output_tokens: number | null;
+  /** The most that one picture can cost with it, whatever its size. Null: nobody has said it, and the model gets no pictures. */
+  readonly most_tokens_per_picture: number | null;
+  /** The levels of effort that it takes, from the least. Null: nobody has said that it takes one, and it is told none. */
+  readonly efforts: readonly TakenEffort[] | null;
   /** Null: it runs on this computer, or nobody knows. */
   readonly price: PriceSettings | null;
 }
@@ -186,7 +191,9 @@ function providerIn(value: unknown): ProviderSettings {
     (typeof secret !== "string" || !isSecretName(secret) || looksLikeKey(secret))
   )
     throw wrong(`${id}: secret is the name of a secret, never the key itself`);
-  const models = list(given.models ?? [], `${id}: models`).map((model) => modelIn(model, id));
+  const models = list(given.models ?? [], `${id}: models`).map((model) =>
+    modelIn(model, id, dialect),
+  );
   if (new Set(models.map((model) => model.id)).size !== models.length)
     throw wrong(`${id}: two models have the same id`);
   const address = addressIn(base_url, `${MODELS_FILE}: ${id}: base_url`);
@@ -217,11 +224,13 @@ export function addressIn(value: unknown, name: string): string {
   return url.href.replace(/\/$/, "");
 }
 
-function modelIn(value: unknown, provider: string): ModelSettings {
+function modelIn(value: unknown, provider: string, dialect: Dialect): ModelSettings {
   const given = members(value, `${provider}: a model`, [
     "id",
     "context_window",
     "max_output_tokens",
+    "most_tokens_per_picture",
+    "efforts",
     "price",
   ]);
   const { id } = given;
@@ -235,9 +244,25 @@ function modelIn(value: unknown, provider: string): ModelSettings {
     id,
     context_window: tokens(given.context_window, `${provider}/${id}: context_window`),
     max_output_tokens: tokens(given.max_output_tokens, `${provider}/${id}: max_output_tokens`),
+    most_tokens_per_picture: tokens(
+      given.most_tokens_per_picture,
+      `${provider}/${id}: most_tokens_per_picture`,
+    ),
+    efforts: levelsIn(given.efforts ?? null, `${provider}/${id}: efforts`, dialect),
     price: priceIn(given.price ?? null, `${provider}/${id}`),
   };
 }
+
+function levelsIn(value: unknown, name: string, dialect: Dialect): readonly TakenEffort[] | null {
+  if (value === null) return null;
+  const found = Array.isArray(value) ? effortsIn(value, dialect === "openai") : null;
+  if (found === null) throw wrong(`${name} is a list of ${levelsOf(dialect)}, each once, or null`);
+  return found;
+}
+
+/** The levels that a model of this form can take, for a person. */
+export const levelsOf = (dialect: Dialect): string =>
+  [...(dialect === "openai" ? ["none"] : []), ...EFFORT_LEVELS].join(", ");
 
 function tokens(value: unknown, name: string): number | null {
   if (value === undefined || value === null) return null;

@@ -48,6 +48,10 @@ export const LEARN_EN = {
   counts: "This is what counts with your yes, letter by letter:",
   goes: "And this goes away:",
   stillWaits: "It still waits. To refuse it for good:",
+  waitsForRoom: (why: string) =>
+    `Waiting, because ${why}. Ctrl-C stops only the waiting, and the lesson stays.`,
+  noRoom: (why: string) =>
+    `The computer has no room for it now: ${why}. The lesson waits, so say the same again later.`,
   skillFirst: "A skill has to be compared on other tasks first. To hand it over:",
   firstOn: "Learning is off now, and a yes counts only while it is on. First:",
   byHand: "You have changed this text by hand, so it stays as you wrote it.",
@@ -108,6 +112,10 @@ export const LEARN_EL: LearnWords = {
   counts: "Με το ναι σου ισχύει αυτό, γράμμα προς γράμμα:",
   goes: "Και φεύγει αυτό:",
   stillWaits: "Περιμένει ακόμη. Για να απορριφθεί οριστικά:",
+  waitsForRoom: (why) =>
+    `Περιμένω, γιατί ${why}. Το Ctrl-C σταματά μόνο την αναμονή, και το μάθημα μένει.`,
+  noRoom: (why) =>
+    `Ο υπολογιστής δεν έχει χώρο γι' αυτό τώρα: ${why}. Το μάθημα περιμένει, οπότε πες το ίδιο ξανά αργότερα.`,
   skillFirst: "Ένα skill πρέπει πρώτα να συγκριθεί σε άλλες εργασίες. Για να παραδοθεί:",
   firstOn: "Η μάθηση είναι τώρα κλειστή, και το ναι ισχύει μόνο όταν είναι ανοιχτή. Πρώτα:",
   byHand: "Έχεις αλλάξει αυτό το κείμενο με το χέρι, οπότε μένει όπως το έγραψες.",

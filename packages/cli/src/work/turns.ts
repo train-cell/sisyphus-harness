@@ -47,7 +47,7 @@ export interface TurnContext {
 /** What the model had before a turn. Null when nothing was kept of it. */
 export async function contextOf(
   system: KernelClient,
-  { run, story }: Told,
+  { run, story }: Pick<Told, "run" | "story">,
   turn: number,
 ): Promise<TurnContext | null> {
   let kept: Snapshot;

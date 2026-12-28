@@ -57,7 +57,11 @@ export function storyText(told: Told, look: Look): string {
         fit(`forked after turn ${forked_from.turn} of ${forked_from.session_id}`, look.width),
       ),
     );
-  if (story.setup !== null) head.push(look.quiet(fit(`model ${story.setup.model}`, look.width)));
+  if (story.setup !== null) {
+    const { model, effort } = story.setup;
+    const thinks = effort === undefined ? "" : ` · effort ${effort}`;
+    head.push(look.quiet(fit(`model ${model}${thinks}`, look.width)));
+  }
   if (story.takeovers > 0)
     head.push(look.warn(`taken over by another worker ${count(story.takeovers, "time")}`));
   const parts = [head.join("\n")];

@@ -30,6 +30,7 @@ import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, streamAnswer } from "./model-call.ts";
+import { kept, sentOf, withPictures } from "./pictures.ts";
 import type {
   CheckResult,
   CheckRunner,
@@ -39,6 +40,7 @@ import type {
   Steering,
   StreamWatch,
   TaskContract,
+  Told,
   ToolGate,
   ToolHost,
   ToolSpec,
@@ -160,6 +162,8 @@ class TaskRun {
   readonly #repeats = new Repeats();
   readonly #refused: RefusedAnswers;
   readonly #journal: Journal;
+  /** The thinking that the provider has refused. The conversation goes on without it. */
+  readonly #notTaken = new Set<string>();
   #shared: SharedRetries;
   readonly #sizes = new Sizes();
   /** Messages that are in the record already when the loop takes them. */
@@ -488,7 +492,7 @@ class TaskRun {
   async #replaced(given: readonly Message[], turn: number): Promise<Message[] | null> {
     const { signal } = this.#control;
     // Each message as the record has it. Whoever keeps the context then finds it there, and so does a worker that takes the run over.
-    const messages = given.map((message) => this.#written.get(message) ?? message);
+    const messages = this.#asWritten(given);
     let next: readonly Message[] | null = null;
     try {
       next = (await this.#deps.context?.({ turn, messages, signal })) ?? null;
@@ -502,16 +506,24 @@ class TaskRun {
     return [...next];
   }
 
+  /** The loop makes messages of its own for results. Those of the record say more, for example which pictures belong to them. */
+  #asWritten(given: readonly Message[]): Message[] {
+    return given.map((message) => this.#written.get(message) ?? message);
+  }
+
   #leaveIfStopped(): void {
     if (this.#control.stop !== null) throw new Left();
   }
 
-  #callOf(model: ModelInfo, messages: readonly Message[]): Parameters<typeof streamAnswer>[0] {
+  #callOf(model: ModelInfo, given: readonly Message[]): Parameters<typeof streamAnswer>[0] {
+    const messages = this.#asWritten(given);
     const { provider } = this.#deps;
     const spend = this.#spent();
     const turn = spend.turns;
     // The request is longer than its messages, so what does not fit now fits even less when it is written.
-    const least = estimateTokens(this.#sizes.of(messages));
+    const { mostTokensPerPicture: forPicture = null } = model;
+    const pictures = forPicture === null ? 0 : sentOf(messages).size * forPicture;
+    const least = estimateTokens(this.#sizes.of(messages)) + pictures;
     const wanted = spend.room({ tokens: least, mostInputTokens: least }, this.#most(model));
     if (typeof wanted !== "number") {
       this.#control.end("budget_exhausted", wanted);
@@ -525,6 +537,7 @@ class TaskRun {
       request: {
         model,
         maxOutputTokens: wanted,
+        ...(this.#settings.effort === undefined ? {} : { effort: this.#settings.effort }),
         cache,
         ...(cache ? { sessionId: this.#contract.session_id } : {}),
       },
@@ -536,6 +549,11 @@ class TaskRun {
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
       mayBegin: () => this.#hasPlace(),
+      filled: (all) =>
+        withPictures(this.#asWritten(all), forPicture !== null, (handles) =>
+          this.#deps.store.bytes(handles),
+        ),
+      notTaken: this.#notTaken,
       reader: () => this.#stopped.reader(turn),
       onStopped: () => this.#stopped.stopped(turn, this.#use),
       admit: async (weight) => {
@@ -715,8 +733,12 @@ class TaskRun {
   }
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
-  async #say(content: string, role: "steer" | "program", delivers?: string): Promise<Message> {
-    const words: Message = { role: "user", content, timestamp: this.#clock.now() };
+  async #say(told: Told, role: "steer" | "program", delivers?: string): Promise<Message> {
+    const { text: content, pictures } = typeof told === "string" ? { text: told } : told;
+    const words: Message = {
+      ...{ role: "user", content, timestamp: this.#clock.now() },
+      ...(await kept(pictures, (bytes) => this.#deps.store.keep(bytes))),
+    };
     const message = role === "program" ? saidByProgram(words) : words;
     await this.#journal.input(message, this.#spent().turns, role, { delivers });
     this.#recorded.add(message);

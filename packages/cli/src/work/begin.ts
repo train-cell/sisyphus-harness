@@ -8,7 +8,14 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import type { Preference } from "@harness/router";
-import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
+import {
+  ASIDE,
+  type Effort,
+  type RunGrant,
+  type SessionTree,
+  SessionTrees,
+  type TaskContract,
+} from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
@@ -37,6 +44,8 @@ export interface Job {
   readonly undone?: readonly string[];
   /** How much is spent on the task and how widely it is checked. */
   readonly preference?: Preference;
+  /** How much the model works on each answer, when the person has said it. */
+  readonly effort?: Effort;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person. Absent when it is the one that does the work. */
@@ -203,7 +212,12 @@ export async function earlier(
   // Neither a trial (D47) nor the work of a job is a conversation of the person, so the newest one that is theirs is the one that goes on.
   const like =
     typed === null
-      ? sessions.filter(({ surface }) => !WITHOUT_PERSON.has(surface)).slice(0, 1)
+      ? sessions
+          .filter(
+            ({ surface, session_id }) =>
+              !WITHOUT_PERSON.has(surface) && !session_id.startsWith(ASIDE),
+          )
+          .slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {

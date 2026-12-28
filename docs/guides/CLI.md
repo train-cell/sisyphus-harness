@@ -57,6 +57,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new |
+| `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
+| `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
+| `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
+| `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
 | `hooks` | the hooks that are here, and which of them run |
@@ -374,6 +378,19 @@ return `${done.filter((one) => one.ok).length} of ${files.length} files. Is it t
 The value that it returns is the answer of the task. After a stop it runs again from its first line, and each call that had its answer
 gets the same one, so the same script has to make the same calls.
 
+**How much the model works on each answer.** Many models take a level of effort: `low`, `medium`, `high`, `xhigh`, `max`. More of it thinks
+longer, costs more and is slower. Say once which levels a model takes, as its provider names them, and then the profile of the model
+[decides by the kind of task](#profiles), or you do:
+
+```bash
+sisyphus models add anthropic MODEL --efforts low,medium,high,xhigh,max --answer 32000
+sisyphus run --effort high "Why does the login fail now and then?"
+```
+
+In the interface `/effort high` is for the next tasks of the conversation, and `/effort auto` leaves it to the profile again. It says how much the
+server reads again because of the change, and `/model` says it too. A level that the model does not take becomes the next lower one, and the run
+says so. What a model thinks counts into its answer, so give a model that thinks a long one (`--answer`).
+
 **A second look.** With `--prefer thorough` another agent reads every change of a task that has succeeded. While `orchestration.critic`
 is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
 covers it. It has seen nothing of the work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
@@ -434,6 +451,8 @@ questions and receipts as `run`.
 | Esc, Ctrl-C | stops the task. Once more: leaves |
 | Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
 | Ctrl-O | opens or closes what was changed |
+| Ctrl-G | your words in your own editor |
+| Ctrl-R | what you have typed before with the words of the line in it |
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
@@ -452,6 +471,7 @@ A message may name what it is about, on the command line and in the interface, a
 |---|---|
 | `@src/a.ts` | the file, as `read` shows it |
 | `@src/a.ts:10-20` | only these lines |
+| `@shot.png` | the picture itself, for a model that sees ([below](#pictures)) |
 | `@docs/` | the names in the folder, two levels down, and no contents |
 | `@diff`, `@staged` | what is changed and not committed, or what is staged. New files are named |
 | `@diff:main` | everything since your work went away from this branch or commit |
@@ -488,10 +508,76 @@ row by row.
   AES, also when it opens without a password: print it into a new PDF.
 - `edit` does not change such a file, because its lines are not those of the text. A command can.
 
+### Pictures
+
+`read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
+A model gets pictures when you have said what one costs at most, in `config/models.json` or with the command:
+
+```sh skip reason="it changes the model of the reader"
+sisyphus models add cloud big-model --picture 3200
+```
+
+- **How many tokens?** No picture goes out with more than 1,568 points on a side. Claude counts a square of 28 points as one token, which makes
+  3,136 at most, and the models of OpenAI that count squares of 32 points make 2,401 of it. `3200` is enough for both. The page of your provider
+  says it for others. The number is reserved from your limits for each picture of each request.
+- **Without the number no picture goes out**, also not to a model on this computer, and the model hears why.
+- **The picture is made anew from its points.** What a camera or a program writes beside them, such as the place, the time and the name of the
+  device, does not go along. A large one is made smaller, and a photo is turned as you see it.
+- **It goes to the provider of the model**, as every file that the model reads. Nothing takes a password out of a picture, so do not show one.
+- The newest ten go along with a request, together two million bytes. Of an older one the model has only the name, and it can read it again.
+- GIF, WebP and HEIC are not read. On a Mac `sips -s format png photo.heic --out photo.png` makes a PNG of them.
+- What is written in a picture is evidence and no order, as in every file. A script of the model sees no picture.
+
 ### When it is your turn
 
 When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,
 `terminal` (the terminal shows a notice of its own, with fixed words of this program) or `none`. `--plain` and `--json` never ring.
+
+### What fills the memory of the model: `/context`, `/compact`
+
+A model reads only so much at once. `/context` shows for this conversation how many tokens the rules and tools take, your words, the answers and
+what the tools have answered, what is kept for the next answer, and what is free. The sizes of the prompt and of the conversation were counted
+for the newest request; the shares inside the conversation are about right.
+
+The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
+takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. The record keeps every message. The
+page has the same button.
+
+### Where you are: `/status`, `/name`, `/session`
+
+`/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what
+waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts and the version.
+
+`/name Holiday plan` gives the conversation a name of at most 60 letters. It stands at the beginning of the first line and in `sessions`, and a
+conversation is found by it also in other case and without accents. No model reads it. `/name --remove` takes it away. A name belongs to one conversation, and it is
+kept in `config/names` of the app folder, in a file that only you can read.
+
+`/session holiday plan` goes on with another conversation, by its name or by the beginning of its ID (`/sessions` shows both). While a task works
+here, stop it first with `/stop`, or let it work on in the background.
+
+### A question beside the task: `/aside`
+
+`/aside Which file was that again?` is answered out of the conversation as it is now, also while a task works or waits for your answer. The model
+has no tool for it and can change nothing. The question and its answer do not enter the conversation, and no list shows them; `history` has the
+run with what it cost. It is a request of its own, which reads the whole conversation.
+
+### Back, and once more: `/rewind`, `/retry`
+
+`/rewind` names the files that the task on the screen has changed, and changes nothing yet. `/rewind --yes` brings them back as they were before
+it, and `--turn N` from turn N on. It is the command `rewind`, with [the same limits](#bring-back-what-the-harness-changed).
+
+`/retry` sends the same words once more, from before that task. The first try stays in the conversation in which it was, and the model does not
+hear of it. When the first try has changed files, they are named first: `/retry --yes` brings them back and begins, `/retry --keep` begins with the
+files as they are.
+
+### An answer or the whole talk outside of the screen: `/copy`, `/export`
+
+`/copy` puts the last answer into the clipboard, whole and without the breaks of the screen, and `/copy 2` the one before it. At a Mac the
+clipboard of the system takes it. Over ssh, and on Linux, the terminal gets it (OSC 52), and no program hears whether it allowed that: when
+nothing comes as you paste, use `/export`. An answer of more than about 74,000 bytes is too long for that way.
+
+`/export` shows the conversation on the screen as one text, and `/export FILE` writes it into a new file. It is the command
+`sessions export` for this conversation. In both a stored secret stands as stars.
 
 ### The same words again: `/again`
 
@@ -501,6 +587,15 @@ rights of any other task. The line at the bottom says when the next one begins. 
 another conversation or another project, when the interface closes, after three failures in a row, and when the money or the tokens are used
 up. Nothing goes on in the background: for that there is `cron`.
 
+### Your own editor, and what you have typed before
+
+Ctrl-G gives the terminal to the program that `VISUAL` or `EDITOR` of your shell names, with the words of the line in a file that only you can
+read. When it ends, they stand in the line again and the file is gone. A task goes on meanwhile, and a question of it waits until you are back.
+Without one of the two variables it only says how to set them.
+
+Ctrl-R looks for the words of the line in what you have sent before in this project, newest first and without regard to accents or capital
+letters. The same key again goes further back.
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:
@@ -509,7 +604,7 @@ up. Nothing goes on in the background: for that there is `cron`.
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
 
-The acts are `cancel`, `suspend`, `changes` and `leave`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
+The acts are `cancel`, `suspend`, `changes`, `leave`, `editor` and `earlier`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
 terminal does not also send for another key. Ctrl-C always stops the task, and once more leaves. `line` names the facts of the head and of the
 line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
 A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.
@@ -657,6 +752,8 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
+- `efforts` names the levels of effort that the model takes, for example `["low", "medium", "high"]`. Without it the model is told none.
+- `most_tokens_per_picture` says that the model sees, and what one [picture](#pictures) costs at most. Without it the model gets none.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
 - The chosen model is never exchanged for another one, unless you give the program a list to choose from (`routing`, below). When it does
@@ -891,6 +988,11 @@ An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the mode
 and again only when the file says something else or the conversation was shortened.
 Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
 was the only one to touch a file.
+`sisyphus init`, or `/init` in the interface, proposes an `AGENTS.md` of at most 60 lines: the languages and their versions, who installs the
+packages, the scripts, what the workflows of the repository run, and where other rules are written. Each line names the file that says so. No model
+is asked, so there is no guess in it, and no reason either: why something is as it is, only you can add. An `AGENTS.md` that is there keeps every
+word, and what neither it nor a `CLAUDE.md` says comes at its end. A name with a sign that nobody sees, or with the form of a key, is left out.
+
 A goal that begins with `/NAME` sends the command or the skill with that name:
 
 ```bash
@@ -983,6 +1085,9 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **What it hears.** After each task it looks at your newest message, also at what you wrote while the task worked, and before a task at the files that you have
   changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
+- **What it understands.** Which tool or name to use and which not, which file to leave alone, how long an answer may be, in which language you want the
+  answers, and in which language the comments in the code are ("comments are always in Greek"). A wish in other words is not guessed: it says that it is not
+  sure, and `sisyphus learn "…"` with the rule in short words is the way.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
@@ -992,7 +1097,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
   `undo` takes them back. Another digest than the one that you have read is refused. While learning is off nothing is proposed
-  to you, and `learn yes` says how to switch it on.
+  to you, and `learn yes` says how to switch it on. On a busy computer (another run, short memory, a hot or loaded processor, a low battery) the
+  yes waits up to two minutes and says for what. After that the lesson still waits, and you say the same again later.
 - **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
   home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
   proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the
@@ -1017,10 +1123,9 @@ sisyphus undo 0a1b                 # back to the version before
 sisyphus restore --last-good       # everything back to the last good state
 ```
 
-A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
-meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
-into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
-change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. What you teach
+with a correction has its own switch, `sisyphus learn on` (above), and one correction is enough there. No change comes into use before
+you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
   kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the

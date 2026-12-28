@@ -3,6 +3,7 @@
  * the owner says into `config/models.json`. It asks nobody, sends nothing, and chooses no model.
  */
 import { BRAND } from "@harness/protocol";
+import { effortsIn } from "@harness/runtime";
 import { type Given, numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -14,6 +15,7 @@ import {
   isLoopback,
   isProviderId,
   isSecretName,
+  levelsOf,
   looksLikeKey,
   type ModelSettings,
   type ModelsFile,
@@ -33,6 +35,8 @@ export const modelsAdd: Command = {
     price: { type: "string" },
     window: { type: "string" },
     answer: { type: "string" },
+    picture: { type: "string" },
+    efforts: { type: "string" },
     address: { type: "string" },
     form: { type: "string" },
     key: { type: "string" },
@@ -46,6 +50,9 @@ export const modelsAdd: Command = {
                          it, because no limit of money could hold without it. When there is no cheaper price for the cache, write IN twice
   --window TOKENS        how much it can read at once. Without it: 32768
   --answer TOKENS        the longest answer. Without it: 4096
+  --picture TOKENS       the most that one picture costs with it, as its provider says. Without it the model gets no pictures
+  --efforts LEVELS       the levels of effort that it takes, as its provider names them: low,medium,high or more of xhigh and max. Then
+                         run --effort LEVEL works with it. In the form of openai also none, which some of its models need for tools
   --address URL          of a server that has no name here: all that stands before /chat/completions, so mostly up to /v1. In the form of
                          anthropic all that stands before /v1/messages
   --form FORM            openai or anthropic: the form in which that server speaks. Without it: openai
@@ -110,6 +117,16 @@ const priceOf = (price: PriceSettings | null): string =>
     ? "no price"
     : `$${price.input_per_mtok} in, $${price.cached_input_per_mtok} cached, $${price.output_per_mtok} out for a million tokens`;
 
+function effortsGiven(given: Given, { dialect }: ProviderSettings): ModelSettings["efforts"] {
+  const typed = textOf(given, "efforts");
+  if (typed === undefined) return null;
+  const found = effortsIn(typed.split(","), dialect === "openai");
+  if (found !== null) return found;
+  throw new UsageError(
+    `--efforts is a list of ${levelsOf(dialect)}, each once and with commas between, like low,medium,high`,
+  );
+}
+
 function withModel(before: ModelsFile, id: string, modelId: string, given: Given): ModelsFile {
   const there = before.providers.find((one) => one.id === id);
   const known = KNOWN_PROVIDERS.find((one) => one.id === id);
@@ -119,6 +136,8 @@ function withModel(before: ModelsFile, id: string, modelId: string, given: Given
     id: modelId,
     context_window: tokensIn(given, "window") ?? old?.context_window ?? null,
     max_output_tokens: tokensIn(given, "answer") ?? old?.max_output_tokens ?? null,
+    most_tokens_per_picture: tokensIn(given, "picture") ?? old?.most_tokens_per_picture ?? null,
+    efforts: effortsGiven(given, provider) ?? old?.efforts ?? null,
     price: priceIn(given) ?? old?.price ?? null,
   };
   if (model.price === null && !isLoopback(new URL(provider.base_url)))

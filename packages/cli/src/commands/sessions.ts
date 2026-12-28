@@ -7,6 +7,7 @@ import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { readNames } from "../names.ts";
 import { shortId, stateWords } from "../runs.ts";
 import { duration, fit, type Look, localTime, table } from "../show/look.ts";
 import { type Conversations, conversations, type OpenQuestion } from "../show/standing.ts";
@@ -24,7 +25,7 @@ export const sessions: Command = {
   help: `  --project ID    only this project
   --limit N       at most N sessions (${USUAL})
   --watch         keeps the list new until Ctrl-C. With --jsonl one line for each change
-Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with a conversation: ${BRAND.command} tui --session ID
+Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with a conversation: ${BRAND.command} tui --session ID or its name (sessions name)
 "quiet" says that nothing was heard of a run for some minutes: it may think, or its program may be gone. ${BRAND.command} resume RUN finds out.`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
@@ -36,7 +37,7 @@ Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with 
     const project = textOf(given, "project");
     const system = await kernel.system();
     const listed = async () => {
-      const all = await conversations(system, project, Date.now());
+      const all = await conversations(system, project, Date.now(), await readNames(kernel.appHome));
       return { ...all, sessions: all.sessions.slice(0, limit) };
     };
     if (isWatched) return watched(invocation, listed);
@@ -112,7 +113,7 @@ export function conversationsText(
     wordOf(one, nowMs),
     localTime(one.updated_at),
     basename(one.repo_root ?? one.project_id ?? "") || "no project",
-    one.now.run?.goal ?? "",
+    [one.name, one.now.run?.goal].filter((words) => words != null).join(": "),
   ]);
   const lines = rows.length === 0 ? [] : table(rows, look.width).split("\n");
   // On a narrow terminal each row has a second line for the words of the task.

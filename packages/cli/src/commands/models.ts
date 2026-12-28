@@ -122,16 +122,18 @@ function withServers(before: ModelsFile, servers: readonly FoundServer[]): Model
           id,
           context_window,
           max_output_tokens: null,
+          most_tokens_per_picture: null,
+          efforts: null,
           price: null,
         },
     );
     // A model that its server does not offer now stays when it is the chosen one, which is never swapped silently, or when something is
     // known about it: the person may have written it.
     const kept = (old?.models ?? []).filter(
-      ({ id, context_window, max_output_tokens, price }) =>
+      ({ id, ...said }) =>
         known.every((one) => one.id !== id) &&
         (`${old?.id}/${id}` === before.default ||
-          [context_window, max_output_tokens, price].some((value) => value !== null)),
+          Object.values(said).some((value) => value !== null)),
     );
     const next = {
       ...(old ?? { id: freeName(`local-${port}`, providers), dialect, base_url, secret: null }),

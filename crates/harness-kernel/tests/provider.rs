@@ -816,6 +816,139 @@ fn a_killed_worker_leaves_no_request_that_counts() {
     ok(mine.call("run.get", json!({"run_id": RUN})));
 }
 
+/// A local server that loads its model says nothing for minutes. Whoever waited for it and was killed is gone all the same: the run can go on
+/// at once, and the server hears that nobody wants its answer any more.
+#[test]
+fn a_worker_that_is_killed_while_it_waits_for_the_first_word_is_lost_at_once() {
+    let (gone, tell) = channel();
+    let provider = Provider::new(move |_, mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(90)))
+            .unwrap();
+        if !matches!(stream.read(&mut [0; 8]), Ok(count) if count > 0) {
+            // intentionally ignored: a test that has ended listens no more
+            let _ = gone.send(Instant::now());
+        }
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let id = begin(&home, &mut mine, RUN, question("a"));
+    let wish = json!({"jsonrpc": "2.0", "id": "wait", "method": "provider.read_answer",
+        "params": {"run_id": RUN, "request_id": id, "wait_ms": 30_000}});
+    mine.send_raw(&wish.to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    let killed = Instant::now();
+    drop(mine);
+    let taken = until_lost(|| {
+        system.call(
+            "run.take_over",
+            json!({"command_id": "take", "run_id": RUN}),
+        )
+    });
+    assert_eq!(ok(taken)["run"]["run_id"], json!(RUN));
+    // Five seconds are the time in which a worker may come back.
+    assert!(
+        killed.elapsed() < Duration::from_secs(9),
+        "{:?}",
+        killed.elapsed()
+    );
+    let ended = tell
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the server never hears of it");
+    assert!(ended - killed < Duration::from_secs(20));
+}
+
+/// What the run has reserved, what is uncertain, and what is settled, in tokens.
+fn paid(system: &mut Client) -> [Value; 3] {
+    let wish = json!({"run_id": RUN, "lease_epoch": lease_of(system), "attempt": 1, "provider_id": "cloud",
+        "model_id": "big", "tokens_high": 1, "cost_usd_high": 0.0});
+    let run = ok(system.call("guards.check_budget", wish))["run"].clone();
+    ["reserved_tokens", "uncertain_tokens", "settled_tokens"].map(|name| run[name].clone())
+}
+
+fn lease_of(system: &mut Client) -> Value {
+    ok(system.call("run.get", json!({"run_id": RUN})))["lease_epoch"].clone()
+}
+
+/// Perhaps nobody ever takes the run over. Its request ends all the same, long before it would count as forgotten, and what was reserved for
+/// it is closed once: it waits for whoever goes on, or for the end of the run.
+#[test]
+fn the_request_of_a_killed_worker_ends_although_nobody_takes_its_run_over() {
+    let (provider, gone) = endless();
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let wish = ask(&home, RUN, question("a"));
+    let entry_id = wish["entry_id"].clone();
+    let begun = ok(mine.call("provider.open_request", wish));
+    first_word(&mut mine, RUN, begun["request_id"].as_str().unwrap());
+    let killed = Instant::now();
+    drop(mine);
+    let ended = gone
+        .recv_timeout(Duration::from_secs(40))
+        .expect("the server never hears of it");
+    assert!(
+        ended - killed >= Duration::from_secs(4),
+        "a worker may come back"
+    );
+    while load_of(&mut system) != (0, 0) {
+        assert!(ended.elapsed() < Duration::from_secs(10), "it still counts");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(lease_of(&mut system), json!(0), "nobody has taken it over");
+
+    let whole = json!(1_000_000);
+    assert_eq!(paid(&mut system), [whole.clone(), json!(0), json!(0)]);
+    ok(system.call("run.close", json!({"command_id": "close", "run_id": RUN})));
+    assert_eq!(paid(&mut system), [json!(0), whole, json!(0)]);
+    // Somebody who hears later how much it was says so once.
+    let lease = lease_of(&mut system);
+    let settle = |command: &str| {
+        json!({"command_id": command, "run_id": RUN, "lease_epoch": lease, "entry_id": entry_id,
+            "outcome": "used", "tokens": 80, "cost_usd": 0.001})
+    };
+    ok(system.call("guards.settle", settle("first")));
+    let again = system.call("guards.settle", settle("second"));
+    assert!(again["error"].is_object(), "{again}");
+    assert_eq!(paid(&mut system), [json!(0), json!(0), json!(80)]);
+}
+
+/// A worker has several connections. The one that waits for the answer can break while the worker lives, and then nothing of the answer is lost
+/// and the request goes on, however long the server is silent.
+#[test]
+fn a_request_goes_on_when_only_the_connection_that_waited_for_it_ends() {
+    let provider = Provider::new(|_, mut stream| {
+        std::thread::sleep(Duration::from_secs(18));
+        let text = answer("200 OK", "", "{\"it\":\"goes on\"}");
+        // intentionally ignored: the test sees that nothing came
+        let _ = stream.write_all(text.as_bytes());
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let (mut mine, mut waits) = (worker(&home, &token), worker(&home, &token));
+    let id = begin(&home, &mut waits, RUN, question("a"));
+    let wish = json!({"jsonrpc": "2.0", "id": "wait", "method": "provider.read_answer",
+        "params": {"run_id": RUN, "request_id": id, "wait_ms": 30_000}});
+    waits.send_raw(&wish.to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    drop(waits);
+    let (end, text) = read_all(&mut mine, RUN, &id);
+    assert_eq!(
+        (&end["status"], &end["failed"]),
+        (&json!(200), &Value::Null)
+    );
+    assert_eq!(text, "{\"it\":\"goes on\"}");
+}
+
 /// A run that says of a request that it sends it itself, and lets the kernel send it then, has asked once.
 #[test]
 fn a_request_that_the_kernel_sends_does_not_count_as_one_of_the_run_too() {

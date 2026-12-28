@@ -78,5 +78,6 @@ function later(coming: Promise<Attempt>): Attempt {
     wire: () => now().wire(),
     http: () => now().http(),
     refused: () => now().refused(),
+    stoodBefore: () => now().stoodBefore(),
   };
 }

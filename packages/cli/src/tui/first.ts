@@ -121,7 +121,10 @@ function checksText({ checks }: Receipt): string {
   const parts = [
     ...(passed > 0 ? [`${count(passed, "check")} passed`] : []),
     ...(failed > 0 ? [`${count(failed, "check")} failed`] : []),
-    ...(unknown > 0 ? [`${unknown} not known`] : []),
+    // Beside others the word check has been said already.
+    ...(unknown > 0
+      ? [`${passed + failed > 0 ? unknown : count(unknown, "check")} not known`]
+      : []),
   ];
   return parts.join(", ") || "without a check";
 }

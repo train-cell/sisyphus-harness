@@ -8,9 +8,11 @@ import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
+import { copied, copyProgram } from "./clipboard.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
 import { noticeOf } from "./notice.ts";
+import { edited } from "./own-editor.ts";
 import {
   type Preferences,
   preferencesOf,
@@ -71,6 +73,12 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
       );
       if (text !== "") io.stdout.write(text);
     },
+    copy: (text) =>
+      copied(text, {
+        program: copyProgram(io.env),
+        env: io.env,
+        write: isPlain || io.stdout.isTTY !== true ? null : (piece) => io.stdout.write(piece),
+      }),
   });
   front.attach(desk);
   let isEnding = false;
@@ -135,6 +143,7 @@ const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
     own,
     onLeave: () => end({ why: "left" }),
     suspend,
+    edit: (draft, signal) => edited(draft, io.env, signal),
     onCrash: (error) => end({ why: "broken", error }),
   });
 };

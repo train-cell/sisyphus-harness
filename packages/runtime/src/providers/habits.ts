@@ -59,6 +59,8 @@ export function compatOf(habits: Habits, modelId: string): Compat {
   return {
     maxTokensField: habits.limit,
     supportsStore: habits.keepsConversations,
+    // Every server reads `system`, and many of this computer no other name for it.
+    supportsDeveloperRole: false,
     promptCacheKeyMode: habits.takesCacheKey ? "enabled" : "disabled",
     ...(isMarked ? { cacheControlFormat: "anthropic" as const } : {}),
   };

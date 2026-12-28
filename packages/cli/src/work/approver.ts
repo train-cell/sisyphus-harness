@@ -77,6 +77,12 @@ const SITTING_MS = 4 * 3_600_000;
 const SHORTEST_MS = 1_000;
 export const SAID_NO = "the person said no";
 const NOBODY = "nobody is here who could allow it";
+/**
+ * From this question on the model hears that the next way ends as the last one did. A real one has asked for 61 commands in a row, each
+ * a little different, because each no spoke of one command. The words stay the same, so that a repeated failure is still the same one.
+ */
+const FEW = 4;
+const NOBODY_COMES = `${NOBODY}, and nobody comes while this run lasts. Every other way to the same thing needs the same yes. Do what needs no yes, or end now and say what you could not do and why.`;
 
 export class RunApprover implements PersonApprover {
   readonly #options: RunApproverOptions;
@@ -251,9 +257,10 @@ export class RunApprover implements PersonApprover {
     }
     this.#unanswered += 1;
     // A trial marks it, so that the learner counts the command as chosen (D47). A run of a person gives the plain no.
+    const reason = this.#unanswered < FEW ? NOBODY : NOBODY_COMES;
     return this.#options.trial === true
-      ? { yes: false, reason: NOBODY, nobody: true }
-      : { yes: false, reason: NOBODY };
+      ? { yes: false, reason, nobody: true }
+      : { yes: false, reason };
   }
 
   #textOf({ tool, summary, reason, request }: Question): string {

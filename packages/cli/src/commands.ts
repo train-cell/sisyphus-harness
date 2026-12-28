@@ -8,6 +8,7 @@ import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { checkChanges } from "./commands/check-changes.ts";
 import { evalCompare } from "./commands/compare.ts";
+import { context } from "./commands/context.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
@@ -30,6 +31,7 @@ import { gatewayWhatsapp } from "./commands/gateway-whatsapp.ts";
 import { history } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
+import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
@@ -47,6 +49,8 @@ import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { sessions } from "./commands/sessions.ts";
+import { sessionsExport } from "./commands/sessions-export.ts";
+import { sessionsName } from "./commands/sessions-name.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
@@ -72,11 +76,15 @@ export const COMMANDS: readonly Command[] = [
   resume,
   explain,
   inspect,
+  context,
   costs,
   traceExport,
   fork,
   history,
   sessions,
+  sessionsExport,
+  init,
+  sessionsName,
   importProject,
   importHome,
   hooks,

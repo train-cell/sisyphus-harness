@@ -8,6 +8,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { isDamaged, isLesson, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
+import { roomIn } from "../daemon/words.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { afterYes, shortChange, whatOf } from "../history/about.ts";
@@ -216,19 +217,29 @@ interface Answer {
 /** So long another window that says yes to the same lesson has to end its own question to the engine. */
 const BUSY_MS = 15_000;
 const LOOK_MS = 500;
+/**
+ * So long a yes waits for a quieter computer. The kernel lets nothing new begin while it is busy, hot or low on power, and a person who has
+ * just worked with a model on it would hear a no for that alone.
+ */
+const ROOM_MS = 120_000;
+const ROOM_LOOK_MS = 1_000;
 
 /**
  * The proposal of this artifact at this digest. A lesson that the store has staged but nobody has proposed yet is proposed by the
  * engine now. A wrong digest finds nothing, and is refused.
  */
 export async function proposalOf(
-  { io, kernel }: Pick<Invocation, "io" | "kernel">,
+  { io, kernel, output }: Pick<Invocation, "io" | "kernel" | "output">,
   artifact_id: string,
   digest: string,
+  roomMs = ROOM_MS,
 ): Promise<Proposal> {
-  const words = wordsIn(languageOf(io.env));
+  const language = languageOf(io.env);
+  const words = wordsIn(language);
   const owner = await kernel.owner();
   const isAsked = ({ candidate }: Proposal) => candidate.candidate_sha256 === digest;
+  let roomEnd: number | undefined;
+  let missing: readonly string[] = [];
   for (const end = Date.now() + BUSY_MS; ; await pause(LOOK_MS, null, { signal: io.interrupted })) {
     const found = (await changesOf(owner, artifact_id)).find(isAsked);
     if (found !== undefined) {
@@ -242,6 +253,21 @@ export async function proposalOf(
     const made = after.find(isAsked);
     if (made !== undefined) return made;
     if (why?.code === "busy" && Date.now() < end) continue;
+    if (why?.code === "rests") {
+      const reasons = await reasonsToWait(owner);
+      if (reasons.length > 0 && missing.length === 0)
+        output.note(words.learn.waitsForRoom(roomIn(reasons, language)));
+      if (reasons.length > 0) missing = reasons;
+      // A part that had its trial today rests too, on the quietest computer. That is no matter of a minute, and the engine says it.
+      if (missing.length > 0) {
+        roomEnd ??= Date.now() + roomMs;
+        // The engine is a program of its own, so it is started again only when the kernel says that there is room.
+        while (Date.now() < roomEnd && (await reasonsToWait(owner)).length > 0)
+          await pause(ROOM_LOOK_MS, null, { signal: io.interrupted });
+        if (Date.now() < roomEnd) continue;
+        throw new UsageError(words.learn.noRoom(roomIn(missing, language)));
+      }
+    }
     if (why?.code === "off") await mustBeOpen(owner, artifact_id, words.learn);
     const other = after.find((one) => isLesson(one) && standingOf(one) === "awaiting_approval");
     throw new UsageError(
@@ -266,6 +292,10 @@ async function mustBeOpen(
   if (promoted === null ? switches.growth_enabled : switches.evolution_enabled) return;
   throw new UsageError(`${words.kernelOff} ${BRAND.command} learn on`);
 }
+
+/** What the kernel says that new things wait for. */
+const reasonsToWait = async (system: KernelClient): Promise<readonly string[]> =>
+  (await system.call("kernel.resource_status", {})).machine.background_waits_for;
 
 /** The engine looks at every lesson that waits, and proposes those that it may. */
 async function askEngine(io: Invocation["io"], appHome: string, words: Words): Promise<Answer[]> {

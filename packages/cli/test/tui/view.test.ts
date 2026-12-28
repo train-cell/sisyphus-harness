@@ -110,6 +110,23 @@ describe("the view of a run", () => {
     view.show(ev("status", { phase: "answer", turn: 2, calls: 0, use: second }));
     expect(view.spent).toMatchObject({ turns: 2, tokens: 2_800, cost: 0.02, isCostKnown: true });
     expect(view.context).toEqual({ used: 2_500, window: 10_000 });
+    // As many servers of this computer say it: the whole, and not how much of it came from the cache.
+    const whole = usage(3_000, 100, { input_uncached_tokens: null, input_cached_tokens: null });
+    view.show(ev("status", { phase: "answer", turn: 3, calls: 0, use: whole }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+    // Where a server says nothing, the tokens are only an estimate of ours, and the last fact stays.
+    const guess = { ...usage(9_000, 100), usage: null };
+    view.show(ev("status", { phase: "answer", turn: 4, calls: 0, use: guess }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+  });
+
+  it("puts a page that the person opens above the answer that is being written, which stays in one piece", () => {
+    const [view, ev] = [begun(), told()];
+    view.show(ev("token_delta", { text: "Η μισή " }));
+    view.page("context", "αριθμοί");
+    view.show(ev("token_delta", { text: "απάντηση" }));
+    const last = view.blocks.slice(-2).map((block) => ("text" in block ? block.text : block.kind));
+    expect(last).toEqual(["αριθμοί", "Η μισή απάντηση"]);
   });
 
   it("does not call a cost known that nobody has told", () => {

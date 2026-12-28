@@ -8,6 +8,7 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { lineOf } from "../checks/answer.ts";
 import { messageOf } from "../errors.ts";
 import { DEFAULT_PATIENCE, type Patience, readAnswer } from "../loop/model-call.ts";
+import { effortFor } from "./effort.ts";
 import type { ModelAttempt, ModelInfo, ProviderAdapter } from "./types.ts";
 
 export const CONFORMANCE_CHECKS = [
@@ -158,6 +159,7 @@ class Asker {
     const { most = ANSWER_TOKENS, tools, modelId, stopsAt } = asked;
     const model = { ...this.#model, id: modelId ?? this.#model.id };
     const maxOutputTokens = Math.min(most, model.maxOutputTokens);
+    const least = effortFor(model.efforts, "low");
     const stop = new AbortController();
     const quiet = new AbortController();
     const signal = AbortSignal.any([this.#signal, quiet.signal, stop.signal]);
@@ -170,6 +172,8 @@ class Asker {
       }),
       signal,
       maxOutputTokens,
+      // A model that takes a word about it is asked as a run would ask it, with the least.
+      ...(least === undefined ? {} : { effort: least }),
       cache: false,
       // Nothing is paid here: whoever asks this way has made sure that the server is on this computer and free.
       admit: async () => ({ chargeId: "conformance", maxOutputTokens }),

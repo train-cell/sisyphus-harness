@@ -13,6 +13,7 @@ import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, shortId } from "../runs.ts";
 import type { Look } from "../show/look.ts";
@@ -23,7 +24,9 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { Aftermath } from "./aftermath.ts";
 import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts";
 import { Choices } from "./choices.ts";
+import type { Copied } from "./clipboard.ts";
 import { findConversation } from "./conversation.ts";
+import { typedBefore } from "./earlier.ts";
 import type { Facts } from "./facts.ts";
 import { startNext } from "./next.ts";
 import type { Turn } from "./notice.ts";
@@ -34,7 +37,7 @@ import { type Act, DEFAULTS } from "./settings.ts";
 import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
-import type { View } from "./view.ts";
+import type { Tone, View } from "./view.ts";
 import { spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
@@ -57,7 +60,7 @@ export interface Front {
 /** What a front reads of the desk, and what its keys do there. */
 export type SeenDesk = Pick<
   Desk,
-  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions"
+  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions" | "typed"
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
@@ -83,6 +86,8 @@ export interface DeskOptions {
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
   readonly notify?: ((turn: Turn, elapsedMs: number) => void) | undefined;
+  /** Puts words into the clipboard of the person. */
+  readonly copy?: ((text: string) => Promise<Copied>) | undefined;
 }
 
 export class Desk {
@@ -94,6 +99,7 @@ export class Desk {
   readonly #outlook: Outlook;
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #sessionId: string | null = null;
+  #name: string | null = null;
   #task: Task | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
@@ -107,6 +113,7 @@ export class Desk {
   readonly #clock: () => number;
   readonly #keys: Readonly<Record<Act, string>>;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
+  readonly copy: (text: string) => Promise<Copied>;
   /** When the task on the screen began, while one works. */
   #taskSince: number | null = null;
 
@@ -117,6 +124,7 @@ export class Desk {
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
     this.#notify = options.notify;
+    this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
     this.front = options.front;
     this.view = options.view;
@@ -168,6 +176,7 @@ export class Desk {
     const known = this.#task?.known ?? null;
     const mode = known?.contract.mode ?? this.choices.mode;
     return {
+      name: this.#name,
       project: known?.contract.project.display_name ?? facts.project?.ref.display_name ?? "–",
       branch: facts.project?.branch ?? null,
       mode: mode === "sandbox_eval" ? "ask" : mode,
@@ -184,6 +193,12 @@ export class Desk {
     );
     await this.#opening;
     this.#opening = null;
+    await this.#outlook.askKernel();
+  }
+
+  /** Reads the files again and asks the kernel again. */
+  async askAgain(): Promise<void> {
+    await this.look();
     await this.#outlook.askKernel();
   }
 
@@ -318,6 +333,11 @@ export class Desk {
     else this.say("the task has read it already");
   }
 
+  /** Words of the person for a task, and never the name of a command. */
+  begin(goal: string): Promise<void> {
+    return this.#begin(goal, true);
+  }
+
   /** `isAgain`: nobody has typed the words now, so they never go back into the line, where the person may be writing others. */
   async #begin(goal: string, isAgain = false): Promise<void> {
     if (this.facts?.model == null) {
@@ -347,11 +367,11 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
-    const { mode, caps, named, preference } = this.choices;
+    const { mode, caps, named, preference, effort } = this.choices;
     const found = await startNext({
       system: await this.kernel.system(),
       sessionId,
-      choices: { mode, caps, named, preference, last },
+      choices: { mode, caps, named, preference, effort, last },
       env: this.#io.env,
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),
@@ -537,6 +557,7 @@ export class Desk {
   async leaveConversation(): Promise<void> {
     this.#aftermath.stop();
     this.#sessionId = null;
+    this.#name = null;
     this.choices.last = null;
     this.view.wait([]);
     this.view.clear();
@@ -561,14 +582,25 @@ export class Desk {
     return ref;
   }
 
+  /** What the person calls this conversation from now on. Null takes the name away. */
+  async setName(words: string | null): Promise<void> {
+    const { appHome } = this.kernel;
+    if (this.#sessionId === null)
+      throw new UsageError("this conversation begins with its first task");
+    if (words === null) await takeName(appHome, this.#sessionId);
+    this.#name = words === null ? null : await giveName(appHome, this.#sessionId, words);
+  }
+
   /** Shows a conversation of before and goes on with it. */
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
-    const { sessionId, runs, before, waiting } = await findConversation(system, typed);
+    const id = await idIn(this.kernel.appHome, typed);
+    const { sessionId, runs, before, waiting } = await findConversation(system, id);
     this.#aftermath.stop();
     this.view.clear();
     this.#leaveAgain();
     this.#sessionId = sessionId;
+    this.#name = (await readNames(this.kernel.appHome)).get(sessionId) ?? null;
     this.choices.last = before;
     for (const { run_id } of runs.toReversed()) await this.#readAgain(run_id);
     this.view.wait(waiting);
@@ -605,7 +637,8 @@ export class Desk {
     }
   }
 
-  paper(form: Form, stop: AbortSignal): Paper {
+  /** With `only`, what the command says beside its result is shown only in this tone. */
+  paper(form: Form, stop: AbortSignal, only?: Tone): Paper {
     return new Paper({
       form,
       stop,
@@ -613,7 +646,9 @@ export class Desk {
       kernel: this.kernel,
       look: this.front.look(),
       cwd: this.facts?.project?.ref.root ?? this.#io.cwd,
-      onNote: (text, tone) => this.view.note(asTyped(text), tone),
+      onNote: (text, tone) => {
+        if (only === undefined || only === tone) this.view.note(asTyped(text), tone);
+      },
     });
   }
 
@@ -625,6 +660,13 @@ export class Desk {
   async completions(): Promise<Completion[]> {
     const texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
     return completionsOf(texts);
+  }
+
+  /** What was typed before in this project, newest first. */
+  async typed(): Promise<readonly string[]> {
+    const project = this.facts?.project?.ref.project_id;
+    if (project === undefined || !this.kernel.hasHome) return [];
+    return typedBefore(await this.kernel.system(), project);
   }
 
   async safely(act: () => Promise<void> | void): Promise<void> {

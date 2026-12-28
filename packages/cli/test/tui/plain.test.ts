@@ -35,6 +35,7 @@ function opened() {
     queue: async (words: string) => void said.push(`queue ${words}`),
     stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
     completions: async () => [],
+    typed: async () => [],
   };
   const plain = new Plain({
     stdin,

@@ -37,9 +37,13 @@ export function sessionRoutes(app: App, server: Server): void {
           kernel.call("ledger.session_list", asked),
         );
         // Nobody has talked in the session of a trial, so it takes no place of one that a person knows. Only the job works in the
-        // conversation of a job: a message there is refused, and what a job does is not for a phone.
+        // conversation of a job: a message there is refused, and what a job does is not for a phone. A question beside a task (`/aside` in
+        // the terminal) has such an ID.
         return sessions.filter(
-          ({ surface }) => surface !== "eval" && (session.device === null || surface !== "cron"),
+          ({ surface, session_id }) =>
+            surface !== "eval" &&
+            !session_id.startsWith("aside-") &&
+            (session.device === null || surface !== "cron"),
         );
       },
     );

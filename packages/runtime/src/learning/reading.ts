@@ -3,7 +3,16 @@
  */
 import type { Language } from "./lesson.ts";
 import * as lexicon from "./lexicon.ts";
-import { hasPhrase, is, isMark, joined, phraseAt, type Wish, wishesIn } from "./wishes.ts";
+import {
+  commentLanguageIn,
+  hasPhrase,
+  is,
+  isMark,
+  joined,
+  phraseAt,
+  type Wish,
+  wishesIn,
+} from "./wishes.ts";
 import { endsOf, isGreek, isTyped, type Sentence, sentencesOf, type Word } from "./words.ts";
 
 /** What a message says to the harness, apart from what it asks for. */
@@ -73,7 +82,7 @@ function ownIn(sentences: readonly Sentence[]): Sentence[] {
 
 /** `Show me how it goes with pnpm instead of npm`: a contrast of names is what the text is about. */
 function isSubject(wish: Wish, words: readonly Word[]): boolean {
-  if (wish.kind === "language" || wish.kind === "at_most") return false;
+  if (["language", "comments", "at_most"].includes(wish.kind)) return false;
   const first = words.find((word) => !isMark(word) && !is(word, lexicon.POLITE) && !is(word, NOW));
   return is(first, lexicon.SHOWS) && !words.some((word) => is(word, lexicon.AGAIN));
 }
@@ -82,7 +91,9 @@ const NOW = new lexicon.WordList("now then next τωρα μετα");
 /** `Add a note that nobody should use npm`: the wish is a part of the text, and not a word to the harness. */
 function isAboutText(words: readonly Word[]): boolean {
   const real = words.filter((word) => !isMark(word));
-  return is(real[0], lexicon.PUTS) && real.some((word) => is(word, lexicon.TEXTS));
+  if (!is(real[0], lexicon.PUTS) || !real.some((word) => is(word, lexicon.TEXTS))) return false;
+  // `Write the comments in Greek` says how, and not what.
+  return commentLanguageIn(words) === null;
 }
 
 /** `Why axios?` */

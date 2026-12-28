@@ -65,6 +65,7 @@ export async function measure(
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
     // With it `read` has more words about itself.
     documents: noKernel,
+    pictures: noKernel,
   });
   const counts: TokenCount[] = [];
   const tokens = async (text: string): Promise<number> => {

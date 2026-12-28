@@ -46,6 +46,12 @@ struct Model {
     _context_window: Option<u64>,
     #[serde(default)]
     max_output_tokens: Option<u64>,
+    /// The most that one picture can cost with this model, whatever its size. Nothing: it gets none.
+    #[serde(default)]
+    most_tokens_per_picture: Option<u64>,
+    /// The levels of effort that the command line may ask it for. They cost only what the answer costs, so the kernel asks nothing of them.
+    #[serde(default, rename = "efforts")]
+    _efforts: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     price: Option<Price>,
 }
@@ -147,6 +153,11 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
     let mut models = Vec::new();
     let mut unpriced = Vec::new();
     for model in &provider.models {
+        if model.most_tokens_per_picture == Some(0) {
+            return Err(invalid(
+                "a picture is never free: leave most_tokens_per_picture out, and the model gets none",
+            ));
+        }
         let (input, output) = match &model.price {
             // What runs on this computer has no price. A server elsewhere has one, and nobody has said it.
             None if is_local => (0, 0),
@@ -164,8 +175,8 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
             input_micro_usd_per_million: input,
             output_micro_usd_per_million: output,
             max_output_tokens: model.max_output_tokens.unwrap_or(CAREFUL_OUTPUT),
-            // Nobody has said how much a picture costs with it, so none is sent.
-            most_tokens_per_image: None,
+            // The owner says it, also for a model on this computer. Where nobody has said it, no picture is sent.
+            most_tokens_per_image: model.most_tokens_per_picture,
         });
     }
     let endpoint = |path: &str, class| Endpoint {
@@ -294,8 +305,12 @@ mod tests {
     fn the_file_of_the_command_line_is_read_with_every_member_that_it_may_have() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("config")).unwrap();
+        let mut with_pictures = remote(&json!({}));
+        with_pictures["models"][0]["context_window"] = json!(200_000);
+        with_pictures["models"][0]["most_tokens_per_picture"] = json!(1_600);
+        with_pictures["models"][0]["efforts"] = json!(["low", "high"]);
         let file = json!({
-            "default": "cloud/big", "providers": [remote(&json!({}))], "ask_ports": [11434],
+            "default": "cloud/big", "providers": [with_pictures], "ask_ports": [11434],
             "routing": {"models": ["cloud/big"], "local_only": false, "prefer": "economy"},
         });
         let empty = json!({"default": null, "providers": [remote(&json!({}))], "routing": null, "ask_ports": null});
@@ -313,6 +328,26 @@ mod tests {
         assert!(granted.is_local && granted.grant.secret.is_none());
         assert_eq!(granted.grant.models[0].input_micro_usd_per_million, 0);
         assert_eq!(granted.url("v1/messages"), "http://127.0.0.1:9/v1/messages");
+    }
+
+    /// Also for a model on this computer, which costs no money: the limits of tokens count its pictures.
+    #[test]
+    fn no_picture_goes_to_a_model_of_which_nobody_has_said_what_one_costs() {
+        let here = |model: Value| {
+            let local = json!({"id": "here", "dialect": "openai", "base_url": "http://127.0.0.1:9", "models": [model]});
+            of(local).map(|granted| granted.grant.models[0].most_tokens_per_image)
+        };
+        assert_eq!(here(json!({"id": "m"})).unwrap(), None);
+        assert_eq!(
+            here(json!({"id": "m", "most_tokens_per_picture": null})).unwrap(),
+            None
+        );
+        assert_eq!(
+            here(json!({"id": "m", "most_tokens_per_picture": 1_600})).unwrap(),
+            Some(1_600)
+        );
+        let error = here(json!({"id": "m", "most_tokens_per_picture": 0})).unwrap_err();
+        assert_eq!(error.code, "ERR_SETTINGS_INVALID");
     }
 
     #[test]

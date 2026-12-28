@@ -455,6 +455,8 @@ describe("the terminal", () => {
     const { screen } = at.terminal;
     expect(at.said).toEqual(["suspend"]);
     expect([screen.isAlternate, screen.isCursorOn, [...screen.modes]]).toEqual([false, true, []]);
+    // Nobody comes back in the same moment.
+    await settle();
     at.wakes();
     await settle();
     expect(screen.isAlternate).toBe(true);
@@ -466,6 +468,85 @@ describe("the terminal", () => {
     at.screen.stop();
     at.wakes();
     expect(screen.isAlternate).toBe(false);
+  });
+
+  it("lends the terminal to the person's own editor, also while a task works, and has its words afterwards", async () => {
+    const at = await opened();
+    at.desk.task = HERE;
+    at.terminal.types("μισή");
+    at.terminal.type("\u0007");
+    const { screen } = at.terminal;
+    expect(at.said).toEqual(["edit μισή"]);
+    expect([screen.isAlternate, screen.isCursorOn, [...screen.modes]]).toEqual([false, true, []]);
+    // What works goes on. A question of it comes with the screen, and Ctrl-C was typed for the editor.
+    const answers = ask(at);
+    at.view.note("κάτι έγινε");
+    at.screen.interrupt();
+    await settle(3_000);
+    expect([answers, screen.isAlternate]).toEqual([[], false]);
+    expect(at.said).toEqual(["edit μισή"]);
+    at.wrote({ text: "ολόκληρη\nσε δύο γραμμές" });
+    await settle();
+    expect(screen.isAlternate).toBe(true);
+    for (const part of ["ολόκληρη", "σε δύο γραμμές", "κάτι έγινε", "rm -rf δοκιμή"])
+      expect(screen.text).toContain(part);
+    // The question has the keys now, and no editor may cover it.
+    at.terminal.type("\u0007");
+    await settle();
+    expect(at.said).toHaveLength(1);
+    expect(screen.text).toContain("answer the question first");
+    expect(answers).toEqual([]);
+  });
+
+  it("keeps the words when the editor did not work, and is not drawn again when the program has ended", async () => {
+    const at = await opened();
+    at.terminal.types("μισή πρόταση");
+    at.terminal.type("\u0007");
+    at.wrote({ why: "the editor has ended with exit 1" });
+    await settle();
+    expect(at.terminal.screen.text).toContain("μισή πρόταση");
+    expect(at.terminal.screen.text).toContain("ended with exit 1");
+    at.terminal.type("\u0007");
+    at.screen.stop();
+    expect(at.said.at(-1)).toBe("the editor is ended");
+    at.wrote({ text: "αργά" });
+    await settle();
+    expect(at.terminal.screen.isAlternate).toBe(false);
+  });
+
+  it("finds what was typed before by a few words of it, and each further press goes back", async () => {
+    const at = await opened();
+    const { screen } = at.terminal;
+    at.terminal.types("Έλεγχος τώρα");
+    at.terminal.type(KEY.enter);
+    at.terminal.types("ελεγχο");
+    at.terminal.type("\u0012");
+    await settle();
+    expect(screen.text).toContain("Έλεγχος τώρα");
+    expect(screen.text).toContain("1 of 3 with “ελεγχο”");
+    at.terminal.type("\u0012");
+    await settle();
+    expect(screen.text).toContain("Διόρθωσε τον έλεγχο");
+    at.terminal.type("\u0012");
+    await settle();
+    at.terminal.type("\u0012");
+    await settle();
+    expect(screen.text).toContain("Τι κάνει ο Έλεγχος;");
+    expect(screen.text).toContain("that was the oldest one");
+    // Another word begins another search.
+    at.terminal.types(" xyz");
+    at.terminal.type("\u0012");
+    await settle();
+    expect(screen.text).toContain("Τι κάνει ο Έλεγχος; xyz");
+    expect(screen.text).toContain("nothing that you have typed here");
+    expect(at.said).toEqual(["submit Έλεγχος τώρα"]);
+    // Whoever types on before the record has answered keeps their words.
+    at.terminal.type("\u0003");
+    at.terminal.types("build");
+    at.terminal.type("\u0012", "!");
+    await settle();
+    expect(screen.text).toContain("build!");
+    expect(screen.text).not.toContain("Fix the build");
   });
 
   it("stays when a task works in it, because the task would be lost", async () => {

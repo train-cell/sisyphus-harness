@@ -7,6 +7,7 @@ import type { ContractTypes, EffectIntent, JsonValue } from "@harness/protocol";
 import type { ToolShape } from "../checks/arguments.ts";
 import type { JobEnd } from "../jobs/report.ts";
 import type { EffectRef } from "../kernel/run-store.ts";
+import type { ShownPicture } from "./pictures.ts";
 
 export type TaskContract = ContractTypes["TaskContract"];
 export type AcceptanceCheck = ContractTypes["AcceptanceCheck"];
@@ -76,6 +77,8 @@ export interface ToolOutcome {
    */
   readonly effect?: "done" | "none" | "unknown";
   readonly facts?: WorkFacts;
+  /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
+  readonly pictures?: readonly ShownPicture[];
 }
 
 export interface ToolHost {
@@ -112,7 +115,10 @@ export interface CheckRunner {
 }
 
 /** What the program has to say since the last question, oldest first. Each text is given out once. The words of a person come with the inbox. */
-export type Steering = () => Promise<readonly string[]>;
+export type Steering = () => Promise<readonly Told[]>;
+
+/** What the program says: words, and pictures beside them when it has some. */
+export type Told = string | { readonly text: string; readonly pictures?: readonly ShownPicture[] };
 
 /** A message that waits in the record for this run. */
 export interface WaitingMessage {

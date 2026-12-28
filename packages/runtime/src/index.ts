@@ -44,7 +44,7 @@ export {
   type SnapshotOptions,
   withSnapshots,
 } from "./interaction/snapshots.ts";
-export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export { ASIDE, type Said, SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
@@ -106,6 +106,7 @@ export {
   leadTask,
   TaskOver,
 } from "./loop/lead-task.ts";
+export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
@@ -122,6 +123,7 @@ export type {
   StreamPiece,
   StreamWatch,
   TaskContract,
+  Told,
   ToolCall,
   ToolGate,
   ToolHost,
@@ -152,7 +154,14 @@ export {
   type CredentialRequest,
   Secret,
 } from "./providers/credentials.ts";
-export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export {
+  EFFORT_LEVELS,
+  effortFor,
+  effortsIn,
+  isEffort,
+  type TakenEffort,
+} from "./providers/effort.ts";
+export type { Effort, ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,
   estimateTokens,

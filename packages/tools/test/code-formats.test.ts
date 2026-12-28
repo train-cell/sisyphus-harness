@@ -58,6 +58,24 @@ describe("anchors", () => {
     );
   });
 
+  // Seen live on 2026-12-28: a model copied the whole line that `read` had shown, twice.
+  it("may be written with the line that stands behind them, as read showed it", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, intel, root } = at;
+    const [one = "", two = ""] = await marksOf(at);
+    const [first = "", second = ""] = TEXT.split("\n");
+    const values = (after: string) => ({
+      ...{ path: "a.txt", digest: digest(TEXT) },
+      edits: [{ after, text: "νέα" }],
+    });
+    // The signs of one line with the text of another say two things.
+    const mixed = await call("edit", values(`${one}|${second}`));
+    expect([mixed.code, read(root, "a.txt"), intel.edits]).toEqual(["ERR_EDIT_INVALID", TEXT, []]);
+    expect((await call("edit", values(`${two}|${second}`))).ok).toBe(true);
+    expect(intel.edits).toEqual([[{ op: "insert_after", at: two, text: "νέα" }]]);
+    expect(read(root, "a.txt").split("\n").slice(0, 3)).toEqual([first, second, "νέα"]);
+  });
+
   it("without a clear place write nothing, and the program is not even asked", async () => {
     const at = await edited("anchored", TEXT);
     const { call, intel, root } = at;

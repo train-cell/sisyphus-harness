@@ -15,6 +15,8 @@ export type Wish =
   | { readonly kind: "leave"; readonly path: string }
   | { readonly kind: "only"; readonly path: string }
   | { readonly kind: "language"; readonly language: Language }
+  /** The language of the comments in the code. */
+  | { readonly kind: "comments"; readonly language: Language }
   | { readonly kind: "at_most"; readonly count: number; readonly unit: Unit };
 
 // ---- words
@@ -115,6 +117,8 @@ function nameBefore(words: readonly Word[], at: number, greek: boolean): string 
 export function wishesIn(words: readonly Word[]): Wish[] {
   const greek = words.some((word) => word.kind === "word" && isGreek(word.text));
   const wishes: Wish[] = [];
+  const comments = commentLanguageIn(words);
+  if (comments !== null) return [{ kind: "comments", language: comments }];
   const language = languageIn(words);
   if (language !== null) return [{ kind: "language", language }];
   for (const [at, word] of words.entries()) {
@@ -147,6 +151,39 @@ function languageIn(given: readonly Word[]): Language | null {
   const other = words.slice(first + 1, Math.max(at - 1, first + 1)).some(canBeName);
   if (!(speaks && !other) && real.length > 2) return null;
   return lexicon.LANGUAGES[words[at]?.plain ?? ""] ?? null;
+}
+
+/**
+ * `Write the comments in Greek`, «τα σχόλια τα γράφουμε στα ελληνικά», `Greek comments`. It is about all comments of the project, so
+ * nothing is heard in a wish for one new comment, for the comments of one file, or for comments that somebody else has written.
+ */
+export function commentLanguageIn(given: readonly Word[]): Language | null {
+  const words = withoutOtherLanguage(given).filter((word) => !isMark(word));
+  const at = words.findIndex((word) => is(word, lexicon.COMMENTS));
+  const spoken = words.findIndex((word) => lexicon.LANGUAGES[word.plain] !== undefined);
+  if (at < 0 || spoken < 0) return null;
+  const others = words.filter((_, index) => index !== spoken);
+  if (others.some((word) => lexicon.LANGUAGES[word.plain] !== undefined)) return null;
+  const isJoined = ["in", "στα"].includes(words[spoken - 1]?.plain ?? "");
+  if (!isJoined && spoken !== at - 1) return null;
+  const isRefused = words.some(
+    (word, index) =>
+      is(word, lexicon.FORBIDS) ||
+      (index > 0 && is(word, lexicon.NOT)) ||
+      is(word, lexicon.DROP) ||
+      is(word, lexicon.NEW) ||
+      word.kind === "name" ||
+      isPath(word),
+  );
+  if (isRefused) return null;
+  const between = words.slice(Math.min(at, spoken) + 1, Math.max(at, spoken));
+  if (between.some((word) => /^(?:απαντ|μιλα)/u.test(word.plain) || word.plain === "answer"))
+    return null;
+  // `The comments of our users are in Greek` is no word about the code.
+  const next = words[at + 1];
+  if (!is(next, lexicon.OF)) return lexicon.LANGUAGES[words[spoken]?.plain ?? ""] ?? null;
+  const owner = words.slice(at + 2).find((word) => !is(word, lexicon.ARTICLES));
+  return is(owner, lexicon.CODE) ? (lexicon.LANGUAGES[words[spoken]?.plain ?? ""] ?? null) : null;
 }
 
 /** `…, not English`, `…, όχι στα αγγλικά` adds nothing to the language that is wanted. */

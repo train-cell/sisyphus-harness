@@ -7,6 +7,7 @@ import type {
   AssistantMessage,
   AssistantMessageEvent,
   AssistantMessageEventStream,
+  Message,
   ToolCall,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
@@ -14,12 +15,14 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { type CheckedAnswer, type CheckedCall, checkAnswer } from "../checks/answer.ts";
 import type { ToolShape } from "../checks/arguments.ts";
 import type { Clock } from "../clock.ts";
+import { boundTo, signedIn, without } from "../providers/bound.ts";
 import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../providers/types.ts";
 import {
   type AttemptFailure,
   classify,
   type RetryRule,
   type SharedRetries,
+  THINKING_NOT_TAKEN,
   waitBeforeRetry,
 } from "../retry/policy.ts";
 import type { StreamPiece } from "./ports.ts";
@@ -62,6 +65,10 @@ export interface ModelCall {
    * budget, so that nobody holds back money while others work. False when the run is over meanwhile.
    */
   readonly mayBegin: () => Promise<boolean>;
+  /** The conversation as it goes out: the record has only the names of its pictures. */
+  readonly filled: (messages: readonly Message[]) => Promise<Message[]>;
+  /** The signatures of the thinking that the provider has refused in this run. It is not sent again. */
+  readonly notTaken: Set<string>;
   /** For every attempt, when its body is written: takes the budget for it. Null when a limit leaves none, and then the run is over. */
   readonly admit: ModelRequest["admit"];
   /** Gives each attempt somebody who reads along. True: nobody wants the rest of the answer, and what came of it is taken back. */
@@ -86,8 +93,9 @@ export function streamAnswer(
   const out = createAssistantMessageEventStream();
   let last: AssistantMessage | null = null;
   // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
-  const asked: TranscriptContext = { ...context, messages: [...context.messages] };
+  const before = [...context.messages];
   const work = async () => {
+    const messages = await call.filled(before);
     let started = false;
     for (let made = 1; ; made += 1) {
       const hasPlace = !signal.aborted && (await call.mayBegin());
@@ -98,7 +106,7 @@ export function streamAnswer(
       const startedMs = call.clock.now();
       const attempt = call.adapter.stream({
         ...call.request,
-        context: asked,
+        context: { ...context, messages: without(messages, call.notTaken) },
         signal: AbortSignal.any([signal, quiet.signal]),
         admit: async (weight) => {
           try {
@@ -160,7 +168,9 @@ export function streamAnswer(
       if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
         if (wire.tooLarge) return finish(call, out, withoutContent(last), attempt);
         const failure = classify(attempt, last.errorMessage ?? "", stoodStill);
-        const wait = waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
+        const wait = leavesOut(call, failure, messages)
+          ? 0
+          : waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
         if (wait === null) {
           call.onFailure(failure);
           return end(out, last, "error");
@@ -182,6 +192,14 @@ export function streamAnswer(
     end(out, last ?? emptyMessage(call), "aborted");
   });
   return out;
+}
+
+/** The thinking of before stays away from now on. False when there was none in the request, so that it would fail the same way again. */
+function leavesOut(call: ModelCall, failure: AttemptFailure, sent: readonly Message[]): boolean {
+  if (failure.reason !== THINKING_NOT_TAKEN) return false;
+  const news = signedIn(sent).filter((signature) => !call.notTaken.has(signature));
+  for (const signature of news) call.notTaken.add(signature);
+  return news.length > 0 && call.shared.take();
 }
 
 /** The vendor adapter passes on whatever a strange server sent as a piece of text. Everybody after it relies on text. */
@@ -229,7 +247,7 @@ export function readAnswer(
   tools: ModelCall["tools"],
   turn: number,
 ): { readonly message: AssistantMessage; readonly checked: CheckedAnswer } {
-  const message = withWholeText(given);
+  const message = boundTo(withWholeText(given), attempt.stoodBefore());
   const checked = checkAnswer(attempt.wire(), tools, sayableIn(message));
   return { message: asWritten(message, checked, turn), checked };
 }

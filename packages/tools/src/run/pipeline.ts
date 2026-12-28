@@ -279,9 +279,11 @@ export class Pipeline {
     const { hooks, contract } = this.#options;
     if (hooks?.after === undefined) return;
     const input = hookInput("PostToolUse", contract, prepared.tool, prepared.values);
+    // A hook gets words. The name of a picture stands in them.
+    const { pictures: _seen, ...told } = outcome;
     try {
       // Copies, because these hooks may keep and change what they get.
-      await hooks.after(structuredClone(input), structuredClone(outcome), signal, prepared.callId);
+      await hooks.after(structuredClone(input), structuredClone(told), signal, prepared.callId);
     } catch {
       // intentionally ignored: these hooks only look (plan H5), and `packages/hooks` writes down which one failed
     }

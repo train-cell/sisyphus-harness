@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
-import type { ModelRequest, Price, ProviderAdapter } from "../../src/providers/types.ts";
+import type { ModelInfo, ModelRequest, Price, ProviderAdapter } from "../../src/providers/types.ts";
 import { highestCost } from "../../src/providers/weight.ts";
 import { classify } from "../../src/retry/policy.ts";
 import { proxyTo } from "../support/kernel-proxy.ts";
@@ -27,6 +27,7 @@ import {
   request,
   says,
   type TestDialect,
+  testModel,
   text,
 } from "../support/replay.ts";
 
@@ -76,13 +77,18 @@ async function through(
   url: string,
   price?: typeof PRICE,
   appHome = at.home,
+  picture?: number,
 ): Promise<ProviderAdapter> {
   count += 1;
   const provider = {
     ...{ id: "cloud", dialect, secret: "cloud-key" },
     base_url: dialect === "openai" ? `${url}/v1` : url,
     models: [
-      { id: "replay-model", max_output_tokens: 4_096, ...(price === undefined ? {} : { price }) },
+      {
+        ...{ id: "replay-model", max_output_tokens: 4_096 },
+        ...(price === undefined ? {} : { price }),
+        ...(picture === undefined ? {} : { most_tokens_per_picture: picture }),
+      },
     ],
   };
   const path = join(at.home, "config", "models.json");
@@ -268,6 +274,78 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
         expect(byTokens?.message).toContain("tokens");
       }
     expect(server.seen).toHaveLength(2 * texts.length);
+  });
+
+  it("weighs a picture as the kernel does, and sends none to a model of which nobody has said what one costs", async () => {
+    await writeFile(
+      join(at.home, "config", "limits.json"),
+      JSON.stringify({ day: { max_cost_usd: null } }),
+      { mode: 0o600 },
+    );
+    const data = "QUJD".repeat(5_000);
+    const picture = { type: "image" as const, mimeType: "image/png", data };
+    const words = { type: "text" as const, text: "Τι δείχνει;" };
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
+    const asks: Message = {
+      ...{ role: "assistant", api: "openai-completions", provider: "cloud", model: "replay-model" },
+      content: [{ type: "toolCall", id: "c1", name: "tool_0", arguments: { path: "a.png" } }],
+      usage: { ...usage, cost: { ...usage, total: 0 } as never },
+      ...{ stopReason: "toolUse", timestamp: 2 },
+    };
+    const talks: Message[][] = [
+      [{ role: "user", content: [words, picture, picture], timestamp: 1 }],
+      [
+        { role: "user", content: "Δες το.", timestamp: 1 },
+        asks,
+        {
+          ...{ role: "toolResult", toolCallId: "c1", toolName: "tool_0", isError: false },
+          ...{ content: [words, picture, picture], timestamp: 3 },
+        },
+      ],
+    ];
+    const server = await rawServer({ body: ANSWER[dialect] });
+    const asked = async (
+      adapter: ProviderAdapter,
+      messages: Message[],
+      model: ModelInfo,
+      less: Partial<typeof NOTHING> = {},
+    ) => {
+      const { tokens: fewer, micro } = { ...NOTHING, ...less };
+      const attempt = adapter.stream({
+        ...request("", { maxOutputTokens: 300, model }),
+        context: normalizeContext({ systemPrompt: "Είσαι βοηθός.", messages, tools: TOOLS }),
+        admit: async ({ tokens, mostInputTokens }) => ({
+          chargeId: await reserve({
+            tokens_high: tokens + 300 - fewer,
+            cost_usd_high: highestCost(INFO, mostInputTokens, 300) - micro / 1e6,
+          }),
+          maxOutputTokens: 300,
+        }),
+      });
+      await read(attempt);
+      return attempt.refused();
+    };
+    const last = () => server.seen.at(-1)?.body ?? "";
+    const times = (text: string) => last().split(text).length - 1;
+
+    const sees = { ...testModel, mostTokensPerPicture: 1_600 };
+    const adapter = await through(dialect, server.url, PRICE, at.home, 1_600);
+    for (const messages of talks) {
+      expect(await asked(adapter, messages, sees)).toBeNull();
+      expect(times(data)).toBe(2);
+      for (const less of [{ micro: 1 }, { tokens: 1 }])
+        expect(await asked(adapter, messages, sees, less)).toMatchObject({ code: "ERR_DENIED" });
+    }
+    expect(server.seen).toHaveLength(talks.length);
+
+    const blind = await through(dialect, server.url, PRICE);
+    for (const messages of talks) {
+      expect(await asked(blind, messages, testModel)).toBeNull();
+      expect(times(data)).toBe(0);
+      // The kernel reads the file itself. A runtime that says something else about the model gets nothing out.
+      expect(await asked(blind, messages, sees)).toMatchObject({ code: "ERR_DENIED" });
+    }
+    expect(server.seen).toHaveLength(2 * talks.length);
   });
 
   it("sends nothing without a reservation, and a used one pays for no second request", async () => {

@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { shortId } from "../src/runs.ts";
 import { submit } from "../src/work/begin.ts";
-import { cutOff } from "./support/cut-off.ts";
+import { cutOff, startRun } from "./support/cut-off.ts";
 import { twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -67,6 +67,22 @@ describe("resume", () => {
     expect((await answers()).answers.filter(({ used_at }) => used_at !== null)).toHaveLength(1);
     // Nothing goes on waiting for a person when nobody hears the answer any more.
     await expect.poll(async () => (await answers()).questions, { timeout: 5_000 }).toEqual([]);
+  });
+
+  it("waits for the few seconds in which the kernel still thinks that the killed program lives", async () => {
+    await shop.scene([bash("touch x"), says(text("Συνέχισα."))]);
+    const { child, gone } = startRun(shop, "Φτιάξε το x");
+    await shop.questionCode();
+    child.kill("SIGKILL");
+    await gone;
+    const done = await shop.cli(["resume", "last"]);
+    expect([done.exit, done.err]).toEqual([
+      0,
+      expect.stringMatching(
+        /somebody works on this run, or has just left it.*an old question is closed/s,
+      ),
+    ]);
+    expect(done.out).toContain("Συνέχισα.");
   });
 
   it("writes down one more decision when the person names another model on the way", async () => {

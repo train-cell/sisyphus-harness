@@ -27,14 +27,17 @@ export const WRITE_TAKEN = "ERR_WRITE_TAKEN";
 /** The kernel gives a run away five seconds after its worker is gone, and a command that is stopped has a few seconds to end. */
 const GONE_MS = 20_000;
 const LOOK_EVERY_MS = 500;
+/** So long a person waits who goes on with a run: its program may have been killed a moment ago, or somebody may really work on it. */
+export const JUST_LEFT_MS = 7_000;
 
 /** Asks again while the kernel says that somebody who is gone still holds what is asked for. After that time its refusal is the answer. */
 export async function whenGone<T>(
   code: string,
   ask: () => Promise<T>,
   signal: AbortSignal,
+  longestMs = GONE_MS,
 ): Promise<T> {
-  const giveUp = Date.now() + GONE_MS;
+  const giveUp = Date.now() + longestMs;
   for (;;) {
     try {
       return await ask();

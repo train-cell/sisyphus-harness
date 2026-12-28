@@ -24,6 +24,7 @@ import {
   type ModelsFile,
   type ProviderSettings,
 } from "../models/settings.ts";
+import { count } from "../show/look.ts";
 
 /** What a model gets of which nobody has said how much it can read. Most local servers cut a longer request without a word. */
 const CAREFUL_WINDOW = 32_768;
@@ -41,6 +42,8 @@ export interface ChosenModel {
   readonly privacy: ContractTypes["PrivacyRule"];
   /** What the person should know before the run. */
   readonly notes: readonly string[];
+  /** What the owner could say about it once. A conversation that goes on has said it already. */
+  readonly hint: string | null;
 }
 
 export function chooseModel(file: ModelsFile, wanted: string | undefined): ChosenModel {
@@ -93,8 +96,10 @@ function modelOf(
   const real = facts?.context_window ?? null;
   const window = Math.min(said ?? real ?? CAREFUL_WINDOW, real ?? Number.POSITIVE_INFINITY);
   const notes: string[] = [];
-  if (said === null && real === null)
-    notes.push(`nobody has said how much ${name} can read at once, so it gets ${window} tokens`);
+  const hint =
+    said === null && real === null
+      ? `nobody has said how much ${name} can read at once, so it gets ${count(window, "token")}. Whoever knows it says it once: ${BRAND.command} models add ${provider.id} ${model.id} --window N`
+      : null;
   if (said !== null && window < said)
     notes.push(`the server gives ${name} ${window} tokens and not ${said}, so it gets ${window}`);
   if (!isLocal)
@@ -102,14 +107,16 @@ function modelOf(
   if (isLoopback(new URL(provider.base_url)) && !isLocal && model.price === null)
     notes.push(`no price is known for ${name}, so its cost cannot be limited, only its tokens`);
   const privacy = { local_only: isLocal, allowed_providers: [provider.id] };
-  return { name, provider, info: infoOf(model, window), isLocal, privacy, notes };
+  return { name, provider, info: infoOf(model, window), isLocal, privacy, notes, hint };
 }
 
 function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
-  const { price } = model;
+  const { price, efforts, most_tokens_per_picture: picture } = model;
   return {
     id: model.id,
     contextWindow,
+    ...(picture === null ? {} : { mostTokensPerPicture: picture }),
+    ...(efforts === null ? {} : { efforts }),
     maxOutputTokens: Math.min(
       model.max_output_tokens ?? CAREFUL_OUTPUT,
       Math.floor(contextWindow / 2),

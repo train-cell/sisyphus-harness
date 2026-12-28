@@ -6,10 +6,12 @@ import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
 import { checkChanges } from "../commands/check-changes.ts";
+import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
 import { flags } from "../commands/flags.ts";
 import { history } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
+import { init } from "../commands/init.ts";
 import { explain, inspect } from "../commands/inspect.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
@@ -22,8 +24,10 @@ import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
+import { aside } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { retry, rewindHere } from "./once-again.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
 export interface Slash {
@@ -45,6 +49,8 @@ const ACT_WORDS: Readonly<Record<Act, string>> = {
   suspend: "back to the shell, when no task works here",
   changes: "opens or closes what was changed",
   leave: "leaves, when the line is empty",
+  editor: "opens your words in your own editor (VISUAL or EDITOR)",
+  earlier: "looks for the words of the line in what you have typed before",
 };
 
 function keysText(keys: Readonly<Record<Act, string>>): string {
@@ -95,6 +101,12 @@ export const SLASH: readonly Slash[] = [
     takes: "[PROVIDER/MODEL]",
     summary: "the model of the next tasks of this conversation",
     run: (desk, words) => acts.model(desk, words),
+  },
+  {
+    name: "effort",
+    takes: "[low | medium | high | xhigh | max | auto]",
+    summary: "how much the model works on each answer of the next tasks",
+    run: (desk, words) => acts.effort(desk, words),
   },
   {
     name: "prefer",
@@ -202,6 +214,48 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => acts.forkOf(desk, words),
   },
   {
+    name: "rewind",
+    takes: "[--turn N] [--yes]",
+    summary: "the files as they were before the task on the screen",
+    run: rewindHere,
+  },
+  {
+    name: "init",
+    takes: "[--yes]",
+    summary: "an AGENTS.md out of what the files of the project say: shown first",
+    run: (desk, words) => acts.page(desk, init, words),
+  },
+  {
+    name: "aside",
+    takes: "WORDS",
+    summary: "ask something beside the task: no tool, and nothing of it stays in the conversation",
+    run: (desk, _words, rest) => aside(desk, rest),
+  },
+  {
+    name: "retry",
+    takes: "[--yes | --keep]",
+    summary: "the same words once more, from before the task on the screen",
+    run: retry,
+  },
+  {
+    name: "status",
+    takes: "",
+    summary: "where you are, what the next task may do, what is left and what waits",
+    run: acts.status,
+  },
+  {
+    name: "session",
+    takes: "NAME | ID",
+    summary: "go on with another conversation: /sessions shows them",
+    run: (desk, _words, rest) => acts.goTo(desk, rest),
+  },
+  {
+    name: "name",
+    takes: "[NAME | --remove]",
+    summary: "what you call this conversation",
+    run: (desk, _words, rest) => acts.name(desk, rest),
+  },
+  {
     name: "new",
     takes: "",
     summary: "begin another conversation",
@@ -230,6 +284,31 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => decide.reject(desk, words),
   },
   page(sessions),
+  {
+    name: "context",
+    takes: "",
+    summary: context.summary,
+    from: context,
+    run: (desk) => acts.contextOfTalk(desk),
+  },
+  {
+    name: "compact",
+    takes: "",
+    summary: "a summary in the place of the oldest messages, before the next request",
+    run: (desk) => acts.compact(desk),
+  },
+  {
+    name: "copy",
+    takes: "[N]",
+    summary: "the last answer into the clipboard, or the one N answers back",
+    run: (desk, words) => acts.copy(desk, words),
+  },
+  {
+    name: "export",
+    takes: "[FILE]",
+    summary: "this conversation as a text to read, on a page or into a new file",
+    run: (desk, _words, rest) => acts.exportTalk(desk, rest),
+  },
   pageOfRun(review),
   page(checkChanges, "check"),
   pageOfRun(explain),
@@ -297,7 +376,7 @@ export function asTyped(text: string): string {
       const typed = name === undefined ? undefined : TYPED.get(name);
       return typed === undefined ? whole : `/${typed}${said.slice(name?.length)}`;
     })
-    .replace(/(?<!\S)--(project|mode|model|prefer|until|budget)\b(?!-)/g, "/$1");
+    .replace(/(?<!\S)--(project|mode|model|effort|prefer|until|budget)\b(?!-)/g, "/$1");
 }
 
 export interface OwnText {

@@ -4,11 +4,11 @@
  * an unclear message is noted, and nothing is made of it.
  */
 import type { Round } from "./history.ts";
-import { holds, languageOf, names, placesOf, placesOfWork } from "./judge.ts";
+import { holds, languagesOfComments, names, placesOf, placesOfWork } from "./judge.ts";
 import type { Expectation, Lesson } from "./lesson.ts";
 import { type Reading, read, type Signal } from "./reading.ts";
 import type { Wish } from "./wishes.ts";
-import { endsOf, isGreek, sameRequest } from "./words.ts";
+import { endsOf, isGreek, languageOf, sameRequest } from "./words.ts";
 
 export type Verdict = "correction" | "unclear" | "none";
 
@@ -122,7 +122,10 @@ export function firstRequest(before: readonly Round[]): Round | null {
 
 /** These say by themselves that something was wrong. The others are also a part of new work: `… without tables`. */
 const isDirect = (wish: Wish): boolean =>
-  wish.kind === "swap" || wish.kind === "leave" || wish.kind === "language";
+  wish.kind === "swap" ||
+  wish.kind === "leave" ||
+  wish.kind === "language" ||
+  wish.kind === "comments";
 
 /** What the wish expects, with the places where the record goes against it. Both halves of a swap stay together. */
 function expectationsOf(wish: Wish, about: Round): Expectation[][] {
@@ -148,6 +151,10 @@ function expectationsOf(wish: Wish, about: Round): Expectation[][] {
       return languageOf(about.answer) === null
         ? []
         : [[{ kind: "answers_in", language: wish.language }]];
+    case "comments":
+      return languagesOfComments(about).length === 0
+        ? []
+        : [[{ kind: "comments_in", language: wish.language }]];
     case "at_most":
       return [[{ kind: "at_most", count: wish.count, unit: wish.unit }]];
   }
@@ -156,6 +163,10 @@ function expectationsOf(wish: Wish, about: Round): Expectation[][] {
 /** The request itself named what the person now does not want. That is another mind and no mistake. */
 function wasAskedFor(wish: Wish, request: string): boolean {
   if (wish.kind === "swap" || wish.kind === "without") return names(request, wish.avoid);
+  if (wish.kind === "comments") {
+    const asked = read(request).wishes;
+    return asked.some((one) => one.kind === "comments" && one.language !== wish.language);
+  }
   return wish.kind === "leave" && names(request, wish.path);
 }
 

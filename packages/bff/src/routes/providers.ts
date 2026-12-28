@@ -158,6 +158,8 @@ export function providerRoutes(app: App, server: Server): void {
           model: model.id,
           context_window: model.context_window,
           max_output_tokens: model.max_output_tokens,
+          most_tokens_per_picture: model.most_tokens_per_picture,
+          efforts: model.efforts,
           priced: model.priced,
         })),
       ),

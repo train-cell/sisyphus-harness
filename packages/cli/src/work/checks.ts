@@ -80,13 +80,19 @@ const isThere = (place: string): Promise<boolean> =>
   );
 
 /** The command with which this project is tested, or null when no file says so. */
-export async function testCommandOf(root: string): Promise<string | null> {
+export const testCommandOf = async (root: string): Promise<string | null> =>
+  (await testsOf(root))?.command ?? null;
+
+/** The same, with the file that says so. */
+export async function testsOf(
+  root: string,
+): Promise<{ readonly command: string; readonly file: string } | null> {
   const has: Has = (name) => isThere(join(root, name));
   for (const { file, command } of KNOWN) {
     if (!(await has(file))) continue;
     try {
       const found = await command(await readFile(join(root, file), "utf8"), has);
-      if (found !== null) return found;
+      if (found !== null) return { command: found, file };
     } catch {
       // intentionally ignored: a file that cannot be read says nothing about tests, and the next one may
     }

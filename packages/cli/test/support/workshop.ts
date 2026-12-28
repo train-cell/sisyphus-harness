@@ -1,6 +1,13 @@
 /** A kernel of its own, a project with one commit and a model that says exactly what a test wants. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ReplayServer, ReplayServerOptions } from "@harness/testkit";
 import {
@@ -74,6 +81,8 @@ export class Workshop {
       // The kernel of these tests is started by the test, which gives it its own quiet folder beside the home (`startKernel`),
       // so `sensors` writes there. This folder is for a kernel that a CLI process starts; it is idle, so the load of the machine
       // that runs the tests decides nothing.
+      // No test writes into the clipboard of the person at this computer.
+      HARNESS_COPY_PROGRAM: "",
       HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
@@ -139,6 +148,14 @@ export class Workshop {
 
   models(file: unknown): void {
     writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
+  }
+
+  /** The owner says of the model of this scene what one picture costs at most. Null: it gets none. */
+  sees(tokens: number | null): void {
+    const file = JSON.parse(readFileSync(join(this.at.home, "config", "models.json"), "utf8"));
+    const [provider] = file.providers;
+    provider.models = [{ ...provider.models[0], most_tokens_per_picture: tokens }];
+    this.models(file);
   }
 
   /** Makes the machine the kernel sees busy (little memory free, a high load) or idle again, without a new kernel. */

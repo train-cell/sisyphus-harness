@@ -27,6 +27,8 @@ const MOST_ENDED: usize = 16;
 const MOST_WAITING: usize = 4 << 20;
 /// A worker that is there asks again long before this.
 const FORGOTTEN: Duration = Duration::from_secs(60);
+/// How often a call that waits for an answer looks whether its worker is still there.
+const LOOK: Duration = Duration::from_millis(250);
 /// How long the end of a request can still be asked about.
 const REMEMBERED: Duration = Duration::from_secs(120);
 /// So much of a refusal is read for its reason.
@@ -131,7 +133,8 @@ impl Flight {
     }
 
     /// The next part of the answer. It waits until there is one, until the end, or so long.
-    pub fn take(&self, most: usize, wait: Duration) -> Piece {
+    /// A worker that was killed waits no more, and then nothing is taken out: it may come back within its grace.
+    pub fn take(&self, most: usize, wait: Duration, is_gone: &dyn Fn() -> bool) -> Piece {
         let deadline = Instant::now() + wait;
         let mut state = locked(&self.state);
         loop {
@@ -140,12 +143,12 @@ impl Flight {
             let has_news = !state.data.is_empty()
                 || state.end.is_some()
                 || (state.head.is_some() && !state.is_head_told);
-            if has_news || left.is_zero() {
+            if has_news || left.is_zero() || is_gone() {
                 break;
             }
             state = self
                 .changed
-                .wait_timeout(state, left)
+                .wait_timeout(state, left.min(LOOK))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
@@ -411,14 +414,15 @@ impl Flights {
             runs::get(ledger, run_id)
                 .is_ok_and(|run| runs::is_terminal(run.state) || run.lease_epoch != lease_epoch)
         };
+        // A worker that is killed stops and settles nothing, and its run can stay open for hours.
+        let now = Instant::now();
         for flight in flying {
             let is_forgotten = locked(&flight.state).asked.elapsed() >= FORGOTTEN;
-            if is_forgotten || is_over(&flight.run_id, flight.lease_epoch) {
+            let is_lost = workers.lost(&flight.run_id, flight.lease_epoch, now);
+            if is_forgotten || is_lost || is_over(&flight.run_id, flight.lease_epoch) {
                 flight.stop();
             }
         }
-        // A worker that is killed settles nothing, and its run can stay open for hours.
-        let now = Instant::now();
         let own: Vec<(String, String, i64)> = locked(&self.1)
             .iter()
             .map(|(entry_id, own)| (entry_id.clone(), own.run_id.clone(), own.lease_epoch))
@@ -593,7 +597,7 @@ mod tests {
         let thread = thread::spawn(move || own.fly(|_| panic!("a mistake in the kernel")));
         assert!(thread.join().is_err());
         assert!(flight.has_ended());
-        let Piece { end, .. } = flight.take(1, Duration::ZERO);
+        let Piece { end, .. } = flight.take(1, Duration::ZERO, &|| false);
         assert_eq!(end.unwrap().unwrap_err().code, "ERR_INTERNAL");
     }
 }
