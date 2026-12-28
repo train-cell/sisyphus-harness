@@ -222,7 +222,10 @@ PARTS = {
     ),
     "a command that lowers the level of a model": Part(
         lambda: "bench lower" in commands(),
-        {"docs/guides/ABILITY.md": "There is no command for lowering yet"},
+        {
+            "docs/guides/ABILITY.md": "There is no command for lowering yet",
+            "docs/guides/ABILITY.el.md": "Δεν υπάρχει ακόμη εντολή για το χαμήλωμα",
+        },
     ),
     "a seal of the protected core": Part(
         lambda: (ROOT / "policy" / "RING0.sha256").exists(),

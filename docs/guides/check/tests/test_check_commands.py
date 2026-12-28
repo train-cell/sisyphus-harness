@@ -21,6 +21,13 @@ def test_an_option_that_the_help_does_not_show_is_a_problem(tmp_path: Path) -> N
     assert "--no-such-thing" in problems[0]
 
 
+def test_an_option_that_works_and_stands_in_no_help_is_a_problem(tmp_path: Path) -> None:
+    """The program takes this one for its own tests. A reader could look it up nowhere."""
+    problems = check_help(f"{NAME} daemon serve --look-ms 5\n", PROGRAM, tmp_path)
+
+    assert problems == [f"option --look-ms is not in the help of {NAME} daemon serve"]
+
+
 def test_a_command_that_the_program_does_not_have_is_a_problem(tmp_path: Path) -> None:
     problems = check_help(f"{NAME} frobnicate\n", PROGRAM, tmp_path)
 
