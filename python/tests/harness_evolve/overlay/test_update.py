@@ -263,8 +263,8 @@ def test_a_program_that_a_green_check_leaves_running_is_named_and_left_alone(
 def test_a_program_that_a_check_leaves_running_in_our_home_is_ended(
     place: Place, tmp_path: Path, ending: str
 ) -> None:
-    """A kernel that the demo has started works on for half an hour, in a home that goes with the
-    update. It has taken the name of its step out of its environment, and still has that home."""
+    """A program that starts others often gives them an environment of their own, with the home and
+    without what it does not know, such as the name of the step. That home goes with the update."""
     pid_file = tmp_path / "left.pid"
     waits = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(300)"
     starts = (

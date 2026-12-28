@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ STEPS: Final[tuple[tuple[str, tuple[str, ...], float], ...]] = (
 )
 _MOST_OUTPUT: Final = 64 << 20
 _GRACE_S: Final = 20.0
+_SETTLES_S: Final = 3.0
 _LAST_LINES: Final = 5
 # What the tools need to know of this computer. Everything else, such as a key or the home of the
 # harness, is none of their business.
@@ -115,7 +117,8 @@ class Trial:
     def check(self, tells: Callable[[str], None]) -> tuple[str, ...]:
         """Raises with the names of what failed. The folder stays then, for the person to look.
         A check may leave a program running that it started. With the home of this update in its
-        environment, as a kernel has it, it is ours and is ended, whatever the check has said.
+        environment it is ours and is ended, whatever the check has said, also when it was given
+        an environment without the name of the step.
         Nothing proves that when nobody can read its environment, so such a one is not ended: its
         number is returned, for the answer to name. Its working folder stands in our folder."""
         try:
@@ -126,8 +129,7 @@ class Trial:
                     raise Refused(code, name, str(self.folder), *why, *self._failed(name))
         finally:
             stop_recorded([], self.name, _GRACE_S)
-        there = find_marked(process_table(), self.name)
-        return tuple(str(one.pid) for one in (*there.ours, *there.suspected))
+        return tuple(_left_in(self.name))
 
     def _runs(
         self, name: str, words: tuple[str, ...], limit_s: float
@@ -250,12 +252,23 @@ def recorded(folder: Path) -> tuple[Identity, str] | None:
     return Identity(group, started, boot if isinstance(boot, str) else None), mark
 
 
+def _left_in(name: str) -> list[str]:
+    """The numbers of the programs that have to do with the folder of this name. One that was ended
+    a moment ago can still stand in the table, so what is there has a few seconds to go."""
+    end = time.monotonic() + _SETTLES_S
+    while True:
+        there = find_marked(process_table(), name)
+        left = [str(one.pid) for one in (*there.ours, *there.suspected)]
+        if not left or time.monotonic() > end:
+            return left
+        time.sleep(0.1)
+
+
 def _end_program(folder: Path) -> None:
     """Ends only what is proven to be ours: it has the recorded number and beginning, or the random
     name of the step in its environment. When anybody else stands in the folder, such as the person
     who looks at it, it stays."""
     if step := recorded(folder):
         stop_recorded([step[0]], step[1], _GRACE_S)
-    there = find_marked(process_table(), folder.name)
-    if left := [str(one.pid) for one in (*there.ours, *there.suspected)]:
+    if left := _left_in(folder.name):
         raise Refused("ERR_RECONCILE_LEFT", str(folder), *left)

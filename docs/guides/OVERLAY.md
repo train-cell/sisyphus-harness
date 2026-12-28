@@ -51,8 +51,7 @@ is never taken for a release.
    them stop the update. `--keep-own-ring0` keeps them, and a person has to say yes to that at a terminal: `--yes` is not enough.
 3. **Tried in a folder of its own**, `$APP_HOME/updates/…`: `scripts/setup.sh`, then `scripts/check.sh --full`, then a whole task with the `demo`.
    This fetches the libraries of the release, needs some gigabytes and can take hours. When a check fails, nothing here changes, the exit code is 1,
-   and you read which tests it was. What it said stays in that folder until you say yes to an update again. A program that the checks started and that still runs after them, such as a kernel of the `demo`, is
-   ended. When nothing proves that it came from there, because nobody can read the environment of some programs of macOS, it is left alone and the
+   and you read which tests it was. What it said stays in that folder until you say yes to an update again. A program that the checks started and that still runs after them is ended. When nothing proves that it came from there, because nobody can read the environment of some programs of macOS, it is left alone and the
    answer names its number.
    Ctrl-C ends what was started, and so does closing the window. When the command itself was killed, a check can go on alone until the next `overlay update` ends it.
    **These programs of the release run as you, and nothing holds them back.** Your keys are not in their environment, and the harness inside of the trial

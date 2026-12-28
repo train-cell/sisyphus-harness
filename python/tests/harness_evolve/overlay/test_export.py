@@ -91,7 +91,9 @@ def test_a_folder_that_leaves_is_searched_with_the_same_names_and_the_same_rules
     )  # fmt: skip
     told = json.loads(done.stdout)
     found = {(one["rule"], one["line"]) for one in told.get("more", {}).get("found", [])}
-    assert (done.returncode, found) == (1, {("owner-data", 1), ("email", 2)}), told
+    # The address of a colleague has the site of the person's own one in it.
+    expected = {("owner-data", 1), ("email", 2), ("owner-data", 2)}
+    assert (done.returncode, found) == (1, expected), told
     assert "Καρατζ" not in done.stdout + done.stderr
 
 
