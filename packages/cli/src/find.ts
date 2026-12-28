@@ -105,6 +105,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["rules, rules check", () => import("./commands/rules.ts")],
   ["config, config set", () => import("./commands/config.ts")],
   ["goal", () => import("./commands/goal.ts")],
+  ["tell", () => import("./commands/tell.ts")],
   ["report", () => import("./commands/report.ts")],
   ["demo", () => import("./commands/demo.ts")],
   ["evolve critic", () => import("./commands/critic.ts")],

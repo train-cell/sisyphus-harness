@@ -84,6 +84,8 @@ export class Task {
   readonly #ended = Promise.withResolvers<void>();
   #known: Begun | null = null;
   #isStopping = false;
+  /** What has still to be shown, in its order. Null: everything is. */
+  #late: Promise<void> | null = null;
   /** Something of a model has come. */
   #hasHeard = false;
   #before: Before | null = null;
@@ -139,7 +141,7 @@ export class Task {
         this.#options.view.goesOver(notice);
       },
       afterwards: (work) => this.#options.onAfterwards?.(work),
-      show: (event) => this.#show(event),
+      show: (event) => this.#inOrder(event),
       endText: () => undefined,
     };
   }
@@ -178,6 +180,30 @@ export class Task {
   async #folder(): Promise<string> {
     this.#keep ??= await mkdtemp(join(tmpdir(), `${BRAND.command}-`));
     return this.#keep;
+  }
+
+  /** Words from another terminal are read from the record first, and what comes after them waits for that. */
+  #inOrder(event: RunEvent): void {
+    if (this.#late === null && !this.#isFromElsewhere(event)) {
+      this.#show(event);
+      return;
+    }
+    const before = this.#late ?? Promise.resolve();
+    const late = before.then(async () => {
+      const told = await this.#options.kernel
+        .system()
+        .then((system) => this.#withWords(system, event))
+        // intentionally ignored: the record has the words, and the run has read them
+        .catch(() => event);
+      this.#show(told);
+      if (this.#late === late) this.#late = null;
+    });
+    this.#late = late;
+  }
+
+  #isFromElsewhere({ payload }: RunEvent): boolean {
+    const { role, delivers } = payload as { readonly role?: string; readonly delivers?: string };
+    return role === "steer" && !this.#options.view.waiting.some(({ id }) => id === delivers);
   }
 
   #show(event: RunEvent): void {
@@ -354,6 +380,7 @@ export class Task {
 
   /** The last look at the files of a run, and its receipt. */
   async #finish(): Promise<void> {
+    await this.#late;
     if (this.#known === null) return;
     const { view, kernel } = this.#options;
     const owner = await kernel.owner();
