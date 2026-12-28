@@ -21,12 +21,12 @@ import { EFFORT_LEVELS } from "./effort.ts";
 import { compatOf, habitsOf, withSignatures } from "./habits.ts";
 import { CLOSED_THINKING, withBoundReasoning } from "./reasoning.ts";
 import { ResponsesWire } from "./responses-wire.ts";
+import { isLoopback } from "./this-computer.ts";
 import {
   type Carrier,
   endpointUrl,
   type FetchFunction,
   guardedFetch,
-  isLoopback,
   NO_KEY,
   type SentRequest,
 } from "./transport.ts";

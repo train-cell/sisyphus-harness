@@ -3,10 +3,10 @@
  * request: extra headers, an organization, a base URL, a key. So the SDKs get no key and none of their headers is
  * sent. This `fetch` writes every header itself, sends only to the configured endpoint, and asks the broker for the key.
  */
-import { isIPv4 } from "node:net";
 import { BRAND } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import type { CredentialBroker } from "./credentials.ts";
+import { isLoopback, thisComputer, WRITE_IT_SO } from "./this-computer.ts";
 
 export type FetchFunction = typeof globalThis.fetch;
 
@@ -59,12 +59,6 @@ export interface TransportOptions {
   readonly fetch?: FetchFunction;
 }
 
-/** True for an address that never leaves this computer. */
-export function isLoopback(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  return host === "localhost" || host === "::1" || (isIPv4(host) && host.startsWith("127."));
-}
-
 /** The endpoint as a URL. Plain HTTP is only for this computer, and a URL never holds a password. */
 export function endpointUrl(baseUrl: string): URL {
   let url: URL;
@@ -76,6 +70,7 @@ export function endpointUrl(baseUrl: string): URL {
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
     throw new RuntimeError("ERR_ENDPOINT", "a base URL has no user, no query and no fragment");
   }
+  if (thisComputer(url.hostname) === "other") throw new RuntimeError("ERR_ENDPOINT", WRITE_IT_SO);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url.hostname))) {
     throw new RuntimeError("ERR_ENDPOINT", "an endpoint outside this computer needs https");
   }
