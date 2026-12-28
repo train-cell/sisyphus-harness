@@ -335,7 +335,8 @@ read and can change after the yes.
 
 ### Several tasks from a file: `run --batch`
 
-A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode` and `checks`.
+A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode`, `checks`, `project` (a folder, counted from the
+project of the command) and `model`.
 
 ```text
 What does the script in scripts/build.sh do?
@@ -358,7 +359,7 @@ agent that helped, and of another model that took the task over, count too. The 
 
 **It goes on where it stopped.** The same command again does nothing twice: a task that has its result, a good one or a bad one, keeps it, and a run whose program was
 killed goes on from its record. What was ended with Ctrl-C, waited for a person, or got nothing from its provider is tried again. A task is known by its words, so you can add lines to the file or change their order. What the tasks before
-have used still counts, so a file whose budget is used up needs a larger one. `--from-start` forgets all of it. Two terminals never work on one file at the same time.
+have used still counts, so a file whose budget is used up needs a larger one. `--from-start` forgets all of it. A task without success keeps no other one from its turn, unless you say `--stop-at-first`. Two terminals never work on one file at the same time.
 
 **Several at once.** `--at-once N` (at most 8) divides the rest of the budget among the tasks that begin together. They must not change the same folder, so each needs `--mode plan` or
 `--mode worktree`. Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.

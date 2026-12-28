@@ -437,7 +437,9 @@ async function startBatch(invocation: Invocation): Promise<ExitCode> {
   const { given, kernel } = invocation;
   const file = textOf(given, "batch");
   if (file === undefined)
-    throw new UsageError("--at-once and --from-start are for the tasks of a file: --batch FILE");
+    throw new UsageError(
+      "--at-once, --from-start and --stop-at-first are for the tasks of a file: --batch FILE",
+    );
   const { routing } = await readModels(kernel.appHome);
   const caps = capsFor(given, preferenceIn(given, routing?.prefer));
   const waits = new LimitWaits(limitWaitIn(given));

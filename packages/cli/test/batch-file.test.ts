@@ -27,6 +27,9 @@ describe("the file of a batch", () => {
     expect(keys("a\na")[0]).toBe(a);
     expect(keys('{"goal":"a"}')).toEqual([a]);
     expect(keys('{"goal":"a","mode":"plan"}')).not.toEqual([a]);
+    // The same words for another project, or for another model, are another task.
+    expect(keys('{"goal":"a","project":"../b"}')).not.toEqual([a]);
+    expect(keys('{"goal":"a","model":"m/n"}')).not.toEqual([a]);
   });
 
   it.each([
@@ -37,6 +40,8 @@ describe("the file of a batch", () => {
     ['{"goal":"a","checks":"npm test"}', "checks is a list"],
     ['{"goal":"a","checks":[]}', "checks is a list"],
     ['{"goal":"a","mode":3}', "mode is a word"],
+    ['{"goal":"a","project":""}', "project is a folder"],
+    ['{"goal":"a","model":7}', "model is a name"],
     ["-", "line 1: "],
     [Array.from({ length: 501 }, () => "a").join("\n"), "at most 500"],
   ])("refuses %j before anything begins", (text, why) => {

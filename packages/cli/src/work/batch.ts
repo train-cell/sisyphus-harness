@@ -16,6 +16,7 @@ import { freeLock, takeLock } from "../daemon/lock.ts";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode, exitOfError, exitOfRun } from "../exit.ts";
 import type { Io } from "../io.ts";
+import { readModels } from "../models/settings.ts";
 import { Output } from "../output.ts";
 import { writePrivate } from "../private-file.ts";
 import { hasEnded } from "../runs.ts";
@@ -29,17 +30,20 @@ import { modeOf } from "./contract.ts";
 import { WORKING_OPTIONS } from "./go-on.ts";
 import type { LimitWaits } from "./limit-wait.ts";
 import { projectAt } from "./project.ts";
+import { chooseModel, mustBeUsable } from "./provider.ts";
 import { useOfTask } from "./task-use.ts";
 
 export const BATCH_OPTIONS = {
   batch: { type: "string" },
   "at-once": { type: "string" },
   "from-start": { type: "boolean" },
+  "stop-at-first": { type: "boolean" },
 } as const;
 
-export const BATCH_HELP = `  --batch FILE        the tasks of a file in place of GOAL: one in each line, in words or as {"goal": "…", "mode": "…", "checks": ["…"]}.
-                      One budget is for all of them together. The same command again goes on where it stopped
+export const BATCH_HELP = `  --batch FILE        the tasks of a file in place of GOAL: one in each line, in words or as {"goal": "…", "mode": "…", "checks": ["…"]},
+                      also with "project" and "model" when a task needs its own. One budget is for all of them together. The same command again goes on where it stopped
   --at-once N         so many tasks of the file at once (1). They must change nothing in the same folder: --mode plan or worktree
+  --stop-at-first     after a task without success no other one begins
   --from-start        forgets what was done of this file before`;
 
 const MOST_AT_ONCE = 8;
@@ -99,6 +103,7 @@ export async function runBatch(
   const atOnce = atOnceIn(given);
   for (const task of tasks) mustFit(task, given, atOnce);
   const { root } = (await projectAt(textOf(given, "project") ?? io.cwd, io.env)).ref;
+  const roots = await rootsOf(on, tasks, root);
   const system = await kernel.system();
   const id = createHash("sha256").update(`${file.path}\0${root}`).digest("hex").slice(0, 24);
   const [lock, owner] = [`batch.${id}`, `batch-${randomUUID()}`];
@@ -107,7 +112,7 @@ export async function runBatch(
   try {
     const place = join(kernel.appHome, "state", "batches", `${id}.json`);
     if (given.options["from-start"] === true) await rm(place, { force: true });
-    const batch = new Batch(on, { name, tasks, atOnce, root, place, system, ...limits }, runs);
+    const batch = new Batch(on, { name, tasks, atOnce, roots, place, system, ...limits }, runs);
     return await batch.work(await keptAt(place));
   } finally {
     // intentionally ignored: the lock ends with the connection
@@ -147,7 +152,28 @@ function mustFit(task: BatchTask, given: Given, atOnce: number): void {
     throw new UsageError(`${at}its checks do not go with --no-check`);
 }
 
-function givenFor({ goal, mode, checks }: BatchTask, given: Given): Given {
+/** The project of each task, by its number. What a task names itself is looked at before the first one begins. */
+async function rootsOf(
+  { io, kernel }: Invocation,
+  tasks: readonly BatchTask[],
+  root: string,
+): Promise<ReadonlyMap<number, string>> {
+  const roots = new Map<number, string>();
+  const models = await readModels(kernel.appHome);
+  for (const { number, line, project, model } of tasks) {
+    try {
+      if (model !== undefined) mustBeUsable(chooseModel(models, model));
+      const own = project === undefined ? null : await projectAt(resolve(root, project), io.env);
+      roots.set(number, own?.ref.root ?? root);
+    } catch (error) {
+      if (error instanceof UsageError) throw new UsageError(`line ${line}: ${error.message}`);
+      throw error;
+    }
+  }
+  return roots;
+}
+
+function givenFor({ goal, mode, checks, model }: BatchTask, given: Given): Given {
   const options = Object.fromEntries(
     // The limits come with the run, as numbers of the whole batch.
     Object.entries(given.options).filter(
@@ -162,6 +188,7 @@ function givenFor({ goal, mode, checks }: BatchTask, given: Given): Given {
       ...options,
       ...(mode === undefined ? {} : { mode }),
       ...(checks === undefined ? {} : { check: checks }),
+      ...(model === undefined ? {} : { model }),
     },
   };
 }
@@ -181,7 +208,8 @@ interface Going extends BatchLimits {
   readonly name: string;
   readonly tasks: readonly BatchTask[];
   readonly atOnce: number;
-  readonly root: string;
+  /** The project of each task, by its number. */
+  readonly roots: ReadonlyMap<number, string>;
   readonly place: string;
   readonly system: KernelClient;
 }
@@ -344,7 +372,7 @@ class Batch {
       };
       const exit = goesOn
         ? await this.#runs.resume({ ...on, given: goingOn(on.given, run_id) })
-        : await this.#runs.run(withProject(on, this.#going.root));
+        : await this.#runs.run(withProject(on, this.#going.roots.get(task.number) ?? io.cwd));
       const told = caught.value as (Ended & { readonly answer?: unknown }) | null;
       const run = await this.#runOf(run_id);
       const receipt = told ?? run?.receipt ?? null;
@@ -353,7 +381,8 @@ class Batch {
       kept.result = await this.#result(run_id, receipt, exit, ms);
       this.#answers.set(task.key, told?.answer ?? null);
       this.#isNew.add(task.key);
-      if (STOPS.includes(exit)) this.#stop ??= { exit };
+      const isLast = exit !== EXIT.success && this.#on.given.options["stop-at-first"] === true;
+      if (isLast || STOPS.includes(exit)) this.#stop ??= { exit };
     } catch (error) {
       const isStopped = error instanceof Interrupted || this.#on.io.interrupted.aborted;
       this.#stop ??= isStopped ? { exit: EXIT.interrupted } : { exit: exitOfError(error), error };
@@ -428,7 +457,7 @@ class Batch {
   }
 }
 
-/** The project is chosen once, for the whole file. */
+/** The project was chosen before the first task began. */
 const withProject = (on: Invocation, root: string): Invocation => ({
   ...on,
   given: { ...on.given, options: { ...on.given.options, project: root } },

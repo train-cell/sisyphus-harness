@@ -1,4 +1,4 @@
-/** The tasks of `run --batch FILE`: one in each line, in plain words or as a JSON object with `goal`, `mode` and `checks`. */
+/** The tasks of `run --batch FILE`: one in each line, in plain words or as a JSON object that says more about it. */
 import { createHash } from "node:crypto";
 import { UsageError } from "../errors.ts";
 
@@ -10,12 +10,17 @@ export interface BatchTask {
   readonly goal: string;
   readonly mode?: string;
   readonly checks?: readonly string[];
+  /** A folder, counted from the project of the command. */
+  readonly project?: string;
+  /** `PROVIDER/MODEL`. */
+  readonly model?: string;
   /** Made of the words alone. So a file can grow, and what was done before is not done again. */
   readonly key: string;
 }
 
 const MOST_TASKS = 500;
-const KEYS: readonly string[] = ["goal", "mode", "checks"];
+const KEYS: readonly string[] = ["goal", "mode", "checks", "project", "model"];
+type Said = Pick<BatchTask, "goal" | "mode" | "checks" | "project" | "model">;
 
 /** Everything is read before the first task begins: a mistake in the last line is no surprise after hours. */
 export function tasksIn(text: string): readonly BatchTask[] {
@@ -28,10 +33,13 @@ export function tasksIn(text: string): readonly BatchTask[] {
     const words = row.trim();
     if (words === "") continue;
     const line = index + 1;
-    const said = words.startsWith("{") ? objectIn(words, line) : { goal: words };
+    const said: Said = words.startsWith("{") ? objectIn(words, line) : { goal: words };
     if (said.goal === "-") throw wrong(line, "a goal cannot come from a pipe here");
+    const { goal, mode, checks, project, model } = said;
+    const place =
+      project === undefined && model === undefined ? [] : [project ?? null, model ?? null];
     const name = createHash("sha256")
-      .update(JSON.stringify([said.goal, said.mode ?? null, said.checks ?? null]))
+      .update(JSON.stringify([goal, mode ?? null, checks ?? null, ...place]))
       .digest("hex")
       .slice(0, 24);
     // Two lines with the same words are two tasks.
@@ -52,7 +60,7 @@ const wrong = (line: number, why: string): UsageError => new UsageError(`line ${
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
-function objectIn(words: string, line: number): Pick<BatchTask, "goal" | "mode" | "checks"> {
+function objectIn(words: string, line: number): Said {
   let value: Readonly<Record<string, unknown>>;
   try {
     value = JSON.parse(words);
@@ -62,14 +70,18 @@ function objectIn(words: string, line: number): Pick<BatchTask, "goal" | "mode" 
   const unknown = Object.keys(value).find((key) => !KEYS.includes(key));
   if (unknown !== undefined)
     throw wrong(line, `a task has ${KEYS.join(", ")}, and not "${unknown}"`);
-  const { goal, mode, checks } = value;
+  const { goal, mode, checks, project, model } = value;
   if (!isText(goal)) throw wrong(line, "goal is missing: say what you want");
   if (mode !== undefined && !isText(mode)) throw wrong(line, "mode is a word");
+  if (project !== undefined && !isText(project)) throw wrong(line, "project is a folder");
+  if (model !== undefined && !isText(model)) throw wrong(line, "model is a name, PROVIDER/MODEL");
   const isList = Array.isArray(checks) && checks.length > 0 && checks.every(isText);
   if (checks !== undefined && !isList) throw wrong(line, "checks is a list of commands");
   return {
     goal: goal.trim(),
     ...(mode === undefined ? {} : { mode }),
     ...(checks === undefined ? {} : { checks: checks as readonly string[] }),
+    ...(project === undefined ? {} : { project }),
+    ...(model === undefined ? {} : { model }),
   };
 }
