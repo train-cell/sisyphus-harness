@@ -17,9 +17,11 @@ const EN = {
   },
   otherProfile: (path: string) => `you have a profile for this model already: ${path}`,
   files: "Files:",
-  goesTo: (to: string) =>
-    `A yes copies it to ${to}, among your own. The model of every later run can read it there.`,
-  noTrial: "No kit and no gate look at a text. Read it yourself first.",
+  nothing: "Nothing was found. That is no proof that it is good: only known shapes are looked for.",
+  concernsEnd: "None of this stops it, and none of it is a verdict. Read these places first.",
+  goesTo: (to: string) => `A yes copies it to ${to}, among your own.`,
+  noTrial:
+    "No kit and no gate look at a text, and the model of every later run can read it. Read it yourself first.",
   unproven: "It counts as unproven here, whatever it says about itself.",
   question: "Copy this one?",
   unchanged: "Nothing was copied.",
@@ -48,9 +50,13 @@ const EL: typeof EN = {
   },
   otherProfile: (path) => `έχεις ήδη προφίλ για αυτό το μοντέλο: ${path}`,
   files: "Αρχεία:",
-  goesTo: (to) =>
-    `Με ένα ναι αντιγράφεται στο ${to}, μαζί με τα δικά σου. Από εκεί μπορεί να το διαβάσει το μοντέλο κάθε επόμενης εκτέλεσης.`,
-  noTrial: "Ένα κείμενο δεν περνά από δοκιμές ούτε από την πύλη. Διάβασέ το πρώτα.",
+  nothing:
+    "Δεν βρέθηκε τίποτα. Αυτό δεν αποδεικνύει ότι είναι καλό: ο έλεγχος ξέρει μόνο γνωστά σχήματα.",
+  concernsEnd:
+    "Τίποτα από αυτά δεν το σταματά, και τίποτα δεν είναι απόφαση. Διάβασε πρώτα αυτά τα σημεία.",
+  goesTo: (to) => `Με ένα ναι αντιγράφεται στο ${to}, μαζί με τα δικά σου.`,
+  noTrial:
+    "Ένα κείμενο δεν περνά από δοκιμές ούτε από την πύλη, και το μοντέλο κάθε επόμενης εκτέλεσης μπορεί να το διαβάσει. Διάβασέ το πρώτα.",
   unproven: "Εδώ μετράει ως αναπόδεικτο, ό,τι και αν λέει το ίδιο για τον εαυτό του.",
   question: "Να αντιγραφεί;",
   unchanged: "Δεν αντιγράφηκε τίποτα.",

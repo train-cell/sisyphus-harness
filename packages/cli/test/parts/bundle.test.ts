@@ -272,6 +272,7 @@ describe("a setup of somebody else", () => {
       expect(skill.exit, skill.out + skill.err).toBe(0);
       expect(readFileSync(own(theirs, "skills/σημειώσεις/SKILL.md"), "utf8")).toBe(PAGE);
       expect(inOne(skill.err)).toContain("No kit and no gate look at a text");
+      expect(inOne(skill.err)).toContain("no proof that it is good: only known shapes");
       expect(existsSync(own(theirs, "profiles"))).toBe(false);
       expect(await isInStore(theirs, ID)).toBe(false);
 

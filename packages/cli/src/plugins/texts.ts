@@ -24,7 +24,7 @@ import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { aFact } from "./add-words.ts";
-import { concernLines, concernText, type HubWords, hubWords } from "./hub-words.ts";
+import { concernLines, type HubWords, hubWords } from "./hub-words.ts";
 import { type TextWords, textWords } from "./text-words.ts";
 import { isKeptName } from "./version.ts";
 
@@ -142,7 +142,9 @@ function wholeText(hub: HubWords, own: TextWords, found: FoundText, width: numbe
       ? seen.files.map(({ path }) => aFact(`${seen.listed.folder}/${path}`, width))
       : [aFact(seen.listed.file, width)]),
     "",
-    ...concernText(hub, seen.concerns, width),
+    ...(seen.concerns.length === 0
+      ? [own.nothing]
+      : [hub.concernsHead, ...concernLines(hub, seen.concerns, width), own.concernsEnd]),
     "",
     seen.sort === "skill" ? own.noTrial : own.unproven,
     everySignInALine(own.goesTo(item.to)),
