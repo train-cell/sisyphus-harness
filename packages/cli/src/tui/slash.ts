@@ -334,6 +334,12 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => acts.details(desk, words),
   },
   {
+    name: "vim",
+    takes: "[on | off]",
+    summary: "the keys of vim in the line for words",
+    run: (desk, words) => acts.vim(desk, words),
+  },
+  {
     name: "compact",
     takes: "[what to keep]",
     summary: "a summary in the place of the oldest messages, before the next request",

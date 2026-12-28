@@ -183,6 +183,8 @@ export class View {
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** The keys of vim in the line for words: see `/vim`. */
+  vim = false;
   /** Whether file names are links: see `linksOn` in settings.ts. */
   links = false;
 

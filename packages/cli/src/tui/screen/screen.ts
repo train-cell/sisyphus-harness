@@ -122,6 +122,7 @@ export class Screen implements Front {
         question: () => this.#question,
         choice: () => this.#openChoice(),
         isWorking: () => this.#desk?.task != null,
+        isVim: () => options.view.vim,
         stop: () => this.#stopTask(),
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
         toggleChanges: () => this.toggleChanges(null),

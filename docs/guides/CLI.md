@@ -828,6 +828,23 @@ Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
 ([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
+### The keys of vim: `/vim`
+
+`/vim` turns the keys of vim in the line on, and the same word turns them off again. The program remembers it in `config/terminal.json` as `"vim": true`. You
+begin with writing. Esc goes to the commands, and the border above the line then says `normal` and what you have typed of a command.
+
+| Keys | What they do |
+|---|---|
+| `h` `l` `j` `k`, `w` `b` `e`, `W` `B` `E`, `0` `^` `$`, `gg` `G`, `f` `F` `t` `T` with a sign, `;` `,` | move. A number before it says how often |
+| `d` `c` `y` with a move, `dd` `cc` `yy`, `D` `C` `Y`, `x` `X` `s` `S` | take away, take away and write, keep for later |
+| `iw` `aw`, `i"` `a"`, `i(` `a(` and the other brackets, after `d` `c` `y` | the word, or what stands between two signs |
+| `p` `P`, `J`, `r` with a sign, `~`, `u` | put back, join two lines, one other sign, large and small letters, take the last change back |
+| `i` `a` `I` `A` `o` `O` | write again |
+
+Esc goes from writing to the commands and stops no task then: the next Esc does, and Ctrl-C always does. In the first line `k` brings what you have sent
+before. Enter sends from both. On an empty line `/`, `!` and `@` begin at once. With a Greek keyboard you change nothing: each letter counts for the key on
+which it lies. What you have pasted is one sign, and `u` brings it back when a command has taken it. There is no visual mode, no `.` and no register with a name.
+
 ## Scripts and CI
 
 <!-- check: run -->
@@ -910,7 +927,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim`, true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |
