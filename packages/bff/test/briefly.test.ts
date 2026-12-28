@@ -26,6 +26,30 @@ describe("one answer for whoever asks within two seconds", () => {
     expect(asked).toBe(2);
   });
 
+  it("shares a question for as long as it is on its way, and its time begins with the answer", async () => {
+    let clock = 0;
+    let asked = 0;
+    const slow = Promise.withResolvers<string>();
+    const once = briefly(
+      2_000,
+      () => {
+        asked += 1;
+        return asked === 1 ? slow.promise : Promise.resolve("new");
+      },
+      () => clock,
+    );
+    const first = once(undefined);
+    clock = 7_000;
+    const later = once(undefined);
+    expect(asked).toBe(1);
+    slow.resolve("slow");
+    expect(await Promise.all([first, later])).toEqual(["slow", "slow"]);
+    clock = 8_999;
+    expect(await once(undefined)).toBe("slow");
+    clock = 9_000;
+    expect(await once(undefined)).toBe("new");
+  });
+
   it("does not keep a question that failed, so that the next one asks again", async () => {
     let calls = 0;
     const once = briefly(
