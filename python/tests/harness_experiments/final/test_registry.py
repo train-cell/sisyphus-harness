@@ -156,19 +156,21 @@ def test_check_complete_names_everything_that_is_missing(tree: Path) -> None:
 
 
 def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None:
-    for name in ("e4", "e6", "suite-a"):
+    for name in ("e4", "e6", "suite-a", "g1"):
         (tree / RECORDED / f"{name}.json").unlink()
     page = build_text(tree, NOW)
     assert _state(page, "E4") == "not run yet, expected from M2.8"
     for label in ("E6", "Suite A"):
         assert _state(page, label) == "not run yet, expected from M4.8"
+    assert _state(page, "G1") == "not run yet, expected from M5.2"
     experiments = by_name(section(page, "Experiments (§11.6)"))
     assert experiments["E6"][4] == experiments["E4"][4] == "not run yet"
-    assert by_name(section(page, "Scenarios"))["A1"][3] == "not run yet"
+    for name in ("A1", "G1"):
+        assert by_name(section(page, "Scenarios"))[name][3] == "not run yet"
     assert _state(page, "17 scenarios") == "0 run on replay, 5 shown by tests, 12 not run yet"
 
 
-@pytest.mark.parametrize("name", ["e3", "e6", "suite-a"])
+@pytest.mark.parametrize("name", ["e3", "e6", "suite-a", "g1"])
 def test_a_result_that_does_not_read_stops_the_build(tree: Path, name: str) -> None:
     (tree / RECORDED / f"{name}.json").write_text("not a result\n", encoding="utf-8")
     with pytest.raises(FinalError, match="ERR_FINAL_RESULT"):

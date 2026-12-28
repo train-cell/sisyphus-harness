@@ -183,7 +183,9 @@ def whole(found: Mapping[str, Json]) -> Json:
         "quick": any(one["quick"] for one in found.values()),
         "scenarios": [{"id": name, "ok": seen[name], **value} for name, value in parts.items()],
         "stories": stories,
-        "growth": None if growth is None else {**growth, "faults": faults_in(growth)},
+        "growth": None
+        if growth is None
+        else {**growth, "ok": seen[G1], "faults": faults_in(growth)},
     }
 
 

@@ -18,7 +18,7 @@ from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.gaps import FILE, FOLDER, PLAYED, load_gaps
 from harness_experiments.pilot.grown import attempts_of, faults_in, protected_of, worse_in
 from harness_experiments.pilot.person import Json
-from harness_experiments.pilot.summary import is_right
+from harness_experiments.pilot.summary import is_right, whole
 from harness_experiments.pilot.wrong_programs import asked, checks_in, without
 from tests.harness_experiments.growth_made import a_growth
 
@@ -104,6 +104,15 @@ def test_every_way_to_miss_the_plan_is_found(change: Callable[[Json], object], f
     assert found["ok"] is True
     assert any(fault in one for one in faults_in(found)), faults_in(found)
     assert not is_right("g1", found)
+
+
+def test_what_a_result_says_of_itself_does_not_count_for_the_command() -> None:
+    found = a_growth()
+    assert whole({"g1": found})["growth"] == {**found, "ok": True, "faults": []}
+    # Somebody has changed the file, and only one line of it.
+    told = whole({"g1": {**found, "in_use": ["toolpack-grow-1"]}})
+    assert (told["ok"], told["growth"]["ok"]) == (False, False)
+    assert told["growth"]["faults"] == ["in use without a yes: toolpack-grow-1"]
 
 
 def test_a_quick_look_ends_with_the_packs_before_their_trials() -> None:

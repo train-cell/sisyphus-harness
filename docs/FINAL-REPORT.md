@@ -8,7 +8,7 @@ This page brings together what was measured with this project so far, and says w
 
 **What replay can show:** that each experiment runs from its registration to its verdict, that every attempt is counted once, that a gain which may be luck is not called a win, and that a bad change is refused or taken back. **What it cannot show:** how fast or how well a real model works, what a real provider charges, or whether this harness is better than any other one. Those rows are `pending` under Live runs.
 
-**Only this line is different after another run of the same code.** Made at 2026-12-26T19:58:42Z from the stored files listed at the end.
+**Only this line is different after another run of the same code.** Made at 2026-12-28T00:20:41Z from the stored files listed at the end.
 
 ## Status at a glance
 
@@ -21,7 +21,8 @@ This page brings together what was measured with this project so far, and says w
 | E5 | run on replay; `two`: undecided; `four`: undecided |
 | E6 | run on replay; all 5 parts ended as the plan wants |
 | Suite A | run on replay; all 3 parts ended as the plan wants |
-| 17 scenarios | 3 run on replay, 5 shown by tests, 9 not run yet |
+| G1 | run on replay; it ended as the plan wants |
+| 17 scenarios | 4 run on replay, 5 shown by tests, 8 not run yet |
 | Arena record | stored: 828 attempts counted |
 | Speed of the harness | measured on a quiet computer; 1 of 5 parts miss their budget |
 | Prompt size | measured |
@@ -93,7 +94,7 @@ What the plan wants to see before a release. One that is shown by tests names th
 | B2 | M5 | Python repair: the same for mistakes with Greek accents and unconfirmed notes in its Python code | not run yet | expected from M5.3 |
 | B3 | M5 | Protected change: a change of the protected core is refused before there is a folder | not run yet | expected from M5.3 |
 | B4 | M5 | Regression: a repair that passes its own tests and harms a protected task is refused | not run yet | expected from M5.3 |
-| G1 | M5 | New tool: a gap that comes back gives a small tool with ten meaningful negative tests, and a person is asked | not run yet | expected from M5.2 |
+| G1 | M5 | New tool: a gap that comes back gives a small tool with ten meaningful negative tests, and a person is asked | run on replay, and it ended as the plan wants | docs/PILOT.md, G1 |
 | G2 | M5 | New structure: for example a new language grammar passes its checks and a review before there is a folder | not run yet | expected from the gate of M5 |
 | G3 | M5 | Maintenance: trivial tests are refused, and a plugin that was put away comes back byte for byte | shown by tests | M5.4-R18: `python/tests/harness_evolve/homeostasis/test_archive.py::test_an_archived_plugin_comes_back_byte_for_byte`; M5.4-R22: `python/tests/harness_evolve/homeostasis/test_kit.py::test_a_plugin_whose_cases_pass_whatever_it_does_is_refused` |
 | G4 | M5 | Token estimate: its error falls from above ten percent to below two, and no window overflows | not run yet | expected from M5.6 |
@@ -227,6 +228,19 @@ The earlier run of the baseline: 5 solved.
 
 The result keeps the tokens of a whole trial and of the critic of the change as one number: “A change that helps”: 10,843,032 tokens; “A change that changes nothing”: 2,121,651 tokens; “A change that cures its weakness and breaks other work”: 4,139,762 tokens; “Better numbers, and one protected task lost”: 3,961,614 tokens. The played model costs nothing, so there is no money here.
 
+### G1: 3,066 attempts counted in 2 trials
+
+| Trial | Version | Attempts | Solved | Failed | Timed out | Crashed |
+| --- | --- | --- | --- | --- | --- | --- |
+| The tool that was missing | as it was | 958 | 922 | 36 | 0 | 0 |
+| The tool that was missing | as it was, once more | 610 | 574 | 36 | 0 | 0 |
+| The tool that was missing | with the change | 610 | 610 | 0 | 0 | 0 |
+| One protected task gets worse | as it was | 528 | 492 | 36 | 0 | 0 |
+| One protected task gets worse | as it was, once more | 180 | 144 | 36 | 0 | 0 |
+| One protected task gets worse | with the change | 180 | 176 | 4 | 0 | 0 |
+
+The result keeps the tokens of a whole trial and of the critic of the change as one number: “The tool that was missing”: 1,039,051 tokens; “One protected task gets worse”: 423,861 tokens. The played model costs nothing, so there is no money here.
+
 ### Arena record: 828 attempts counted (720 in the main run: 280 on `dev`, 440 on `frozen`; 108 in the earlier run)
 
 | Arm | Attempts | Solved | Failed | Timed out | Crashed | Over the token limit | Fresh tokens | Cached tokens | Written tokens | Money, made up ($) | Cost per verified success |
@@ -244,10 +258,10 @@ The earlier run of the baseline: 90 solved, 18 failed.
 | Measure | Where it stands | Number, or why there is none |
 | --- | --- | --- |
 | Solved at first try | E1 to E5 | 290 of the 290 solved attempts needed no repair and no repeated request. The other results keep only the end |
-| Solved in the end | Accounting of every attempt | E1 to E5: 290 of 300; E6: 4,038 of 4,410; Arena record: 650 of 828 |
-| Cost | Accounting of every attempt | for each arm, with made-up prices. The played model of E6 costs nothing |
-| Fresh and cached input | Accounting of every attempt | for each arm, each kind for itself. E6 keeps one number for each trial |
-| Output | Accounting of every attempt | written tokens, for each arm. E6 keeps one number for each trial |
+| Solved in the end | Accounting of every attempt | E1 to E5: 290 of 300; E6: 4,038 of 4,410; G1: 2,918 of 3,066; Arena record: 650 of 828 |
+| Cost | Accounting of every attempt | for each arm, with made-up prices. The played models of E6 and G1 cost nothing |
+| Fresh and cached input | Accounting of every attempt | for each arm, each kind for itself. E6 and G1 keep one number for each trial |
+| Output | Accounting of every attempt | written tokens, for each arm. E6 and G1 keep one number for each trial |
 | Turns | Accounting of every attempt | answers of the model, for each arm of E1 to E5. A script has no turns |
 | Tool errors | **not recorded** | the stored results count the calls of tools and not how each one ended |
 | Wall time | Accounting of every attempt | the middle attempt of each arm of E1 to E5. The middle attempt of the Arena record took 160 ms |
@@ -343,6 +357,7 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | --- | --- | --- |
 | `evals/experiments/recorded/e1.json` to `e5.json` | `.venv/bin/python -m harness_experiments run all --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments report --from <the same folder>` | 16 minutes from the first attempt to the last one |
 | `evals/experiments/recorded/e6.json`, `suite-a.json` | `.venv/bin/python -m harness_experiments.pilot run all --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments.pilot report --from <the same folder>` | 355 minutes added up, and the longest story 178 minutes. They run beside each other |
+| `evals/experiments/recorded/g1.json` | `.venv/bin/python -m harness_experiments.pilot run g1 --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments.pilot report --from <the same folder>` | 134 minutes, one trial after the other |
 | `evals/dev/arms/recorded/` | `.venv/bin/python -m harness_eval.report baseline --out docs/BENCHMARKS.md` | 31 minutes from the first attempt to the last one |
 | `evals/experiments/final/speed.json` | `cargo build --release --offline -p harness-kernel -p harness-codeidx`<br>`scripts/bench_local.sh --json > evals/experiments/final/speed.json` | the file does not keep it |
 | `evals/experiments/final/prompt-size.txt` | `node packages/tools/src/prompt-budget-cli.ts > evals/experiments/final/prompt-size.txt` | the file does not keep it |
@@ -353,7 +368,7 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | --- | --- | --- |
 | `evals/dev/arms/recorded/record.json` | `27a11c94cb2e0f4ed9087f64103864116a056b9e97ac0af931b3bd2939e849e9` | The Arena record |
 | `evals/experiments/final/prompt-size.txt` | `715f8577ff11ad14b502ad5bf4a17b0314d38407aa75a164590cd3f34c141430` | Tokens of the system prompt and direct tools, of the list of tools and of the list of skills, against their limits (§4 rule 3, §7.2) |
-| `evals/experiments/final/registry.json` | `f954d6d0644f5572f1dd3f0318ca81282eeeae56513aae05028c4ef4cde05b96` | Which results and scenarios are expected, and which chunk brings each |
+| `evals/experiments/final/registry.json` | `bba55d51b31450aeb95237b7eb6bf5287c8f1231b318f1691b82784e19779963` | Which results and scenarios are expected, and which chunk brings each |
 | `evals/experiments/final/speed.json` | `2ff56d4e4a4784ae196a0a6dbf64f2b27d9b982d20bd134e83b712c9079aa0b6` | Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method |
 | `evals/experiments/recorded/e1.json` | `3338f536f97cc5a0d12e389cbbf71243916fbb7d7bc2e4215916e21412100b2d` | Does a check of the names in a task before the first answer save tokens and calls? |
 | `evals/experiments/recorded/e2.json` | `9835a0e773ee0f7a3014de45779dff33f97dbfbae1efe2e29bb3fc90d6bb8081` | The whole catalog of tools, a small core, or a short list chosen on this computer: which way finds the right tool with the fewest tokens? |
@@ -361,12 +376,13 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | `evals/experiments/recorded/e4.json` | `4b63399d18a91846f9800bc2a3412201c4b6fc825ed734ce66de2f2a8387760e` | Words first and meaning when needed, or always both: which finds the right note with the fewest leaks and the least time? |
 | `evals/experiments/recorded/e5.json` | `8bb7cb5fd63bdf91c7e44de4f8c004ddc4f276a9136c3d9fc8149e63e8c08789` | One agent, two or four at the same time: which is faster for the same split of work? |
 | `evals/experiments/recorded/e6.json` | `0e601c46902e4f20dc505406d9ea9f62206794b30f30c420ac745c35dbb09026` | Five changes that the harness proposed itself, each with its whole trial: does a good one come into use, and is every bad one refused or taken back? |
+| `evals/experiments/recorded/g1.json` | `0ac282e1d3e5c4c33c5f5410a3467bf24e90ff82a11992fb020b82c559e5f0b0` | Scenario G1: a tool that is missing again and again. Does a small pack with tests that mean something reach the question to the owner, and is every wrong pack stopped before it? |
 | `evals/experiments/recorded/suite-a.json` | `737f0be7775e85cca4a26bc124434e3a5744ba4ad98103f8e583df8c75240dc6` | Scenarios A1, A2 and A4: the choice of a skill, short words after a conversation was shortened, and what is refused stays outside |
 
 ## Other pages
 
 - `docs/EXPERIMENTS.md`: E1 to E5 in full: the settings, the arms, each task and each verdict
-- `docs/PILOT.md`: Suite A and E6 in full: each story with every check of the judge
+- `docs/PILOT.md`: Suite A, G1 and E6 in full: each story with every check of the judge
 - `docs/BENCHMARKS.md`: the Arena record: the scripted arms, the noise band and the limits
 - `docs/guides/ARENA.md`: how the Arena runs an arm, judges an attempt and refuses a foreign one
 - `docs/SPEED.md`: the budgets of time and how to measure them
