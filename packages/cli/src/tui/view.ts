@@ -14,6 +14,7 @@ import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import { lastNear, nearIn, nearText } from "../show/near.ts";
+import { DARK, type Palette } from "../show/palette.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { boardLine, helperLine } from "../show/team.ts";
@@ -227,6 +228,8 @@ export class View {
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** The colors, or null for none: see `/theme`. */
+  palette: Palette | null = DARK;
   /** The keys of vim in the line for words: see `/vim`. */
   vim = false;
   /** The person wants guesses of what comes next: see `/guess`. */

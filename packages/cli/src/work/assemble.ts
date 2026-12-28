@@ -124,7 +124,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
-import { type PersonaFile, personaOf } from "./persona.ts";
+import type { PersonaFile } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
@@ -135,6 +135,7 @@ import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
 import { wayOfRun } from "./signed-in.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
+import { mannerOf, type Style } from "./style.ts";
 import type { TaskServers } from "./task-servers.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
@@ -215,6 +216,8 @@ export interface WorkOptions {
    * and a job never set it, so they get no persona.
    */
   readonly persona?: PersonaFile;
+  /** The form of the answers that the person has chosen for this conversation (`style.ts`). Whoever gets no persona gets none either. */
+  readonly style?: Style | null;
 }
 
 interface RunHelpers extends HelperDesk, Beside {
@@ -286,15 +289,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
-  const persona =
-    options.persona === undefined
-      ? null
-      : await personaOf(options.persona, (text) => sizeOf(counter, text));
-  if (persona?.kind === "unreadable") note(persona.reason);
-  if (persona?.kind === "given" && persona.cut)
-    note(
-      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
-    );
+  const { persona, style = null } = options;
+  const spoken = await mannerOf({ persona, style }, (text) => sizeOf(counter, text));
+  for (const text of spoken.notes) note(text);
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
@@ -546,7 +543,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       description,
       parameters,
     })),
-    ...(persona?.kind === "given" ? { persona: persona.text } : {}),
+    ...(spoken.text === null ? {} : { persona: spoken.text }),
     projectFiles: [
       ...wordsFor(options),
       ...(wish === null ? [] : [wish]),

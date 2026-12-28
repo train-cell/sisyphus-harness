@@ -112,6 +112,18 @@ describe("the mode for screen readers", () => {
     expect(readerOn("off", { ACCESSIBILITY_ENABLED: "1" })).toBe(false);
   });
 
+  it("shows what a yes allows sign by sign, also in the other commands", async () => {
+    const command = "touch '✓ a · b → c'";
+    await shop.scene([bash(command), says(text("Έτοιμο."))]);
+    const asked = await shop.cli(["--reader", "run", "--no-check", "Τρέξε το"], {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    // In the question, and in the line that says what runs.
+    expect(asked.screen).toContain(`bash: ${command}`);
+    expect(asked.screen.split(command).length).toBeGreaterThan(3);
+  });
+
   it("holds for the other commands too, and what a program reads stays as it was", async () => {
     await shop.scene([says(text("Έτοιμο · ✓ όλα."))]);
     const said = await shop.cli(["--reader", "run", "--no-check", "Πες κάτι"], {
