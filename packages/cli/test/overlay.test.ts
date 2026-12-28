@@ -4,8 +4,12 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { Refused } from "../src/errors.ts";
+import { Output } from "../src/output.ts";
 import { OVERLAY } from "../src/overlay/commands.ts";
+import { OverlayRefused } from "../src/overlay/engine.ts";
 import { exportWords } from "../src/overlay/export-words.ts";
 import { overlayWords } from "../src/overlay/words.ts";
 
@@ -23,6 +27,46 @@ const codesIn = (text: string) =>
       hasAll: said.includes("{all}"),
     }),
   );
+
+/** What `--json` writes when a command fails. */
+function failureOf(error: Error): unknown {
+  const said: string[] = [];
+  const [out, err] = [said, []].map(
+    (into: string[]) =>
+      new Writable({
+        write(piece, _, done) {
+          into.push(String(piece));
+          done();
+        },
+      }),
+  ) as [Writable, Writable];
+  new Output("json", out, err, "/home/example").failure(error, 1);
+  return JSON.parse(said.join(""));
+}
+
+describe("a refusal for a program", () => {
+  it("has every place that was found, and the commands that go on", () => {
+    const one = { path: "a.md", line: 2, rule: "owner-data", kind: "your login name", how: [] };
+    const found = [{ ...one, allowed: null, fits: "a.md", commit: "1a2b3c4d5e" }];
+    const more = { found, anew: { commits: ["1a2b3c4d5e"], commands: ["git rebase"] } };
+    const refused = new OverlayRefused("ERR_PRIVATE_FOUND", "1 place", ["1"], more);
+    const error = { code: "ERR_PRIVATE_FOUND", message: "1 place", exit_code: 1 };
+    expect(failureOf(refused)).toEqual({ error: { ...error, more } });
+    expect(failureOf(new Refused("ERR_BUSY", "no"))).toEqual({
+      error: { code: "ERR_BUSY", message: "no", exit_code: 1 },
+    });
+    // Failures are pasted into reports, so the home folder of the person is in none of them.
+    const conflict = new OverlayRefused("ERR_X", "no", [], { report: "/home/example/x/C.md" });
+    expect(failureOf(conflict)).toMatchObject({ error: { more: { report: "~/x/C.md" } } });
+  });
+});
+
+describe("the commands that make a commit anew", () => {
+  it("are explained with the commits that they are for", () => {
+    for (const words of [EN_OUT, EL_OUT])
+      expect(words.anew("1a2b3c4d5e, 6f7a8b9c0d")).toMatch(/edit.*pick.*1a2b3c4d5e, 6f7a8b9c0d/);
+  });
+});
 
 describe("the overlay in both languages", () => {
   it.each([

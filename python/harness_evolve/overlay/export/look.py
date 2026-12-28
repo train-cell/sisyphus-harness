@@ -86,6 +86,8 @@ class Found:
     allowed: str | None = None
     # The path as the person can write it into their own list: `*` for what is hidden.
     fits: str = ""
+    # The own commit with which it leaves. Empty: it is not in one alone.
+    commit: str = ""
 
 
 @dataclass(slots=True)

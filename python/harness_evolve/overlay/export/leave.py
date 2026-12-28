@@ -19,7 +19,7 @@ import re
 import secrets
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from email.utils import parseaddr
 from functools import partial
 from pathlib import Path
@@ -376,6 +376,7 @@ def _looked_at(
         if tree != make.git.tree_of(one.commit):
             raise Refused("ERR_RECONCILE_EXPORT_READ", name)
         head = data[name].partition(b"\ndiff --git ")[0].decode("utf-8", "replace")
+        begins = len(found)
         # The newest of them, when they are told as one.
         found += reader.message(name, one.own[-1].commit[:_SHORT], _unsigned(head, sign))
         for path, (before, mode, blob) in sorted(make.changed(at, tree).items()):
@@ -389,6 +390,9 @@ def _looked_at(
                 continue
             was = None if before is None else dict(make.git.blobs([before]))[before]
             found += reader.file(path, blob, was)
+        if len(one.own) == 1:
+            mine = one.own[0].commit[:_SHORT]
+            found[begins:] = [replace(each, commit=mine) for each in found[begins:]]
         if not is_public:
             for path, old in sorted(make.taken(base, at, tree, data[name]).items()):
                 found += reader.before(path, old)
@@ -414,8 +418,23 @@ def _unsigned(head: str, sign: str) -> str:
     return top[: found.start()] + lines + top[found.end() :] + blank + body
 
 
+def _anew(found: Sequence[Found]) -> Json | None:
+    """How a commit is made anew out of which something has to go. A later one can have taken it
+    out already, and then it leaves with the earlier one all the same. The oldest is the first."""
+    commits = list(dict.fromkeys(one.commit for one in found if one.commit))
+    if not commits:
+        return None
+    # The merge of an update comes again, and a commit that has nothing left goes.
+    begin = f"git rebase --interactive --rebase-merges --empty=drop {commits[0]}^"
+    return {
+        "commits": commits,
+        "commands": [begin, "git commit --all --amend", "git rebase --continue"],
+    }
+
+
 def _refuse(found: Sequence[Found], overlay: Overlay) -> None:
-    held_back = sorted(one for one in found if one.allowed is None)
+    open_ones = [one for one in found if one.allowed is None]
+    held_back = sorted(open_ones)
     if not held_back:
         return
     lines = [f"{one.path}:{one.line}" if one.line else one.path for one in held_back]
@@ -423,6 +442,7 @@ def _refuse(found: Sequence[Found], overlay: Overlay) -> None:
         "found": [asdict(one) for one in held_back],
         "allowed": [asdict(one) for one in sorted(found) if one.allowed is not None],
         "list": at_home(overlay.app_home / "config" / FILE),
+        "anew": _anew(open_ones),
         "notes": overlay.notes.all,
     }
     raise Refused("ERR_PRIVATE_FOUND", str(len(held_back)), *dict.fromkeys(lines), more=more)

@@ -5,6 +5,7 @@ person hears it. Nobody here is a real person."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -131,3 +132,33 @@ def test_the_beginning_says_when_nobody_else_has_the_commit(place: Place) -> Non
     place.repo.commit({"docs/mine.md": f"{MINE}\n"}, "Δικό μου")
     assert notes() == ["own_release"]
     assert notes(release) == []
+
+
+def test_a_finding_names_its_commit_and_the_commands_that_make_it_anew(place: Place) -> None:
+    """A later commit has taken the line out, and an update came between. The commands are the ones
+    that the person reads, run as they stand there."""
+    repo, git = place.repo, place.repo.git
+    first = repo.commit({"docs/a.md": f"ένα\n{MINE}\n"}, "Ένα")
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")})
+    place.updates()
+    repo.commit({"docs/a.md": "ένα\n"}, "Χωρίς τη γραμμή")
+    repo.commit({"docs/b.md": "δύο\n"}, "Δύο")
+    code, told = asked(place, "a")
+    more = told["more"]
+    assert (code, [one["commit"] for one in more["found"]]) == (1, [first[:10]])
+    assert more["anew"]["commits"] == [first[:10]]
+
+    begin, *rest = more["anew"]["commands"]
+    chooses = f"sed -i.bak 's/^pick {first[:7]}/edit {first[:7]}/'"
+    env = {**os.environ, "GIT_SEQUENCE_EDITOR": chooses, "GIT_EDITOR": "true"}
+    subprocess.run(["/bin/sh", "-c", begin], cwd=repo.root, env=env, check=True)
+    assert MINE in (repo.root / "docs/a.md").read_text(encoding="utf-8")
+    repo.put({"docs/a.md": "ένα\n"})
+    for command in rest:
+        subprocess.run(["/bin/sh", "-c", command], cwd=repo.root, env=env, check=True)
+    assert git.line("status", "--porcelain") == ""
+    code, told = asked(place, "b")
+    assert (code, [one["title"] for one in told["commits"]]) == (0, ["Ένα", "Δύο"])
+    assert MINE not in "".join(
+        one.read_text(encoding="utf-8") for one in (place.bench.folder / "b").iterdir()
+    )

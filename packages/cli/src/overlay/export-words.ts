@@ -39,6 +39,8 @@ const EN = {
   found: "This may not leave:",
   more: (count: number) => `… and ${count} more`,
   goOn: "Take it out of your changes. When a later commit has removed the line, it still leaves with the earlier one: that one has to be made anew too. Or export only the changes without it.",
+  anew: (commits: string) =>
+    `To make a commit anew, in the folder of the program: the first command opens a list. Write edit in the place of pick in the lines of ${commits}, and save. Git stops at each of them. Take it out of the file there, or out of the message in the window that the second command opens, and go on with the third:`,
   orLet: (list: string) =>
     `If something of it may leave, write that with your reason into ${list}. A star in the path stands for anything. For example:`,
   reason: "why it may leave",
@@ -169,6 +171,8 @@ const EL: typeof EN = {
   found: "Αυτά δεν επιτρέπεται να φύγουν:",
   more: (count: number) => `… και άλλα ${count}`,
   goOn: "Βγάλε τα από τις αλλαγές σου. Αν ένα νεότερο commit έσβησε τη γραμμή, αυτή φεύγει ακόμη με το παλιότερο commit: πρέπει να ξαναγίνει και εκείνο. Ή δώσε μόνο τις αλλαγές που δεν την έχουν.",
+  anew: (commits: string) =>
+    `Για να ξαναγίνει ένα commit, στον φάκελο του προγράμματος: η πρώτη εντολή ανοίγει μια λίστα. Γράψε edit στη θέση του pick στις γραμμές των ${commits} και αποθήκευσε. Το git σταματά σε καθένα. Βγάλε το εκεί από το αρχείο, ή από το μήνυμα στο παράθυρο που ανοίγει η δεύτερη εντολή, και συνέχισε με την τρίτη:`,
   orLet: (list: string) =>
     `Αν κάτι από αυτά μπορεί να φύγει, γράψε το μαζί με τον λόγο στο ${list}. Ένα αστεράκι στο path σημαίνει οτιδήποτε. Για παράδειγμα:`,
   reason: "γιατί μπορεί να φύγει",
