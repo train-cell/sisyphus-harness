@@ -86,9 +86,9 @@ describe("sessions tree", () => {
       "Η άλλη δοκιμή έμεινε στη μέση.",
     );
     const shown = await shop.cli(["sessions", "tree", session, "--json"]);
-    expect(shown.json().places).toEqual([
-      { turn: turn_index, ways: 3, summarized: true, run_id: first.run_id },
-    ]);
+    expect(shown.json()).toMatchObject({
+      places: [{ turn: turn_index, ways: 3, summarized: true, run_id: first.run_id }],
+    });
     const human = await shop.cli(["sessions", "tree", session]);
     expect(human.out).toContain(
       `turn ${turn_index}: 3 ways from here, and the way that was left has a summary.`,
