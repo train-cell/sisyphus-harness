@@ -34,7 +34,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
     )
     found = of_story(story, end, folder)
     steps = folder / "steps"
-    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("judged")
+    judged = word_of_the_judge(folder)
     is_accepted = expect.get("decision") == "accept"
     bundle = end["bundle"]
     found |= {
@@ -43,7 +43,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         "files": _needed(steps, "proposed")["kept"]["candidate"]["summary"]["files"],
         "judge": judged,
         "bundle": bundle,
-        "patch": _text(folder / "home/store/prs" / _name(steps) / "change.patch"),
+        "patch": _text(_for_the_person(folder) / "change.patch"),
         "merged": _step(steps, "merge"),
     }
     if not case.is_compared:
@@ -63,6 +63,20 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         is_right = bundle == list(BUNDLE) if is_accepted else bundle is None
         found["ok"] = found["ok"] and is_right and _works_again(found["talks"], is_accepted)
     return found
+
+
+def word_of_the_judge(folder: Path) -> Json | None:
+    """Its receipt. After a comparison only the folder for the person has it, and after a no of the
+    gate nobody: the kernel gives it out no more."""
+    judged = _step(folder / "steps", "judged")
+    bundle = _text(_for_the_person(folder) / "bundle.json")
+    if judged is None and bundle is not None:
+        judged = json.loads(bundle)["checks"]
+    return judged
+
+
+def _for_the_person(folder: Path) -> Path:
+    return folder / "home/store/prs" / _name(folder / "steps")
 
 
 def _works_again(talks: Json, is_accepted: bool) -> bool:

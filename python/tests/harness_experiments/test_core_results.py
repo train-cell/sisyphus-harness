@@ -42,13 +42,18 @@ def a_folder(place: Path, name: str, **steps: Json) -> Path:
     quality = {"quality-first": GOOD, "quality-broken": BROKEN, "quality-repaired": GOOD}
     all_steps = {
         "smaller": {"rejected": []}, "proposed": {"candidate_id": "cand-1", "kept": kept},
-        "judged": JUDGED, **(quality if name == "b2" else {}), **talks, **steps,
+        **({"judged": JUDGED, **quality} if name == "b2" else {}), **talks, **steps,
     }  # fmt: skip
     folder = place / name
     (folder / "steps").mkdir(parents=True)
     for step, said in all_steps.items():
         text = json.dumps(said, ensure_ascii=False)
         (folder / "steps" / f"{step}.json").write_text(text, encoding="utf-8")
+    # After a comparison the word of the judge stands only in the folder for the person.
+    if name == "b1":
+        bundle = folder / "home/store/prs/cand-1/bundle.json"
+        bundle.parent.mkdir(parents=True)
+        bundle.write_text(json.dumps({"checks": JUDGED}), encoding="utf-8")
     return folder
 
 
@@ -206,6 +211,9 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "| after the repair | 0.95 | 0.95 | 0 |",
         "`REJECT_REGRESSION`",
         "1 of 1 done after the repair",
+        "the judge: 14 of 14 checks. 13 of 13 tests of a refusal",
+        # After a no nobody can ask the kernel for it.
+        "the judge: its receipt is not kept with a no.",
         "What this page cannot say",
         *(f"`{one.path}`" for one in CASES.forbidden if one.code is not None),
     ):
@@ -213,6 +221,16 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     assert "**no**" not in text
     assert str(tmp_path) not in text
     assert main(["report", "--check", *into]) == 0
+
+
+def test_the_word_of_the_judge_comes_out_of_the_folder_when_the_story_has_left_it_out(
+    tmp_path: Path,
+) -> None:
+    """A story runs out of its own copy of the program, and that can be an older one."""
+    for name, judged in (("as it is", {}), ("left out", {"b1": {"judge": None}})):
+        shelf = Shelf.below(tmp_path / name / "docs")
+        store(played(tmp_path / name / "run", **judged), shelf)
+        assert (shelf.parts()["b1"]["judge"], shelf.parts()["b4"]["judge"]) == (JUDGED, None)
 
 
 def test_a_page_or_a_number_that_somebody_changed_is_found(
