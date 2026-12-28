@@ -231,6 +231,12 @@ describe("every row that reads", () => {
       }
       return found;
     };
+    // Nobody works on the open runs of the fixture. The kernel says so after a while, and that must not be between the two questions.
+    const atWork = async () =>
+      (await page.owner.read<{ runs: { is_lost: boolean }[] }>("/runs?open=true")).runs.filter(
+        ({ is_lost }) => !is_lost,
+      );
+    await expect.poll(atWork).toEqual([]);
     const before = await ask();
     await shop.at.owner.call("trust.secret_set", { name: "probe", value: WORD });
     const after = await ask();
