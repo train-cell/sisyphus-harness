@@ -49,6 +49,9 @@ keyboard alone.
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages.
 
+**Names.** The bar of a run has the name of its conversation, and a button that gives it one, changes it or takes it away. The same name stands in the
+history, in the list of the first page, in the palette, on the phone and in `sessions` of the terminal ([source](../../apps/web/src/run/conversation.tsx)).
+
 **Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
 buttons. Which runs stand there is kept in this browser and nowhere else.

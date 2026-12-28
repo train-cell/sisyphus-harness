@@ -8,6 +8,7 @@ import { useNow } from "../ui/hooks.ts";
 import { Button, State, Wrong } from "../ui/parts.tsx";
 import { oneLine } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
+import { Conversation } from "./conversation.tsx";
 import type { Followed } from "./data.ts";
 import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
@@ -98,6 +99,9 @@ export function Strip({ view, title, followed, waiting, onStopped }: StripProps)
             {branch === null ? words.start.noBranch : oneLine(branch, 60)}
           </Part>
           <Part name={words.strip.mode}>{mode}</Part>
+          <Part name={words.strip.conversation}>
+            <Conversation sessionId={run.session_id} />
+          </Part>
           {!isOver && (
             <Part name={words.strip.left}>{leftOf(run, timeline.spent, now, words, format)}</Part>
           )}
@@ -109,7 +113,7 @@ export function Strip({ view, title, followed, waiting, onStopped }: StripProps)
 
 export function Part({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 gap-1.5">
+    <div className="flex min-w-0 items-baseline gap-1.5">
       <dt className="shrink-0 text-muted">{name}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>

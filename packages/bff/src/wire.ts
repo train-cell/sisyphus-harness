@@ -165,6 +165,13 @@ export interface UnreadWords {
  */
 export type ListedRun = MethodResults["run.list"]["runs"][number] & {
   readonly is_account: boolean;
+  /** The name that the person gave its conversation (null when none). */
+  readonly conversation: string | null;
+};
+
+/** A place in a conversation where the words were found, with the name of the conversation. */
+export type NamedHit = MethodResults["ledger.session_search"]["items"][number] & {
+  readonly conversation: string | null;
 };
 
 /** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
@@ -177,12 +184,12 @@ export interface RunList {
   readonly next_cursor: string | null;
 }
 
-/** Sessions, the last changed first. */
 /** A conversation as the list and the head show it: its record, and the name that the person gave it (null when none). */
 export type NamedSession = MethodResults["ledger.session_list"]["sessions"][number] & {
   readonly name: string | null;
 };
 
+/** Sessions, the last changed first. */
 export interface SessionList {
   readonly sessions: readonly NamedSession[];
   readonly has_more: boolean;

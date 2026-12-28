@@ -481,7 +481,7 @@ export const TABLE: readonly Entry[] = [
   // The name that the person gives a conversation at the computer, as `sessions name` gives it in the terminal. A phone is refused.
   row("PUT", "/api/v1/sessions/:id/name", "sessions", "session", {
     scope: "project",
-    body: ["name"],
+    body: ["command_id", "name"],
     answer: "the name as it is kept, or null when it is taken away",
     needs: ["names"],
     inPlan: false,
