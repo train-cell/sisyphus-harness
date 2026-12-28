@@ -290,6 +290,18 @@ describe("the clipboard", () => {
     expect(copies).toHaveLength(2);
   });
 
+  it("copies the last words of a task, also when a call came between two of them", async () => {
+    await shop.scene([
+      calls(text("Πρώτο κείμενο."), call("c1", "read"), args({ path: "a.txt" })),
+      says(text("Τελευταίο κείμενο.")),
+    ]);
+    const one = await screen();
+    await one.desk.submit("Διάβασε το a.txt");
+    await until(() => one.desk.task === null && answers(one) === 1);
+    await one.desk.submit("/copy");
+    expect(one.copies).toEqual(["Τελευταίο κείμενο."]);
+  });
+
   it("and /export writes the conversation on the screen", async () => {
     await shop.scene([says(text("Απάντηση."))]);
     const one = await screen();
