@@ -11,6 +11,7 @@ import { kernelFor } from "../kernel.ts";
 import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { firstSiteOf } from "./first.ts";
+import { growSiteOf, makeFor } from "./grow.ts";
 import { hooksOf } from "./hooks.ts";
 import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
@@ -124,6 +125,7 @@ export function siteOf(
   const withKernel = kernelFor(env);
   const voice = voiceSiteOf(appHome, env);
   const channel = whatsAppSiteOf(appHome, env);
+  const growth = growSiteOf(makeFor(appHome, env));
   return {
     models: async () => {
       const file = await readModels(appHome);
@@ -165,13 +167,16 @@ export function siteOf(
     whatsApp: channel.whatsApp,
     pairWhatsApp: channel.pairWhatsApp,
     stopPairing: channel.stopPairing,
+    growing: growth.growing,
+    grow: growth.grow,
+    stopGrowing: growth.stopGrowing,
     channelState: () =>
       withKernel(async (kernel) => {
         const { channelStateOf } = await import("../gateway/state.ts");
         return channelStateOf(await kernel.system(), appHome);
       }),
     close: async () => {
-      await Promise.all([program?.close(), voice.close(), channel.close()]);
+      await Promise.all([program?.close(), voice.close(), channel.close(), growth.close()]);
     },
     hooks: () => hooksOf(appHome),
   };

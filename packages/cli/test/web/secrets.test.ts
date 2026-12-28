@@ -410,7 +410,10 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/evolve/rollback/${WORD}`,
     ...{ body: { reason: WORD, candidate_sha256: NOBODY }, status: 409 },
   }),
-  "POST /evolve/grow": notBuilt,
+  // The engine asks no model here, because nobody has measured the one of this home.
+  "POST /evolve/grow": () => ({
+    ...{ at: "/evolve/grow", body: { capability: WORD }, status: 202, repeats: true },
+  }),
   "POST /evolve/go-on": () => ({ at: "/evolve/go-on", body: { began_at: WORD }, status: 409 }),
   "POST /brake/release": () => ({
     ...{ at: "/brake/release", body: { provider_id: WORD, model_id: WORD }, status: 200 },

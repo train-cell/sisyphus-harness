@@ -25,9 +25,8 @@ test("the page is shown, and not the words that it is not built yet", async ({ p
   await signIn(page, pageUrl(), await web.anotherCode());
   await expect(heading(page)).toBeVisible();
   await expect(notBuilt(page)).toHaveCount(0);
-  // Growing by itself is said as not there yet, and nothing is asked here.
   await expect(
-    page.getByRole("heading", { name: /^(?:Not there yet|Δεν υπάρχει ακόμη)$/ }),
+    page.getByRole("heading", { name: /^(?:Make a tool for it|Φτιάξε ένα εργαλείο γι' αυτό)$/ }),
   ).toBeVisible();
 });
 

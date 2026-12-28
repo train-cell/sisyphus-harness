@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any, Final
 
@@ -106,9 +107,10 @@ def _story(value: Any) -> Story:
     return Story(**texts, model=model, **expect)
 
 
-def _families() -> set[str]:
+@cache
+def _families() -> frozenset[str]:
     open_ones = {task.spec.family for root in OPEN_SUITES for task in load_suite(root).tasks}
-    return open_ones | {f"case-{cause.replace('_', '-')}" for cause in FAMILIES}
+    return frozenset(open_ones | {f"case-{cause.replace('_', '-')}" for cause in FAMILIES})
 
 
 def _are_words(value: Any) -> bool:

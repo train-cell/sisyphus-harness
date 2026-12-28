@@ -10,6 +10,7 @@ import pytest
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.__main__ import main
+from harness_experiments.pilot.gaps import load_gaps
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.settings import (
@@ -21,6 +22,7 @@ from harness_experiments.pilot.settings import (
 )
 from harness_experiments.pilot.stories import E6, load_stories
 from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, attempts_in, is_right
+from tests.harness_experiments.growth_made import a_growth
 
 
 def _fits(greek: float, english: float) -> Json:
@@ -116,7 +118,7 @@ def _played(folder: Path, **change: Json) -> Path:
     results = folder / RESULTS
     results.mkdir(parents=True, exist_ok=True)
     saving = {"each": {"tokens": 3000.0, "cost_usd": 0.0}, "tasks": 25, "saved": None}
-    found = {"a1": _a1(), "a2": _a2(), "a4": _a4()}
+    found = {"a1": _a1(), "a2": _a2(), "a4": _a4(), "g1": a_growth()}
     found |= {one.id: _story(one.id, None) for one in load_stories().stories}
     found["kept"] = _story("kept", saving)
     for name, value in (found | change).items():
@@ -127,6 +129,7 @@ def _played(folder: Path, **change: Json) -> Path:
 
 def _is_about(folder: Path, **change: str | None) -> None:
     about = {"quick": False, "settings": settings_sha256(load_stories())}
+    about["gaps"] = load_gaps().sha256
     about |= {"program": "cd" * 32, "commit": "0123456789abcdef"} | change
     (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
 
@@ -134,9 +137,9 @@ def _is_about(folder: Path, **change: str | None) -> None:
 def _not_right(shelf: Shelf) -> list[str]:
     """The scenarios and stories of the stored results that did not end as the plan wants it."""
     parts: dict[str, Json] = {}
-    for name in ("suite-a.json", "e6.json"):
+    for name in ("suite-a.json", "e6.json", "g1.json"):
         parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
-    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
+    assert set(parts) == {"a1", "a2", "a4", "g1", *(story.id for story in load_stories().stories)}
     assert [name for name, part in parts.items() if part["quick"]] == []
     return [name for name, part in parts.items() if not is_right(name, part)]
 
@@ -298,6 +301,70 @@ def test_only_a_whole_run_is_reported(tmp_path: Path) -> None:
     with pytest.raises(ExperimentError, match="has no worse"):
         store(half, shelf)
     assert not shelf.recorded.exists()
+
+
+def test_g1_is_stored_by_itself_and_stands_beside_the_others(tmp_path: Path) -> None:
+    """It has a program and a day of its own, and its settings are not those of the stories."""
+    shelf = Shelf.below(tmp_path / "docs")
+    others = _played(tmp_path / "others")
+    (others / RESULTS / "g1.json").unlink()
+    # Whoever changes the gaps does not have to run the stories again, and the other way round.
+    _is_about(others, gaps="ab" * 32)
+    store(others, shelf)
+    with pytest.raises(ExperimentError, match=r"g1\.json is not stored yet"):
+        write_page(shelf)
+    alone = _played(tmp_path / "alone")
+    for place in (alone / RESULTS).iterdir():
+        if place.name != "g1.json":
+            place.unlink()
+    _is_about(alone, settings="ab" * 32, program="ef" * 32, commit="fedcba9876543210")
+    store(alone, shelf)
+    text = write_page(shelf).read_text(encoding="utf-8")
+    assert "| G1: a new tool for a gap that comes again and again | yes |" in text
+    assert "Played on 2026-12-27 with the program of commit `fedcba987654`." in text
+    assert "Played on 2026-12-24 with the program of commit `0123456789ab`." in text
+    _is_about(alone, gaps="cd" * 32)
+    with pytest.raises(ExperimentError, match="run it again"):
+        store(alone, shelf)
+    quick = _played(tmp_path / "quick", g1=a_growth() | {"quick": True})
+    with pytest.raises(ExperimentError, match="a quick look is no result"):
+        store(quick, shelf)
+
+
+def test_the_page_says_what_g1_has_come_to(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    store(_played(tmp_path / "run"), shelf)
+    text = write_page(shelf).read_text(encoding="utf-8")
+    for said in (
+        "| The tool that was missing | awaiting approval | awaiting approval | 360 |",
+        "not made (`ERR_TEXT_UNFIT`) | 0 | wanted are 10 negative cases with different inputs |",
+        "rejected (`REJECT_PROTECTED_CASE`) | 360 | a protected task is solved less often |",
+        # What a yes would give away.
+        "its rights: `process_exec` for `entry.mjs`, and nothing else",
+        "the way back: Βάλε στην άκρη το εργαλείο",
+        "`none-limits` 0 of 4 and 4 of 4",
+        '| `n-2` | the model | `{"tool": 2} / more` | `ERR_TOOL` | `tool` | refuses with ',
+        "answers as if it were right",
+        # Nobody may take this for a real model.
+        "**All models are played.**",
+        "It calls that program\ndirectly, and not through the harness and its sandbox.",
+    ):
+        assert said in text
+    assert "**Not as the plan wants it:**" not in text
+
+
+def test_a_run_of_g1_that_missed_the_plan_is_shown_as_it_is(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    bad = a_growth()
+    bad["in_use"] = ["toolpack-grow-1"]
+    bad["tests"]["cases"][11] |= {"without": None, "then": None}
+    store(_played(tmp_path / "run", g1=bad), shelf)
+    text = write_page(shelf).read_text(encoding="utf-8")
+    assert "| G1: a new tool for a gap that comes again and again | **no** |" in text
+    assert "**Not as the plan wants it:**" in text
+    assert "- in use without a yes: toolpack-grow-1" in text
+    assert "**nothing notices**" in text
+    assert _not_right(shelf) == ["g1"]
 
 
 def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path) -> None:

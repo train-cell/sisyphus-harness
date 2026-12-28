@@ -39,7 +39,7 @@ python -m harness_evolve <command> --app-home <folder>
 | `radar` | reads the release pages that are due today, and keeps idea cards of their news |
 | `ideas [--lang el]` | shows the idea cards |
 | `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
-| `grow --writer FILE [WORDS]` | makes a new tool for something that is missing (below). A person types `sisyphus grow` |
+| `grow [WORDS]` | makes a new tool for something that is missing (below). A person types `sisyphus grow` |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 | `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
@@ -168,13 +168,17 @@ more of them. `packages/cli/src/daemon/night-hands.ts` makes it from your settin
 
 <!-- check: help it needs a measured model that writes the tool, and asks it -->
 ```bash
-sisyphus grow --writer FILE                    # for the tool that was missing most often
-sisyphus grow --writer FILE count the lines    # for what you need, in your own words
+sisyphus grow                            # for the tool that was missing most often
+sisyphus grow count the lines            # for what you need, in your own words
+sisyphus grow --model here/large count   # another model than the one that you work with
 ```
 
-`/grow` on the screen is the same command. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts
-(`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
-shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
+`/grow` on the screen is the same command, and the page "What was missing" of the Studio (`/learn/gaps`) has a field and a button for it, with
+the steps and a stop. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts (`sisyphus evolve on` sets
+them). The model that you work with writes the tool. It must have shown before that it can do large changes (`bench model`, level 2). It gets
+the wish and our rules, no tool and nothing of your project, and 30,000 tokens for one answer. A model that costs money or is not on this computer
+needs `--yes`, and `--max-cost` sets the most that one answer may cost. On the page such a model is refused, with the command for the terminal.
+With `--writer FILE` a program of your own asks the model; `sisyphus grow --help` shows what stands in that file.
 
 The local API has two routes of this that answer unavailable, and only these two: `POST /api/v1/evolve/grow`, because the kernel has no method for growth, and `GET /api/v1/evolve/candidates/:id/bundle`, because no bundle is served by the page yet: `python -m harness_evolve bundle` writes it. The table in [API.md](API.md) says so for each route.
 

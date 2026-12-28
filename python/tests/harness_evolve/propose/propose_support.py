@@ -311,7 +311,9 @@ def measured_in(
                 }
             )
     told: Json = {
-        "model": model.named() | {"revision": model.version},
+        # A server that names no revision has a version of ours with a digest in it.
+        "model": model.named()
+        | {"revision": None if model.version.startswith("unreported-") else model.version},
         "suite": POLICY["suite"] | {"seed": prefix.encode().hex().ljust(64, "0")},
         "attempts": attempts,
     }
