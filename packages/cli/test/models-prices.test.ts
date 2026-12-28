@@ -162,6 +162,24 @@ describe("models prices", () => {
     });
     expect((await ask(at, "--yes")).exit).toBe(0);
     expect(modelIn(at.appHome, "x/y")?.price?.input_per_mtok).toBe(5);
+    // And its name at another address is somebody else, whose prices nobody has said.
+    const other = place(
+      [provider("openrouter", "https://elsewhere.example/v1", model("x/y"))],
+      JSON.parse(readFileSync(join(at.appHome, "list.json"), "utf8")),
+    );
+    const said = await ask(other, "--yes", "--json");
+    expect(said.json()).toMatchObject({ changes: [], left: [{ model: "openrouter/x/y" }] });
+    // A file of tomorrow, by a clock that goes ahead, makes no price of tomorrow.
+    const later = new Date(Date.now() + 3 * 86_400_000);
+    utimesSync(join(at.appHome, "list.json"), later, later);
+    writeFileSync(
+      join(at.appHome, "config", "models.json"),
+      textIn(at.appHome).replace('"input_per_mtok": 5', '"input_per_mtok": 9'),
+    );
+    expect((await ask(at, "--yes")).exit).toBe(0);
+    const price = modelIn(at.appHome, "x/y")?.price;
+    expect(price?.input_per_mtok).toBe(5);
+    expect(price?.as_of).toBe(new Date().toISOString().slice(0, 10));
   });
 
   it("refuses a file of another form, and numbers that are none", async () => {
