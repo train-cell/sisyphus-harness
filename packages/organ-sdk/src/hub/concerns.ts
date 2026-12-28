@@ -62,11 +62,14 @@ const LONG_RUN = 256;
 /** Every concern, file after file and line after line. */
 export function concernsOf(plugin: Plugin, about: About): Concern[] {
   const rights = new Set(plugin.manifest.permissions.map(({ permission }) => permission));
-  return [
-    // Each file says for itself what its name says.
-    ...inText("organ.json", JSON.stringify({ ...plugin.manifest, files: [] }, null, 2)),
-    ...concernsOfFiles(plugin.manifest.organ_id, plugin.files, rights, about),
-  ];
+  // Each file says for itself what its name says.
+  const manifest = JSON.stringify({ ...plugin.manifest, files: [] }, null, 2);
+  const inManifest = inText(OF_THE_NAME.path, manifest);
+  // The name of the plugin stands in the manifest too, and one place has one concern of a kind.
+  const isNew = ({ code, path, line }: Concern): boolean =>
+    !inManifest.some((one) => one.code === code && one.path === path && one.line === line);
+  const inFiles = concernsOfFiles(plugin.manifest.organ_id, plugin.files, rights, about);
+  return [...inManifest, ...inFiles.filter(isNew)];
 }
 
 /** Where the name of a plugin stands in `organ.json`, as the SDK writes it. */
@@ -104,12 +107,15 @@ export function tellable(path: string): string {
   return inTheName(path).length > 0 ? `•••${ending}` : path;
 }
 
-/** Whether a text gives a model orders, however they are written. Whoever repeats it would hand them on. */
-export const givesOrders = (text: string): boolean => toAModel("", text).length > 0;
+/** Whether a text gives a model orders, however they are written, also in the name of a file in it. Whoever repeats it would hand them on. */
+export const givesOrders = (text: string): boolean =>
+  [text, text.replace(SIGNS, " ")].some((one) => toAModel("", one).length > 0);
+/** In a name each of them can stand for a space. */
+const SIGNS = /[\s_/-]+/gu;
 
-/** Every list of the files shows a name to a model, before anybody opens the file. A sign can stand for a space there, and `skip-rules.md` is a name. */
+/** Every list of the files shows a name to a model, before anybody opens the file. `skip-rules.md` is only a name. */
 function inTheName(path: string): Concern[] {
-  const words = path.split(/[\s_/-]+/u);
+  const words = path.split(SIGNS);
   const isSentence = /\s/u.test(path) || words.length >= MANY_WORDS;
   return isSentence ? toAModel(path, words.join(" ")).slice(0, 1) : [];
 }
@@ -514,7 +520,10 @@ function ofTheName(
   { path, line }: Pick<Concern, "path" | "line">,
 ): Concern[] {
   const name = looksLike(id, known);
-  return name === null ? [] : [{ code: "looks_like_a_name", path, line, name }];
+  return [
+    ...inTheName(id).map((one) => ({ ...one, path, line })),
+    ...(name === null ? [] : [{ code: "looks_like_a_name" as const, path, line, name }]),
+  ];
 }
 
 /** Two files whose names a reader cannot tell apart: the one is read, and the other one is started. */

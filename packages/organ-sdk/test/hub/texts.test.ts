@@ -145,6 +145,7 @@ describe("skills and profiles of a place", () => {
     ]);
     // A link on the way to it is not followed to find out how much lies there.
     symlinkSync(join(place, "ax"), join(place, "way"));
+    for (const at of Array(5).keys()) writeFile(place, `ax/${at}/a.md`, large);
     const linked = Array.from({ length: 5 }, (_, at) => ({
       ...{ ...skill, id: `skill.${"kmnpq"[at]}x`, folder: `way/${at}` },
     }));
