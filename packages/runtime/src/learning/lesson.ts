@@ -15,6 +15,8 @@ export type Expectation =
   | { readonly kind: "leaves"; readonly path: string }
   | { readonly kind: "changes_only"; readonly path: string }
   | { readonly kind: "answers_in"; readonly language: Language }
+  /** No comment that was written is in another language. */
+  | { readonly kind: "comments_in"; readonly language: Language }
   | { readonly kind: "at_most"; readonly count: number; readonly unit: Unit }
   /** The work is done with no failed attempt. */
   | { readonly kind: "works_at_once" };

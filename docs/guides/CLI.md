@@ -971,6 +971,9 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **What it hears.** After each task it looks at your newest message, also at what you wrote while the task worked, and before a task at the files that you have
   changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
+- **What it understands.** Which tool or name to use and which not, which file to leave alone, how long an answer may be, in which language you want the
+  answers, and in which language the comments in the code are ("comments are always in Greek"). A wish in other words is not guessed: it says that it is not
+  sure, and `sisyphus learn "…"` with the rule in short words is the way.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
@@ -1005,10 +1008,9 @@ sisyphus undo 0a1b                 # back to the version before
 sisyphus restore --last-good       # everything back to the last good state
 ```
 
-A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
-meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
-into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
-change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. What you teach
+with a correction has its own switch, `sisyphus learn on` (above), and one correction is enough there. No change comes into use before
+you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
   kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the

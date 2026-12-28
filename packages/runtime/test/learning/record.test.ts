@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { digestsBelow, undoneIn } from "../../src/learning/undone.ts";
-import { run } from "../support/made-up.ts";
-import { closeReplays, replay } from "../support/replay.ts";
+import type { ToolSpec } from "../../src/loop/ports.ts";
+import { EDIT, run } from "../support/made-up.ts";
+import { args, call, calls, closeReplays, replay } from "../support/replay.ts";
 import { answers, bash, CONTRACT, edit, roundsOfRun, Shop, work } from "./support.ts";
 
 afterEach(closeReplays);
@@ -14,7 +15,52 @@ afterAll(async () => {
   for (const folder of folders) await rm(folder, { recursive: true, force: true });
 });
 
+/** With the parts of an edit that the real tool takes. */
+class EditShop extends Shop {
+  override readonly tools: readonly ToolSpec[] = [
+    {
+      ...EDIT,
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" }, digest: {}, edits: {}, patch: {} },
+        required: ["path"],
+      },
+    },
+  ];
+}
+
 describe("the rounds of a run", () => {
+  it("have what was written, and not the old text that an edit names or takes away", async () => {
+    const edits = [
+      { old: 'import axios from "axios";', text: 'import { get } from "./get.ts";' },
+      { from: "a1b2", to: "c3d4", text: "export const ok = 2;" },
+    ];
+    const patch = [
+      "--- a/b.ts",
+      "+++ b/b.ts",
+      "@@ -1,2 +1,2 @@",
+      " const kept = 1;",
+      "-old();",
+      "+fresh();",
+    ];
+    const ran = await work(
+      "Χωρίς axios.",
+      [
+        calls(call("c1", "edit"), args({ path: "a.ts", digest: "5a5a5a5a5a5a", edits })),
+        calls(call("c2", "edit"), args({ path: "b.ts", patch: patch.join("\n") })),
+        answers("Έτοιμο."),
+      ],
+      { shop: new EditShop() },
+    );
+    const [round] = await roundsOfRun(ran);
+    expect(
+      round?.acts.filter(({ kind }) => kind === "write").map(({ target, text }) => [target, text]),
+    ).toEqual([
+      ["a.ts", 'import { get } from "./get.ts";\nexport const ok = 2;'],
+      ["b.ts", "fresh();"],
+    ]);
+  });
+
   it("have the words of the person, what was done and what came of it", async () => {
     const ran = await work(
       "Διόρθωσε το build.",

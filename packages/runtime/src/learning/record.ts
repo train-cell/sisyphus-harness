@@ -133,15 +133,31 @@ function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" 
   const target = typeof path === "string" ? path : "";
   if (LOOKS.has(toolClass)) return { kind: "look", target, text: "" };
   const kind = target === "" ? "other" : "write";
-  return { kind, target, text: textsIn(rest as JsonValue).join("\n") };
+  return { kind, target, text: writtenIn(rest as JsonValue).join("\n") };
 }
 
-/** Every text in the arguments of a call, for example each part of an edit. */
-function textsIn(value: JsonValue): string[] {
+/** What a call names of the text that was there: it is found, and most often goes away. */
+const FOUND: ReadonlySet<string> = new Set(["digest", "old", "times"]);
+/** The places of one part of an edit. */
+const PLACES: ReadonlySet<string> = new Set([...FOUND, "from", "to", "after"]);
+
+/** Every text in the arguments of a call that it writes, for example each part of an edit. */
+function writtenIn(value: JsonValue, passed = FOUND): string[] {
   if (typeof value === "string") return [value];
   if (typeof value !== "object" || value === null) return [];
-  return Object.values(value).flatMap((item) => textsIn(item as JsonValue));
+  if (Array.isArray(value)) return value.flatMap((item) => writtenIn(item, PLACES));
+  return Object.entries(value).flatMap(([name, item]) => {
+    if (passed.has(name)) return [];
+    if (name === "patch" && typeof item === "string") return addedBy(item);
+    return writtenIn(item as JsonValue, passed);
+  });
 }
+
+/** The lines that a patch adds. */
+const addedBy = (patch: string): string[] =>
+  patch
+    .split("\n")
+    .flatMap((line) => (line.startsWith("+") && !line.startsWith("+++ ") ? [line.slice(1)] : []));
 
 /** A run that was kept in memory. */
 export function recordedIn(store: MemoryRunStore): RecordedRun {

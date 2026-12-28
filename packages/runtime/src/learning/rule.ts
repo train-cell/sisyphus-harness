@@ -69,6 +69,14 @@ function textOf(item: Expectation, language: Language): string[] {
       const name = LANGUAGE_NAMES[language][item.language];
       return [greek ? `Απάντα στα ${name}.` : `Answer in ${name}.`];
     }
+    case "comments_in": {
+      const name = LANGUAGE_NAMES[language][item.language];
+      return [
+        greek
+          ? `Γράφε τα σχόλια του κώδικα στα ${name}.`
+          : `Write the comments in the code in ${name}.`,
+      ];
+    }
     case "at_most": {
       const unit = UNIT_NAMES[language][item.unit][item.count === 1 ? 0 : 1];
       return [
@@ -93,6 +101,8 @@ export interface Claim {
   readonly leaves: readonly string[];
   readonly only: readonly string[];
   readonly language: Language | null;
+  /** Of the comments in the code. Not there when it says nothing about them, so a claim that was kept earlier reads the same. */
+  readonly comments?: Language;
   readonly limits: readonly string[];
   /** The case that the rule is for. */
   readonly when: string | null;
@@ -101,6 +111,9 @@ export interface Claim {
 export function claimOf(lesson: Lesson): Claim {
   const of = <T>(kind: Expectation["kind"], take: (item: Expectation) => T | null): T[] =>
     lesson.expects.flatMap((item) => (item.kind === kind ? [take(item) as T] : []));
+  const [comments] = lesson.expects.flatMap((item) =>
+    item.kind === "comments_in" ? [item.language] : [],
+  );
   return {
     uses: sorted(of("uses", (item) => (item.kind === "uses" ? item.term : null))),
     avoids: sorted(of("avoids", (item) => (item.kind === "avoids" ? item.term : null))),
@@ -112,6 +125,7 @@ export function claimOf(lesson: Lesson): Claim {
       item.kind === "at_most" ? `${item.unit} ${item.count}` : null,
     ),
     when: lesson.when === null ? null : plain(lesson.when),
+    ...(comments === undefined ? {} : { comments }),
   };
 }
 
@@ -121,6 +135,7 @@ export function claimOfText(line: string): Claim {
   const of = (take: (wish: Wish) => string | null): string[] =>
     wishes.flatMap((wish) => take(wish) ?? []);
   const language = wishes.find((wish) => wish.kind === "language");
+  const comments = wishes.find((wish) => wish.kind === "comments");
   return {
     uses: sorted(of((wish) => (wish.kind === "swap" || wish.kind === "use" ? wish.use : null))),
     avoids: sorted(
@@ -129,6 +144,7 @@ export function claimOfText(line: string): Claim {
     leaves: sorted(of((wish) => (wish.kind === "leave" ? wish.path : null))),
     only: sorted(of((wish) => (wish.kind === "only" ? wish.path : null))),
     language: language?.kind === "language" ? language.language : null,
+    ...(comments?.kind === "comments" ? { comments: comments.language } : {}),
     limits: of((wish) => (wish.kind === "at_most" ? `${wish.unit} ${wish.count}` : null)),
     when: when === null ? null : plain(when),
   };
@@ -144,6 +160,7 @@ export function relationOf(mine: Claim, other: Claim): Relation {
   const shared = namesIn(mine).some((name) => namesIn(other).includes(name));
   const bothSpeak =
     (mine.language !== null && other.language !== null) ||
+    (mine.comments !== undefined && other.comments !== undefined) ||
     (mine.limits.length > 0 && other.limits.length > 0);
   if (!shared && !bothSpeak) return "none";
   // Rules for two cases can stand side by side.
@@ -167,6 +184,8 @@ function contradict(one: Claim, two: Claim): boolean {
     if (!one.uses.some((name) => two.uses.includes(name))) return true;
   }
   if (one.language !== null && two.language !== null) return one.language !== two.language;
+  if (one.comments !== undefined && two.comments !== undefined)
+    return one.comments !== two.comments;
   return one.limits.some((limit) =>
     two.limits.some((other) => other !== limit && other.split(" ")[0] === limit.split(" ")[0]),
   );

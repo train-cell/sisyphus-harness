@@ -1,7 +1,8 @@
 /** Decides whether what the harness did keeps to an expectation. No model is asked, so the same record gets the same answer. */
+import { commentsIn, languageOfComment } from "./comments.ts";
 import type { Act, Round } from "./history.ts";
 import type { Expectation, Language, Place, Unit } from "./lesson.ts";
-import { plain, sentencesOf } from "./words.ts";
+import { languageOf, plain, sentencesOf } from "./words.ts";
 
 /** What a round or a replay has done. */
 export type Done = Pick<Round, "acts" | "answer" | "failures" | "ended">;
@@ -34,12 +35,23 @@ export function holds(expects: Expectation, done: Done): boolean {
     }
     case "answers_in":
       return languageOf(done.answer) === expects.language;
+    case "comments_in":
+      return languagesOfComments(done).every((language) => language === expects.language);
     case "at_most":
       return done.answer.trim() !== "" && sizeOf(done.answer, expects.unit) <= expects.count;
     case "works_at_once":
       return done.ended === "succeeded" && done.failures === 0;
   }
 }
+
+/** The languages of the comments that were written, one for each comment that has one. */
+export const languagesOfComments = (done: Pick<Done, "acts">): Language[] =>
+  textsWithPaths(done).flatMap(([path, text]) =>
+    commentsIn(path, text).flatMap((comment) => languageOfComment(comment) ?? []),
+  );
+
+const textsWithPaths = ({ acts }: Pick<Done, "acts">): (readonly [string, string])[] =>
+  acts.flatMap((act) => (act.kind === "write" ? [[act.target, act.text] as const] : []));
 
 /** Where a name is in what was done. The answer counts only when the name is nowhere else: it tells about the work. */
 export function placesOf(term: string, done: Done, but: string | null = null): Place[] {
@@ -109,15 +121,6 @@ const WRITES =
 function changes(act: Act, path: string): boolean {
   if (act.kind === "write") return isIn(act.target, path);
   return act.kind === "command" && WRITES.test(act.target) && names(act.target, path);
-}
-
-/** The language of a text for people. Code in it does not count, and neither do a few names. */
-export function languageOf(text: string): Language | null {
-  const prose = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/gu, " ");
-  const greek = prose.match(/\p{Script=Greek}/gu)?.length ?? 0;
-  const latin = prose.match(/\p{Script=Latin}/gu)?.length ?? 0;
-  if (greek + latin < 2) return null;
-  return greek >= latin / 2 ? "el" : "en";
 }
 
 function sizeOf(text: string, unit: Unit): number {
