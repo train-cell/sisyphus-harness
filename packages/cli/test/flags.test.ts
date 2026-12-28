@@ -44,6 +44,7 @@ it("lists every flag of the program, all off", async () => {
     "hooks.enabled",
     "learning.corrections",
     "learning.experience",
+    "mcp.serve",
     "orchestration.critic",
     "orchestration.external",
     "orchestration.parallel",

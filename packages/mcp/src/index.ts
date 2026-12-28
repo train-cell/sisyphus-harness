@@ -2,6 +2,13 @@
 export type { Fetch } from "./http.ts";
 export { type Names, namesIn, type ResourceName, type Start } from "./mentions.ts";
 export type { ProgramEnd } from "./program.ts";
+export {
+  MOST_MESSAGE_BYTES,
+  type ServedAnswer,
+  type ServedTool,
+  type Serving,
+  serveTools,
+} from "./serve.ts";
 export { McpServers, type McpServersOptions, type ServerStatus } from "./servers.ts";
 export {
   DEFAULT_SERVER_LIMITS,

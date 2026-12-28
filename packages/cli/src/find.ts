@@ -46,6 +46,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["gateway", () => import("./commands/gateway.ts")],
   ["gateway whatsapp", () => import("./commands/gateway-whatsapp.ts")],
   ["acp", () => import("./commands/acp.ts")],
+  ["mcp serve", () => import("./commands/mcp-serve.ts")],
   ["gateway token, gateway tokens, gateway revoke", () => import("./commands/gateway-tokens.ts")],
   ["gateway hook, gateway hooks, gateway unhook", () => import("./commands/gateway-hooks.ts")],
   ["gateway questions, gateway answer", () => import("./commands/gateway-questions.ts")],

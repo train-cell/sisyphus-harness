@@ -41,6 +41,42 @@ wait on the shelf until the model looks for them, and each call is asked about u
 `run --without-server NAME` leaves one out of a single run, and can be given more than once. A server that is off is off for the whole task: for every
 agent of it, for another model that takes it over, and for `resume`.
 
+## Give tasks to this program from another agent
+
+`mcp serve` turns it around: another agent starts this program as an MCP server and gives it tasks in one project. It is off until you switch it on.
+
+<!-- check: run -->
+```bash
+sisyphus flags set mcp.serve on
+```
+
+Then put the command into the MCP settings of that agent. Most of them read this form:
+
+<!-- check: parse -->
+```json
+{ "mcpServers": { "sisyphus": { "command": "sisyphus", "args": ["mcp", "serve", "--root", "/path/to/project", "--mode", "worktree"] } } }
+```
+
+| Tool | What it does |
+|---|---|
+| `run_task` | begins a task with a goal in words, and gives its `task_id` at once. `folder`, `mode`, `max_cost_usd` and `max_minutes` are optional |
+| `task_state` | `working`, `waits_for_person`, `lost` when its program is gone, or how it has ended. `wait_seconds` waits up to 50 seconds for a change |
+| `task_answer` | the last words of a task that has ended, with its receipt: the checks, the tokens, the cost and the branch of a `worktree` |
+
+- **A task is a run like yours**, with the same rules, limits, record and receipt. `sisyphus history` shows it, and it goes on when the other agent has
+  gone. A task that names no mode is a `plan`, which changes nothing.
+- **You say the most, and the other agent can choose less.** `--mode` is the most that a task may do, and `--max-tokens`, `--max-turns`, `--max-cost` and
+  `--budget` count for all tasks of one start together. The time is for each. The other options are the ones of `run`: `--model`, `--prefer`, `--check`,
+  `--local-only`, `--no-servers`.
+- **One project.** A `folder` is one of this project, also behind a link, and then the task changes nothing outside of it. Every other place is refused
+  with the same words as one that is not there.
+- **Questions come to you**: in `sisyphus approve`, on the page or on your phone. The other agent hears only that a task waits for a person. The questions
+  that only a terminal of the run itself can answer, such as a change of a file in the mode `ask`, are a no.
+- **It hears of no other run.** A name of a run that it has not begun itself is refused, whether there is such a run or not.
+- The words of its goal name no file with `@` and no text with `/`. A stored key is taken out of every answer.
+- `--at-once N` lets up to 8 tasks work beside each other. In one folder that is possible only with `plan` and `worktree`.
+- It listens nowhere: it speaks over the pipes of whoever has started it, and it ends with them.
+
 ## What does not work
 
 - A server that wants a key cannot be used: these files are plain text, so a key in them is refused.

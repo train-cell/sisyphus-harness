@@ -40,6 +40,7 @@ import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
+import { mcpServe } from "./commands/mcp-serve.ts";
 import { models, modelsAlias, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
@@ -128,6 +129,7 @@ export const COMMANDS: readonly Command[] = [
   externalOn,
   externalOff,
   acp,
+  mcpServe,
   gateway,
   gatewayToken,
   gatewayTokens,

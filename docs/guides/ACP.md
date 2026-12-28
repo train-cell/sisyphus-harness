@@ -4,6 +4,8 @@ An editor that speaks the Agent Client Protocol (ACP, version 1, [source](../../
 words, the calls and the result. It is the same work as at a terminal. A prompt is `sisyphus run`, with the same checks before it, the same limits,
 hooks, memory and rules, and the same receipt. It is off until you switch it on.
 
+For another agent that gives it whole tasks there is [`mcp serve`](MCP.md#give-tasks-to-this-program-from-another-agent).
+
 ## Set it up
 
 <!-- check: run -->

@@ -41,6 +41,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
 | `devices remove ID` | withdraws a phone. It is out at once, at every page |
+| `mcp serve` | takes tasks from another agent, as an MCP server over its pipes. That agent starts it. Off until you switch it on ([MCP.md](MCP.md#give-tasks-to-this-program-from-another-agent)) |
 | `acp` | works inside an editor that speaks the Agent Client Protocol. The editor starts it. Off until you switch it on ([ACP.md](ACP.md)) |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
 | `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
@@ -1300,6 +1301,7 @@ off  orchestration.external …
 
 | Flag | What it does |
 |---|---|
+| `mcp.serve` | lets another agent give tasks to this program, through the command `mcp serve` ([MCP.md](MCP.md#give-tasks-to-this-program-from-another-agent)) |
 | `acp.enabled` | lets an editor work with this program, through the command `acp` ([ACP.md](ACP.md)). A no can be said in the editor, a yes only in a terminal |
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
