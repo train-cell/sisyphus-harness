@@ -114,7 +114,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
-| `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
+| `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped. The model can watch a job for words (`job` with action `watch`): the new lines with one of them come to it between its calls, at most 20 at once and 5 times a minute, and the rest are counted; the watch ends with the run |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |

@@ -438,6 +438,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...{ git, known: setup.instructions, note },
   });
   const reader = documents();
+  // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
+  const messages = new SessionMessages(system, contract.session_id, byForm);
+  const watches = messages.watchesOf(run.run_id);
   const tools = new RunTools({
     contract,
     kernel,
@@ -445,6 +448,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     record: store,
     settings,
     approver,
+    jobWatch: watches,
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
@@ -514,7 +518,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
     options.observe?.(seen);
   };
-  const messages = new SessionMessages(system, contract.session_id, byForm);
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
   await sweepScratch(system, appHome);
@@ -612,7 +615,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
             withSteering(
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
               attachedSteering(isAsked ? words : null, {
-                ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id) },
+                ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
                 shows: (values, stop) => tools.shows(values, stop),
                 mayShow: (path) => tools.mayShow(path, signal),
                 mayRead,
@@ -626,7 +629,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
         ),
       ),
     ),
-    inbox: messages.inboxOf(run.run_id),
+    inbox: messages.inboxOf(run.run_id, watches),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,

@@ -19,7 +19,7 @@ import type {
 import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
-import { jobTool } from "../core/job-tool.ts";
+import { type JobWatching, jobTool } from "../core/job-tool.ts";
 import { BASH, CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
@@ -55,6 +55,8 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly shorten?: ShortenOutput;
   readonly insideLimits?: Partial<InsideLimits>;
   readonly scriptLimits?: Partial<ScriptLimits>;
+  /** Watches a background job for words, for the lines that come to the model between its calls. Without it the job cannot be watched. */
+  readonly jobWatch?: JobWatching;
 }
 
 const INSIDE_LIMITS: InsideLimits = { calls: 200, width: 4 };
@@ -91,7 +93,7 @@ export class RunTools implements ToolHost, ToolGate {
       writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
-      jobTool(kernel, settings.outputBytes),
+      jobTool(kernel, settings.outputBytes, options.jobWatch),
     ]);
     this.shelf = new Shelf(registry, contract, settings);
     const { tool_classes } = contract;
