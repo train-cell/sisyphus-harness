@@ -84,7 +84,7 @@ export const run: Command = {
     "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
     "no-check": { type: "boolean" },
-    until: { type: "string" },
+    until: { type: "string", multiple: true },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },

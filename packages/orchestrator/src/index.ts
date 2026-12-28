@@ -61,8 +61,21 @@ export {
 } from "./review/approver.ts";
 export { commandIn, REVIEW_FLAG } from "./review/command.ts";
 export { decisionIn, type ReviewDecision } from "./review/decision.ts";
-export { GOAL_TESTS, goalChecks, OPINION, partsOf, UnknownTests } from "./review/goal.ts";
-export { type Opinion, opinionIn, opinionResult, opinionStep } from "./review/opinion.ts";
+export {
+  GOAL_TESTS,
+  goalChecks,
+  isOpinion,
+  OPINION,
+  partsOf,
+  UnknownTests,
+} from "./review/goal.ts";
+export {
+  type Opinion,
+  opinionIn,
+  opinionResult,
+  opinionStep,
+  opinionsIn,
+} from "./review/opinion.ts";
 export {
   type Change,
   changeText,

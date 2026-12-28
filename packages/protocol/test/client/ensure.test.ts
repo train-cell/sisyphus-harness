@@ -245,7 +245,7 @@ describe("ensureKernel", () => {
       );
       expect((error as KernelError).code).toBe("ERR_KERNEL_START");
       expect((error as KernelError).message).toContain("is writable by others");
-      expect((error as KernelError).details?.["waited_ms"]).toBeLessThan(8_000);
+      expect((error as KernelError).details?.waited_ms).toBeLessThan(8_000);
     }
     chmodSync(home, 0o700);
     // As when the system looks at a new program first: nothing happens for longer than ten seconds.
@@ -275,7 +275,7 @@ describe("ensureKernel", () => {
     writeFileSync(binary, "#!/bin/sh\nexit 0\n", { mode: 0o600 });
     const closed = await refused();
     expect(closed.message).toMatch(/^the kernel did not start: .*EACCES/);
-    expect(closed.details?.["waited_ms"]).toBeLessThan(8_000);
+    expect(closed.details?.waited_ms).toBeLessThan(8_000);
     // macOS does this to a program whose signature does not fit, for example after a copy over the old one.
     chmodSync(binary, 0o700);
     writeFileSync(binary, `#!/bin/sh\ntouch '${home}/ended'\nkill -9 $$\n`);

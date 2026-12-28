@@ -99,6 +99,7 @@ export interface NewRunInView {
   readonly startedAt?: number;
 }
 
+type Outcome = Receipt["checks"][number]["outcome"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
 const nothingYet = (): Spent => ({
   turns: 0,
@@ -126,6 +127,8 @@ export class View {
   #endedAt: number | null = null;
   isWorking = false;
   #activity = "";
+  /** What the last look at each check of this run has found. */
+  readonly checked = new Map<string, { readonly outcome: Outcome; readonly detail: string }>();
   #calls = new Map<string, Call>();
   #lastId = 0;
   /** That another model goes on is said when it is known, and the record says it once more. */
@@ -154,6 +157,7 @@ export class View {
     this.asks = null;
     this.#activity = "begins";
     this.#calls.clear();
+    this.checked.clear();
     if (goal !== null)
       this.#add({ kind: "person", how: "goal", text: visible(goal), at: this.#now() });
     this.onChange();
@@ -388,6 +392,10 @@ export class View {
         break;
       case "check":
         this.#closeText();
+        this.checked.set(textOf(payload.check_id), {
+          outcome: payload.outcome as Outcome,
+          detail: oneLine(textOf(payload.detail), 2_000),
+        });
         this.#add({
           kind: "check",
           name: oneLine(textOf(payload.check_id), 80),

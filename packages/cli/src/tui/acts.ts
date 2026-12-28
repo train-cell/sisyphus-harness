@@ -14,6 +14,8 @@ import { run } from "../commands/run.ts";
 import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
+import { isGoal } from "../review/goal.ts";
+import { oneMoreIn, statesText } from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
@@ -296,16 +298,27 @@ const WAYS: Readonly<Record<Preference, string>> = {
   thorough: "with more checks",
 };
 
-/** About the next task that begins with words from this line. */
+/** About the next task that begins with words from this line. Without words it shows how each condition of the task on the screen stands. */
 export function until(desk: Desk, rest: string): void {
   const words = rest.trim();
+  const { until: before } = desk.choices;
+  const more = before === null ? null : oneMoreIn(words);
   if (words === "off") desk.choices.until = null;
+  else if (more !== null) desk.choices.setUntil(`${before}\n${more}`);
   else if (words !== "") desk.choices.setUntil(words);
+  else {
+    const contract = desk.task?.known?.contract ?? desk.choices.last?.contract;
+    if (contract !== undefined && isGoal(contract))
+      desk.view.page(
+        "the task on the screen is done when",
+        statesText(contract.acceptance_checks, desk.view.checked),
+      );
+  }
   const { until: condition } = desk.choices;
   desk.view.note(
     condition === null
-      ? "the next task has no condition of its own. /until CONDITION says when it is done"
-      : `the next task that you begin here is done when: ${condition}`,
+      ? "the next task has no condition of its own. /until CONDITION says when it is done, and /until and CONDITION adds one"
+      : `the next task that you begin here is done when: ${condition.replaceAll("\n", "; and ")}`,
   );
 }
 

@@ -126,9 +126,9 @@ export const SLASH: readonly Slash[] = [
   },
   {
     name: "until",
-    takes: "[CONDITION | off]",
+    takes: "[[and] CONDITION | off]",
     summary:
-      "when the next task is done: files, commands and tests are measured, a model judges the rest",
+      "when the next task is done: files, commands and tests are measured, a model judges the rest. Alone: how each condition stands",
     run: (desk, _words, rest) => acts.until(desk, rest),
   },
   {

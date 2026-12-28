@@ -102,7 +102,7 @@ describe("a kernel that cannot start", () => {
     );
     expect(said.err).toContain(`${BRAND.command} doctor`);
     const looked = await cli(["doctor", "--no-servers"], {
-      env: { PATH: process.env["PATH"], APP_HOME: used, HARNESS_KERNEL_BIN: kernelBinary() },
+      env: { PATH: process.env.PATH, APP_HOME: used, HARNESS_KERNEL_BIN: kernelBinary() },
       columns: 400,
     });
     expect(looked.exit).toBe(6);
