@@ -503,7 +503,15 @@ class Night:
         """Shows the weakness once more, and proposes one change for it."""
         case = task.case
         assert case is not None
-        about = {"cause": case.cause, "model": hand.model, "is_paid": not hand.is_local}
+        # What showing the weakness may cost is written down before it begins: a night that is cut
+        # in the middle has an amount then, and not an unknown one that stops all paid work.
+        most = None if hand.is_local else self._proposer.whole_of(case).dollars
+        about = {
+            "cause": case.cause,
+            "model": hand.model,
+            "is_paid": not hand.is_local,
+            "most_usd": None if most is None else float(most.number),
+        }
         cases = self._home / "evals" / "cases" / case.case_id
         before = _of_the_tries(cases)
         with self._book.step(SHOW, case.case_id, **about) as step:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import signal
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -214,6 +215,36 @@ def test_what_showing_the_weakness_has_cost_counts_before_the_trial_begins(night
     assert [what for what, _ in amounts] == ["reproduce", "propose"], amounts
     assert amounts[0][1] > 0.005
     assert told["code"] == "too_dear"
+
+
+def test_a_paid_night_killed_while_it_shows_the_weakness_leaves_an_amount_behind(
+    nights: Nights,
+) -> None:
+    """A computer that loses its power while the weakness is shown again has spent what the
+    attempts in the middle have cost, and nobody can count them. The amount that the showing may
+    cost is written down before it begins, so the next night still counts it, and nothing that costs
+    money is stopped for 30 days."""
+    # Without a proposal yet: a night with a proposal goes on to its proof, and shows nothing again.
+    nights.desk.budget(day={"max_cost_usd": 1_000_000})
+    went_wrong_for_money(nights, 0.01)
+    nights.desk.owner.call("flags.set", allows(1_000_000))
+    night = nights.started("--hands", str(nights.hands(paid(nights))))
+    nights.waits_until(lambda: _is_showing(nights), "the paid weakness is shown again", night)
+    stop(night, signal.SIGKILL)
+    # What the cut night has spent is not known, and the next night must not count it as nothing.
+    counted = nights.inside()._spent()
+    assert isinstance(counted, float), counted
+    assert counted > 0
+
+
+def _is_showing(nights: Nights) -> bool:
+    """Whether the record of this night has a step that shows the weakness and has no end yet."""
+    try:
+        told = json.loads((nights.desk.home / FOLDER / f"{DAY}.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        # intentionally ignored: the record is written while it is read, and the next look finds it
+        return False
+    return any(one["what"] == "reproduce" and one["result"] is None for one in told["steps"])
 
 
 def test_a_yes_that_is_taken_back_in_the_middle_ends_the_paid_proof(nights: Nights) -> None:
