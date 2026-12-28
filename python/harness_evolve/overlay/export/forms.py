@@ -35,7 +35,7 @@ _LARGEST_UNPACKED: Final = 1 << 20
 
 _ESCAPE: Final = re.compile(
     r"(?P<bytes>(?:\\x[0-9a-fA-F]{2})+)|(?P<octal>(?:\\[0-3][0-7]{2})+)"
-    r"|(?P<units>(?:\\u[0-9a-fA-F]{4})+)|\\u\{(?P<braced>[0-9a-fA-F]{1,6})\}"
+    r"|(?P<units>(?:\\u[0-9a-fA-F]{4})+)|\\[ux]\{(?P<braced>[0-9a-fA-F]{1,6})\}"
     r"|\\U(?P<long>[0-9a-fA-F]{8})|\\(?P<one>[nrt/\"'\\])"
 )
 _ONE: Final = {"n": "\n", "r": "\n", "t": "\t"}
@@ -48,6 +48,13 @@ _RTF: Final = re.compile(
 )
 _RTF_WORD: Final = re.compile(r"\\[a-z]{1,20}-?\d{0,5} ?")
 _CSS: Final = re.compile(r"(?:\\[0-9a-fA-F]{2,6} ?){3,}")
+# An accent or a letter of LaTeX, as a list of books writes them, `M{\"u}ller` and `Wei{\ss}`, and a
+# place where a word may be cut. The accent goes: nobody looks for one.
+_TEX: Final = re.compile(
+    r"\{?\\(?:(?P<letter>ss|ae|oe|aa|AE|OE|AA|[oOlLij])(?![a-zA-Z])(?:\{\}|[ ])?"
+    r"|(?:[\"'`^~=.]|[uvHcdbkrt](?=[ {]))[ ]?\{?\\?(?P<under>[^\W\d_])\}?|-)\}?"
+)
+_TEX_LETTERS: Final = {"ss": "ss", "o": "ø", "O": "Ø", "l": "ł", "L": "Ł", "aa": "å", "AA": "Å"}
 _AT: Final = re.compile(r"\s*[\[(]\s*(?:at|παπάκι)\s*[\])]\s*", re.IGNORECASE)
 _DOT: Final = re.compile(r"\s*[\[(]\s*(?:dot|τελεία)\s*[\])]\s*", re.IGNORECASE)
 _PERCENT_U: Final = re.compile(r"(?:%u[0-9a-fA-F]{4})+")
@@ -67,12 +74,25 @@ _TAG_BETWEEN: Final = re.compile(
 _TAG: Final = re.compile(r"</?[a-zA-Z!?][^<>]*>")
 # Marks of Markdown between two letters.
 _MARK: Final = re.compile(r"(?<=[^\W_])(?:\*{1,3}|_{2}|~~|`)(?=[^\W_])")
+# What a terminal reads as a colour.
+_COLOUR: Final = re.compile("\x1b\\[[0-9;:]*m")
 _BASE64: Final = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
-_HEX: Final = re.compile(r"(?<![0-9a-zA-Z])(?:[0-9a-f]{2}){5,}(?![0-9a-zA-Z])", re.IGNORECASE)
+# A database writes `0x` or `\x` before it.
+_HEX: Final = re.compile(
+    r"(?<![0-9a-zA-Z])(?:0x|\\+x)?((?:[0-9a-f]{2}){5,})(?![0-9a-zA-Z])", re.IGNORECASE
+)
+# The end of a line in the middle of it, as a program writes it into one text.
+_WRAPPED: Final = re.compile(r"(?<=[A-Za-z0-9+/_-]{16})(?:(?:\\+r)?\\+n|\r?\n)(?=[A-Za-z0-9+/_=-])")
 # A line of it can begin with `/` or `+`, so these count as its frame only with a space behind them.
 _FRAME: Final = r"[\s\"'#*>|,]*(?:(?:\+|//+)\s+[\s\"']*)?"
-_BLOCK: Final = re.compile(rf"{_FRAME}([A-Za-z0-9+/_-]{{16,}}={{0,2}})[\s\"',\\+]*")
-_LAST_OF_BLOCK: Final = re.compile(rf"{_FRAME}([A-Za-z0-9+/_-]{{1,15}}={{0,2}})[\s\"',;)\\+]*")
+_BLOCK: Final = re.compile(
+    rf"{_FRAME}([A-Za-z0-9+/_-]{{16,}}={{0,2}})(?:(?:\\+r)?\\+n)?[\s\"',\\+]*"
+)
+# It can begin behind something else, `src="data:image/png;base64,iVBOR…`, and end before it.
+_FIRST_OF_BLOCK: Final = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_]{16,}$")
+_LAST_OF_BLOCK: Final = re.compile(
+    rf"{_FRAME}(?!--)([A-Za-z0-9+/_-]+={{0,2}})(?![A-Za-z0-9+/_=-]).*"
+)
 # What stands at the end of a line, and at the beginning of the next one, when a text goes on.
 _LINE_END: Final = re.compile(r"[\s\"'\\+=\-\u00ad\u2010]*$")
 # A line of a mail that goes on in the next one.
@@ -106,8 +126,20 @@ _SOUNDS: Final = tuple(
     (re.compile(old), new)
     for old, new in (
         ("ph", "f"),
-        # In a passport of an older kind: `Dhimitriou`.
-        ("dh", "d"),
+        # In a passport of an older kind: `Dhimitriou`, `Georghiou`.
+        ("([dg])h", r"\1"),
+        # An `e` for `η` or `οι`: so these are written on Cyprus and in America.
+        ("demetr", "dimitr"),
+        ("soter", "sotir"),
+        ("gregor(?!ian)", "grigor"),
+        (r"(?<=[ai]d)es(?![^\W_])", "is"),
+        ("([ck])lerid", r"\1lirid"),
+        (r"(?<![^\W_])h?eli(?=ad|op)", "ili"),
+        (r"(?<![^\W_])(?:he|i)ra[ck]le", "irakle"),
+        # `Economou` and `Economides`, and not the economy.
+        (r"(?<![^\W_])(?:oe|e|i)[ck]onom(?=o[uyp]|id|ak|ea)", "oikonom"),
+        # `Hadjis` and `Hatzis`.
+        ("d[zj]|tj", "tz"),
         # `ευ` and `αυ`: a passport has `Eftychia` and `Evangelia`, and people type `eu` and `ey`.
         # Before a vowel `ay` is `αγι`: `Karayannis`.
         ("(e)[vfuy]|(a)(?:[vfu]|y(?![aeiouy]))", r"\1\2v"),
@@ -116,10 +148,10 @@ _SOUNDS: Final = tuple(
         ("o[uy]", "u"),
         ("ai", "e"),
         ("[eouyg]i", "i"),
-        ("gh", "g"),
         ("[jy]", "i"),
         ("w", "o"),
-        ("mp", "b"),
+        # `Λάμπρου` is `Lambrou` in most passports.
+        ("m[pb]", "b"),
         ("n[td]", "d"),
         ("[gn][gkq]", "g"),
         ("v", "b"),
@@ -147,20 +179,25 @@ class Lines:
     text: str
     # Two lines as if they were one, by a guess.
     is_guess: bool = False
+    # The line on which the block begins that it is, or in which it stands. One block can come in
+    # more ways: with the line before it and with the one below it, or without.
+    block: int = 0
 
 
 def lines_of(text: str) -> Iterator[Lines]:
     """Every line, every two that follow each other, every block of base64, and every line of a mail
     that was cut into more of them."""
     lines = text.splitlines()
+    blocks = list(_blocks(lines))
+    inside = {number: one.block for one in blocks for number in range(one.first, one.last + 1)}
     for number, line in enumerate(lines, start=1):
-        yield Lines(number, number, line)
+        yield Lines(number, number, line, block=inside.get(number, 0))
         if number < len(lines) and line.strip() and lines[number].strip():
             before = _LINE_END.sub("", line)[-_NEAR:]
             after = _LINE_START.sub("", lines[number])[:_NEAR]
             yield Lines(number, number + 1, before + after, True)
             yield Lines(number, number + 1, f"{before} {after}", True)
-    yield from _blocks(lines)
+    yield from blocks
     yield from _cut_ones(lines)
 
 
@@ -169,17 +206,24 @@ _NEAR: Final = 200
 
 def _blocks(lines: list[str]) -> Iterator[Lines]:
     first, pieces = 0, list[str]()
+    # What the line before it ends with: only a word, or the first piece of it.
+    head = ""
     for number, line in enumerate([*lines, ""], start=1):
         if found := _BLOCK.fullmatch(line):
             first = first if pieces else number
             pieces.append(found[1])
             continue
-        if len(pieces) > 1:
-            yield Lines(first, number - 1, "".join(pieces))
-        # The last one is mostly shorter. It can also be a word that stands below.
-        if pieces and (last := _LAST_OF_BLOCK.fullmatch(line)):
-            yield Lines(first, number, "".join([*pieces, last[1]]))
-        pieces = []
+        if pieces:
+            # The last one is mostly shorter. It can also be a word that stands below.
+            last = _LAST_OF_BLOCK.fullmatch(line)
+            for end, until in (("", number - 1), *([(last[1], number)] if last else [])):
+                if until > first:
+                    yield Lines(first, until, "".join([*pieces, end]), block=first)
+                if head:
+                    whole = "".join([head, *pieces, end])
+                    yield Lines(first - 1, until, whole, block=first)
+        begins, pieces = _FIRST_OF_BLOCK.search(line), []
+        head = begins[0] if begins else ""
 
 
 def _cut_ones(lines: list[str]) -> Iterator[Lines]:
@@ -355,6 +399,8 @@ def _tags(text: str) -> Iterable[str]:
         yield _TAG.sub("", _TAG_BETWEEN.sub(" ", text))
     if _MARK.search(text):
         yield _MARK.sub("", text)
+    if "\x1b" in text:
+        yield _COLOUR.sub("", text)
 
 
 def _escapes(text: str) -> Iterable[str]:
@@ -362,6 +408,8 @@ def _escapes(text: str) -> Iterable[str]:
         return
     for old in ("latin-1", "cp1253"):
         yield _ESCAPE.sub(partial(_escaped, old), text)
+    if _TEX.search(text):
+        yield _TEX.sub(_from_tex, text)
     if _RTF.search(text):
         yield _RTF_WORD.sub("", _RTF.sub(_from_rtf, text))
     if _CSS.search(text):
@@ -380,6 +428,12 @@ def _escaped(old: str, found: re.Match[str]) -> str:
     if octal := found["octal"]:
         return _letters(bytes(int(part, 8) for part in octal.split("\\")[1:]), old)
     return _letters(bytes.fromhex(found["bytes"].replace("\\x", "")), old)
+
+
+def _from_tex(found: re.Match[str]) -> str:
+    if letter := found["letter"]:
+        return _TEX_LETTERS.get(letter, letter)
+    return found["under"] or ""
 
 
 def _from_rtf(found: re.Match[str]) -> str:
@@ -462,13 +516,23 @@ def _base64(text: str) -> Iterable[str]:
 
 
 def base64_in(text: str) -> Iterator[bytes]:
-    for piece in _BASE64.findall(text):
-        plain = piece.rstrip("=")
-        yield _from_base64(plain)
-        # `https://example.org/view/aGVsbG8`: only the last part of such a way is base64.
-        parts = re.split(r"[/_-]", plain)
-        if 1 < len(parts) <= _MOST_PARTS:
-            yield from (_from_base64(part) for part in parts if len(part) >= _SHORTEST_PIECE)
+    for said in _unwrapped(text):
+        for piece in _BASE64.findall(said):
+            plain = piece.rstrip("=")
+            yield _from_base64(plain)
+            # `https://example.org/view/aGVsbG8`: only the last part of such a way is base64.
+            parts = re.split(r"[/_-]", plain)
+            if 1 < len(parts) <= _MOST_PARTS:
+                yield from (_from_base64(part) for part in parts if len(part) >= _SHORTEST_PIECE)
+
+
+def hex_in(text: str) -> Iterator[bytes]:
+    for said in _unwrapped(text):
+        yield from map(bytes.fromhex, _HEX.findall(said))
+
+
+def _unwrapped(text: str) -> Iterable[str]:
+    return dict.fromkeys((text, _WRAPPED.sub("", text)))
 
 
 _SHORTEST_PIECE: Final = 8
@@ -500,7 +564,7 @@ _SHORTEST_PACKED: Final = 12
 
 
 def _hex(text: str) -> Iterable[str]:
-    return [said for piece in _HEX.findall(text) if (said := readable(bytes.fromhex(piece)))]
+    return [said for data in hex_in(text) if (said := readable(data))]
 
 
 def readable(data: bytes) -> str | None:

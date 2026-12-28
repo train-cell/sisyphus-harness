@@ -118,15 +118,16 @@ the kind. For something in a message you read the commit too. A database that th
 | keys, tokens, mail addresses, phone numbers, folders of people | the rules of the project itself, `policy/private-scan.toml` |
 
 A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. So are a `x` for `χ`
-with a `h` for `η` (`Mixahlidou`), a `ye` for `γε` (`Karayeorgou`) and a `dh` for `δ` (`Dhimitriou`).
+with a `h` for `η` (`Mixahlidou`), a `ye` for `γε` (`Karayeorgou`), a `dh` for `δ` (`Dhimitriou`), and the older spellings `Demetriou`, `Hadjigeorgiou`, `Lambrou` and `Ghikas`.
+When git has your name in Latin letters, the Greek one is looked for from it in the same way.
 
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
 same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, also when somebody has saved them with the wrong one
-(`Êáñáôæ…`), and as a program writes them: `%`-signs, base64, hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site. In a database
+(`Êáñáôæ…`), and as a program writes them: `%`-signs, base64, hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, LaTeX, Markdown, the address of a site. A file that stands in a text as base64 or as hexadecimal, on one line or on many (a notebook, a copy of a database, RTF), is opened. In a database
 each value is read for itself. An account that is made of the first letter of one name and of the other name (`gpapadopoulos`) is found too.
 
-What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, something too large,
+What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, a document of Pages, Numbers or Keynote, a table in Parquet, Avro, Arrow or HDF5, something too large,
 a line that is wrapped in too many ways, something packed in the middle of another file, a patch of git for a file that is no text. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
 
 **What no program finds.** Read everything yourself before you send it. The command says this too, before the two commands:
@@ -136,7 +137,11 @@ a line that is wrapped in too many ways, something packed in the middle of anoth
   from four letters on: three letters stand there by chance
 - a street, the number of a bank account, of an identity card or of a tax office
 - a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32, base85)
-- a name as a list of numbers, as a program or a dump writes its bytes (`71, 105, 97, …`)
+- a name as a list of numbers, as a program or a dump writes its bytes (`71, 105, 97, …`, `0x47, 0x69, …`)
+- a name with something in the middle of it: a hyphen, the end of a cell of a table, two strings of a program that are put together
+- a Greek name that was typed with the keyboard set to English, in Cyrillic letters, or saved wrongly twice
+- the name of your company or site without its ending: `my-company-prod`, when your address ends in `my-company.gr`. Put it into your own list
+- something small that is encrypted and stands as one value in a JSON or YAML file
 - the private address of a computer in your home (`192.168.…`)
 - what can be seen on a picture or heard in a recording. Their hidden data is read, among it the place where a photo was taken, and the command names each one
   for you to look at
