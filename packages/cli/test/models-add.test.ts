@@ -414,6 +414,29 @@ describe("models check", () => {
     }
   });
 
+  // Some servers put the key that they refuse into their words.
+  it("does not show a key that the server says again when it refuses", async () => {
+    const key = ["sk", "played", "z9".repeat(12)].join("-");
+    const refuses = { status: 400, body: { error: { message: `not with ${key} at this hour` } } };
+    const { at } = await around({ key, instead: () => refuses }, { secret: "a-key" });
+    expect((await cli(["key", "set", "a-key"], { ...at, input: key })).exit).toBe(0);
+    const said = await cli(["models", "check"], at);
+    expect(said.exit).toBe(1);
+    // Its other words are there, so the person knows what is wrong.
+    expect(said.out).toMatch(/not with .* at this hour/);
+    const system = await KernelClient.connect({ appHome: at.appHome, as: "system" });
+    try {
+      const { runs } = await system.call("run.list", {});
+      const run_id = runs[0]?.run_id ?? "";
+      const { events } = await system.call("run.events", { run_id, after_seq: 0 });
+      expect(events.length).toBeGreaterThan(0);
+      const all = `${said.out}${said.err}${JSON.stringify(events)}`;
+      expect(all.includes(key), "the key is in what it says or in the record").toBe(false);
+    } finally {
+      system.close();
+    }
+  });
+
   /** stands in: the played servers answer at once, and this one lets everybody wait, as one that loads a large model does. */
   const slow = async () => {
     const waiting: ServerResponse[] = [];
