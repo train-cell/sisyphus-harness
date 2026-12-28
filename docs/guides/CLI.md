@@ -78,6 +78,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
+| `flags WORDS` | only the switches that have every one of these words in their name or in what they do, and where each stands: stored, or default |
 | `flags set FLAG VALUE` | switches one |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
