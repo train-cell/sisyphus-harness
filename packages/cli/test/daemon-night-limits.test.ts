@@ -300,6 +300,7 @@ describe("the step that tries a change of the harness", () => {
   it("the engine that pauses it is asked again after a while, and the pruning still comes at the end", async () => {
     await propose();
     const words: string[] = [];
+    // stands in: the engine at the moment when the server of its model is away.
     const paused: Start = async (asked) => {
       words.push(asked[0] ?? "");
       return asked[0] === "night"
