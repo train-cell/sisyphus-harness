@@ -155,6 +155,35 @@ describe("sessions export", () => {
     expect(one.copies).toEqual(["ναι δύο"]);
   });
 
+  it("exports a conversation of several megabytes, in pieces that the kernel takes", async () => {
+    // Eight messages of the person, one after the other in a chain. No model answers: a conversation of this size would not fit its window.
+    const { project_id } = await shop.at.system.call("ledger.session_get", {
+      session_id: await talked(),
+    });
+    const { session_id } = await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "ask", model_profile: "replay/replay-model", project_id },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    // 66,666 times nine bytes: about 600 KB of Greek for each message.
+    const body = "Αβγδ ".repeat(66_666);
+    let parent_entry_id: string | null = null;
+    for (let turn = 1; turn <= 8; turn += 1) {
+      const entry = await shop.at.system.call("ledger.append_entry", {
+        session_id,
+        parent_entry_id,
+        turn_index: turn,
+        role: "user",
+        body: `${turn} ${body}`,
+        project_id,
+      });
+      parent_entry_id = entry.entry_id;
+    }
+    const { out, exit, err } = await shop.cli(["sessions", "export", session_id]);
+    expect([exit, err]).toEqual([0, ""]);
+    expect(out.length).toBeGreaterThan(2_000_000);
+    expect(out).toContain("8 Αβγδ");
+  });
+
   it("holds no key in a name of a call, at the cut of a long one or behind an order to a terminal", async () => {
     const [first, rest] = [STORED.slice(0, 9), STORED.slice(9)];
     await shop.scene([
