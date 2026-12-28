@@ -462,6 +462,7 @@ file that a rule or one of your hooks closes stays closed, and only you are told
 out of the project.
 At most eight go along, and together a fifth of what the model can read at once: of a longer file it gets the beginning, and can read on. One
 line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
+With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
 
 ### When it is your turn
 

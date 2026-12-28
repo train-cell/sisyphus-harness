@@ -119,6 +119,8 @@ export interface WorkOptions {
   readonly appHome: string;
   /** False when the person has switched the snapshots off. */
   readonly snapshots?: boolean;
+  /** False when the goal has words of somebody else, so that no `@` in it names a file. */
+  readonly attachments?: boolean;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -439,7 +441,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       : options.from?.kind === "escalation"
         ? await wishOf(system, run.run_id)
         : "";
-  const isAsked = mentionsIn(words).length > 0 && (isNew || !(await hasAttached(system, run)));
+  const isAsked =
+    options.attachments !== false &&
+    mentionsIn(words).length > 0 &&
+    (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;

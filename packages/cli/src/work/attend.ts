@@ -208,6 +208,7 @@ export async function oneRun(
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
+      attachments: job.attachments !== false,
       helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(history === null ? {} : { history }),

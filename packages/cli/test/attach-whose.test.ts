@@ -2,7 +2,7 @@
  * Whose words can name a file with `@` (extras §1): only those of a person, once, and only what `read` would give. The program, the kernel, the
  * hooks and the jobs are the real ones, and the model is played.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -103,6 +103,42 @@ describe("the words that can name a file with @", () => {
     expect(done.exit).toBe(0);
     expect(done.err).toContain("attached later.txt (lines 1-1 of 1)");
     expect(attached(server)).toEqual([0, 1]);
+  });
+
+  it("name nothing when the person says that a word with @ is a word like any other", async () => {
+    const server = await shop.scene([bash("touch x"), says(text("Εντάξει."))]);
+    const goal = "Τι λέει το μήνυμα για το @a.txt;";
+    const said = await shop.cli(["run", goal, "--no-attachments"]);
+    expect(said.err).not.toContain("attached");
+    expect(requests(server)[0]).toContain(goal);
+    expect(attached(server)).toEqual([0, 0]);
+  });
+
+  it("put nothing into the changes about which a rule of the person asks first", async () => {
+    const server = await shop.scene([says(text("Ναι."))]);
+    put("asked.txt", "γι' αυτό ρωτάς πρώτα\n");
+    shop.git("add", "asked.txt");
+    const rules = join(shop.at.home, "config", "rules.toml");
+    const rule = {
+      ...{ id: "mine", decision: "ask", globs: ["asked.txt"], reason: "Ρώτα με." },
+      ...{ match: ["asked.txt"], not_match: ["a.txt"] },
+    };
+    const lines = Object.entries(rule).map(([name, value]) => `${name} = ${JSON.stringify(value)}`);
+    writeFileSync(
+      rules,
+      `version = 1\npolicy_version = "1.0.0"\n\n[[path]]\n${lines.join("\n")}\n`,
+      {
+        mode: 0o600,
+      },
+    );
+    try {
+      const said = await shop.cli(["run", "Δες το @staged"]);
+      expect(said.err).toContain("@staged is not attached; 1 left out, because a rule closes it");
+      expect(requests(server).flat().join()).not.toContain("γι' αυτό ρωτάς πρώτα");
+    } finally {
+      rmSync(rules);
+      shop.git("rm", "--quiet", "--cached", "asked.txt");
+    }
   });
 
   it("name nothing that a hook of the person keeps closed for `read`", async () => {
