@@ -3,6 +3,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { call, keepToken, PhoneFailed, Unreachable } from "./api.ts";
 import { useLive, type WhyKey } from "./context.ts";
 import { State } from "./icons.tsx";
+import { isTrusted, useTrusted } from "./trust.ts";
 import type { Words } from "./words.ts";
 
 interface Redeemed {
@@ -21,6 +22,7 @@ export function Redeem({
   readonly onPaired: () => void;
 }) {
   const { words } = useLive();
+  const trusted = useTrusted();
   const wordsId = useId();
   const nameId = useId();
   const [typed, setTyped] = useState(brought ?? "");
@@ -42,6 +44,8 @@ export function Redeem({
     setBusy(true);
     setProblem(null);
     try {
+      // The four words go to nobody who may be somebody else.
+      if (!(await isTrusted())) return;
       const paired = await call<Redeemed>("POST", "/devices/pair/redeem", {
         words: code,
         // The computer lists each phone by a name, so one without a name gets the usual word.
@@ -69,6 +73,11 @@ export function Redeem({
         ) : null}
         {brought !== null ? <State sign="ok">{words.broughtWords}</State> : null}
         {window.isSecureContext ? null : <State sign="warn">{words.needsHttps}</State>}
+        {trusted ? null : (
+          <State sign="fail" role="alert">
+            {words.untrusted}
+          </State>
+        )}
         <form onSubmit={(event) => void pair(event)} className="field" noValidate>
           <div className="field">
             <label htmlFor={wordsId}>{words.wordsLabel}</label>
@@ -108,7 +117,7 @@ export function Redeem({
             </State>
           ) : null}
           <div>
-            <button type="submit" className="primary" disabled={busy}>
+            <button type="submit" className="primary" disabled={busy || !trusted}>
               {busy ? words.pairing : words.pair}
             </button>
           </div>

@@ -4,7 +4,7 @@ The phone page is a small web app for a phone on the home network. It lives unde
 
 ## Setting it up
 
-1. Make a certificate and its key as PEM files that the phone trusts. The phone reaches this computer over HTTPS only; plain HTTP is never answered on the home-network address. A phone that does not trust the certificate shows a warning before the page opens, and its browser gives the page no microphone, no installation and no shell for a broken line.
+1. Make a certificate and its key as PEM files that the phone trusts. The phone reaches this computer over HTTPS only; plain HTTP is never answered on the home-network address. A phone that does not trust the certificate shows a warning before the page opens. When you go past that warning, the page notices it: it does not pair the phone, gives it no microphone and says why ([source](../../apps/web/src/mobile/trust.ts)), because somebody else in your network could have shown you the page. There is no installation and no shell for a broken line then either.
 2. Start the server with the home-network address of this computer:
 
    `sisyphus web --home-lan ADDR --cert FILE --key FILE`

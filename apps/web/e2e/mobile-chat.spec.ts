@@ -10,13 +10,13 @@ import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers } from "../../../packages/bff/test/support/web.ts";
 import { expect, fitsIn, prefers, test } from "./support/pages.ts";
-import { phoneIn } from "./support/phone.ts";
+import { phoneIn, TRUSTING } from "./support/phone.ts";
 
 const project = { id: "demo", name: "demo", branch: async () => "main" };
 const IN_TIME = { timeout: 30_000 };
 
 test.describe("a conversation on a phone", () => {
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
   let lab: Lab;
   let server: WebServer;

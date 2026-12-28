@@ -145,6 +145,8 @@ export const en = {
   readFailed: "The server does not answer. Whatever stands here is from before.",
   needsHttps:
     "This page is open without a secure address (https), so this phone gives it no microphone and cannot install it. Reading, writing and answering work. MOBILE.md on the computer says how to set up the certificate.",
+  untrusted:
+    "This phone does not trust the certificate of the computer, so it is not paired and gets no microphone here: somebody else in this network could have shown you this page. MOBILE.md on the computer says how to set up the certificate.",
   firstProof: "What proves the last result",
   runStates: {
     accepted: "accepted",
@@ -513,6 +515,8 @@ export const el: Words = {
   readFailed: "Ο διακομιστής δεν απαντά. Ό,τι φαίνεται εδώ είναι από πριν.",
   needsHttps:
     "Η σελίδα άνοιξε χωρίς ασφαλή διεύθυνση (https), γι' αυτό το τηλέφωνο δεν της δίνει μικρόφωνο και δεν μπορεί να την εγκαταστήσει. Η ανάγνωση, το γράψιμο και οι απαντήσεις δουλεύουν. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
+  untrusted:
+    "Αυτό το τηλέφωνο δεν εμπιστεύεται το πιστοποιητικό του υπολογιστή, γι' αυτό εδώ δεν γίνεται σύνδεση και δεν δίνεται μικρόφωνο: τη σελίδα μπορεί να σου την έδειξε κάποιος άλλος στο δίκτυο. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
   firstProof: "Τι αποδεικνύει το τελευταίο αποτέλεσμα",
   runStates: {
     accepted: "έγινε δεκτή",
