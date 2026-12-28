@@ -736,6 +736,11 @@ BROWSER_WRONG = {
         "workers: 2",
         "test('dies', () => { if (isFirst) { writeFileSync(seen, ''); process.exit(3); } });\n",
     ),
+    "a program of a group of tests died": (
+        "workers: 2",
+        "test.describe('a', () => {\n  test('dies', () => {\n"
+        "    if (isFirst) { writeFileSync(seen, ''); process.exit(3); }\n  });\n});\n",
+    ),
     "a file cannot be loaded": ("workers: 2", "await import('./nowhere');\n"),
     "the page could not be built": ("workers: 2, globalSetup: './broken.ts'", ""),
     "something failed after all tests": ("workers: 2, globalTeardown: './broken.ts'", ""),
@@ -797,6 +802,39 @@ def test_four_browser_files_are_no_accident(browser_project: Browser) -> None:
     context = browser_project(a=BROWSER_SLOW, b=BROWSER_SLOW, c=BROWSER_SLOW, d=BROWSER_SLOW)
     first, passed, last = browser_looks(context)
     assert (len(first.failed_files), passed, last.status) == (4, [], steps.FAILED)
+
+
+def test_a_test_that_fails_in_one_of_two_browsers_has_failed(browser_project: Browser) -> None:
+    text = (
+        "test('is there', ({}, info) => {\n"
+        "  test.skip(info.project.name === 'three');\n"
+        "  expect(info.project.name).toBe('one');\n});\n"
+    )
+    config = "projects: [{ name: 'one' }, { name: 'two' }, { name: 'three' }]"
+    first, passed, last = browser_looks(browser_project(config, both=text))
+    assert first.tests == {"apps/web/e2e/both.spec.ts::is there": "failed"}
+    assert (passed, last.status) == ([False], steps.FAILED)
+
+
+def test_the_report_of_an_earlier_run_of_the_browser_tests_never_counts(
+    browser_project: Browser,
+) -> None:
+    context = browser_project(slow=BROWSER_SLOW)
+    assert steps.step_test_browser(context).failed_files == ["apps/web/e2e/slow.spec.ts"]
+    config = context.root / "apps" / "web" / "playwright.config.ts"
+    config.write_text("throw new Error('nobody can read this');\n", encoding="utf-8")
+    outcome = steps.step_test_browser(context)
+    assert (outcome.status, outcome.tests, outcome.failed_files) == (steps.FAILED, {}, [])
+
+
+def test_what_lies_below_the_fixtures_of_the_browser_tests_is_no_test(
+    browser_project: Browser,
+) -> None:
+    context = browser_project("testIgnore: '**/fixtures/**'", good=GOOD_BROWSER)
+    fixtures = context.root / "apps" / "web" / "e2e" / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "theirs.spec.ts").write_text("nobody runs this\n", encoding="utf-8")
+    assert steps.step_test_browser(context).status == steps.PASSED
 
 
 def test_a_browser_file_that_did_not_run_fails_the_step(browser_project: Browser) -> None:
