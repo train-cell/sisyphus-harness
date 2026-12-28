@@ -142,6 +142,7 @@ const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
     preferences,
     own,
     onLeave: () => end({ why: "left" }),
+    language: languageOf(io.env),
     suspend,
     edit: (draft, signal) => edited(draft, io.env, signal),
     onCrash: (error) => end({ why: "broken", error }),

@@ -1,10 +1,12 @@
 /** The screen on a terminal in memory, with a desk that only writes down what the keys ask for. Its clock is the one of the test. */
 import { vi } from "vitest";
 import type { Row } from "../../../src/art/card.ts";
+import type { Language } from "../../../src/history/language.ts";
 import type { SeenDesk } from "../../../src/tui/desk.ts";
 import type { Edited } from "../../../src/tui/own-editor.ts";
 import type { Shown } from "../../../src/tui/question.ts";
 import { Screen } from "../../../src/tui/screen/screen.ts";
+import { DEFAULTS } from "../../../src/tui/settings.ts";
 import type { Colors } from "../../../src/tui/theme.ts";
 import { View } from "../../../src/tui/view.ts";
 import { columnsOf } from "./emulator.ts";
@@ -82,10 +84,17 @@ const open: Screen[] = [];
 export async function opened(
   columns = 80,
   rows = 24,
-  given: { colors?: Colors; hasArt?: boolean; isStill?: boolean } = {},
+  given: {
+    colors?: Colors;
+    hasArt?: boolean;
+    isStill?: boolean;
+    /** Whether the title of the terminal is written (terminal.json). Without it the default. */
+    title?: boolean;
+    language?: Language;
+  } = {},
   root = "/Users/example/project",
 ): Promise<Opened> {
-  const { colors = "none", hasArt = false, isStill = true } = given;
+  const { colors = "none", hasArt = false, isStill = true, title, language } = given;
   const terminal = new VirtualTerminal(columns, rows);
   const said: string[] = [];
   const view = new View();
@@ -97,6 +106,8 @@ export async function opened(
     view,
     colors,
     preferences: { hasArt, isStill, mouse: false },
+    ...(title === undefined ? {} : { own: { ...DEFAULTS, title } }),
+    ...(language === undefined ? {} : { language }),
     onLeave: () => said.push("leave"),
     suspend: (then) => {
       said.push("suspend");

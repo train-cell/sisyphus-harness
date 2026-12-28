@@ -621,6 +621,10 @@ terminal does not also send for another key. Ctrl-C always stops the task, and o
 line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
 A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.
 
+The title of the window says the project and what the task does: `works`, `waits for you` or `done`, and nothing while no task has begun. The
+program writes it on a terminal only, takes its own title back when it ends, and writes none when the file says `"title": false`. In Greek the
+same words are `δουλεύει`, `περιμένει εσένα` and `τελείωσε`.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.

@@ -8,9 +8,10 @@ import {
   TuiAltScreen,
   VStack,
 } from "@earendil-works/pi-tui";
-import { visible } from "@harness/tools/text";
+import { oneLine, visible } from "@harness/tools/text";
 import { FRAMES } from "../../art/boulder.ts";
 import { startLines } from "../../art/start.ts";
+import type { Language } from "../../history/language.ts";
 import { fit, type Look } from "../../show/look.ts";
 import { Answering, HOLD_MS } from "../answering.ts";
 import type { Front, SeenDesk } from "../desk.ts";
@@ -34,8 +35,10 @@ export interface ScreenOptions {
   readonly view: View;
   readonly colors: Colors;
   readonly preferences: Preferences;
-  /** The keys and the facts of the lines that the person has set. */
-  readonly own?: Pick<TerminalSettings, "keys" | "line">;
+  /** The keys and the facts of the lines that the person has set, and whether the title is written. */
+  readonly own?: Pick<TerminalSettings, "keys" | "line" | "title">;
+  /** The language of the words of the screen that the title uses too. */
+  readonly language?: Language;
   readonly onLeave: () => void;
   /** Lets the shell have the terminal, and calls `again` when this program is in front once more. */
   readonly suspend: (again: () => void) => void;
@@ -53,10 +56,19 @@ const SECOND = 1_000;
 const AROUND = 6;
 const MOST_WAITING = 3;
 const DRAIN_MS = 250;
+/** The words of the title, in the language of the person. */
+const TITLE = {
+  en: { works: "works", waits: "waits for you", done: "done" },
+  el: { works: "δουλεύει", waits: "περιμένει εσένα", done: "τελείωσε" },
+} as const;
+const MOST_TITLE_LETTERS = 80;
+/** Puts the title of the terminal aside, and takes it back: where a terminal does not know these, the title stays as it is. */
+const PUT_ASIDE_TITLE = "\u001b[22;2t";
+const TAKE_BACK_TITLE = "\u001b[23;2t";
 
 export class Screen implements Front {
   readonly #options: ScreenOptions;
-  readonly #own: Pick<TerminalSettings, "keys" | "line">;
+  readonly #own: Pick<TerminalSettings, "keys" | "line" | "title">;
   readonly #tui: SafeTui;
   readonly #editor: Editor;
   readonly #line: MessageLine;
@@ -81,6 +93,9 @@ export class Screen implements Front {
   #said: string | null = null;
   /** The first screen says how things were when the conversation began. */
   #first: Facts | null = null;
+  /** The title that the terminal has now, and whether this program has put the one of the shell aside. */
+  #titleShown: string | null = null;
+  #isTitleAside = false;
 
   constructor(options: ScreenOptions) {
     const { terminal, view, preferences, own = DEFAULTS } = options;
@@ -138,6 +153,12 @@ export class Screen implements Front {
     this.#startedAt = Date.now();
     this.#isRunning = true;
     this.#tui.start();
+    // Once for all, also after the shell has given the terminal back: then the title is written again.
+    if (this.#own.title && !this.#isTitleAside) {
+      this.#options.terminal.write(PUT_ASIDE_TITLE);
+      this.#isTitleAside = true;
+    }
+    this.#titleShown = null;
     // A picture that was asked for while the terminal was away is still on the library's list, and with it no other one is drawn.
     this.#tui.requestRender(true);
     this.#tui.setFocus(this.#line);
@@ -158,6 +179,10 @@ export class Screen implements Front {
     this.#editing = null;
     this.#letGo();
     this.#question?.end(null);
+    if (this.#isTitleAside) {
+      this.#isTitleAside = false;
+      this.#options.terminal.write(TAKE_BACK_TITLE);
+    }
   }
 
   #letGo(): void {
@@ -301,6 +326,32 @@ export class Screen implements Front {
     this.#tick();
   }
 
+  /** Writes the title only when it has changed: a terminal shows it at once, and some keep a log of it. */
+  #syncTitle(): void {
+    if (!this.#own.title) return;
+    const text = this.#titleText();
+    if (text === null || text === this.#titleShown) return;
+    this.#titleShown = text;
+    this.#options.terminal.write(`\u001b]2;${text}\u0007`);
+  }
+
+  /** The project, and what the task does with it: it works, it waits for an answer, or it is done. Nothing that nobody sees. */
+  #titleText(): string | null {
+    const place = this.#desk?.place ?? null;
+    if (place === null) return null;
+    const words = TITLE[this.#options.language ?? "en"];
+    const state =
+      this.#question !== null
+        ? words.waits
+        : this.#desk?.task != null
+          ? words.works
+          : this.#options.view.runId !== null
+            ? words.done
+            : null;
+    const text = state === null ? place.project : `${place.project} · ${state}`;
+    return oneLine(text, MOST_TITLE_LETTERS);
+  }
+
   // Keys.
 
   #send(text: string, act: (desk: SeenDesk) => Promise<void>): void {
@@ -363,6 +414,8 @@ export class Screen implements Front {
   }
 
   #head(theme: Theme): string {
+    // The title is drawn with the head: a fault in reading the desk then ends the drawing as it does everywhere else.
+    this.#syncTitle();
     const place = this.#desk?.place ?? null;
     const { line } = this.#own;
     return place === null ? theme.quiet("reading the project …") : headLine(place, theme, line);

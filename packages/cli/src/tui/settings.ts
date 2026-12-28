@@ -41,6 +41,8 @@ export interface TerminalSettings {
   readonly keys: Readonly<Record<Act, string>>;
   /** The facts of the line at the bottom, in this order. */
   readonly line: readonly Fact[];
+  /** The title of the terminal: the project, and whether the task works, waits for an answer or is done. */
+  readonly title: boolean;
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -53,6 +55,7 @@ export const DEFAULTS: TerminalSettings = {
     ...{ editor: "ctrl+g", earlier: "ctrl+r" },
   },
   line: [...FACTS],
+  title: true,
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
