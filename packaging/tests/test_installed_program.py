@@ -69,6 +69,27 @@ def test_the_studio_opens_from_the_installed_program(computer: Computer) -> None
     assert server.returncode == 0, (out, err)
 
 
+def test_the_installed_server_reads_the_studio_and_the_phone(computer: Computer) -> None:
+    """The phone's page is a second build beside the Studio's, in its own folder under `m`: the
+    installed server reads both from the folder of the page, and serves what it reads."""
+    script = """
+import { PAGE_FOLDER, PHONE_START, START, readPage } from "./packages/bff/src/page.ts";
+const page = await readPage(PAGE_FOLDER);
+console.log(JSON.stringify({ studio: page.has(START), phone: page.has(PHONE_START) }));
+"""
+    node = computer.version / ".venv" / "bin" / "node"
+    done = subprocess.run(
+        [str(node), "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.version,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"studio": True, "phone": True}
+
+
 def test_the_formula_puts_the_same_program_together(
     release_folder: Path, computer: Computer, tmp_path: Path
 ) -> None:

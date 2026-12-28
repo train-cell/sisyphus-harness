@@ -65,6 +65,7 @@ def whole(folder: Path) -> Parts:
         folder / "modules" / "node_modules",
         folder / "library",
         folder / "page" / "index.html",
+        folder / "page" / "m" / "index.html",
         folder / "page-modules" / "node_modules",
     )
     missing = [str(path.relative_to(folder)) for path in needed if not path.exists()]
@@ -160,8 +161,22 @@ def build_programs(root: Path, out: Path, target: Path) -> None:
 
 
 def build_page(root: Path, out: Path) -> None:
-    page = ["pnpm", "--filter", "@harness/web", "exec", "vite", "build", "--emptyOutDir"]
-    _run([*page, "--outDir", str(out.resolve() / "page")], root, os.environ, "the page")
+    page = ["pnpm", "--filter", "@harness/web", "exec", "vite", "build"]
+    _run(
+        [*page, "--emptyOutDir", "--outDir", str(out.resolve() / "page")],
+        root,
+        os.environ,
+        "the page",
+    )
+    # The phone's page is a build of its own, beside the Studio's, under `m`. The script of
+    # `apps/web/package.json` runs both. The Studio's build has emptied the folder already, so this
+    # one empties nothing.
+    _run(
+        [*page, "--mode", "phone", "--outDir", str(out.resolve() / "page" / "m")],
+        root,
+        os.environ,
+        "the phone's page",
+    )
 
 
 def copy_library(root: Path, out: Path) -> None:
