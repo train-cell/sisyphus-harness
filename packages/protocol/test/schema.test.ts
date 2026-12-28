@@ -78,6 +78,7 @@ describe("arguments against the schema of a tool", () => {
 });
 
 describe("a word that whoever asks measures", () => {
+  // stands in: the measure of whoever asks, such as the pattern of `run --schema` (`packages/cli/src/work/answer-schema.ts`).
   const even: Measure = ({ multipleOf }, value) =>
     multipleOf === 2 && typeof value === "number" && value % 2 !== 0 ? "is not even" : null;
   const two = { multipleOf: 2 };
