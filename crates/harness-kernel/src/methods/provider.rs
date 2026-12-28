@@ -222,7 +222,8 @@ pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     if wish.stop {
         flight.stop();
     }
-    let Piece { head, data, end } = flight.take(MOST_BYTES, Duration::from_millis(wish.wait_ms));
+    let wait = Duration::from_millis(wish.wait_ms);
+    let Piece { head, data, end } = flight.take(MOST_BYTES, wait, context.is_gone);
     let (status, headers) = match head {
         Some((status, headers)) => (Some(status), headers),
         None => (None, Vec::new()),

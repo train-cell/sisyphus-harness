@@ -816,6 +816,52 @@ fn a_killed_worker_leaves_no_request_that_counts() {
     ok(mine.call("run.get", json!({"run_id": RUN})));
 }
 
+/// A local server that loads its model says nothing for minutes. Whoever waited for it and was killed is gone all the same: the run can go on
+/// at once, and the server hears that nobody wants its answer any more.
+#[test]
+fn a_worker_that_is_killed_while_it_waits_for_the_first_word_is_lost_at_once() {
+    let (gone, tell) = channel();
+    let provider = Provider::new(move |_, mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(90)))
+            .unwrap();
+        if !matches!(stream.read(&mut [0; 8]), Ok(count) if count > 0) {
+            // intentionally ignored: a test that has ended listens no more
+            let _ = gone.send(Instant::now());
+        }
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let id = begin(&home, &mut mine, RUN, question("a"));
+    let wish = json!({"jsonrpc": "2.0", "id": "wait", "method": "provider.read_answer",
+        "params": {"run_id": RUN, "request_id": id, "wait_ms": 30_000}});
+    mine.send_raw(&wish.to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    let killed = Instant::now();
+    drop(mine);
+    let taken = until_lost(|| {
+        system.call(
+            "run.take_over",
+            json!({"command_id": "take", "run_id": RUN}),
+        )
+    });
+    assert_eq!(ok(taken)["run"]["run_id"], json!(RUN));
+    // Five seconds are the time in which a worker may come back.
+    assert!(
+        killed.elapsed() < Duration::from_secs(9),
+        "{:?}",
+        killed.elapsed()
+    );
+    let ended = tell
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the server never hears of it");
+    assert!(ended - killed < Duration::from_secs(20));
+}
+
 /// A run that says of a request that it sends it itself, and lets the kernel send it then, has asked once.
 #[test]
 fn a_request_that_the_kernel_sends_does_not_count_as_one_of_the_run_too() {
