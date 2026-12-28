@@ -139,6 +139,29 @@ impl KeyCommand {
         Ok(real)
     }
 
+    /// Refuses a program that lies in one of these folders, and one with words that lead there, such as a script for a shell. The folders are
+    /// real ones in which a model can write: it could say there what this program does, and no sandbox is around it.
+    pub fn check_apart(&self, folders: &[PathBuf]) -> Result<()> {
+        let is_closed = |place: &Path| folders.iter().any(|folder| place.starts_with(folder));
+        for word in &self.words {
+            // It begins in `/`, so a word without a beginning leads from there. Most words are no path at all.
+            let named = Path::new("/").join(word);
+            let real = named.canonicalize().ok();
+            // Whoever can write where a link stands can turn it.
+            let stands_in = named.parent().and_then(|parent| parent.canonicalize().ok());
+            if [real, stands_in]
+                .iter()
+                .flatten()
+                .any(|place| is_closed(place))
+            {
+                return Err(refused(
+                    "the program of this key, or a file in its words, lies in the folder of a project, where a model can change it. Keep it in another folder",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Runs the program and takes the one line that it prints. Nothing of its output is in an error.
     pub fn run(&self) -> Result<Secret> {
         self.fetch_within(PATIENCE)
@@ -260,11 +283,13 @@ impl std::fmt::Debug for Fetched {
 impl Fetched {
     /// The store for a request that needs this key. When a program says the key, it is asked in the moment in which the request is sent, by
     /// whoever sends it, and the store behind never has the key. With `may_run` false no program starts: what was printed before still counts.
+    /// `closed` gives the folders of `KeyCommand::check_apart`, and it is asked only when there is a program.
     pub fn store_for(
         self: &Arc<Self>,
         behind: Arc<dyn SecretStore>,
         name: &SecretName,
         may_run: bool,
+        closed: &dyn Fn() -> Result<Vec<PathBuf>>,
     ) -> Result<Arc<dyn SecretStore>> {
         if behind.status(name)? == SecretStatus::Present {
             return Ok(behind);
@@ -272,6 +297,7 @@ impl Fetched {
         let Some(command) = KeyCommand::of(behind.as_ref(), name)? else {
             return Ok(behind);
         };
+        command.check_apart(&closed()?)?;
         Ok(Arc::new(WithCommand {
             behind,
             name: name.clone(),

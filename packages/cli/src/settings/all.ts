@@ -74,6 +74,11 @@ const FILES: readonly {
     change: null,
   },
   {
+    file: "config/formatters.json",
+    what: "Your command that formats a kind of file after each edit of a model",
+    change: null,
+  },
+  {
     file: "config/line.json",
     what: "Your own command for a line at the bottom of the interface",
     change: null,

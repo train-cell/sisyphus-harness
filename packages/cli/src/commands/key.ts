@@ -41,7 +41,7 @@ export const keyCommand: Command = {
   ${BRAND.command} key command cloud-key -- /opt/homebrew/bin/op read op://Private/cloud/key
 PROGRAM is its whole path, and its words follow. No shell reads them, so no $NAME, no pipe and no quotes of a shell work there. It runs once now,
 and again after an hour or when the kernel begins anew. It has 30 seconds, prints one line, and gets none of your environment but HOME, USER,
-LOGNAME and a plain PATH. A job at a set time never starts it, because nobody is there whom it could ask.
+LOGNAME and a plain PATH. Keep it outside of your projects: a model can write there. A job at a set time never starts it, because nobody is there whom it could ask.
 It takes the place of a key that was stored under NAME. ${BRAND.command} key delete NAME forgets it.`,
   async run({ given, output, kernel, look }) {
     const [, ...command] = given.places;

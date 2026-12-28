@@ -491,3 +491,18 @@ taken out by hand, most of them chosen before this page was read. Six of them no
 
 **The six commits of the second reader** have a reader of their own, who wrote none of them: `f727271da` `467327daf` `8850cadd5` `3ed568532`
 `034be3245` `96aabae53`. In order. The first two change the judge and only make it refuse more, the other four are tests alone.
+
+**The second reading of the sign-in, the key program and the schema.** `e0872b001` (when to ask a provider again), `48b373221`, `37add6eee` and
+`850b38117` (one more word of a schema) are in order. `e9a75939e` (a program of the owner prints a key) and `50aa9a901` (the kernel keeps a sign-in at a
+server of tools) are in order with three repairs. The program of a key could lie in a project, where a model writes, and the kernel starts it outside of
+every sandbox (`cafc91585`). A run could write lines of its own into the log of the kernel (`3975f603c`). And a sign-in of another home with the same
+store of the system counted here, although nobody could see it (`ecaa79086`). 40 rules were taken out by hand. Four that no test had missed have a
+test now (`28fc17868`).
+
+**These four commits** have a reader of their own, who wrote none of them: `cafc91585` `3975f603c` `ecaa79086` `28fc17868`. In order as they stand
+together. The first two do not build alone: a parameter of `open_for_request` stood in the wrong place of the file, and the third one puts it right. So
+whoever looks for a mistake commit by commit leaves these two out. One way stays open, on purpose: a word that hides a path in itself, such as
+`--file=/a/project/x` or the text of `sh -c`, is not taken apart, because only the program knows what it means.
+
+**One reader so far, who wrote none of them:** `37e240d75` and `7b32e4b29` (the password of a proxy), in order. **Nobody yet:** `e3b3c927a` (the key of
+a collector of traces).
