@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { type GitRunner, gitIn } from "@harness/context";
 import { isPrivateFile } from "@harness/importers";
 import { lookAt } from "../look-at.ts";
-import { inFolder } from "../tui/held-file.ts";
+import { inFolder } from "./held-file.ts";
 import { keyOf, marksIn, type Placed } from "./marks.ts";
 import { ownChanges } from "./own-changes.ts";
 

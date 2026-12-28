@@ -28,6 +28,7 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
+import { BATCH_HELP, BATCH_OPTIONS, runBatch } from "../work/batch.ts";
 import {
   type AnswerFile,
   begin,
@@ -37,7 +38,14 @@ import {
   newRunId,
 } from "../work/begin.ts";
 import { outsideTools } from "../work/browser.ts";
-import { BUDGET_HELP, BUDGET_OPTIONS, capsOf, timeoutIn, withTimeLimit } from "../work/budget.ts";
+import {
+  BUDGET_HELP,
+  BUDGET_OPTIONS,
+  type Caps,
+  capsOf,
+  timeoutIn,
+  withTimeLimit,
+} from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
@@ -46,9 +54,10 @@ import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
-import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
+import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
 import { quietly } from "../work/learn-lines.ts";
+import { LimitWaits, limitWaitIn, withLimitWait } from "../work/limit-wait.ts";
 import { spelledOut } from "../work/named.ts";
 import { attendAlone } from "../work/not-begun.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -57,6 +66,7 @@ import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
 import { readSearchFile } from "../work/web.ts";
+import { resume } from "./resume.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -90,10 +100,12 @@ export const run: Command = {
     force: { type: "boolean" },
     web: { type: "boolean" },
     image: { type: "string" },
+    ...BATCH_OPTIONS,
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
   },
+  numberOr: WORKING_NUMBERS,
   summary: "do a task: say in your own words what you want",
   help: `GOAL is what you want, in your own words. With - it is read from standard input. A goal that begins with /NAME sends the command or
 the skill of the project or of your own with that name, and the words after it.
@@ -126,12 +138,15 @@ ${WORKING_HELP}
   --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
                       behind a switch, so they do not run either
 ${TOOLS_HELP}
+${BATCH_HELP}
 ${WAY_HELP}`,
   run: start,
 };
 
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
+  if (Object.keys(BATCH_OPTIONS).some((name) => given.options[name] !== undefined))
+    return startBatch(invocation);
   // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   // Only an editor says so, which knows its conversation by this ID before the first run is there.
@@ -199,12 +214,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   }
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const timeoutMs = timeoutIn(given);
-  const caps = withTimeLimit(
-    before !== null && !hasBudget
-      ? before.contract.caps
-      : capsOf(given, EFFORTS[preference].budget),
-    timeoutMs,
-  );
+  const waitForLimitMs = limitWaitIn(given);
+  const caps =
+    invocation.assigned?.caps ??
+    capsFor(given, preference, before !== null && !hasBudget ? before.contract.caps : undefined);
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
   const kept: FoundProject = {
@@ -393,6 +406,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     preference,
     ...(effort === undefined ? {} : { effort }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(waitForLimitMs === undefined ? {} : { waitForLimitMs }),
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
@@ -407,6 +421,29 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);
+}
+
+/** The limits of a run: its usual ones or those of the run before it, with the time that the person has named or allowed for a wait. */
+function capsFor(given: Given, preference: Preference, before?: Caps): Caps {
+  const timeoutMs = timeoutIn(given);
+  const usual = capsOf(given, EFFORTS[preference].budget);
+  return withLimitWait(withTimeLimit(before ?? usual, timeoutMs), {
+    ...{ waitMs: limitWaitIn(given), usual },
+    isNamed: timeoutMs !== undefined || given.options["max-minutes"] !== undefined,
+  });
+}
+
+async function startBatch(invocation: Invocation): Promise<ExitCode> {
+  const { given, kernel } = invocation;
+  const file = textOf(given, "batch");
+  if (file === undefined)
+    throw new UsageError(
+      "--at-once, --from-start and --stop-at-first are for the tasks of a file: --batch FILE",
+    );
+  const { routing } = await readModels(kernel.appHome);
+  const caps = capsFor(given, preferenceIn(given, routing?.prefer));
+  const waits = new LimitWaits(limitWaitIn(given));
+  return runBatch(invocation, file, { caps, waits }, { run: start, resume: resume.run });
 }
 
 /** A try of a plugin (plan §12, point 6): the run has the parts of `folder` in place of the stored ones, and its origin is a test. */

@@ -98,7 +98,7 @@ const accountsAfter = (system: KernelClient, cursor: string | null) =>
   system.call("ledger.organ_accounts", { limit: 200, ...(cursor === null ? {} : { cursor }) });
 
 /** Nobody answers the engine here: its input is empty, and what it prints is its answer. */
-function quietIo(env: Io["env"], appHome: string): Io {
+export function quietIo(env: Io["env"], appHome: string): Io {
   return {
     stdin: Readable.from([]),
     stdout: new PassThrough(),

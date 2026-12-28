@@ -11,6 +11,7 @@ import { shortId } from "../runs.ts";
 import { planText } from "../show/plan.ts";
 import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
+import { LIMIT_WAIT_HELP, USUAL_WAIT_HOURS } from "./limit-wait.ts";
 import { attendHere } from "./not-begun.ts";
 import { type PlanFacts, planFacts } from "./plan.ts";
 
@@ -22,10 +23,15 @@ const MOST_MINUTES = 7 * 24 * 60;
 export const WORKING_OPTIONS = {
   detach: { type: "boolean", short: "d" },
   "wait-minutes": { type: "string" },
+  "wait-for-limit": { type: "string" },
 } as const;
 
+/** For `numberOr` of a command with these options. */
+export const WORKING_NUMBERS = { "wait-for-limit": USUAL_WAIT_HOURS } as const;
+
 export const WORKING_HELP = `  -d, --detach        work in the background. Come back with: ${BRAND.command} watch RUN
-  --wait-minutes N    how long a question waits for ${BRAND.command} approve when nobody is at this terminal (0, with --detach ${DETACHED_MINUTES})`;
+  --wait-minutes N    how long a question waits for ${BRAND.command} approve when nobody is at this terminal (0, with --detach ${DETACHED_MINUTES})
+${LIMIT_WAIT_HELP}`;
 
 export function patienceOf(given: Given, isDetached: boolean): number {
   const minutes = numberOf(given, "wait-minutes") ?? (isDetached ? DETACHED_MINUTES : 0);

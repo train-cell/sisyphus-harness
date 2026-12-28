@@ -8,12 +8,15 @@ one switch, and the state before it stays below `refs/harness/kept/`.
 from __future__ import annotations
 
 import contextlib
+import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.errors import ArenaError
+from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.observe.record import Json
 from harness_evolve.overlay.checks import Trial, clear
@@ -43,6 +46,7 @@ from harness_evolve.overlay.standing import Look, quiet
 CONFLICTS: Final = "CONFLICTS.md"
 _LONGEST_WAIT_S: Final = 3600.0
 _LOOKS_EVERY_S: Final = 2.0
+AWAKE_EVERY_S: Final = 60.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +87,8 @@ def update(overlay: Overlay, wish: Wish) -> Json:
             _name(overlay.checkout, hangs_on, new)
             overlay.tells("lay out")
             trial.lay(overlay.checkout, new)
-            running = trial.check(overlay.tells)
+            with awake(overlay.kernel):
+                running = trial.check(overlay.tells)
             if running:
                 overlay.notes.add("still_running", *running)
             # Fails when nobody is there any more, and then no files change.
@@ -104,6 +109,28 @@ def update(overlay: Overlay, wish: Wish) -> Json:
         forget(overlay.checkout, COMING, most=0)
         forget(overlay.checkout, KEPT, most=MOST_KEPT)
         return {**told, "commit": new}
+
+
+@contextlib.contextmanager
+def awake(kernel: KernelClient | None) -> Iterator[None]:
+    """The checks take hours and ask the kernel nothing. It closes a connection after five minutes
+    like that and ends half an hour after its last one, and without it the update could not say
+    whether somebody works here: all of the hours would be lost."""
+    over = threading.Event()
+
+    def asks() -> None:
+        while kernel is not None and not over.wait(AWAKE_EVERY_S):
+            # intentionally ignored: whether it answers is asked again, and said, after the checks
+            with contextlib.suppress(KernelError, OSError):
+                kernel.call("kernel.ping")
+
+    works = threading.Thread(target=asks, name="keeps the kernel", daemon=True)
+    works.start()
+    try:
+        yield
+    finally:
+        over.set()
+        works.join()
 
 
 def _when_nobody_works(overlay: Overlay, commit: str) -> None:

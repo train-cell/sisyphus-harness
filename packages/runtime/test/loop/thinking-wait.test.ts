@@ -1,7 +1,7 @@
 /**
  * A model that thinks may be silent for longer than the wait between two pieces, before its first word. At `/v1/responses` the thinking
- * comes as one item, and the server may think for minutes before the next event (developers.openai.com/api/docs/guides/reasoning, read on
- * 2026-12-28). So after the beginning of a thought the wait is the one for the first event. Everywhere else the short wait stays.
+ * comes as one item, whose words are not shown, and it can be tens of thousands of tokens long
+ * (https://developers.openai.com/api/docs/guides/reasoning, read on 2026-12-28). How long the silence can be stands on no page. So after the beginning of a thought the wait is the one for the first event. Everywhere else the short wait stays.
  */
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { systemClock } from "../../src/clock.ts";

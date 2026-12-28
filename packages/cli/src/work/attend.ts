@@ -25,10 +25,11 @@ import type { AnswerFile, Job } from "./begin.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
+import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
-import { takeoverAfter } from "./takeover.ts";
+import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
 import { useOfTask } from "./task-use.ts";
 
 type Lines = Pick<EventLines, "show" | "endText">;
@@ -47,7 +48,7 @@ export interface Stage extends Lines {
 export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
 /** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
-type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
+type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look" | "assigned"> & {
   readonly stage?: Stage;
   /** What a program gets beside the receipt. */
   readonly more?: object;
@@ -64,8 +65,10 @@ export async function attend(
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
   const word = new PersonsWord();
+  // What the task may wait is counted once, whoever goes on with it.
+  const waits = surface.assigned?.waits ?? new LimitWaits(first.waitForLimitMs);
   for (let job = first; ; ) {
-    const { result, model } = await oneRun(surface, job, word);
+    const { result, model } = await oneRun(surface, job, word, waits);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
     const next =
@@ -76,7 +79,7 @@ export async function attend(
       if (next !== null && "why" in next)
         output.note(look.quiet(`· nobody takes over: ${next.why}`));
       const { receipt } = result;
-      const around = await aroundOf(surface, job, word);
+      const around = await aroundOf(surface, job, { word, waits });
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
@@ -120,7 +123,7 @@ async function learnFrom(surface: Surface, first: Job, model: KnownModel): Promi
 async function aroundOf(
   surface: Surface,
   job: Job,
-  word: PersonsWord,
+  { word, waits }: { readonly word: PersonsWord; readonly waits: LimitWaits },
   lines?: Lines,
 ): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
@@ -137,6 +140,7 @@ async function aroundOf(
     },
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
+    waits,
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined ? {} : { effort }),
     ...(reviewer === undefined ? {} : { reviewer }),
@@ -170,6 +174,7 @@ export async function oneRun(
   surface: Surface,
   job: Job,
   word: PersonsWord,
+  waits = new LimitWaits(job.waitForLimitMs),
 ): Promise<{ readonly result: WorkResult; readonly model: KnownModel }> {
   const { io, output, kernel, look, stage } = surface;
   const { run } = job.grant;
@@ -180,10 +185,13 @@ export async function oneRun(
 
   // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
   const lines = stage ?? new EventLines(output, look, false);
-  const plain = await aroundOf(surface, job, word, lines);
+  const plain = await aroundOf(surface, job, { word, waits }, lines);
   // The run and its helpers can ask at the same time, and one person sits here.
   const asking = { ...plain.asking, sitting: inTurn(plain.asking.sitting) };
-  const around = { ...plain, asking };
+  // Another model that may go on is no reason to wait, unless the person has said that this one waits.
+  const { waits: mayWait, ...rest } = { ...plain, asking };
+  const isLeft = job.waitForLimitMs === undefined && goesOverAtLimit(job);
+  const around: Around = isLeft || mayWait === undefined ? rest : { ...rest, waits: mayWait };
   const { note } = around;
   const asked = new AbortController().signal;
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);

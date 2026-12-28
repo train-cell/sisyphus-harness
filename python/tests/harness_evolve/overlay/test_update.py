@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -256,6 +257,67 @@ def test_a_program_that_a_green_check_leaves_running_is_named_and_left_alone(
         if left is not None:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(left, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("ending", ["", "exit 1\n"], ids=["green", "red"])
+def test_a_program_that_a_check_leaves_running_in_our_home_is_ended(
+    place: Place, tmp_path: Path, ending: str
+) -> None:
+    """A program that starts others often gives them an environment of their own, with the home and
+    without what it does not know, such as the name of the step. That home goes with the update."""
+    pid_file = tmp_path / "left.pid"
+    waits = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(300)"
+    starts = (
+        "import os, subprocess, sys; "
+        "own = {k: v for k, v in os.environ.items() if k != 'HARNESS_UPDATE'}; "
+        "none = subprocess.DEVNULL; "
+        "subprocess.Popen([sys.executable, '-c', *sys.argv[1:]], env=own, start_new_session=True, "
+        "stdin=none, stdout=none, stderr=none)"
+    )
+    does = shlex.join([sys.executable, "-c", starts, waits, str(pid_file)])
+    until = f"while [ ! -s {shlex.quote(str(pid_file))} ]; do sleep 0.05; done\n"
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")}, f"{does}\n{until}{ending}")
+    left = None
+    try:
+        if ending:
+            place.refuses("ERR_UPDATE_RED")
+        else:
+            place.is_whole(place.updates()["commit"])
+        left = int(pid_file.read_text(encoding="utf-8"))
+        with pytest.raises(ProcessLookupError):
+            os.kill(left, 0)
+        left = None
+    finally:
+        if left is not None:
+            os.kill(left, signal.SIGKILL)
+
+
+def test_the_kernel_is_asked_while_the_checks_run(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real checks take hours. The kernel closes a connection that has asked nothing for five
+    minutes, and ends half an hour after its last one: at the end nobody could say any more whether
+    a run works here, and the hours were lost. Seen with the real kernel and its real times."""
+    kernel = place.bench.desk.system
+    said: list[str] = []
+    calls = kernel.call
+
+    def asked(method: str, *given: object, **more: object) -> object:
+        said.append(method)
+        return calls(method, *given, **more)  # type: ignore[arg-type]
+
+    # stands in: nothing. The real call goes on; its name is written down first.
+    monkeypatch.setattr(kernel, "call", asked)
+    monkeypatch.setattr("harness_evolve.overlay.update.AWAKE_EVERY_S", 0.1)
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")}, "sleep 1\n")
+    told = place.shows()
+    assert "kernel.ping" not in said
+    overlay = Overlay(place.repo.root, place.home, kernel, tells=said.append)
+    wish = Wish(str(place.public.root), place.bench.folder, onto=told["onto"], to=told["to"])
+    place.is_whole(update(overlay, wish)["commit"])
+    works = said[said.index("setup") : said.index("checked")]
+    assert works.count("kernel.ping") > 3
+    assert "kernel.ping" not in said[said.index("checked") :]
 
 
 def test_a_kill_in_the_middle_leaves_nothing_behind(place: Place) -> None:

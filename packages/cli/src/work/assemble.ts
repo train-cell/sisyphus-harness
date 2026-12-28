@@ -114,6 +114,7 @@ import { FolderRules } from "./folder-rules.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
+import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
@@ -151,6 +152,8 @@ export interface WorkOptions {
     "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
   >;
   readonly note: (text: string) => void;
+  /** Whether the task may wait for the end of a limit of its provider. Absent: it ends then, and nobody is asked. */
+  readonly waits?: LimitWaits;
   readonly signal: AbortSignal;
   readonly observe?: Observer;
   readonly history?: History;
@@ -657,6 +660,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     observe,
     trace,
+    redact: byForm,
+    ...(options.waits === undefined ? {} : { mayWait: waitsIn(options, person) }),
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),
@@ -706,6 +711,25 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
   return { ...result, flagsFired, unanswered: person.unanswered };
 }
+
+/** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */
+const waitsIn =
+  (
+    { waits, asking: { sitting, look }, note, grant }: WorkOptions,
+    person: RunApprover,
+  ): NonNullable<RunDeps["mayWait"]> =>
+  async (wait, stop) =>
+    (await waits?.may(wait, {
+      ...{ note, language: look.language },
+      ask: mayAllow(sitting)
+        ? async (summary, reason) => {
+            const { contract } = grant.run;
+            const question = { contract, tool: "this run", summary, reason, request: null };
+            const about = { answeredBy: "person", ring: null, inKernel: false } as const;
+            return (await person.ask({ ...question, ...about }, stop)).yes;
+          }
+        : null,
+    })) === true;
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(

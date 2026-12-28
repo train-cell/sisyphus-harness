@@ -51,6 +51,7 @@ export type Around = Pick<
   | "parts"
   | "allOff"
   | "staysHome"
+  | "waits"
 >;
 
 export interface HandsOptions {

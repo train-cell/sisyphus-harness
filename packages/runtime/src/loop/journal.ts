@@ -165,6 +165,8 @@ export class Journal {
     failure: AttemptFailure,
     waitMs: number,
     use: AttemptUse,
+    /** The end of a limit of the provider that the run waits for. */
+    untilMs?: number,
   ): Promise<void> {
     await this.event({
       type: "status",
@@ -174,9 +176,30 @@ export class Journal {
         reason: failure.reason,
         ...(failure.status === null ? {} : { status: failure.status }),
         wait_ms: waitMs,
+        ...(untilMs === undefined ? {} : { until: new Date(untilMs).toISOString() }),
         // Whoever shows the text of this turn takes it away: the next attempt says everything again.
         drop_text: true,
         use,
+      },
+    });
+  }
+
+  /**
+   * The provider, or a rule of ours, has refused for the last time, and the run ends because of it. `said`: the words of the refusal, or null.
+   * Without words and without a number the receipt says it all.
+   */
+  async refused(
+    turn: number,
+    { reason, status }: AttemptFailure,
+    said: string | null,
+  ): Promise<void> {
+    if (said === null && (status === null || status < 400)) return;
+    await this.event({
+      type: "status",
+      payload: {
+        ...{ phase: "refused", turn, reason },
+        ...(status === null ? {} : { status }),
+        ...(said === null ? {} : { said }),
       },
     });
   }

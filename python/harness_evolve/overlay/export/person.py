@@ -57,8 +57,9 @@ from harness_evolve.overlay.names import IDENTITY
 from harness_evolve.overlay.refusals import Refused
 from harness_evolve.overlay.standing import quiet
 
-MAIL, COMPUTER, PROJECT, NOTE, LISTED = (
+MAIL, DOMAIN, COMPUTER, PROJECT, NOTE, LISTED = (
     "mail address",
+    "mail domain",
     "computer name",
     "project name",
     "title of a note",
@@ -76,6 +77,15 @@ _GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 # The name of an account can be a first name, and `MariaDB` belongs to nobody. A longer one with
 # something right beside it is looked for as well.
 _LONG_ACCOUNT: Final = 7
+# So many letters of a word of the list are looked for in a file that is no text. Chance writes a
+# shorter one into every picture.
+SHORT: Final = 4
+# Whoever has an address there shares the name with millions.
+_OF_EVERYBODY: Final = re.compile(
+    r"(?:g(?:oogle)?mail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|proton(?:mail)?|pm|gmx|aol"
+    r"|fastmail|hey|duck|zoho|web|mail|yandex|qq|163|otenet|forthnet|hol|windowslive|tutanota)"
+    r"\.[a-z]{2,3}(?:\.[a-z]{2})?|(?:.+\.)?(?:github|gitlab)\.com|(?:.+\.)?(?:local|localhost)"
+)
 # `4711+name@users.noreply.github.com`: what GitHub signs with, and the name is the account there.
 _NO_REPLY: Final = re.compile(r"\d+\+([^@]+)@users\.noreply\.[\w.-]+")
 # In German and in the languages of the north, for whoever does not have the letter.
@@ -152,9 +162,7 @@ class _Words:
         # On a Latin keyboard there are no Greek letters, so these stay in the text.
         said, typed = sound_of(plain), text.casefold()
         found = self._heard.hits(said) | self._inside[1].hits(said)
-        # `ay` and `ae` are `αι` as well (`Ayvalioti`, `Michaelidou`), and `ay` is `αυ` too: each
-        # reading is looked for.
-        for reading in _as_ai(plain):
+        for reading in _read_otherwise(plain):
             heard = sound_of(reading)
             found |= self._heard.hits(heard) | self._inside[1].hits(heard)
         return found | self._typed.hits(typed) | self._inside[2].hits(typed)
@@ -194,6 +202,16 @@ class Person:
                 found.setdefault(kind, (GLUED,))
         yield from found.items()
 
+    @property
+    def has_short(self) -> bool:
+        return any(
+            kind == LISTED and SHORT <= _letters_in(word) < SHORTEST
+            for word, kind in self.words.items()
+        )
+
+    def written_in(self, text: str) -> set[str]:
+        return self._all.written_in(plain_of(text))
+
     def is_in(self, text: str) -> set[str]:
         """Only as it is written: for the many wrong readings of a binary file."""
         plain = plain_of(text)
@@ -205,11 +223,12 @@ class Person:
         return self._all.loose_in(plain_of(text))
 
 
-def _as_ai(plain: str) -> Iterator[str]:
-    """The text with `ay` or `ae` read as `ai`, one reading for each of them."""
-    for old in ("ay", "ae"):
+def _read_otherwise(plain: str) -> Iterator[str]:
+    """What has two readings in a passport is looked for in both: `ay` and `ae` are `αι` as well
+    (`Ayvalioti`, `Michaelidou`), while `ay` is `αυ` too, and `ye` is `γε` (`Karayeorgou`)."""
+    for old, new in (("ay", "ai"), ("ae", "ai"), ("ye", "ge")):
         if old in plain:
-            yield plain.replace(old, "ai")
+            yield plain.replace(old, new)
 
 
 def _as_written(words: Mapping[str, str]) -> _Forms:
@@ -354,7 +373,14 @@ def person(
         add(mail.split("@")[0], MAIL)
     public = dict[str, str]()
     sessions = system.call("ledger.session_list", {"limit": _MOST_SESSIONS})["sessions"]
-    for word, kind in (*_projects(sessions, checkout), *_titles(app_home)):
+    # The site of a company or of a family is as private as the address below it.
+    mails = [word for word, kind in found.items() if kind == MAIL and "@" in word]
+    theirs = [
+        (one, DOMAIN)
+        for one in sorted({mail.rpartition("@")[2].casefold() for mail in mails})
+        if not _OF_EVERYBODY.fullmatch(one) and not policy.mail_allowed(one)
+    ]
+    for word, kind in (*theirs, *_projects(sessions, checkout), *_titles(app_home)):
         if len(word) >= SHORTEST and fold(word) not in nobody and word not in found:
             public.setdefault(word, kind)
     # What stands in the public release already is no secret, and a project can be called like a

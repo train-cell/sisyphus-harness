@@ -129,14 +129,15 @@ class Series:
 
     def taken(self, base: str, old: str, new: str, patch: bytes) -> dict[str, bytes]:
         """What a patch carries of the files as they were in `base`: the lines that go, the ones
-        that stand beside a change, and the one from above that git writes behind `@@`. The other
-        lines are left empty, so that each keeps its number. A file that is no text is there as a
+        that stand beside a change, the ones that it writes a second time somewhere else, and the
+        one from above that git writes behind `@@`. The other lines are left empty, so that each
+        keeps its number. A file that is no text is there as a
         whole. What an earlier patch has brought was looked at there."""
         first, before = self.git.entries(base), self.git.entries(old)
         after = self.git.entries(new)
         gone = {p: one for p, one in before.items() if p in first and after.get(p) != one}
         data = self._bytes([*gone.values(), *(first[path] for path in gone)])
-        carried = {line[1:] for line in patch.split(b"\n") if line[:1] in (b" ", b"-")}
+        carried = {line[1:] for line in patch.split(b"\n") if line[:1] in (b" ", b"-", b"+")}
         above = tuple(set(_ABOVE.findall(patch)))
         found: dict[str, bytes] = {}
         for path, one in gone.items():

@@ -4,7 +4,9 @@ import {
   type Asked,
   askedOf,
   type Front,
+  type FrontWritten,
   frontHash,
+  frontWritten,
   missesOf,
 } from "../../src/trace/cache-miss.ts";
 
@@ -128,6 +130,42 @@ describe("what the record says of each request", () => {
     expect(askedOf([request(1, 1, "old record"), answer(2, 1, null)])).toEqual([
       { turn: 1, cached: null, front: null, at_ms: Date.parse(at(1)) },
     ]);
+  });
+
+  it("reads back what was written: a conversation that grows, that changes in the middle, and that becomes shorter", () => {
+    const talks = [["a"], ["a", "b", "c"], ["a", "x", "c", "d"], ["a", "x"], ["s"], ["s", "t"]];
+    let before: string[] = [];
+    const events = talks.flatMap((names, n) => {
+      const earlier = names.map(frontHash);
+      const written = frontWritten({ ...front, earlier }, before);
+      before = earlier;
+      return [request(2 * n, n + 1, written), answer(2 * n + 1, n + 1, 0)];
+    });
+    expect(events.map(({ payload }) => (payload as { front?: FrontWritten }).front?.same)).toEqual(
+      [0, 1, 1, 2, 0, 1].flatMap((same) => [same, undefined]),
+    );
+    expect(askedOf(events).map((one) => one.front?.earlier)).toEqual(
+      talks.map((names) => names.map(frontHash)),
+    );
+  });
+
+  it("puts the messages of a front together from what each request has added, and trusts no gap", () => {
+    const { earlier: _, ...same } = front;
+    const added = (minute: number, turn: number, same_: number, ...names: string[]) =>
+      request(minute, turn, { ...same, same: same_, added: names.map(frontHash) });
+    const told = askedOf([
+      ...[added(1, 1, 0, "a", "b"), answer(2, 1, 0), added(3, 2, 2, "c"), answer(4, 2, 0)],
+      // The conversation was made shorter behind its first message.
+      ...[added(5, 3, 1, "short"), answer(6, 3, 0)],
+      // More of the one before than it had: the record is not whole.
+      ...[added(7, 4, 5, "x"), answer(8, 4, 0), added(9, 5, 1, "y"), answer(10, 5, 0)],
+      // Another worker begins with all of them.
+      ...[added(11, 6, 0, "a", "short"), answer(12, 6, 0)],
+    ]);
+    const lists = [["a", "b"], ["a", "b", "c"], ["a", "short"], null, null, ["a", "short"]];
+    expect(told.map((one) => one.front?.earlier ?? null)).toEqual(
+      lists.map((names) => names?.map(frontHash) ?? null),
+    );
   });
 
   it("has no front for an answer whose request was already counted", () => {
