@@ -126,8 +126,8 @@ sisyphus devices                                          # the paired phones, a
 sisyphus devices allow ID                                 # or: disallow ID, remove ID
 ```
 
-**There is no page for a phone yet.** This opens the door for one: what the HTTPS address serves are the routes that a phone may use, and nothing that
-you could open there. So today only a program on the phone can come in.
+**The phone has a page of its own, and it is not the Studio.** On the HTTPS address of the home network it serves a small page under `/m/`, and the
+routes that a phone may use. The Studio is not served there. The guide is [MOBILE.md](MOBILE.md). It was tested in a browser, not on a real phone.
 
 You ask for the invitation in a session at this computer: four words, good for one phone and for two minutes. They end when you sign out.
 The phone gives them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.

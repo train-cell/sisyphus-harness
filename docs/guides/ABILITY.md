@@ -75,8 +75,8 @@ Ring 1 is the code of the harness itself. Ring 0 is what judges and guards all t
   change needs, its yes does not count, and the change waits. Its no always counts.
 - **The level is asked for each time**: when a change is proposed, when its trial begins, and when it comes into use.
 - **Nothing else can set a level**: no model, no plugin and no file of a project.
-- **You may lower a level.** Only a new measurement can raise it again. There is no command for lowering yet, only the call
-  `ability.lower` of the kernel, the part of the program that decides.
+- **You may lower a level.** `sisyphus bench lower PROVIDER/MODEL LEVEL --reason WHY` takes it away, and the reason is kept with it. Only a new
+  measurement (`sisyphus bench model`) can raise it again. The command makes the kernel call `ability.lower`.
 
 ### Why a small local model may improve skills, rules and hooks, but not the program
 

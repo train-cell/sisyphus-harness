@@ -46,7 +46,7 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **New tools:** `grow` looks for something that answers a wish, and otherwise lets a measured model write a tool that waits for its trial.
 - **Counting tokens:** the count for a model without a tokenizer file learns from what its provider reports, when you switch that on.
 
-- **Not reached by a command yet:** voice outside of WhatsApp, and the teaching of a small model. The README keeps the list.
+- **Not reached by a command yet:** the voice program, which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`, and the teaching of a small model. The README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 

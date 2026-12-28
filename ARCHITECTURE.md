@@ -204,7 +204,6 @@ These have code and tests, and a person cannot reach them through `sisyphus`:
 - learning from a recorded screen ([runtime/src/record](packages/runtime/src/record));
 - the daily look at skills that nobody uses, and the tidying of notes ([SKILLS.md](docs/guides/SKILLS.md));
 - the teaching of a small model by a strong one, a program of its own ([DISTILLATION.md](docs/guides/DISTILLATION.md));
-- voice outside of WhatsApp: a program of its own, which that channel alone asks ([VOICE.md](docs/guides/VOICE.md)).
 
 WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer and a foreign editor have commands and tests, and nobody has tried them with
 the real thing yet.
@@ -217,10 +216,10 @@ None of this works yet. The [road](README.md#the-road-to-10) says how far each s
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
 
-- The harness changes the code of the program through the same gate. A new tool it can write already (`sisyphus grow`)
+- The harness applies a change of the program's own code by itself, through the same gate. Today it writes that change as a folder with a patch
+  (`python -m harness_evolve core`), and nothing of it is used until a person merges it. A new tool it can write already (`sisyphus grow`)
 - A night that also begins proposals and their trials
-- The pages for what the harness has learned and changed, and a page for the phone. A route of the page that is not there yet
-  answers `ERR_UNAVAILABLE` with its reason ([API.md](docs/guides/API.md))
-- Installers and releases, and a public list of plugins
+- A route that is marked `unavailable` answers 501 `ERR_UNAVAILABLE` with its reason ([API.md](docs/guides/API.md))
+- Not built: a public list of plugins. A release is built from a checkout, and none is published yet ([INSTALL.md](docs/guides/INSTALL.md))
 - Windows: its rules are written ([WINDOWS.md](docs/guides/WINDOWS.md)), and nothing of them has run there
 - Linux: it is configured in the public check and has not run there. All this was tested on macOS on Apple silicon

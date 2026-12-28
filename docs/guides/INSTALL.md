@@ -2,12 +2,13 @@
 
 For a Mac with Apple silicon, from the files of a release. You need Node 26 or newer and Python 3.12 (`brew install node python@3.12`, or from
 their own pages). Nothing here asks for `sudo`, needs a network, or changes a file outside of the folder that you name. Linux and Windows are not
-tested yet. There is no published release today: `python3.12 packaging/release.py --out FOLDER` builds one from a checkout, and it is not signed.
+tested yet. There is no published release today: `python3.12 packaging/release.py --out FOLDER` builds one from a checkout, and it is not signed. The versions come from [package.json](../../package.json) and [pyproject.toml](../../pyproject.toml).
 
 ## Install
 
 In the folder with the files of the release:
 
+<!-- check: reason needs a release archive and two releases, a new home folder and the keychain: tested by packaging/tests/test_guide.py -->
 ```bash install
 shasum -a 256 --ignore-missing -c SHA256SUMS
 python3.12 installer.py install --archive sisyphus-*-macos-arm64.tar.gz --sums SHA256SUMS --place "$HOME/.sisyphus/program"
@@ -29,6 +30,7 @@ lies beside it in `~/.sisyphus` (or in `APP_HOME`), and an upgrade or an uninsta
 
 Then name a model on this computer, for example one of Ollama, and give it a first task in a project of yours:
 
+<!-- check: help it needs a model server, and `run` asks a model that is set up: a played one in packaging/tests/test_guide.py -->
 ```bash model
 sisyphus models find
 sisyphus models add ollama MODEL
@@ -39,6 +41,7 @@ sisyphus run "Say in three sentences what this project does"
 
 In the folder with the files of the new release:
 
+<!-- check: reason needs a release archive and two releases, a new home folder and the keychain: tested by packaging/tests/test_guide.py -->
 ```bash upgrade
 python3.12 lifecycle.py upgrade --place "$HOME/.sisyphus/program" --archive sisyphus-*-macos-arm64.tar.gz --sums SHA256SUMS
 ```
@@ -51,6 +54,7 @@ After your last command the kernel stays for half an hour. The refusal gives you
 
 ## Go back
 
+<!-- check: reason needs a release archive and two releases, a new home folder and the keychain: tested by packaging/tests/test_guide.py -->
 ```bash rollback
 python3.12 lifecycle.py rollback --place "$HOME/.sisyphus/program"
 ```
@@ -62,6 +66,7 @@ There is one step back, not more.
 
 ## Uninstall
 
+<!-- check: reason needs a release archive and two releases, a new home folder and the keychain: tested by packaging/tests/test_guide.py -->
 ```bash uninstall
 python3.12 installer.py uninstall --place "$HOME/.sisyphus/program"
 ```

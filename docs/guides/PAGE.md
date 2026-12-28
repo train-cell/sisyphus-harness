@@ -39,8 +39,8 @@ The server refuses an address that belongs to a VPN or a tunnel, because such a 
 real address and scheme are not the ones the server sees (`packages/bff/src/guard.ts`). No tunnel is used by the harness. Access from outside the home
 network is not part of this page: [WhatsApp](WHATSAPP.md) is the only way from outside, and it is off until you switch it on.
 
-**There is no page for a phone yet.** What the address of the home network serves are the routes that [API.md](API.md) marks as mobile, and no HTML
-(`packages/bff/src/server.ts`). A program can pair and use them; a person has nothing to open there.
+**The phone has a page of its own.** The address of the home network serves the phone page under `/m/` and the routes that [API.md](API.md) marks as
+mobile (`packages/bff/src/server.ts`). It is not the Studio: the Studio files are not served there. See [MOBILE.md](MOBILE.md).
 
 ## The API
 

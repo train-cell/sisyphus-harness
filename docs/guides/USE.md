@@ -201,7 +201,8 @@ computer that has neither, the harness refuses to keep a key. An encrypted file 
 kernel by hand for it, with `--secret-store vault`. A key never belongs into a file of a project or of this repository. A check looks for keys in
 the files of the repository before every commit ([source](../../scripts/scan_private.py)).
 
-**Changes of the program itself** are not made by the harness yet. When that is built, they stay in your own clone, on a branch of their own
+**Changes of the program itself** are written as a folder with a patch, and nothing of them is used until you merge it. `python -m harness_evolve core`,
+started from a checkout, makes such a folder ([CORE-CHANGES](CORE-CHANGES.md)). When that is built, they stay in your own clone, on a branch of their own
 (an overlay branch). Such a change goes to the public project only when you start it, after an automatic scan has taken out personal paths,
 names and secrets ([plan](../PLAN.md)).
 
@@ -212,7 +213,8 @@ names and secrets ([plan](../PLAN.md)).
 older than the data refuses to open it, and changes nothing ([source](../../crates/harness-ledger/src/migrate.rs)). To go back, take the older clone and the
 copy of the folder. Nobody has tried this with the data of a real person yet.
 
-**Taking it away.** There is no uninstaller, so these steps are yours, in this order:
+**Taking it away.** A release has an uninstaller, and it keeps your data ([INSTALL](INSTALL.md)). For a clone, or to remove the data too, these steps are
+yours, in this order:
 
 1. `sisyphus daemon stop`, when you have started the lasting program. End the tasks and the page that still work.
 2. `sisyphus key delete NAME` for each key that you gave it. They lie in the keychain, so they stay when you delete a folder.
@@ -224,17 +226,16 @@ copy of the folder. Nobody has tried this with the data of a real person yet.
 
 ## Releases
 
-There is no release yet, so there is nothing to describe. This is the place for how a release is built again from its source, checked, installed,
-brought up to date, taken back and removed. Nothing is written here before it was tried. Until then no file and no script that calls itself a
-release of this project comes from it. Never start such a script straight from the network.
+A release is built from a checkout with `python3.12 packaging/release.py --out FOLDER`. It is not signed, and no release is published yet. How to
+install it, upgrade it, go back and uninstall it is in [INSTALL](INSTALL.md). Never start a script that calls itself a release straight from the network.
 
 ## What does not exist yet
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
 
-- An installer, an update and an uninstaller. What you do in their place stands in [chapter 9](#9-a-newer-state-and-taking-it-away).
-- A page for the phone. The door for one is there, and nothing that you could open on the phone.
-- The pages for what the harness has learned and changed. The terminal has them: `sisyphus evolve` and `sisyphus history --changes`.
-- Changes of its own code, and a public list of plugins.
+- A way to keep your own changes beside an update (`overlay`). Until it is built, an update installs a new version of the program, and your
+  changes to the old one do not come with it. Your data stays in your home folder ([INSTALL](INSTALL.md)).
+- Not built: a public list of plugins.
+- A seal of the protected core, and a night that begins proposals by itself. A proposal and its trial are begun by a person.
 - A measured result with a real model. The tests use recorded or played answers. One model on one computer has done
   [a few small tasks by hand](PROVIDERS.md#a-server-on-this-computer-that-wants-a-key), and that is no measurement.

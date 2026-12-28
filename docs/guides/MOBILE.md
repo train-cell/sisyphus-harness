@@ -9,7 +9,7 @@ The phone page is a small web app for a phone on the home network. It lives unde
 
    `sisyphus web --home-lan ADDR --cert FILE --key FILE`
 
-   `ADDR` is one private address of this computer, for example `192.168.1.20`. `--home-port N` picks the port (0 takes a free one). The command prints the address it serves on, `on the home network: https://ADDR:PORT`.
+   `ADDR` is one private address of this computer, for example `192.168.1.20`. `--home-port N` picks the port (0 takes a free one, [source](../../packages/cli/src/commands/web.ts)). The command prints the address it serves on, `on the home network: https://ADDR:PORT`.
 3. On the computer, open the Devices page under Settings and make the words. The page shows a picture for the camera of the phone, the address, and four words. They count once, and for two minutes. The next words make the ones before them worth nothing. After five wrong tries they end.
 4. On the phone, point the camera at the picture and open the address that it finds, or open `https://ADDR:PORT/m/` and type the four words. Give the phone a name and press Pair phone: an address alone pairs nothing. The words stand behind the `#` of the address, which a browser sends to nobody, and the page takes them out of the address at once.
 

@@ -299,14 +299,14 @@ sisyphus check-changes --staged --json
 A model reads your change in a conversation of its own, with the files around it, and says what is wrong: the place, what happens because of
 it, and what to do. It has only the tools that read and search, so it changes nothing and starts nothing. Without a word it reads what is not
 committed, new files too. With a branch or a commit it reads everything since your work went away from there. `REVIEW.md` in the project says
-what a review should look at (its first 200 lines). When the change itself touches `REVIEW.md`, it does not count, and you are told so; you
+what a review should look at (its first 200 lines, [source](../../packages/cli/src/commands/check-changes.ts)). When the change itself touches `REVIEW.md`, it does not count, and you are told so; you
 are told too when the change touches an `AGENTS.md`, because the reader follows it. The rules of `read` hold: a closed file such as `.env` is
 left out, and only you are told.
 
 A finding that names no line of the change is left out and counted. "Nothing was found" does not say that all is well, and what of the change
 the reader was not given stands below it: `Not read: 1 left out, because a rule closes it; 300 lines of it had no room`. It ends with 0 when
 nothing important was found, with 1 when something of severity `high` or `medium` was, or something that nobody can read, and with another
-code when nobody has looked (see "Scripts and CI"), so a script or a hook of git can use it. `--json` gives `files`, `findings` (each with
+code when nobody has looked (see "Scripts and CI"; the codes are in [exit.ts](../../packages/cli/src/exit.ts)), so a script or a hook of git can use it. `--json` gives `files`, `findings` (each with
 `file`, `line`, `severity`, `what`, `effect` and `repair`), `outside` (how many named no line of the change), `unreadable` (how many had a
 form that nobody can read), `unread` (what the reader was not given), `run_id` and `usage`. In the interface it is `/check`.
 
@@ -507,14 +507,14 @@ row by row.
 
 ### When it is your turn
 
-When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,
+When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once ([source](../../packages/cli/src/tui/notice.ts)). `notice` in `config/terminal.json` is `bell`,
 `terminal` (the terminal shows a notice of its own, with fixed words of this program) or `none`. `--plain` and `--json` never ring.
 
 ### The same words again: `/again`
 
 `/again 10m WORDS` begins a task with these words now, and the next one ten minutes after the end of the one before, each with the limits and
 rights of any other task. The line at the bottom says when the next one begins. A pause is at least one minute and at most 24 hours (`1m`,
-`30m`, `2h`). Whatever else works goes first, and then the pause begins anew. It ends with `/again off`, with Esc or Ctrl-C, when you go to
+`30m`, `2h`; the longest is set in [again.ts](../../packages/cli/src/tui/again.ts)). Whatever else works goes first, and then the pause begins anew. It ends with `/again off`, with Esc or Ctrl-C, when you go to
 another conversation or another project, when the interface closes, after three failures in a row, and when the money or the tokens are used
 up. Nothing goes on in the background: for that there is `cron`.
 
@@ -583,8 +583,8 @@ renamed to `--limit N` (an example, there was never such an option):
 ]
 ```
 
-Versions 0.4 and 0.5 take both names, and 0.6 may be without the old one. The changelog of 0.4.0 says the same in a sentence: "`history --count N` is now
-`history --limit N`. The old name works until 0.6.0." A script that reads `deprecated` once a week hears of it in time.
+In the example, the new name would come with 0.4.0, and the old one would work until 0.6.0. A script that reads `deprecated` once a week hears of it
+in time. The rule for these versions is in [version.ts](../../packages/cli/src/version.ts).
 
 | Code | Meaning ([source](../../packages/cli/src/exit.ts)) |
 |---|---|
@@ -1202,7 +1202,7 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
   you have missed, and what you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. While that file cannot be read,
   nothing is decided. You still see every plugin, and you can still put one away yourself.
 - **The archive deletes nothing.** `plugins restore ID` brings back every byte, also after a year, also with every switch off. A plugin whose
-  files somebody has changed in the archive does not come back. What comes back has 30 days again, also after `plugin on` and on the page.
+  files somebody has changed in the archive does not come back. What comes back has 30 days again ([source](../../packages/cli/src/plugins/commands.ts)), also after `plugin on` and on the page.
 - **A plugin that a run may be working with is not put away**, neither by a review nor by `plugins archive`. When nobody can read what an open
   run works with, that may be any plugin. The run is named then, and `cancel` ends it.
 - **While a change of a plugin is open, no review puts the plugin away.** The review says so and names your three ways: let the change end,

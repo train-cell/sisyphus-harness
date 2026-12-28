@@ -55,7 +55,7 @@ nothing for that.
 ## Answers
 
 `/voice auto` (as you write or speak), `/voice text`, `/voice audio`, for each chat. Code, tables and addresses are not read aloud: "Ο κώδικας είναι στο κείμενο."
-On a page an answer is read only when you press for it, and a second press ends it. One answer speaks at a time. Of a long text the first 4,000 letters are read, up to
+On a page an answer is read only when you press for it, and a second press ends it. One answer speaks at a time. Of a long text the first 4,000 letters are read ([source](../../packages/bff/src/phone-wire.ts)), up to
 the end of a sentence, and the page says so. The sound is made on this computer, played by the browser and kept nowhere.
 A Greek answer has words in place of its numbers, because voices read them in different ways: `1.234,56 €` is "χίλια διακόσια τριάντα τέσσερα ευρώ και πενήντα έξι
 λεπτά", `21 μέρες` is "είκοσι μία μέρες". The gender comes from the ending of the next word, so a rare word can get the wrong one. An English answer keeps its numbers.

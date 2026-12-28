@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Status: version 0, nothing is released" src="https://img.shields.io/badge/status-version_0,_not_released-e5a03b?style=flat-square&labelColor=14151b">
-  <img alt="50 of 61 parts are finished" src="https://img.shields.io/badge/parts-50_of_61-e5a03b?style=flat-square&labelColor=14151b">
+  <img alt="52 of 61 parts are finished" src="https://img.shields.io/badge/parts-52_of_61-e5a03b?style=flat-square&labelColor=14151b">
   <img alt="Rust, TypeScript and Python" src="https://img.shields.io/badge/written_in-Rust_·_TypeScript_·_Python-5c6170?style=flat-square&labelColor=14151b">
   <img alt="Tested on macOS with Apple silicon" src="https://img.shields.io/badge/tested_on-macOS_·_Apple_silicon-5c6170?style=flat-square&labelColor=14151b">
 </p>
@@ -30,7 +30,7 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 
 > **Where it stands.** This is version 0. Nothing is released, and the name is a working name.
 >
-> - **Proven with tests:** the harness itself. 50 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
+> - **Proven with tests:** the harness itself. 52 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
 > - **Not proven yet:** that it is useful, which means more correct work for each hour and each euro. Only work with a real model can show that.
 >   Every model in the tests was a played one, with answers written in advance, and no provider on the internet was ever asked. One model on one
 >   computer has done a few small tasks by hand ([what it said](docs/guides/PROVIDERS.md#a-server-on-this-computer-that-wants-a-key)). That is no measurement.
@@ -48,7 +48,7 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 - **What it does can go back.** `rewind` brings back the files that a task has changed. `undo` takes back a change that the harness made in itself, and
   `restore --last-good` goes back to the last state that was known to be good. None of them writes over what you have edited by hand.
 - **Rights follow ability.** A model has to show in up to 71 fresh exercises what it can do here. One that nobody has measured may work on your
-  projects, but may propose nothing about the harness. With level 1 it may propose small things, and with level 2 also code. A model whose
+  projects, but may propose nothing about the harness. With level 1 it may propose small things, and and at the highest level also code. A model whose
   changes fail three times in a row is stopped. [What a model may do](docs/guides/ABILITY.md)
 - **It says what is proven.** A run whose check failed or did not run never counts as a success. If your project has no tests, name a check with
   `--check`, or nothing is proven. Each run ends with a receipt: its checks, their result and what it cost. `sisyphus review` shows what changed.
@@ -210,7 +210,8 @@ flowchart LR
   of the harness (Rings 2B and 1) always wait for a person. The protected core (Ring 0) is never changed this way.
 - **What exists today:** every step for Ring 2A, each tested with played models. `sisyphus eval pilot all` plays the whole way in one piece, also with
   a bad change that has to go back by itself ([results](docs/PILOT.md)). `sisyphus grow` lets a strong model write a new tool, which then waits for its
-  trial and your yes. Changing its own code does not exist yet.
+  trial and your yes. The harness can also write a repair of its own code: `python -m harness_evolve core`, from a checkout, makes a folder with a
+  patch. Nothing of it is used until you merge it ([CORE-CHANGES](docs/guides/CORE-CHANGES.md)).
 
 More: [proposals](docs/guides/EVOLVE.md) · [the judge](docs/guides/PROMOTION.md) · [the arena that compares two ways of
 working](docs/guides/ARENA.md)
@@ -229,26 +230,29 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 | Browser (the Studio) | begin, follow, review and approve runs beside each other, with files, a terminal and a preview; the history with each turn, its cost and its steps in time; notes, models and settings. Only this computer reaches it | [STUDIO](docs/guides/STUDIO.md) |
 | While you are away | jobs at a time that you say or after an event, the nightly work, and away mode, which keeps the computer awake. They work while the lasting program runs, and only you start that | [CRON](docs/guides/CRON.md), [AWAY](docs/guides/AWAY.md) |
 | WhatsApp | tasks, answers and your yes or no in your own chat. Tested with a played one: no real account was ever connected | [WHATSAPP](docs/guides/WHATSAPP.md) |
+| Phone | a page for the phone on the home network, paired with four words: it reads, answers when you allow it, sends messages and speaks. Tested in Chromium, not on a real phone | [MOBILE](docs/guides/MOBILE.md) |
+| Install | the files of a release: install, upgrade with a way back, uninstall, and your data stays. No release is published yet, and nothing is signed | [INSTALL](docs/guides/INSTALL.md) |
+| What it learned | in the Studio, `/learn` shows what it changed, what waits for your yes and what was refused. In the terminal: `sisyphus history --changes` | [STUDIO](docs/guides/STUDIO.md) |
 | Other places to work | commands in a container or on another computer, a browser for a run, work inside an editor. No real Docker and no real editor was part of a test | [BACKENDS](docs/guides/BACKENDS.md), [BROWSER](docs/guides/BROWSER.md), [ACP](docs/guides/ACP.md) |
 | Other programs | a local API like the one of OpenAI, signed webhooks that start jobs of yours, and the whole API of the Studio | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
 | Plugins | a kit with eight templates and a check, and an account of which plugins nobody needs | [PLUGINS](docs/guides/PLUGINS.md) |
 | Self-improvement | your yes, your no, the history, the way back, what it costs, and a new tool with `grow`. Proposals and trials are started by hand with `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Benchmarks | what this computer can do at once, and what a model can do here | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
-**Built and tested, and not a part of the command `sisyphus`:** [speech in Greek and English](docs/guides/VOICE.md), which only the WhatsApp channel uses,
+**Built and tested, and not a part of the command `sisyphus`:** [speech in Greek and English](docs/guides/VOICE.md), which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`,
 and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md). Their guides show how to start them.
 [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You build it yourself, it is not signed, and no person has
 looked at it on a screen yet.
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
-**Not there yet:** installers and updates, changes of the harness to its own code, the pages for what the harness has learned, a page for a phone,
-and a public list of plugins. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
+**Not there yet:** a public list of plugins, a way to keep your own changes beside an update (`overlay`), a seal of the protected core, and a night
+that begins proposals by itself. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
 
 ## Numbers, and where they come from
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in one full check | 18,221 passed | `scripts/check.sh --full` at `8fb433aeb076`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M8.2 |
+| Tests in one full check | 19,225 passed | `scripts/check.sh --full` at `45de3905b20e`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M5.6 |
 | A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
 | What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
@@ -295,12 +299,12 @@ person.
 
 | You want to | Read |
 | --- | --- |
-| Begin | [USE](docs/guides/USE.md), step by step · [GREEK](docs/guides/GREEK.md), the same in plain Greek · [PROVIDERS](docs/guides/PROVIDERS.md), a model here or on the internet |
-| Use it | [CLI](docs/guides/CLI.md) · [STUDIO](docs/guides/STUDIO.md), the page · [MEMORY](docs/guides/MEMORY.md) · [SKILLS](docs/guides/SKILLS.md) · [PLUGINS](docs/guides/PLUGINS.md) · [CRON](docs/guides/CRON.md) · [GATEWAYS](docs/guides/GATEWAYS.md) · [VOICE](docs/guides/VOICE.md) |
+| Begin | [USE](docs/guides/USE.md), step by step · [GREEK](docs/guides/GREEK.md), the same in plain Greek · [PROVIDERS](docs/guides/PROVIDERS.md), a model here or on the internet · [INSTALL](docs/guides/INSTALL.md), install, upgrade, go back and uninstall |
+| Use it | [CLI](docs/guides/CLI.md) · [STUDIO](docs/guides/STUDIO.md), the page · [MOBILE](docs/guides/MOBILE.md), the phone page · [MEMORY](docs/guides/MEMORY.md) · [SKILLS](docs/guides/SKILLS.md) · [PLUGINS](docs/guides/PLUGINS.md) · [CRON](docs/guides/CRON.md) · [GATEWAYS](docs/guides/GATEWAYS.md) · [VOICE](docs/guides/VOICE.md) · [WEB](docs/guides/WEB.md), web pages as text |
 | Let it work elsewhere, or without you | [AWAY](docs/guides/AWAY.md) · [WHATSAPP](docs/guides/WHATSAPP.md) · [BACKENDS](docs/guides/BACKENDS.md), a container or another computer · [BROWSER](docs/guides/BROWSER.md) · [ACP](docs/guides/ACP.md), your editor · [DESKTOP](docs/guides/DESKTOP.md) |
 | Know what it may do | [NETWORK](docs/NETWORK.md) · [SECURITY](SECURITY.md) · [ABILITY](docs/guides/ABILITY.md), what a model may change here |
 | Understand how it learns | [EVOLVE](docs/guides/EVOLVE.md) · [PROMOTION](docs/guides/PROMOTION.md) · [ARENA](docs/guides/ARENA.md) · [PILOT](docs/PILOT.md) · [DISTILLATION](docs/guides/DISTILLATION.md) · [BENCHMARKS](docs/BENCHMARKS.md) |
-| Work on it | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), the rules · [TRIAL](docs/guides/TRIAL.md), a trial with a person · [GOVERNANCE](GOVERNANCE.md), who decides · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [PAGE](docs/guides/PAGE.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [WINDOWS](docs/guides/WINDOWS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
+| Work on it | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [CORE-CHANGES](docs/guides/CORE-CHANGES.md), a change of its own code · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), the rules · [TRIAL](docs/guides/TRIAL.md), a trial with a person · [GOVERNANCE](GOVERNANCE.md), who decides · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [PAGE](docs/guides/PAGE.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [WINDOWS](docs/guides/WINDOWS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
 | Check it before you trust it | [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [evidence ledger](docs/EVIDENCE-LEDGER.md) · [experiments](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Know why it is as it is | [PLAN](docs/PLAN.md) · [DECISIONS](docs/DECISIONS.md) · [the commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 
