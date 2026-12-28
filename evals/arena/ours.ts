@@ -42,6 +42,8 @@ interface Typed {
 
 /** `accept-edits`: the work has to stand in the folder that is judged, and nobody is there to ask. */
 const WORDS = ["run", "-", "--json", "--mode", "accept-edits", "--no-servers"];
+/** The note of the program when it could not look for the skill of a task (`packages/cli/src/parts/skill.ts`, `run-parts.ts`). Its notes come with a bullet. */
+const NO_SKILL_LOOK = /no skill was looked for: .*$/m;
 
 function typed(words: readonly string[]): Typed {
   const { positionals, values } = parseArgs({
@@ -175,7 +177,12 @@ async function work(home: Home, name: string, { isLocal, allOff, parts }: How): 
     ...{ cwd: process.cwd(), signal: interrupt.signal },
   });
   process.stderr.write(notes);
-  if (parts !== null) return await tellCalls(home, out, exit);
+  if (parts !== null) {
+    // A look for the skill that failed goes on without it in a person's run. In a trial that would answer about another version.
+    const missed = NO_SKILL_LOOK.exec(notes);
+    if (missed !== null) throw new ExperimentError("ERR_ARM_NOT_READY", missed[0]);
+    return await tellCalls(home, out, exit);
+  }
   process.stdout.write(out);
   return exit ?? 1;
 }

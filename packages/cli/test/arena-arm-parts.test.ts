@@ -55,7 +55,7 @@ interface Ended {
   readonly err: string;
 }
 
-async function attempt(words: readonly string[]): Promise<Ended> {
+async function attempt(words: readonly string[], task: string = TASK): Promise<Ended> {
   const [home, work] = ["app_home", "work"].map((one) => join(folder, "run", "attempt", one));
   for (const one of [home, work]) mkdirSync(one as string, { recursive: true, mode: 0o700 });
   const child = spawn(process.execPath, [ARM, "work", "--model", MODEL, "--local", ...words], {
@@ -70,7 +70,7 @@ async function attempt(words: readonly string[]): Promise<Ended> {
   child.stderr.on("data", (piece) => {
     err += piece;
   });
-  child.stdin.end(TASK);
+  child.stdin.end(task);
   const exit = await new Promise<number | null>((done) => child.once("close", done));
   const lines = out.split("\n").filter((line) => line !== "");
   return { exit, lines: lines.map((line) => JSON.parse(line)), err };
@@ -159,6 +159,26 @@ it("a skill whose SKILL.md and organ.json can be read goes on, and is not refuse
   const done = await attempt(["--settings", settings(), "--parts", parts]);
   expect(done.exit, done.err).toBe(0);
   expect(done.err).not.toContain("cannot be read");
+}, 120_000);
+
+it("a trial whose skill cannot be looked for is an error of the arm, and never an answer without the skill", async () => {
+  // Only a person may call this skill, and the task names it: the program that looks for the skill is refused, and says so on its standard error.
+  await shop.modelSays([says(text("Done without the skill."))]);
+  const parts = version("Διάβασε πρώτα το σφάλμα");
+  mkdirSync(join(parts, "skill.counting-lines"));
+  writeFileSync(
+    join(parts, "skill.counting-lines", "SKILL.md"),
+    SKILL_TEXT.replace("\n---\n", "\ndisable-model-invocation: true\n---\n"),
+  );
+  writeFileSync(join(parts, "skill.counting-lines", "organ.json"), "{}", { mode: 0o600 });
+  // The goal names the skill after its text: a goal that begins with a slash is a command of the project, and never reaches the look.
+  const done = await attempt(
+    ["--settings", settings(), "--parts", parts],
+    `${TASK} /counting-lines`,
+  );
+  expect(done.exit, done.err).not.toBe(0);
+  expect(done.err).toContain("no skill was looked for");
+  expect(done.lines).toEqual([]);
 }, 120_000);
 
 it("without its settings, or as the baseline without anything learned, it takes no version", async () => {
