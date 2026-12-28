@@ -77,6 +77,8 @@ export class Task {
   #known: Begun | null = null;
   #isStopping = false;
   #before: Before | null = null;
+  /** The project folder of the task: the file names of its changes link to it. */
+  #root: string | null = null;
   #keep: string | null = null;
   #written = new Set<string>();
   #looks: Promise<void> | null = null;
@@ -152,6 +154,7 @@ export class Task {
 
   /** The state before the run. When it works already, only a copy of its own says what was there before. */
   async #look({ project, mode, base_revision }: Contract, isHere: boolean): Promise<void> {
+    this.#root = project.root;
     if (mode === "worktree") this.#before = Before.clean(project.root, base_revision ?? null);
     else if (isHere) await this.lookAt(project.root);
   }
@@ -185,7 +188,10 @@ export class Task {
   async #changes(): Promise<void> {
     const before = this.#before;
     if (before === null) return;
-    this.#options.view.changed(await onceMore(() => before.changes([...this.#written])));
+    this.#options.view.changed(
+      await onceMore(() => before.changes([...this.#written])),
+      this.#root,
+    );
   }
 
   /** Follows a run that another program works on, to its end. False when nobody looks any more, or when it did not succeed. */

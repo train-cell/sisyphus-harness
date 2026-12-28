@@ -51,7 +51,13 @@ export type Block = Base &
         readonly detail: string;
         readonly isRequired: boolean;
       }
-    | { readonly kind: "changes"; readonly files: readonly FileChange[]; readonly runId: string }
+    | {
+        readonly kind: "changes";
+        readonly files: readonly FileChange[];
+        readonly runId: string;
+        /** The project folder, when the file names are links to it. Nothing when they are not. */
+        readonly root?: string | null;
+      }
     | { readonly kind: "receipt"; readonly receipt: Receipt }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
@@ -167,6 +173,8 @@ export class View {
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** Whether file names are links: see `linksOn` in settings.ts. */
+  links = false;
 
   note(text: string, tone: Tone = "quiet"): void {
     if (text.trim() === "") return;
@@ -187,11 +195,13 @@ export class View {
   }
 
   /** The changed files of this run. There is one such block, below what has happened so far. */
-  changed(files: readonly FileChange[]): void {
+  changed(files: readonly FileChange[], root: string | null = null): void {
     const runId = this.runId ?? "";
     const old = this.blocks.findIndex((block) => block.kind === "changes" && block.runId === runId);
     if (old >= 0) this.blocks.splice(old, 1);
-    if (files.length > 0) this.#addBefore({ kind: "changes", files, runId });
+    // Only when the terminal can show links, and the file names of the run are links to its folder.
+    const link = this.links ? root : null;
+    if (files.length > 0) this.#addBefore({ kind: "changes", files, runId, root: link });
     this.onChange();
   }
 

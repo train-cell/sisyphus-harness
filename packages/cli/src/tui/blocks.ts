@@ -1,4 +1,7 @@
 /** The parts of a conversation as lines. Each state is a sign or a word, and a color only helps to find it (plan H15). */
+
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { broken } from "../art/card.ts";
 import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
 import { type Receipt, usageText } from "../show/receipt.ts";
@@ -29,7 +32,7 @@ export function blockLines(
     case "check":
       return hanging(`${signOf(block.outcome, theme)} `, `${block.name}: ${block.detail}`, theme);
     case "changes":
-      return changesLines(block.files, theme, isOpen);
+      return changesLines(block.files, theme, isOpen, block.root);
     case "receipt":
       return receiptLines(block.receipt, theme);
     case "text":
@@ -153,6 +156,7 @@ export function changesLines(
   files: readonly FileChange[],
   theme: Theme,
   isOpen: (path: string) => boolean,
+  root: string | null = null,
 ): string[] {
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);
@@ -160,11 +164,15 @@ export function changesLines(
   const head = `${count(files.length, "file")}${all === "" ? "" : `, ${all}`}`;
   return [
     `${theme.amber("±")} ${theme.strong(head)}`,
-    ...files.flatMap((file) => fileLines(file, theme, isOpen(file.path))),
+    ...files.flatMap((file) => fileLines(file, theme, isOpen(file.path), root)),
   ];
 }
 
-function fileLines(file: FileChange, theme: Theme, isOpen: boolean): string[] {
+/** A text that a terminal shows as a link to a file: OSC 8, with the sign that ends it. */
+export const fileLink = (folder: string, path: string, text: string): string =>
+  `\u001b]8;;${pathToFileURL(join(folder, path)).href}\u0007${text}\u001b]8;;\u0007`;
+
+function fileLines(file: FileChange, theme: Theme, isOpen: boolean, root: string | null): string[] {
   const { path, how, why, lines } = file;
   const end = [how, lineCount(file), ...(why === null ? [] : [`(${why})`])]
     .filter((word) => word !== "")
@@ -173,7 +181,7 @@ function fileLines(file: FileChange, theme: Theme, isOpen: boolean): string[] {
   const name = asSigns(path);
   const head =
     cells(name) + cells(end) + 6 <= theme.width
-      ? [`  ${sign} ${name}  ${theme.quiet(end)}`]
+      ? [`  ${sign} ${root === null ? name : fileLink(root, path, name)}  ${theme.quiet(end)}`]
       : [
           ...broken(name, theme.width - 4).map((line, at) => `  ${at === 0 ? sign : " "} ${line}`),
           ...broken(end, theme.width - 4).map((line) => `    ${theme.quiet(line)}`),
