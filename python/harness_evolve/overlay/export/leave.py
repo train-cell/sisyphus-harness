@@ -97,7 +97,7 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             series(overlay.checkout, name, wish.mail, mine) as make,
         ):
             sign = make.sign()
-            reader = _reader(overlay, make, base, own)
+            reader = reader_for(overlay, _policy(make, base), base, own)
             try:
                 leaves, is_one = _named(own, reader, lambda: _leaves(make, base, tip, own, wish))
                 overlay.tells("look")
@@ -137,8 +137,8 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
         }
 
 
-def _reader(overlay: Overlay, make: Series, base: str, own: Sequence[Own]) -> Reader:
-    home, policy, said = overlay.app_home, _policy(make, base), listed(overlay.app_home)
+def reader_for(overlay: Overlay, policy: Policy, base: str, own: Sequence[Own]) -> Reader:
+    home, said = overlay.app_home, listed(overlay.app_home)
     words = person(overlay.system, home, overlay.checkout, base, own, policy, said.words)
     if words.read is not None:
         overlay.notes.add("older_projects", str(words.read), at_home(home / "config" / FILE))
@@ -174,7 +174,7 @@ def _put(
     first.mkdir(mode=0o700)
     _write(first, files)
     found = _looked_at(make, reader, first, base, leaves)
-    _refuse(found, overlay.app_home)
+    refuse(found, overlay.app_home)
     try:
         part, key = _beside(place, mine)
         overlay.tells("write")
@@ -186,7 +186,7 @@ def _put(
         try:
             overlay.tells("look again")
             reader.pictures.clear()
-            _refuse(_looked_at(make, reader, place, base, leaves), overlay.app_home)
+            refuse(_looked_at(make, reader, place, base, leaves), overlay.app_home)
             is_done = True
         finally:
             if not is_done:
@@ -393,7 +393,7 @@ def _unsigned(head: str, sign: str) -> str:
     return top[: found.start()] + lines + top[found.end() :] + blank + body
 
 
-def _refuse(found: Sequence[Found], app_home: Path) -> None:
+def refuse(found: Sequence[Found], app_home: Path) -> None:
     held_back = sorted(one for one in found if one.allowed is None)
     if not held_back:
         return

@@ -129,7 +129,7 @@ function folderText(done: Leaving, own: ExportWords, words: OverlayWords, look: 
 }
 
 /** Before the refusal itself the person reads each place, and how it can go on. */
-async function explained<T>(
+export async function explained<T>(
   { output, look }: Invocation,
   own: ExportWords,
   act: () => Promise<T>,

@@ -99,7 +99,7 @@ describe("the index of a hub", () => {
         const { [name]: _, ...rest } = good as Record<string, unknown>;
         expect(refusal(of(rest)), name).toMatch(new RegExp(`^ERR_INDEX.*${what}.*${name}`));
         // The name of a model may have a slash in it, and becomes no path.
-        const wrong = name.startsWith("model_") ? "a b" : "../x";
+        const wrong = name.startsWith("model_") ? "a\nb" : "../x";
         expect(refusal(of({ ...good, [name]: wrong })), name).toMatch(/^ERR_INDEX/);
       }
       const [first = ""] = good.id.split(".");

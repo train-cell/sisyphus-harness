@@ -283,7 +283,7 @@ export async function whyNoPlace(
 }
 
 /** Whether the folder is the home of the program or lies inside it, also by way of a link: a plugin of somebody else is added from outside. */
-async function isInside(folder: string, home: string): Promise<boolean> {
+export async function isInside(folder: string, home: string): Promise<boolean> {
   const real = async (path: string) => (await realAt(path)) ?? path;
   const place = relative(await real(home), await real(folder));
   return place !== ".." && !place.startsWith("../") && !isAbsolute(place);

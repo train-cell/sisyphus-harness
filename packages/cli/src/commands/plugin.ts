@@ -6,6 +6,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { yesOfLive } from "../parts/live-hooks.ts";
 import { addFolder } from "../plugins/add.ts";
+import { makeBundle } from "../plugins/bundle.ts";
 import { lookInto } from "../plugins/hub.ts";
 import { tryFolder } from "../plugins/try.ts";
 import { tryWords } from "../plugins/try-words.ts";
@@ -49,6 +50,20 @@ With NAME the folder is a place with an index, as in plugin look, and the licenc
 A new version of a plugin that is in use comes in its place only with the same rights. With others it is a new part, with an ID of its own.
 Nothing of it is in use after this: \`${BRAND.command} plugin try FOLDER "goal"\` tries it in one run.`,
   run: addFolder,
+};
+
+export const pluginBundle: Command = {
+  name: "plugin bundle",
+  places: ["NAME..."],
+  options: { to: { type: "string" }, license: { type: "string" } },
+  summary: "your plugins, skills and profiles of models as a folder for somebody else",
+  help: `Without NAME it lists what could go. NAME is the ID of a plugin in use, skill.NAME for a skill of yours or profile.NAME for a profile.
+  --to FOLDER     a folder that is not there yet, outside of the harness
+  --license TEXT  the licence of what is yours, as SPDX writes it. A plugin of somebody else keeps its own
+A profile of a model goes one by one: you are asked for each. Notes, conversations, learned rules and keys have no way into it.
+Everything is searched for your names, addresses, keys, projects and notes first, as in ${BRAND.command} overlay export. It sends nothing.
+Whoever gets the folder looks at it with ${BRAND.command} plugin look, and takes the parts that they choose.`,
+  run: makeBundle,
 };
 
 export const pluginOff: Command = {

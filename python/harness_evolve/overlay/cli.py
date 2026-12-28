@@ -9,6 +9,7 @@ update  puts another release under the overlay: `--from PATH`, a repository or a
 back    the state before the last update.
 export  a folder with changes of the overlay for the public project (`--to FOLDER`), when nothing
         private is in them. It sends nothing, and changes nothing here.
+leaving looks through any FOLDER that the person wants to give away, with the same scan.
 
 Without `--onto` a command changes nothing and says what it would do. The answer has the commit on
 which the checkout stands (`onto`), and the same command with that commit does it. An update also
@@ -36,7 +37,7 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
-from harness_evolve.overlay.export import Leaving, export
+from harness_evolve.overlay.export import Leaving, export, looked_through
 from harness_evolve.overlay.overlay import Overlay
 from harness_evolve.overlay.refusals import Refused
 from harness_evolve.overlay.update import Wish, back, update
@@ -118,6 +119,8 @@ def _run(overlay: Overlay, given: argparse.Namespace) -> Json:
     if given.command == "export":
         names = tuple(given.changes)
         return export(overlay, Leaving(names, given.to, given.below, given.name, given.mail))
+    if given.command == "leaving":
+        return looked_through(overlay, given.folder)
     return overlay.stands()
 
 
@@ -148,4 +151,6 @@ def _options(arguments: Sequence[str]) -> argparse.Namespace:
     out.add_argument("--below", type=Path, default=Path.cwd(), help="where a relative one begins")
     out.add_argument("--name", default="", help="who has made them, for everybody to read")
     out.add_argument("--mail", default="")
+    any_folder = commands.add_parser("leaving", parents=[every])
+    any_folder.add_argument("folder", type=Path, metavar="FOLDER")
     return options.parse_args(list(arguments))
