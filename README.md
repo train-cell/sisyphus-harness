@@ -48,7 +48,7 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 - **What it does can go back.** `rewind` brings back the files that a task has changed. `undo` takes back a change that the harness made in itself, and
   `restore --last-good` goes back to the last state that was known to be good. None of them writes over what you have edited by hand.
 - **Rights follow ability.** A model has to show in up to 71 fresh exercises what it can do here. One that nobody has measured may work on your
-  projects, but may propose nothing about the harness. With level 1 it may propose small things, and and at the highest level also code. A model whose
+  projects, but may propose nothing about the harness. With level 1 it may propose small things, and at the highest level also code. A model whose
   changes fail three times in a row is stopped. [What a model may do](docs/guides/ABILITY.md)
 - **It says what is proven.** A run whose check failed or did not run never counts as a success. If your project has no tests, name a check with
   `--check`, or nothing is proven. Each run ends with a receipt: its checks, their result and what it cost. `sisyphus review` shows what changed.
