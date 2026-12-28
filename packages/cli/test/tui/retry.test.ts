@@ -86,6 +86,21 @@ describe("/rewind", () => {
     expect(isThere("c.txt")).toBe(false);
   });
 
+  it("says nothing of an earlier task when it has brought the files of this one back", async () => {
+    await shop.scene([
+      ...[writes("h.txt", "ένα\n"), says(text("Το πρώτο."))],
+      ...[writes("i.txt", "δύο\n"), says(text("Το δεύτερο."))],
+    ]);
+    const one = await fresh();
+    await one.desk.submit("Γράψε το h.txt");
+    await ended(one, 1);
+    await one.desk.submit("Γράψε το i.txt");
+    await ended(one, 2);
+    await one.desk.submit("/rewind --yes");
+    expect([isThere("h.txt"), isThere("i.txt")]).toEqual([true, false]);
+    expect(all(one)).not.toMatch(/names its files/);
+  });
+
   it("offers no earlier task whose files are back already, and no rewind", async () => {
     await shop.scene([writes("c.txt", "ένα\n"), says(text("Το έγραψα.")), says(text("Ναι."))]);
     const one = await fresh();

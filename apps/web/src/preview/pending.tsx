@@ -11,8 +11,16 @@ import { instructionOf, placeOf, useAllComments, useComments } from "./comments.
 import { Written } from "./lines.tsx";
 import { usePreviewWords } from "./words.ts";
 
-/** The comments on the files and the answers of a run. `isAtWork`: it still reads what a person sends. */
-export function PendingForRun({ sessionId, isAtWork }: { sessionId: string; isAtWork: boolean }) {
+interface ForRunProps {
+  readonly sessionId: string;
+  /** It still reads what a person sends. */
+  readonly isAtWork: boolean;
+  /** Its program is gone: it reads them when somebody goes on with it. */
+  readonly isGone: boolean;
+}
+
+/** The comments on the files and the answers of a run. */
+export function PendingForRun({ sessionId, isAtWork, isGone }: ForRunProps) {
   const words = usePreviewWords();
   const comments = useComments(sessionId);
   const drop = useAllComments((all) => all.drop);
@@ -45,7 +53,7 @@ export function PendingForRun({ sessionId, isAtWork }: { sessionId: string; isAt
       <div ref={said} role="status" tabIndex={-1} className="empty:hidden">
         {steer.state.at === "done" && way === "steer" && (
           <State sign="check" tone="good">
-            {words.steered}
+            {isGone ? words.kept : words.steered}
           </State>
         )}
         {message.state.at === "done" && way === "message" && (
@@ -62,7 +70,9 @@ export function PendingForRun({ sessionId, isAtWork }: { sessionId: string; isAt
     );
   return (
     <Pending topic={sessionId}>
-      <p className="text-sm text-secondary">{isAtWork ? words.steers : words.begins}</p>
+      <p className="text-sm text-secondary">
+        {isGone ? words.waits : isAtWork ? words.steers : words.begins}
+      </p>
       <Outcome state={sent.state} />
       <Button look="main" isBusy={sent.state.at === "sending"} onClick={() => void send()}>
         {sent.state.at === "sending" ? words.sending : words.send(comments.length)}
