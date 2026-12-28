@@ -5,8 +5,9 @@ import { BODY_MS } from "./limits.ts";
 
 export const MOST_BYTES = 1 << 20;
 
-/** How much of a body that is too large is read to its end before the refusal goes out: a fixed cap, so that a route's limit does not decide it. */
+/** How much of a body that is too large is read to its end before the refusal goes out. A route that takes more than this has a little on top. */
 const DRAIN_CAP = 4 << 20;
+const DRAIN_MORE = 1 << 20;
 
 /** How large a body may be, and how long it may take to arrive. A session has its own numbers (`limits.ts`). */
 export interface BodyLimits {
@@ -48,13 +49,14 @@ async function read(request: Request, { most, ms }: BodyLimits): Promise<Uint8Ar
   let larger = false;
   const reader = request.body?.getReader();
   const late = AbortSignal.timeout(ms);
+  const cap = Math.max(DRAIN_CAP, most + DRAIN_MORE);
   for (;;) {
     const next = reader === undefined ? { done: true as const } : await nextPiece(reader, late);
     if (next.done) break;
     size += next.value.length;
-    // A body that is too large is read to its end, up to DRAIN_CAP, and only then refused: a client that is still sending
+    // A body that is too large is read to its end, up to the cap, and only then refused: a client that is still sending
     // gets its answer, not a reset. Past that cap the refusal goes out at once.
-    if (size > DRAIN_CAP)
+    if (size > cap)
       throw new ApiError(413, "ERR_TOO_LARGE", `the body is larger than ${most} bytes`);
     if (size > most) larger = true;
     else pieces.push(next.value);
@@ -99,6 +101,18 @@ export function textIn(fields: Fields, name: string, most: number): string {
   if (typeof value !== "string" || value.trim() === "" || [...value].length > most)
     throw badRequest(`${name} has to be a text with 1 to ${most} letters`);
   return value;
+}
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Bytes that a page sends as base64. What is larger is refused before anything is unpacked. */
+export function bytesIn(fields: Fields, name: string, most: number): Buffer {
+  const value = fields[name];
+  if (typeof value !== "string" || value.length % 4 !== 0 || !BASE64.test(value))
+    throw badRequest(`${name} has to be bytes in base64`);
+  const size = (value.length / 4) * 3 - (/=*$/.exec(value)?.[0].length ?? 0);
+  if (size > most) throw new ApiError(413, "ERR_TOO_LARGE", `${name} is larger than ${most} bytes`);
+  return Buffer.from(value, "base64");
 }
 
 export function numberIn(fields: Fields, name: string): number {

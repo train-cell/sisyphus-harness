@@ -38,7 +38,7 @@ keyboard alone.
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
 | What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
 | To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
-| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
+| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step. Of a change of the program itself also the report of the engine, and whether it still fits |
 | Refused (`/learn/refused`) | The changes that were refused, and why |
 | What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often. Your model makes a tool for it when you ask, and the tool waits for its trial and your yes |
 | Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
@@ -109,6 +109,9 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Show who works for a run: its helpers, and whoever does a part of it, plans or judges. Each one stands there with what it was asked, what it does now
   or how it ended, its time and its cost, and leads to its own page. The numbers are those of `/helpers` in the terminal. An agent hears nothing of you there.
   While it works, the list is up to three seconds old. A cost that nobody knows is said so, and a model without a price is never shown as $0.
+- Give pictures along with a task or a message: paste one into the field, drop it there, or choose it with "Add a picture". PNG and JPEG, 8 MB each
+  and eight for one message. The server looks at each one, makes it anew from its points as `/paste` in the terminal does ([CLI.md](CLI.md), "Pictures"),
+  and says before you send when the model of the conversation gets none. One press takes a picture out again.
 - Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
 - Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is

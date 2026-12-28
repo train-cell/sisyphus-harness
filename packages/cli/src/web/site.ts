@@ -16,6 +16,7 @@ import { hooksOf } from "./hooks.ts";
 import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { permissionsOf } from "./permissions.ts";
+import { picturesOf } from "./pictures.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
 import { voiceSiteOf } from "./voice.ts";
@@ -170,6 +171,7 @@ export function siteOf(
     ...learnSiteOf({ appHome, env }),
     hear: voice.hear,
     say: voice.say,
+    pictures: picturesOf(appHome),
     whatsApp: channel.whatsApp,
     pairWhatsApp: channel.pairWhatsApp,
     stopPairing: channel.stopPairing,

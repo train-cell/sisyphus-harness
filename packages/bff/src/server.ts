@@ -28,6 +28,7 @@ import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { firstRoutes } from "./routes/first.ts";
 import { phoneRoutes } from "./routes/phone.ts";
+import { pictureRoutes } from "./routes/pictures.ts";
 import { previewRoutes } from "./routes/previews.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
@@ -298,6 +299,7 @@ function appOf(server: Server, page: Page): App {
   systemRoutes(app, server);
   cronRoutes(app, server);
   phoneRoutes(app, server);
+  pictureRoutes(app, server);
   channelRoutes(app, server);
   providerRoutes(app, server);
   // Every other row of the table answers with its reason, and never with an empty success.
