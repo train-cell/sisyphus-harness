@@ -19,20 +19,43 @@ export type Standing =
   | { readonly is: "damaged" }
   /** The name belongs to a part in use that is no plugin, for example a rule. */
   | { readonly is: "taken" }
-  | { readonly is: "live"; readonly sha256: string; readonly manifest: OrganManifest };
+  | {
+      readonly is: "live";
+      readonly sha256: string;
+      readonly manifest: OrganManifest;
+      /** The pin that the person has seen when they said yes to it. Null for a part that came in another way. */
+      readonly pin: string | null;
+    };
+
+/** What is in the archive, and by whose word, and what is in use, each by its name. */
+export interface InTheStore {
+  readonly away: ReadonlyMap<string, { readonly byOwner: boolean }>;
+  readonly live: ReadonlyMap<string, string>;
+}
 
 const PAGE = 200;
 /** A manifest is a small text: the kit reads no larger one either. */
 const MOST_BYTES = 256 * 1024;
 
-export async function standingOf(
+/** What `plugin add` writes down about where a version comes from. */
+export const referenceOf = (pin: string): string => `plugin add, pin ${pin}`;
+const SEEN = /^plugin add, pin ([0-9a-f]{64})$/;
+
+export const standingOf = async (
+  system: System,
+  appHome: string,
+  organ_id: string,
+): Promise<Standing> => standingIn(await inTheStore(system), system, appHome, organ_id);
+
+export async function standingIn(
+  store: InTheStore,
   system: System,
   appHome: string,
   organ_id: string,
 ): Promise<Standing> {
-  const away = await putAway(system, organ_id);
-  if (away !== null) return { is: "away", ...away };
-  const sha256 = (await liveParts(system)).get(organ_id);
+  const away = store.away.get(organ_id);
+  if (away !== undefined) return { is: "away", ...away };
+  const sha256 = store.live.get(organ_id);
   if (sha256 === undefined) return { is: "new" };
   const manifest = await whatReads(
     system.call("store.get_manifest", { artifact_id: organ_id, sha256 }),
@@ -44,52 +67,25 @@ export async function standingOf(
   if (said === undefined) return { is: "damaged" };
   try {
     const value = parseStrict(said.toString("utf8"), MOST_BYTES);
-    return { is: "live", sha256, manifest: decode("OrganManifest", value) };
+    const { kind, reference } = manifest.origin;
+    const pin = (kind === "imported" && SEEN.exec(reference)?.[1]) || null;
+    return { is: "live", sha256, manifest: decode("OrganManifest", value), pin };
   } catch {
     // intentionally ignored: the digest is right and the text is no manifest, so nobody knows what this version may do
     return { is: "damaged" };
   }
 }
 
-async function putAway(system: System, organ_id: string): Promise<{ byOwner: boolean } | null> {
+export async function inTheStore(system: System): Promise<InTheStore> {
+  const away = new Map<string, { byOwner: boolean }>();
   let cursor: string | null = null;
   do {
     const page: MethodResults["store.list_organs"] = await system.call("store.list_organs", {
       limit: PAGE,
       cursor,
     });
-    if (page.items.includes(organ_id)) return { byOwner: page.disabled.includes(organ_id) };
+    for (const id of page.items) away.set(id, { byOwner: page.disabled.includes(id) });
     cursor = page.next_cursor;
   } while (cursor !== null);
-  return null;
+  return { away, live: await liveParts(system) };
 }
-
-/** One right with one place that it is for. */
-export interface Grant {
-  readonly permission: string;
-  readonly scope: string;
-}
-
-/** What is not the same in two versions of a plugin, as far as the gate asks for it. */
-export interface Differs {
-  readonly more: readonly Grant[];
-  readonly gone: readonly Grant[];
-  /** Its owner, its kind or its ring: then it is another plugin with the same name. */
-  readonly others: readonly ("owner" | "kind" | "ring")[];
-}
-
-export function differs(old: OrganManifest, fresh: OrganManifest): Differs {
-  const [had, has] = [grantsOf(old), grantsOf(fresh)];
-  const without = (some: readonly Grant[], others: readonly Grant[]) =>
-    some.filter(
-      (one) => !others.some((o) => o.permission === one.permission && o.scope === one.scope),
-    );
-  return {
-    more: without(has, had),
-    gone: without(had, has),
-    others: (["owner", "kind", "ring"] as const).filter((name) => old[name] !== fresh[name]),
-  };
-}
-
-export const grantsOf = ({ permissions }: OrganManifest): readonly Grant[] =>
-  permissions.flatMap(({ permission, scopes }) => scopes.map((scope) => ({ permission, scope })));

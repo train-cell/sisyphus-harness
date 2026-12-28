@@ -1,0 +1,480 @@
+"""One line of text in every other form in which a person could still read it.
+
+A name can stand in a file as `%CE%93`, as base64, with a sign between its letters that nobody
+sees, or with a Cyrillic letter that looks like a Latin one. Nobody has to have hidden it: a tool
+that writes an address or a notebook does this by itself.
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import re
+import unicodedata
+import urllib.parse
+import zlib
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from functools import partial
+from typing import Final
+
+from harness_dev.owner_words import skeleton
+
+PERCENT, HTML, ESCAPES, MAIL = "percent", "html", "escapes", "mail"
+BASE64, HEX, UNSEEN, ALIKE = "base64", "hex", "unseen", "look-alike"
+SOUND, TWO_LINES, GLUED, TAGS, DOMAIN = "other-spelling", "two-lines", "glued", "tags", "domain"
+
+# So much may be read of one line, in all its forms: this for each letter of it, and this much more.
+# No text of a program comes near it. What is behind it nobody has read, and that is said.
+_MOST_TIMES: Final = 60
+_MOST_LETTERS: Final = 2_000_000
+_EACH: Final = 200
+_LARGEST_UNPACKED: Final = 1 << 20
+
+_ESCAPE: Final = re.compile(
+    r"(?P<bytes>(?:\\x[0-9a-fA-F]{2})+)|(?P<octal>(?:\\[0-3][0-7]{2})+)"
+    r"|(?P<units>(?:\\u[0-9a-fA-F]{4})+)|\\u\{(?P<braced>[0-9a-fA-F]{1,6})\}"
+    r"|\\U(?P<long>[0-9a-fA-F]{8})|\\(?P<one>[nrt/\"'\\])"
+)
+_ONE: Final = {"n": "\n", "r": "\n", "t": "\t"}
+# In small letters one of them alone is mostly the beginning of a word: `x=abc`.
+_MAIL: Final = re.compile(r"(?:=[0-9A-F]{2})+|(?:=[0-9a-fA-F]{2}){2,}")
+# RTF writes a letter as a number, with a sign behind it for programs that do not know it.
+_RTF: Final = re.compile(
+    r"(?P<units>(?:\\u-?[1-9]\d{1,4}(?: ?\?| ?\\'[0-9a-fA-F]{2}| )?)+)"
+    r"|(?P<bytes>(?:\\'[0-9a-fA-F]{2}){2,})"
+)
+_RTF_WORD: Final = re.compile(r"\\[a-z]{1,20}-?\d{0,5} ?")
+_CSS: Final = re.compile(r"(?:\\[0-9a-fA-F]{2,6} ?){3,}")
+_AT: Final = re.compile(r"\s*[\[(]\s*(?:at|παπάκι)\s*[\])]\s*", re.IGNORECASE)
+_DOT: Final = re.compile(r"\s*[\[(]\s*(?:dot|τελεία)\s*[\])]\s*", re.IGNORECASE)
+_PERCENT_U: Final = re.compile(r"(?:%u[0-9a-fA-F]{4})+")
+_DOMAIN: Final = re.compile(r"xn--([a-z0-9-]+)", re.IGNORECASE)
+# With one of these another word begins. The others can stand in the middle of a word.
+_TAG_BETWEEN: Final = re.compile(
+    r"</?(?:\w+:)?(?:p|div|t[dhr]|table|li|[uo]l|h[1-6]|br|tab|si|c|row|text|section|article|option"
+    r"|title|desc|entry|item)(?=[\s/>])[^<>]*>",
+    re.IGNORECASE,
+)
+_TAG: Final = re.compile(r"</?[a-zA-Z!?][^<>]*>")
+# Marks of Markdown between two letters.
+_MARK: Final = re.compile(r"(?<=[^\W_])(?:\*{1,3}|_{2}|~~|`)(?=[^\W_])")
+_BASE64: Final = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
+_HEX: Final = re.compile(r"(?<![0-9a-zA-Z])(?:[0-9a-f]{2}){5,}(?![0-9a-zA-Z])", re.IGNORECASE)
+# A line of it can begin with `/` or `+`, so these count as its frame only with a space behind them.
+_FRAME: Final = r"[\s\"'#*>|,]*(?:(?:\+|//+)\s+[\s\"']*)?"
+_BLOCK: Final = re.compile(rf"{_FRAME}([A-Za-z0-9+/_-]{{16,}}={{0,2}})[\s\"',\\+]*")
+_LAST_OF_BLOCK: Final = re.compile(rf"{_FRAME}([A-Za-z0-9+/_-]{{1,15}}={{0,2}})[\s\"',;)\\+]*")
+# What stands at the end of a line, and at the beginning of the next one, when a text goes on.
+_LINE_END: Final = re.compile(r"[\s\"'\\+=\-\u00ad\u2010]*$")
+# A line of a mail that goes on in the next one.
+_GOES_ON: Final = re.compile(r"=[ \t]*$")
+_LINE_START: Final = re.compile(r"^[\s\"'#*>/|+]*")
+
+# Letters that look like a Latin one, by their small or large form.
+_LOOKS_LATIN: Final = str.maketrans(
+    {
+        **dict(zip("аеорсухіјѕһԁԛԝӏ", "aeopcyxijshdqwl", strict=True)),
+        **dict(zip("АВЕКМНОРСТУХІЈЅԌПГ", "ABEKMHOPCTYXIJSGPG", strict=True)),
+        **dict(zip("αεικνορτυχωςγη", "aeikvoptuxwsyn", strict=True)),
+        **dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "ABEZHIKMNOPTYX", strict=True)),
+        **dict(zip("ıɑɡⅼ|", "iagll", strict=True)),
+    }
+)
+_LOOKS_GREEK: Final = str.maketrans(
+    {
+        **dict(zip("aeikvoptuxwsyn", "αεικνορτυχωςγη", strict=True)),
+        **dict(zip("ABEZHIKMNOPTYX", "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", strict=True)),
+        **dict(zip("аеорсухі", "αεορςυχι", strict=True)),
+        **dict(zip("АВЕКМНОРТУХІ", "ΑΒΕΚΜΗΟΡΤΥΧΙ", strict=True)),
+    }
+)
+_DIGITS: Final = str.maketrans("013457", "oieast")
+_DIGITS_WITH_L: Final = str.maketrans("013457", "oleast")
+_WORD: Final = re.compile(r"[^\W_]{3,}")
+
+# Spellings of one sound, in the letters that `skeleton` leaves.
+_SOUNDS: Final = tuple(
+    (re.compile(old), new)
+    for old, new in (
+        ("ph", "f"),
+        ("ks", "x"),
+        ("[ck]h", "h"),
+        ("o[uy]", "u"),
+        ("ai", "e"),
+        ("[eouyg]i", "i"),
+        ("gh", "g"),
+        ("[jy]", "i"),
+        ("w", "o"),
+        ("mp", "b"),
+        ("n[td]", "d"),
+        ("[gn][gkq]", "g"),
+        ("v", "b"),
+        ("[cq]", "k"),
+        (r"(\w)\1+", r"\1"),
+    )
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Form:
+    text: str
+    # How it was found, the last step at the end. Empty: as it stands there.
+    how: tuple[str, ...] = ()
+    # There would be more, and nobody has read it.
+    is_cut: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Lines:
+    """What stands on one line, or goes on over more of them. The numbers begin at 1."""
+
+    first: int
+    last: int
+    text: str
+    # Two lines as if they were one, by a guess.
+    is_guess: bool = False
+
+
+def lines_of(text: str) -> Iterator[Lines]:
+    """Every line, every two that follow each other, every block of base64, and every line of a mail
+    that was cut into more of them."""
+    lines = text.splitlines()
+    for number, line in enumerate(lines, start=1):
+        yield Lines(number, number, line)
+        if number < len(lines) and line.strip() and lines[number].strip():
+            before = _LINE_END.sub("", line)[-_NEAR:]
+            after = _LINE_START.sub("", lines[number])[:_NEAR]
+            yield Lines(number, number + 1, before + after, True)
+            yield Lines(number, number + 1, f"{before} {after}", True)
+    yield from _blocks(lines)
+    yield from _cut_ones(lines)
+
+
+_NEAR: Final = 200
+
+
+def _blocks(lines: list[str]) -> Iterator[Lines]:
+    first, pieces = 0, list[str]()
+    for number, line in enumerate([*lines, ""], start=1):
+        if found := _BLOCK.fullmatch(line):
+            first = first if pieces else number
+            pieces.append(found[1])
+            continue
+        if len(pieces) > 1:
+            yield Lines(first, number - 1, "".join(pieces))
+        # The last one is mostly shorter. It can also be a word that stands below.
+        if pieces and (last := _LAST_OF_BLOCK.fullmatch(line)):
+            yield Lines(first, number, "".join([*pieces, last[1]]))
+        pieces = []
+
+
+def _cut_ones(lines: list[str]) -> Iterator[Lines]:
+    first, pieces = 0, list[str]()
+    for number, line in enumerate([*lines, ""], start=1):
+        first = first if pieces else number
+        if found := _GOES_ON.search(line):
+            pieces.append(line[: found.start()])
+            continue
+        # Two of them are read as every other two.
+        if len(pieces) > 1:
+            yield Lines(first, min(number, len(lines)), "".join([*pieces, line]))
+        pieces = []
+
+
+def forms_of(text: str) -> Iterator[Form]:
+    """The text itself first, and then what every way to write it differently leads to. Each way
+    makes a text shorter or leaves it as it is, so this ends."""
+    first = Form(text)
+    yield first
+    seen, waiting = {text}, deque([first])
+    left = _MOST_TIMES * len(text) + _MOST_LETTERS
+    while waiting:
+        form = waiting.popleft()
+        for how, reads in _WAYS:
+            for other in reads(form.text):
+                if other in seen or not other.strip():
+                    continue
+                left -= len(other) + _EACH
+                if left < 0:
+                    yield Form("", (*form.how, how), is_cut=True)
+                    return
+                seen.add(other)
+                found = Form(other, (*form.how, how))
+                yield found
+                waiting.append(found)
+
+
+def alike(text: str) -> Iterator[str]:
+    """Words with letters of two alphabets, or with digits for letters, in one alphabet. Nobody
+    reads it further: such a text says something only when it is a word that is looked for."""
+    if not text.isascii():
+        yield text.translate(_LOOKS_LATIN)
+        yield _WORD.sub(_in_greek, text)
+    if _HAS_BOTH.search(text):
+        for digits in (_DIGITS, _DIGITS_WITH_L):
+            yield _WORD.sub(partial(_in_letters, digits), text)
+
+
+_HAS_BOTH: Final = re.compile(r"[^\W\d_][013457]|[013457][^\W\d_]")
+
+
+def _in_greek(word: re.Match[str]) -> str:
+    text = word[0]
+    is_mixed = any(letter.isascii() for letter in text) or any("Ѐ" <= one <= "ӿ" for one in text)
+    has_greek = any("\u0370" <= letter <= "\u03ff" for letter in text)
+    return text.translate(_LOOKS_GREEK) if is_mixed and has_greek else text
+
+
+def _in_letters(digits: dict[int, int], found: re.Match[str]) -> str:
+    # A number stays one, also with a unit behind it.
+    word = found[0]
+    letters = sum(letter.isalpha() for letter in word)
+    return word.translate(digits) if letters * 2 > len(word) else word
+
+
+# Between a letter and a number, and before a capital letter inside of a word.
+_SMALL, _LARGE = "a-zß-öø-ÿ\u0390\u03ac-\u03ce", "A-ZÀ-ÖØ-Þ\u0386\u0388-\u038f\u0391-\u03ab"
+_SEAM: Final = re.compile(
+    rf"(?<=[{_SMALL}])(?=[{_LARGE}])|(?<=[{_LARGE}])(?=[{_LARGE}][{_SMALL}])"
+    r"|(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])"
+)
+
+
+def parted(text: str) -> str | None:
+    """`myBackup2026` as `my Backup 2026`. None when there is nothing like that in it."""
+    apart = _SEAM.sub(" ", text)
+    return apart if apart != text else None
+
+
+def plain_of(text: str) -> str:
+    """The same as `skeleton`, and quickly for the most common text."""
+    return text.casefold() if text.isascii() else skeleton(text)
+
+
+def sound(text: str) -> str:
+    """How it sounds, roughly: `Γιάννης`, `Giannis`, `Yiannis` and `Yannis` are the same."""
+    return sound_of(skeleton(text))
+
+
+def sound_of(said: str) -> str:
+    """The same for a text that is in the letters of `skeleton` already."""
+    for old, new in _SOUNDS:
+        said = old.sub(new, said)
+    return said
+
+
+# ---------- the ways ----------
+
+
+def _percent(text: str) -> Iterable[str]:
+    if "%" not in text:
+        return
+    found = urllib.parse.unquote(text)
+    yield found
+    if "+" in text:
+        yield urllib.parse.unquote_plus(text)
+    if "\ufffd" in found:
+        yield urllib.parse.unquote(text, encoding="cp1253")
+    if "%u" in text:
+        yield _PERCENT_U.sub(lambda one: _units(one[0].replace("%u", "")), text)
+
+
+def _html(text: str) -> Iterable[str]:
+    if "&" in text:
+        yield html.unescape(text)
+
+
+def _tags(text: str) -> Iterable[str]:
+    """What a person reads of a page or a document: a word can go over a tag, `Pa<b>pa</b>s`."""
+    if "<" in text:
+        yield _TAG.sub("", _TAG_BETWEEN.sub(" ", text))
+    if _MARK.search(text):
+        yield _MARK.sub("", text)
+
+
+def _escapes(text: str) -> Iterable[str]:
+    if "\\" not in text:
+        return
+    for old in ("latin-1", "cp1253"):
+        yield _ESCAPE.sub(partial(_escaped, old), text)
+    if _RTF.search(text):
+        yield _RTF_WORD.sub("", _RTF.sub(_from_rtf, text))
+    if _CSS.search(text):
+        yield _CSS.sub(
+            lambda found: "".join(_letter(int(one, 16)) for one in found[0].split("\\")[1:]), text
+        )
+
+
+def _escaped(old: str, found: re.Match[str]) -> str:
+    if one := found["one"]:
+        return _ONE.get(one, one)
+    if number := found["braced"] or found["long"]:
+        return _letter(int(number, 16))
+    if units := found["units"]:
+        return _units(units.replace("\\u", ""))
+    if octal := found["octal"]:
+        return _letters(bytes(int(part, 8) for part in octal.split("\\")[1:]), old)
+    return _letters(bytes.fromhex(found["bytes"].replace("\\x", "")), old)
+
+
+def _from_rtf(found: re.Match[str]) -> str:
+    if plain := found["bytes"]:
+        return bytes.fromhex(plain.replace("\\'", "")).decode("cp1253", "replace")
+    numbers = re.findall(r"\\u(-?\d+)", found["units"])
+    return _units("".join(f"{int(one) % 0x10000:04x}" for one in numbers))
+
+
+def _units(numbers: str) -> str:
+    """Two of them can be one letter."""
+    return bytes.fromhex(numbers).decode("utf-16-be", "replace")
+
+
+def _letter(number: int) -> str:
+    return chr(number) if number < 0x110000 and not 0xD800 <= number < 0xE000 else "\ufffd"
+
+
+def _letters(data: bytes, old: str) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(old, "replace")
+
+
+def _mail(text: str) -> Iterable[str]:
+    if _AT.search(text):
+        # `name [at] example [dot] org` is written for people, and they can read it.
+        yield _DOT.sub(".", _AT.sub("@", text))
+    if "=" not in text:
+        return
+    for old in ("latin-1", "cp1253"):
+        found = _MAIL.sub(partial(_from_mail, old), text)
+        yield found
+        if "=?" in text:
+            # In the header of a mail `_` is a space.
+            yield found.replace("_", " ")
+
+
+def _from_mail(old: str, found: re.Match[str]) -> str:
+    return _letters(bytes.fromhex(found[0].replace("=", "")), old)
+
+
+def _domain(text: str) -> Iterable[str]:
+    """A name in the address of a site, when it is not in Latin letters."""
+    if "xn--" in text.casefold():
+        yield _DOMAIN.sub(_from_domain, text)
+
+
+def _from_domain(found: re.Match[str]) -> str:
+    try:
+        return found[1].encode().decode("punycode")
+    except (UnicodeError, ValueError, OverflowError):
+        return found[0]
+
+
+def _base64(text: str) -> Iterable[str]:
+    for data in base64_in(text):
+        said = readable(data) or readable(_unpacked(data))
+        if said is not None:
+            yield said
+
+
+def base64_in(text: str) -> Iterator[bytes]:
+    for piece in _BASE64.findall(text):
+        plain = piece.rstrip("=")
+        yield _from_base64(plain)
+        # `https://example.org/view/aGVsbG8`: only the last part of such a way is base64.
+        parts = re.split(r"[/_-]", plain)
+        if 1 < len(parts) <= _MOST_PARTS:
+            yield from (_from_base64(part) for part in parts if len(part) >= _SHORTEST_PIECE)
+
+
+_SHORTEST_PIECE: Final = 8
+_MOST_PARTS: Final = 12
+
+
+def _from_base64(letters: str) -> bytes:
+    """One letter too many at the end belongs to something else."""
+    whole = letters[: len(letters) - 1] if len(letters) % 4 == 1 else letters
+    plain = whole.replace("-", "+").replace("_", "/")
+    return base64.b64decode(plain + "=" * (-len(plain) % 4))
+
+
+def _unpacked(data: bytes) -> bytes:
+    """A diagram in a link is packed first, by most programs without a head."""
+    if len(data) >= _SHORTEST_PACKED:
+        for bits in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
+            opened = zlib.decompressobj(bits)
+            try:
+                said = opened.decompress(data, _LARGEST_UNPACKED)
+            except zlib.error:
+                continue  # intentionally ignored: it is not packed like this
+            if opened.eof:
+                return said
+    return b""
+
+
+_SHORTEST_PACKED: Final = 12
+
+
+def _hex(text: str) -> Iterable[str]:
+    return [said for piece in _HEX.findall(text) if (said := readable(bytes.fromhex(piece)))]
+
+
+def readable(data: bytes) -> str | None:
+    """A text that somebody has written. Chance makes one of a few bytes, but not of a word."""
+    for text in (_in_utf_8(data), _in_utf_16(data)):
+        if text is not None and len(text) >= 4:
+            odd = sum(not (one.isprintable() or one in "\n\r\t") for one in text)
+            if odd * 20 <= len(text):
+                return text
+    return None
+
+
+def _in_utf_8(data: bytes) -> str | None:
+    """A letter at either end can be cut in two."""
+    start = next((at for at, one in enumerate(data[:4]) if one & 0xC0 != 0x80), 0)
+    for end in range(len(data), max(len(data) - 4, start), -1):
+        try:
+            return data[start:end].decode("utf-8")
+        except UnicodeDecodeError as problem:
+            if start + problem.start < len(data) - 4:
+                return None
+    return None
+
+
+def _in_utf_16(data: bytes) -> str | None:
+    """Two bytes of chance are nearly always a letter, and mostly a Chinese one."""
+    try:
+        text = data.decode("utf-16-le")
+    except UnicodeDecodeError:
+        return None
+    return text if sum(one < "\u0600" for one in text) * 10 >= len(text) * 7 else None
+
+
+def _seen(text: str) -> Iterable[str]:
+    """Without what nobody sees, and with every letter in its usual form."""
+    if not text.isascii():
+        usual = unicodedata.normalize("NFKC", text)
+        yield "".join(one for one in usual if not _is_unseen(one))
+
+
+def _is_unseen(letter: str) -> bool:
+    return unicodedata.category(letter) in ("Cf", "Mn", "Me") or letter in _EMPTY
+
+
+# Letters by their kind, but they are drawn as nothing.
+_EMPTY: Final = "\u115f\u1160\u3164\uffa0\u2800"
+
+_WAYS: Final[tuple[tuple[str, Callable[[str], Iterable[str]]], ...]] = (
+    (UNSEEN, _seen),
+    (PERCENT, _percent),
+    (HTML, _html),
+    (TAGS, _tags),
+    (ESCAPES, _escapes),
+    (MAIL, _mail),
+    (DOMAIN, _domain),
+    (BASE64, _base64),
+    (HEX, _hex),
+)

@@ -41,7 +41,14 @@ import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
-import { pluginAdd, pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
+import {
+  pluginAdd,
+  pluginBundle,
+  pluginLook,
+  pluginOff,
+  pluginOn,
+  pluginTry,
+} from "./commands/plugin.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
@@ -56,6 +63,7 @@ import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { grow } from "./grow/grow.ts";
 import { EVOLVING } from "./history/commands.ts";
+import { OVERLAY } from "./overlay/commands.ts";
 import { PLUGINS } from "./plugins/commands.ts";
 import { tui } from "./tui/command.ts";
 
@@ -90,8 +98,10 @@ export const COMMANDS: readonly Command[] = [
   hooks,
   hooksApprove,
   hooksWithdraw,
+  pluginLook,
   pluginTry,
   pluginAdd,
+  pluginBundle,
   pluginOff,
   pluginOn,
   external,
@@ -157,6 +167,7 @@ export const COMMANDS: readonly Command[] = [
   rollback,
   ...EVOLVING,
   ...PLUGINS,
+  ...OVERLAY,
   evalCompare,
   evalExperiment,
   evalPilot,

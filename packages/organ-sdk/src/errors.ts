@@ -33,7 +33,12 @@ export type OrganErrorCode =
   | "ERR_LICENSE"
   | "ERR_RIGHT_CHANGED"
   | "ERR_OTHER_PLUGIN"
-  | "ERR_TOOLS";
+  | "ERR_TOOLS"
+  | "ERR_ADDRESS"
+  | "ERR_INDEX"
+  | "ERR_NO_INDEX"
+  | "ERR_NOT_LISTED"
+  | "ERR_WITHDRAWN";
 
 export class OrganError extends Error {
   readonly code: OrganErrorCode;

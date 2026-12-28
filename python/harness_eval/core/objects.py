@@ -68,6 +68,20 @@ class Git:
         self._env = {**ALONE, "GIT_CEILING_DIRECTORIES": str(folder.resolve().parent), **more}
 
     def ask(self, *words: str, given: bytes = b"") -> bytes:
+        code, said, why = self._asked(words, given)
+        if code != 0:
+            raise CoreError("ERR_GIT", f"git {words[0]}: {why}")
+        return said
+
+    def merged(self, *words: str) -> tuple[bool, bytes]:
+        """What `git merge-tree` says, and whether it is without a conflict. A conflict is an answer
+        and no failure."""
+        code, said, why = self._asked(("merge-tree", *words), b"")
+        if code not in (0, 1):
+            raise CoreError("ERR_GIT", f"git merge-tree: {why}")
+        return code == 0, said
+
+    def _asked(self, words: tuple[str, ...], given: bytes) -> tuple[int, bytes, str]:
         try:
             done = subprocess.run(
                 [_program(), "-C", str(self._folder), "-c", "core.fsmonitor=false", *words],
@@ -79,10 +93,8 @@ class Git:
             )
         except (OSError, subprocess.TimeoutExpired) as problem:
             raise CoreError("ERR_GIT", f"git {words[0]}: {type(problem).__name__}") from None
-        if done.returncode != 0:
-            said = done.stderr.decode("utf-8", "replace").strip()[-300:]
-            raise CoreError("ERR_GIT", f"git {words[0]}: {said}")
-        return done.stdout
+        why = done.stderr.decode("utf-8", "replace").strip()[-300:]
+        return done.returncode, done.stdout, why
 
     def line(self, *words: str, given: bytes = b"") -> str:
         return self.ask(*words, given=given).decode("utf-8", "replace").strip()

@@ -68,6 +68,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks withdraw ID` | lets it run no more |
 | `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
 | `plugin add FOLDER --license TEXT` | shows what a plugin of somebody else may do, asks, and puts it into the store as a candidate. It is not in use then |
+| `plugin look PLACE [NAME]` | shows what a folder with plugins of somebody else holds, only read ([HUB.md](HUB.md)): what each may do, and what you should know first |
+| `plugin add PLACE NAME` | the same as `plugin add` for a plugin of such a place. A skill or a profile of a model is copied after your yes |
+| `plugin bundle [NAME...] --to FOLDER` | your plugins, skills and profiles of models as a folder for somebody else, when nothing private is in it. It sends nothing |
 | `plugin off ID` | turns a plugin off: no run is given it |
 | `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
@@ -134,6 +137,13 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
 | `grow --writer FILE [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
+| `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
+| `overlay begin` | begins that branch at the state of now |
+| `overlay take CHANGE` | puts an accepted change of the program on it |
+| `overlay drop CHANGE` | takes that change back |
+| `overlay update --from PATH` | puts a new release under your changes, after all of its checks have passed |
+| `overlay back` | the state before the last update |
+| `overlay export --to FOLDER` | a folder with your changes for the public project, when nothing private is in them |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |

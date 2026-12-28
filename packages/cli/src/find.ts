@@ -73,7 +73,14 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     "plugins, plugins review, plugins archive, plugins restore",
     () => import("./plugins/commands.ts"),
   ],
-  ["plugin add, plugin try, plugin on, plugin off", () => import("./commands/plugin.ts")],
+  [
+    "plugin look, plugin add, plugin bundle, plugin try, plugin on, plugin off",
+    () => import("./commands/plugin.ts"),
+  ],
+  [
+    "overlay, overlay begin, overlay take, overlay drop, overlay update, overlay back, overlay export",
+    () => import("./overlay/commands.ts"),
+  ],
   ["eval compare", () => import("./commands/compare.ts")],
   ["eval experiment", () => import("./commands/experiment.ts")],
   ["eval pilot", () => import("./commands/pilot.ts")],
@@ -99,7 +106,9 @@ export async function find(words: readonly string[]): Promise<Asked | null> {
   const place = commandIn(words, PLACES);
   if (place !== null) {
     const { name, file } = place.command;
+    // The commands of the overlay stand in one list.
     const command = Object.values(await file())
+      .flat()
       .filter(isCommand)
       .find((one) => one.name === name);
     if (command !== undefined) return { command, rest: place.rest };

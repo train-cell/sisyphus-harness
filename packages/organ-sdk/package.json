@@ -9,7 +9,8 @@
     "organ-sdk": "./src/cli.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./hub": "./src/hub/index.ts"
   },
   "dependencies": {
     "@harness/protocol": "workspace:*"

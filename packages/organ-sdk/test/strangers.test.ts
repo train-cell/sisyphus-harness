@@ -1,5 +1,5 @@
 /** Strangers' plugins: pinned, scanned, given no rights until the owner approves some, and never updated by themselves. */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalSha256 } from "@harness/protocol";
 import { afterAll, describe, expect, it } from "vitest";
@@ -67,6 +67,24 @@ describe("strangers", () => {
         expect(codeOf(() => admitStranger(folder, { pin: wrong, origin: "human" }))).toBe(
           "ERR_DIGEST",
         );
+    }
+  });
+
+  it("what the letters of organ.json do not show is refused as the store would hold it: a key behind a quote, a sign as a number", () => {
+    for (const [purpose, code] of [
+      [`token = "${"k".repeat(24)}"`, "ERR_SECRET"],
+      ["Βοηθός\u202eανάποδα", "ERR_HIDDEN_CHARACTER"],
+    ] as const) {
+      const folder = goodSkill(projectFolder(), { purpose: "x" });
+      const organ = join(folder, "organ.json");
+      const written = JSON.stringify(purpose).replace("\u202e", "\\u202e");
+      const text = readFileSync(organ, "utf8").replace('"purpose": "x"', `"purpose": ${written}`);
+      writeFileSync(organ, text);
+      const pin = pinOf(folder);
+      expect(
+        codeOf(() => admitStranger(folder, { pin, origin: "human" })),
+        code,
+      ).toBe(code);
     }
   });
 

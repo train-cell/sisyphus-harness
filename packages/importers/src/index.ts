@@ -10,6 +10,7 @@ export {
   type Item,
   type ItemKind,
   type ItemState,
+  itemOf,
   OWN,
   previewHome,
   setOwnServer,
@@ -25,5 +26,5 @@ export { readOwn } from "./own.ts";
 export { type ProjectSetup, readProject } from "./project.ts";
 export { type FoundRule, PROJECT_RULES, rulesOf } from "./rules.ts";
 export type { FoundServer } from "./servers.ts";
-export { type FoundSkill, skillText } from "./skills.ts";
+export { type FoundSkill, headOfSkill, sameName, skillText } from "./skills.ts";
 export { type Note, Source } from "./source.ts";

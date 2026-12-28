@@ -86,7 +86,7 @@ def judged(bench: CoreBench, made: Proposal) -> Json:
     checks, and it takes some minutes."""
     wish: Json = {"candidate_id": made.candidate_id}
     receipt: Json = bench.desk.system.call("promotion.check_part", wish)
-    assert receipt["passed"], receipt
+    assert receipt["passed"], receipt["failed"]
     assert receipt["candidate_sha256"] == made.sha256
     assert receipt["negative_refused"] == receipt["negative_total"] >= 10
     assert receipt["base_commit"] == bench.checkout.commit_now()
