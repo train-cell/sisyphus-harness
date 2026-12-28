@@ -1,9 +1,9 @@
 """What the final report is built from, read once and checked (plan §11.5, §11.6).
 
 Every result that the registry names is read with the reader of its kind: E1 to E5 with the reader
-of the experiments, E6 and Suite A with the reader of the pilot, and the speed and the prompt size
-as their commands wrote them. A file that does not read, or that somebody has changed, stops the
-build. A file that is not there is `not run yet`.
+of the experiments, E6, G1 and Suite A with the reader of the pilot, and the speed and the prompt
+size as their commands wrote them. A file that does not read, or that somebody has changed, stops
+the build. A file that is not there is `not run yet`.
 """
 
 from __future__ import annotations

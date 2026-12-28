@@ -17,6 +17,8 @@ from harness_protocol.reader import parse_strict
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
+from harness_experiments.pilot import grown_page
+from harness_experiments.pilot.gaps import load_gaps
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import load_stories
@@ -24,8 +26,11 @@ from harness_experiments.pilot.summary import (
     ABOUT,
     AFTER,
     COMMIT,
+    G1,
+    GAPS,
     RESULTS,
     SAID_YES,
+    SETTINGS,
     STATUS,
     SUITE_A,
     is_right,
@@ -34,7 +39,7 @@ from harness_experiments.pilot.summary import (
 
 FORMAT: Final = "pilot_result/1"
 DIGEST: Final = "result_sha256"
-SCENARIOS, STORIES = "suite-a.json", "e6.json"
+SCENARIOS, STORIES, GROWTH = "suite-a.json", "e6.json", "g1.json"
 YES, NO = "yes", "**no**"
 
 HEAD: Final = f"""# Pilot: the harness improves itself, on played models
@@ -49,7 +54,8 @@ the store, the observer, the engine, the Arena (it plays tasks with the old and 
 version), the gate (it says yes or no) and the command line are the real ones. So this page shows
 what the harness does with a weakness, with a good change and with bad ones. It says nothing about
 any real model. The settings and the cases were written before the first run, and they stand in
-`evals/contracts/suite_a/` and `evals/experiments/e6/stories.json`."""
+`evals/contracts/suite_a/`, `evals/experiments/e6/stories.json` and
+`evals/experiments/g1/stories.json`."""
 
 
 @dataclass(frozen=True)
@@ -65,22 +71,30 @@ class Shelf:
 
 
 def store(source: Path, shelf: Shelf) -> None:
-    """Keeps the results of a run of all for the page."""
+    """Keeps the results of a run for the page. G1 can be run by itself, and so can the others."""
     found = results_in(source / RESULTS)
-    stories = [story.id for story in load_stories().stories]
-    missing = [name for name in (*SUITE_A, *stories) if name not in found]
+    stories = tuple(story.id for story in load_stories().stories)
+    files = {SCENARIOS: SUITE_A, STORIES: stories, GROWTH: (G1,)}
+    if set(found) == {G1}:
+        files = {GROWTH: (G1,)}
+    elif G1 not in found:
+        del files[GROWTH]
+    missing = [name for names in files.values() for name in names if name not in found]
     if missing:
         raise ExperimentError("ERR_PILOT_RECORD", f"this folder has no {', '.join(missing)}")
     if any(one["quick"] for one in found.values()):
         raise ExperimentError("ERR_PILOT_RECORD", "a quick look is no result to report")
     about: Json = json.loads((source / ABOUT).read_text(encoding="utf-8"))
-    _is_of_now(about["settings"])
-    _save(shelf.recorded / SCENARIOS, {name: found[name] for name in SUITE_A}, about)
-    _save(shelf.recorded / STORIES, {name: found[name] for name in stories}, about)
+    for file, names in files.items():
+        settings = about[GAPS if file == GROWTH else SETTINGS]
+        _is_of_now(settings, file)
+        parts = {name: found[name] for name in names}
+        _save(shelf.recorded / file, parts, {**about, SETTINGS: settings})
 
 
-def _is_of_now(settings: str) -> None:
-    if settings != settings_sha256(load_stories()):
+def _is_of_now(settings: str, file: str) -> None:
+    now = load_gaps().sha256 if file == GROWTH else settings_sha256(load_stories())
+    if settings != now:
         raise ExperimentError(
             "ERR_PILOT_RECORD", "the requests, cases or stories are others since then: run it again"
         )
@@ -90,7 +104,7 @@ def _save(place: Path, parts: Mapping[str, Json], about: Json) -> None:
     value: Json = {
         "format": FORMAT,
         "status": STATUS,
-        "settings": about["settings"],
+        SETTINGS: about[SETTINGS],
         "program": about["program"],
         COMMIT: about[COMMIT],
         "parts": dict(parts),
@@ -113,7 +127,7 @@ def load_stored(place: Path) -> Json:
     said = value.pop(DIGEST, None) if isinstance(value, dict) else None
     if said is None or said != canonical_sha256(value) or value.get("format") != FORMAT:
         raise ExperimentError("ERR_PILOT_RECORD", f"{place.name} was changed after it was written")
-    _is_of_now(value["settings"])
+    _is_of_now(value[SETTINGS], place.name)
     whole: Json = value
     return whole
 
@@ -139,12 +153,16 @@ def _render(shelf: Shelf) -> str:
     suite = scenarios["parts"]
     if scenarios["program"] != told["program"]:
         raise ExperimentError("ERR_PILOT_RECORD", "the stored results are of two runs")
+    growth = load_stored(shelf.recorded / GROWTH)
+    grown = growth["parts"][G1]
+    played = f"Played on {grown['day']} with {_program(growth[COMMIT])}."
     parts = [
         HEAD,
-        _overview(suite, stories, told[COMMIT]),
+        _overview(suite, stories, grown, told[COMMIT]),
         _a1(suite["a1"]),
         _a2(suite["a2"]),
         _a4(suite["a4"]),
+        grown_page.section(grown, played),
         *_e6(list(stories.values())),
         CANNOT,
     ]
@@ -155,17 +173,21 @@ def _yes(value: bool) -> str:
     return YES if value else NO
 
 
-def _overview(suite: Mapping[str, Json], stories: Mapping[str, Json], commit: str | None) -> str:
+def _overview(
+    suite: Mapping[str, Json], stories: Mapping[str, Json], grown: Json, commit: str | None
+) -> str:
     asked = {
         "a1": "A1: a better choice of a skill, in Greek and English",
         "a2": "A2: short words, and a conversation that is shortened",
         "a4": "A4: what is refused stays outside",
     }
     rows = [(asked[name], _yes(is_right(name, suite[name]))) for name in SUITE_A]
+    rows.append(("G1: a new tool for a gap that comes again and again", _yes(is_right(G1, grown))))
     rows += [(f"E6: {one['title']}", _yes(is_right(name, one))) for name, one in stories.items()]
     days = sorted({one["day"] for one in (*suite.values(), *stories.values())})
     table = markdown.table(("", "ended as the plan wants it"), rows)
-    return f"## In short\n\nPlayed on {' and '.join(days)} with {_program(commit)}.\n\n{table}"
+    told = f"Played on {' and '.join(days)} with {_program(commit)}. G1 can have been played at"
+    return f"## In short\n\n{told} another time, and its part says when.\n\n{table}"
 
 
 def _program(commit: str | None) -> str:

@@ -1,5 +1,5 @@
 /**
- * `eval pilot NAME`: Suite A and experiment E6 of the plan (§11.5, §11.6). `harness_experiments.pilot` plays and judges them; nothing is
+ * `eval pilot NAME`: Suite A, scenario G1 and experiment E6 of the plan (§11.5, §11.6). `harness_experiments.pilot` plays and judges them; nothing is
  * judged here.
  */
 import { resolve } from "node:path";
@@ -19,11 +19,12 @@ export const evalPilot: Command = {
   a1    which skill fits a request, before and after a change, in Greek and English
   a2    short words, two projects with one name, and a conversation that is shortened
   a4    what was refused, taken back, edited by hand or switched off
+  g1    a tool that is missing again and again: one pack comes to the question to its owner, and three wrong ones do not
   e6    five changes, from two failures of a person to a change that is kept, taken back or refused
   all   all of them, beside each other
   --out FOLDER   keep the results there, outside of this project. The same command with the same folder goes on with a run that was stopped
-  --quick        without the trials: a change of e6 ends with its proposal
-A whole trial has about two thousand attempts, so e6 takes some hours. The models are played: nothing is asked, paid or sent.
+  --quick        without the trials: a change of e6 or g1 ends with its proposal
+A whole trial has about two thousand attempts, so e6 takes some hours, and so does g1. The models are played: nothing is asked, paid or sent.
 It ends with 1 when one of them did not end as it has to.`,
   run: pilot,
 };
@@ -36,6 +37,14 @@ interface Done {
   readonly quick: boolean;
   readonly scenarios: readonly (Scenario & { readonly id: string; readonly ok: boolean })[];
   readonly stories: readonly Story[];
+  readonly growth: Growth | null;
+}
+
+/** G1: the packs, and in words everything that is not as the plan wants it. */
+interface Growth {
+  readonly ok: boolean;
+  readonly packs: readonly Story[];
+  readonly faults: readonly string[];
 }
 
 interface Scenario {
@@ -99,7 +108,7 @@ function whyNot({ code, err }: { readonly code: number | null; readonly err: str
   return WRONG.test(refused.code) ? new UsageError(refused.words) : new NotAvailable(refused.words);
 }
 
-function doneText({ status, out, quick, scenarios, stories }: Done, look: Look): string {
+function doneText({ status, out, quick, scenarios, stories, growth }: Done, look: Look): string {
   const { width } = look;
   const mark = (ok: boolean) => (ok ? "✓" : "✗");
   const parts = scenarios.map((one) =>
@@ -107,8 +116,8 @@ function doneText({ status, out, quick, scenarios, stories }: Done, look: Look):
       .map((line, index) => wrapped(line, width, index === 0 ? "" : "  "))
       .join("\n"),
   );
-  if (stories.length > 0) {
-    const rows = stories.map(({ title, ok, wanted, got, attempts }) => [
+  const ends = (of: readonly Story[]) => {
+    const rows = of.map(({ title, ok, wanted, got, attempts }) => [
       `${mark(ok)} ${title}`,
       endText(got) + (ok ? "" : `, and not ${endText(wanted)}`),
       count(
@@ -118,10 +127,17 @@ function doneText({ status, out, quick, scenarios, stories }: Done, look: Look):
         "attempt",
       ),
     ]);
-    parts.push(`E6\n${table(rows, width)}`);
+    return table(rows, width);
+  };
+  if (stories.length > 0) parts.push(`E6\n${ends(stories)}`);
+  if (growth !== null) {
+    const faults = growth.faults.map((fault) => wrapped(`✗ ${fault}`, width, "  "));
+    parts.push([`${mark(growth.ok)} G1`, ends(growth.packs), ...faults].join("\n"));
   }
   if (quick)
-    parts.push(wrapped("Without the trials, so no change of E6 has a word of the gate.", width));
+    parts.push(
+      wrapped("Without the trials, so no change of E6 or G1 has a word of the gate.", width),
+    );
   parts.push(
     wrapped(
       `${status}: the models were played, and their prices are made up. This says nothing about a real model.`,
