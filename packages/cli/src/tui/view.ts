@@ -13,7 +13,7 @@ import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
-import { boardLine } from "../show/team.ts";
+import { boardLine, helperLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
 import type { Details } from "./settings.ts";
 
@@ -348,6 +348,13 @@ export class View {
       case "board": {
         const line = boardLine(payload);
         if (line !== null) this.#say(line.tone, line.text);
+        break;
+      }
+      case "helper":
+      case "waits_for_helpers": {
+        const line = helperLine(payload);
+        if (line !== null) this.#say(line.tone, line.text);
+        if (payload.phase === "waits_for_helpers") this.#activity = "waits for a helper";
         break;
       }
       case "review": {

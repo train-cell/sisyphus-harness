@@ -39,6 +39,7 @@ import {
   type ProfileSettings,
 } from "@harness/router";
 import {
+  type Beside,
   type Effort,
   effortFor,
   FlagSet,
@@ -198,10 +199,14 @@ export interface WorkOptions {
   readonly persona?: PersonaFile;
 }
 
-interface RunHelpers extends HelperDesk {
+interface RunHelpers extends HelperDesk, Beside {
+  /** For whoever goes on with a run: what became of the helpers that worked beside it. */
+  takeUp(): Promise<void>;
+  /** Stops those that still work beside it. After that all that they have used is in the record. */
+  settle(): Promise<void>;
   /** How often a hook has said something about a helper. */
   readonly fired: number;
-  close(): void;
+  close(): Promise<void>;
 }
 
 export interface WorkResult extends RunResult {
@@ -347,7 +352,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ? null
       : opened.add(
           options.helpers({
-            ...{ system, tell, grant, providerId: model.provider.id },
+            ...{ system, tell, grant, providerId: model.provider.id, signal, redact: byForm },
             guard: { ...forHooks, onProblem, approver },
           }),
           close,
@@ -609,6 +614,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
   const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
+  if (!isNew) await helpers?.takeUp();
   const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
   const asked = await askedByPerson(system, run);
   const deps: RunDeps = {
@@ -651,7 +657,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
     // Whoever was at work on the run before may have had helpers that this one has not.
-    ...(asksOthers || !isNew ? { usageBelow: () => usesBelow(system, run) } : {}),
+    ...(asksOthers || !isNew
+      ? {
+          usageBelow: async () => {
+            await helpers?.settle();
+            return usesBelow(system, run);
+          },
+        }
+      : {}),
+    ...(helpers === null || !hasHelpers ? {} : { beside: helpers }),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,

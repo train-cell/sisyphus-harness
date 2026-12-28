@@ -34,6 +34,7 @@ import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
 import { kept, sentOf, withPictures } from "./pictures.ts";
 import type {
+  Beside,
   CheckResult,
   CheckRunner,
   ContextDoor,
@@ -78,6 +79,8 @@ export interface RunDeps {
   readonly steering?: Steering;
   /** What people and jobs have for this run while it works. */
   readonly inbox?: Inbox;
+  /** The helpers that work beside this run. What they say comes through the inbox. */
+  readonly beside?: Beside;
   /** The waiting message whose text is the goal: a run that began for it delivers it with its first words. */
   readonly goalMessage?: string;
   /** For a run below another one that works in the conversation of a person: what that person has asked for. The goal can begin with it. */
@@ -825,8 +828,33 @@ class TaskRun {
     return message;
   }
 
+  /**
+   * The model has nothing more to do, but a helper that it has asked still works. The answer belongs to this run, so the model hears it before
+   * the checks decide. At a limit nobody could read it any more, and nobody waits.
+   */
+  async #afterHelpers(): Promise<AgentMessage[]> {
+    const { beside } = this.#deps;
+    if (beside === undefined) return [];
+    for (let isTold = false; ; ) {
+      if (this.#control.stop !== null || this.#spent().reached() !== null) return [];
+      if (!isTold && beside.atWork() > 0) {
+        await this.#journal.event({
+          type: "status",
+          payload: { phase: "waits_for_helpers", count: beside.atWork() },
+        });
+        isTold = true;
+      }
+      const isOver = beside.atWork() === 0;
+      if (!isOver) await beside.moment(this.#control.signal);
+      const said = await this.#take();
+      if (said.length > 0 || isOver) return said;
+    }
+  }
+
   /** The model has nothing more to do, so the checks decide. The answer is a message when the work goes on. */
   async #afterAnswer(): Promise<AgentMessage[]> {
+    const heard = await this.#afterHelpers();
+    if (heard.length > 0) return heard;
     if (this.#control.stop !== null) return [];
     const checks = this.#contract.acceptance_checks;
     await this.#check();

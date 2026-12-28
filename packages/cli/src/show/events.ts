@@ -8,7 +8,7 @@ import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
-import { boardLine } from "./team.ts";
+import { boardLine, helperLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -116,6 +116,14 @@ export class EventLines {
         return paint(
           line.tone === "warn" ? hung(`· ${line.text}`, width) : fit(`· ${line.text}`, width),
         );
+      }
+      case "helper":
+      case "waits_for_helpers": {
+        const line = helperLine(payload);
+        if (line === null) return null;
+        return line.tone === "warn"
+          ? warn(hung(`· ${line.text}`, width))
+          : quiet(fit(`· ${line.text}`, width));
       }
       case "review": {
         const line = reviewLine(payload);
