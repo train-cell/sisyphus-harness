@@ -239,6 +239,8 @@ describe("every row that reads", () => {
         ({ is_lost }) => !is_lost,
       );
     await expect.poll(atWork).toEqual([]);
+    // The first question makes the index of the project, which is a file more. That must not be between the two questions either.
+    await page.owner.get(`/files/order?run=${placed.run_id}`);
     const before = await ask();
     await shop.at.owner.call("trust.secret_set", { name: "probe", value: WORD });
     const after = await ask();

@@ -70,6 +70,8 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
 
   await shop.modelSays([
     writes("β.txt", `κλειδί=${word}\n`),
+    // The list of the files that a run wrote has only their names.
+    writes(`made-${word}.txt`, "a name\n", "c2"),
     says(text(`Έτοιμο, το κλειδί είναι ${word}.`)),
   ]);
   const said = await shop.cli(["run", `Γράψε το ${word}`, "--mode", "accept-edits", "--json"]);

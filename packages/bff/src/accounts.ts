@@ -7,7 +7,7 @@ import type { ListedRun } from "./wire.ts";
 type Told = MethodResults["run.list"]["runs"][number];
 
 /** The harness gives the conversation of an account this word for a model: nobody speaks in it. */
-const NO_MODEL = "none";
+export const NO_MODEL = "none";
 const ENDED: ReadonlySet<string> = new Set([
   "succeeded",
   "failed",
