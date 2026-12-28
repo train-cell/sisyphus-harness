@@ -28,9 +28,13 @@ const isThinking = ({ type }: Block): boolean =>
   type === "thinking" || type === "redacted_thinking";
 const signatureOf = (block: Block): string => String(block.signature ?? block.data ?? "");
 
-/** The marks for the cache are no content, and neither is the form in which a text is written. */
+/** The marks for the cache are no content, and neither is the form in which a text is written. A member of a tool can have the same name. */
+const isMark = (value: unknown): boolean =>
+  (value as { readonly type?: unknown } | null)?.type === "ephemeral";
 const plain = (value: unknown): string =>
-  JSON.stringify(value, (name, inner) => (name === "cache_control" ? undefined : inner));
+  JSON.stringify(value, (name, inner) =>
+    name === "cache_control" && isMark(inner) ? undefined : inner,
+  );
 const blocksOf = (content: string | Block[]): Block[] =>
   typeof content === "string" ? [{ type: "text", text: content }] : content;
 
@@ -55,10 +59,15 @@ function read(body: Body, between: string): { readonly bad: string | null; reado
   return { bad, next: sign() };
 }
 
-function answerTo(request: Seen, step: Step, redacted: boolean, between: string): RawAnswer {
+function answerTo(
+  request: Seen,
+  step: Step,
+  { redacted = false, says = BOUND }: ClaudeOptions,
+  between: string,
+): RawAnswer {
   const { bad, next } = read(JSON.parse(request.body) as Body, between);
   if (bad !== null) {
-    const message = `${bad}: this thinking block is bound to a different conversation`;
+    const message = `${bad}${says}`;
     return {
       status: 400,
       headers: { "content-type": "application/json" },
@@ -113,7 +122,11 @@ function answerTo(request: Seen, step: Step, redacted: boolean, between: string)
   };
 }
 
+const BOUND = ": this thinking block is bound to a different conversation";
+
 export interface ClaudeOptions {
+  /** What it says of thinking that it does not take, behind the place of it. */
+  readonly says?: string;
   /** Its thinking comes without a word of it, as after a filter for safety. */
   readonly redacted?: boolean;
   /** From its second request on a program on the way writes something else into the instructions, and nobody hears of it. */
@@ -121,20 +134,25 @@ export interface ClaudeOptions {
 }
 
 /** Takes the steps in order, one for each request that it accepts. */
-export function claudeServer(
+export function claudeAnswers(
   steps: readonly Step[],
-  { redacted = false, changedOnTheWay = false }: ClaudeOptions = {},
-): Promise<RawServer> {
+  options: ClaudeOptions = {},
+): (request: Seen) => RawAnswer {
   let [taken, asked] = [0, 0];
-  return rawServer((request) => {
+  return (request) => {
     asked += 1;
     const step = steps[Math.min(taken, steps.length - 1)] ?? { say: "" };
-    const between = changedOnTheWay && asked > 1 ? "something else" : "";
-    const answer = answerTo(request, step, redacted, between);
+    const between = options.changedOnTheWay === true && asked > 1 ? "something else" : "";
+    const answer = answerTo(request, step, options, between);
     if (answer.status === undefined) taken += 1;
     return answer;
-  });
+  };
 }
+
+export const claudeServer = (
+  steps: readonly Step[],
+  options: ClaudeOptions = {},
+): Promise<RawServer> => rawServer(claudeAnswers(steps, options));
 
 /** The signatures of the thinking in a request, in order. */
 export const thinkingIn = ({ body }: Seen): string[] =>

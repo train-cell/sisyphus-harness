@@ -194,7 +194,7 @@ export function streamAnswer(
   return out;
 }
 
-/** The thinking of before stays away from now on. False when there was none in the request, so that it would fail the same way again. */
+/** The thinking of before stays away from now on. False when all that there is stays away already, so that nobody asks without an end. */
 function leavesOut(call: ModelCall, failure: AttemptFailure, sent: readonly Message[]): boolean {
   if (failure.reason !== THINKING_NOT_TAKEN) return false;
   const news = signedIn(sent).filter((signature) => !call.notTaken.has(signature));
