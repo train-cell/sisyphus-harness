@@ -554,11 +554,11 @@ def test_a_program_is_the_same_wherever_it_was_built(tmp_path: Path) -> None:
         text = 'extern "C" { fn one() -> i32; }\nfn main() { println!("{}", unsafe { one() }); }\n'
         (root / "main.rs").write_text(text, encoding="utf-8")
         c_flags = shlex.split(environ["CFLAGS"])
-        compiled = ["/usr/bin/cc", *c_flags, "-g", "-c", root / "one.c", "-o", root / "one.o"]
-        subprocess.run(compiled, check=True)
+        source, built = str(root / "one.c"), str(root / "one.o")
+        subprocess.run(["/usr/bin/cc", *c_flags, "-g", "-c", source, "-o", built], check=True)
         rust_flags = [*environ["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"), "-Cstrip=symbols"]
-        linked = ["rustc", *rust_flags, f"-Clink-arg={root / 'one.o'}", root / "main.rs"]
-        subprocess.run([*linked, "-o", root / "program"], check=True)
+        linked = ["rustc", *rust_flags, f"-Clink-arg={built}", str(root / "main.rs")]
+        subprocess.run([*linked, "-o", str(root / "program")], check=True)
         said = subprocess.run([root / "program"], capture_output=True, text=True, check=True)
         assert said.stdout == "1\n"
         made.append((root / "program").read_bytes())
