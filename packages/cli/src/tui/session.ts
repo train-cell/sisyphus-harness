@@ -1,4 +1,5 @@
 /** The interface from its first line to its last: whatever ends it, the terminal comes back first and the work is ended in order after it. */
+
 import { stat } from "node:fs/promises";
 import process from "node:process";
 import { BRAND } from "@harness/protocol";
@@ -14,6 +15,7 @@ import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
 import { noticeOf } from "./notice.ts";
 import { edited } from "./own-editor.ts";
+import { changesOf } from "./reload.ts";
 import {
   linksOn,
   type Preferences,
@@ -46,7 +48,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const folder = textOf(given, "project");
   if (folder !== undefined && !(await isFolder(folder)))
     throw new UsageError(`${folder} is no folder`);
-  const terminal = await readTerminalSettings(kernel.appHome);
+  let terminal = await readTerminalSettings(kernel.appHome);
   const preferences = preferencesOf(given, io.env, terminal);
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
@@ -63,6 +65,16 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     folder,
     model: undefined,
     keys: terminal.keys,
+    reload: async () => {
+      const now = await readTerminalSettings(kernel.appHome);
+      // `/details` counts at once and stands in the file too.
+      const settings = changesOf({ ...terminal, details: view.details }, now);
+      terminal = now;
+      view.details = now.details;
+      view.links = linksOn(now.links, io.env);
+      front.use?.(now, preferencesOf(given, io.env, now));
+      return { settings, keys: now.keys };
+    },
     notify: (turn, elapsedMs) => {
       const text = noticeOf(
         {

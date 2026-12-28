@@ -37,8 +37,9 @@ import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
-import { type Act, DEFAULTS } from "./settings.ts";
-import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
+import type { Changed, Reloaded } from "./reload.ts";
+import { type Act, DEFAULTS, type Preferences, type TerminalSettings } from "./settings.ts";
+import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { Tone, View } from "./view.ts";
@@ -59,6 +60,8 @@ export interface Front {
   leave(): void;
   /** Reads what Tab can complete in this project. */
   offer?(root: string): Promise<void>;
+  /** From now on these settings count, as far as the terminal can still change. */
+  use?(own: TerminalSettings, preferences: Preferences): void;
 }
 
 /** What a front reads of the desk, and what its keys do there. */
@@ -86,6 +89,11 @@ export interface DeskOptions {
   readonly pauses?: Pauses | undefined;
   /** The key of each act of the screen. The keys of the file, or the ones that the program has. */
   readonly keys?: Readonly<Record<Act, string>> | undefined;
+  /** Reads the settings of the terminal anew and lets them count. */
+  readonly reload?: () => Promise<{
+    readonly settings: readonly Changed[];
+    readonly keys: Readonly<Record<Act, string>>;
+  }>;
   /** The time in milliseconds. */
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
@@ -117,7 +125,10 @@ export class Desk {
   #again: Again | null = null;
   readonly #pauses: Pauses;
   readonly #clock: () => number;
-  readonly #keys: Readonly<Record<Act, string>>;
+  #keys: Readonly<Record<Act, string>>;
+  readonly #reload: DeskOptions["reload"];
+  /** The texts of the project and of the person, as Tab has them. Null: nobody has asked for them yet. */
+  #texts: readonly OwnText[] | null = null;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
   readonly copy: (text: string) => Promise<Copied>;
   /** When the task on the screen began, while one works. */
@@ -129,6 +140,7 @@ export class Desk {
     this.#pauses = options.pauses ?? clockPauses;
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
+    this.#reload = options.reload;
     this.#notify = options.notify;
     this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
@@ -734,8 +746,28 @@ export class Desk {
 
   /** The commands of the table and the texts of the project and of the person, for whoever types. */
   async completions(): Promise<Completion[]> {
-    const texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
-    return completionsOf(texts);
+    return completionsOf(await this.#readTexts());
+  }
+
+  async #readTexts(): Promise<readonly OwnText[]> {
+    this.#texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
+    return this.#texts;
+  }
+
+  /** A file that is wrong changes nothing: the error is told, and what counted before still does. */
+  async reload(): Promise<Reloaded> {
+    const own = await this.#reload?.();
+    if (own !== undefined) this.#keys = own.keys;
+    const [texts, model] = [this.#texts, this.facts?.model?.name ?? null];
+    await this.look();
+    const now = await this.#readTexts();
+    await this.front.offer?.(this.facts?.project?.ref.root ?? this.#io.cwd);
+    return {
+      settings: own?.settings ?? [],
+      texts: { before: texts ?? now, now },
+      model: { before: model, now: this.facts?.model?.name ?? null },
+      isWorking: this.#task !== null,
+    };
   }
 
   /** What was typed before in this project, newest first. */

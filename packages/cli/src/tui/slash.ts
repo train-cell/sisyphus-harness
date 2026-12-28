@@ -45,6 +45,7 @@ import { sayGoal } from "./goal.ts";
 import { mcp } from "./mcp.ts";
 import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
+import { reload } from "./reload.ts";
 import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
@@ -337,6 +338,12 @@ export const SLASH: readonly Slash[] = [
     summary: context.summary,
     from: context,
     run: (desk) => acts.contextOfTalk(desk),
+  },
+  {
+    name: "reload",
+    takes: "",
+    summary: "reads the settings of the terminal, the keys, your commands and skills anew",
+    run: (desk) => reload(desk),
   },
   {
     name: "details",

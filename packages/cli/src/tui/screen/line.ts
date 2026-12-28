@@ -68,7 +68,7 @@ export class MessageLine implements Component, Focusable {
   /** When the last Esc counted for `/rewind`, 0 when none does. */
   #lastEscape = 0;
   #saidLeave = 0;
-  readonly #keys: Readonly<Record<Act, string>>;
+  #keys: Readonly<Record<Act, string>>;
 
   constructor(
     editor: Editor,
@@ -80,6 +80,9 @@ export class MessageLine implements Component, Focusable {
     this.#keys = keys;
   }
 
+  set keys(keys: Readonly<Record<Act, string>>) {
+    this.#keys = keys;
+  }
   get focused(): boolean {
     return this.#editor.focused;
   }
