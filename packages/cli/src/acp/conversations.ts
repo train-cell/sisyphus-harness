@@ -57,7 +57,7 @@ export class Conversations {
 
   /** Works a prompt to its end. */
   async work(prompt: Prompt): Promise<StopReason> {
-    const { sessionId, folder, text, signal, editor } = prompt;
+    const { sessionId, folder, text, brought, signal, editor } = prompt;
     const { io, output, kernel, look } = this.#options.on;
     const system = await kernel.system();
     // The person can have turned it off while the editor was open.
@@ -77,7 +77,7 @@ export class Conversations {
       });
       const on = paper.invocation(await this.#given(prompt, runs.length > 0), text);
       const afterwards = (work: Parameters<Aftermath["add"]>[0]) => this.#aftermath.add(work);
-      const stage = new EditorStage({ editor, output: on.output, look, afterwards });
+      const stage = new EditorStage({ editor, brought, output: on.output, look, afterwards });
       const exit = await run.run({ ...on, stage } as Invocation);
       if (stage.runId !== null) this.#ends(editor, stage.runId, paper.text, exit);
       return reasonOf(exit);

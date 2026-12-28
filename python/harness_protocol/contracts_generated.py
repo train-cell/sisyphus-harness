@@ -157,6 +157,7 @@ TYPE_ADAPTERS: _t.Final[_t.Mapping[str, _pd.TypeAdapter[_t.Any]]] = {
     "HookAction": _pd.TypeAdapter(hook_generated.HookAction),
     "HookStatus": _pd.TypeAdapter(hook_generated.HookStatus),
     "HookManifest": _pd.TypeAdapter(hook_generated.HookManifest),
+    "HookResult": _pd.TypeAdapter(hook_generated.HookResult),
     "HookInput": _pd.TypeAdapter(hook_generated.HookInput),
     "HookDecision": _pd.TypeAdapter(hook_generated.HookDecision),
     "HookExecution": _pd.TypeAdapter(hook_generated.HookExecution),
