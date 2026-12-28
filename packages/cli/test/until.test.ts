@@ -132,6 +132,42 @@ describe("an end condition", () => {
     for (const look of looks) expect(look.parent_run_id).toBe(first?.run_id);
   });
 
+  it("with several parts has a state for each one, asks a model once for all of them, and ends when all hold", async () => {
+    const each = (...met: boolean[]) =>
+      says(
+        text(
+          JSON.stringify({
+            conditions: met.map((one, at) => ({ met: one, why: `λόγος ${at + 1}` })),
+          }),
+        ),
+      );
+    const { small, large } = await scene(
+      [REPAIR, done, writes("guide.md", "Το σύνολο.\n"), done],
+      [each(false, true), each(true, true)],
+    );
+    const conditions = ["ο οδηγός εξηγεί το σύνολο", "the code is clean"];
+    const given = conditions.flatMap((one) => ["--until", one]);
+    const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, ...given, "--jsonl"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    const opinion = (nr: number, outcome: string) => ({ check_id: `goal-opinion-${nr}`, outcome });
+    const looks = ran.out
+      .split("\n")
+      .filter((line) => line.includes('"goal-opinion-') && line.includes('"phase":"check"'))
+      .map((line) => (JSON.parse(line) as { payload: object }).payload);
+    // One after the other, and the second one is not left out because the first one does not hold.
+    expect(looks).toMatchObject([
+      ...[opinion(1, "failed"), opinion(2, "passed")],
+      ...[opinion(1, "passed"), opinion(2, "passed")],
+    ]);
+    expect(large.player.requests).toHaveLength(2);
+    expect(heard(small, 0)).toContain(
+      `It is done when all of this holds:\n- ${conditions[0]}\n- ${conditions[1]}`,
+    );
+    // Only what is missing goes back to the model.
+    expect(heard(small, 2)).toContain("λόγος 1");
+    expect(heard(small, 2)).not.toContain("λόγος 2");
+  });
+
   it("shows a person at 80 columns to the end what is missing and what an opinion says", async () => {
     const missing =
       "ο οδηγός δεν λέει τίποτα για το σύνολο, και στο docs/guide.md λείπουν το παράδειγμα και η εξήγηση του";

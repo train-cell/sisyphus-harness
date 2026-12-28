@@ -152,7 +152,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
-| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation nothing is sent, and you read how to go on with it |
+| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation, or several agents do its task, nothing is sent, and you read how to go on |
 | `goal [WORDS]` | a goal that stands beside every task of a conversation: the last one, or `--session ID`. Without words it shows the goal and what the model has said last about how far it is. `--done` and `--drop` end it. It changes no right and no limit |
 | `memory` | what the harness may look into by itself, and the notes that it keeps of this project, those that wait for your yes first ([MEMORY.md](MEMORY.md#in-the-terminal)) |
 | `memory show NOTE` | one note, whole |
@@ -219,7 +219,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 **A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing.
 [`copies node_modules`](#what-a-copy-of-the-project-has) brings such a folder into each new copy, and that is enough for most projects. When something has to
 be done there too, name a command for your project in `config/worktrees.json` of the app folder. It runs in every new copy before the run begins, after the
-folders have come, also for `fork --files`:
+folders have come, also for `fork --files`. For a task in parts it runs once, and each part gets what it has made where git leaves it out:
 
 <!-- check: parse -->
 ```json config/worktrees.json
@@ -247,8 +247,9 @@ tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and o
 a success.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
-where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. A run that gave no
-answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
+where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
+as a whole, so nobody reads half of it. When it cannot be written, because a file came there meanwhile or the folder is gone, you read why, and a run that
+succeeded ends with exit code 6. A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
@@ -265,6 +266,11 @@ back to the model that works, at most three times. The tests that were there whe
 was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
 file by its exact name: `--scope tests/total.test.ts --scope src`. This needs a project with git and at least one commit.
 
+**Several conditions.** "and", a comma or a semicolon stands between them, or `--until` stands several times. Each one is a check with a state of
+its own, and the task is done when all of them hold. Up to eight that only a model can judge are asked in one question and answered one by
+one. In the interface `/until and CONDITION` adds one for the next task, and `/until` alone shows how each condition of the task on the screen
+stood at the last look: `holds`, `does not hold` with the reason, or `not looked at`.
+
 The tests of the beginning stay the measure when the conversation goes on with `--continue`, `--session` or the next message in the
 terminal: a test that a model has bent in one task still counts as changed in the next, also after a commit, and you hear it before
 anything begins. What you change yourself between two tasks is yours and counts from then on. After a task that was stopped nobody knows
@@ -273,8 +279,10 @@ whose changes there are, so all of them count until they are back or you open th
 **A goal for the whole conversation.** `run --goal "all tests green before Friday" TASK`, or `/goal WORDS` in the terminal, stands beside this
 task and every later one of the conversation. The model ends each task with a line that says how far the goal is, and `goal` or `/goal` shows
 it. That line is what the model says and is not measured: `--until` measures. The goal changes no right, no limit and no check, and nothing
-begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. A copy of the conversation begins
-without it.
+begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. When several agents work on a task,
+each agent of the harness knows the goal, and only the one that answers you ends with the line. A program of somebody else gets its part and not the
+goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
+that moment, and from then on each of the two has its own.
 
 **The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
@@ -653,12 +661,16 @@ sisyphus external off claude
   hundreds) is not taken either.
 - **When something dies on the way:** with the kernel the program dies too, and the task ends within seconds. `resume` never starts the
   same run again: a second start is a new one, and you are asked again. When nobody can know how the program has ended, the task says that.
-- **The conversation after a cut:** `resume` sends the model a conversation in which each call has its answer right behind it. An answer that the record has twice, or one that names no call of its answer, is left out. A conversation that still cannot be made so ends the run as `context_failed`, and no request goes out.
 - **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
 - **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
   them again, you are asked again.
 
 `inspect RUN` of such a run shows what was started, how it ended, what it has changed and where its words are kept.
+
+**Looking into one.** In the interface `/helpers` lists everybody who works for the task on the screen: the helpers of `tools.helper`, whoever
+does a part, and whoever plans or reviews, each with what it does now. `/helpers 2` shows the lines of the second one while the task goes on.
+Esc leads back and stops nothing, and so do words for the task. With `--plain` its lines come between those of the task, with its name before
+them, and `/helpers off` ends that. You can only look: whoever works for the task hears nothing of you there.
 
 `inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
 way.
@@ -695,12 +707,13 @@ questions and receipts as `run`.
 and says what is another one now. The mouse and the first picture count from the next start. A task that works keeps what it began with, and a file that
 is wrong changes nothing.
 
-`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork`, `/tree` (where this conversation forked or went back, and the `/fork` that goes on from there) and `/diff`. Typing `/` opens the list of the commands that fit what you have typed so far: eight at a time, the arrow keys go on, and each has its one line of help beside it. Tab or Enter takes one into the line; the list never sends anything, and a second Enter sends. Esc closes the list. A command or a
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only; alone it shows how each condition stands), `/project FOLDER`, `/review`, `/fork`, `/tree` (where this conversation forked or went back, and the `/fork` that goes on from there) and `/diff`. Typing `/` opens the list of the commands that fit what you have typed so far: eight at a time, the arrow keys go on, and each has its one line of help beside it. Tab or Enter takes one into the line; the list never sends anything, and a second Enter sends. Esc closes the list. A command or a
 skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.
 
 When the interface closes, after Ctrl-D, a window that closes or a crash, its last line says how to go on with this conversation: `tui --session`
 with its name (`/name` gives one), or its ID when it has none. Nothing is said when no conversation has begun.
+Words that you sent just before are written down first, and when some still wait for after the task it says so: they stand there again when you come back, and nothing reads them before.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
@@ -733,7 +746,7 @@ With `--no-attachments` that holds for all of them, for a goal that somebody els
 `.pptm`), OpenDocument (`.odt`, `.ods`, `.odp`) and notebooks (`.ipynb`). Pages, sheets, slides and cells have their numbers, and a table is told
 row by row.
 
-- **A document is parsed once per run.** The text of the last four documents, and at most 16 MiB of text, stays in memory for the run, by the bytes of the file. The next page of the same file is given from there, and a file that has changed is read again.
+- **A document is parsed once per run.** The text of the last four documents, and at most 16 MiB of text, stays in memory for the run, by the bytes of the file. The next page of the same file is given from there, and a file that has changed is read again. Pages that a model asks for at the same moment wait for one reader.
 - **What the eye does not see is named, where it can be found.** In Word and OpenDocument that is hidden, white and tiny text, in Word also
   deleted and moved text, in Excel hidden sheets, rows, columns and values, in PowerPoint hidden slides and shapes. It stands in brackets, such
   as `[hidden: …]`, or behind a name such as `sheet "Q1" (hidden)`. There are more ways to hide words from you, for example behind a picture,
@@ -786,7 +799,7 @@ your file. One agent does the task. With `--json` the answer stands under `answe
 `thorough`: only the words that say how to go about the work) and `parallelism` (1 to 8 calls that only read, at the same time). A right, a limit, a
 model or an address is refused, with the place where you say it instead ([source](../../packages/cli/src/work/set-once.ts)).
 
-`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
+`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. One agent does the task then, a plan has no such tool, and `resume` keeps it. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
 
 ### When it is your turn
 
@@ -1076,6 +1089,7 @@ Bring these files back? [y/N] y
 At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing ([source](../../packages/cli/src/commands/rewind.ts)).
 
 A file that git ignores comes back when a tool, or a command that can change files, has named it (`echo x > config.local.json`). A command that only reads (`tail server.log`) keeps nothing of it, so what a server writes there meanwhile stays; what somebody writes there while a command that can change files runs counts as done by the command, as with every file. What it does not cover: other files that git ignores (one that a script writes by itself, a command within a script of the model, a folder, a link or a pattern such as `rm -rf out`, one that an earlier task took away and a later one wrote again) and new ones (and `node_modules` where there is no git), the content of a file of more than 16 MiB ([source](../../packages/cli/src/commands/rewind.ts)), and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+A file that was there before a command stays, also when the command has changed what git ignores, so that git shows the file only since then.
 
 Under `accept-edits` nobody asks you about a change of a file in the project, because a rewind brings it back. What each kind of command does, for
 a file that git has, one that it does not have yet, and one that it ignores (the rows are the ones of
@@ -1251,7 +1265,8 @@ than three times of what such tasks usually do, you are told, and it is written 
 
 Before a limit ends the work, one line says that it is near: at 70 and at 85 percent of the money or the tokens of the run, of what you
 allow one provider in a day, and of what you allow in a day and in a month. Each step is said once in a run, while it works and again in
-the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it
+the receipt, in `inspect` and on the page of the run. When several agents work on a task, the run that leads them says it, because their requests
+count together. `run --json` has it as `near_limits`. The model hears nothing of it
 ([source](../../packages/runtime/src/loop/near-limits.ts)).
 
 Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
@@ -1475,7 +1490,7 @@ off  orchestration.external …
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
-| `context.read_cache` | gives the result of a read again while nothing has changed. A file that git ignores counts too: its size and times are looked at for each read, so a changed file is read again. A folder, a file that is not there, and a file outside the project are read again each time |
+| `context.read_cache` | gives what `read` has shown of a file again while nothing has changed. A file that git ignores counts too: its size and times are looked at for each read, so a changed file is read again. A folder, a file that is not there, and a file outside the project are read again each time, and so is everything that is no file: a job, a page, a question to you |
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `daemon.night_hour` | the hour when the nightly work of the lasting program begins, on the clock of this computer: 0 to 23, and 3 when nothing is set |
 | `daemon.night_minutes` | so many minutes the nightly work may take in one night, all its steps together: 10 to 720, and 240 when nothing is set ([AWAY.md](AWAY.md)) |
@@ -1511,7 +1526,7 @@ off  orchestration.external …
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
 | `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`), and never to a job of the calendar or to a run that WhatsApp or the local API has begun, where nobody would see it. What you have written before it comes is read first, and then it is not asked. Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
-| `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
+| `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left. The model can wait for the answer or go on beside it: then it hears the answer between two of its calls, up to four helpers are at work or in line, and the run ends only when it has heard them. At a limit it does not wait, and they stop with it |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 <!-- check: run -->
@@ -1862,5 +1877,8 @@ opens the page and a terminal for them. `Ctrl-C` ends it and removes everything.
   seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
   Right after the end nobody can know yet whether the program is gone. `resume` then says so and waits, up to 7 seconds ([source](../../packages/cli/src/work/again.ts)). When somebody still
   works on the run after that, or another terminal was faster, it says that and changes nothing. Ctrl-C ends the wait, and the run stays.
+- What a model reads after a cut, with `resume` and in the next task of the conversation: each call has its result right behind it, and a call
+  whose result nobody has written down gets one that says so. No call is made again to find out. A conversation that cannot be put in order
+  ends the run as `context failed`, and no request goes out.
 - `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
 - How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.

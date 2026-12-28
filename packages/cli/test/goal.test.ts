@@ -1,10 +1,12 @@
 /** A goal that stands beside every task of a conversation (plan §7.6), with the real program and kernel. Only the model is played. */
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { lineIn } from "../src/work/aim.ts";
-import { Workshop } from "./support/workshop.ts";
+import { partOf, switchOff, switchOn } from "./support/team.ts";
+import { many, twoModels } from "./support/two-models.ts";
+import { Workshop, writes } from "./support/workshop.ts";
 import { Opened } from "./tui/support/desk.ts";
 
 const AIM = "Όλα τα τεστ πράσινα πριν την Παρασκευή";
@@ -120,6 +122,90 @@ describe("the goal of a conversation", () => {
     const { runs } = await shop.at.system.call("run.list", { session_id: session, limit: 9 });
     expect(runs).toHaveLength(1);
     expect((await shop.cli(["goal", "--drop", "--session", session])).exit).toBe(0);
+  });
+});
+
+describe("the goal of a conversation that several agents work on", () => {
+  /** With this the model is asked for its line about how far the goal is. */
+  const ASKS = "End the last answer";
+  afterEach(() => switchOff(shop, "planned", "parallel"));
+
+  it("reaches whoever plans, works and reviews, and only the one who answers the person says how far it is", async () => {
+    await shop.scene([turn("Ναι.")]);
+    await switchOn(shop, "planned");
+    const good = turn('Κοίταξα.\n{"verdict": "good", "findings": []}');
+    const { small, large } = await twoModels(
+      shop,
+      [turn("Δεν άλλαξα τίποτα.\nGoal: μηδέν από τα πέντε")],
+      [turn("Μην αλλάξεις τίποτα."), good],
+    );
+    const { session } = await begun("Διόρθωσε τα τεστ", "--goal", AIM, "--plan-first");
+    const [planner = "", reviewer = ""] = frontsOf(large);
+    const [worker = ""] = frontsOf(small);
+    expect([planner, worker, reviewer].map((front) => front.includes(AIM))).toEqual(many(true, 3));
+    expect([planner, worker, reviewer].map((front) => front.includes(ASKS))).toEqual([
+      ...[false, true, false],
+    ]);
+    expect(inOne((await shop.cli(["goal", "--session", session])).out)).toContain(
+      "μηδέν από τα πέντε",
+    );
+  });
+
+  it("reaches each agent of a task in parts, and none of a conversation without one", async () => {
+    await shop.scene([turn("Ναι.")]);
+    await switchOn(shop, "parallel");
+    const parts = ["--part", "α: γράψε το ένα.txt", "--part", "b: write two.txt"];
+    const scene = [
+      partOf("part-1", writes("α/ένα.txt", "πρώτο\n")),
+      partOf("part-2", writes("b/two.txt", "second\n")),
+      partOf("part-1", turn("Έτοιμο.")),
+      partOf("part-2", turn("Done.")),
+    ];
+    const words = ["Φτιάξε δύο αρχεία", "--mode", "accept-edits", ...parts];
+    const replay = await shop.scene(scene);
+    await begun(...words, "--goal", AIM);
+    const fronts = frontsOf(replay);
+    expect(fronts.map((front) => [front.includes(AIM), front.includes(ASKS)])).toEqual(
+      many([true, false], 4),
+    );
+    const plain = await shop.scene(scene);
+    await begun(...words);
+    expect(frontsOf(plain).map((front) => front.includes(AIM))).toEqual(many(false, 4));
+  });
+});
+
+describe("the goal of a conversation that was copied", () => {
+  it("goes along as it stands at that moment, and from then on each of the two has its own", async () => {
+    const replay = await shop.scene([turn("Ένα."), turn("Δύο."), turn("Τρία.")]);
+    const { run, session } = await begun("Πες ένα", "--goal", AIM);
+    const forked = await shop.cli(["fork", run.run_id, "--json"]);
+    expect(forked.exit, forked.err).toBe(0);
+    const copy = (forked.json() as { session_id: string }).session_id;
+    expect(readFileSync(place(copy), "utf8")).toBe(readFileSync(place(session), "utf8"));
+    expect((await shop.cli(["goal", "--done", "--session", copy])).exit).toBe(0);
+    await begun("Πες δύο", "--session", session);
+    const last = await begun("Πες τρία", "--session", copy);
+    expect(frontsOf(replay).map((front) => front.includes(AIM))).toEqual([true, true, false]);
+
+    // A conversation without a goal has a copy without one.
+    const bare = await shop.cli(["fork", last.run.run_id, "--json"]);
+    expect(bare.exit, bare.err).toBe(0);
+    expect(existsSync(place((bare.json() as { session_id: string }).session_id))).toBe(false);
+  });
+
+  it("stands beside the same words when they are sent once more, also those of the first task", async () => {
+    const replay = await shop.scene(many(turn("Ορίστε."), 4));
+    const one = new Opened(shop);
+    open.push(one);
+    await one.desk.open();
+    await one.desk.submit(`/goal ${AIM}`);
+    await one.desk.submit("Πες ένα");
+    await one.desk.submit("/retry");
+    const second = one.desk.sessionId;
+    await one.desk.submit("Πες δύο");
+    await one.desk.submit("/retry");
+    expect(one.desk.sessionId).not.toBe(second);
+    expect(frontsOf(replay).map((front) => front.includes(AIM))).toEqual(many(true, 4));
   });
 });
 

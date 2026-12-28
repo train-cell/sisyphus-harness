@@ -260,6 +260,29 @@ export async function runsOfTask(
   return [...found.values()];
 }
 
+/**
+ * The agents that have worked for a run, the oldest first: its helpers, whoever does a part of it or judges it, and theirs. Whoever took the
+ * run itself over after its end is none of them.
+ */
+export async function agentsOf(
+  kernel: Pick<KernelClient, "call">,
+  run_id: string,
+): Promise<readonly RunSummary[]> {
+  const { contract, created_at, receipt } = await kernel.call("run.get", { run_id });
+  const { project_id } = contract.project;
+  const family = new Set([run_id]);
+  const agents: RunSummary[] = [];
+  for (const one of await everyRun(kernel, { project_id, since: created_at, limit: MOST })) {
+    const above = one.parent_run_id;
+    if (above === null || !family.has(above)) continue;
+    if (above === run_id && receipt !== undefined && one.created_at >= receipt.finished_utc)
+      continue;
+    family.add(one.run_id);
+    agents.push(one);
+  }
+  return agents;
+}
+
 /** The oldest first, however many they are. */
 export async function everyRun(
   kernel: Pick<KernelClient, "call">,
@@ -301,13 +324,14 @@ const STEP_MS = 250;
 export const shortId = (run: Pick<RunSummary, "run_id">): string =>
   run.run_id.replace(/^run-(?=[0-9a-f]{12})/, "").slice(0, 12);
 
-/** The events of a run until now, or until one of them. */
+/** The events of a run until now, or until one of them, and only what comes after `from`. */
 export async function* eventsOf(
   system: Pick<KernelClient, "call">,
   run_id: string,
   last = Number.POSITIVE_INFINITY,
+  from = 0,
 ): AsyncGenerator<ContractTypes["RunEvent"]> {
-  for (let after_seq = 0; after_seq < last; ) {
+  for (let after_seq = Math.max(0, from); after_seq < last; ) {
     const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
     for (const event of page.events) if (event.run_seq <= last) yield event;
     after_seq = page.last_seq;

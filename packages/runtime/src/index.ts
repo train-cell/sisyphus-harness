@@ -109,11 +109,12 @@ export {
   TaskOver,
 } from "./loop/lead-task.ts";
 export type { LimitWait } from "./loop/model-call.ts";
-export { NEAR_LIMIT, type NearLimit } from "./loop/near-limits.ts";
+export { NEAR_LIMIT, type NearLimit, NearTask } from "./loop/near-limits.ts";
 export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
+  Beside,
   CheckAnswer,
   CheckResult,
   CheckRunner,
@@ -141,7 +142,7 @@ export { receiptOf } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
-export { NO_USE, totalUse, type Usage } from "./loop/spend.ts";
+export { type AttemptUse, NO_USE, totalUse, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,

@@ -1,7 +1,8 @@
 /**
  * `$APP_HOME/config/network.json`: the proxy that the network of a company wants, and the certificates with which it signs. The kernel reads the
- * same file for the requests to a provider (`provider/company.rs`), and this program for pages and searches. Nothing of it comes from the
- * environment, and nobody goes around a proxy that is written there: a file that does not count stops whoever would need it.
+ * same file for the requests to a provider (`provider/company.rs`), the radar for its pages (`radar/company.py`), and this program for pages and
+ * searches. Nothing of it comes from the environment, and nobody goes around a proxy that is written there: a file that does not count stops
+ * whoever would need it.
  */
 
 import { X509Certificate } from "node:crypto";

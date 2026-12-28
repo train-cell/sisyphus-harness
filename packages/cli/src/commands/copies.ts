@@ -4,6 +4,7 @@ import { textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { inTurn } from "../in-turn.ts";
 import { missingIn, placesOf } from "../work/bring.ts";
 import { COPIES_FILE, nameIn, readCopies, setCopies } from "../work/copy-names.ts";
 import { projectAt } from "../work/project.ts";
@@ -23,22 +24,28 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
   -C, --project DIR   the project (the folder you are in)`,
   async run({ given, io, output, kernel }) {
     const { root } = (await projectAt(textOf(given, "project") ?? io.cwd, io.env)).ref;
-    const { names: before } = await readCopies(kernel.appHome, root, io.env);
     const named = [...new Set(given.places.map(nameIn))];
-    let names = before;
-    if (given.options.remove === true) {
-      const strange = named.find((name) => !before.includes(name));
-      if (strange !== undefined)
-        throw new UsageError(`the copies of ${root} do not get ${strange}`);
-      if (named.length === 0) throw new UsageError("--remove needs a NAME");
-      names = before.filter((name) => !named.includes(name));
-    } else {
+    const isRemoved = given.options.remove === true;
+    if (isRemoved && named.length === 0) throw new UsageError("--remove needs a NAME");
+    if (!isRemoved) {
       const [first] = Object.entries((await placesOf(root, named)).missing);
       if (first !== undefined)
         throw new UsageError(`${first[0]} cannot go into a copy: ${first[1]}`);
-      names = [...new Set([...before, ...named])];
     }
-    if (named.length > 0) await setCopies(kernel.appHome, root, names, io.env);
+    const kept = async () => (await readCopies(kernel.appHome, root, io.env)).names;
+    // Read and written in a turn of the file, so that a name that is given meanwhile stays in it.
+    const change = async () => {
+      const before = await kept();
+      const strange = named.find((name) => !before.includes(name));
+      if (isRemoved && strange !== undefined)
+        throw new UsageError(`the copies of ${root} do not get ${strange}`);
+      const next = isRemoved
+        ? before.filter((name) => !named.includes(name))
+        : [...new Set([...before, ...named])];
+      await setCopies(kernel.appHome, root, next, io.env);
+      return next;
+    };
+    const names = named.length === 0 ? await kept() : await inTurn(kernel, COPIES_FILE, change);
     const missing = await missingIn(root, names);
     output.result({ project: root, names, missing }, () =>
       [

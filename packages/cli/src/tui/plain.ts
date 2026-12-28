@@ -71,9 +71,11 @@ export class Plain implements Front {
   #answered: AskedWords | null = null;
   #asked: Promise<unknown> = Promise.resolve();
   /** How much of each block was said: letters of a text, or the change that was said last. */
-  readonly #said = new Map<number, number>();
+  readonly #said = new WeakMap<Block, number>();
   /** The commands of the person whose end was said. */
-  readonly #ended = new Set<number>();
+  readonly #ended = new WeakSet<Block>();
+  /** The name before the lines of the helper into which the person looks. Empty for the task itself. */
+  #whose = "";
   readonly #waiting = new Set<string>();
   #hasFirst = false;
   /** The last answer to what works and what waits. */
@@ -267,7 +269,8 @@ export class Plain implements Front {
   #tell(): void {
     this.#tellFirst();
     const { view } = this.#options;
-    for (const block of view.blocks) this.#tellBlock(block);
+    for (const block of view.blocks) this.#tellBlock(block, view);
+    this.#tellInside();
     if (view.asks !== null && view.asks !== this.#asksSaid) this.#sayAsks(view.asks);
     for (const { id, text, kind } of view.waiting) {
       if (this.#waiting.has(id)) continue;
@@ -275,6 +278,14 @@ export class Plain implements Front {
       const when = kind === "steer" ? "read after this step" : "begun after this task";
       this.#line(`waits, ${when}: ${text.split("\n").map(asSigns).join("\n  ")}`);
     }
+  }
+
+  #tellInside(): void {
+    const { inside } = this.#options.view;
+    if (inside === null) return;
+    this.#whose = `${inside.name}: `;
+    for (const block of inside.view.blocks) this.#tellBlock(block, inside.view);
+    this.#whose = "";
   }
 
   #tellFirst(): void {
@@ -297,7 +308,7 @@ export class Plain implements Front {
     this.#line("Type what you want, and Enter. /help says more. Ctrl-C twice leaves.");
   }
 
-  #tellBlock(block: Block): void {
+  #tellBlock(block: Block, view: View): void {
     if (block.kind === "text") {
       this.#tellText(block);
       return;
@@ -307,9 +318,9 @@ export class Plain implements Front {
       return;
     }
     // What was changed is said once, when the task is over.
-    if (block.kind === "changes" && this.#options.view.isWorking) return;
-    if (this.#said.get(block.id) === block.rev) return;
-    this.#said.set(block.id, block.rev);
+    if (block.kind === "changes" && view.isWorking) return;
+    if (this.#said.get(block) === block.rev) return;
+    this.#said.set(block, block.rev);
     if (block.kind === "page") {
       this.#line(`${block.title}:\n${plainOf(onlyColors(block.text)).trimEnd()}`);
       return;
@@ -324,8 +335,9 @@ export class Plain implements Front {
   }
 
   /** The lines of a command as they come, and at the end how it ended. */
-  #tellOutput({ id, text, cut, head, tone }: Extract<Block, { kind: "output" }>): void {
-    const said = this.#said.get(id) ?? 0;
+  #tellOutput(block: Extract<Block, { kind: "output" }>): void {
+    const { text, cut, head, tone } = block;
+    const said = this.#said.get(block) ?? 0;
     const end = cut + text.length;
     if (cut > said) this.#line(`  ⋯ ${cutText(cut)}`);
     if (end > said) {
@@ -334,19 +346,20 @@ export class Plain implements Front {
         .replace(/\n$/, "")
         .split("\n");
       for (const line of lines) this.#line(`  ${ownLine(line)}`.trimEnd());
-      this.#said.set(id, end);
+      this.#said.set(block, end);
     }
-    if (head === null || this.#ended.has(id)) return;
-    this.#ended.add(id);
+    if (head === null || this.#ended.has(block)) return;
+    this.#ended.add(block);
     for (const line of noteLines(head, tone, this.#theme)) this.#line(inWords(line, "output"));
   }
 
   /** Whole lines, as they come. */
-  #tellText({ id, text, isOpen }: Extract<Block, { kind: "text" }>): void {
-    const from = this.#said.get(id) ?? 0;
+  #tellText(block: Extract<Block, { kind: "text" }>): void {
+    const { text, isOpen } = block;
+    const from = this.#said.get(block) ?? 0;
     const to = isOpen ? text.lastIndexOf("\n") + 1 : text.length;
     if (to <= from) return;
-    this.#said.set(id, to);
+    this.#said.set(block, to);
     const lines = text.slice(from, to).replace(/\n$/, "").split("\n").map(asSigns);
     for (const [at, line] of lines.entries()) {
       const isFirst = from === 0 && at === 0;
@@ -355,7 +368,7 @@ export class Plain implements Front {
   }
 
   #line(text: string): void {
-    if (this.#isRunning) this.#options.write(`${text}\n`);
+    if (this.#isRunning) this.#options.write(`${this.#whose}${text}\n`);
   }
 }
 

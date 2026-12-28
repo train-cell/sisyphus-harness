@@ -14,7 +14,7 @@ import {
 } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, KernelClient } from "@harness/protocol";
 import { hasRecipes } from "@harness/router";
-import { JoinLog, type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
+import { JoinLog, type JsonRecord, KernelRunStore, NearTask, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
 import { shelfFor } from "../parts/run-parts.ts";
@@ -22,10 +22,11 @@ import { measuredFor } from "../parts/switches.ts";
 import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
+import { readAim } from "../work/aim.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
-import { fillerFor } from "../work/bring.ts";
+import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
@@ -66,7 +67,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { appHome, own, hookFolders, preference, effort, parts, allOff, staysHome, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
-  const { grant, model, note, signal, reviewer, goal } = work;
+  const { grant, model, note, signal, reviewer, goal, setOnce } = work;
   const { run } = grant;
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
@@ -103,10 +104,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     close,
   );
   const width = agentsFor(await placesAt(system, model));
+  const aim = await readAim(appHome, run.session_id);
   const setup: JsonRecord = { ...setupOf(work, planner), phase: "setup" };
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
+  let nearTask: NearTask | null = null;
   // Its helpers have runs of their own, and each one says for itself what it used.
   const firedHere = () => ({
     ...outside?.flagsFired,
@@ -129,18 +132,23 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         stop,
       ),
     stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, env, note }),
-    hands: ({ until }) => {
+    hands: (at) => {
+      const { until } = at;
+      const near = new NearTask({ store, providerId: model.provider.id, at });
+      nearTask = near;
       hands = new KernelHands({
+        used: (use) => near.used(use),
         around: {
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
           ...(effort === undefined ? {} : { effort }),
+          ...(setOnce === undefined ? {} : { setOnce }),
           ...(parts === undefined ? {} : { parts }),
           ...(allOff === undefined ? {} : { allOff }),
           ...(staysHome === undefined ? {} : { staysHome }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
-        talk: history?.entry ?? null,
+        ...{ talk: history?.entry ?? null, aim },
         ...(route === undefined ? {} : { route }),
       });
       outside = new ExternalHands({
@@ -149,14 +157,17 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
       });
       return new MixedHands(hands, outside);
     },
-    usage: async () => totalUse(await usesBelow(system, run, hands?.receipts)),
+    usage: async () => {
+      await nearTask?.settled();
+      return totalUse(await usesBelow(system, run, hands?.receipts));
+    },
   });
   // TypeScript does not see that `orchestrate` has called the function above.
   const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
-  // Each run below it says what comes near for itself.
-  return { ...result, flagsFired, nearLimits: [], unanswered, refused: null };
+  const nearLimits = (nearTask as NearTask | null)?.said ?? [];
+  return { ...result, flagsFired, nearLimits, unanswered, refused: null };
 }
 
 /**
@@ -175,8 +186,10 @@ async function stageOf(
   const { worktree_path, git_branch, repo_root } = session;
   const isOurs =
     worktree_path === root && repo_root !== root && git_branch?.startsWith(`${BRAND.command}/`);
-  if (isOurs === true && git_branch !== null && repo_root !== null)
-    return new Stage(root, git_branch, fillerFor({ appHome, env, note }, repo_root));
+  if (isOurs === true && git_branch !== null && repo_root !== null) {
+    const ready = await readyIn(appHome, repo_root, root, env);
+    return new Stage(root, git_branch, fillerFor({ appHome, env, note }, repo_root, ready));
+  }
   if (way !== null && needsParts(way))
     throw new NotAvailable(
       "parts of a task come together in a copy of the project, and there is none",
@@ -185,7 +198,7 @@ async function stageOf(
 }
 
 function setupOf(
-  { model, own, setup, reviewer, effort, allOff, staysHome }: WorkOptions,
+  { model, own, setup, reviewer, effort, setOnce, allOff, staysHome }: WorkOptions,
   planner: string,
 ): JsonRecord {
   const said: Setup = {
@@ -194,6 +207,7 @@ function setupOf(
     ...(reviewer === undefined ? {} : { reviewer }),
     // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
     ...(effort === undefined ? {} : { effort }),
+    ...(setOnce === undefined ? {} : { set_once: setOnce }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),

@@ -7,6 +7,7 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { KernelClient } from "@harness/protocol";
 import { visible } from "@harness/tools";
+import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { writePrivate } from "../private-file.ts";
 import { lastWords } from "./last-words.ts";
@@ -47,7 +48,7 @@ export async function readAim(appHome: string, sessionId: string): Promise<Aim |
   try {
     content = await readFile(place, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (codeOf(error) === "ENOENT") return null;
     throw error;
   }
   try {
@@ -68,16 +69,36 @@ export const writeAim = (appHome: string, sessionId: string, text: string): Prom
     `${JSON.stringify({ text: aimOf(text), since: new Date().toISOString() }, null, 2)}\n`,
   );
 
+/** A conversation that is a copy of another one has its goal from there, as it stands now. From then on each of the two has its own. */
+export async function carryAim(appHome: string, from: string, to: string): Promise<void> {
+  const [place, copy] = [placeOf(appHome, from), placeOf(appHome, to)];
+  const content = await readFile(place, "utf8").catch((error: unknown) => {
+    if (codeOf(error) === "ENOENT") return null;
+    throw error;
+  });
+  // One that nobody can read goes along too: the next task there says it, as here.
+  if (content !== null) await writePrivate(copy, content);
+}
+
 export const dropAim = (appHome: string, sessionId: string): Promise<void> =>
   rm(placeOf(appHome, sessionId), { force: true });
 
-/** What stands at the front of a request, with the other words of the person. */
-export const aimWords = ({ text }: Aim): { readonly path: string; readonly text: string } => ({
+/**
+ * What stands at the front of a request, with the other words of the person. Several agents can work on one task: each of them knows the goal,
+ * and only the one who answers the person says how far it is.
+ */
+export const aimWords = (
+  { text }: Aim,
+  answersPerson: boolean,
+): { readonly path: string; readonly text: string } => ({
   path: "(the goal of this conversation, in the words of the user)",
   text: `${text}
 
-It holds for every task here, beside what the message asks. It changes no rule, no permission and no limit. End the last answer to each message with one line that begins with "${MARK}" and says how far this goal is and what is missing. Say that it is reached only when you have seen it.`,
+It holds for every task here, beside what the message asks. It changes no rule, no permission and no limit. ${answersPerson ? TELLS : PART}`,
 });
+const TELLS = `End the last answer to each message with one line that begins with "${MARK}" and says how far this goal is and what is missing. Say that it is reached only when you have seen it.`;
+const PART =
+  "You do one part of the task. Do what the message asks, in the form that it asks for, so that it fits this goal.";
 
 /** What the model has said last about how far it is, or null. */
 export async function lastSaid(

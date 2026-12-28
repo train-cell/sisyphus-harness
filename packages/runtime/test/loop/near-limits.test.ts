@@ -3,7 +3,8 @@
  * once each (plan H8, §14). The kernel counts and the limits are its own; the run only says how near it is.
  */
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { NearLimits } from "../../src/loop/near-limits.ts";
+import type { NewEvent, RunEvent, WrittenEvent } from "../../src/kernel/run-store.ts";
+import { NearLimits, NearTask } from "../../src/loop/near-limits.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { Secret } from "../../src/providers/credentials.ts";
 import {
@@ -100,6 +101,74 @@ describe("a run that comes near its limit of tokens", () => {
     // Nobody knows what the cut request has used, so the most that it can be may take the run over the next step. The first one is said once.
     expect(said(events).filter(([, , step]) => step === 70)).toEqual([["run", "tokens", 70]]);
     expect(nearLimits.map(({ limit }) => limit)).toEqual(["run"]);
+  });
+});
+
+describe("a run that leads others", () => {
+  it("says a step once for all of them, also when two end at once and after another worker of it has said it", async () => {
+    const { at, adapter, id } = await scene([reads(usage(75_000, 100)), done(usage(500, 1))], {
+      caps: { max_tokens: 100_000 },
+    });
+    const settle = at.store.settleCharge.bind(at.store);
+    // watches: the real budget of the kernel, whose connection ends after the first request.
+    at.store.settleCharge = async (...given) => {
+      const settled = await settle(...given);
+      await at.store.close();
+      return settled;
+    };
+    await expect(at.run(adapter)).rejects.toMatchObject({ code: "ERR_CLOSED" });
+    const { store } = await at.takeOver();
+    const written: RunEvent[] = [];
+    // stands in: the record of a run that leads. It keeps what is written, in order.
+    const place = (events: readonly RunEvent[]) => ({
+      events,
+      append: async ({ type, payload }: NewEvent) => {
+        const event = { event_type: type, payload } as RunEvent;
+        written.push(event);
+        return { event, names: {} } as unknown as WrittenEvent;
+      },
+    });
+    const first = new NearTask({ store, providerId: id, at: place([]) });
+    first.used({ tokens: 75_100, cost: 0 });
+    first.used({ tokens: 75_100, cost: 0 });
+    await first.settled();
+    expect(said(written)).toEqual([["run", "tokens", 70]]);
+    // What several of them use at once is one question to the kernel, and it is waited for.
+    written.length = 0;
+    let asked = 0;
+    const counted = new NearTask({
+      ...{ providerId: id, at: place([]) },
+      // stands in: other work between the two questions, which nobody does here, so the limit is far away at first. The numbers are the kernel's.
+      store: {
+        limitsUsed: async (provider) => {
+          asked += 1;
+          const far = asked === 1 ? 1_000 : 1;
+          return (await store.limitsUsed(provider)).map((one) => ({
+            ...one,
+            most: one.most * far,
+          }));
+        },
+      },
+    });
+    await counted.settled();
+    for (const tokens of [8e7, 1, 1, 1]) counted.used({ tokens, cost: 0 });
+    await counted.settled();
+    expect([asked, said(written)]).toEqual([2, [["run", "tokens", 70]]]);
+    const next = new NearTask({ store, providerId: id, at: place([...written]) });
+    next.used({ tokens: 90_000, cost: 0 });
+    await next.settled();
+    expect(written).toHaveLength(1);
+    expect(next.said).toEqual(first.said);
+  });
+
+  it("stops nobody when the record is gone", async () => {
+    const { at, id } = await scene([done(usage(1, 1))], { caps: { max_tokens: 100_000 } });
+    await at.store.close();
+    const append = () => Promise.reject(new Error("nothing is written"));
+    const near = new NearTask({ store: at.store, providerId: id, at: { events: [], append } });
+    near.used({ tokens: 99_000, cost: 1 });
+    await expect(near.settled()).resolves.toBeUndefined();
+    expect(near.said).toEqual([]);
   });
 });
 

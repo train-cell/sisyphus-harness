@@ -6,6 +6,7 @@ import { PersonNeeded, UsageError } from "../errors.ts";
 import { firstOf, shortId } from "../runs.ts";
 import { fit } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
+import { carryAim, readAim } from "../work/aim.ts";
 import type { Desk } from "./desk.ts";
 
 /**
@@ -37,6 +38,8 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
     throw new UsageError(`/retry takes --yes or --keep, not "${words.join(" ")}"`);
   const first = await taskHere(desk);
   const { run_id, session_id, contract } = first;
+  const { appHome } = desk.kernel;
+  const aim = await readAim(appHome, session_id);
   const said = word === "--keep" ? "" : await broughtBack(desk, [run_id, ...words]);
   if (said === null)
     return desk.say(
@@ -45,8 +48,15 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
   const trees = new SessionTrees(await desk.kernel.system());
   const tree = await trees.read(session_id);
   const before = tree.nodes.find((node) => node.run_id === run_id)?.entry.parent_entry_id ?? null;
-  if (before === null) await desk.leaveConversation();
-  else await desk.goTo((await trees.fork(tree, before)).sessionId);
+  if (before === null) {
+    await desk.leaveConversation();
+    // Its first task begins the other conversation, and the goal with it.
+    desk.choices.aim = aim?.text ?? desk.choices.aim;
+  } else {
+    const { sessionId } = await trees.fork(tree, before);
+    await carryAim(appHome, session_id, sessionId);
+    await desk.goTo(sessionId);
+  }
   desk.view.note(
     `once more from before that task. The first try stays: /session ${session_id.slice(0, 20)}`,
   );

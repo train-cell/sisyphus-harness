@@ -10,6 +10,7 @@ import {
   opinionIn,
   opinionResult,
   opinionStep,
+  opinionsIn,
   type Said,
   type Step,
   standOf,
@@ -83,6 +84,8 @@ export interface GoalParts {
 
 export class GoalChecks {
   readonly #parts: GoalParts;
+  /** What was found at the last look. One question asks for all open parts, and each of them is a check of its own. */
+  #judged: Promise<readonly CheckResult[]> | null = null;
 
   constructor(parts: GoalParts) {
     this.#parts = parts;
@@ -118,13 +121,29 @@ export class GoalChecks {
     };
   }
 
-  async opinion({ check_id, target }: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+  async opinion({ check_id }: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+    const open = this.#parts.contract.acceptance_checks.filter(({ kind }) => kind === "model");
+    if (this.#judged === null || check_id === open[0]?.check_id)
+      this.#judged = this.#judge(open, signal);
+    const found = (await this.#judged).find((one) => one.check_id === check_id);
+    return found ?? { check_id, outcome: "missing", detail: "Nobody has asked for this one." };
+  }
+
+  async #judge(
+    open: readonly AcceptanceCheck[],
+    signal: AbortSignal,
+  ): Promise<readonly CheckResult[]> {
     const { contract, ask, wish } = this.#parts;
     const task = { goal: await wish(), project: contract.project };
-    const said = await ask(opinionStep(task, target, await changedIn(contract)), signal);
-    return "problem" in said
-      ? { check_id, outcome: "missing", detail: `No model could say it: ${said.problem}` }
-      : opinionResult(check_id, opinionIn(said.text), said.model);
+    const parts = open.map(({ target }) => target);
+    const said = await ask(opinionStep(task, parts, await changedIn(contract)), signal);
+    if ("problem" in said) {
+      const detail = `No model could say it: ${said.problem}`;
+      return open.map(({ check_id }) => ({ check_id, outcome: "missing", detail }));
+    }
+    const { text, model } = said;
+    const found = open.length === 1 ? [opinionIn(text)] : opinionsIn(text, open.length);
+    return open.map(({ check_id }, at) => opinionResult(check_id, found[at] ?? null, model));
   }
 }
 

@@ -121,8 +121,12 @@ describe("a fork from the page", () => {
     expect([words.gaps, files]).toEqual([[{ code: "folder_gone", root }], null]);
     const refused = await fork("cmd-forks-gone", 1, true);
     expect(refused.status).toBe(400);
+    expect((await shop.cli(["goal", "Όλα πράσινα", "--session", session])).exit).toBe(0);
     const made = await fork<{ session_id: string }>("cmd-forks-words", 1, false);
     expect([made.status, made.data]).toMatchObject([201, { is_partial: true, gaps: words.gaps }]);
+    // The goal of the conversation goes along to the copy, as it does with the command.
+    const goal = await shop.cli(["goal", "--session", made.data.session_id]);
+    expect(goal.out).toContain("Όλα πράσινα");
   });
 });
 

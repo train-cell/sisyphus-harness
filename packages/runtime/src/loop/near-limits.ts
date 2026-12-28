@@ -2,7 +2,10 @@
  * A word before a limit is reached (plan H8, §14). The kernel counts and refuses; this only says how near it is, at 70 and at 85 percent of the
  * money or the tokens, once for each step of each limit in a run. Nothing of the work changes by it.
  */
-import type { LimitUse } from "../kernel/run-store.ts";
+import { type Clock, systemClock } from "../clock.ts";
+import type { JsonRecord, LimitUse, RunStore } from "../kernel/run-store.ts";
+import type { Leading } from "./lead-task.ts";
+import type { AttemptUse } from "./spend.ts";
 
 /** The phase of the event that says it. */
 export const NEAR_LIMIT = "near_limit";
@@ -78,5 +81,67 @@ export class NearLimits {
       return next === undefined ? [] : [(one.most * next) / 100 - one.spent];
     });
     return Math.min(...left);
+  }
+}
+
+/** What an event of the record says about a limit, or null. */
+export function nearOf({ phase, turn: _turn, ...said }: JsonRecord): NearLimit | null {
+  return phase === NEAR_LIMIT ? (said as unknown as NearLimit) : null;
+}
+
+export interface NearTaskOptions {
+  readonly store: Pick<RunStore, "limitsUsed">;
+  /** Whose limits for a day count beside those of the task: the provider of whoever does the work. */
+  readonly providerId: string;
+  readonly at: Pick<Leading, "events" | "append">;
+  readonly clock?: Clock;
+}
+
+/**
+ * The same for a task that several runs do. The kernel counts all of them against the limits of the one that leads them, and none of them may
+ * come near a limit alone. So the one that leads says it, after what each of them has used.
+ */
+export class NearTask {
+  readonly #options: NearTaskOptions;
+  readonly #near = new NearLimits();
+  #own: OwnUse = { tokens: 0, money: 0 };
+  #asking: Promise<void>;
+
+  constructor(options: NearTaskOptions) {
+    this.#options = options;
+    this.#near.sayAgain(options.at.events.flatMap(({ payload }) => nearOf(payload) ?? []));
+    this.#asking = this.#ask();
+  }
+
+  /** The last that was said about each limit. */
+  get said(): readonly NearLimit[] {
+    return this.#near.said;
+  }
+
+  /** One of the runs has used this. */
+  used({ tokens, cost }: Pick<AttemptUse, "tokens" | "cost">): void {
+    this.#own = { tokens: this.#own.tokens + tokens, money: this.#own.money + cost };
+    // One after the other, so that what several use at once is one question to the kernel, and `settled` waits for all of them.
+    this.#asking = this.#asking.then(() => this.#ask());
+  }
+
+  /** Nothing more is written after this, so it comes before the receipt. */
+  async settled(): Promise<void> {
+    await this.#asking;
+  }
+
+  async #ask(): Promise<void> {
+    const { store, providerId, at, clock = systemClock } = this.#options;
+    const [now, own] = [clock.now(), this.#own];
+    if (!this.#near.isDue(now, own)) return;
+    try {
+      const used = await store.limitsUsed(providerId);
+      // Where no request costs money, the money of other runs is no limit for this task.
+      const mine = used.filter(({ what }) => what === "tokens" || own.money > 0);
+      for (const near of this.#near.of(mine, now, own))
+        await at.append({ type: "status", payload: { phase: NEAR_LIMIT, ...near } });
+    } catch {
+      // intentionally ignored: it is a word and no limit. When the record cannot be written any more, whoever leads the task hears it there.
+    }
   }
 }

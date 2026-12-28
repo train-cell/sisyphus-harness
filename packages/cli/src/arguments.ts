@@ -132,6 +132,13 @@ export function textOf(given: Pick<Given, "options">, name: string): string | un
   return typeof value === "string" ? value : undefined;
 }
 
+/** All that was said for an option that may stand several times. */
+export function textsOf(given: Pick<Given, "options">, name: string): readonly string[] {
+  const value = given.options[name];
+  if (typeof value === "string") return [value];
+  return typeof value === "object" ? value : [];
+}
+
 /** A whole number that is not negative. */
 export function numberOf(given: Given, name: string): number | undefined {
   const text = textOf(given, name);

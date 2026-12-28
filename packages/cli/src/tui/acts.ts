@@ -14,6 +14,9 @@ import { run } from "../commands/run.ts";
 import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
+import { inTurn } from "../in-turn.ts";
+import { isGoal } from "../review/goal.ts";
+import { oneMoreIn, statesText } from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
@@ -25,7 +28,7 @@ import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
-import { DETAILS, type Details, rememberTerminal } from "./settings.ts";
+import { DETAILS, type Details, rememberTerminal, TERMINAL_FILE } from "./settings.ts";
 import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
 import { answer } from "./task.ts";
@@ -91,13 +94,17 @@ const DETAILS_WORDS = {
   },
 } as const;
 
+/** Two terminals can remember something in the same moment, and the file is written as a whole. */
+const inTurnOfFile = (desk: Desk, change: () => Promise<void>): Promise<void> =>
+  inTurn(desk.kernel, TERMINAL_FILE, change);
+
 /** `/details`: how much the lines tell. It is remembered in terminal.json; `/details` alone says what it is now. */
 export async function details(desk: Desk, [typed]: Words): Promise<void> {
   const words = DETAILS_WORDS[languageOf(desk.env)];
   if (typed === undefined) return desk.view.note(words.now(desk.view.details));
   if (!(DETAILS as readonly string[]).includes(typed)) throw new UsageError(words.takes);
   const level = typed as Details;
-  await rememberTerminal(desk.kernel.appHome, "details", level);
+  await inTurnOfFile(desk, () => rememberTerminal(desk.kernel.appHome, "details", level));
   desk.view.details = level;
   desk.view.note(words.set(level));
 }
@@ -121,7 +128,7 @@ export async function vim(desk: Desk, [typed, ...more]: Words): Promise<void> {
   if (more.length > 0 || !["on", "off", undefined].includes(typed))
     throw new UsageError(words.takes);
   const isOn = typed === undefined ? !desk.view.vim : typed === "on";
-  await rememberTerminal(desk.kernel.appHome, "vim", isOn);
+  await inTurnOfFile(desk, () => rememberTerminal(desk.kernel.appHome, "vim", isOn));
   desk.view.vim = isOn;
   desk.view.note(isOn ? words.on : words.off);
 }
@@ -320,16 +327,27 @@ const WAYS: Readonly<Record<Preference, string>> = {
   thorough: "with more checks",
 };
 
-/** About the next task that begins with words from this line. */
+/** About the next task that begins with words from this line. Without words it shows how each condition of the task on the screen stands. */
 export function until(desk: Desk, rest: string): void {
   const words = rest.trim();
+  const { until: before } = desk.choices;
+  const more = before === null ? null : oneMoreIn(words);
   if (words === "off") desk.choices.until = null;
+  else if (more !== null) desk.choices.setUntil(`${before}\n${more}`);
   else if (words !== "") desk.choices.setUntil(words);
+  else {
+    const contract = desk.task?.known?.contract ?? desk.choices.last?.contract;
+    if (contract !== undefined && isGoal(contract))
+      desk.view.page(
+        "the task on the screen is done when",
+        statesText(contract.acceptance_checks, desk.view.checked),
+      );
+  }
   const { until: condition } = desk.choices;
   desk.view.note(
     condition === null
-      ? "the next task has no condition of its own. /until CONDITION says when it is done"
-      : `the next task that you begin here is done when: ${condition}`,
+      ? "the next task has no condition of its own. /until CONDITION says when it is done, and /until and CONDITION adds one"
+      : `the next task that you begin here is done when: ${condition.replaceAll("\n", "; and ")}`,
   );
 }
 

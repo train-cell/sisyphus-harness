@@ -36,7 +36,7 @@ const broken = (why: string) =>
 
 /**
  * The conversation at a place in the middle. Results come in the order of their calls, although they were written in the order in
- * which they ended. A call whose result comes after this place gets one that says so.
+ * which they ended. A call without a result here gets one that says so: its result comes after this place, or its run was cut off.
  */
 export function wholeUpTo(messages: readonly Message[], nowMs: number): Message[] {
   const whole: Message[] = [];
@@ -51,7 +51,8 @@ export function wholeUpTo(messages: readonly Message[], nowMs: number): Message[
   };
   for (const message of messages) {
     if (message.role === "toolResult") {
-      results.set(message.toolCallId, message);
+      // The model has had the first one.
+      if (!results.has(message.toolCallId)) results.set(message.toolCallId, message);
       continue;
     }
     close();
@@ -64,7 +65,7 @@ export function wholeUpTo(messages: readonly Message[], nowMs: number): Message[
 
 function notHere(toolCallId: string, toolName: string, timestamp: number): ToolResultMessage {
   const text =
-    "The user went back to this point of the conversation. What this call did later is not part of it: look before you rely on it.";
+    "No result of this call stands in the conversation up to this place. It may have run, and it may have changed something: look before you rely on it.";
   const content = [{ type: "text" as const, text }];
   return { role: "toolResult", toolCallId, toolName, content, isError: true, timestamp };
 }
