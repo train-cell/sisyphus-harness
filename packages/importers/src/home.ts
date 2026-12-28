@@ -15,7 +15,8 @@ import { serverOf, serversOf } from "./servers.ts";
 import { sameName, skillAt } from "./skills.ts";
 import { below, type Note, Source } from "./source.ts";
 
-export type ItemKind = "instructions" | "skill" | "command" | "server";
+/** `profile`: how to work with one model. Only a bundle has one (`itemOf`). */
+export type ItemKind = "instructions" | "skill" | "command" | "server" | "profile";
 /** `different`: something else has this place already. It is written over only when the person says so. */
 export type ItemState = "new" | "same" | "different";
 
@@ -80,6 +81,7 @@ export const OWN = {
   skills: "skills",
   commands: "commands",
   servers: "config/mcp.json",
+  profiles: "profiles",
 } as const;
 
 const PREVIEW_LETTERS = 2_000;
@@ -207,6 +209,34 @@ async function itemsOf(source: Source, program: Program, appHome: string): Promi
     }
   }
   return items;
+}
+
+/** A skill or a profile whose bytes somebody has read already, for example out of a bundle. It is copied like every other item. */
+export async function itemOf(
+  {
+    kind,
+    name,
+    from,
+    files,
+  }: Pick<Item, "name" | "from"> & {
+    readonly kind: "skill" | "profile";
+    /** Of a skill below its folder. Of a profile the one file, by any name. */
+    readonly files: readonly { readonly path: string; readonly bytes: Uint8Array }[];
+  },
+  appHome: string,
+): Promise<Item> {
+  const to = kind === "skill" ? `${OWN.skills}/${name}` : `${OWN.profiles}/${name}.json`;
+  const planned = files.map(({ path, bytes }) => ({
+    ...{ to: kind === "skill" ? `${to}/${path}` : to, bytes: Buffer.from(bytes) },
+    isProgram: false,
+  }));
+  const digest = sha256Of(planned.map((file) => `${file.to}\0${sha256Of(file.bytes)}`).join("\n"));
+  return {
+    ...{ id: `${kind}:bundle:${name}@${digest.slice(0, 12)}`, kind, name, from, to },
+    bytes: planned.reduce((sum, { bytes }) => sum + bytes.length, 0),
+    state: await stateOf(appHome, to, planned),
+    ...{ preview: "", notes: [], files: planned },
+  };
 }
 
 /** The same thing in two programs is offered once. */

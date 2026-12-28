@@ -111,7 +111,8 @@ const EN = {
     "None of this stops the plugin, and none of it is a verdict. Read these places before you say yes.",
   nothing:
     "Nothing was found. That is no proof that the plugin is good: only known shapes are looked for. What holds it are its rights and the sandbox.",
-  place: (count: number) => `${count === 1 ? "1 plugin" : `${count} plugins`} in this place.`,
+  place: (plugins: number, texts: number) =>
+    `${plugins === 1 ? "1 plugin" : `${plugins} plugins`}${texts === 0 ? "" : `, and ${texts} skills and profiles of models`} in this place.`,
   onlyRead:
     "It was only read: nothing of it has run, and nothing is stored. What the index says is a claim of whoever wrote it.",
   indexHead: "In the index itself:",
@@ -159,7 +160,8 @@ const EL: typeof EN = {
     "Τίποτα από αυτά δεν σταματά το πρόσθετο, και τίποτα δεν είναι απόφαση. Διάβασε αυτά τα σημεία πριν πεις ναι.",
   nothing:
     "Δεν βρέθηκε τίποτα. Αυτό δεν αποδεικνύει ότι το πρόσθετο είναι καλό: ο έλεγχος ξέρει μόνο γνωστά σχήματα. Αυτά που το κρατούν είναι τα δικαιώματά του και το sandbox.",
-  place: (count) => `${count === 1 ? "1 πρόσθετο" : `${count} πρόσθετα`} σε αυτή τη θέση.`,
+  place: (plugins, texts) =>
+    `${plugins === 1 ? "1 πρόσθετο" : `${plugins} πρόσθετα`}${texts === 0 ? "" : `, και ${texts} δεξιότητες και προφίλ μοντέλων`} σε αυτή τη θέση.`,
   onlyRead:
     "Μόνο διαβάστηκε: δεν έτρεξε τίποτα δικό του, και δεν αποθηκεύτηκε τίποτα. Όσα λέει ο κατάλογος τα ισχυρίζεται όποιος τον έγραψε.",
   indexHead: "Στον ίδιο τον κατάλογο:",

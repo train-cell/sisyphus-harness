@@ -71,7 +71,11 @@ async function seen(...words: string[]) {
 /** A place with one plugin, a tool pack that gives back its text. `edit` changes its organ.json, and `says` what the index says. */
 function placeWith(id: string, edit: (organ: Organ) => void = () => {}, more = {}): string {
   const place = newFolder();
-  const folder = strangers.folder(ECHO, id, edit);
+  const folder = strangers.folder(ECHO, id, (organ) => {
+    // The kit counts every text of the folder, and the licence is one more.
+    organ.prompt_cost_tokens = 800;
+    edit(organ);
+  });
   for (const name of readdirSync(folder))
     writeFile(place, `${id}/${name}`, readFileSync(join(folder, name)));
   writeFile(place, `${id}/LICENSE`, LICENSE_TEXT);

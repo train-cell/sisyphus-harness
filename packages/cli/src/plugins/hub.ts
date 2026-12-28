@@ -14,6 +14,7 @@ import {
   newsOf,
   openPlace,
   type Place,
+  Room,
   type Seen,
   withdrawalOf,
 } from "@harness/organ-sdk/hub";
@@ -27,6 +28,8 @@ import { ROOT } from "../trials/python.ts";
 import { type AddWords, addWords, aFact, factLines, grantText, rightLines } from "./add-words.ts";
 import { concernLines, concernText, type HubWords, hubWords } from "./hub-words.ts";
 import { type InTheStore, inTheStore, type Standing, standingIn } from "./standing.ts";
+import { textWords } from "./text-words.ts";
+import { type FoundText, lookAtOne, shortText, textFacts, textIn, textsIn } from "./texts.ts";
 import { isFolder } from "./version.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -34,6 +37,7 @@ type System = Pick<KernelClient, "call">;
 export async function lookInto(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const [words, adding] = [hubWords(languageOf(io.env)), addWords(languageOf(io.env))];
+  const own = textWords(languageOf(io.env));
   const [typed = "", name] = given.places;
   const folder = resolve(io.cwd, typed);
   const refuse = (code: string, text: string): ExitCode => {
@@ -44,12 +48,21 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
   if (no !== null) return refuse(no.code, no.text);
   let place: Place;
   let seen: readonly Seen[];
+  let texts: readonly FoundText[];
   const system = await kernel.system();
   const store = await inTheStore(system);
   try {
     place = openPlace(folder);
     const known = namesLike(place.index?.plugins ?? [], store);
-    seen = name === undefined ? lookThrough(place, known) : [lookAt(place, name, known)];
+    if (name === undefined) {
+      const room = new Room();
+      seen = lookThrough(place, known, room);
+      texts = await textsIn(place, known, room, kernel.appHome);
+    } else {
+      const text = await textIn(place, name, known, kernel.appHome);
+      if (text !== null) return lookAtOne(invocation, text);
+      [seen, texts] = [[lookAt(place, name, known)], []];
+    }
   } catch (error) {
     if (!(error instanceof OrganError)) throw error;
     return refuse(error.code, words.refused(error.code, everySignInALine(error.message)));
@@ -64,10 +77,11 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
       place: folder,
       has_index: place.index !== null,
       ...{ concerns: place.concerns, plugins: found.map(factsOf), withdrawn_in_use: used },
+      texts: texts.map(textFacts),
     },
     () =>
       [
-        ...(isOne ? [] : [words.place(seen.length)]),
+        ...(isOne ? [] : [words.place(seen.length, texts.length)]),
         words.onlyRead,
         ...(place.concerns.length === 0
           ? []
@@ -78,6 +92,7 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
             ? wholeLines(words, adding, one, look.width)
             : shortLines(words, adding, one, look.width)),
         ]),
+        ...texts.flatMap((text) => ["", ...shortText({ hub: words, own }, text, look.width)]),
         ...(used.length === 0 ? [] : [""]),
         ...used.map(({ id, version }) => look.warn(words.usedAndWithdrawn(id, version))),
         ...(isOne ? [] : ["", words.lookNext]),

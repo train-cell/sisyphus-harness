@@ -88,23 +88,38 @@ export function lookAt(place: Place, id: string, known: readonly string[]): Seen
   return seen(place, listed, known);
 }
 
-/** Looks at every plugin of the place, as long as there is room. What was not looked at says so. */
-export function lookThrough(place: Place, known: readonly string[]): Seen[] {
-  if (place.index === null) return [seen(place, null, known)];
-  let [files, bytes, isFull] = [0, 0, false];
-  return place.index.plugins.map((listed) => {
-    if (!isFull) {
-      const one = seen(place, listed, known);
-      files += (one.plugin?.files.length ?? 0) + 1;
-      bytes += one.plugin?.files.reduce((sum, file) => sum + file.bytes.length, 0) ?? 0;
-      isFull = files > MOST_PLACE_FILES || bytes > MOST_PLACE_BYTES;
-      if (!isFull) return one;
-    }
+/** What one look may still read. Whoever has no room left is not half read, and says so. */
+export class Room {
+  #files = MOST_PLACE_FILES;
+  #bytes = MOST_PLACE_BYTES;
+  isFull = false;
+
+  /** Whether these files have room. Once some have none, nothing after them is read either. */
+  takes(files: readonly { readonly bytes: Uint8Array }[]): boolean {
+    this.#files -= files.length;
+    this.#bytes -= files.reduce((sum, { bytes }) => sum + bytes.length, 0);
+    this.isFull ||= this.#files < 0 || this.#bytes < 0;
+    return !this.isFull;
+  }
+
+  stop(): Stopped {
     const detail = `one look reads ${MOST_PLACE_FILES} files and ${MOST_PLACE_BYTES >> 20} MiB, and this one had no room left. Name it to look at it alone`;
+    return { step: "room", code: "ERR_TOO_LARGE", detail };
+  }
+}
+
+/** Looks at every plugin of the place, as long as there is room. What was not looked at says so. */
+export function lookThrough(place: Place, known: readonly string[], room = new Room()): Seen[] {
+  if (place.index === null) return [seen(place, null, known)];
+  return place.index.plugins.map((listed) => {
+    const one = room.isFull ? null : seen(place, listed, known);
+    // The manifest is a file too, and its text is in no list.
+    const manifest = { bytes: new Uint8Array(0) };
+    if (one !== null && room.takes([manifest, ...(one.plugin?.files ?? [])])) return one;
     return {
       folder: join(place.folder, listed.folder),
       ...{ listed, plugin: null, concerns: [], withdrawn: null },
-      stopped: { step: "room", code: "ERR_TOO_LARGE", detail },
+      stopped: room.stop(),
     };
   });
 }
@@ -117,9 +132,7 @@ function seen(place: Place, listed: Listed | null, known: readonly string[]): Se
     plugin = loadSource(folder);
     refuseFindings(textsIn(plugin.manifest).flatMap((text) => scanBytes(MANIFEST_FILE, text)));
   } catch (error) {
-    if (!(error instanceof OrganError)) throw error;
-    const { code, message: detail } = error;
-    const stopped = { step: stepOf(code), code, detail };
+    const stopped = stopAt(error);
     return { folder, listed, plugin: null, stopped, concerns: [], withdrawn: null };
   }
   const withdrawn = withdrawalOf(place.index?.withdrawn ?? [], plugin);
@@ -171,11 +184,23 @@ const READ: ReadonlySet<OrganErrorCode> = new Set([
   ...(["ERR_LINK", "ERR_NOT_A_FILE", "ERR_NOT_A_FOLDER", "ERR_EMPTY_FOLDER"] as const),
   ...(["ERR_FILE_NAME", "ERR_FILE_UNREADABLE", "ERR_TOO_LARGE", "ERR_ENCODING"] as const),
 ]);
-const stepOf = (code: OrganErrorCode): LookStep =>
-  SCAN.has(code) ? "scan" : READ.has(code) ? "read" : "manifest";
+/** The step at which a refusal of the SDK ends the way. Any other error is one of this program, and goes on. */
+export function stopAt(error: unknown): Stopped {
+  if (!(error instanceof OrganError)) throw error;
+  const { code, message: detail } = error;
+  const step =
+    code === "ERR_DIGEST"
+      ? "checksum"
+      : SCAN.has(code)
+        ? "scan"
+        : READ.has(code)
+          ? "read"
+          : "manifest";
+  return { step, code, detail };
+}
 
 /** No folder on the way from the place to the plugin is a link: it could lead anywhere. */
-function mustHaveNoLink(place: string, folder: string): void {
+export function mustHaveNoLink(place: string, folder: string): void {
   let way = place;
   for (const name of folder.split("/")) {
     way = join(way, name);

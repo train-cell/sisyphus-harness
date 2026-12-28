@@ -24,6 +24,7 @@ import {
   differs,
   INDEX_FILE,
   newsOf,
+  openPlace,
 } from "@harness/organ-sdk/hub";
 import type { KernelClient } from "@harness/protocol";
 import { askYes } from "../ask.ts";
@@ -39,6 +40,7 @@ import { type AddWords, addWords, grantText, shownText } from "./add-words.ts";
 import { chosenIn, namesLike, whyNoPlace } from "./hub.ts";
 import { concernText, hubWords, numberLines } from "./hub-words.ts";
 import { inTheStore, referenceOf, type Standing, standingIn } from "./standing.ts";
+import { takeText, textIn } from "./texts.ts";
 import {
   checkWithKit,
   isKeptName,
@@ -80,6 +82,12 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   const system = await kernel.system();
   try {
     const store = await inTheStore(system);
+    if (name !== undefined) {
+      // A skill or a profile of a model is no plugin. It never comes into the store, and has its own way (texts.ts).
+      const known = namesLike([], store);
+      const text = await textIn(openPlace(place), name, known, kernel.appHome);
+      if (text !== null) return await takeText(invocation, place, text, known);
+    }
     const chosen = name === undefined ? null : chosenIn(hub, place, name, store);
     folder = chosen?.folder ?? place;
     license ||= chosen?.listed.license ?? "";

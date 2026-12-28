@@ -42,22 +42,25 @@ export async function skillAt(source: Source, folder: string): Promise<FoundSkil
   const path = below(folder, "SKILL.md");
   const file = await source.text(path);
   if (file === null) return null;
-  const { head } = headed(file.text);
+  const said = headOfSkill(file.text);
+  if (typeof said === "string") {
+    source.note(path, said);
+    return null;
+  }
+  return { ...said, folder, sha256: file.sha256 };
+}
+
+/** What the head of a `SKILL.md` says, or why it is no skill. */
+export function headOfSkill(text: string): Omit<FoundSkill, "folder" | "sha256"> | string {
+  const { head } = headed(text);
   const name = textOf(head, "name").normalize("NFC");
   const description = oneLine(textOf(head, "description"), DESCRIPTION_LETTERS);
-  if (name.length > NAME_LETTERS || !NAME.test(name)) {
-    source.note(path, "it has no usable name, so it is no skill");
-    return null;
-  }
-  if (description === "") {
-    source.note(path, "it has no description, so nobody would know when to use it");
-    return null;
-  }
+  if (name.length > NAME_LETTERS || !NAME.test(name))
+    return "it has no usable name, so it is no skill";
+  if (description === "") return "it has no description, so nobody would know when to use it";
   return {
     name,
     description,
-    folder,
-    sha256: file.sha256,
     isOnlyByName: /^(?:true|yes|on)$/i.test(textOf(head, "disable-model-invocation")),
     asksFor: oneLine(textOf(head, "allowed-tools"), 200),
   };

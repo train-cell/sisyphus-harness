@@ -8,6 +8,7 @@
  */
 import { isBuiltin } from "node:module";
 import { posix } from "node:path";
+import type { PluginFile } from "../files.ts";
 import type { PermissionName } from "../kinds.ts";
 import type { Plugin } from "../plugin.ts";
 import { DATA_EXTENSIONS, SCRIPT_EXTENSIONS } from "../ring.ts";
@@ -61,11 +62,22 @@ const LONG_RUN = 256;
 /** Every concern, file after file and line after line. */
 export function concernsOf(plugin: Plugin, about: About): Concern[] {
   const rights = new Set(plugin.manifest.permissions.map(({ permission }) => permission));
-  const manifest = JSON.stringify(plugin.manifest, null, 2);
   return [
-    ...ofTheName(plugin.manifest.organ_id, about.known),
-    ...inText("organ.json", manifest),
-    ...plugin.files.flatMap(({ path, bytes, executable }) => {
+    ...inText("organ.json", JSON.stringify(plugin.manifest, null, 2)),
+    ...concernsOfFiles(plugin.manifest.organ_id, plugin.files, rights, about),
+  ];
+}
+
+/** The same for files without a manifest: a skill is a text, and it has no right. */
+export function concernsOfFiles(
+  id: string,
+  files: readonly PluginFile[],
+  rights: ReadonlySet<PermissionName>,
+  about: About,
+): Concern[] {
+  return [
+    ...ofTheName(id, about.known),
+    ...files.flatMap(({ path, bytes, executable }) => {
       const text = decodeText(path, bytes);
       if (isLicenseFile(path)) return inText(path, text);
       return sorted([
@@ -73,8 +85,8 @@ export function concernsOf(plugin: Plugin, about: About): Concern[] {
         ...inCode(path, text, familyOf(path, text, executable), rights),
       ]);
     }),
-    ...twoAlike(plugin.files.map(({ path }) => path)),
-    ...ofTheLicense(plugin, about.license),
+    ...twoAlike(files.map(({ path }) => path)),
+    ...ofTheLicense(files, about.license),
   ];
 }
 
@@ -440,7 +452,7 @@ function twoAlike(paths: readonly string[]): Concern[] {
   });
 }
 
-function ofTheLicense({ files }: Plugin, claim: string | null): Concern[] {
+function ofTheLicense(files: readonly PluginFile[], claim: string | null): Concern[] {
   const path = files.find((file) => isLicenseFile(file.path))?.path ?? "LICENSE";
   const is = licenseOf(files);
   if (is === null) return [{ code: "license_missing", path, line: 1 }];

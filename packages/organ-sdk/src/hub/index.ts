@@ -13,6 +13,8 @@ export {
   INDEX_FILE,
   INDEX_FORMAT,
   type Listed,
+  type ListedProfile,
+  type ListedSkill,
   MOST_LISTED,
   readIndex,
   type Withdrawn,
@@ -36,6 +38,15 @@ export {
   lookThrough,
   openPlace,
   type Place,
+  Room,
   type Seen,
   type Stopped,
 } from "./place.ts";
+export {
+  lookAtText,
+  lookThroughTexts,
+  type SeenProfile,
+  type SeenSkill,
+  type SeenText,
+  SKILL_FILE,
+} from "./texts.ts";

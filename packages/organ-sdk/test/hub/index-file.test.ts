@@ -16,7 +16,20 @@ const ENTRY = {
 };
 const GONE = { id: "csv-tools", version: "1.1.0", pin: null, why: "Διαγράφει γραμμές." };
 const index = (plugins: unknown = [ENTRY], withdrawn: unknown = [GONE], more = {}) =>
-  JSON.stringify({ format: "plugin_hub/1", plugins, withdrawn, ...more });
+  JSON.stringify({
+    ...{ format: "plugin_hub/1", plugins, skills: [], profiles: [], withdrawn },
+    ...more,
+  });
+const SKILL = {
+  id: "skill.σημειώσεις",
+  folder: "skills/notes",
+  license: "MIT",
+  sha256: "b".repeat(64),
+};
+const PROFILE = {
+  ...{ id: "profile.my-qwen", file: "profiles/my-qwen.json", model_id: "qwen3-coder" },
+  ...{ model_version: "0123abcd", sha256: "c".repeat(64) },
+};
 
 function refusal(text: string): string {
   try {
@@ -30,7 +43,13 @@ function refusal(text: string): string {
 
 describe("the index of a hub", () => {
   it("gives what it says, and nothing more", () => {
-    expect(readIndex(index())).toEqual({ plugins: [ENTRY], withdrawn: [GONE] });
+    expect(readIndex(index())).toEqual({
+      ...{ plugins: [ENTRY], skills: [], profiles: [], withdrawn: [GONE] },
+    });
+    const { skills, profiles } = readIndex(
+      index([ENTRY], [], { skills: [SKILL], profiles: [PROFILE] }),
+    );
+    expect([skills, profiles]).toEqual([[SKILL], [PROFILE]]);
     expect(readIndex(index([{ ...ENTRY, evidence: null }], [])).plugins[0]?.evidence).toBe(null);
   });
 
@@ -63,6 +82,43 @@ describe("the index of a hub", () => {
     expect(refusal(index([{ ...ENTRY, install: "sh install.sh" }]))).toMatch(/install/);
     expect(refusal(index([], [{ ...GONE, why: undefined }]))).toMatch(/withdrawn 1.*why/);
     expect(refusal(index({}, []))).toMatch(/^ERR_INDEX/);
+  });
+
+  it("checks a skill and a profile in the same way, and the names that become names of files", () => {
+    const [skills, profiles] = [
+      (one: object) => index([], [], { skills: [one] }),
+      (one: object) => index([], [], { profiles: [one] }),
+    ];
+    for (const [of, good, what] of [
+      [skills, SKILL, "skill 1"],
+      [profiles, PROFILE, "profile 1"],
+    ] as const) {
+      expect(refusal(of(good))).toBe("read");
+      expect(refusal(of({ ...good, run: "x" }))).toMatch(new RegExp(`^ERR_INDEX.*${what}.*run`));
+      for (const name of Object.keys(good)) {
+        const { [name]: _, ...rest } = good as Record<string, unknown>;
+        expect(refusal(of(rest)), name).toMatch(new RegExp(`^ERR_INDEX.*${what}.*${name}`));
+        // The name of a model may have a slash in it, and becomes no path.
+        const wrong = name.startsWith("model_") ? "a b" : "../x";
+        expect(refusal(of({ ...good, [name]: wrong })), name).toMatch(/^ERR_INDEX/);
+      }
+      const [first = ""] = good.id.split(".");
+      for (const id of [
+        `${first}.`,
+        `${first}./x`,
+        `${first}...`,
+        `${first}.a/b`,
+        `${first}.-a`,
+        "x",
+      ])
+        expect(refusal(of({ ...good, id })), id).toMatch(/^ERR_INDEX.*id/);
+    }
+    expect(refusal(profiles({ ...PROFILE, file: "profiles/x.sh" }))).toMatch(/JSON/);
+    // One name for a plugin and for a skill would leave open which one is meant.
+    const both = index([{ ...ENTRY, id: "skill.notes" }], [], {
+      skills: [{ ...SKILL, id: "skill.n0tes" }],
+    });
+    expect(refusal(both)).toMatch(/^ERR_INDEX.*skill 1.*looks like skill.notes/);
   });
 
   it("refuses a folder that leads out of the place or into its hidden folders", () => {

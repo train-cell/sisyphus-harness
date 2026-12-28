@@ -44,8 +44,29 @@ export interface Withdrawn {
   readonly why: string;
 }
 
+/** A skill that is only text. Its name is the one that a person calls it by, after `skill.`. */
+export interface ListedSkill {
+  readonly id: string;
+  readonly folder: string;
+  readonly license: string;
+  /** The digest over the list of its files. */
+  readonly sha256: string;
+}
+
+/** How to work with one version of one model (plan §16.5). */
+export interface ListedProfile {
+  readonly id: string;
+  readonly file: string;
+  readonly model_id: string;
+  readonly model_version: string;
+  /** The digest of the file. */
+  readonly sha256: string;
+}
+
 export interface HubIndex {
   readonly plugins: readonly Listed[];
+  readonly skills: readonly ListedSkill[];
+  readonly profiles: readonly ListedProfile[];
   readonly withdrawn: readonly Withdrawn[];
 }
 
@@ -61,12 +82,18 @@ export function readIndex(text: string): HubIndex {
   } catch (error) {
     throw refuse(`it is not strict JSON (${error instanceof Error ? error.message : "no reason"})`);
   }
-  const top = members(value, ["format", "plugins", "withdrawn"], "the index");
+  const top = members(value, ["format", "plugins", "skills", "profiles", "withdrawn"], "the index");
   if (top.format !== INDEX_FORMAT) throw refuse(`its format is not ${INDEX_FORMAT}`);
   const plugins = listOf(top.plugins, "plugins").map(listed);
+  const skills = listOf(top.skills, "skills").map(aSkill);
+  const profiles = listOf(top.profiles, "profiles").map(aProfile);
   const withdrawn = listOf(top.withdrawn, "withdrawn").map(takenBack);
-  mustDiffer(plugins);
-  return { plugins, withdrawn };
+  mustDiffer([
+    ...plugins.map(({ id, folder }, at) => ({ id, place: folder, what: `plugin ${at + 1}` })),
+    ...skills.map(({ id, folder }, at) => ({ id, place: folder, what: `skill ${at + 1}` })),
+    ...profiles.map(({ id, file }, at) => ({ id, place: file, what: `profile ${at + 1}` })),
+  ]);
+  return { plugins, skills, profiles, withdrawn };
 }
 
 type Members = Readonly<Record<string, unknown>>;
@@ -96,25 +123,69 @@ function listed(value: unknown, at: number): Listed {
     ["folder", "id", "version", "owner", "kind", "rights", "license", "pin", "evidence"],
     what,
   );
-  const { folder, license } = said;
-  if (typeof folder !== "string" || !isFolderName(folder))
-    throw refuse(`${what}: folder is not the name of a folder below the index`);
-  if (typeof license !== "string" || !LICENSE.test(license))
-    throw refuse(`${what}: license is not the name of a licence`);
   return {
-    folder,
+    folder: placeIn(said, "folder", what),
     id: typed("Id", said, "id", what),
     version: typed("SemVer", said, "version", what),
     owner: typed("Id", said, "owner", what),
     kind: typed("OrganKind", said, "kind", what),
     rights: rightsOf(said.rights, what),
-    license,
+    license: licenseIn(said, what),
     pin: typed("Sha256", said, "pin", what),
     evidence: said.evidence === null ? null : evidenceOf(said.evidence, what),
   };
 }
 
-function typed<K extends "Id" | "SemVer" | "OrganKind" | "Sha256" | "PermissionGrant">(
+function aSkill(value: unknown, at: number): ListedSkill {
+  const what = `skill ${at + 1}`;
+  const said = members(value, ["id", "folder", "license", "sha256"], what);
+  return {
+    id: textIdIn(said, SKILL_ID, what),
+    folder: placeIn(said, "folder", what),
+    license: licenseIn(said, what),
+    sha256: typed("Sha256", said, "sha256", what),
+  };
+}
+
+function aProfile(value: unknown, at: number): ListedProfile {
+  const what = `profile ${at + 1}`;
+  const said = members(value, ["id", "file", "model_id", "model_version", "sha256"], what);
+  const { model_version } = said;
+  const file = placeIn(said, "file", what);
+  if (!file.endsWith(".json")) throw refuse(`${what}: file is not the name of a JSON file`);
+  if (typeof model_version !== "string" || !/^[!-~]{1,128}$/u.test(model_version))
+    throw refuse(`${what}: model_version is not the version of a model`);
+  return {
+    ...{ id: textIdIn(said, PROFILE_ID, what), file, model_version },
+    model_id: typed("ModelId", said, "model_id", what),
+    sha256: typed("Sha256", said, "sha256", what),
+  };
+}
+
+/** A name becomes the name of a folder or of a file among the person's own. A skill can have a Greek one. */
+const SKILL_ID = /^skill\.[\p{L}\p{N}_](?:[\p{L}\p{N}_.-]{0,62}[\p{L}\p{N}_])?$/u;
+const PROFILE_ID = /^profile\.[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$/u;
+
+function textIdIn({ id }: Members, shape: RegExp, what: string): string {
+  if (typeof id !== "string" || !shape.test(id) || id.normalize("NFC") !== id)
+    throw refuse(`${what}: id is not what it has to be`);
+  return id;
+}
+
+function placeIn(said: Members, name: "folder" | "file", what: string): string {
+  const place = said[name];
+  if (typeof place !== "string" || !isFolderName(place))
+    throw refuse(`${what}: ${name} is not the name of a ${name} below the index`);
+  return place;
+}
+
+function licenseIn({ license }: Members, what: string): string {
+  if (typeof license !== "string" || !LICENSE.test(license))
+    throw refuse(`${what}: license is not the name of a licence`);
+  return license;
+}
+
+function typed<K extends "Id" | "SemVer" | "OrganKind" | "Sha256" | "PermissionGrant" | "ModelId">(
   type: K,
   said: Members,
   name: string,
@@ -167,18 +238,24 @@ const isFolderName = (folder: string): boolean =>
     .split("/")
     .every((name) => /^[\p{L}\p{N}_][\p{L}\p{M}\p{N} _.@+-]*$/u.test(name) && !/[. ]$/u.test(name));
 
+interface Named {
+  readonly id: string;
+  /** Its folder or its file. */
+  readonly place: string;
+  readonly what: string;
+}
+
 /** Two entries that a reader takes for one: the one is looked at, and the other one is added. */
-function mustDiffer(plugins: readonly Listed[]): void {
-  const [folders, looks] = [new Set<string>(), new Map<string, string>()];
-  plugins.forEach(({ folder, id }, at) => {
-    const place = folded(folder);
-    if (folders.has(place))
-      throw refuse(`plugin ${at + 1}: another plugin has the same folder already`);
-    folders.add(place);
+function mustDiffer(all: readonly Named[]): void {
+  const [places, looks] = [new Set<string>(), new Map<string, string>()];
+  for (const { id, place, what } of all) {
+    const where = folded(place);
+    if (places.has(where)) throw refuse(`${what}: another one has the same folder already`);
+    places.add(where);
     const own = skeleton(id);
     const other = looks.get(own);
     if (other !== undefined)
-      throw refuse(`plugin ${at + 1}: ${id} looks like ${other}, which stands above it`);
+      throw refuse(`${what}: ${id} looks like ${other}, which stands above it`);
     looks.set(own, id);
-  });
+  }
 }
