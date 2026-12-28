@@ -1125,6 +1125,23 @@ pictures of iTerm2. Everywhere else the line stands alone, as before.
   keys is not opened.
 - `"pictures": false` in `config/terminal.json` turns it off, and the terminal is not asked any more.
 
+### Diagrams in the conversation
+
+A flowchart or a sequence diagram that the model writes in a `mermaid` block is drawn as text, in the width of your screen:
+
+```text
+┌─────┐           ┌────────┐
+│ CLI │── asks ──▶│ Kernel │
+└─────┘           └────────┘
+```
+
+- A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
+  is a question.
+- **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
+  program does not know, more than 60 boxes, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+- `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
+  a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:

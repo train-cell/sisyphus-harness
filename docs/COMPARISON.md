@@ -15,7 +15,7 @@ change every week. No program was measured against another one here, so nothing 
   work with a model on your own computer or in Greek, and when a program that improves itself should have to prove it first.
 
 **In numbers.** The features of the others, as their pages and release notes tell them, fill 584 rows, and one feature can stand in the rows of several programs. On 2026-12-28 Sisyphus had
-450 of them and 73 in part; 11 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
+451 of them and 73 in part; 10 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
 good it is, and for how long the others have had it.
 
 ## What the others do better
@@ -109,6 +109,7 @@ good it is, and for how long the others have had it.
 | What | Here | Others, for example |
 | --- | --- | --- |
 | Screen reader | `--reader`, with the interface and every command. Nobody has tried it with a real one | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) |
+| Diagrams in the terminal | flowcharts and sequences of Mermaid as text, in the width of the screen. The other kinds stay as they are written | [Pi](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/CHANGELOG.md) |
 | Pictures in the terminal | drawn below their line where the terminal says that it can, by the way of kitty or of iTerm2. Never inside of tmux | [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.1.0) |
 | A picture from the clipboard | `/paste`, for a model that sees | [Claude Code](https://code.claude.com/docs/en/interactive-mode.md) |
 | A link that opens a conversation | `/s/ID` in the Studio, and a link for the desktop app. It shows and does nothing else | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.4.4), [Claude Code](https://code.claude.com/docs/en/deep-links.md), where a link also brings words |
@@ -144,7 +145,6 @@ Nothing in this list is against a rule of this project. It is not built.
 
 - **Bedrock, Vertex and Foundry**, acting on a page in the browser, a rule about one value of a server's tool, and the newest revision of MCP: all of them stand above.
 - **Several keys for one provider**, so that the next one takes over when one is at its limit. Hermes has [pools of keys](https://hermesagent.com/docs/user-guide/features/credential-pools).
-- **Diagrams in the terminal.** Pi [draws them](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/CHANGELOG.md). Here only the page does.
 - **An image for Docker** with the program in it. Hermes [has one](https://hermesagent.com/docs/user-guide/docker).
 - **An answer to one chosen message** of before. `/fork --turn N` goes on from there instead.
 - **Sound and video as something to read.** OpenCode [reads them](https://github.com/anomalyco/opencode/releases/tag/v2.4.6) with the models of Google.
