@@ -9,7 +9,7 @@ import { boundTo, withBoundThinking } from "../../src/providers/bound.ts";
 import type { Carried } from "../../src/providers/transport.ts";
 import type { ProviderAdapter } from "../../src/providers/types.ts";
 import { claudeServer, type Step, thinkingIn } from "../support/claude-server.ts";
-import { closeRawServers, type RawServer } from "../support/raw-server.ts";
+import { closeRawServers, rawServer, type RawServer } from "../support/raw-server.ts";
 import { read, request, testModel } from "../support/replay.ts";
 import { closePlaces, closeTasks, Place, payloads, sharedKernel } from "../support/task.ts";
 import { user } from "../support/worker-extras.ts";
@@ -244,6 +244,31 @@ describe("thinking of a model that binds it to its conversation", () => {
     const sent = JSON.stringify(asked.body.messages);
     expect(sent).not.toContain("σκέψη");
     expect(sent).toContain("ans");
+  });
+
+  it("does not repeat a refusal of thinking that had nothing new to leave out", async () => {
+    const refusal = JSON.stringify({
+      type: "error",
+      error: { type: "invalid_request_error", message: "Invalid `signature` in `thinking` block" },
+    });
+    const server = await rawServer({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: refusal,
+    });
+    const at = await placeFor();
+    const { receipt } = await at.run(throughPlayed(server), FAR);
+    expect(receipt.terminal_state).not.toBe("succeeded");
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it("does not leave out thinking and ask again when no shared try is left", async () => {
+    const server = await claudeServer([readA("c1"), DONE], { changedOnTheWay: true });
+    const at = await placeFor();
+    const settings = { sharedRetries: 0 };
+    const { receipt } = await at.run(throughPlayed(server), { ...FAR, settings });
+    expect(receipt.terminal_state).not.toBe("succeeded");
+    expect(server.seen).toHaveLength(2);
   });
 });
 
