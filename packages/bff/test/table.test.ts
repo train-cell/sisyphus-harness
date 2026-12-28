@@ -60,7 +60,7 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only forty-one routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
+  it("only forty-two routes are beyond Appendix C: the name of a conversation that the person gives at the computer, the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
@@ -88,6 +88,7 @@ describe("Appendix C", () => {
         "POST /api/v1/cron/new",
         "POST /api/v1/cron/proposals",
         "GET /api/v1/sessions/:id/fork",
+        "PUT /api/v1/sessions/:id/name",
         "POST /api/v1/devices/pair/redeem",
         "POST /api/v1/files/preview",
         "POST /api/v1/first-guide",
@@ -130,7 +131,9 @@ describe("Appendix C", () => {
             entry.path.startsWith(`${PREFIX}/files/preview`) ||
             // The setup of the person (models, providers, persona) is read and written by the command line's own functions, behind the
             // `site` port: no kernel method answers it, and the row says so by needing the port.
-            entry.needs.includes("site"),
+            entry.needs.includes("site") ||
+            // The names of conversations are kept in files of this computer, behind the `names` port: no kernel method answers them.
+            entry.needs.includes("names"),
           key,
         ).toBe(true);
       for (const method of entry.via)

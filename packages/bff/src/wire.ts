@@ -178,8 +178,13 @@ export interface RunList {
 }
 
 /** Sessions, the last changed first. */
+/** A conversation as the list and the head show it: its record, and the name that the person gave it (null when none). */
+export type NamedSession = MethodResults["ledger.session_list"]["sessions"][number] & {
+  readonly name: string | null;
+};
+
 export interface SessionList {
-  readonly sessions: readonly MethodResults["ledger.session_list"]["sessions"][number][];
+  readonly sessions: readonly NamedSession[];
   readonly has_more: boolean;
 }
 

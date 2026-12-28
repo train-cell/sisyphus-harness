@@ -8,11 +8,20 @@ import type { PhoneMessage, PhoneRun, PhoneSession } from "./phone-wire.ts";
 import type { Run, RunEvent, SessionList, StreamMessage } from "./wire.ts";
 
 export const phoneSession = (
-  { session_id, git_branch, mode, status, created_at, updated_at }: SessionList["sessions"][number],
+  {
+    session_id,
+    git_branch,
+    mode,
+    status,
+    created_at,
+    updated_at,
+    name,
+  }: SessionList["sessions"][number],
   project_name: string | null,
 ): PhoneSession => ({
   session_id,
   project_name,
+  name,
   git_branch,
   mode,
   status,

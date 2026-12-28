@@ -876,6 +876,19 @@ export interface Ports {
   }) => Promise<Begun>;
   /** What the requests of a task were for, over all of its runs. */
   readonly costsOf?: (run_id: string) => Promise<RunCosts>;
+  /**
+   * The names that the person gives conversations, as `sessions name` gives them in the terminal. The lists and the head show them; the page
+   * of this computer may change one, and a phone only reads. Without it the conversations have no name on the pages.
+   */
+  readonly names?: {
+    readonly read: () => Promise<ReadonlyMap<string, string>>;
+    /** Gives the conversation this name, and answers with the name as it is kept, or with the reason it is refused (too long, taken already). */
+    readonly give: (
+      session_id: string,
+      words: string,
+    ) => Promise<{ readonly name: string } | { readonly refused: string }>;
+    readonly take: (session_id: string) => Promise<void>;
+  };
   /** The look of a fork, and the fork with the files of its turn. Without it a fork has the words only, and nobody says what it lacks. */
   readonly forks?: Forks;
   /** The way to a session that goes on. Without it those routes answer unavailable. */

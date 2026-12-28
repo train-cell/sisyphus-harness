@@ -82,7 +82,7 @@ describe("a record that a phone reads", () => {
       expect(listed.text).not.toContain(lab.root);
       const [first] = dataOf<{ sessions: object[] }>(listed).sessions;
       expect(Object.keys(first ?? {}).sort()).toEqual([
-        ...["created_at", "git_branch", "mode", "project_name", "session_id", "status"],
+        ...["created_at", "git_branch", "mode", "name", "project_name", "session_id", "status"],
         "updated_at",
       ]);
     }
@@ -309,5 +309,36 @@ describe("a phone that the owner lets answer later", () => {
     expect((await phone.read<SessionView>("/auth/session")).phone).toEqual({ acts: true });
     expect((await say("cmd-least-after")).status).toBe(201);
     expect(begun).toEqual(["Go on"]);
+  }, 60_000);
+});
+
+describe("the name of a conversation on a phone", () => {
+  it("is read by the phone, and the phone gives none: its listener does not serve the row, and no name is kept", async () => {
+    const { session_id } = await runInFolder("run-phone-name");
+    // stands in: the names of the computer. `given` records every name that the server keeps: a phone must leave it empty.
+    const given: string[] = [];
+    const server = await lab.serve({
+      ...atHome(),
+      ports: {
+        ...lab.ports,
+        names: {
+          read: async () => new Map([[session_id, "Όνομα"]]),
+          give: async (_id: string, words: string) => {
+            given.push(words);
+            return { name: words };
+          },
+          take: async () => {},
+        },
+      },
+    });
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner, false);
+    const listed = await phone.read<{ sessions: { session_id: string; name: string | null }[] }>(
+      "/sessions",
+    );
+    expect(listed.sessions.find((one) => one.session_id === session_id)?.name).toBe("Όνομα");
+    const refused = await phone.ask("PUT", `/sessions/${session_id}/name`, { name: "Άλλο" });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(given).toEqual([]);
   }, 60_000);
 });

@@ -14,6 +14,8 @@ export interface PhoneSession
   > {
   /** The name that the owner knows, so the page needs no other answer for it. Null: the conversation belongs to no project. */
   readonly project_name: string | null;
+  /** The name that the person gave the conversation at the computer, or null. */
+  readonly name: string | null;
 }
 export interface PhoneSessions {
   readonly sessions: readonly PhoneSession[];
