@@ -290,7 +290,7 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
 
 
 def _read_feeds(system: KernelClient, app_home: Path, clock: SystemClock) -> object:
-    radar = Radar(system, app_home, clock, NetworkTransport(), FEEDS, production_policy())
+    radar = Radar(system, app_home, clock, NetworkTransport(app_home), FEEDS, production_policy())
     ended = settle(system, Proposer(system, app_home, clock).candidates_of())
     return {**asdict(radar.run_pass()), "ended": [asdict(one) for one in ended]}
 

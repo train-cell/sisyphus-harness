@@ -16,6 +16,7 @@ import { bringTree } from "./bring-tree.ts";
 import { type Copy, copyFor, dropFilled, GIT_LIMIT_MS } from "./copy.ts";
 import { type Env, readCopies } from "./copy-names.ts";
 import type { FoundProject } from "./project.ts";
+import { copyCommand } from "./ready-file.ts";
 
 const MOST_NAMED = 3;
 
@@ -218,11 +219,13 @@ export async function fullCopy(
   beside = original.ref.root,
 ): Promise<{ readonly copy: Copy; readonly notes: readonly string[] }> {
   const { names } = await readCopies(appHome, beside, env);
+  // A command for each new copy is the way that the person has chosen, so no other one is proposed.
+  const hasCommand = (await copyCommand(appHome, beside, env)) !== null;
   const copy = await copyFor(original, name, env, beside);
   try {
     if (names.length > 0) tell?.(`bringing ${names.join(", ")}, which can take a while`);
     const notes = await fill(beside, names, copy.folder, signal);
-    const missing = (await missingIn(beside, names)).map(
+    const missing = (hasCommand ? [] : await missingIn(beside, names)).map(
       (one) =>
         `the copy has no ${one}. To have it there from now on: ${BRAND.command} copies ${one}`,
     );
@@ -240,8 +243,39 @@ interface ForParts {
   readonly note: (text: string) => void;
 }
 
-/** The same for the copies in which the parts of one task work. */
-export function fillerFor({ appHome, env, note }: ForParts, root: string): Filler {
+/** A copy that the command of the person has made ready, and what is in it although no commit has it. */
+export interface Ready {
+  readonly folder: string;
+  readonly places: readonly string[];
+}
+
+/** Null for a project without such a command. */
+export async function readyIn(
+  appHome: string,
+  root: string,
+  folder: string,
+  env: Env,
+): Promise<Ready | null> {
+  if ((await copyCommand(appHome, root, env)) === null) return null;
+  return { folder, places: await leftOutIn(folder) };
+}
+
+/**
+ * The same for the copies in which the parts of one task work. The command of the person has run once, in the copy where the parts come
+ * together, and what it has made there is brought from there: nobody is asked about it for each part.
+ */
+export function fillerFor(
+  { appHome, env, note }: ForParts,
+  root: string,
+  ready: Ready | null = null,
+): Filler {
+  if (ready !== null)
+    return {
+      into: async (folder, signal) => {
+        for (const text of await bringInto(ready.folder, folder, ready.places, signal)) note(text);
+      },
+      made: (folder, ignored) => madeIn(ready.folder, folder, ready.places, ignored),
+    };
   return {
     into: async (folder, signal) => {
       const { names } = await readCopies(appHome, root, env);

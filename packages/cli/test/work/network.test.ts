@@ -83,6 +83,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
     "it asks this computer for its own name, to take that name out of what a test has said",
   "python/harness_evolve/overlay/source.py": FOLDER_ONLY,
   "python/harness_evolve/overlay/update.py": FOLDER_ONLY,
+  "python/harness_evolve/radar/company.py":
+    "it reads the file with the proxy and the certificates of a company, and the transport beside it is the one that connects",
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
   "packages/testkit/src/egress/patches.ts":

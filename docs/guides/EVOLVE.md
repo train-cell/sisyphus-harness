@@ -364,7 +364,8 @@ kind have a sum.
 With `evolve.radar` on, the command `radar` reads the release pages of Claude Code, Codex, Antigravity, Pi, oh-my-pi and Hermes. Each page
 is read once a day, and only while the computer has nothing better to do. A page that did not answer is tried again after an hour. The
 list of the pages stands in `python/harness_evolve/radar/sources.py`. Nothing that a page says adds an address to it, a redirect to
-another site is refused, and the only thing that is sent is the name `harness-radar`.
+another site is refused, and the only thing that is sent is the name `harness-radar`. In the network of a company the radar takes the proxy
+and the certificates of [`config/network.json`](PROVIDERS.md#behind-the-proxy-of-a-company) too.
 
 A release that names a part that the harness has too becomes an **idea card**: the address, the version, the licence and the first lines
 of the text. You get the five newest of each page at most, no versions for testers, and the number of what was left out.

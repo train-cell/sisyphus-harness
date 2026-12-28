@@ -9,7 +9,7 @@ import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
 import { ANSWER_FORM } from "./answer-form.ts";
 import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
-import { NEAR_LIMIT, type NearLimit } from "./near-limits.ts";
+import { type NearLimit, nearOf } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
@@ -144,9 +144,9 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       repairs += 1;
     } else if (payload.phase === ANSWER_FORM) {
       formAsks += 1;
-    } else if (payload.phase === NEAR_LIMIT) {
-      const { phase: _phase, turn: _turn, ...said } = payload;
-      nearLimits.push(said as unknown as NearLimit);
+    } else {
+      const near = nearOf(payload);
+      if (near !== null) nearLimits.push(near);
     }
   }
   const unanswered = (answer === null ? [] : callsIn(answer))

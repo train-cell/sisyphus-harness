@@ -12,6 +12,7 @@ import { hung } from "../show/look.ts";
 import { sessionNamed } from "../show/talk.ts";
 import { refuseJobTalk } from "../work/begin.ts";
 import { spelledIn } from "../work/named.ts";
+import { storyOf } from "../work/story.ts";
 
 /** A letter of Greek has two bytes and a rare sign four. */
 const MOST_BYTES = 4 * MAX_MESSAGE_CHARS;
@@ -28,7 +29,7 @@ had typed them where the task is shown. With - they come from a pipe.
 /NAME stands for a text of the project or your own, and @FILE for a file, as in the line of the screen.
 
 When the model has asked you something, WORDS are the answer, and the number of a choice means that choice. They are words and no more: they allow nothing, and no question of the rules is answered by them (approve, deny). When nobody works in the
-conversation, nothing is sent, and you read how to go on with it.`,
+conversation, or several agents do its task, nothing is sent, and you read how to go on.`,
   async run(invocation) {
     const { given, kernel, output, look } = invocation;
     const [typed = "", ...places] = given.places;
@@ -39,6 +40,10 @@ conversation, nothing is sent, and you read how to go on with it.`,
     refuseJobTalk(await system.call("ledger.session_get", { session_id }));
     const { run_id } = await workingIn(system, session_id);
     const { contract } = await system.call("run.get", { run_id });
+    if ((await storyOf(system, run_id)).way !== null)
+      throw new UsageError(
+        `several agents do this task, and none of them reads words that come while it works. Wait for its end, or stop it: ${BRAND.command} cancel ${shortId({ run_id })}`,
+      );
     // The same as the line of the screen does: `/name` and `@file` are spelled out.
     const { goal, from } = await spelledIn(text, contract.project.root, kernel.appHome);
     const said = from === null ? text : goal.slice(text.length).trim();

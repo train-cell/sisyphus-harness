@@ -152,7 +152,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
-| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation nothing is sent, and you read how to go on with it |
+| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation, or several agents do its task, nothing is sent, and you read how to go on |
 | `goal [WORDS]` | a goal that stands beside every task of a conversation: the last one, or `--session ID`. Without words it shows the goal and what the model has said last about how far it is. `--done` and `--drop` end it. It changes no right and no limit |
 | `memory` | what the harness may look into by itself, and the notes that it keeps of this project, those that wait for your yes first ([MEMORY.md](MEMORY.md#in-the-terminal)) |
 | `memory show NOTE` | one note, whole |
@@ -219,7 +219,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 **A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing.
 [`copies node_modules`](#what-a-copy-of-the-project-has) brings such a folder into each new copy, and that is enough for most projects. When something has to
 be done there too, name a command for your project in `config/worktrees.json` of the app folder. It runs in every new copy before the run begins, after the
-folders have come, also for `fork --files`:
+folders have come, also for `fork --files`. For a task in parts it runs once, and each part gets what it has made where git leaves it out:
 
 <!-- check: parse -->
 ```json config/worktrees.json
@@ -247,8 +247,9 @@ tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and o
 a success.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
-where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. A run that gave no
-answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
+where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
+as a whole, so nobody reads half of it. When it cannot be written, because a file came there meanwhile or the folder is gone, you read why, and a run that
+succeeded ends with exit code 6. A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
@@ -278,8 +279,10 @@ whose changes there are, so all of them count until they are back or you open th
 **A goal for the whole conversation.** `run --goal "all tests green before Friday" TASK`, or `/goal WORDS` in the terminal, stands beside this
 task and every later one of the conversation. The model ends each task with a line that says how far the goal is, and `goal` or `/goal` shows
 it. That line is what the model says and is not measured: `--until` measures. The goal changes no right, no limit and no check, and nothing
-begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. A copy of the conversation begins
-without it.
+begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. When several agents work on a task,
+each agent of the harness knows the goal, and only the one that answers you ends with the line. A program of somebody else gets its part and not the
+goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
+that moment, and from then on each of the two has its own.
 
 **The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
@@ -796,7 +799,7 @@ your file. One agent does the task. With `--json` the answer stands under `answe
 `thorough`: only the words that say how to go about the work) and `parallelism` (1 to 8 calls that only read, at the same time). A right, a limit, a
 model or an address is refused, with the place where you say it instead ([source](../../packages/cli/src/work/set-once.ts)).
 
-`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
+`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. One agent does the task then, a plan has no such tool, and `resume` keeps it. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
 
 ### When it is your turn
 
@@ -1262,7 +1265,8 @@ than three times of what such tasks usually do, you are told, and it is written 
 
 Before a limit ends the work, one line says that it is near: at 70 and at 85 percent of the money or the tokens of the run, of what you
 allow one provider in a day, and of what you allow in a day and in a month. Each step is said once in a run, while it works and again in
-the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it
+the receipt, in `inspect` and on the page of the run. When several agents work on a task, the run that leads them says it, because their requests
+count together. `run --json` has it as `near_limits`. The model hears nothing of it
 ([source](../../packages/runtime/src/loop/near-limits.ts)).
 
 Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives

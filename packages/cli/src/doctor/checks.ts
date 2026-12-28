@@ -387,7 +387,8 @@ async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer 
   if (proxy !== undefined) {
     const at = isReport ? "" : ` ${proxy.host}:${proxy.port}`;
     const also = ca === undefined ? "" : ", and its certificates count too";
-    return ok("network.proxy", `providers, pages and searches go through your proxy${at}${also}`);
+    const what = "providers, pages, searches and the radar";
+    return ok("network.proxy", `${what} go through your proxy${at}${also}`);
   }
   const named = proxyVariables(env);
   if (named.length > 0)

@@ -88,6 +88,7 @@ describe("a session for some projects", () => {
         forks: {
           look: async () => ({ words: elsewhere }) as never,
           withFiles: async () => ({}) as never,
+          carry: async () => undefined,
         },
       },
     });
