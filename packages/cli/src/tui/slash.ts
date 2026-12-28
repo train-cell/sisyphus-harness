@@ -44,6 +44,7 @@ import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { sayGoal } from "./goal.ts";
+import { guess } from "./guess.ts";
 import { mcp } from "./mcp.ts";
 import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
@@ -359,6 +360,13 @@ export const SLASH: readonly Slash[] = [
     takes: "[more | less]",
     summary: "more or less of the tool calls in the lines, and the hour before each message",
     run: (desk, words) => acts.details(desk, words),
+  },
+  {
+    name: "guess",
+    takes: "[on | off]",
+    summary:
+      "what you may want to say next, in grey in the empty line: one request more after each task",
+    run: (desk, words) => guess(desk, words),
   },
   {
     name: "vim",

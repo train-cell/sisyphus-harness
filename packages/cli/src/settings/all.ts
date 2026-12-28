@@ -34,6 +34,7 @@ const TERMINAL_WORDS: Readonly<Record<keyof TerminalSettings, string>> = {
   details: "How much the lines of the interface tell: less or more",
   links: "File names in the changes are links: auto, on or off",
   vim: "The keys of vim in the line for words",
+  guess: "One request more after each task: what you may want to say next, in the empty line",
 };
 
 const LIMIT_WORDS: Readonly<Record<string, string>> = {
@@ -223,7 +224,12 @@ async function terminalSettings(appHome: string): Promise<Setting[]> {
     what: TERMINAL_WORDS[name],
     value: now[name] as JsonValue,
     from: written.has(name) ? TERMINAL_FILE : "default",
-    change: name === "details" ? "/details less, or /details more" : name === "vim" ? "/vim" : null,
+    change:
+      name === "details"
+        ? "/details less, or /details more"
+        : name === "vim" || name === "guess"
+          ? `/${name}`
+          : null,
   }));
 }
 

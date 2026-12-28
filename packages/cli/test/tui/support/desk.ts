@@ -63,12 +63,15 @@ export class Opened {
       readonly model?: string;
       readonly pauses?: Pauses;
       readonly clock?: () => number;
+      /** As the screen of a terminal does, and `--plain` does not. */
+      readonly takesGuess?: boolean;
     } = {},
   ) {
     this.kernel = new KernelDoor(shop.env);
     // stands in: the screen of a person. `terminal.test.ts` has the real one, in a real terminal.
     const front: Front = {
       look: () => themeOf({ width: 80, colors: "none" }),
+      ...(given.takesGuess === undefined ? {} : { takesGuess: given.takesGuess }),
       ask: (shown, signal) => this.#ask(shown, signal),
       putBack: (text) => this.givenBack.push(text),
       toggleChanges: (path) => this.toggled.push(path),

@@ -75,6 +75,7 @@ export class Screen implements Front {
   readonly #tui: SafeTui;
   readonly #editor: Editor;
   readonly #line: MessageLine;
+  readonly takesGuess = true;
   readonly #transcript: Transcript;
   readonly #scroll: ScrollView;
   #desk: SeenDesk | null = null;
@@ -125,6 +126,8 @@ export class Screen implements Front {
         choice: () => this.#openChoice(),
         isWorking: () => this.#desk?.task != null,
         isVim: () => options.view.vim,
+        guess: () => options.view.guess,
+        dropGuess: () => this.#desk?.dropGuess(),
         stop: () => this.#stopTask(),
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
         toggleChanges: () => this.toggleChanges(null),

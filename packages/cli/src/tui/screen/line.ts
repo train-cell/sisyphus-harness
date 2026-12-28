@@ -6,6 +6,7 @@ import {
   type Focusable,
   type KeyId,
   matchesKey,
+  truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import type { Answering, Key } from "../answering.ts";
@@ -46,6 +47,10 @@ export interface KeyMeanings {
   earlier(): void;
   /** The person has the keys of vim in the line. */
   isVim?(): boolean;
+  /** What may stand in the empty line in grey, or null. Tab takes it. */
+  guess?(): string | null;
+  /** The person has gone on without it, or has taken it. */
+  dropGuess?(): void;
   /** Two Esc on an empty line, with nothing that works: what `/rewind` offers. Without it nothing opens. */
   rewind?(): void;
   say(text: string | null): void;
@@ -55,6 +60,10 @@ export interface KeyMeanings {
 
 /** A key that is held down comes again and again. It is meant once. */
 const SAME_PRESS_MS = 250;
+/** Behind the words, so that nobody has to guess what to do with them. */
+const TAKES = "· Tab takes it";
+/** In fewer columns nobody can read a guess. */
+const LEAST_GUESS = 20;
 /** What the list of offers takes: the same key as Tab. */
 const KEY_TAB = "\t";
 /** Two Esc this close, and no closer, are two presses: a person taps twice in about this time. */
@@ -113,8 +122,20 @@ export class MessageLine implements Component, Focusable {
     return this.#vimLine;
   }
 
+  /** The words that Tab takes now. Beside words, a task or a question there are none. */
+  get #guess(): string | null {
+    const isFree = !this.hasDraft && !this.#means.isWorking() && !this.capturesViewportInput;
+    return isFree ? (this.#means.guess?.() ?? null) : null;
+  }
+
   render(width: number): string[] {
     const lines = this.#editor.render(width);
+    const guess = this.#guess;
+    const [, empty = ""] = lines;
+    // Behind the cursor, which stands in the first column of the empty line.
+    const at = visibleWidth(empty.trimEnd()) + 1;
+    if (guess !== null && width - at > LEAST_GUESS)
+      lines[1] = `${empty.trimEnd()} ${this.#editor.borderColor(truncateToWidth(`${guess} ${TAKES}`, width - at))}`;
     const state = this.#vim?.state ?? null;
     if (state === null) return lines;
     // Which keys are commands now stands in the border, because the line looks the same for both.
@@ -129,6 +150,12 @@ export class MessageLine implements Component, Focusable {
 
   handleInput(data: string): void {
     this.#means.say(null);
+    const guess = this.#guess;
+    this.#means.dropGuess?.();
+    if (guess !== null && matchesKey(data, "tab")) {
+      this.#editor.setText(guess);
+      return;
+    }
     const question = this.#means.question();
     const choice = this.#means.choice();
     const isCancel = matchesKey(data, this.#keys.cancel as KeyId);

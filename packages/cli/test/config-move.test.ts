@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { unpack } from "../src/settings/moving.ts";
 import { cli } from "./support/terminal.ts";
 
 let room: string;
@@ -44,7 +45,7 @@ const from = (
   more: object = {},
 ) => cli(words, { env: { APP_HOME: home as string, HOME: user as string }, cwd: room, ...more });
 const pack = (...words: string[]) => from(old, me, ["config", "export", file(), ...words]);
-const unpack = (words: string[] = [], more: object = {}) =>
+const bringIn = (words: string[] = [], more: object = {}) =>
   from(fresh, other, ["config", "import", file(), ...words], more);
 
 /** A home that somebody has used for a while. */
@@ -141,7 +142,7 @@ describe("config import", () => {
       ["Write these 6 files?", "y"],
       ["Write these 2 too?", "y"],
     ];
-    const said = await unpack([], { isTerminal: true, replies });
+    const said = await bringIn([], { isTerminal: true, replies });
     expect(said.exit, said.err).toBe(0);
     expect(said.err).toContain('effect = "allow"');
     expect(has(fresh, "SOUL.md")).toBe("Μίλα απλά.\n");
@@ -165,13 +166,13 @@ describe("config import", () => {
       JSON.stringify({ [`${me}er/shop`]: ["x"], [me as string]: ["y"] }),
     );
     expect((await pack()).exit).toBe(0);
-    const waits = await unpack(["--yes", "--json"]);
+    const waits = await bringIn(["--yes", "--json"]);
     expect(waits.json()).toMatchObject({
       written: [],
       waiting: ["config/copies.json", "hooks/pre.sh"],
     });
-    expect((await unpack(["--rights"])).exit).toBe(2);
-    const said = await unpack(["--yes", "--rights"]);
+    expect((await bringIn(["--rights"])).exit).toBe(2);
+    const said = await bringIn(["--yes", "--rights"]);
     expect(said.out).toContain("hooks wait for your yes");
     expect(JSON.parse(has(fresh, "config/copies.json"))).toEqual({
       [`${me}er/shop`]: ["x"],
@@ -182,9 +183,9 @@ describe("config import", () => {
   it("a no to the rights leaves only those out, and a no to the words writes nothing at all", async () => {
     used();
     expect((await pack()).exit).toBe(0);
-    const none = await unpack([], { isTerminal: true, replies: [["Write these 6 files?", "n"]] });
+    const none = await bringIn([], { isTerminal: true, replies: [["Write these 6 files?", "n"]] });
     expect([none.exit, existsSync(at(fresh, "SOUL.md"))]).toEqual([4, false]);
-    const some = await unpack([], {
+    const some = await bringIn([], {
       isTerminal: true,
       replies: [
         ["Write these 6 files?", "y"],
@@ -200,15 +201,15 @@ describe("config import", () => {
   it("where nobody sits, --yes is for the words alone, and the rights need their own word", async () => {
     used();
     expect((await pack()).exit).toBe(0);
-    expect([(await unpack()).exit, existsSync(at(fresh, "SOUL.md"))]).toEqual([3, false]);
-    const words = await unpack(["--yes", "--json"]);
+    expect([(await bringIn()).exit, existsSync(at(fresh, "SOUL.md"))]).toEqual([3, false]);
+    const words = await bringIn(["--yes", "--json"]);
     expect(words.exit, words.err).toBe(0);
     expect(words.json()).toMatchObject({
       written: expect.arrayContaining(["SOUL.md", "config/terminal.json"]),
       waiting: ["config/rules.toml", "config/sandbox.json"],
     });
     expect(existsSync(at(fresh, "config/rules.toml"))).toBe(false);
-    const rights = await unpack(["--yes", "--rights", "--json"]);
+    const rights = await bringIn(["--yes", "--rights", "--json"]);
     expect(rights.json()).toMatchObject({
       written: ["config/rules.toml", "config/sandbox.json"],
       same: expect.arrayContaining(["SOUL.md"]),
@@ -220,7 +221,7 @@ describe("config import", () => {
     expect((await pack()).exit).toBe(0);
     put(fresh, "SOUL.md", "Μίλα επίσημα.\n");
     put(fresh, "instructions/mine.md", "Write short sentences.\n");
-    const said = await unpack(["--yes", "--json"]);
+    const said = await bringIn(["--yes", "--json"]);
     expect(said.json()).toMatchObject({ different: ["SOUL.md"], same: ["instructions/mine.md"] });
     expect(has(fresh, "SOUL.md")).toBe("Μίλα επίσημα.\n");
   });
@@ -250,7 +251,7 @@ describe("config import", () => {
         { path, text: "x" },
       ];
       writeFileSync(file(), JSON.stringify({ format: "harness-config", version: 1, files }));
-      const said = await unpack(["--yes", "--rights"]);
+      const said = await bringIn(["--yes", "--rights"]);
       expect([path, said.exit, existsSync(at(fresh, "SOUL.md"))]).toEqual([path, 2, false]);
     }
     for (const text of [
@@ -263,7 +264,7 @@ describe("config import", () => {
       '{"format":"harness-config","version":1,"files":[{"path":"skills/a.md","text":"a"},{"path":"skills/A.md","text":"b"}]}',
     ]) {
       writeFileSync(file(), text);
-      expect([text, (await unpack(["--yes"])).exit]).toEqual([text, 2]);
+      expect([text, (await bringIn(["--yes"])).exit]).toEqual([text, 2]);
     }
   });
 
@@ -275,18 +276,25 @@ describe("config import", () => {
       { path: "config/rules.toml", text: 'id = "a\u202eb"\u001b[2J\n' },
     ];
     writeFileSync(file(), JSON.stringify({ format: "harness-config", version: 1, files }));
-    const said = await unpack(["--yes", "--rights"]);
+    const said = await bringIn(["--yes", "--rights"]);
     expect(said.exit).toBe(6);
     expect(existsSync(join(room, "outside", "day"))).toBe(false);
     expect(said.err).toContain("leads out of");
     for (const sign of ["\u202e", "\u001b[2J"]) expect(said.err).not.toContain(sign);
   });
 
+  it("a file that comes to its place in the last moment is not written over", async () => {
+    put(fresh, "SOUL.md", "Μίλα επίσημα.\n");
+    const failed = await unpack(fresh as string, [{ path: "SOUL.md", text: "Μίλα απλά.\n" }]);
+    expect(failed).toEqual([{ path: "SOUL.md", why: expect.stringContaining("EEXIST") }]);
+    expect(has(fresh, "SOUL.md")).toBe("Μίλα επίσημα.\n");
+  });
+
   it("the file of the names that others may write is not taken, as with every setting", async () => {
     used();
     expect((await pack()).exit).toBe(0);
     chmodSync(at(fresh, "config"), 0o777);
-    const said = await unpack(["--yes", "--rights"]);
+    const said = await bringIn(["--yes", "--rights"]);
     expect([said.exit, existsSync(at(fresh, "config/rules.toml"))]).toEqual([6, false]);
   });
 });

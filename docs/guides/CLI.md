@@ -888,6 +888,14 @@ Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
 ([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
+### What you may want to say next: `/guess`
+
+`/guess` turns on a guess of your next message, and off again. It is off until you say so, because each one is a request more: after a task that ended well
+the model reads the conversation once more, without a tool, and its words stand in grey in the empty line. Tab takes them into the line, where you can change
+them. Every other key drops them, and nothing is sent by itself. The request is no part of the conversation. It is counted in the costs and in your limits as
+every other one is. A new task waits for none, and with `--plain` there are none, because there is no line in which they could stand. A guess that would be a
+command, a line for the shell or a file is not shown. The program remembers the setting in `config/terminal.json` as `"guess": true`.
+
 ### The keys of vim: `/vim`
 
 `/vim` turns the keys of vim in the line on, and the same word turns them off again. The program remembers it in `config/terminal.json` as `"vim": true`. You
@@ -987,7 +995,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim`, true or false |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |
