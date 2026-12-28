@@ -162,3 +162,13 @@ def test_a_finding_names_its_commit_and_the_commands_that_make_it_anew(place: Pl
     assert MINE not in "".join(
         one.read_text(encoding="utf-8") for one in (place.bench.folder / "b").iterdir()
     )
+
+
+def test_a_line_that_a_change_writes_a_second_time_is_read(place: Place) -> None:
+    """It stands in the own base already, far from the change. So it was neither new nor beside
+    something new, and it left."""
+    lines = [MINE, *(f"γραμμή {number}" for number in range(30))]
+    begins_on(place, {"docs/a.md": "\n".join(lines) + "\n"})
+    place.repo.commit({"docs/a.md": "\n".join([*lines, MINE]) + "\n"}, "Ένα")
+    code, told = asked(place, "a")
+    assert (code, kinds(told)) == (1, {("docs/a.md", 1, f"from before your changes: {KIND}")})

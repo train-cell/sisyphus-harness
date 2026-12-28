@@ -105,12 +105,14 @@ the kind. For something in a message you read the commit too. A database that th
 | --- | --- |
 | your names, your home folder, your computer | this computer |
 | your names and addresses in git | the settings of git, and your own commits |
+| the site behind your mail address (`git.my-company.gr`) | the same address. The sites where everybody has an address, such as Gmail, are not looked for, and neither is one that stands in the public release |
 | your projects and the titles of your notes | the kernel and your notes. What stands in the public release too is counted and not looked for. The kernel gives the 500 newest conversations: when you have more, the answer says that older projects were not looked for |
 | the secrets that you have stored | the kernel. This program never sees them |
 | your own words | `$APP_HOME/config/private-words.toml` |
 | keys, tokens, mail addresses, phone numbers, folders of people | the rules of the project itself, `policy/private-scan.toml` |
 
-A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. Not yet found: a `x` for `χ` and a `h` for `η` in one name (`Mixahlidou`), and a `ye` for `γε` (`Karayeorgou`).
+A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. So are a `x` for `χ`
+with a `h` for `η` (`Mixahlidou`), a `ye` for `γε` (`Karayeorgou`) and a `dh` for `δ` (`Dhimitriou`).
 
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
@@ -119,14 +121,17 @@ same, with signs in them that nobody sees, over a line end, in the old encodings
 each value is read for itself. An account that is made of the first letter of one name and of the other name (`gpapadopoulos`) is found too.
 
 What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, something too large,
-a line that is wrapped in too many ways. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
+a line that is wrapped in too many ways, something packed in the middle of another file, a patch of git for a file that is no text. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
 
 **What no program finds.** Read everything yourself before you send it. The command says this too, before the two commands:
 
 - a first name alone, a nickname, people who stand in none of your notes, projects or lists
-- a name, an account or a project of fewer than five letters. In your own list a short word is looked for
+- a name, an account or a project of fewer than five letters. In your own list a short word is looked for, and in a font, a picture or a program
+  from four letters on: three letters stand there by chance
 - a street, the number of a bank account, of an identity card or of a tax office
-- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32)
+- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32, base85)
+- a name as a list of numbers, as a program or a dump writes its bytes (`71, 105, 97, …`)
+- the private address of a computer in your home (`192.168.…`)
 - what can be seen on a picture or heard in a recording. Their hidden data is read, among it the place where a photo was taken, and the command names each one
   for you to look at
 

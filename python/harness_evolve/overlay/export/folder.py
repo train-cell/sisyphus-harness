@@ -49,6 +49,10 @@ def _found(reader: Reader, folder: Path) -> Iterator[Found]:
         if place.is_symlink():
             yield from reader.name(path)
             yield from reader.link(path, str(place.readlink()))
-        elif not place.is_dir():
+        elif place.is_dir():
+            # Of a folder with files each of them says the name.
+            if not any(place.iterdir()):
+                yield from reader.name(path)
+        else:
             yield from reader.name(path)
             yield from reader.file(path, place.read_bytes())
