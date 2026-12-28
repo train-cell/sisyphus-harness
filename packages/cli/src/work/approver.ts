@@ -73,6 +73,8 @@ export interface RunApproverOptions {
 const LOOK_EVERY_MS = 400;
 /** A question on a screen waits as long as somebody may be away from it. The limits of the run end it earlier. */
 const SITTING_MS = 4 * 3_600_000;
+/** The shortest life of a question in the kernel. */
+const SHORTEST_MS = 1_000;
 export const SAID_NO = "the person said no";
 const NOBODY = "nobody is here who could allow it";
 
@@ -133,6 +135,9 @@ export class RunApprover implements PersonApprover {
     const { sitting, tell, note, look, patienceMs } = this.#options;
     const isProven = mayAllow(sitting);
     if (!isProven && patienceMs === 0) {
+      // A person can have said yes before this program began, for example to the last question of a run that was cut off.
+      const given = await this.#yesFromBefore(question, signal);
+      if (given !== null) return given;
       note(look.warn(`? ${NOT_ALLOWED}: ${visible(question.summary)}`));
       // Nothing waits in the kernel for an answer that this run would not hear any more.
       return this.#here(question, signal, true);
@@ -177,12 +182,30 @@ export class RunApprover implements PersonApprover {
     }
   }
 
+  /**
+   * A yes to exactly this that nobody has used. Only the kernel can say whether one fits, and it is asked only when this run has one. When none
+   * fits, its question waits there for as short as a question can, and this waits with it: no run ends while one is open.
+   */
+  async #yesFromBefore(question: Question, signal: AbortSignal): Promise<Answer | null> {
+    const { system, run } = this.#options;
+    const { approvals } = await system.call("run.review", { run_id: run.run_id });
+    const isGiven = approvals.answers.some(
+      ({ status, used_at }) => status === "approved" && used_at === null,
+    );
+    if (!isGiven) return null;
+    const { approval } = await this.#create(question);
+    if (approval.status === "approved") return { yes: true, approvalId: approval.approval_id };
+    // intentionally ignored: it ends early when the run is stopped, and then nobody asks for an answer
+    await pause(SHORTEST_MS, null, { signal }).catch(() => null);
+    return null;
+  }
+
   /** The question as the kernel keeps it. When a person has said yes to exactly this and nobody has used it, that is what it gives. */
   async #create({ request, wallMs, background }: Question): Promise<ApprovalQuestion> {
     const { system, run, sitting, patienceMs } = this.#options;
     if (request === null) throw new Error("the kernel is asked about a command only");
     const { run_id, lease_epoch } = run;
-    const life_ms = Math.max(1_000, mayAllow(sitting) ? SITTING_MS : patienceMs);
+    const life_ms = Math.max(SHORTEST_MS, mayAllow(sitting) ? SITTING_MS : patienceMs);
     return system.call("trust.approval_create", {
       run_id,
       lease_epoch,

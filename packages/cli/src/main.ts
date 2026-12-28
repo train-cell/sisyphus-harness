@@ -13,7 +13,7 @@ import { nextStepOf } from "./kernel-start.ts";
 import { Output } from "./output.ts";
 import { lookOf } from "./show/look.ts";
 import { hasTerminal, tui } from "./tui/command.ts";
-import { VERSION } from "./version.ts";
+import { VERSION, versions } from "./version.ts";
 
 /** What a person can call. Only a list needs all of them. */
 const listed = async (): Promise<readonly Command[]> =>
@@ -68,7 +68,7 @@ async function beforeCommands(words: readonly string[], output: Output): Promise
     (word) => !["--json", "--jsonl", "--plain", "--no-banner"].includes(word),
   );
   if (first === "--version" || first === "-V") {
-    output.result({ name: BRAND.command, version: VERSION }, () => `${BRAND.command} ${VERSION}`);
+    output.result(output.form === "human" ? null : versions(), () => `${BRAND.command} ${VERSION}`);
     return EXIT.success;
   }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {

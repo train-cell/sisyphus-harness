@@ -56,3 +56,4 @@ SOFTWARE.
 | `docs/assets/banner.svg` | made for this project | MIT |
 | `docs/assets/social-preview.png` | made for this project | MIT |
 | `evals/experiments/*.csv` | made for this project | MIT |
+| `packaging/tests/ledgers/*.sqlite.gz` | made for this project | MIT |

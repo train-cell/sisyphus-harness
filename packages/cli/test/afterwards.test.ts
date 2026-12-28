@@ -50,6 +50,25 @@ describe("resume", () => {
     expect(told.out).toContain("taken over by another worker 1 time");
   });
 
+  it("uses a yes that the person gave while nobody worked on the run, and only for that command", async () => {
+    const again = [bash("touch y", "c2"), bash("touch x", "c3"), bash("touch x", "c4")];
+    await shop.scene([bash("touch x"), ...again, says(text("Έγινε."))]);
+    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
+    const given = await shop.cli(["approve", await shop.questionCode(), "--yes"]);
+    expect(given.exit).toBe(0);
+    const done = await shop.cli(["resume", run_id]);
+    // Nobody sits here, and the yes was for one command, once: the other one and the second time stay refused.
+    expect([existsSync(shop.inProject("x")), existsSync(shop.inProject("y"))]).toEqual([
+      true,
+      false,
+    ]);
+    expect(done.err).toContain("2 questions of this run had no answer");
+    const answers = async () => (await shop.at.system.call("run.review", { run_id })).approvals;
+    expect((await answers()).answers.filter(({ used_at }) => used_at !== null)).toHaveLength(1);
+    // Nothing goes on waiting for a person when nobody hears the answer any more.
+    await expect.poll(async () => (await answers()).questions, { timeout: 5_000 }).toEqual([]);
+  });
+
   it("writes down one more decision when the person names another model on the way", async () => {
     const server = await shop.scene([bash("touch x"), says(text("Το άλλαξα."))]);
     const models = ["replay-model", "larger"].map((id) => ({ id, context_window: 128_000 }));

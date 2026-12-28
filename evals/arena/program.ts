@@ -1,8 +1,8 @@
 /** Which program works in an attempt. A run whose program has changed since it began must not go on: its attempts would be of two versions. */
 import { execFile } from "node:child_process";
 import { createHash, type Hash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { kernelBinary } from "../../packages/cli/src/kernel.ts";
@@ -20,12 +20,35 @@ const IS_NO_PROGRAM = /(?:^|\/)tests?\/|^(?!defaults\/).*\.md$/u;
 /** What the kernel starts, from the folder in which it lies itself. */
 const BESIDE_THE_KERNEL = ["harness-code", "harness-sandbox-bridge"];
 
-/** The names of its files, below the checkout. */
-export async function filesOfProgram(env: NodeJS.ProcessEnv): Promise<readonly string[]> {
+/** Only an installed program has it (packaging/contents.py). Nobody works on that one, so all of its files are the program. */
+const OF_A_RELEASE = "release.json";
+/** What Python and a library write beside the code while the program works. */
+const IS_WRITTEN_LATER = /(?:^|\/)(?:__pycache__|\.cache)\//u;
+
+/** The names of its files, below the checkout or below the folder of the installation. */
+export async function filesOfProgram(
+  env: NodeJS.ProcessEnv,
+  root: string = ROOT,
+): Promise<readonly string[]> {
+  if (existsSync(join(root, OF_A_RELEASE))) return filesOfRelease(root);
   const words = ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...PLACES];
-  const { stdout } = await promisify(execFile)("git", words, { cwd: ROOT, env, maxBuffer: MOST });
+  const { stdout } = await promisify(execFile)("git", words, { cwd: root, env, maxBuffer: MOST });
   const names = [...new Set(stdout.split("\0"))];
   return names.filter((name) => name !== "" && !IS_NO_PROGRAM.test(name)).sort();
+}
+
+function filesOfRelease(root: string): readonly string[] {
+  const below = (place: string): string[] => {
+    const at = join(root, place);
+    if (!existsSync(at)) return [];
+    if (!statSync(at).isDirectory()) return [place];
+    return readdirSync(at, { recursive: true, withFileTypes: true })
+      .filter((one) => one.isFile())
+      .map((one) => relative(root, join(one.parentPath, one.name)));
+  };
+  return [OF_A_RELEASE, ...PLACES.flatMap(below)]
+    .filter((name) => !IS_NO_PROGRAM.test(name) && !IS_WRITTEN_LATER.test(name))
+    .sort();
 }
 
 /** One digest over its files, its kernel with the programs beside it, and the version of Node.js. */

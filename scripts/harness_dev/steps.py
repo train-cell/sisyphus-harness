@@ -210,7 +210,9 @@ def step_lint_python(context: Context) -> Outcome:
 
 
 def step_types_python(context: Context) -> Outcome:
-    return command(context, "types-python", tool("mypy", "python", "scripts"))
+    # The files of the release are no package: they run from their own folder, with its own path.
+    release = tool("mypy", "--config-file", "packaging/mypy.ini", "packaging")
+    return in_order(context, "types-python", tool("mypy", "python", "scripts"), release)
 
 
 def step_types_typescript(context: Context) -> Outcome:

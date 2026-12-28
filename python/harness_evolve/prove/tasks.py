@@ -143,7 +143,8 @@ def batch_of(app_home: Path, split: str, name: str, count: int) -> Path:
         capture_output=True, text=True, timeout=MAKING_SECONDS, check=False,
     )  # fmt: skip
     if done.returncode != 0:
-        raise EvolveFailure("ERR_BATCH", f"no {split} tasks: {done.stderr.strip()[-300:]}")
+        # The reason stands at the beginning, and the names of the tasks after it.
+        raise EvolveFailure("ERR_BATCH", f"no {split} tasks: {done.stderr.strip()[:400]}")
     # There whole or not at all, also after a kill.
     beside.rename(batch)
     return root

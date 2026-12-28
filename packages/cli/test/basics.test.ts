@@ -166,6 +166,10 @@ describe("the program", () => {
     expect((await cli(["--version", "--json"])).json()).toEqual({
       name: BRAND.command,
       version: "0.1.0",
+      json_output: "1.0",
+      plugin_sdk: "0.1.0",
+      plugin_protocol: "1.0",
+      deprecated: [],
     });
   });
 

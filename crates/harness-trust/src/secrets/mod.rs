@@ -4,6 +4,8 @@
 pub mod broker;
 #[cfg(unix)]
 mod git;
+#[cfg(debug_assertions)]
+mod memory;
 mod store;
 #[cfg(unix)]
 mod vault;
@@ -11,8 +13,10 @@ mod webhook;
 
 #[cfg(unix)]
 pub use git::of_git;
+#[cfg(debug_assertions)]
+pub use memory::MemoryStore;
 pub(crate) use store::needed;
-pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
+pub use store::{Inside, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
 #[cfg(unix)]
 pub use vault::{Cost, VaultStore};
 pub use webhook::{SignedWebhook, verify_webhook};
@@ -53,11 +57,6 @@ impl Secret {
                 "a secret is one line of 8 characters or more, without spaces around it",
             ))
         }
-    }
-
-    /// The same secret once more, for the broker. It is cleared by itself.
-    fn again(&self) -> Self {
-        Self(self.0.clone())
     }
 
     /// The bytes, for this crate only.

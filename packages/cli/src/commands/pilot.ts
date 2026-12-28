@@ -8,6 +8,7 @@ import type { Command, Invocation } from "../command.ts";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { count, type Look, table, wrapped } from "../show/look.ts";
+import { needsExperiments } from "../trials/checkout.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
 
 export const evalPilot: Command = {
@@ -72,6 +73,7 @@ interface Story {
 }
 
 async function pilot({ given, io, output, look }: Invocation): Promise<ExitCode> {
+  needsExperiments();
   const [name = ""] = given.places;
   const out = textOf(given, "out");
   const args = ["-m", "harness_experiments.pilot", "run", name];

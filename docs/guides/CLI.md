@@ -220,7 +220,8 @@ A tool server that is a program on this computer starts only with your yes, and 
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
-60 minutes when you name no number:
+60 minutes when you name no number. A yes that you gave while a run was cut off counts when it goes on with `resume`, once and for that
+command:
 
 ```bash
 sisyphus run --detach --wait-minutes 30 "Bring the dependencies up to date"
@@ -531,6 +532,31 @@ sisyphus run --json --mode plan "List the TODO comments" > result.json
 sisyphus watch last --jsonl --after 0
 sisyphus history --json --limit 5
 ```
+
+### Versions, and what goes away
+
+`sisyphus --version --json` names the version of each thing that another program can rely on: the program (`version`), everything that
+`--json` and `--jsonl` write (`json_output`), the kit for plugins (`plugin_sdk`), and the protocol that a plugin names in `compatibility`
+(`plugin_protocol`). They move apart from each other. In `json_output` the second number grows with a new member, and the first one when a member
+goes or says something else.
+
+What will go is announced first, in the field `deprecated` of the same answer and in [CHANGELOG.md](../../CHANGELOG.md), and works on for two
+more minor versions at least. Today the list is empty. This is how one entry would look, for an option `--count N` of `history` that is
+renamed to `--limit N` (an example, there was never such an option):
+
+```json deprecated
+[
+  {
+    "what": "history --count N",
+    "since": "0.4.0",
+    "until": "0.6.0",
+    "instead": "history --limit N"
+  }
+]
+```
+
+Versions 0.4 and 0.5 take both names, and 0.6 may be without the old one. The changelog of 0.4.0 says the same in a sentence: "`history --count N` is now
+`history --limit N`. The old name works until 0.6.0." A script that reads `deprecated` once a week hears of it in time.
 
 | Code | Meaning |
 |---|---|
@@ -1194,7 +1220,8 @@ sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
 It needs the Python environment of the checkout. It shows for each task who solved it, the tokens, the cost and the time, and the bounds
 of the difference. It names no winner: that takes a claim and a margin that were declared before the run.
 
-Five experiments about the harness itself have such a claim. They ask whether a check of the names in a task pays, how to show many
+Five experiments about the harness itself have such a claim. They, and the pilot below, need a git checkout of the harness: an installed
+program does not have them and says so. They ask whether a check of the names in a task pays, how to show many
 tools, whether to choose the model by the kind of task, how to search in the memory, and how many agents to use at once:
 
 ```bash
