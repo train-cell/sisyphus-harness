@@ -55,6 +55,7 @@ export class Meter {
         wire: () => attempt.wire(),
         http: () => attempt.http(),
         refused: () => attempt.refused(),
+        stoodBefore: () => attempt.stoodBefore(),
       };
     },
   });

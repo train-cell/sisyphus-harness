@@ -162,6 +162,8 @@ class TaskRun {
   readonly #repeats = new Repeats();
   readonly #refused: RefusedAnswers;
   readonly #journal: Journal;
+  /** The thinking that the provider has refused. The conversation goes on without it. */
+  readonly #notTaken = new Set<string>();
   #shared: SharedRetries;
   readonly #sizes = new Sizes();
   /** Messages that are in the record already when the loop takes them. */
@@ -550,6 +552,7 @@ class TaskRun {
         withPictures(this.#asWritten(all), forPicture !== null, (handles) =>
           this.#deps.store.bytes(handles),
         ),
+      notTaken: this.#notTaken,
       reader: () => this.#stopped.reader(turn),
       onStopped: () => this.#stopped.stopped(turn, this.#use),
       admit: async (weight) => {

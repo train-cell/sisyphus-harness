@@ -76,6 +76,7 @@ All but Anthropic speak the form of OpenAI, and each of them in its own way. Wha
 | Server | What is special |
 |---|---|
 | OpenAI | It alone gets the longest answer as `max_completion_tokens`, because its models that think do not take the older `max_tokens`. It is told not to keep the conversation (`store: false`). |
+| Anthropic | Its models sign their thinking for the place where it was made. In another place they refuse the whole request: after a conversation was made shorter, or in the next task of it, whose instructions are others. So each piece remembers what stood before it and goes back only behind the same (`bound.ts`). When a server refuses one all the same, the request goes out once more without it. |
 | Gemini | It signs each call and refuses the next step without the signature. The signature is kept with the call, also when another process goes on with the run. It gets neither `store` nor `prompt_cache_key`, which its page does not name. |
 | OpenRouter | It passes requests on to others. Marks for the cache go only to models of Anthropic, and an error in the middle of an answer counts as an error. |
 | Ollama | It gives several calls at once, each of them whole. |
@@ -99,6 +100,7 @@ in another way:
 The seven kinds of servers in the table above are played: they answer as their own pages and sources say (read on 2026-12-26), and the
 client that asks them is the real one. No page that was read says three things about Gemini, which are played all the same: where the
 signature stands in the form of OpenAI, that a field which it does not know is refused, and that thinking counts only into the whole.
+Anthropic is played after its page "Prefix checks on thinking blocks" (read on 2026-12-28).
 **No request of these tests went to a real provider**, because that costs money, and none to a model server that was running on the
 computer of the build. A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
 your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.

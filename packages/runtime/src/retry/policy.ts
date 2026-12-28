@@ -42,6 +42,13 @@ export interface AttemptFailure {
 const OVERLOADED: readonly number[] = [503, 529];
 const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
 
+/**
+ * What a provider says of thinking that it does not take back: it is bound to another conversation, its signature is not theirs, or it is not
+ * as it was (`providers/bound.ts`). The rest of the conversation is as good as before.
+ */
+const NOT_ITS_THINKING = /thinking[\s\S]*(?:bound to|signature|cannot be modified)/i;
+export const THINKING_NOT_TAKEN = "thinking_not_taken";
+
 /** How the receipt of a run names a failure that ended it. */
 const REASONS = {
   rate_limit: "provider_rate_limit",
@@ -89,6 +96,7 @@ export function classify(
   }
   if (OVERLOADED.includes(status)) return broken("overloaded");
   if (status >= 500) return broken("server_error");
+  if (status === 400 && NOT_ITS_THINKING.test(errorText)) return of(null, THINKING_NOT_TAKEN);
   return of(null, "provider_refused");
 }
 

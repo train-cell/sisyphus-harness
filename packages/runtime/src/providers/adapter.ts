@@ -14,6 +14,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
+import { type Tied, withBoundThinking } from "./bound.ts";
 import type { CredentialBroker } from "./credentials.ts";
 import { compatOf, habitsOf, withSignatures } from "./habits.ts";
 import {
@@ -63,6 +64,9 @@ export interface AdapterOptions {
   readonly now?: () => number;
 }
 
+/** The body as it leaves, and what stood before its answer where the thinking of the model is bound to it. */
+type Finished = Pick<Tied, "body"> & Partial<Tied>;
+
 interface DialectParts {
   readonly dialect: Dialect;
   readonly usageDialect: UsageDialect;
@@ -71,7 +75,7 @@ interface DialectParts {
   readonly headers: Readonly<Record<string, string>>;
   readonly reader: () => WireReader;
   /** What the server at this address wants to have changed in the body that the vendor client has written. */
-  readonly finish: (body: Body, request: ModelRequest, provider: string, host: string) => Body;
+  readonly finish: (body: Body, request: ModelRequest, provider: string, host: string) => Finished;
   readonly open: (
     model: ModelInfo,
     provider: string,
@@ -113,10 +117,11 @@ const OPENAI: DialectParts = {
   modelsPath: "models",
   headers: {},
   reader: () => new OpenAiWire(),
-  finish: (body, { model, context }, provider, host) =>
-    habitsOf(host).signsCalls
+  finish: (body, { model, context }, provider, host) => ({
+    body: habitsOf(host).signsCalls
       ? withSignatures(body, context, { provider: nameOf(provider), model: model.id })
       : body,
+  }),
   open: (model, provider, baseUrl, context, options) =>
     openAi.streamSimple(
       {
@@ -135,7 +140,7 @@ const ANTHROPIC: DialectParts = {
   modelsPath: "v1/models",
   headers: { "anthropic-version": "2023-06-01" },
   reader: () => new AnthropicWire(),
-  finish: (body) => body,
+  finish: (body, { context }) => withBoundThinking(body, context.messages),
   open: (model, provider, baseUrl, context, options) =>
     anthropic.streamSimple(
       {
@@ -186,11 +191,14 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     let admitted: Admitted | null = null;
     /** What pays for the request that has left, until the first piece of its answer. */
     let waiting: string | null = null;
+    let stoodBefore: string | null = null;
     /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
     const admit = async (written: unknown) => {
       // Both vendor clients stream, and one of them says so only after this.
       const whole: Body = { ...(written as Body), stream: true };
-      const body = parts.finish(whole, request, options.id, base.hostname);
+      const finished = parts.finish(whole, request, options.id, base.hostname);
+      const { body } = finished;
+      stoodBefore = finished.stoodBefore ?? null;
       const picture = request.model.mostTokensPerPicture ?? null;
       admitted = await request.admit(weightOf(body, picture));
       if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
@@ -242,6 +250,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       events,
       wire: () => reader.report(tooLarge),
       http: () => http,
+      stoodBefore: () => stoodBefore,
       // Budget that is still here at the end was for a request that a stop has kept from leaving.
       refused: () =>
         refused ??

@@ -103,6 +103,8 @@ export interface ModelAttempt {
   http(): HttpAnswer | null;
   /** Why the request was never sent: a rule of the runtime refused it, or somebody stopped it first. Known after the end of the stream. */
   refused(): { readonly code: string; readonly message: string } | null;
+  /** The name of all that the model has read before this answer, where thinking is bound to it (`bound.ts`). Null elsewhere. */
+  stoodBefore(): string | null;
 }
 
 export interface ProviderAdapter {
