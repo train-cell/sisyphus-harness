@@ -131,6 +131,61 @@ it("does not go around a proxy that says no, that is not there or that says noth
   }
 });
 
+it("gives a name that nobody here knows to a proxy that looks names up, for an https page and when the person has said so", async () => {
+  const { heard, proxy } = await proxyTo(await site(), "HTTP/1.1 200 OK\r\n\r\n", "220 ready");
+  const names = { "inside.example": PRIVATE, "shop.example": PUBLIC };
+  const { door, refused } = await doorWith(names, {
+    proxy: { ...proxy, takesNames: true },
+    mayReach: (target) => target !== "other.example:443",
+  });
+  await expect(firstWords(door, "unknown.example:443")).resolves.toBe("220 ready");
+  await expect(firstWords(door, "shop.example:443")).resolves.toBe("220 ready");
+  // What is known here is judged as always, nobody asks for a host without a yes, and a name of some inside goes nowhere.
+  for (const host of [
+    ...["inside.example", "other.example", "wiki", "wiki.corp", "db.internal", "nas.home.arpa"],
+    PRIVATE,
+  ])
+    await expect(firstWords(door, `${host}:443`), host).resolves.toBe("403");
+  // Without a certificate for the name, whatever stands behind it could answer: also a server inside.
+  await expect(get(door, "http://unknown.example/")).resolves.toMatchObject({ status: 403 });
+  expect(heard.map((head) => head.split("\r\n")[0])).toEqual([
+    "CONNECT unknown.example:443 HTTP/1.1",
+    `CONNECT ${PUBLIC}:443 HTTP/1.1`,
+  ]);
+  expect(refused).toHaveLength(8);
+  expect(refused.at(-1)?.reason).toMatch(/only an https page/);
+});
+
+it("says to whom it helps that the proxy could look a name up", async () => {
+  const { proxy } = await proxyTo(await site());
+  const behind = await doorWith({}, { proxy });
+  await get(behind.door, "http://unknown.example/");
+  expect(behind.refused).toMatchObject([{ reason: expect.stringMatching(/"names": "proxy"/) }]);
+  const free = await doorWith({}, {});
+  await get(free.door, "http://unknown.example/");
+  expect(free.refused).toMatchObject([{ reason: expect.not.stringMatching(/proxy/) }]);
+});
+
+it("asks nothing of a proxy that wants a password, and goes to this computer all the same", async () => {
+  const port = await site();
+  const { heard, proxy } = await proxyTo(port);
+  const { door, refused } = await doorWith(
+    { "shop.example": PUBLIC },
+    { proxy: { ...proxy, wantsPassword: true, takesNames: true } },
+  );
+  await expect(get(door, "http://shop.example/")).resolves.toMatchObject({ status: 403 });
+  await expect(firstWords(door, "unknown.example:443")).resolves.toBe("403");
+  await expect(get(door, `http://127.0.0.1:${port}/`)).resolves.toMatchObject({ status: 200 });
+  expect(heard).toEqual([]);
+  expect(refused).toMatchObject([
+    {
+      target: "shop.example:80",
+      reason: expect.stringMatching(/wants a password.*only the kernel/),
+    },
+    { target: "unknown.example:443", reason: expect.stringMatching(/wants a password/) },
+  ]);
+});
+
 it("waits neither for a proxy that says a letter now and then nor for one that never stops", async () => {
   const slow = await listening(
     createTcp((client) => {
