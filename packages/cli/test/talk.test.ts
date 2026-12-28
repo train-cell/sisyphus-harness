@@ -292,6 +292,26 @@ describe("the clipboard", () => {
     expect(sent).toHaveLength(3);
   });
 
+  it("gives the copy program none of the environment of this process, but its language", async () => {
+    const folder = join(shop.at.home, "copy-env");
+    mkdirSync(folder, { recursive: true });
+    const program = join(folder, "takes");
+    const place = join(folder, "taken");
+    writeFileSync(program, `#!/bin/sh\nenv > '${place}'\n`);
+    chmodSync(program, 0o700);
+    const name = "HARNESS_TEST_KEPT_OUT";
+    process.env[name] = `marker-${"ζ".repeat(3)}`;
+    try {
+      expect(await copied("Απάντηση", { program, env: {}, write: null })).toBe("program");
+    } finally {
+      delete process.env[name];
+    }
+    const seen = readFileSync(place, "utf8");
+    // Booleans only: a failing text assertion would print the environment of this process in full.
+    expect(seen.includes("LC_ALL=en_US.UTF-8")).toBe(true);
+    expect(seen.includes(name)).toBe(false);
+  });
+
   it("gets the last answer with /copy, and an earlier one with a number", async () => {
     await shop.scene([says(text("Πρώτη απάντηση.")), says(text(`Δεύτερη\u0007: ${STORED}`))]);
     const one = await screen();
