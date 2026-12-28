@@ -55,6 +55,13 @@ sisyphus run --mode ask "What is in this folder?"
 - **The key stands in no command.** `--key` takes only the name under which you keep it. Type the key itself when `key set` asks, or give it
   from a file with nothing else in it, so that it does not stay in the history of your terminal: `sisyphus key set local-8000-key < key.txt`. Nobody else may
   read that file (`chmod 600 key.txt`). Delete it afterwards.
+- **A password manager can keep it instead.** Name its program, and the kernel runs it when a request needs the key:
+  `sisyphus key command local-8000-key -- /opt/homebrew/bin/op read op://Private/local/key`. The program is named with its whole path, and no shell reads
+  the words behind it. It is a file that only you or the system can change, in
+  folders into which not everybody can write. It gets `HOME`, `USER`, `LOGNAME` and a plain `PATH`, has 30 seconds and prints
+  one line. The key stands in no file: it stays in the memory of the kernel for an hour, and then the program is asked again. A job at a set time never
+  starts it, because nobody is there whom it could ask: such a run uses what was printed before, or ends with the reason. `key status` says where a key
+  is from, `key set` puts a typed one in its place, and `key delete` forgets both.
 - **`models check` asks through the kernel**, because only the kernel has the key. It does that in a small run of its own, which has no tools. The nine checks are the
   same as above. The last one stays a ·: the kernel sends only the names that you have set up, so nobody sees what the server does with a wrong one.
 - **How much the model reads at once.** When nobody has said it, a run gives it 32,768 tokens ([source](../../packages/cli/src/work/provider.ts)). When the server says

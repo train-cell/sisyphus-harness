@@ -55,6 +55,7 @@ export type Around = Pick<
   | "staysHome"
   | "setOnce"
   | "waits"
+  | "servers"
 >;
 
 export interface HandsOptions {
@@ -321,6 +322,7 @@ export class KernelHands implements Hands {
       parts,
       allOff,
       staysHome,
+      servers,
       setOnce,
     } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
@@ -338,6 +340,7 @@ export class KernelHands implements Hands {
         ...(parts === undefined ? {} : { parts }),
         ...(allOff === undefined ? {} : { allOff }),
         ...(staysHome === undefined ? {} : { staysHome }),
+        ...(servers === undefined ? {} : { servers }),
         ...(setOnce === undefined ? {} : { setOnce }),
         // Whoever works in the conversation of the person is the one who answers them.
         aim: { aim, answersPerson: grant.run.session_id === lead.session_id },

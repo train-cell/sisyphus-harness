@@ -237,6 +237,12 @@ export async function fullCopy(
   }
 }
 
+interface ForParts {
+  readonly appHome: string;
+  readonly env: Env;
+  readonly note: (text: string) => void;
+}
+
 /** A copy that the command of the person has made ready, and what is in it although no commit has it. */
 export interface Ready {
   readonly folder: string;
@@ -252,12 +258,6 @@ export async function readyIn(
 ): Promise<Ready | null> {
   if ((await copyCommand(appHome, root, env)) === null) return null;
   return { folder, places: await leftOutIn(folder) };
-}
-
-interface ForParts {
-  readonly appHome: string;
-  readonly env: Env;
-  readonly note: (text: string) => void;
 }
 
 /**

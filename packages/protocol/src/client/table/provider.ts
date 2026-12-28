@@ -33,7 +33,7 @@ export interface ProviderAsked {
   readonly request_id: string;
 }
 
-const providerAsked = object<ProviderAsked>({ request_id: str });
+export const providerAsked = object<ProviderAsked>({ request_id: str });
 
 export interface ProviderRead {
   readonly run_id: string;
@@ -44,7 +44,7 @@ export interface ProviderRead {
   readonly stop?: boolean;
 }
 
-const providerRead = object<ProviderRead>({
+export const providerRead = object<ProviderRead>({
   run_id: contract("Id"),
   request_id: str,
   wait_ms: optional(int),
@@ -56,14 +56,14 @@ export interface ProviderHeader {
   readonly value: string;
 }
 
-const providerHeader = object<ProviderHeader>({ name: str, value: str });
+export const providerHeader = object<ProviderHeader>({ name: str, value: str });
 
 export interface ProviderFailed {
   readonly code: string;
   readonly message: string;
 }
 
-const providerFailed = object<ProviderFailed>({ code: str, message: str });
+export const providerFailed = object<ProviderFailed>({ code: str, message: str });
 
 export interface ProviderPiece {
   /** Null while there is no answer. */

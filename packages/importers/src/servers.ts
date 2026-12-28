@@ -4,7 +4,7 @@
  */
 import { isSecretName, type ServerSettings, settingsFrom } from "@harness/mcp";
 import { hasGap, looksRandom, withoutCredentials } from "./credentials.ts";
-import type { Source } from "./source.ts";
+import type { Note, Source } from "./source.ts";
 
 export interface FoundServer {
   readonly settings: ServerSettings;
@@ -21,6 +21,10 @@ export const SERVER_FILES: readonly (readonly [string, string])[] = [
   [".vscode/mcp.json", "servers"],
 ];
 type Members = { readonly [name: string]: unknown };
+
+/** What a reader has to know of the files with servers alone: which one is left out, and why. No value of a credential is among it. */
+export const serverNotes = (notes: readonly Note[], files: readonly string[]): readonly Note[] =>
+  notes.filter(({ path }) => files.some((file) => path === file || path.startsWith(`${file} (`)));
 
 export async function serversOf(
   source: Source,

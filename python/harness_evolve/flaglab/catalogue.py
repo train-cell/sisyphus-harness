@@ -64,7 +64,10 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
     ),
     **dict.fromkeys(("tools.note", "tools.past", "tools.recall"), _YOUR_MEMORY),
     **dict.fromkeys(
-        ("acp", "backend", "evolve", "gateway", "hooks", "learning", "record", "trust", "voice"),
+        (
+            *("acp", "backend", "evolve", "gateway", "hooks", "learning"),
+            *("mcp", "record", "trust", "voice"),
+        ),
         _ONLY_YOU,
     ),
 }

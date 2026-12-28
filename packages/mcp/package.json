@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sign-in": "./src/sign-in.ts"
   },
   "dependencies": {
     "@earendil-works/pi-mcp": "1.11.0",

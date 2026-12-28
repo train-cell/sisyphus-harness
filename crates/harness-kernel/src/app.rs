@@ -55,6 +55,8 @@ pub struct App {
     /// The same for a change of the core, which takes much longer. A person who installs a plugin does not wait for it.
     pub checking_core: Mutex<()>,
     pub flights: Flights,
+    /// Messages to servers of tools at which the owner has signed in.
+    pub messages: Flights,
     /// What the requests to models without a tokenizer file have in tokens.
     pub growth: Growth,
     pub instance_id: String,
@@ -177,6 +179,7 @@ impl App {
             checking: Mutex::default(),
             checking_core: Mutex::default(),
             flights: Flights::default(),
+            messages: Flights::default(),
             growth: Growth::default(),
             instance_id,
             troubles,

@@ -1,7 +1,7 @@
 /** The folder of a project as a person writes it into a settings file: with `~`, with a slash at its end, or by a link. */
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
-import { oneLine } from "@harness/tools";
+import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import { realAt } from "../look-at.ts";
 

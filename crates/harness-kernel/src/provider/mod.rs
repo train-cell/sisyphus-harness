@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::errors::{KernelError, Retry, short};
 use crate::workers::Workers;
 use harness_ledger::{Ledger, LedgerError, runs};
-use harness_trust::secrets::broker::{Broker, ProviderRequest, Receipt, Shown};
+use harness_trust::secrets::broker::{Broker, ProviderRequest, Receipt, ServerReceipt, Shown};
 use harness_trust::{Code, TrustError};
 use rand::random;
 use std::collections::{BTreeMap, VecDeque};
@@ -57,6 +57,38 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What is known of a request that has ended: numbers, and no content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ended {
+    pub status: u16,
+    pub request_bytes: u64,
+    pub answer_bytes: u64,
+    /// The request cannot have cost more than this. Zero for a message to a server of tools, which has no price.
+    pub most_micro_usd: u64,
+}
+
+impl From<Receipt> for Ended {
+    fn from(receipt: Receipt) -> Self {
+        Self {
+            status: receipt.status,
+            request_bytes: receipt.request_bytes,
+            answer_bytes: receipt.answer_bytes,
+            most_micro_usd: receipt.most_micro_usd,
+        }
+    }
+}
+
+impl From<ServerReceipt> for Ended {
+    fn from(receipt: ServerReceipt) -> Self {
+        Self {
+            status: receipt.status,
+            request_bytes: receipt.request_bytes,
+            answer_bytes: receipt.answer_bytes,
+            most_micro_usd: 0,
+        }
+    }
+}
+
 /// The head of an answer: its status and the headers that a caller needs.
 pub type Head = (u16, Vec<(String, String)>);
 
@@ -69,7 +101,7 @@ struct State {
     data: VecDeque<u8>,
     /// The beginning of an answer that refuses the request. The worker takes `data`, and this stays.
     refusal: Vec<u8>,
-    end: Option<(Instant, Result<Receipt, KernelError>)>,
+    end: Option<(Instant, Result<Ended, KernelError>)>,
     asked: Instant,
 }
 
@@ -91,7 +123,7 @@ pub struct Piece {
     pub head: Option<Head>,
     pub data: Vec<u8>,
     /// The end, when nothing more will come.
-    pub end: Option<Result<Receipt, KernelError>>,
+    pub end: Option<Result<Ended, KernelError>>,
 }
 
 impl Flight {
@@ -115,7 +147,7 @@ impl Flight {
     }
 
     /// Does the work of this request and keeps its end. It has one also when the work breaks down.
-    fn fly(&self, work: impl FnOnce(&Self) -> Result<Receipt, KernelError>) {
+    fn fly(&self, work: impl FnOnce(&Self) -> Result<Ended, KernelError>) {
         let place = Place(self);
         self.finish(work(self));
         drop(place);
@@ -206,7 +238,7 @@ impl Flight {
         Ok(())
     }
 
-    fn finish(&self, end: Result<Receipt, KernelError>) {
+    fn finish(&self, end: Result<Ended, KernelError>) {
         locked(&self.state).end = Some((Instant::now(), end));
         self.changed.notify_all();
     }
@@ -258,6 +290,12 @@ pub struct Flights(
     Mutex<BTreeMap<String, Arc<Flight>>>,
     Mutex<BTreeMap<String, Own>>,
 );
+
+/// What a thread does for its request: it sends it, and shows what comes.
+type Work = Box<
+    dyn FnOnce(&Http, &mut dyn FnMut(Shown) -> Result<(), TrustError>) -> Result<Ended, TrustError>
+        + Send,
+>;
 
 impl Flights {
     /// What each provider works on now, by its name. One without a request is not there.
@@ -354,9 +392,39 @@ impl Flights {
         let id = format!("req-{:032x}", random::<u128>());
         app.flights.keep_a_place(&id, &flight)?;
         // The place is there before the lock is given back, so nobody waits for a write of the ledger.
-        let begun = pay().and_then(|paid| Self::leave(app, &flight, http, paid));
+        let begun = pay().and_then(|(broker, request)| {
+            let work = move |http: &Http, show: &mut dyn FnMut(Shown) -> Result<(), TrustError>| {
+                broker.send(&request, http, show).map(Ended::from)
+            };
+            Self::leave(app, &flight, http, "provider", Box::new(work))
+        });
         if begun.is_err() {
             locked(&app.flights.0).remove(&id);
+        }
+        begun.map(|()| id)
+    }
+
+    /// Sends a message to a server of tools in the same way. These have a list of their own: a stream that a server keeps open takes no place
+    /// from the requests to a model.
+    pub fn begin_message(
+        app: &Arc<App>,
+        whose: (&str, i64),
+        server: &str,
+        http: Http,
+        work: impl FnOnce(
+            &Http,
+            &mut dyn FnMut(Shown) -> Result<(), TrustError>,
+        ) -> Result<ServerReceipt, TrustError>
+        + Send
+        + 'static,
+    ) -> Result<String, KernelError> {
+        let flight = Arc::new(Flight::new(server, whose, http.cord()));
+        let id = format!("msg-{:032x}", random::<u128>());
+        app.messages.keep_a_place(&id, &flight)?;
+        let work: Work = Box::new(move |http, show| work(http, show).map(Ended::from));
+        let begun = Self::leave(app, &flight, http, "server of tools", work);
+        if begun.is_err() {
+            locked(&app.messages.0).remove(&id);
         }
         begun.map(|()| id)
     }
@@ -367,7 +435,7 @@ impl Flights {
         let of_run = running().filter(|one| one.run_id == flight.run_id).count();
         if of_run >= MOST_OF_RUN || running().count() >= MOST {
             return Err(KernelError::paused(
-                "as many requests as the kernel allows wait for a provider now",
+                "as many requests as the kernel allows wait for an answer now",
             ));
         }
         forget_the_oldest(&mut all, &flight.run_id);
@@ -379,7 +447,8 @@ impl Flights {
         app: &Arc<App>,
         flight: &Arc<Flight>,
         http: Http,
-        (broker, request): (Broker, ProviderRequest),
+        what: &'static str,
+        work: Work,
     ) -> Result<(), KernelError> {
         let own = Arc::clone(flight);
         let own_app = Arc::clone(app);
@@ -387,7 +456,7 @@ impl Flights {
             .name("provider".to_owned())
             .spawn(move || {
                 own.fly(|own| {
-                    let sent = broker.send(&request, &http, &mut |shown| own.put(shown));
+                    let sent = work(&http, &mut |shown| own.put(shown));
                     let end = sent.map_err(|error| {
                         // A refusal comes before anything is sent, and it has a code of its own.
                         match error.code() {
@@ -395,7 +464,7 @@ impl Flights {
                             _ => error.into(),
                         }
                     });
-                    crate::logs::line(&own_app.home, &line_of(request.alias.as_str(), &end));
+                    crate::logs::line(&own_app.home, &line_of(what, &own.provider, &end));
                     end
                 });
             })
@@ -457,13 +526,13 @@ fn forget_the_oldest(all: &mut BTreeMap<String, Arc<Flight>>, run_id: &str) {
 }
 
 /// For the log: who was asked and how much, and nothing of what was said.
-fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
+fn line_of(what: &str, alias: &str, end: &Result<Ended, KernelError>) -> String {
     match end {
-        Ok(receipt) => format!(
-            "provider {alias} answered status={} sent_bytes={} got_bytes={} most_micro_usd={}",
-            receipt.status, receipt.request_bytes, receipt.answer_bytes, receipt.most_micro_usd
+        Ok(ended) => format!(
+            "{what} {alias} answered status={} sent_bytes={} got_bytes={} most_micro_usd={}",
+            ended.status, ended.request_bytes, ended.answer_bytes, ended.most_micro_usd
         ),
-        Err(error) => format!("provider {alias} gave no whole answer code={}", error.code),
+        Err(error) => format!("{what} {alias} gave no whole answer code={}", error.code),
     }
 }
 
