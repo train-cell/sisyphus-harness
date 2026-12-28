@@ -326,7 +326,13 @@ export function runContext(options: RunContextOptions): RunContext {
       // The request goes out all the same: the sizes are counted, and only the model knows its own limit.
       const isFull = room.left < 0;
       const full = `. With room for an answer it is larger than the window of the model (${window} tokens), so the model may refuse it`;
-      note(`the conversation could not be shortened (${compacted.code})${isFull ? full : ""}`);
+      // Nothing went wrong when a summary would have been as long as the words themselves.
+      const isShort =
+        compacted.code === "ERR_NO_GAIN" || compacted.code === "ERR_NOTHING_TO_COMPACT";
+      const why = isShort
+        ? "the conversation stays as it is: a summary of it would save nothing"
+        : `the conversation could not be shortened (${compacted.code})`;
+      note(`${why}${isFull ? full : ""}`);
     }
     try {
       const pinned = await readState();

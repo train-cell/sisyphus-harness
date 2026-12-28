@@ -171,8 +171,7 @@ export class View {
   }
 
   page(title: string, text: string): void {
-    this.#closeText();
-    this.#add({ kind: "page", title, text });
+    this.#addBefore({ kind: "page", title, text });
     this.onChange();
   }
 
@@ -181,14 +180,7 @@ export class View {
     const runId = this.runId ?? "";
     const old = this.blocks.findIndex((block) => block.kind === "changes" && block.runId === runId);
     if (old >= 0) this.blocks.splice(old, 1);
-    if (files.length > 0) {
-      const last = this.blocks.at(-1);
-      const isWriting = last?.kind === "text" && last.isOpen;
-      if (isWriting) this.blocks.pop();
-      this.#add({ kind: "changes", files, runId });
-      // The next piece of an open text belongs to it, so it has to stay the last one.
-      if (isWriting) this.blocks.push(last);
-    }
+    if (files.length > 0) this.#addBefore({ kind: "changes", files, runId });
     this.onChange();
   }
 
@@ -482,6 +474,15 @@ export class View {
   #dropText(): void {
     const last = this.blocks.at(-1);
     if (last?.kind === "text" && last.isOpen) this.blocks.pop();
+  }
+
+  /** What does not come from the run. The next piece of an open text belongs to it, so that stays the last one and in one piece. */
+  #addBefore(block: NewBlock): void {
+    const last = this.blocks.at(-1);
+    const isWriting = last?.kind === "text" && last.isOpen;
+    if (isWriting) this.blocks.pop();
+    this.#add(block);
+    if (isWriting) this.blocks.push(last);
   }
 
   #add(block: NewBlock): Block {

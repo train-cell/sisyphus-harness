@@ -25,6 +25,7 @@ import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { retry, rewindHere } from "./once-again.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
 export interface Slash {
@@ -207,6 +208,18 @@ export const SLASH: readonly Slash[] = [
     takes: "[RUN] [--turn N]",
     summary: "try another way from an earlier turn",
     run: (desk, words) => acts.forkOf(desk, words),
+  },
+  {
+    name: "rewind",
+    takes: "[--turn N] [--yes]",
+    summary: "the files as they were before the task on the screen",
+    run: rewindHere,
+  },
+  {
+    name: "retry",
+    takes: "[--yes | --keep]",
+    summary: "the same words once more, from before the task on the screen",
+    run: retry,
   },
   {
     name: "status",

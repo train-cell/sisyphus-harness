@@ -120,6 +120,15 @@ describe("the view of a run", () => {
     expect(view.context).toEqual({ used: 3_100, window: 10_000 });
   });
 
+  it("puts a page that the person opens above the answer that is being written, which stays in one piece", () => {
+    const [view, ev] = [begun(), told()];
+    view.show(ev("token_delta", { text: "Η μισή " }));
+    view.page("context", "αριθμοί");
+    view.show(ev("token_delta", { text: "απάντηση" }));
+    const last = view.blocks.slice(-2).map((block) => ("text" in block ? block.text : block.kind));
+    expect(last).toEqual(["αριθμοί", "Η μισή απάντηση"]);
+  });
+
   it("does not call a cost known that nobody has told", () => {
     const [view, ev] = [begun(), told()];
     const use = usage(10, 1, { cost_usd: null, cost_source: "provider_usage" });

@@ -77,7 +77,7 @@ export async function compact(desk: Desk): Promise<void> {
   if (sessionId === null || (desk.task === null && desk.view.runId === null))
     return desk.say(words.nothing);
   await new ShortenWishes(await desk.kernel.system(), sessionId).ask(randomUUID());
-  desk.say(words.asked);
+  desk.view.note(words.asked);
 }
 
 /** Words of the record and not of the screen, which cuts what is long. */
@@ -91,7 +91,8 @@ export async function copy(desk: Desk, [typed = "1"]: Words): Promise<void> {
   const answer = answers[back - 1];
   if (answer === undefined)
     return desk.say(answers.length === 0 ? words.none : words.only(answers.length));
-  desk.say(words[await desk.copy(answer)]);
+  const how = await desk.copy(answer);
+  desk.view.note(words[how], how === "program" || how === "terminal" ? "quiet" : "warn");
 }
 
 const COPY = {
@@ -185,7 +186,7 @@ export async function effort(desk: Desk, [word]: Words): Promise<void> {
   const model = desk.facts?.model;
   if (model == null) return desk.say(desk.facts?.modelProblem ?? "no model is chosen yet");
   if (word === undefined)
-    return desk.say(
+    return desk.view.note(
       effortWords(model, desk.choices.effort) ??
         `nobody has said that ${model.name} takes an effort`,
     );
@@ -197,7 +198,7 @@ export async function effort(desk: Desk, [word]: Words): Promise<void> {
     wanted === undefined
       ? "with the effort that the profile of the model says for the kind of task"
       : (note ?? `with the effort ${wanted}`);
-  desk.say(`the next tasks here are done ${how}${costOf(desk, "effort", model)}`);
+  desk.view.note(`the next tasks here are done ${how}${costOf(desk, "effort", model)}`);
 }
 
 export async function prefer(desk: Desk, [word]: Words): Promise<void> {
@@ -342,7 +343,9 @@ export async function goTo(desk: Desk, typed: string): Promise<void> {
 export async function name(desk: Desk, typed: string): Promise<void> {
   if (typed !== "") await desk.setName(typed === "--remove" ? null : typed);
   const now = desk.place?.name ?? null;
-  desk.say(now === null ? "this conversation has no name" : `this conversation is called ${now}`);
+  desk.view.note(
+    now === null ? "this conversation has no name" : `this conversation is called ${now}`,
+  );
 }
 
 export async function newConversation(desk: Desk): Promise<void> {

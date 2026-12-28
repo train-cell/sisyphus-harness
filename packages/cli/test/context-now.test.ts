@@ -99,7 +99,7 @@ describe("/context and /compact in the interface", () => {
     await one.desk.submit("Και πάλι;");
     await ended(one, 3);
     expect(one.lines.join("\n")).toMatch(
-      /the conversation (?:was shortened|could not be shortened)/u,
+      /the conversation (?:was shortened|stays as it is: a summary of it would save nothing)/u,
     );
   });
 });

@@ -93,7 +93,7 @@ export async function followerOf(
 }
 
 /** The run with which a task began. Everything that was done for the task stands below it: whoever took it over, and every agent. */
-async function firstOf(kernel: Pick<KernelClient, "call">, run: Run): Promise<Run> {
+export async function firstOf(kernel: Pick<KernelClient, "call">, run: Run): Promise<Run> {
   let at = run;
   while (at.parent_run_id !== undefined)
     at = await kernel.call("run.get", { run_id: at.parent_run_id });

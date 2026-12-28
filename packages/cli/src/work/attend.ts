@@ -180,6 +180,7 @@ export async function oneRun(
   const { note } = around;
   const asked = new AbortController().signal;
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
+  if (model.hint !== null && job.after === null) note(model.hint);
   for (const text of model.notes) note(text);
   const setup = await readProject(contract.project.root);
   const { own } = around;

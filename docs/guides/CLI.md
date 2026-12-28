@@ -543,6 +543,15 @@ kept in `config/names` of the app folder, in a file that only you can read.
 `/session holiday plan` goes on with another conversation, by its name or by the beginning of its ID (`/sessions` shows both). While a task works
 here, stop it first with `/stop`, or let it work on in the background.
 
+### Back, and once more: `/rewind`, `/retry`
+
+`/rewind` names the files that the task on the screen has changed, and changes nothing yet. `/rewind --yes` brings them back as they were before
+it, and `--turn N` from turn N on. It is the command `rewind`, with [the same limits](#bring-back-what-the-harness-changed).
+
+`/retry` sends the same words once more, from before that task. The first try stays in the conversation in which it was, and the model does not
+hear of it. When the first try has changed files, they are named first: `/retry --yes` brings them back and begins, `/retry --keep` begins with the
+files as they are.
+
 ### An answer or the whole talk outside of the screen: `/copy`, `/export`
 
 `/copy` puts the last answer into the clipboard, whole and without the breaks of the screen, and `/copy 2` the one before it. At a Mac the

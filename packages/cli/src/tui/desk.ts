@@ -332,6 +332,11 @@ export class Desk {
     else this.say("the task has read it already");
   }
 
+  /** Words of the person for a task, and never the name of a command. */
+  begin(goal: string): Promise<void> {
+    return this.#begin(goal, true);
+  }
+
   /** `isAgain`: nobody has typed the words now, so they never go back into the line, where the person may be writing others. */
   async #begin(goal: string, isAgain = false): Promise<void> {
     if (this.facts?.model == null) {

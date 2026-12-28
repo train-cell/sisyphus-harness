@@ -126,7 +126,7 @@ interface Most {
 /** Says the most that it can use. A model that is paid, or that works on another computer, begins only after a yes. */
 async function consent(
   { given, io, output, look }: Invocation,
-  { name, info, isLocal, notes }: KnownModel,
+  { name, info, isLocal, notes, hint }: KnownModel,
   { tokens, seconds, exercises, mostDollars }: Most,
 ): Promise<void> {
   const cost = info.price === null ? null : mostCost(tokens, info.price);
@@ -139,6 +139,7 @@ async function consent(
     `${name} gets up to ${exercises} exercises.`,
     `At most ${count(tokens, "token")} and ${mostTime(seconds)}. A good model needs far less.`,
     ...(limit === null ? [] : [`At most ${dollars(limit)}, by the price of ${info.price?.asOf}.`]),
+    ...(hint === null ? [] : [hint]),
     ...notes,
   ];
   output.note(lines.join("\n"));

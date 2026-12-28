@@ -200,6 +200,18 @@ describe("what a model takes", () => {
   });
 });
 
+describe("a model of which nobody has said how much it reads", () => {
+  it("is told once in a conversation, with the way to say it", async () => {
+    await thinker({ context_window: null });
+    const way = "models add far thinker --window N";
+    const first = await shop.cli(["run", "--mode", "plan", "Τι κάνει;"]);
+    expect(first.err.replace(/\s+/gu, " ")).toContain(way);
+    const next = await shop.cli(["run", "--continue", "Και τώρα;"]);
+    expect(next.exit, next.err).toBe(0);
+    expect(next.err).not.toContain("nobody has said how much");
+  });
+});
+
 describe("/effort and /model in the interface", () => {
   const ended = (one: Opened, count: number) =>
     until(() => one.desk.task === null && one.of("receipt").length === count);
