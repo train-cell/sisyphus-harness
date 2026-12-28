@@ -61,6 +61,7 @@ it("lists every flag of the program, all off", async () => {
     "tools.deferral",
     "tools.grown",
     "tools.helper",
+    "tools.long_commands",
     "tools.note",
     "tools.past",
     "tools.recall",
