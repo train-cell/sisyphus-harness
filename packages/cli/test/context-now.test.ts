@@ -6,6 +6,7 @@ import { args, call, calls, closeReplays, says, text } from "../../runtime/test/
 import { writePng } from "../../tools/src/files/picture/png.ts";
 import { type ContextNow, contextNowText } from "../src/show/context-now.ts";
 import { plainLook } from "../src/show/look.ts";
+import { twoModels } from "./support/two-models.ts";
 import { Workshop } from "./support/workshop.ts";
 import { Opened, until } from "./tui/support/desk.ts";
 
@@ -93,6 +94,39 @@ describe("context", () => {
     for (const line of greek.split("\n")) expect([...line].length).toBeLessThanOrEqual(40);
     // A model whose window nobody has said.
     expect(contextNowText({ ...full, window: null, free: 0 }, look)).toContain("not known");
+  });
+
+  it("adds up to the window also in a fork, which has the words of the conversation before it", async () => {
+    await shop.scene([says(text("Ένα.")), says(text("Δύο.")), says(text("Τρία."))]);
+    expect((await shop.cli(["run", "Πρώτο"])).exit).toBe(0);
+    expect((await shop.cli(["run", "--continue", "Δεύτερο"])).exit).toBe(0);
+    const [{ session_id: first = "", run_id: last = "" } = {}] = (
+      await shop.at.system.call("run.list", { origin_id: "user", limit: 1 })
+    ).runs;
+    const forked = await shop.cli(["fork", last, "--json"]);
+    expect(forked.exit, forked.err).toBe(0);
+    const { session_id } = forked.json() as { session_id: string };
+    expect(session_id).not.toBe(first);
+    expect((await shop.cli(["run", "--session", session_id, "Τρίτο"])).exit).toBe(0);
+    const found = await now();
+    expect(found.session_id).toBe(session_id);
+    expect(found.window).not.toBeNull();
+    const sum = found.parts.reduce((all, { tokens }) => all + tokens, 0);
+    expect(Math.abs(sum + found.answer + found.free - (found.window ?? 0))).toBeLessThanOrEqual(
+      found.parts.length,
+    );
+  });
+
+  it("adds up to the window of the model that a run names, when it is not the one of the conversation", async () => {
+    await twoModels(shop, [says(text("Ένα."))], [says(text("Δύο."))]);
+    expect((await shop.cli(["run", "Πρώτο"])).exit).toBe(0);
+    expect((await shop.cli(["run", "--model", "large/replay-model", "Δεύτερο"])).exit).toBe(0);
+    const found = await now();
+    expect(found.window).toBe(64_000);
+    const sum = found.parts.reduce((all, { tokens }) => all + tokens, 0);
+    expect(Math.abs(sum + found.answer + found.free - 64_000)).toBeLessThanOrEqual(
+      found.parts.length,
+    );
   });
 
   it("does not offer /compact for the rules, which it cannot make shorter", () => {
