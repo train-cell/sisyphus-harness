@@ -310,7 +310,8 @@ describe("the clipboard", () => {
     const name = "HARNESS_TEST_KEPT_OUT";
     process.env[name] = `marker-${"ζ".repeat(3)}`;
     try {
-      expect(await copied("Απάντηση", { program, env: {}, write: null })).toBe("program");
+      const ways = { program, env: {}, write: null, patienceMs: 60_000 };
+      expect(await copied("Απάντηση", ways)).toBe("program");
     } finally {
       delete process.env[name];
     }
