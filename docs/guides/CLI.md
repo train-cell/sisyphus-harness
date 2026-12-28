@@ -378,11 +378,13 @@ everything that changes something is asked about, whatever a rule allows, and th
 
 **Always for commands like this.** At a question about a command there can be a third answer: `a` (`always`, or `πάντα`). It gives no yes yet. It shows
 the rule that it would write into `config/rules.toml`, line by line, and asks once more. After that the task goes on, and such a command asks no
-more, in every project of yours and in tasks that may change files (`accept-edits`, `worktree`). What it allows still runs in the sandbox. The kind is
-narrow: `make docs` is that one job and nothing behind it, `cargo fmt --all` is `cargo fmt` with other words, but with no option that leads to other
-settings or folders. There is no third answer where one line could not say what else would be allowed: more than one command, a shell, a script by its
-path, a program that starts others, deletes, fetches or installs. It is not there in the mode `ask`, for a job in the background, or for what only you may
-allow each time, such as a push, and it is never there for a model, an editor or a phone. `rules` lists these rules, their names begin with
+more, in every project, also one that you clone tomorrow, and in tasks that may change files (`accept-edits`, `worktree`). What it allows still runs in the
+sandbox. The kind is narrow: it is exactly the command, word for word, so after `eslint src` another folder asks again. Only behind `git add`, `git commit`,
+`cargo fmt`, `ruff check`, `ruff format` and `black` may other words follow, and the question names the options with which they ask all the same.
+What a project has behind the words, such as the script of `npm run build`, can change, and nobody asks about that. There is no third answer where one line
+could not say what else would be allowed: more than one command, a shell, a script by its path, a program that starts others, deletes, fetches or installs. It
+is not there in the mode `ask`, for a job in the background, or for what only you may allow each time, such as a push, and it is never there for a model, an
+editor or a phone. `rules` lists these rules, their names begin with
 `always-`, and `rules withdraw ID` takes one back:
 
 <!-- check: help only a person at a terminal can say yes -->

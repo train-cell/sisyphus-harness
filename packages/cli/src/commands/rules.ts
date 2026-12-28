@@ -102,7 +102,7 @@ export const rulesAllow: Command = {
   options: { project: { type: "string", short: "C" } },
   summary: "allow commands like this one from now on, after you have seen the rule",
   help: `COMMAND is one command in quotes, as "make docs". It shows the rule that it would write into your ${FILE}, and asks. Such a rule counts in every
-project of yours, in tasks that may change files, and what it allows still runs in the sandbox. What only you may allow each time, such as a
+project, in tasks that may change files, and what it allows still runs in the sandbox. What only you may allow each time, such as a
 push, still asks you. The same yes is there while a task asks: the answer a. Only you can say it, so it needs a terminal.
 
   -C, --project DIR   the project in which the command is judged (the folder you are in)`,
