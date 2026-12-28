@@ -88,15 +88,19 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `red_first` | At least one of them fails without the change, in an assertion. Only when the old code cannot begin it, because it uses something new, the functions without anything in them are asked instead. An error that ends it there is a no too when the test also notices a small mistake: that is how a repair of code looks that broke off |
 | `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file and drawn by lot when there are more, without the tests that a file of Rust can hold itself: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. And it is to say no again: a few of the noticed mistakes, drawn by lot, come once more later, and the same test has to say no to the same one. When one no does not come again, all others have to. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version, both times that this one comes |
-| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted |
+| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted. When no old test works behind the wall, or, for a change of old files, none in the files that know most of the changed code, nothing old speaks about the change, and this is a no |
 | `report` | The reports of the tests can be believed. See below |
 | `tested_tree` | After all of this the files are still the ones that were sent |
 
 The receipt names the commit that the change was judged on. A receipt without one counts for nothing. It also says what the judge has not seen:
 
+- `judged` counts the old tests that work behind the wall. Together with `not_judged` that says how much stands behind `nothing_lost`: in a change of one
+  file of `packages/cli`, on 2026-12-28, more than half of the 8,577 old tests in TypeScript did not work there.
+- `near_not_judged` names at most six files of old tests: those that know most of the changed code and of which not every test could be judged. `REVERT.md` has one
+  command that runs them outside of the wall. Run it before you say yes, and once more after the merge.
 - `not_judged` counts the tests that work neither on the old code nor on the new one behind the wall: they open a port, ask for the list of
   processes, start a sandbox of their own, need a browser, write beside the code, read what a change is measured with, or wait for something that
-  never comes there. The first 200 are named.
+  never comes there. The first 200 are named, those of the near files before all others.
 - `not_run` names the languages that the change does not touch, with the number of their test files.
 - `not_noticed` names each place in the new lines where a small mistake was noticed by no new test. It also names the files in which nobody has made one,
   such as a table, a file that only helps the new tests, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
@@ -104,7 +108,7 @@ The receipt names the commit that the change was judged on. A receipt without on
   three times on the right code, which stands among the mistakes by lot here too, and it is asked as it stands in the base. At most six files are asked, those that know most of the changed code, for at most twenty minutes.
   When the time was over before all were asked about, `not_noticed` says so.
 
-They are no reason to refuse a change, and nobody hides them: `REPORT.md` of the bundle has all of it. `scripts/check.sh --full` on your branch runs
+But for the two cases of `nothing_lost` they are no reason to refuse a change, and nobody hides them: `REPORT.md` of the bundle has all of it. `scripts/check.sh --full` on your branch runs
 them all.
 
 No word of the judge names you. Your name, the name of your account and of your computer, your home folder and your mail address are taken out of
@@ -192,6 +196,7 @@ So read each line of the patch that starts a program, writes a file or knows a t
   refused too, after an hour: 203 small mistakes were made in it, and nobody noticed 104 of them. Its old tests in the kernel need so long that one mistake
   left the count before their time was over.
 - A test that says nothing for three minutes is ended, and counts as broken.
+- A change of an old file whose near tests all need a port, a sandbox or something else that is closed behind the wall is refused, however good it is. Then it is yours to make.
 
 ### How strict that is
 
