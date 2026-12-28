@@ -35,7 +35,7 @@ TEST_FILES = {
     RUST: re.compile(r"(?:crates|apps/[^/]+)/[^/]+/tests/[^/]+\.rs"),
     SCRIPT: re.compile(r"(?:packages|apps)/.*\.(?:test|spec)\.[cm]?[jt]sx?"),
     PYTHON: re.compile(
-        r"(?:python|scripts|docs/guides/check)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"
+        r"(?:python|scripts|docs/guides/check|packaging)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"
     ),
 }
 

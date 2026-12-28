@@ -241,6 +241,13 @@ def test_the_types_check_of_python_reads_the_check_of_the_guides_and_the_release
     assert any(command[-1] == "packaging" for command in commands)
 
 
+def test_the_tests_of_the_release_are_python_test_files_that_the_check_runs() -> None:
+    """The tests of the release are Python tests too: a file of them that no run picks up is never
+    seen. Only a file that is named `test_*` counts, as in the other folders."""
+    names = ["packaging/tests/test_contents.py", "packaging/tests/conftest.py", "packaging/parts.py"]
+    assert steps.forgotten("python", names, set()) == ["packaging/tests/test_contents.py"]
+
+
 def test_a_frozen_suite_without_its_checksums_is_checked(tmp_path: Path) -> None:
     (tmp_path / "evals/frozen").mkdir(parents=True)
     step = next(item for item in steps.STEPS if item.name == "frozen-suite")
