@@ -45,7 +45,7 @@ const refused = (why: string) =>
 export const unseen = () =>
   new ToolError(
     "ERR_PICTURE_UNSEEN",
-    "this model gets no pictures. The person can switch them on for a model that sees, with `models add … --picture TOKENS`: the most tokens that one picture costs there.",
+    "this model gets no pictures. The person can switch them on for a model that sees, with `models add … --picture TOKENS`: the most tokens that one picture costs there. No command shows it to you either: say that you cannot see it.",
     "none",
   );
 

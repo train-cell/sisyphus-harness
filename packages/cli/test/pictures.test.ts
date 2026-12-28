@@ -87,6 +87,15 @@ describe("a picture of the project", () => {
     expect(last).not.toContain("[image]");
   });
 
+  it("is told to a model that gets none as something that no other way brings", async () => {
+    const server = await shop.scene([reading("shot.png"), says(text("Δεν μπορώ να το δω."))]);
+    writeFileSync(shop.inProject("shot.png"), shot());
+    expect((await shop.cli(["run", "Τι δείχνει το shot.png;"])).exit).toBe(0);
+    const last = heard(server).at(-1) ?? "";
+    expect(last).toContain("ERR_PICTURE_UNSEEN");
+    expect(last).toContain("No command shows it to you either: say that you cannot see it");
+  });
+
   it("that is damaged, of another kind or closed by a rule is refused in words", async () => {
     const server = await shop.scene([
       reading("a.png"),
