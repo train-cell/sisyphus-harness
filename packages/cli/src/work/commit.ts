@@ -80,15 +80,13 @@ export class GitCommits implements CommitHands {
       realAt(resolve(this.#root, folder ?? ".", place)),
     ]);
     if (root === null || there === null) return null;
-    const inside = relative(root, there);
-    if (inside === ".." || inside.startsWith(`..${sep}`)) return null;
     // A project can have another repository in it. For a project without git the look says that it has none.
     const [ours, theirs] = await Promise.all(
       [root, there].map((one) =>
         quiet(gitIn(one, { signal, timeout: PATIENCE_MS })(["rev-parse", "--show-toplevel"])),
       ),
     );
-    return ours === theirs ? inside || "." : null;
+    return ours === theirs ? relative(root, there) || "." : null;
   }
 
   async look(typed: CommitPlan, folder: string, signal: AbortSignal): Promise<CommitLook> {

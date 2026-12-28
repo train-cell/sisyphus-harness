@@ -528,7 +528,7 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
 ### A commit by a task
 
 Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
-branch, each file with `A` for new, `M` for changed and `D` for deleted (the first 60, and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
+branch, each file with `A` for new, `M` for changed and `D` for deleted ([the first 60](../../packages/tools/src/core/git-commit.ts), and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
 changes while the question stands there, nothing is committed.
 
 The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
