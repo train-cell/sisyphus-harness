@@ -63,6 +63,7 @@ const REASONS: Readonly<Record<string, ExitCode>> = {
   effect_unknown: EXIT.reconcile,
   recovery_after_restart: EXIT.reconcile,
   approval_denied: EXIT.denied,
+  calls_refused: EXIT.denied,
   approval_expired: EXIT.personNeeded,
   approval_required: EXIT.personNeeded,
 };

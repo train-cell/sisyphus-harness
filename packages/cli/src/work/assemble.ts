@@ -127,6 +127,7 @@ import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { scopeOfRead } from "./read-scope.ts";
+import { mostRefusedCalls } from "./refused-calls.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
@@ -710,6 +711,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      // A trial goes on to its end, because the judge knows what each end of one means (`exam.rs` of the kernel).
+      ...(mayAllow(options.asking.sitting) || options.asking.patienceMs > 0 || isTrial
+        ? {}
+        : { maxRefusedCalls: mostRefusedCalls(rows) }),
       ...(setOnce?.parallelism === undefined ? {} : { parallelism: setOnce.parallelism }),
       ...(thinks === undefined ? {} : { effort: thinks }),
     },

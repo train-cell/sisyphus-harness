@@ -1,4 +1,5 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
+import { stripVTControlCharacters } from "node:util";
 import { readOwn, readProject } from "@harness/importers";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -32,6 +33,9 @@ import { tellOfRise } from "./rise.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
 import { TaskServers } from "./task-servers.ts";
 import { useOfTask } from "./task-use.ts";
+
+/** The signs with which a line says by itself what it is. */
+const MARKED = /^[?!✗✓→] /u;
 
 type Lines = Pick<EventLines, "show" | "endText">;
 
@@ -164,7 +168,9 @@ async function aroundOf(
       hookFolders: await hookFoldersLive(kernel, appHome),
     },
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
-    note: (text) => output.note(look.quiet(`· ${text}`)),
+    // A note that begins with a mark of its own, such as a question, gets no second one.
+    note: (text) =>
+      output.note(MARKED.test(stripVTControlCharacters(text)) ? text : look.quiet(`· ${text}`)),
     ...{ waits, servers },
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined ? {} : { effort }),

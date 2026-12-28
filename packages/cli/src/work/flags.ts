@@ -13,6 +13,7 @@ import { NIGHT_DOLLARS, NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settin
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { MCP_SERVE_FLAG } from "../serve/flag.ts";
+import { REFUSED_CALLS } from "./refused-calls.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
 export type FlagValue = ContractTypes["FlagValue"];
@@ -105,6 +106,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   NIGHT_DOLLARS,
   NIGHT_HOUR,
   NIGHT_MINUTES,
+  REFUSED_CALLS,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */

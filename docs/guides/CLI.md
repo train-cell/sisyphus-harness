@@ -335,7 +335,9 @@ A tool server that is a program on this computer starts only with your yes, and 
 code is 3 when the task needed it. The run then shows the whole command, once, and its end says what would have helped: a rule in `config/rules.toml` allows
 such a command from now on, and with `--wait-minutes N` a run waits so long for an answer from another terminal. A detached run waits
 60 minutes when you name no number ([source](../../packages/cli/src/work/go-on.ts)). A yes that you gave while a run was cut off counts when it goes
-on with `resume`, once and for that command:
+on with `resume`, once and for that command. A run that nobody watches and in which ten calls in a row were not allowed, with nothing else in between, ends by
+itself: its receipt says `calls_refused`, and the exit code is 3 when questions had no answer and 4 when a rule said no. `flags set run.refused_calls N` sets
+another number, from 3 to 200 ([source](../../packages/cli/src/work/refused-calls.ts)):
 
 <!-- check: help it needs a model, and a question of a run that waits -->
 ```bash
@@ -1560,6 +1562,7 @@ off  orchestration.external …
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
 | `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |
+| `run.refused_calls` | after so many calls in a row that were not allowed, a run ends where nobody can say yes: 3 to 200, and 10 when nothing is set |
 | `orchestration.parallel` | independent parts of a task are worked on at the same time |
 | `orchestration.planned` | a strong model plans and reviews, and another one does the work |
 | `orchestration.scripted` | a script of yours leads the agents |
