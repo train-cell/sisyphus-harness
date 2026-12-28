@@ -23,7 +23,9 @@ With `tools.deferral` on, the tool is one line in the list until the model asks 
 
 **You are asked about each host, once in a run.** The question names the host with its port, and then the whole address, or the words of the search. A yes
 ends with the run. It counts for the browser too, and the browser's yes counts here, because the question is the same: whether this run may send something
-there. When a page has moved to another host, the run does not follow it. It gets the new address, and you are asked about that one.
+there. When a page has moved to another host, the run does not follow it. It gets the new address, and you are asked about that one. A sign that nobody
+sees is written out in the question (`‹U+200B›`), because it is sent like every other one. What looks like a key is not shown there: the question says
+`[key removed]`, and a yes would send it.
 
 **Who does not have it:** a plan, an agent that another agent has asked, a member of a team, a trial, and every run at which nobody sits. With
 `--local-only` nobody has it either. The run says so in one line.
@@ -49,10 +51,12 @@ For a service that wants a key, connect its MCP server (`config/mcp.json`, [CLI.
   [`config/browser.json`](BROWSER.md#pages-on-this-computer-or-in-your-network).
 - **It learns nothing about you.** The request has the address, the name of this program and the kinds of answer that it takes. No cookie, no page
   before, no language.
-- **It cannot fill the memory or the time.** 4 MB of a page are read, also when it comes packed and unpacks to more, and 40 seconds are waited for.
-- **It gives no orders.** Its words come in the frame of every foreign text. What a page hides from the eye (`hidden`, `display:none`, a size of zero,
-  comments) is left out, because hidden words are the usual place for an order to a program. A page can still hide words with a style that stands
-  elsewhere in it, and then they do reach the model, in that frame.
+- **It cannot fill the memory or the time.** 4 MB of a page are read, also when it comes packed and unpacks to more, and 40 seconds are waited for. A page
+  of more than 500,000 elements is refused.
+- **It gives no orders.** Its words come in the frame of every foreign text. What a page plainly hides from the eye (`hidden`, `aria-hidden`, and in the
+  style of the element itself `display:none`, `visibility:hidden`, an `opacity` or a `font-size` of zero) is left out, and so are comments, because
+  hidden words are the usual place for an order to a program. A page can still hide words in other ways: with a style that stands elsewhere in it,
+  outside of the window, or in the colour of the ground. Then they do reach the model, in that frame.
 
 ## What is not there
 
