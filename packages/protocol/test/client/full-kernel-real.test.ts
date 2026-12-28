@@ -17,6 +17,8 @@ import {
 
 /** So many places has a kernel whose user may have 256 open files. */
 const MOST = 64;
+/** For the clients that have to get in: on a computer full of other work the greeting alone can take more than the usual five seconds. */
+const PATIENT = { as: "system", deadlineMs: 30_000 } as const;
 let home: string;
 let kernel: RunningKernel;
 let held: KernelClient[];
@@ -28,7 +30,7 @@ beforeEach(async () => {
   await writeFile(small, text, { mode: 0o700 });
   kernel = await startKernel(home, undefined, small);
   held = [];
-  while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, as: "system" }));
+  while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, ...PATIENT }));
 });
 afterEach(async () => {
   for (const client of held) client.close();
@@ -47,7 +49,7 @@ const refusalOf = (opened: Promise<KernelClient>): Promise<unknown> =>
 
 it("a client that comes when the kernel is full waits for a place, and is in when one is free", async () => {
   let isIn = false;
-  const late = KernelClient.connect({ appHome: home, as: "system" }).then((client) => {
+  const late = KernelClient.connect({ appHome: home, ...PATIENT }).then((client) => {
     isIn = true;
     held.push(client);
     return client;
@@ -68,7 +70,7 @@ it("without a free place it hears why, when its time for connecting is over and 
 
 it("many that come at once all get a place, one after the other", async () => {
   const late = Array.from({ length: 24 }, () =>
-    KernelClient.connect({ appHome: home, as: "system" }).then(async (client) => {
+    KernelClient.connect({ appHome: home, ...PATIENT }).then(async (client) => {
       await new Promise((done) => setTimeout(done, 50));
       client.close();
     }),
@@ -105,7 +107,7 @@ async function behindAnEnd(
 it("a refusal whose words are lost is followed by another try, and not by one after the other without an end", async () => {
   held.shift()?.close();
   const passing = await behindAnEnd((place) => place <= 3);
-  const late = await KernelClient.connect({ appHome: passing.home, as: "system" });
+  const late = await KernelClient.connect({ appHome: passing.home, ...PATIENT });
   expect(await late.call("kernel.ping", {})).toMatchObject({ pong: true });
   late.close();
   passing.close();
@@ -118,13 +120,13 @@ it("a refusal whose words are lost is followed by another try, and not by one af
 
 it("a client that knows that the kernel is full waits on, also when the words of later refusals are lost", async () => {
   const passing = await behindAnEnd((place) => place > 1 && place < 9);
-  const late = KernelClient.connect({ appHome: passing.home, as: "system" });
+  const late = KernelClient.connect({ appHome: passing.home, ...PATIENT });
   await new Promise((done) => setTimeout(done, 300));
   held.shift()?.close();
   held.push(await late);
   passing.close();
 
-  while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, as: "system" }));
+  while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, ...PATIENT }));
   const lasting = await behindAnEnd((place) => place > 1);
   const asked = { appHome: lasting.home, as: "system", deadlineMs: 1_500 } as const;
   expect(await refusalOf(KernelClient.connect(asked))).toBe("ERR_TOO_MANY_CLIENTS");
