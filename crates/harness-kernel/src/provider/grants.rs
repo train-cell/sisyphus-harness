@@ -49,6 +49,9 @@ struct Model {
     /// The most that one picture can cost with this model, whatever its size. Nothing: it gets none.
     #[serde(default)]
     most_tokens_per_picture: Option<u64>,
+    /// The levels of effort that the command line may ask it for. They cost only what the answer costs, so the kernel asks nothing of them.
+    #[serde(default, rename = "efforts")]
+    _efforts: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     price: Option<Price>,
 }
@@ -305,6 +308,7 @@ mod tests {
         let mut with_pictures = remote(&json!({}));
         with_pictures["models"][0]["context_window"] = json!(200_000);
         with_pictures["models"][0]["most_tokens_per_picture"] = json!(1_600);
+        with_pictures["models"][0]["efforts"] = json!(["low", "high"]);
         let file = json!({
             "default": "cloud/big", "providers": [with_pictures], "ask_ports": [11434],
             "routing": {"models": ["cloud/big"], "local_only": false, "prefer": "economy"},
