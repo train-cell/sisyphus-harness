@@ -35,6 +35,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
@@ -325,6 +326,35 @@ network, and nothing that it starts can change what git does not have, `node_mod
 below your project. A script can still write over a file that `.gitignore` leaves out. Files that you have committed
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
+
+### From your own editor: `watch-files`
+
+`watch-files` waits in a terminal while you write in your editor. Save a comment that ends in one of three marks:
+
+| The comment ends in | What happens |
+|---|---|
+| `AI!` | a task begins: it does what the comment says, and takes the comment out of the file |
+| `AI?` | a question: it is answered in the terminal, with tools that only read. The comment stays |
+| `AI` | nothing yet. The next task gets it to know |
+
+```python
+# Read this file once,
+# and keep it for the day. AI!
+def prices():
+```
+
+The lines of the same comment above the mark belong to it, up to 10 ([source](../../packages/cli/src/work/marks.ts)). A mark can stand behind code too. Every task is a
+conversation of its own, with its receipt, and one works at a time: what you save meanwhile comes next. `--mode accept-edits` lets the tasks
+change files without asking, `--once` ends after the first one with its exit code, and with `--json` each task gives one line.
+
+Whoever can write into your project could give orders with such a comment, so only what you write while the command waits counts
+([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a merge that is not
+finished), what a task has written itself, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
+a new file into the project while the command waits looks like you: unpack strange things elsewhere, and stay with the mode `ask`, which asks
+before each change. Without git nobody knows which words are new, so the command needs it.
+
+It asks git about once a second, and where that takes long less often, at least every five seconds
+([source](../../packages/cli/src/commands/watch-files.ts)). No model hears anything before you save a mark.
 
 ### A second look at your own changes
 
