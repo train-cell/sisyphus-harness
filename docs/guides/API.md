@@ -4,12 +4,12 @@ This file is written from `packages/bff/src/table.ts` by `packages/bff/src/table
 it differs from the table. The routes live under `/api/v1` on `127.0.0.1:7420`, and every answer is one envelope: `{ v, ok: true,
 data, revision }` or `{ v, ok: false, error: { code, message, retry } }`. `retry` is `never`, `safe` or `after_reconcile`.
 
-A change names a `command_id` (8 to 64 letters, digits, `_` or `-`). The same ID with the same content gets the same answer; the same ID
+A change names a `command_id` (8 to 64 letters, digits, `_` or `-`, see `packages/bff/src/body.ts`). The same ID with the same content gets the same answer; the same ID
 with other content is refused. Where a change names an `expected_revision`, the kernel refuses one that is out of date.
 
 `Who may call`: `a session started at this computer` is a sign-in from the terminal. A paired device never gets it. `Mobile` says
 whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` with the reason
-in its message, and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any
+in its message (`packages/bff/src/table.ts`), and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any
 other one is refused, so a slip of the pen never changes an answer.
 
 ## System
@@ -121,7 +121,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/restore/preview` | a signed-in session | no | none | none | no | no | LastGood: the last good state, what a restore would move back now (back), and the edits of a person that stand in the way (compared). live_sha256 is the live version that the next restore must name | `store.last_good` | built |
 | `POST /api/v1/restore` | a session started at this computer | no | none | `command_id`, `state_id`, `live_sha256` | yes | no | RestoreDone. Refused with 409 ERR_STALE_BASE when the live version is not the one the preview named. A file that a person has edited stays, and is named | `store.last_good`, `store.restore_good` | built |
 | `GET /api/v1/evolve/candidates/:id/change` | a signed-in session | no | `lines` | none | no | no | The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out. With lines=false the same files and numbers come without any line, for a list of many changes. A file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT) | `promotion.rollout`, `promotion.candidates`, `store.get_manifest` | built |
-| `GET /api/v1/evolve/candidates/:id/bundle` | a signed-in session | no | none | none | no | no | The REPORT.md of the bundle as text, and its state (current or outdated, with why) | `store.get_manifest` | unavailable: no bundle is made by the engine on main yet: the bundle comes with M5.3 and M5.5. The engine of this branch writes the folder when it is asked (`bundle --candidate ID`), and its state is read only by `state_of` (python/harness_evolve/core/bundle.py:351), which no command gives alone, so this server cannot read it without a change under python/, which is not this chunk's |
+| `GET /api/v1/evolve/candidates/:id/bundle` | a signed-in session | no | none | none | no | no | The REPORT.md of the bundle as text, and its state (current or outdated, with why) | `store.get_manifest` | unavailable: no bundle is served yet: the engine writes it with `python -m harness_evolve bundle`, which says where the folder is and whether it is still current. This server does not call that code (python/harness_evolve/core/bundle.py:351), so the route answers ERR_UNAVAILABLE. |
 | `GET /api/v1/ideas` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of IdeaCard | `ideas.list` | built |
 | `GET /api/v1/autopromote` | a session started at this computer | no | none | none | no | no | AutoPromote | `guards.killswitch_status` | built |
 | `PUT /api/v1/autopromote` | a session started at this computer | no | none | `command_id`, `enabled` | yes | no | AutoPromote | `guards.set_autopromote` | built |
@@ -248,9 +248,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
-## Beyond Appendix C
+## Further routes
 
-These routes are not in Appendix C. The page uses them, or asks what the server has.
+The plan of the program does not name these routes. The page uses them, or asks what the server has.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -291,7 +291,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/restore/preview` | a signed-in session | no | none | none | no | no | LastGood: the last good state, what a restore would move back now (back), and the edits of a person that stand in the way (compared). live_sha256 is the live version that the next restore must name | `store.last_good` | built |
 | `POST /api/v1/restore` | a session started at this computer | no | none | `command_id`, `state_id`, `live_sha256` | yes | no | RestoreDone. Refused with 409 ERR_STALE_BASE when the live version is not the one the preview named. A file that a person has edited stays, and is named | `store.last_good`, `store.restore_good` | built |
 | `GET /api/v1/evolve/candidates/:id/change` | a signed-in session | no | `lines` | none | no | no | The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out. With lines=false the same files and numbers come without any line, for a list of many changes. A file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT) | `promotion.rollout`, `promotion.candidates`, `store.get_manifest` | built |
-| `GET /api/v1/evolve/candidates/:id/bundle` | a signed-in session | no | none | none | no | no | The REPORT.md of the bundle as text, and its state (current or outdated, with why) | `store.get_manifest` | unavailable: no bundle is made by the engine on main yet: the bundle comes with M5.3 and M5.5. The engine of this branch writes the folder when it is asked (`bundle --candidate ID`), and its state is read only by `state_of` (python/harness_evolve/core/bundle.py:351), which no command gives alone, so this server cannot read it without a change under python/, which is not this chunk's |
+| `GET /api/v1/evolve/candidates/:id/bundle` | a signed-in session | no | none | none | no | no | The REPORT.md of the bundle as text, and its state (current or outdated, with why) | `store.get_manifest` | unavailable: no bundle is served yet: the engine writes it with `python -m harness_evolve bundle`, which says where the folder is and whether it is still current. This server does not call that code (python/harness_evolve/core/bundle.py:351), so the route answers ERR_UNAVAILABLE. |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | no | none | none | no | no | Capabilities | none | built |

@@ -40,7 +40,7 @@ you a repository that is one plugin and no hub, take a copy of its folder withou
 
 A name that the harness keeps for itself (`rule.…`, `flags.…`, `context.…` and the skills that come with it) cannot be added, and the look says so. It
 also says so when `plugin add` would refuse for another reason: you use this very version, it has other rights or another owner than the one in use,
-or you have put it away. `plugin look PLACE NAME` ends with the exit code 1 then, and offers nothing.
+or you have put it away. `plugin look PLACE NAME` ends with the exit code 1 then ([the codes](../../packages/cli/src/exit.ts)), and offers nothing.
 
 A pin says that you have the files that somebody means. It does not say that they are good.
 
@@ -71,7 +71,7 @@ language, most of what a program does that is not JavaScript, Python or a shell 
 list of numbers, a picture, code that does its harm with ordinary calls, a text that is wrapped more than three times. What holds a plugin are its
 rights, the sandbox, the gate and you.
 
-One look reads at most 512 files and 8 MiB, and what ended at a step counts too. In a larger hub the other plugins are listed with the words of the
+One look reads at most 512 files and 8 MiB ([source](../../packages/organ-sdk/src/hub/place.ts)), and what ended at a step counts too. In a larger hub the other plugins are listed with the words of the
 index and the note that nobody has looked at them. Name one to look at it.
 
 ## Numbers of others

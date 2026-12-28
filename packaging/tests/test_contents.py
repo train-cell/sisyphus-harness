@@ -145,6 +145,23 @@ def test_the_production_dependencies_are_real_files_without_tests(production_fol
     assert [name for name in names if name.startswith("node_modules/mermaid/")] == []
 
 
+def test_a_library_ships_without_what_node_never_loads(production_folder: Path) -> None:
+    """Node refuses a file with types below `node_modules`, and it reads no map of a source. They
+    are half of the bytes of all libraries, and examples in them look like keys and like people."""
+    members = plan(ROOT, kernel_binary(), modules=production_folder)
+    names = [member.arcname for member in members if member.arcname.startswith("node_modules/")]
+    assert [name for name in names if name.endswith((".ts", ".mts", ".cts", ".map"))] == []
+    assert [name for name in names if name.endswith(("/component.json", "/xdg-open"))] == []
+    # The page of a library can be the only place with its licence.
+    assert "node_modules/data-uri-to-buffer/README.md" in names
+
+
+def test_the_check_of_the_guides_stays_in_the_checkout() -> None:
+    names = {member.arcname for member in plan(ROOT, kernel_binary())}
+    assert "docs/guides/USE.md" in names
+    assert [name for name in names if name.startswith("docs/guides/check/")] == []
+
+
 ASKS_FOR = re.compile(
     r"""(?:\bfrom|\bimport|\brequire\(|\bimport\(|new URL\()\s*["'](\.{1,2}/[^"'?#]+)["']"""
 )

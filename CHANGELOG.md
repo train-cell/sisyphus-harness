@@ -39,11 +39,20 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Traces:** every run keeps its steps with their times, and `trace export` sends the numbers of one run to a collector of your own
   (OTLP over HTTP), after a yes each time. It is off until you set an address.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
+- **Without you:** a lasting program that you start (`daemon start`): it begins the jobs of the calendar at their time, does the nightly work and
+  keeps the channel open. Away mode keeps the computer awake, and ends by itself. After a sleep, one message says what was missed.
+- **WhatsApp:** tasks, answers, reminders, and your yes or no to a question or to a change of the harness, in your own chat. It is off, its library is
+  not part of the project, and no real account was ever connected.
+- **New tools:** `grow` looks for something that answers a wish, and otherwise lets a measured model write a tool that waits for its trial.
+- **Counting tokens:** the count for a model without a tokenizer file learns from what its provider reports, when you switch that on.
 
-- **Not reached by a command yet:** jobs with a time are kept and shown, and nothing starts them; voice is a program of its own. The
-  README keeps the list.
+- **Not reached by a command yet:** the voice program, which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`, and the teaching of a small model. The README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
+
+## Deprecations
+
+A feature is deprecated in a release, and the release names its replacement with one example of the form: `old thing` stays for one release and prints `use new thing instead`. Only the next major version removes it. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first.
 
 ## Public contracts
 

@@ -41,7 +41,7 @@ class Claim:
 
 CLAIMS = (
     Claim(
-        r"(?P<n>[\d,]+) passed \| .*row (?P<row>M[\d.]+)",
+        r"(?P<n>[\d,]+) passed \| .*row (?P<row>(?:gate-)?M[\d.]+)",
         "docs/EVIDENCE-LEDGER.md",
         r"\| {row} \|.*?(?P<n>\d+) tests passed",
     ),

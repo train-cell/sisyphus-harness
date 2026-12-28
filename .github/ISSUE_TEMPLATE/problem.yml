@@ -30,3 +30,9 @@ body:
           required: true
         - label: I looked at every attached file, including support bundles and screenshots.
           required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: "The output of `sisyphus doctor`, cleaned: no names, no paths, no keys. Checklist: [ ] cleaned, [ ] no key, [ ] no personal path."
+    validations: { required: false }

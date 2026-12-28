@@ -6,7 +6,8 @@ get back when it was a mistake, and how a change leaves for the public project w
 program does today, and what does not work yet stands at the end.
 
 **The harness never writes to a branch by itself, and it sends nothing.** Each step here is a command that you type. It first shows what would happen
-and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3.
+and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3
+([the codes](../../packages/cli/src/exit.ts)).
 
 ## The overlay
 
@@ -93,10 +94,11 @@ and for a change of the harness the report of its trial. Sending it is up to you
 
 **What is taken away without a word:** who made the commit and when (every one gets the name that you say and the day at 00:00 UTC), your branches, notes
 and signatures, the lines at the end of a message, and what the change was measured with. The name that git has here is never used by itself.
-A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would write the address in its place.
+A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would write the address in its place
+([source](../../python/harness_evolve/overlay/export/leave.py)).
 
 **What stops it.** Everything that would leave is read: every file as it would be after each single commit, names of files, links, messages, reports,
-and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1, and you read the file, the line and
+and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1 ([the codes](../../packages/cli/src/exit.ts)), and you read the file, the line and
 the kind. For something in a message you read the commit too. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
 
 | It looks for | From where it knows it |

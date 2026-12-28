@@ -171,7 +171,9 @@ def plan(
             add(Member(name, False, source=source))
     for tree in data["contents"]["trees"]:
         for path in _walk(root / tree, skip):
-            add(Member(path.relative_to(root).as_posix(), False, source=path))
+            name = path.relative_to(root).as_posix()
+            if not name.startswith(tuple(data["contents"]["not_of_trees"])):
+                add(Member(name, False, source=path))
     python_root = root / "python"
     for package in sorted(python_root.glob(f"{data['contents']['python_prefix']}*")):
         if package.is_dir():
@@ -272,6 +274,7 @@ def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
     its documents, examples and hidden files, and tests everywhere. Below its top nothing else is,
     because a library can load a hidden file or a folder `doc` of its own."""
     tree = modules / "node_modules"
+    never_loaded = tuple(manifest()["contents"]["skip_module_endings"])
     found: list[Member] = []
     for dirpath, dirnames, filenames in os.walk(tree, followlinks=False):
         here = Path(dirpath)
@@ -294,6 +297,8 @@ def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
             if is_top and name.startswith("."):
                 continue
             arcname = "node_modules/" + path.relative_to(tree).as_posix()
+            if arcname.endswith(never_loaded):
+                continue
             found.append(Member(arcname, path.stat().st_mode & 0o100 != 0, source=path))
     return found
 

@@ -143,7 +143,7 @@ def test_a_speed_that_was_not_measured_is_seen(tree: Path, row: str) -> None:
 
 def test_the_number_of_tests_comes_from_the_row_that_the_readme_names(tree: Path) -> None:
     text = (tree / "README.md").read_text(encoding="utf-8")
-    match = re.search(r"\| ([\d,]+) passed \| .*row (M[\d.]+)", text)
+    match = re.search(r"\| ([\d,]+) passed \| .*row ((?:gate-)?M[\d.]+)", text)
     assert match is not None
     count = match.group(1)
     assert _changed(tree, f"{count} passed", f"{count[:-1]} passed")

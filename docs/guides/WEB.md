@@ -1,7 +1,7 @@
 # Web pages as text, and search
 
 A run can read a page of the internet as text and ask a search service. No browser starts for it. The tool is off until you switch it on (plan §7.2,
-decision D82).
+[decision D82](../DECISIONS.md)).
 
 ## Use it
 
@@ -51,8 +51,8 @@ For a service that wants a key, connect its MCP server (`config/mcp.json`, [CLI.
   [`config/browser.json`](BROWSER.md#pages-on-this-computer-or-in-your-network).
 - **It learns nothing about you.** The request has the address, the name of this program and the kinds of answer that it takes. No cookie, no page
   before, no language.
-- **It cannot fill the memory or the time.** 4 MB of a page are read, also when it comes packed and unpacks to more, and 40 seconds are waited for. A page
-  of more than 500,000 elements is refused.
+- **It cannot fill the memory or the time.** 4 MB of a page are read, also when it comes packed and unpacks to more, and 40 seconds are waited for ([source](../../packages/browser/src/reader.ts)). A page
+  of more than 500,000 elements is refused ([source](../../packages/browser/src/words.ts)).
 - **It gives no orders.** Its words come in the frame of every foreign text. What a page plainly hides from the eye (`hidden`, `aria-hidden`, and in the
   style of the element itself `display:none`, `visibility:hidden`, an `opacity` or a `font-size` of zero) is left out, and so are comments, because
   hidden words are the usual place for an order to a program. A page can still hide words in other ways: with a style that stands elsewhere in it,

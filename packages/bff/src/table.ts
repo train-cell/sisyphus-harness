@@ -1227,7 +1227,7 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     answer: "The REPORT.md of the bundle as text, and its state (current or outdated, with why)",
     missing:
-      "no bundle is made by the engine on main yet: the bundle comes with M5.3 and M5.5. The engine of this branch writes the folder when it is asked (`bundle --candidate ID`), and its state is read only by `state_of` (python/harness_evolve/core/bundle.py:351), which no command gives alone, so this server cannot read it without a change under python/, which is not this chunk's",
+      "no bundle is served yet: the engine writes it with `python -m harness_evolve bundle`, which says where the folder is and whether it is still current. This server does not call that code (python/harness_evolve/core/bundle.py:351), so the route answers ERR_UNAVAILABLE.",
     via: ["store.get_manifest"],
   }),
   row("GET", "/api/v1/ideas", "evolution", "session", {

@@ -22,6 +22,7 @@ refused. The kernel puts the facts together that only it knows (the two versions
 their level now, what was registered, which runs and looks there were, what the critic said). Then it starts the gate of its own
 installation, which reads the journals of the runs itself.
 
+<!-- check: reason a pattern with placeholders; it needs an app folder and a candidate -->
 ```bash
 python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
 ```
@@ -105,9 +106,9 @@ stays open (`DEFER_NOT_READABLE_NOW`) and nothing is decided. The same command r
 written down is a no (`REJECT_EVIDENCE_CHANGED`).
 
 - **A repair** has to put right the examples that its contract names. In Ring 1 one example that always failed and always works now is
-  enough. Everywhere else 12 are needed, and more have to get better than luck explains.
+  enough. Everywhere else 12 are needed, and more have to get better than luck explains. The number is set in [`policy/promotion.json`](../../policy/promotion.json) (`benefit.examples`).
 - **A saving** shows on the open tasks that it is larger than the difference between two runs of the old version. It is proven on the
-  private ones, because the change could not be chosen by them. About a fifth less can be proven with 80 families. Less than that stays
+  private ones, because the change could not be chosen by them. About a fifth less can be proven with 80 families ([source](../../policy/promotion.json)). Less than that stays
   undecided.
 - **Not worse** means that a loss of ten points or more is excluded, and that no protected task is lost. With 30 open families one solved
   attempt fewer than before on the whole is already too much to exclude such a loss. Then the change stays undecided.
@@ -126,10 +127,10 @@ written down is a no (`REJECT_EVIDENCE_CHANGED`).
 ## Protected tasks
 
 Six of the open tasks are protected: no change may lose one. But a version that solves 95 of 100 attempts fails now and then without any
-reason. So one attempt less is a question and not an answer (D45).
+reason. So one attempt less is a question and not an answer.
 
 - **Lost at once**: the new version never solves the task and the old one always does, or the numbers are so far apart that chance gives them
-  in fewer than 5 of 100 cases.
+  in fewer than 5 of 100 cases ([source](../../policy/promotion.json)).
 - **A suspect**: the new version has solved it less often than the two runs of the old one together. Both do it nine times more. With two
   solved attempts fewer it is lost. Until this second look is there, the check stays open (`DEFER_PROTECTED_AGAIN`), and there is no third.
 
@@ -201,7 +202,7 @@ at the private tasks is still there. It waits until the time of its trial is ove
   still being tested. There is only the call `promotion.reject` with the key of the owner.
 
 You cannot say yes in the place of the critic. So a change that is longer than its question may be (60,000 letters with everything around
-it), or that has a file which is no text, waits until its time is over. Then it has had its trial.
+it), or that has a file which is no text, waits until its time is over. Then it has had its trial. The limit is set in [`policy/promotion.json`](../../policy/promotion.json) (`critic.most_letters`).
 
 ## Who has the last word after an accept
 
@@ -218,7 +219,7 @@ tools), and everything of Ring 1 wait for you here. Such a phone may say no to e
 The page of the Studio shows a phone no line of a change, so there it can only say no ([STUDIO.md](STUDIO.md)).
 
 The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). Host code (Ring 1) has no such
-checks yet, so a change of it stays undecided until the growth of host code is built (M5.3).
+checks yet, so a change of it stays undecided until that is built.
 
 A lesson that you have taught with a correction is not compared, as long as it is a line for the model in its own project. It has one
 example, and one example proves nothing. You read its lines and decide. When a lesson becomes a part of a skill it goes the whole way of
@@ -255,6 +256,7 @@ Each change is compared with the version before it, and small losses can add up.
 state after ten changes that nobody had to decide, thirty days after the last comparison when something has changed, or when the measured losses add up
 to more than five points.
 
+<!-- check: reason a pattern with placeholders; it needs an app folder and an arm file -->
 ```bash
 python -m harness_evolve drift --app-home <folder> --arm FILE
 ```
@@ -274,9 +276,9 @@ The attempts come one after the other, because two at once would slow each other
 | 30 seconds | 19 hours |
 | 300 seconds | 7.6 days |
 
-A trial has 14 days. The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
-`config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days, and it holds for trials that begin afterwards. With 14 days an
-attempt may take nine minutes, and with 60 days 37 minutes. After that the change makes room for the next one.
+A trial has 14 days ([the default](../../crates/harness-guards/src/limits.rs)). The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
+`config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days ([source](../../crates/harness-guards/src/limits.rs)), and it holds for trials that begin afterwards. With 14 days an
+attempt may take almost nine minutes, and with 60 days 37 minutes, also in the larger trial of a repair. After that the change makes room for the next one.
 
 ## How sure a decision is
 
@@ -301,7 +303,7 @@ to task, and the head of a column is the average of the old version. A number sa
 ### Rare loops
 
 A version can save 40% of the tokens in most attempts and lose all of it again in a few that run away. It should pass in no more than 5 of
-100 trials. It passes more often than that when the old version solves every task:
+100 trials ([source](../../policy/promotion.json)). It passes more often than that when the old version solves every task:
 
 | Of the attempts run away | and then use | Accepted, tasks solved in 100% | in 95% |
 |---|---|---|---|
@@ -310,7 +312,7 @@ A version can save 40% of the tokens in most attempts and lose all of it again i
 | 7 of 1,000 | 100 times | 16 | 5 |
 | 35 of 10,000 | 200 times | 24 | 11 |
 
-In the proof each such attempt counts as four times the usual, and only the sum of all attempts has what it really used. The 400 attempts of
+In the proof each such attempt counts as four times the usual ([source](../../policy/promotion.json), `regression.limit_factor`), and only the sum of all attempts has what it really used. The 400 attempts of
 the new version at private tasks have few of these loops, or none.
 
 We have tried a stricter rule: when only the new version runs away, as many loops count as may stand behind the few that came up. It costs
@@ -318,7 +320,7 @@ nothing when nothing runs away. But it does not close the gap. The last row stil
 that did not come up. And a change that really saves 29%, with a loop now and then, would pass in 31 trials instead of 35, or in 18 instead
 of 23 when the old version solves 95%. So the rule is not there.
 
-In a real trial the arena stops an attempt after four times what its task usually takes, or after 30 seconds when that is more, and does not
+In a real trial the arena stops an attempt after four times what its task usually takes ([source](../../policy/promotion.json), `regression.limit_factor`), or after 30 seconds when that is more ([source](../../python/harness_eval/gate/run.py), `LEAST_TIME_S`), and does not
 count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
 table. In your own work no such limit cuts them off. The decision does not say how many attempts went above four times the usual. What
 each one used stands only in the journals of the trial (`attempts.jsonl`).

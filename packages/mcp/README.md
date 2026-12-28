@@ -3,6 +3,7 @@
 MCP servers as tools on the shelf of `@harness/tools` (plan H4): programs over stdio, and servers over Streamable HTTP. The
 protocol itself comes from `@earendil-works/pi-mcp`.
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const servers = new McpServers({ servers: settings, contract, kernel, approver, registry, homes });
 await servers.start(signal);                  // before `new RunTools`, so that the shelf is full when the run begins

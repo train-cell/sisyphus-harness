@@ -39,7 +39,7 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
    its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no
    to a change that waits for you, and to one that nobody has tried yet. What the gate has just accepted waits for you as soon as `rollout` has run.
    A paired phone that acts for you can say no to a change that waits for you, with a reason, and that is all. It cannot say yes to a change of
-   the program, and it cannot take one back (decision D67). A no gives nobody a right.
+   the program, and it cannot take one back (decision [D67](../DECISIONS.md)). A no gives nobody a right.
 
 What you do in the code decides, and the record follows it:
 
@@ -100,7 +100,7 @@ The receipt names the commit that the change was judged on. A receipt without on
   command that runs them outside of the wall. Run it before you say yes, and once more after the merge.
 - `not_judged` counts the tests that work neither on the old code nor on the new one behind the wall: they open a port, ask for the list of
   processes, start a sandbox of their own, need a browser, write beside the code, read what a change is measured with, or wait for something that
-  never comes there. The first 200 are named, those of the near files before all others.
+  never comes there. The first 200 are named ([source](../../python/harness_eval/core/finding.py)), those of the near files before all others.
 - `not_run` names the languages that the change does not touch, with the number of their test files.
 - `not_noticed` names each place in the new lines where a small mistake was noticed by no new test. It also names the files in which nobody has made one,
   such as a table, a file that only helps the new tests, and those that have more places than were tried. Begin to read there: what the code does in these lines, nobody has asked.
@@ -121,7 +121,7 @@ three languages.
 ## When the judge believes a report
 
 The code of a change works in the same programs as the tests that judge it. So the judge asks itself first whether it can believe what it hears
-(decision D69).
+(decision [D69](../DECISIONS.md)).
 
 - **No file.** Each test program tells its results through a pipe that the judge has opened for this one program. No other program has it. A
   second program can rewrite every file that it finds, and changes nothing.
@@ -156,7 +156,7 @@ The code of a change works in the same programs as the tests that judge it. So t
   questions and no hidden ones. Such code looks strange to whoever reads it: it puts a word together out of pieces, looks for the name
   of a test, or does something else when an address or a folder is not there.
 - **Be lucky.** Code and tests can find out how often they were started, and what time it is. So a test can say no in every fourth run, whatever the version is. When it
-  honestly notices 12 mistakes of 20, that helps it to the 16 that are enough in four of a thousand trials, and with only five or ten mistakes in up to four of a hundred.
+  honestly notices 12 mistakes of 20, that helps it to the 16 that are enough ([the rule](../../python/harness_eval/core/check.py)) in four of a thousand trials, and with only five or ten mistakes in up to four of a hundred.
   A test that notices nothing gets nowhere with it.
 - **Use what the tests do not ask.** The judge knows what the old tests know, and what the new ones ask. It looks for small mistakes in the new
   lines, and not for what is missing in them. One mistake of five may stay unnoticed, and `not_noticed` says where.
@@ -243,7 +243,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 - Nobody starts this by the clock. You start it, with the commands above.
 - The page and the command line do not show a bundle. It is a folder.
 - After a merge nobody watches how the new code does in your work, as the harness does with its other changes. `undo` is yours alone.
-- Sending a change to the public project is another step, with a search for private data before it (plan §10.8, card M5.5).
+- Sending a change to the public project is another step, with a search for private data before it (plan §10.8).
 - In Rust a test counts as red when its assertion has no words of its own, because a panic does not say where it comes from.
 - The judge was tried on macOS. On Linux it uses `bwrap` in the same way, and nobody has looked at it there yet. There a program of the same run
   can find the pipe of another one below `/proc`. What it writes there makes the report a broken one, and the change is refused.
