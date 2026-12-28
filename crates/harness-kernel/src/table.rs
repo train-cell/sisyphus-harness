@@ -3618,6 +3618,7 @@ pub const SHAPES: &[Shape] = &[
         name: "ReviewReply",
         fields: &[
             ("run", "Run"),
+            ("is_lost", "boolean"),
             ("effects", "[EffectRecord]"),
             ("approvals", "WaitingApprovals"),
         ],
@@ -3742,6 +3743,7 @@ pub const SHAPES: &[Shape] = &[
             ("state_reason", "string|null"),
             ("created_at", "string"),
             ("updated_at", "string"),
+            ("is_lost", "boolean"),
         ],
     },
     Shape {

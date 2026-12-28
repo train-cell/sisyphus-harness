@@ -51,7 +51,7 @@ impl Worker {
 
 /// True for the states in which a worker holds the run. A run that waits or is paused goes on with `resume`. A run that
 /// reconciles has a worker that looks at its effects, and that one can be lost as well.
-const fn has_worker(state: RunState) -> bool {
+pub const fn has_worker(state: RunState) -> bool {
     matches!(
         state,
         RunState::Accepted
