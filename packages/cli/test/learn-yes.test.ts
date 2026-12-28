@@ -224,6 +224,7 @@ describe("a lesson counts from its yes on", () => {
     const notes: string[] = [];
     const invocation = {
       io: { env: { ...shop.env, ...IN_ENGLISH.env }, interrupted: new AbortController().signal },
+      // stands in: the door of the command line, with the connection of the test to the same real kernel.
       kernel: { appHome: shop.at.home, owner: async () => shop.at.owner },
       output: { note: (text: string) => notes.push(text) },
     } as unknown as Invocation;
