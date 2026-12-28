@@ -78,7 +78,7 @@ $ sisyphus cron history JOB
   or a second line, is refused. The tool `schedule` knows no such job, the kernel refuses a proposal of one, and a part of the store cannot offer
   it. To change the command, pause the job and make another one.
 - **It has failed when its end is not `exit 0`.** The history then has the end and the last part of what it printed, and five failures in a row pause it
-  like any other job. After 30 minutes it is stopped (`--deadline`).
+  like any other job. After 30 minutes it is stopped (`--deadline`; [source](../../packages/cli/src/commands/cron-command.ts)).
 - What it printed goes to nobody without `--channel`. With one it goes out as the answer of any other job, without your stored secrets.
 
 ## Say when
