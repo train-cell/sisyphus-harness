@@ -66,7 +66,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { appHome, own, hookFolders, preference, effort, parts, allOff, staysHome, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
-  const { grant, model, note, signal, reviewer, goal } = work;
+  const { grant, model, note, signal, reviewer, goal, setOnce } = work;
   const { run } = grant;
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
@@ -135,6 +135,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
           ...(effort === undefined ? {} : { effort }),
+          ...(setOnce === undefined ? {} : { setOnce }),
           ...(parts === undefined ? {} : { parts }),
           ...(allOff === undefined ? {} : { allOff }),
           ...(staysHome === undefined ? {} : { staysHome }),
@@ -185,7 +186,7 @@ async function stageOf(
 }
 
 function setupOf(
-  { model, own, setup, reviewer, effort, allOff, staysHome }: WorkOptions,
+  { model, own, setup, reviewer, effort, setOnce, allOff, staysHome }: WorkOptions,
   planner: string,
 ): JsonRecord {
   const said: Setup = {
@@ -194,6 +195,7 @@ function setupOf(
     ...(reviewer === undefined ? {} : { reviewer }),
     // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
     ...(effort === undefined ? {} : { effort }),
+    ...(setOnce === undefined ? {} : { set_once: setOnce }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),

@@ -152,7 +152,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
-| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation nothing is sent, and you read how to go on with it |
+| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation, or several agents do its task, nothing is sent, and you read how to go on |
 | `goal [WORDS]` | a goal that stands beside every task of a conversation: the last one, or `--session ID`. Without words it shows the goal and what the model has said last about how far it is. `--done` and `--drop` end it. It changes no right and no limit |
 | `memory` | what the harness may look into by itself, and the notes that it keeps of this project, those that wait for your yes first ([MEMORY.md](MEMORY.md#in-the-terminal)) |
 | `memory show NOTE` | one note, whole |
@@ -778,7 +778,7 @@ your file. One agent does the task. With `--json` the answer stands under `answe
 `thorough`: only the words that say how to go about the work) and `parallelism` (1 to 8 calls that only read, at the same time). A right, a limit, a
 model or an address is refused, with the place where you say it instead ([source](../../packages/cli/src/work/set-once.ts)).
 
-`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
+`run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. One agent does the task then, a plan has no such tool, and `resume` keeps it. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
 
 ### When it is your turn
 

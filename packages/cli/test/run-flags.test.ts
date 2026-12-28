@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { killedAtWork } from "./support/cut-off.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -188,6 +189,31 @@ describe("run --web", () => {
     const refused = await shop.cli(["run", "Ψάξε κάτι", "--web"]);
     expect(refused.exit).toBe(2);
     expect(refused.err).toContain("search.json");
+  });
+
+  it("stays with a run that another program goes on with", async () => {
+    writeFileSync(
+      join(shop.at.home, "config", "search.json"),
+      JSON.stringify({ searxng: "http://127.0.0.1:9/find/" }),
+    );
+    await shop.scene([says(text("Κανείς δεν ρώτησε."))]);
+    const id = await killedAtWork(shop, "Ψάξε κάτι", undefined, ["--web"]);
+    const server = await shop.modelSays([says(text("Έτοιμο."))]);
+    const on = await shop.cli(["resume", id], { isTerminal: true, columns: 200 });
+    expect(on.exit, on.screen).toBe(0);
+    expect(server.player.requests.at(-1)?.request.tools.map(({ name }) => name)).toContain("web");
+  });
+
+  it("is for one agent, and says when a plan has none", async () => {
+    const server = await shop.scene([says(text("Έτοιμο."))]);
+    const before = (await runs()).length;
+    const several = await shop.cli(["run", "Ψάξε κάτι", "--web", "--plan-first"]);
+    expect([several.exit, several.err.includes("--web goes with one agent")]).toEqual([2, true]);
+    expect((await runs()).length).toBe(before);
+    const plan = await shop.cli(["run", "Ψάξε κάτι", "--web", "--mode", "plan"]);
+    expect(plan.exit, plan.err).toBe(0);
+    expect(plan.err.replace(/\s+/g, " ")).toContain("a plan has no tool web");
+    expect(server.player.requests).toHaveLength(1);
   });
 
   it("goes neither with --all-off", async () => {

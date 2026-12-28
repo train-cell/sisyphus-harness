@@ -60,6 +60,8 @@ export interface Setup {
   readonly set_once?: SetOnce;
   /** What the last answer has to fit (`--schema`). `resume` keeps that. */
   readonly answer_schema?: AnswerSchema;
+  /** The tool web was on for this run only (`--web`). `resume` keeps that. */
+  readonly web_now?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */

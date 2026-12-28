@@ -3,7 +3,9 @@ import { EFFORTS } from "@harness/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { setIn } from "../src/work/set-once.ts";
+import { storyOf } from "../src/work/story.ts";
 import { killedAtWork } from "./support/cut-off.ts";
+import { partOf, switchOn } from "./support/team.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -77,6 +79,28 @@ describe("run --set", () => {
     await shop.modelSays([calls(...read("r1"), ...read("r2")), says(text("Έγινε."))]);
     expect((await shop.cli(["resume", id])).exit).toBe(0);
     expect(await steps()).toEqual(["start", "result", "start", "result"]);
+  });
+
+  it("holds for every agent of a task that several do, and for whoever goes on with it", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    await switchOn(shop, "parallel");
+    const words = JSON.stringify(EFFORTS.economy.words).slice(1, -1);
+    const parts = ["--part", "α: γράψε το ένα.txt", "--part", "b: write two.txt"];
+    const team = [...parts, "--mode", "accept-edits", "--set", "manner=economy"];
+    const id = await killedAtWork(shop, "Φτιάξε δύο αρχεία", undefined, team);
+    const setup = (await storyOf(shop.at.system, id)).setup;
+    expect(setup?.set_once).toEqual({ manner: "economy" });
+    const server = await shop.modelSays([
+      partOf("part-1", says(text("Ένα."))),
+      partOf("part-2", says(text("Δύο."))),
+      partOf("part-1", says(text("Ένα."))),
+      partOf("part-2", says(text("Δύο."))),
+    ]);
+    const on = await shop.cli(["resume", id]);
+    expect(on.exit, on.screen).toBe(0);
+    const fronts = server.player.requests.map(({ request }) => systemOf(request).includes(words));
+    expect(fronts.length).toBeGreaterThanOrEqual(2);
+    expect(fronts).not.toContain(false);
   });
 
   it.each([
