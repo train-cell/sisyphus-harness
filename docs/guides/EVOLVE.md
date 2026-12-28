@@ -189,7 +189,7 @@ With `--writer FILE` a program of your own asks the model; `sisyphus grow --help
 
 The local API has one route of this that answers unavailable, `POST /api/v1/evolve/grow`: a growth needs the program of the model that writes the
 tool, and a page may not name a program for this computer to start. `GET /api/v1/evolve/candidates/:id/bundle` gives what the engine has found
-out about an accepted change of the program (its `REPORT.md`), and whether that still holds. The table in [API.md](API.md) says so for each route.
+out about an accepted change of the program (its `REPORT.md`), and whether that still holds. The page of the change shows both. The table in [API.md](API.md) says so for each route.
 
 1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
    work three times by hand and no tool is missing, a skill is enough for that, and the command says so.

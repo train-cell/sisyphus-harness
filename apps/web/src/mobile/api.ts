@@ -4,6 +4,7 @@
  * the page forgets its token and says so.
  */
 import { API, type ApiFailure, CSRF_HEADER, type Envelope, type Retry } from "@harness/bff/wire";
+import { forgetPictures } from "../run/putting.ts";
 
 export class PhoneFailed extends Error {
   readonly status: number;
@@ -101,6 +102,7 @@ export async function call<T>(
 
 /** The sign-in of a paired phone ends when the server says so: the page forgets the token, so a reload does not try it again. */
 export function forget(): void {
+  forgetPictures();
   atHand = "";
   try {
     sessionStorage.removeItem(KEY);

@@ -31,14 +31,15 @@ was guessed. `save` is the yes to exactly that: when the next moments are not th
 A name is one line of 1 to 64 characters ([source](../../packages/cron/src/service.ts)), without control characters or invisible ones, and no two jobs share one. Two ways to write the
 same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
 
-There are two kinds of work:
+There are three kinds of work:
 
 | Kind | What happens |
 |---|---|
 | `remind` | The text is sent as it is. No model runs |
 | `task` | A separate worker runs a task contract with a pinned model, limits for tokens and cost, and a deadline |
+| `person_command` | A separate worker runs one command of the person. No model is asked, and none can propose or offer such a job |
 
-A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
+A task or a command runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
 as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs. The host says where the copies
 lie (`new Worktrees(folder)`): outside of the app home, because the kernel refuses a run in it.
 
@@ -56,6 +57,29 @@ waits for you, at most for a day and never longer than until its first moment, a
 task, its next moments, its rights, its limits for one time and the commands that check it, and only your yes makes it a job. It never has more
 rights, tokens or money than the run that proposes it, and a job never proposes a job. From your phone you can say yes to a reminder, and no to
 everything. A job that works by itself needs your yes at the computer, because the phone shows only the beginning of what it does.
+
+## A command without a model
+
+`cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
+
+```console
+$ sisyphus cron command "every day at 7" -- "git log --oneline --since=yesterday | head -20"
+$ sisyphus cron history JOB
+2026-12-29 07:00  done  [exit 0, 0.1 s] 1c2f0aa Repair the clock
+```
+
+- **After `--`, one word in quotes is a whole line for the shell.** Several words are one program with its arguments, and a space inside a word
+  stays inside it.
+- **It runs as a command that you type with `!`**: in the sandbox, without the network, and under your rules ([CLI.md](CLI.md)). In mode `plan`, which
+  is the usual one, it may only read. With `--mode worktree` it works in a copy of the last commit, and what it changes waits for you as a patch.
+- **The rules are asked before your yes.** A command that they refuse makes no job. When they ask, the question comes at each time to your phone or
+  your page and waits an hour at most. The rules of the moment at which it runs are the ones that count.
+- **You see the whole line before the yes, and only you can say it, at a terminal.** There is no `--yes`. A line with a sign that a screen does not show,
+  or a second line, is refused. The tool `schedule` knows no such job, the kernel refuses a proposal of one, and a part of the store cannot offer
+  it. To change the command, pause the job and make another one.
+- **It has failed when its end is not `exit 0`.** The history then has the end and the last part of what it printed, and five failures in a row pause it
+  like any other job. After 30 minutes it is stopped (`--deadline`; [source](../../packages/cli/src/commands/cron-command.ts)).
+- What it printed goes to nobody without `--channel`. With one it goes out as the answer of any other job, without your stored secrets.
 
 ## Say when
 

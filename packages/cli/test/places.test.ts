@@ -239,8 +239,8 @@ describe("a run", () => {
 
   it("has no tool server on another computer either, and keeps the one that is here", async () => {
     const at = join(shop.at.home, "config/mcp.json");
-    // Nobody answers at either address, and a call to the first one stays here too: it is this computer by a name that says nothing of it.
-    const [far, near] = [{ url: "https://0.0.0.0:9/mcp" }, { url: "http://127.0.0.1:9/mcp" }];
+    // Nothing is ever asked at either address: nobody is here who could allow the call.
+    const [far, near] = [{ url: "https://tools.example/mcp" }, { url: "http://127.0.0.1:9/mcp" }];
     writeFileSync(at, JSON.stringify({ mcpServers: { far, near } }));
     try {
       const free = await found();

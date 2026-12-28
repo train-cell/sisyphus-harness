@@ -149,6 +149,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes |
 | `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
 | `cron resume JOB` | lets it run again from now on |
@@ -359,8 +360,8 @@ code is 3 when the task needed it. The run then shows the whole command, once, a
 such a command from now on, and with `--wait-minutes N` a run waits so long for an answer from another terminal. A detached run waits
 60 minutes when you name no number ([source](../../packages/cli/src/work/go-on.ts)). A yes that you gave while a run was cut off counts when it goes
 on with `resume`, once and for that command. A run that nobody watches and in which ten calls in a row were not allowed, with nothing else in between, ends by
-itself: its receipt says `calls_refused`, and the exit code is 3 when questions had no answer and 4 when a rule said no. `flags set run.refused_calls N` sets
-another number, from 3 to 200 ([source](../../packages/cli/src/work/refused-calls.ts)):
+itself, once the model has heard of a refusal and asks again: its receipt says `calls_refused`, and the exit code is 3 when questions had no answer and 4
+when a rule said no. `flags set run.refused_calls N` sets another number, from 3 to 200 ([source](../../packages/cli/src/work/refused-calls.ts)):
 
 <!-- check: help it needs a model, and a question of a run that waits -->
 ```bash
@@ -1086,7 +1087,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 ### Speaking: `/speak` and Ctrl-T
 
 Ctrl-T begins to record what you say, and Ctrl-T again ends it. The voice program of this computer writes it down, and the words land in the line where the cursor stands: you read them, change them
-and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording. It ends by itself after 15 seconds of silence and after two minutes
+and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording, and so do Ctrl-Z and Ctrl-G, because the screen that shows it goes away. It ends by itself after 15 seconds of silence and after two minutes
 ([source](../../packages/cli/src/work/recording.ts)). While the microphone is open, a line says so with its time.
 
 It is off until you turn it on with `sisyphus flags set voice.hear on`, and it needs two things that you install yourself: a voice program with its model ([VOICE.md](VOICE.md)), and a program
@@ -1310,7 +1311,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/folders.json` | what you have said about the folders of your projects. `folders` writes it |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
-| `pasted/` | the pictures of `/paste`, for 14 days |
+| `pasted/` | the pictures of `/paste`, of the Studio and of a phone, for 14 days |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### To another computer

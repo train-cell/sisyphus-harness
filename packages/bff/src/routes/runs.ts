@@ -32,6 +32,7 @@ import {
   type RunView,
 } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
+import { wordsIn } from "./message-words.ts";
 import { of } from "./setup.ts";
 import {
   type App,
@@ -112,7 +113,7 @@ export function runRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/runs", async (c, session, input) => {
     const wish = {
-      goal: textIn(input.fields, "goal", LONGEST_GOAL),
+      goal: await wordsIn(server, input.fields, "goal", LONGEST_GOAL),
       mode: modeIn(input.fields.mode),
       // A goal that was held to the models of this computer is held to them again when somebody runs it again.
       ...(boolOptionalIn(input.fields, "local_only") === true ? { local_only: true } : {}),

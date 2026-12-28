@@ -4,7 +4,7 @@ import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
 import { type PageInside, pageInside } from "../../../packages/cli/test/support/page-inside.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
-import { phoneIn, TRUSTING } from "./support/phone.ts";
+import { pairPhone, TRUSTING, wordsFor } from "./support/phone.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -51,7 +51,11 @@ for (const language of ["el", "en"] as const) {
     }[language];
     const line = (part = "") => page.getByRole("listitem").filter({ hasText: part });
     await expect(line(words[0])).toContainText("a.txt");
-    await expect(line(words[1])).toContainText(".env is not attached: a rule closes it");
+    await expect(line(words[1])).toContainText(
+      language === "el"
+        ? ".env: το κλείνει ένας κανόνας"
+        : ".env is not attached: a rule closes it",
+    );
     // The hour is of the clock and the language of this window.
     await expect(line(words[2]).locator("time")).toHaveText(/\d{1,2}:\d\d/u);
     await expect(page.getByText(words[3] ?? "").first()).toBeVisible();
@@ -68,15 +72,40 @@ for (const language of ["el", "en"] as const) {
 test.describe("the phone", () => {
   test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
-  test("says the same, with the hour of its own clock", async ({ context }) => {
-    await prefers(context, { language: "en" });
-    const phone = await phoneIn(context, inside.server, "Told phone");
-    await phone.getByRole("button", { name: "Chat" }).click();
-    const line = (part: string) => phone.locator("li.turn").filter({ hasText: part });
-    await expect(line("This went to the model")).toContainText("a.txt");
-    await expect(line("This did not go")).toContainText(".env is not attached: a rule closes it");
-    await expect(line("goes on by itself at this time")).toContainText(/\d{1,2}:\d\d/u);
-    await fitsIn(phone);
-    await picture(phone, "told-phone");
-  });
+  for (const [language, words] of [
+    [
+      "en",
+      {
+        ...{ chat: "Chat", went: "This went to the model", stayed: "This did not go" },
+        ...{
+          why: ".env is not attached: a rule closes it",
+          until: "goes on by itself at this time",
+        },
+      },
+    ],
+    [
+      "el",
+      {
+        ...{ chat: "Συζήτηση", went: "Αυτά πήγαν στο μοντέλο", stayed: "Αυτό δεν πήγε" },
+        ...{ why: ".env: το κλείνει ένας κανόνας", until: "συνεχίζει μόνη της" },
+      },
+    ],
+  ] as const)
+    test(`says the same, with the hour of its own clock (${language})`, async ({ context }) => {
+      await context.addInitScript((kept) => {
+        // The empty page before the first address has no store.
+        if (location.protocol.startsWith("http")) localStorage.setItem("phone.language", kept);
+      }, language);
+      const phone = await context.newPage();
+      const { server } = inside;
+      const four = await wordsFor(server, true);
+      await pairPhone(phone, server, four, `Told phone ${language}`, language === "el");
+      await phone.getByRole("button", { name: words.chat }).click();
+      const line = (part: string) => phone.locator("li.turn").filter({ hasText: part });
+      await expect(line(words.went)).toContainText("a.txt");
+      await expect(line(words.stayed)).toContainText(words.why);
+      await expect(line(words.until)).toContainText(/\d{1,2}:\d\d/u);
+      await fitsIn(phone);
+      await picture(phone, `told-phone-${language}`);
+    });
 });

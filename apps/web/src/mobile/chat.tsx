@@ -17,7 +17,7 @@ export interface Talk {
 }
 
 /** The conversation that is open: the one that the person chose, or the newest one. */
-export const openOf = ({ listed, chosen }: Talk) => {
+export const openOf = ({ listed, chosen }: Pick<Talk, "listed" | "chosen">) => {
   const sessions = listed.data?.sessions ?? [];
   return sessions.find((one) => one.session_id === chosen) ?? sessions[0];
 };

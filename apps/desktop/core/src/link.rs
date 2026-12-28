@@ -7,17 +7,28 @@ use harness_protocol::brand::COMMAND;
 /// The rule of the kernel for the ID of a conversation.
 const MOST: usize = 128;
 
+/// What the page of the child is told when it is in the window already. The page goes there by itself, as it does with a link of its own.
+/// Loaded anew it would forget what somebody has typed in it and not sent, and any page of the web can call a link.
+const GO: &str = include_str!("go.js");
+
+fn is_id(id: &str) -> bool {
+    id.len() <= MOST
+        && id.starts_with(|first: char| first.is_ascii_alphanumeric())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+}
+
 /// The ID in a link, or nothing when the link is not exactly of this form. What stands in it is never guessed or repaired.
 pub fn conversation(link: &str) -> Option<&str> {
-    let id = link
-        .strip_prefix(COMMAND)?
+    link.strip_prefix(COMMAND)?
         .strip_prefix("://session/")
-        .filter(|id| id.len() <= MOST)?;
-    let begins = id.bytes().next()?.is_ascii_alphanumeric();
-    let is_whole = id
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte));
-    (begins && is_whole).then_some(id)
+        .filter(|id| is_id(id))
+}
+
+/// The words for the page that is there, or nothing for what is no ID: such a one could end the text in which it stands.
+pub fn words_to_go(id: &str) -> Option<String> {
+    is_id(id).then(|| GO.replace("PATH", &path_of(id)))
 }
 
 /// The place of a conversation in the page. The page looks for it, and says so when there is none.

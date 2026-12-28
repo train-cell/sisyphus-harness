@@ -104,7 +104,8 @@ describe("models prices", () => {
     const at = place([provider("openai", "https://api.openai.com/v1", model("a"))], list);
     const before = textIn(at.appHome);
     const asked = await ask(at, "--json");
-    expect(asked.exit).toBe(3);
+    // One answer for a program, and no question into a stream that nobody reads.
+    expect([asked.exit, asked.err]).toEqual([3, ""]);
     expect(asked.json()).toMatchObject({ written: false, changes: [{ model: "openai/a" }] });
     expect(textIn(at.appHome)).toBe(before);
     expect((await ask(at, "--yes")).exit).toBe(0);

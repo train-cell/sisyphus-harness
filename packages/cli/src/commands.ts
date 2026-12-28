@@ -21,6 +21,7 @@ import { copies } from "./commands/copies.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
+import { cronCommand } from "./commands/cron-command.ts";
 import { cronTask } from "./commands/cron-task.ts";
 import { daemon, daemonServe, daemonStart, daemonStatus, daemonStop } from "./commands/daemon.ts";
 import { daemonWorker } from "./commands/daemon-worker.ts";
@@ -233,6 +234,7 @@ export const COMMANDS: readonly Command[] = [
   cron,
   cronAdd,
   cronTask,
+  cronCommand,
   cronRun,
   cronPause,
   cronResume,

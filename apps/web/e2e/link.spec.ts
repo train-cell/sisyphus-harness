@@ -1,4 +1,5 @@
 /** `/s/ID`: a link to a conversation. It shows the newest run of it, and one that names nothing says so. It never does anything. */
+import { readFileSync } from "node:fs";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -43,6 +44,27 @@ test("opens the newest run of the conversation, also for who has to sign in firs
   expect(after.length).toBe(before.length);
   // Signing in, and the ticket with which the page listens, are all that was sent.
   expect(sent.filter((path) => !path.startsWith("/api/v1/auth/"))).toEqual([]);
+});
+
+test("a link in the window of the desktop app leaves the words that somebody is writing", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "el", theme: "dark" });
+  await signIn(page, `${origin()}/`, await web.anotherCode());
+  const field = page.getByRole("main").getByRole("textbox").first();
+  await field.fill("Μισή πρόταση που");
+  // stands in: the web view of the desktop app, which gives these words to the page that it shows (`Worker::go` of the window).
+  const words = readFileSync(
+    new URL("../../desktop/core/src/go.js", import.meta.url),
+    "utf8",
+  ).replace("PATH", `/s/${session}`);
+  await page.evaluate(words);
+  await expect(page).toHaveURL(`${origin()}/runs/${newest}`);
+  await expect(page.getByRole("main").getByText("Και τα κρυφά").first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin()}/`);
+  await expect(field).toHaveValue("Μισή πρόταση που");
 });
 
 for (const [language, unknown, damaged] of [

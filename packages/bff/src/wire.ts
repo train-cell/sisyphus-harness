@@ -13,11 +13,18 @@ import type {
 import type { MadeFile } from "@harness/tools";
 import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
-import type { SiteAlias, SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+import type {
+  SiteAlias,
+  SiteBundle,
+  SiteMemoryProblem,
+  SiteModelView,
+  SiteProviderView,
+} from "./ports.ts";
 
 export * from "./channel-wire.ts";
 export * from "./grow-wire.ts";
 export * from "./phone-wire.ts";
+export * from "./picture-wire.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -211,6 +218,11 @@ export type RunMode = (typeof RUN_MODES)[number];
 /** What a message to a conversation may ask for. Neither changes the project itself. */
 export const MESSAGE_MODES = ["plan", "worktree"] as const;
 export type MessageMode = (typeof MESSAGE_MODES)[number];
+
+/** What the engine has written about a change of the program itself, and whether it still fits. */
+export type ChangeBundle = Omit<Extract<SiteBundle, { kind: "answered" }>, "kind"> & {
+  readonly candidate_id: string;
+};
 
 export interface Begun {
   readonly run_id: string;
