@@ -13,6 +13,7 @@ import type { UsedPart } from "../parts/in-use.ts";
 import { isNoTask } from "../runs.ts";
 import { lastNear, nearIn } from "../show/near.ts";
 import type { Added } from "./adds.ts";
+import type { AnswerSchema } from "./answer-schema.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
@@ -54,6 +55,8 @@ export interface Setup {
   readonly no_snapshots?: true;
   /** The run read the parts of a folder of a trial (`--parts`). Only that folder can give them again, and no path of it is kept. */
   readonly parts_trial?: true;
+  /** What the last answer has to fit (`--schema`). `resume` keeps that. */
+  readonly answer_schema?: AnswerSchema;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */

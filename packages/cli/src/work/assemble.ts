@@ -95,6 +95,7 @@ import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { aimWords, readAim } from "./aim.ts";
+import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
 import {
@@ -169,6 +170,8 @@ export interface WorkOptions {
   readonly lineOf?: (model: KnownModel) => Promise<Line>;
   /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
   readonly reviewer?: string;
+  /** What the last answer fits (`--schema`). Only the run that answers the person has it. */
+  readonly answerSchema?: AnswerSchema;
   /** For a run with an end condition. */
   readonly goal?: GoalAround;
   /** For a run below another one: the questions of this one, for whoever follows the other. */
@@ -492,6 +495,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   // The goal is the person's word to whoever answers them. A helper of a run has its own order, and whoever takes a task over goes on with it.
   const isForPerson = run.parent_run_id === undefined || options.from !== undefined;
   const aim = isForPerson ? await readAim(appHome, contract.session_id) : null;
+  const { answerSchema } = options;
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
@@ -506,7 +510,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       parameters,
     })),
     ...(persona?.kind === "given" ? { persona: persona.text } : {}),
-    projectFiles: [...wordsFor(options), ...(aim === null ? [] : [aimWords(aim)])],
+    projectFiles: [
+      ...wordsFor(options),
+      ...(aim === null ? [] : [aimWords(aim)]),
+      ...(answerSchema === undefined ? [] : [schemaWords(answerSchema)]),
+    ],
     memory: learned,
   });
   const adds = addedBy({
@@ -518,6 +526,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
       ...(aim === null ? [] : [{ source: "goal of the conversation", text: aimWords(aim).text }]),
+      ...(answerSchema === undefined
+        ? []
+        : [{ source: "form of the answer", text: schemaWords(answerSchema).text }]),
       { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
     ],
   });
@@ -663,6 +674,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     observe,
     trace,
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(answerSchema === undefined ? {} : { answerForm: formOf(answerSchema) }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),
   };
@@ -724,6 +736,7 @@ function setupOf(
     attachments,
     snapshots,
     parts: folder,
+    answerSchema,
   }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
@@ -752,6 +765,7 @@ function setupOf(
     ...(attachments === false ? { no_attachments: true } : {}),
     ...(snapshots === false ? { no_snapshots: true } : {}),
     ...(folder === undefined ? {} : { parts_trial: true }),
+    ...(answerSchema === undefined ? {} : { answer_schema: answerSchema }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

@@ -111,6 +111,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(story.setup?.all_off === true ? { allOff: true as const } : {}),
     ...(story.setup?.no_attachments === true ? { attachments: false } : {}),
     ...(story.setup?.no_snapshots === true ? { snapshots: false } : {}),
+    ...(story.setup?.answer_schema === undefined
+      ? {}
+      : { answerSchema: story.setup.answer_schema }),
     ...(keepsHome(run.contract, story, model) ? { staysHome: true as const } : {}),
     ...(story.way === null ? {} : { team: null }),
   };

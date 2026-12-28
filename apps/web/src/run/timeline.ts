@@ -315,6 +315,7 @@ class Draft {
       case "check":
         this.#check(id, payload);
         break;
+      case "answer_form":
       case "repair":
         this.#say(id, "repair", `${Number(payload.round) || ""}`);
         break;

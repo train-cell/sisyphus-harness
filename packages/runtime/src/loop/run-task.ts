@@ -26,6 +26,13 @@ import { callAttributes, languageMix } from "../trace/attributes.ts";
 import { type Front, frontHash } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
+import {
+  ANSWER_FORM,
+  ANSWER_MISFIT,
+  type AnswerForm,
+  formAskText,
+  MOST_FORM_ASKS,
+} from "./answer-form.ts";
 import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
@@ -75,6 +82,8 @@ export interface RunDeps {
   readonly gate: ToolGate;
   readonly store: RunStore;
   readonly checks?: CheckRunner;
+  /** What the last answer has to look like. Without it every answer will do. */
+  readonly answerForm?: AnswerForm;
   readonly steering?: Steering;
   /** What people and jobs have for this run while it works. */
   readonly inbox?: Inbox;
@@ -185,6 +194,7 @@ class TaskRun {
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
+  #formAsks = 0;
   readonly #nearLimits = new NearLimits();
   /** From this moment on no request is sent any more, so that the checks still have time. */
   #checksFrom: ReturnType<typeof endOfTime> = null;
@@ -352,6 +362,7 @@ class TaskRun {
     }
     countAgain(recorded, this.#repeats, this.#refused);
     this.#repairs = recorded.repairs;
+    this.#formAsks = recorded.formAsks;
     this.#nearLimits.sayAgain(recorded.nearLimits);
     this.#stopped.countAgain(recorded.stops);
     this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
@@ -819,12 +830,19 @@ class TaskRun {
   /** The model has nothing more to do, so the checks decide. The answer is a message when the work goes on. */
   async #afterAnswer(): Promise<AgentMessage[]> {
     if (this.#control.stop !== null) return [];
+    const misfit = this.#deps.answerForm?.problemIn(this.#answer) ?? null;
+    if (misfit !== null && this.#formAsks < MOST_FORM_ASKS) return this.#askForForm(misfit);
     const checks = this.#contract.acceptance_checks;
     await this.#check();
     if (this.#control.stop !== null) return [];
     const problem = verdict(checks, this.#results);
-    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
-      return this.#afterChecks();
+    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair")) {
+      const said = await this.#afterChecks();
+      // What failed of the work itself is the first thing to say.
+      if (misfit !== null && problem === null && said.length === 0)
+        this.#control.end("failed", ANSWER_MISFIT);
+      return said;
+    }
     this.#repairs += 1;
     this.#flags.fired("check_repair");
     await this.#journal.event({
@@ -834,6 +852,20 @@ class TaskRun {
     });
     const failed = repairText(checks, this.#results);
     return [await this.#say(failed, "program"), ...(await this.#take())];
+  }
+
+  async #askForForm(problem: string): Promise<AgentMessage[]> {
+    this.#formAsks += 1;
+    await this.#journal.event({
+      type: "status",
+      payload: {
+        phase: ANSWER_FORM,
+        round: this.#formAsks,
+        most: MOST_FORM_ASKS,
+        problem: problem.split("\n", 1)[0] ?? "",
+      },
+    });
+    return [await this.#say(formAskText(problem), "program"), ...(await this.#take())];
   }
 
   /** False when only a person could decide, or when nothing has to pass. */

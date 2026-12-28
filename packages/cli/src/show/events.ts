@@ -3,6 +3,7 @@ import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { ASKS, askedIn, askedText } from "./asked.ts";
+import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { nearIn, nearText } from "./near.ts";
@@ -125,6 +126,8 @@ export class EventLines {
         if (line === null) return null;
         return (line.tone === "warn" ? warn : quiet)(hung(`· ${line.text}`, width));
       }
+      case "answer_form":
+        return warn(hung(`· ${formText(payload, this.#look.language ?? "en")}`, width));
       case "near_limit": {
         const near = nearIn(payload);
         return near && warn(hung(`! ${nearText(near, this.#look.language ?? "en")}`, width));

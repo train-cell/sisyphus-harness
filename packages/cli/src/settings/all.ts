@@ -7,12 +7,7 @@ import { join } from "node:path";
 import { type JsonValue, KernelError } from "@harness/protocol";
 import type { KernelDoor } from "../kernel.ts";
 import { MODELS_FILE, readModels } from "../models/settings.ts";
-import {
-  DEFAULTS,
-  readTerminalSettings,
-  TERMINAL_FILE,
-  type TerminalSettings,
-} from "../tui/settings.ts";
+import type { TerminalSettings } from "../tui/settings.ts";
 import { EVERY_MODEL, KNOWN_FLAGS, storedFlags } from "../work/flags.ts";
 
 export interface Setting {
@@ -203,6 +198,8 @@ async function modelSettings(appHome: string): Promise<Setting[]> {
 }
 
 async function terminalSettings(appHome: string): Promise<Setting[]> {
+  // No other command waits for a file of the interface.
+  const { DEFAULTS, readTerminalSettings, TERMINAL_FILE } = await import("../tui/settings.ts");
   const now = await readTerminalSettings(appHome);
   const written = await keysIn(appHome, TERMINAL_FILE);
   return (Object.keys(DEFAULTS) as (keyof TerminalSettings)[]).map((name) => ({

@@ -230,6 +230,7 @@ export async function oneRun(
         : { withoutServers: job.withoutServers }),
       helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
+      ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
       ...(job.route?.from === undefined ? {} : { from: job.route.from }),

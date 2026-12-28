@@ -19,6 +19,7 @@ import {
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { isNoTask, limitsOf, taskOf } from "../runs.ts";
+import type { AnswerSchema } from "./answer-schema.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
 import { originIn } from "./origin.ts";
@@ -70,6 +71,8 @@ export interface Job {
   readonly parts?: string;
   /** `--answer FILE`: where the last answer of the run is written when it ends. */
   readonly answerTo?: AnswerFile;
+  /** `--schema FILE`: what the last answer of the run fits. */
+  readonly answerSchema?: AnswerSchema;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
   /** `--web`: the tool web is on in this run, and in no other. */

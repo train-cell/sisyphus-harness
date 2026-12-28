@@ -30,6 +30,7 @@ import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { endOf } from "../work/again.ts";
 import { aimOf, readAim, writeAim } from "../work/aim.ts";
+import { readAnswerSchema } from "../work/answer-schema.ts";
 import { takenBackIn } from "../work/attend.ts";
 import {
   type AnswerFile,
@@ -93,6 +94,7 @@ export const run: Command = {
     answer: { type: "string" },
     force: { type: "boolean" },
     web: { type: "boolean" },
+    schema: { type: "string" },
     image: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
@@ -113,6 +115,8 @@ ${MODE_HELP}
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
   --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
   --force             lets --answer write over a file that is there
+  --schema FILE       the last answer is one JSON value that fits the JSON Schema in this file, for a program that reads it. When it does not fit,
+                      the model is asked twice more, and then the exit code is 1. One agent does the task
   --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay
   --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
@@ -150,6 +154,14 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const parts = await partsFolder(given, io.cwd);
   const answerTo = await answerFileOf(given, io.cwd);
   await webServiceOf(given, kernel.appHome);
+  const wantedForm = textOf(given, "schema");
+  const form = wantedForm === undefined ? null : await readAnswerSchema(io.cwd, wantedForm);
+  if (form !== null && !["single", null].includes(askedWay(given)))
+    throw new UsageError(
+      "--schema goes with one agent: several have no last answer of one of them",
+    );
+  if (form !== null && form.unchecked.length > 0)
+    output.note(look.warn(`! not checked in --schema: ${form.unchecked.join(", ")}`));
   const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
@@ -273,7 +285,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const localOnly = staysByModel || staysHome;
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   const cast = await castFor({
-    ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
+    ...{ chosen: one, file, localOnly, note, goesOn, goal, cwd: io.cwd },
+    given: form === null ? given : { ...given, options: { ...given.options, single: true } },
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
     ...{ rows, preference, changes: mode !== "plan" },
@@ -411,6 +424,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
     ...(answerTo === null ? {} : { answerTo }),
+    ...(form === null ? {} : { answerSchema: form.schema }),
     ...allOff,
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),

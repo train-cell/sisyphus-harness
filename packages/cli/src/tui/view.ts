@@ -9,6 +9,7 @@ import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, askedIn } from "../show/asked.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import { lastNear, nearIn, nearText } from "../show/near.ts";
@@ -387,6 +388,9 @@ export class View {
         if (line !== null) this.#say(line.tone, `· ${line.text}`);
         break;
       }
+      case "answer_form":
+        this.#say("warn", formText(payload, this.language));
+        break;
       case "repair":
         this.#say(
           "warn",

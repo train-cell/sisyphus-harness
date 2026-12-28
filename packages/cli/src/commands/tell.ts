@@ -9,8 +9,8 @@ import { idIn } from "../names.ts";
 import { isNoTask, shortId } from "../runs.ts";
 import { hung } from "../show/look.ts";
 import { sessionNamed } from "../show/talk.ts";
-import { spelledIn } from "../tui/words.ts";
 import { refuseJobTalk } from "../work/begin.ts";
+import { spelledIn } from "../work/named.ts";
 
 /** A letter of Greek has two bytes and a rare sign four. */
 const MOST_BYTES = 4 * MAX_MESSAGE_CHARS;
