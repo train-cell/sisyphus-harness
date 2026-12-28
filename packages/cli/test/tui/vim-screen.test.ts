@@ -36,6 +36,19 @@ describe("the keys of vim on the screen", () => {
     expect(at.said).toEqual([]);
   });
 
+  it("Tab brings no names while the keys are commands", async () => {
+    const at = await vim();
+    at.terminal.types("α /hel");
+    at.terminal.type(KEY.esc);
+    await settle(300);
+    at.terminal.types("$");
+    await settle(300);
+    const before = at.terminal.screen.text;
+    at.terminal.type("\t");
+    await settle(300);
+    expect(at.terminal.screen.text).toBe(before);
+  });
+
   it("Esc leaves a task alone while words are written, and Ctrl-C stops it from both", async () => {
     const at = await vim();
     at.desk.task = HERE;
