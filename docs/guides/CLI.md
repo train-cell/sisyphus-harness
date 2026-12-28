@@ -419,6 +419,7 @@ sisyphus run --part "docs: explain --quick" --part "src: add --quick" --give par
 sisyphus external off claude
 ```
 
+- **Two switches at the same moment** keep each other's program: the file is read and written in one turn, after your answer, so a `external on` or `external off` that another terminal made meanwhile is not written over.
 - **Nothing happens by itself.** Three things are needed: your yes to the notice, the flag `orchestration.external` (the yes switches it
   on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
 - **You are asked before each start**, with the whole command, also when one of your own rules allows it. A no counts for the rest of the task,

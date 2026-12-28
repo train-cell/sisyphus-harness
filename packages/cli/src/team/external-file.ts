@@ -8,6 +8,8 @@ import { isAbsolute, join } from "node:path";
 import { EXTERNAL_WORKERS, type ExternalName, isExternal } from "@harness/orchestrator";
 import { parseStrict } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import { inTurn } from "../in-turn.ts";
+import type { KernelDoor } from "../kernel.ts";
 import { writePrivate } from "../private-file.ts";
 
 export const EXTERNAL_FILE = "config/external.json";
@@ -76,6 +78,22 @@ export const writeExternal = (appHome: string, file: ExternalFile): Promise<void
     join(appHome, EXTERNAL_FILE),
     `${JSON.stringify({ workers: Object.fromEntries(file) }, null, 2)}\n`,
   );
+
+/**
+ * Changes the file as a whole, in a turn of its own. The change gets the file as it is when the turn has begun, and the write goes only
+ * when the file changed: no other change of the file comes between the read and the write.
+ */
+export async function changeExternal(
+  kernel: Pick<KernelDoor, "appHome" | "system">,
+  change: (file: ExternalFile) => ExternalFile | Promise<ExternalFile>,
+): Promise<ExternalFile> {
+  return inTurn(kernel, EXTERNAL_FILE, async () => {
+    const current = await readExternal(kernel.appHome);
+    const next = await change(current);
+    if (next !== current) await writeExternal(kernel.appHome, next);
+    return next;
+  });
+}
 
 type Values = { readonly [name: string]: unknown };
 
