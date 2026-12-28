@@ -76,7 +76,8 @@ fails (`beforeAll`, `afterAll`) is a failure of its file, also when no test fail
 when more than three files failed, when a test file did not run, when a program crashed, hung or could
 not be read, when a Python file tried to leave the computer outside of its tests, or when another step
 failed. The run without a network follows the same rule, and so do the browser tests: there a test that
-never began, because something before it failed, counts as failed too.
+never began, because something before it failed, counts as failed too. One that asks for more tries by
+itself and needs them has failed, without a second look, and no run writes down what a test compares with.
 
 Such a pass is never silent. The end of the check says `seen twice: <test>`, the report has it under
 `second_look`, the evidence ledger and the gate name it, and both logs stay

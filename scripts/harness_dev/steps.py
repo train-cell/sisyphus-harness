@@ -600,6 +600,10 @@ def step_test_browser(context: Context) -> Outcome:
     if outcome.exit_code == 1 and outcome.tests and not left_out:
         if collect.only_tests_failed(report):
             outcome.failed_files = files_with_a_failure(outcome.tests)
+    # A file can ask for more tries by itself, and then Playwright ends with 0 all the same.
+    red = [name for name, state in outcome.tests.items() if state == collect.FAILED]
+    if outcome.status == PASSED and red:
+        return Outcome(FAILED, f"tests that did not simply pass: {', '.join(red)}", outcome.tests)
     return judged(outcome, left_out)
 
 
@@ -607,7 +611,10 @@ def playwright(context: Context, log: str, report: Path, *more: str) -> Outcome:
     report.unlink(missing_ok=True)
     os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"] = str(report)
     config = str(context.root / "apps" / "web" / "playwright.config.ts")
-    args = [node_bin(context, "playwright"), "test", "--reporter=json", "-c", config, *more]
+    # What a test compares with is in the repository. Else the first run writes it, and the second
+    # look finds its own words.
+    how = ["--reporter=json", "--update-snapshots=none", "-c", config]
+    args = [node_bin(context, "playwright"), "test", *how, *more]
     outcome = command(context, log, args)
     if report.is_file():
         outcome.tests = collect.playwright_results(report, BROWSER_TESTS)

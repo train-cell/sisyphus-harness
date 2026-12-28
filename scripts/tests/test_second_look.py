@@ -715,6 +715,9 @@ BROWSER_LOST = {
     "  test('one', () => {});\n  test('two', () => { test.skip(!isFirst); });\n});\n",
     "that is gone": BROWSER_SLOW + "if (isFirst) test('is there', () => {});\n",
     "that fails each time": "test('is there', () => expect(1).toBe(2));\n",
+    # Playwright writes what it has seen beside the test and compares the next run with it.
+    "that writes down what it wants": "test('is there', () => {\n"
+    "  expect('anything').toMatchSnapshot('wanted.txt');\n});\n",
 }
 
 
@@ -775,6 +778,19 @@ def test_a_second_look_at_a_browser_test_that_ends_badly_is_not_good(
     first, passed, last = browser_looks(context)
     assert first.failed_files == ["apps/web/e2e/slow.spec.ts"]
     assert (passed, last.status) == ([False], steps.FAILED)
+
+
+def test_a_browser_test_that_is_tried_until_it_passes_has_failed(browser_project: Browser) -> None:
+    """A file can ask for that by itself, and then Playwright ends as if nothing had been wrong."""
+    text = (
+        "test.describe.configure({ retries: 1 });\n"
+        "test('is lucky', ({}, info) => expect(info.retry).toBe(1));\n"
+    )
+    first, passed, last = browser_looks(browser_project(lucky=text, good=GOOD_BROWSER))
+    assert first.tests["apps/web/e2e/lucky.spec.ts::is lucky"] == "failed"
+    assert (first.status, first.failed_files, passed) == (steps.FAILED, [], [])
+    assert last.status == steps.FAILED
+    assert "apps/web/e2e/lucky.spec.ts::is lucky" in last.note
 
 
 def test_four_browser_files_are_no_accident(browser_project: Browser) -> None:
