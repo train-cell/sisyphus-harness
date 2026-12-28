@@ -80,6 +80,12 @@ export function portsOf(
       },
       take: (session_id) => takeName(appHomeOf(io.env), session_id),
     },
+    // The same rule as for `sessions` in the terminal, so the page and a phone have the same list.
+    archived: () =>
+      kernelFor(io.env)(async (kernel) => {
+        const { outOfLists } = await import("../show/standing.ts");
+        return outOfLists(kernel.appHome, () => kernel.system());
+      }),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.
     openSystem: () => new KernelDoor(io.env).system(),

@@ -925,6 +925,8 @@ export interface Ports {
     ) => Promise<{ readonly name: string } | { readonly refused: string }>;
     readonly take: (session_id: string) => Promise<void>;
   };
+  /** The conversations that the person has taken out of the lists (`sessions archive`), as the terminal leaves them out. Without it none is. */
+  readonly archived?: () => Promise<ReadonlySet<string>>;
   /** The look of a fork, and the fork with the files of its turn. Without it a fork has the words only, and nobody says what it lacks. */
   readonly forks?: Forks;
   /** The way to a session that goes on. Without it those routes answer unavailable. */
