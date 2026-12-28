@@ -59,11 +59,6 @@ impl Secret {
         }
     }
 
-    /// The same secret once more, for the broker. It is cleared by itself.
-    fn again(&self) -> Self {
-        Self(self.0.clone())
-    }
-
     /// The bytes, for this crate only.
     pub(crate) fn expose(&self) -> &[u8] {
         &self.0

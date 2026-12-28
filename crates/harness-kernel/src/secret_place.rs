@@ -254,6 +254,11 @@ mod tests {
     }
 
     #[test]
+    fn a_kernel_of_a_test_that_is_told_nothing_leaves_the_keychain_of_the_person_alone() {
+        assert_eq!(Kind::of_this_build(), Kind::Memory);
+    }
+
+    #[test]
     fn a_question_of_the_keychain_keeps_nobody_from_a_model_without_a_key() {
         let home = tempfile::tempdir().unwrap();
         let ((asks, asked), (answer, answered)) = (channel(), channel());

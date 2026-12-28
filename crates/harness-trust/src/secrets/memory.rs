@@ -40,6 +40,7 @@ impl SecretStore for MemoryStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(name)
-            .map(Secret::again))
+            // A release has no way to copy a secret, so the copy is made here. It is cleared by itself.
+            .map(|secret| Secret(secret.0.clone())))
     }
 }
