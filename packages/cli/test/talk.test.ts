@@ -160,7 +160,7 @@ describe("sessions export", () => {
     await shop.scene([
       calls(call("c1", KEY.slice(0, 60)), args({ path: "a.txt" })),
       // Only the first 160 letters of a call are shown, and there the key is too short to have its form.
-      bash(`echo ${"x".repeat(131)} ${KEY}`, "c2"),
+      bash(`echo ${"x".repeat(135)} ${KEY}`, "c2"),
       says(text(`${first}\u001b[0m${rest} τέλος`)),
     ]);
     await shop.cli(["run", "Πες"]);
