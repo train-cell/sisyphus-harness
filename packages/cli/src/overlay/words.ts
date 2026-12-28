@@ -205,6 +205,8 @@ const EL: typeof EN = {
       "Η ενημέρωση γίνεται από φάκελο ή αρχείο αυτού του υπολογιστή. Κατέβασέ την πρώτα με το δικό σου git και πες αυτόν τον φάκελο.",
     ERR_NOT_FOUND_SOURCE: ([place]) => `Δεν υπάρχει το ${place}.`,
     ERR_INVALID_SOURCE: ([place, why]) => `Το git δεν μπορεί να διαβάσει το ${place}: ${why}`,
+    ERR_INVALID_SOURCE_SHORT: ([place]) =>
+      `Το ${place} έχει μόνο το τελευταίο κομμάτι της ιστορίας, οπότε δεν φαίνεται τι ήρθε πριν από αυτή την έκδοση. Πρώτα, σε εκείνον τον φάκελο: git fetch --unshallow`,
     ERR_INVALID_SOURCE_NAME: ([place, ...names]) =>
       `Το ${place} έχει πολλές εκδόσεις. Διάλεξε μία με --release: ${some.el(names)}`,
     ERR_INVALID_SOURCE_OWN: ([place, ...names]) =>

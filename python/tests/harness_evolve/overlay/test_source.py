@@ -75,3 +75,31 @@ def test_a_folder_that_has_no_overlay_is_believed(public: Repo, tmp_path: Path) 
     source = Source.at(own.root, str(public.root), tmp_path)
     assert source.fetch(None, UNDER, [last]).commit == last
     assert source.fetch("main", UNDER, [last]).commit == last
+
+
+def test_a_release_without_its_history_says_what_is_missing(public: Repo, tmp_path: Path) -> None:
+    """`git clone --depth 1` is how many people get one. Nobody can say then whether it comes after
+    the release that is here, and git itself only says that it needs a revision."""
+    own = cloned(public, tmp_path / "own")
+    last = public.commit({"a.txt": "άλφα 2\n"}, "δεύτερη")
+    short = tmp_path / "short"
+    public.git.ask("clone", "-q", "--depth", "1", public.root.as_uri(), str(short))
+    with pytest.raises(Refused, match="ERR_INVALID_SOURCE_SHORT") as said:
+        Source.at(own.root, str(short), tmp_path).fetch(None, UNDER)
+    assert said.value.about == (str(short.resolve()),)
+    assert "git fetch --unshallow" in said.value.message
+    assert own.git.line("for-each-ref", UNDER) == ""
+    assert not (own.root / ".git/shallow").exists(), "the history of the person stays whole"
+    Repo(short).git.ask("fetch", "-q", "--unshallow")
+    assert Source.at(own.root, str(short), tmp_path).fetch(None, UNDER).commit == last
+
+
+def test_a_name_with_a_strange_letter_is_one_name(public: Repo, tmp_path: Path) -> None:
+    """Unicode has letters that end a line, and git takes them into the name of a tag."""
+    own, last = cloned(public, tmp_path / "own"), public.git.commit()
+    strange = "v2\u2028και\u0085άλλο"
+    public.git.ask("update-ref", f"refs/tags/{strange}", last)
+    source = Source.at(own.root, str(public.root), tmp_path)
+    assert source.fetch(strange, UNDER).commit == last
+    with pytest.raises(Refused, match="ERR_NOT_FOUND_IN_SOURCE"):
+        source.fetch("v2", UNDER)

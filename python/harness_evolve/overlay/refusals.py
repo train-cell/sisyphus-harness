@@ -39,6 +39,8 @@ REFUSALS: Final[Mapping[str, str]] = {
     "Fetch it with your own git first, and name that folder",
     "ERR_NOT_FOUND_SOURCE": "there is no {0}",
     "ERR_INVALID_SOURCE": "git cannot read {0}: {1}",
+    "ERR_INVALID_SOURCE_SHORT": "{0} has only the newest part of the history, so nobody can say "
+    "what came before this release. First, in that folder: `git fetch --unshallow`",
     "ERR_INVALID_SOURCE_NAME": "{0} has more than one state. Choose one with --release: {rest}",
     "ERR_INVALID_SOURCE_OWN": "{0} stands on your own overlay, and that is no release. Name the "
     "release with --release. There are: {rest}",
