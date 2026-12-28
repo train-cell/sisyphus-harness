@@ -298,3 +298,93 @@ fn a_kernel_that_can_say_nothing_anywhere_goes_on() {
     assert_eq!(kernel.stop(), Some(0));
     assert!(log.is_dir(), "it is still no log");
 }
+
+/// What the program of the person shows when the kernel does not start. It says which part of the home it is, and no word of a programmer.
+#[test]
+fn a_home_with_a_closed_part_says_which_part_it_is_and_goes_on_when_it_is_open_again() {
+    let home = Home::new();
+    drop(start(&home));
+    let set = |place: &str, mode: u32| {
+        let rights = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(home.path().join(place), rights).unwrap();
+    };
+    for (place, closed, open, words) in [
+        (
+            "run",
+            0o500,
+            0o700,
+            "the folder run of the app home: a file or a folder is closed for this program",
+        ),
+        (
+            "store/blobs",
+            0o000,
+            0o700,
+            "the folder store of the app home: a file or a folder is closed for this program",
+        ),
+        (
+            "store/store.lock",
+            0o000,
+            0o600,
+            "the folder store of the app home: a file or a folder is closed for this program",
+        ),
+        (
+            "state/ledger.sqlite",
+            0o000,
+            0o600,
+            "the ledger cannot be opened: look whether state/ledger.sqlite and its folder are open for this program",
+        ),
+        (
+            "state",
+            0o000,
+            0o700,
+            "the ledger cannot be opened: look whether state/ledger.sqlite and its folder are open for this program",
+        ),
+    ] {
+        set(place, closed);
+        let output = run_once(&home, &[]);
+        set(place, open);
+        assert_eq!(output.status.code(), Some(3), "{place}");
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(text.trim(), format!("harness-kernel: {words}"), "{place}");
+    }
+    drop(start(&home));
+}
+
+/// The ledger is closed while the kernel works, or a disk comes back only for reading. Reading goes on, and a write says what is wrong.
+#[test]
+fn a_ledger_that_is_closed_for_writing_still_answers_and_says_why_a_write_is_refused() {
+    let home = Home::new();
+    drop(start(&home));
+    let ledger = home.path().join("state/ledger.sqlite");
+    let set = |mode| {
+        std::fs::set_permissions(&ledger, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o400);
+    let kernel = start(&home);
+    let owner = || {
+        let mut client = Client::connect(&home.socket());
+        client.handshake(Some(&home.token("owner.token")));
+        client
+    };
+    let mut asks = owner();
+    let on = |value: bool| json!({"kind": "switch", "value": value});
+    let wish = json!({"command_id": "cmd-1", "flag_id": "lab.one", "model_id": "*", "value": on(true),
+        "default_value": on(false), "proven_benefit": false, "evidence_run_id": null});
+    let refused = asks.call("flags.set", wish.clone());
+    let read = asks.call("flags.list", json!({"limit": 10}));
+    drop((asks, kernel));
+    set(0o600);
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("ERR_FILE_CLOSED"),
+        "{refused}"
+    );
+    let words = refused["error"]["message"].as_str().unwrap();
+    assert!(words.contains("state/ledger.sqlite"), "{words}");
+    assert!(!words.contains(home.path().to_str().unwrap()), "{words}");
+    assert!(read.get("result").is_some(), "{read}");
+    // Nothing of the refused command stayed, so the same one is done when the ledger is open again.
+    let _kernel = start(&home);
+    let done = owner().call("flags.set", wish);
+    assert_eq!(done["result"]["flag_id"], json!("lab.one"), "{done}");
+}

@@ -8,6 +8,9 @@ import { BRAND } from "@harness/protocol";
 import { NotAvailable } from "../errors.ts";
 import { ROOT } from "./python.ts";
 
+/** An installed program has no `.git` beside its code. A checkout has one, a worktree too (`checkout_missing` in python/harness_evolve). */
+export const hasCheckout = (root: string = ROOT): boolean => existsSync(join(root, ".git"));
+
 export function needsExperiments(): void {
   if (existsSync(join(ROOT, "evals/experiments/README.md"))) return;
   throw new NotAvailable(

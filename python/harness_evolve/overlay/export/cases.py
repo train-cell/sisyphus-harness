@@ -39,12 +39,14 @@ _INITIAL: Final = rf"(?:[^\W_]{{1,2}}{GAP})?"
 # What people type for a Greek letter on a Latin keyboard, by its sound or by its look.
 _TYPED: Final = {
     **dict.fromkeys(("ei", "oi", "i", "y"), "(?:[eo][ihyu]|[ihyu])"),
-    **dict.fromkeys(("ai", "e"), "(?:ai|e)"),
+    # `ay` and `ae` are in passports, and with `h` people type `αη`: `Mixahlidou`.
+    "ai": "(?:a[ihye]|e)",
+    "e": "(?:ai|e)",
     **dict.fromkeys(("av", "af", "au"), "a[vbfuy]"),
     **dict.fromkeys(("ev", "ef", "eu"), "e[vbfuy]"),
     **dict.fromkeys(("ks", "x"), "(?:x|ks|3)"),
     **dict.fromkeys(("mp", "b"), "(?:mp|b)"),
-    **dict.fromkeys(("nt", "d"), "(?:nt|d)"),
+    **dict.fromkeys(("nt", "d"), "(?:nt|dh?)"),
     "tz": "(?:[td][zj]|ts|j)",
     **dict.fromkeys(("gk", "gg"), "(?:gk|gg|g)"),
     "ou": "(?:o[uy]|u)",

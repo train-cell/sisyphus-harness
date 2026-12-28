@@ -34,7 +34,7 @@ import {
   systemCode,
 } from "./files.ts";
 
-/** A project with more files is not looked at as a whole. A rewind says so. */
+/** Of a project with more files only those are looked at that a command names. A rewind says so. */
 export const MAX_FILES = 20_000;
 const AT_ONCE = 16;
 const NOT_WALKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
@@ -55,8 +55,8 @@ export class WorkTree {
 
   /** For one look: whether each folder is a real one, and every folder above it. */
   readonly #straight = new Map<string, Promise<boolean>>();
-  /** False when the last look left a repository inside of the project out, because it has too many files. */
-  isWhole = true;
+  /** The repositories inside of the project that the last look left out, because they have too many files. */
+  leftOut: readonly string[] = [];
 
   /** `scratch` is a private folder. This class makes one of its own in it. */
   constructor(root: string, scratch: string, maxFiles = MAX_FILES) {
@@ -74,14 +74,15 @@ export class WorkTree {
     const next = new Map<string, Known>();
     let count = 0;
     const folders = [""];
-    this.isWhole = true;
+    const leftOut: string[] = [];
     this.#straight.clear();
     // What is added here is visited too.
     for (const folder of folders) {
       const paths = await this.#paths(folder);
       if (paths === null || count + paths.length > this.#maxFiles) {
         if (folder === "") return null;
-        this.isWhole = false;
+        // Git says `inside/` when the repository around it does not know the folder.
+        leftOut.push(folder.replace(/\/$/, ""));
         continue;
       }
       count += paths.length;
@@ -97,6 +98,20 @@ export class WorkTree {
       await Promise.all(Array.from({ length: AT_ONCE }, work));
     }
     await this.#addNamed(named, next);
+    this.leftOut = leftOut;
+    return this.#seen(next);
+  }
+
+  /** Only these files as they are now, for a project that has too many to look at all of them. */
+  async lookAt(named: readonly string[]): Promise<Tree> {
+    const next = new Map<string, Known>();
+    this.#straight.clear();
+    await this.#addNamed(named, next);
+    this.leftOut = [];
+    return this.#seen(next);
+  }
+
+  #seen(next: Map<string, Known>): Tree {
     this.#known = next;
     // In one order, whichever file was read first: a repository can have one file under two names, and the first one counts.
     const paths = [...next].map(([path, { state }]) => [path, state] as const);

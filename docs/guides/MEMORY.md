@@ -208,7 +208,7 @@ finishes it.
 
 <!-- check: reason it waits for requests on its input, and it needs the Python packages of the checkout -->
 ```console
-python -m harness_memory --app-home "$APP_HOME"
+.venv/bin/python -m harness_memory --app-home "$APP_HOME"
 ```
 
 One JSON request on each line of the input, one answer on each line of the output. The program ends when its

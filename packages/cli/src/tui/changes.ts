@@ -2,7 +2,7 @@
  * What a run has changed in the files of its project. The kernel keeps only the digests of a written file, and a command may change files
  * too. So the state before the run is remembered: the commit, and a private copy of each file that had changes in no commit. What the
  * person had changed before is then not taken for the work of the run. Git never opens a file of the project here: it compares copies that
- * were read through held folders (`held-file.ts`), so a folder that a run has exchanged for a link shows nothing from outside of the project.
+ * were read through held folders (`work/held-file.ts`), so a folder that a run has exchanged for a link shows nothing from outside of the project.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { type GitRunner, gitIn, readGit } from "@harness/context";
 import { isPrivateFile } from "@harness/importers";
-import { digestOf, type Found, inFolder } from "./held-file.ts";
+import { digestOf, type Found, inFolder } from "../work/held-file.ts";
 
 export interface DiffLine {
   /** `~`: some equal lines are left out here. */

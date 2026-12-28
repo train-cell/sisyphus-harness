@@ -34,7 +34,7 @@ import { hasPerson } from "../io.ts";
 import type { Leaving } from "../overlay/engine.ts";
 import { explained } from "../overlay/export.ts";
 import { exportWords } from "../overlay/export-words.ts";
-import { asked, notesText, wordsFor } from "../overlay/say.ts";
+import { asked, needsCheckout, notesText, wordsFor } from "../overlay/say.ts";
 import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { aFact } from "./add-words.ts";
@@ -99,6 +99,8 @@ export async function makeBundle(invocation: Invocation): Promise<ExitCode> {
     return EXIT.success;
   }
   if (to === "") throw new UsageError(words.needsTo);
+  // The scan is in the checkout. Without it nobody is asked anything first.
+  needsCheckout(wordsFor(invocation));
   const place = resolve(io.cwd, to);
   try {
     await mustBeNew(place, kernel.appHome, words);

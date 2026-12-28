@@ -8,7 +8,14 @@ the line for the PATH and leaves it to the person.
     python3.12 installer.py uninstall --place FOLDER [--app-home FOLDER [--remove-data --yes]]
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+import sys
+
+# The files of a release lie in a folder of the person. Python would leave a `__pycache__` there,
+# beside the files that have a sum, so it is told not to before it loads the first of them.
+sys.dont_write_bytecode = True
 
 import argparse
 import contextlib
@@ -19,7 +26,6 @@ import platform as machine_info
 import re
 import shutil
 import subprocess
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path

@@ -1,6 +1,6 @@
 /** The state of a real repository, with names that git would write in another way. */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,6 +35,41 @@ describe("git that goes on for ever", () => {
     const asked = gitIn(folder, { timeout: 300 })(waits("late"));
     await expect(asked).rejects.toThrow("git gave no answer within 0.3 s");
     await expect.poll(() => isThere("late")).toBe(false);
+  });
+
+  // Ctrl-C in the person's own editor goes to every program of the terminal, also to a git that reads for a task beside it.
+  it("is asked once more when somebody else ends it with Ctrl-C, and answers", async () => {
+    const words = waits("asked-again");
+    const pids = () =>
+      execFileSync("ps", ["-axo", "pid=,args="], { encoding: "utf8" })
+        .split("\n")
+        .filter((line) => line.includes("--no-index") && line.includes(join(folder, "asked-again")))
+        .map((line) => Number.parseInt(line, 10));
+    const asked = gitIn(folder, { timeout: 20_000 })(words).catch((error) => error);
+    await expect.poll(pids).toHaveLength(1);
+    const [first = 0] = pids();
+    process.kill(first, "SIGINT");
+    await expect.poll(() => pids().filter((pid) => pid !== first)).toHaveLength(1);
+    writeFileSync(join(folder, "asked-again"), "one\n");
+    // Git says with 1 that there is a difference, and shows it.
+    expect(await asked).toMatchObject({ code: 1, stdout: expect.stringContaining("+one") });
+  });
+
+  it("is begun only once when it writes", async () => {
+    const beside = mkdtempSync(join(tmpdir(), "ctx-git-once-"));
+    const own = join(beside, "own");
+    execFileSync("git", ["init", "--quiet", own]);
+    const words = ["-C", own, "-c", "user.name=test", "-c", "user.email=test@example.com"];
+    execFileSync("git", [...words, "commit", "--quiet", "--allow-empty", "-m", "first"]);
+    const times = join(beside, "times");
+    const hook = `#!/bin/sh\necho x >> "${times}"\nkill -INT $PPID\n`;
+    writeFileSync(join(own, ".git/hooks/post-checkout"), hook, { mode: 0o755 });
+    const add = ["-c", "gc.auto=0", "worktree", "add", "--quiet", "-b", "copy"];
+    await expect(gitIn(own)([...add, join(beside, "copy")])).rejects.toMatchObject({
+      signal: "SIGINT",
+    });
+    expect(readFileSync(times, "utf8")).toBe("x\n");
+    rmSync(beside, { recursive: true, force: true });
   });
 
   it("is ended when nobody waits for it any more", async () => {

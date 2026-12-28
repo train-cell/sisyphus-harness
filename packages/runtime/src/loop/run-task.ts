@@ -19,11 +19,12 @@ import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
 import { jobEventOf } from "../jobs/report.ts";
 import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { Redact } from "../learning/guard.ts";
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
-import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
+import { type AttemptFailure, mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
-import { type Front, frontHash } from "../trace/cache-miss.ts";
+import { type FrontWritten, frontHash, frontWritten } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import {
@@ -37,7 +38,7 @@ import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
-import { type Attempted, streamAnswer } from "./model-call.ts";
+import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
 import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
 import { kept, sentOf, withPictures } from "./pictures.ts";
 import type {
@@ -114,6 +115,13 @@ export interface RunDeps {
   readonly trace?: RunTrace;
   readonly clock?: Clock;
   readonly random?: () => number;
+  /**
+   * Asked when a provider takes nothing more until a time that it has named, and no repeat is left that a run makes by itself. True: the run
+   * waits until then, with the same model and the same budget. Absent: it ends, as it does after a no.
+   */
+  readonly mayWait?: (wait: LimitWait, signal: AbortSignal) => Promise<boolean>;
+  /** Takes the credentials out of the words of a provider, which can repeat them. The kernel knows only the ones that it stores. */
+  readonly redact?: Redact;
   readonly projectExists?: (root: string) => Promise<boolean>;
 }
 
@@ -188,6 +196,8 @@ class TaskRun {
   readonly #offered: readonly ToolSpec[];
   readonly #shapes: ReadonlyMap<string, ToolShape>;
   readonly #hashes = new WeakMap<Message, string>();
+  /** The messages of the last request that this worker has sent, as hashes. */
+  #before: readonly string[] = [];
   #spend: Spend | null = null;
   #checked: CheckedAnswer | null = null;
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
@@ -557,14 +567,17 @@ class TaskRun {
   }
 
   /** What stands in front of a request, as hashes: the same hash means the same bytes. A message is hashed once, as it never changes. */
-  #frontOf(model: ModelInfo, messages: readonly Message[]): Front {
-    return {
+  #frontOf(model: ModelInfo, messages: readonly Message[]): FrontWritten {
+    const before = this.#before;
+    this.#before = messages.map((message) => this.#hashOf(message));
+    const front = {
       model: model.id,
       effort: this.#settings.effort ?? null,
       rules: frontHash(this.#deps.systemPrompt),
       tools: frontHash([...this.#shapes.values()]),
-      earlier: messages.map((message) => this.#hashOf(message)),
+      earlier: this.#before,
     };
+    return frontWritten(front, before);
   }
 
   #hashOf(message: Message): string {
@@ -638,14 +651,33 @@ class TaskRun {
         const end = endOf(done, this.#use, spend.costOf(this.#use));
         if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
-      onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
+      onRetry: (failure, _made, waitMs, untilMs) =>
+        this.#journal.retry(turn, failure, waitMs, this.#use, untilMs),
+      mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
       onAnswer: (message, checked) => {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);
       },
-      onFailure: (failure) => this.#control.end("failed", failure.reason),
+      onFailure: async (failure) => {
+        await this.#journal.refused(turn, failure, this.#wordsOf(failure));
+        this.#control.end("failed", failure.reason);
+      },
       onBroken: (error) => this.#control.broken(error),
     };
+  }
+
+  #wordsOf({ said }: AttemptFailure): string | null {
+    return said === null ? null : (this.#deps.redact?.(said) ?? said);
+  }
+
+  /** Whether somebody lets the run wait for the end of a limit. Its checks need their time after it. */
+  async #mayWait(failure: AttemptFailure, untilMs: number): Promise<boolean> {
+    const { mayWait } = this.#deps;
+    if (mayWait === undefined) return false;
+    const fits = untilMs < (this.#checksFrom?.at ?? Number.POSITIVE_INFINITY);
+    const waitMs = untilMs - this.#clock.now();
+    const wait = { reason: failure.reason, said: this.#wordsOf(failure), untilMs, waitMs, fits };
+    return (await mayWait(wait, this.#control.signal)) && fits;
   }
 
   /** False when the run ended while it waited. */

@@ -4,7 +4,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { parseStrict } from "@harness/protocol";
+import { BRAND, parseStrict } from "@harness/protocol";
 import { PREFERENCES, type Preference } from "@harness/router";
 import { EFFORT_LEVELS, effortsIn, type TakenEffort } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
@@ -65,8 +65,10 @@ export interface ModelsFile {
   readonly routing: RoutingSettings | null;
   /** Ports of this computer on which model servers usually answer. */
   readonly ask_ports: readonly number[];
-  /** A second name for a model: `name` to `provider/model`. Absent when nobody has written one. */
+  /** A second name for a model: `name` to `provider/model`, also when that model is gone. Absent when nobody has written one. */
   readonly aliases?: Readonly<Record<string, string>>;
+  /** What is wrong with the file of the second names. Then nobody knows them, and whatever uses none works as before. */
+  readonly aliases_problem?: string;
 }
 
 export const MODELS_FILE = "config/models.json";
@@ -106,9 +108,7 @@ export async function readModels(appHome: string): Promise<ModelsFile> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return NO_MODELS;
     throw error;
   }
-  const settings = modelsIn(text);
-  const aliases = await readAliases(appHome, settings.providers);
-  return Object.keys(aliases).length === 0 ? settings : { ...settings, aliases };
+  return { ...modelsIn(text), ...(await readAliases(appHome)) };
 }
 
 type Values = { readonly [name: string]: unknown };
@@ -145,12 +145,13 @@ const ALIAS = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
  * The second names of models, from `config/aliases.json`: `{ "name": "provider/model" }`. The kernel does not read this file, so it is
- * kept out of `config/models.json`, whose keys the kernel refuses when it does not know them. Each name stands for a model that is set up,
- * and never for another name, so no two can go round in a circle.
+ * kept out of `config/models.json`, whose keys the kernel refuses when it does not know them. Each name stands for a model, and never for
+ * another name, so no two can go round in a circle. With `providers` the model has to be set up, as when a name is given. Without them its
+ * model may be gone: a server that is switched off for a day takes no name away.
  */
 export function aliasesIn(
   text: string,
-  providers: readonly ProviderSettings[],
+  providers: readonly ProviderSettings[] | null,
 ): Record<string, string> {
   const wrongAlias = (why: string): UsageError => new UsageError(`${ALIASES_FILE}: ${why}`);
   let value: unknown;
@@ -170,33 +171,49 @@ export function aliasesIn(
     if (typeof target !== "string") throw wrongAlias(`${name} is no text`);
     if (Object.hasOwn(value, target))
       throw wrongAlias(`${name} names ${quoted(target)}, which is another alias`);
-    if (findModel(providers, target) === null)
+    if (providers !== null && findModel(providers, target) === null)
       throw wrongAlias(`${name} names ${quoted(target)}, which is not in the file`);
     out[name] = target;
   }
   return out;
 }
 
-/** The aliases that are written, or none: a missing file has no alias. */
-export async function readAliases(
+/** The aliases that are written, or none: a missing file has no alias. A broken one is told, and stops nobody who uses no alias. */
+async function readAliases(
   appHome: string,
-  providers: readonly ProviderSettings[],
-): Promise<Record<string, string>> {
-  let text: string;
+): Promise<Pick<ModelsFile, "aliases" | "aliases_problem">> {
   try {
-    text = await readFile(join(appHome, ALIASES_FILE), "utf8");
+    const aliases = aliasesIn(await readFile(join(appHome, ALIASES_FILE), "utf8"), null);
+    return Object.keys(aliases).length === 0 ? {} : { aliases };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if (error instanceof UsageError) return { aliases_problem: error.message };
     throw error;
   }
-  return aliasesIn(text, providers);
 }
 
-/** The `provider/model` that a name stands for: an alias gives its model, and any other name stays as it is. */
-export function namedIn(file: Pick<ModelsFile, "aliases">, name: string): string {
-  const aliases = file.aliases ?? {};
-  return Object.hasOwn(aliases, name) ? (aliases[name] as string) : name;
+/** The aliases that stand for a model which is not set up any more. */
+export const goneIn = ({ aliases = {}, providers }: ModelsFile): string[] =>
+  Object.keys(aliases).filter((name) => findModel(providers, aliases[name] ?? "") === null);
+
+/** The `provider/model` that a name stands for: an alias gives its model, and any other name stays as it is. An alias that helps nobody says why. */
+export function namedIn(
+  file: Pick<ModelsFile, "aliases" | "aliases_problem" | "providers">,
+  name: string,
+): string {
+  // The name of a model has a slash, and no alias has one.
+  if (name.includes("/")) return name;
+  if (file.aliases_problem !== undefined) throw new UsageError(file.aliases_problem);
+  const { aliases = {} } = file;
+  if (!Object.hasOwn(aliases, name)) return name;
+  const target = aliases[name] as string;
+  if (findModel(file.providers, target) === null) throw new UsageError(goneText(name, target));
+  return target;
 }
+
+/** What is wrong with a name whose model is gone, and the two ways out. */
+export const goneText = (name: string, target: string): string =>
+  `"${name}" stands for ${target}, which is not set up any more. Give the name to another model: ${BRAND.command} models alias ${name} PROVIDER/MODEL. Or take it away: ${BRAND.command} models alias ${name} --remove`;
 
 function routingIn(
   value: unknown,

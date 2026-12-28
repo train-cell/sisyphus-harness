@@ -245,8 +245,8 @@ export const SLASH: readonly Slash[] = [
   },
   {
     name: "rewind",
-    takes: "[--turn N] [--yes]",
-    summary: "the files as they were before the task on the screen",
+    takes: "[RUN] [--turn N] [--yes]",
+    summary: "the files as they were before the task on the screen, or before RUN",
     run: rewindHere,
   },
   {

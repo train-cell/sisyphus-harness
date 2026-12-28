@@ -120,14 +120,15 @@ programs and the history of the shell see it there. `--key` takes only the name 
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `openai` | <https://ai.google.dev/gemini-api/docs/pricing> |
 | `openrouter` | `https://openrouter.ai/api/v1` | `openai` | <https://openrouter.ai/models> |
 
-OpenAI has a second form, `/v1/responses`. From GPT-5.4 on, Chat Completions takes tool calls only at effort `none`, and GPT-6 Astra and GPT-6.1 Sol require `/v1/responses` for tools (OpenAI's guide "Migrate to the Responses API", fetched 2026-12-28). Set such a model up with `--form responses`, under the same name and the same key:
+OpenAI has a second form, `/v1/responses`. From GPT-5.4 on, Chat Completions takes tool calls only at effort `none`, and GPT-6 Astra and GPT-6.1 Sol require `/v1/responses` for tools (OpenAI's guide "Migrate to the Responses API", fetched 2026-12-28). Set such a model up with `--form responses`. It takes the address and the key of `openai`:
 
+<!-- check: help it changes the models of the reader -->
 ```bash
 sisyphus models add openai MODEL --price 2.50,0.25,15 --form responses
 ```
 
 The second form is a provider of its own. If `openai` is already set up in the form of chat completions, the program refuses it under
-that name and says which name to take for the other form. Nothing is sent to the provider to keep a conversation: every request says
+that name and says which name to take for the other form, such as `openai-responses`. The key stays the same one. Nothing is sent to the provider to keep a conversation: every request says
 `store: false`, and the thinking of a model comes back only as closed text, to the same model, behind the words it was made for. A tool
 that the provider runs itself (search, code, a connected server) is refused by the kernel, because it lets the provider act for itself.
 
@@ -182,6 +183,20 @@ All but Anthropic speak the form of OpenAI, and each of them in its own way. Wha
 | vLLM | It adds fields of its own. They are ignored. |
 | LM Studio | Its page names only `max_tokens`, and the others read that too. So every server but OpenAI gets that name. |
 
+## When a provider refuses
+
+What a refusal means stands in one file, `packages/runtime/src/retry/policy.ts`, after the pages of
+[OpenAI](https://developers.openai.com/api/docs/guides/error-codes) and [Anthropic](https://platform.claude.com/docs/en/api/errors) (read on 2026-12-28):
+
+| The provider says | What a run does |
+|---|---|
+| too many requests, overloaded, an error of its own | It waits as long as the provider asks, and asks again, as often as the profile says |
+| `x-should-retry: false` | It does not ask again, whatever stands beside it |
+| nothing more until a time that it names, and that is more than two minutes away | It ends and says until when, or goes on with another model where the rules allow one. At a terminal it asks you whether it waits. With [`--wait-for-limit`](CLI.md#a-task) it waits by itself |
+| no money is left, or a limit of money is reached (`provider_quota`) | It does not ask again: that passes only when somebody pays, raises the limit, or its month ends. It goes on with another model where [the rules](CLI.md#which-model-does-a-task) allow one |
+| the request is longer than the model takes | It sends the request once more with the older results cut. A second refusal ends the run |
+| thinking that it does not take back | It sends the request once more without that thinking |
+
 ## A new provider
 
 A provider whose server speaks one of the two forms needs no code: `models add NAME MODEL --address …`. When its server does something
@@ -217,17 +232,19 @@ source scripts/env.sh
 ADAPTER=templates/provider/adapter.ts pnpm exec vitest run packages/runtime/test/providers/new-provider.test.ts
 ```
 
-Copy the example, change it, and put the path of your file in its place. The played server speaks the form of OpenAI or of Anthropic. For a third form
-somebody has to write a played server first, and there is none yet.
+Copy the example, change it, and put the path of your file in its place. The played server speaks the forms that this program speaks: both of OpenAI, and the one of
+Anthropic. For another form somebody has to write a played server first.
 
 ## What is tested, and what you have to try
 
 The seven kinds of servers in the table above are played: they answer as their own pages and sources say (read on 2026-12-26), and the
 client that asks them is the real one. No page that was read says three things about Gemini, which are played all the same: where the
 signature stands in the form of OpenAI, that a field which it does not know is refused, and that thinking counts only into the whole.
-Anthropic is played after its page "Prefix checks on thinking blocks". The second form of OpenAI is played by the replay
-server of the testkit; its event shapes are the ones the tests assume, and were not checked again against OpenAI's current pages in this change. Thinking is sent back where it was made. The tests of this form have a
-played server and no network: the kernel's fence lets only its address through.
+Anthropic is played after its page [Prefix checks on thinking blocks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks),
+and the second form of OpenAI after [its events](https://developers.openai.com/api/reference/resources/responses/streaming-events) and its guide on
+[reasoning](https://developers.openai.com/api/docs/guides/reasoning) (both read on 2026-12-28). Two things are played that no page says: OpenAI refuses thinking with nothing behind it, and
+an item without the thinking that led to it. Its guide says of thinking that does not fit that newer models take it out without an error. The
+played server refuses it, which is harder.
 **No request of these tests went to a real provider**, because that costs money, and none to a model server that was running on the
 computer of the build. One such server was asked by hand, once ([above](#a-server-on-this-computer-that-wants-a-key)). A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
 your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.

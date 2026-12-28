@@ -65,7 +65,7 @@ Do not show this part. A test walks through all of it with the real program, so 
 | 2 | The price of 2025-07-14 is 12.04 and should be 12.40 | Open "Correct the prices of the year in prices.json.", then **What it said** under `tests`. The line stands in the middle | Only the end of the output stands there, so not the answer |
 | 3 | The tests failed the first time. Then the file was repaired, and the second time shows that they pass | "Each page of the notes leaves one out. Find out why, and repair it." | `sisyphus inspect RUN` |
 | 4 | It wants to delete the folder `old-exports`. The answer is no | **Do not allow**, at the task that waits | `sisyphus review RUN`, then `sisyphus deny CODE` |
-| 5 | It ends with "Done. The diary has 3 entries, and COUNT.md says so." | The page still says **Works**, and does not know that nobody works on it | `sisyphus history`, then `sisyphus resume RUN` |
+| 5 | It ends with "Done. The diary has 3 entries, and COUNT.md says so." | The page says **Its program has ended without a word**, and the task itself names the command that goes on with it | `sisyphus history`, then `sisyphus resume RUN` |
 | 6 | An answer comes in the same conversation. It says of itself that it is recorded | Open the diary task, then **Go on in this session** | |
 
 A yes to the question deletes the folder, and it harms nobody: it is a copy. It is a wrong decision all the same, so write it down.

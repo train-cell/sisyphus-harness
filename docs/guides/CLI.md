@@ -35,6 +35,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
@@ -121,7 +122,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
-| `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. The names are kept in `config/aliases.json`, which the kernel does not read |
+| `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
@@ -295,6 +296,12 @@ says where it stands.
 reaches it ends as the others do, with its receipt written and the checks run. Its time was its budget, so the exit code is that of a used up
 budget ([the codes](../../packages/cli/src/exit.ts)).
 
+`--wait-for-limit [HOURS]` is for a limit at the provider: it takes nothing more, and says until when. The run then waits for that time, all in
+all at most so many hours (6 without a number, 720 at most), and goes on by itself with the same model, the same conversation and the same
+budget. Its usual time grows by these hours; a time that you name with `--timeout` or `--max-minutes` is the whole time, with the wait in it. Everybody who looks at
+the run reads until when it waits, and `Ctrl+C` or `sisyphus cancel` ends the wait at once. Without the option nothing waits by itself: at a terminal the run asks you,
+and elsewhere it ends with exit code 6 and says until when the limit holds. A limit whose end the provider does not say is never waited for. `resume` takes the option too.
+
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
 larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
@@ -368,8 +375,73 @@ below your project. A script can still write over a file that `.gitignore` leave
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
 
+### Several tasks from a file: `run --batch`
+
+A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode`, `checks`, `project` (a folder, counted from the
+project of the command) and `model`.
+
+```text
+What does the script in scripts/build.sh do?
+{"goal": "Fix the date in the footer", "mode": "accept-edits", "checks": ["npm test"]}
+{"goal": "Write a test for the login form", "mode": "worktree"}
+```
+
+<!-- check: help it needs a model and a file with tasks -->
+```bash
+sisyphus run --batch tasks.txt --budget large
+sisyphus run --batch tasks.txt --mode plan --at-once 3 --json
+sisyphus run --batch tasks.txt --from-start
+```
+
+The other options of `run` count for every task that does not say something else itself. The whole file is read before anything begins, so a mistake in its last line
+is found at once. Each task is a run like every other one, with its own record. You read its answer and a line with its result as soon as it has ended, and a table of all of them at the end.
+
+**One budget for all.** `--budget` and the `--max-` options are for all tasks together. Each task may use what the ones before it have left; the tokens and the money of an
+agent that helped, and of another model that took the task over, count too. The time counts as long as the command works. When the budget is used up, nothing more begins.
+
+**It goes on where it stopped.** The same command again does nothing twice: a task that has its result, a good one or a bad one, keeps it, and a run whose program was
+killed goes on from its record. What was ended with Ctrl-C, waited for a person, or got nothing from its provider is tried again. A task is known by its words, so you can add lines to the file or change their order. What the tasks before
+have used still counts, so a file whose budget is used up needs a larger one. `--from-start` forgets all of it. A task without success keeps no other one from its turn, unless you say `--stop-at-first`. Two terminals never work on one file at the same time.
+
+**Several at once.** `--at-once N` (at most 8) divides the rest of the budget among the tasks that begin together. They must not change the same folder, so each needs `--mode plan` or
+`--mode worktree`. Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.
+
+When a provider takes nothing more, no other task is begun. With `--wait-for-limit` all tasks together wait at most so long. The exit code is 0 when every task has succeeded, 5 when the budget is used up,
+6 when something was not there, 3 when only a person was missing, 130 after Ctrl-C, and 1 for any other end ([source](../../packages/cli/src/work/batch.ts)). `--json` gives one value with `tasks` and `left`, `--jsonl` a line for each task as it ends. The answer
+of a task that was done before stands in its record: `sisyphus watch RUN` shows it.
+
+### From your own editor: `watch-files`
+
+`watch-files` waits in a terminal while you write in your editor. Save a comment that ends in one of three marks:
+
+| The comment ends in | What happens |
+|---|---|
+| `AI!` | a task begins: it does what the comment says, and takes the comment out of the file |
+| `AI?` | a question: it is answered in the terminal, with tools that only read. The comment stays |
+| `AI` | nothing yet. The next task gets it to know |
+
+```python
+# Read this file once,
+# and keep it for the day. AI!
+def prices():
+```
+
+The lines of the same comment above the mark belong to it, up to 10 ([source](../../packages/cli/src/work/marks.ts)). A mark can stand behind code too. Every task is a
+conversation of its own, with its receipt, and one works at a time: what you save meanwhile comes next. `--mode accept-edits` lets the tasks
+change files without asking, `--once` ends after the first one with its exit code, and with `--json` each task gives one line.
+
+Whoever can write into your project could give orders with such a comment, so only what you write while the command waits counts
+([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a merge that is not
+finished), what a task has written itself, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
+a new file into the project while the command waits looks like you: unpack strange things elsewhere, and stay with the mode `ask`, which asks
+before each change. Without git nobody knows which words are new, so the command needs it.
+
+It asks git about once a second, and where that takes long less often, at least every five seconds
+([source](../../packages/cli/src/commands/watch-files.ts)). No model hears anything before you save a mark.
+
 ### A second look at your own changes
 
+<!-- check: help it asks a model that is set up -->
 ```bash
 sisyphus check-changes
 sisyphus check-changes main --path "src/**"
@@ -499,6 +571,7 @@ gets the same one, so the same script has to make the same calls.
 longer, costs more and is slower. Say once which levels a model takes, as its provider names them, and then the profile of the model
 [decides by the kind of task](#profiles), or you do:
 
+<!-- check: help it changes the models of the reader, and asks one -->
 ```bash
 sisyphus models add anthropic MODEL --efforts low,medium,high,xhigh,max --answer 32000
 sisyphus run --effort high "Why does the login fail now and then?"
@@ -648,7 +721,8 @@ row by row.
 `read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
 A model gets pictures when you have said what one costs at most, in `config/models.json` or with the command:
 
-```sh skip reason="it changes the model of the reader"
+<!-- check: help it changes the models of the reader -->
+```bash
 sisyphus models add cloud big-model --picture 3200
 ```
 
@@ -728,6 +802,8 @@ run with what it cost. It is a request of its own, which reads the whole convers
 
 `/rewind` names the files that the task on the screen has changed, and changes nothing yet. `/rewind --yes` brings them back as they were before
 it, and `--turn N` from turn N on. It is the command `rewind`, with [the same limits](#bring-back-what-the-harness-changed).
+When that task changed no file, for example a question after a change, `/rewind` names the newest earlier task that did, and brings nothing of it
+back by itself: `/rewind RUN` names the files of that one, and `/rewind RUN --yes` brings them back.
 
 `/retry` sends the same words once more, from before that task. The first try stays in the conversation in which it was, and the model does not
 hear of it. When the first try has changed files, they are named first: `/retry --yes` brings them back and begins, `/retry --keep` begins with the
@@ -767,6 +843,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 
 `config/terminal.json` takes `keys` and `line`:
 
+<!-- check: parse -->
 ```json
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
@@ -828,6 +905,7 @@ What will go is announced first, in the field `deprecated` of the same answer an
 more minor versions at least. Today the list is empty. This is how one entry would look, for an option `--count N` of `history` that is
 renamed to `--limit N` (an example, there was never such an option):
 
+<!-- check: parse -->
 ```json deprecated
 [
   {
@@ -855,7 +933,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 130 | interrupted |
 
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
-On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger that the system does not let it write is refused as `ERR_INTERNAL`, and ends with 6 as well.
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
 
@@ -897,6 +975,26 @@ Bring these files back? [y/N] y
 At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing ([source](../../packages/cli/src/commands/rewind.ts)).
 
 A file that git ignores comes back when a tool, or a command that can change files, has named it (`echo x > config.local.json`). A command that only reads (`tail server.log`) keeps nothing of it, so what a server writes there meanwhile stays; what somebody writes there while a command that can change files runs counts as done by the command, as with every file. What it does not cover: other files that git ignores (one that a script writes by itself, a command within a script of the model, a folder, a link or a pattern such as `rm -rf out`, one that an earlier task took away and a later one wrote again) and new ones (and `node_modules` where there is no git), the content of a file of more than 16 MiB ([source](../../packages/cli/src/commands/rewind.ts)), and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+
+Under `accept-edits` nobody asks you about a change of a file in the project, because a rewind brings it back. What each kind of command does, for
+a file that git has, one that it does not have yet, and one that it ignores (the rows are the ones of
+[the test](../../packages/cli/test/accept-edits.test.ts)):
+
+| What changes FILE | asks you | git has it | new to git | git ignores it |
+|---|---|---|---|---|
+| the tools `write` and `edit` | no | comes back | comes back | comes back |
+| `echo x > FILE`, `>>` | no | comes back | comes back | comes back |
+| `sed -i …`, `rm`, `mv`, `cp`, and every command that is not on the list | yes | comes back | comes back | comes back |
+| a test or a build of the list, such as `python3 -m unittest`, that writes FILE by itself | no | comes back | comes back | is lost |
+| a script that writes FILE by itself: `sh write.sh` | yes | comes back | comes back | is lost |
+| `echo x > FILE`, when FILE has more than 16 MiB | yes | is lost | is lost | is lost |
+| `echo x > FILE` as a job in the background | no | is lost | is lost | is lost |
+
+"Is lost" is about `rewind`: a file that git has as you committed it comes back with git. A test, a build and a job in the background are not
+asked about although they can lose a file: a question before each of them would be answered without a look. When you do not want that, take the
+mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files
+([source](../../packages/runtime/src/interaction/work-tree.ts)) only those come back that a command or a tool has named, and `rewind` says that the rest is
+not known. With `--no-snapshots` nothing comes back.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
@@ -941,7 +1039,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 }
 ```
 
-- `dialect` is `openai` or `anthropic`: the form in which the server speaks.
+- `dialect` is `openai`, `openai-responses` or `anthropic`: the form in which the server speaks.
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
@@ -1014,6 +1112,10 @@ have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
+
+When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
+shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
+credentials and at most 400 letters long. A page for a browser, as a server in between sends it, is left out.
 
 ### What a task costs
 
@@ -1109,6 +1211,7 @@ keeps its level after these days, until it is measured again.
 
 A level can go down, never up. `bench lower` takes it away from a model, and the reason that you give is kept with the level:
 
+<!-- check: help it takes a level away from a model that is set up -->
 ```sh
 sisyphus bench lower work/big-model 1 --reason "it changes files that it should not touch"
 sisyphus bench lower local-11434/qwen3:8b 0 --reason "stop until it is measured again"

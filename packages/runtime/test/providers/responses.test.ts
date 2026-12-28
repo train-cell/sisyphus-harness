@@ -127,8 +127,7 @@ describe("a request at /v1/responses", () => {
     expect(JSON.stringify(await sentTo(OPENAI, {}, {}, talk))).not.toContain("QUJD");
   });
 
-  // OpenAI rejects an answer of less than 16 tokens here, and the vendor client raises the limit to that
-  // (node_modules: @earendil-works/pi-ai, dist/api/openai-responses.js, `OPENAI_RESPONSES_MIN_OUTPUT_TOKENS`, pi issue 6265).
+  // `max_output_tokens` has `minimum: 16` (https://developers.openai.com/api/reference/resources/responses/methods/create, read on 2026-12-28).
   it("asks for no answer of less than 16 tokens: the budget for it is the least that is sent", async () => {
     const body = await sentTo(
       OPENAI,

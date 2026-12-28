@@ -2,7 +2,8 @@
  * The words of the commands about the overlay. The commands themselves are tried in `python/tests/harness_evolve/overlay`, on a copy of the
  * program that a test may change: they work in the checkout out of which they run, and here that would be the one of this project.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import { Output } from "../src/output.ts";
 import { OVERLAY } from "../src/overlay/commands.ts";
 import { OverlayRefused } from "../src/overlay/engine.ts";
 import { exportWords } from "../src/overlay/export-words.ts";
+import { needsCheckout } from "../src/overlay/say.ts";
 import { overlayWords } from "../src/overlay/words.ts";
 import { cells } from "../src/show/look.ts";
 
@@ -146,6 +148,25 @@ describe("the overlay in both languages", () => {
     expect(overlayWords("en").edits(names)).toMatch(/^12 files .* f9\.ts and 2 more$/);
   });
 
+  it("needs a checkout, and says so where there is none, before anything else is done", () => {
+    const installed = mkdtempSync(join(tmpdir(), "installed-"));
+    try {
+      for (const words of [overlayWords("en"), EL]) {
+        expect(() => needsCheckout(words)).not.toThrow();
+        const refused = () => needsCheckout(words, installed);
+        expect(refused).toThrow(expect.objectContaining({ code: "ERR_UNAVAILABLE" }));
+        expect(refused).toThrow(/git checkout.*docs\/guides\/INSTALL\.md/);
+        // A worktree has a file with this name.
+        writeFileSync(join(installed, ".git"), "gitdir: /somewhere/else\n");
+        expect(refused).not.toThrow();
+        rmSync(join(installed, ".git"));
+      }
+      expect(EL.noCheckout).toMatch(/[α-ω]{3}/);
+    } finally {
+      rmSync(installed, { recursive: true, force: true });
+    }
+  });
+
   it("says in the help of each command that it asks, and how it is told not to", () => {
     const acts = OVERLAY.filter(({ name }) => name !== "overlay");
     const names = ["begin", "take", "drop", "update", "back", "export"].map(
@@ -175,12 +196,12 @@ describe("the overlay in both languages", () => {
       ...all(parts, /^ {8}kind = "([^"]+)"$/gm).map((one) => `it is ${one}`),
     ].map((one) => one.replace("{_MOST_ENTRIES}", "2000").replace(/\{type.*\}/, "ValueError"));
     expect(closed.length).toBeGreaterThanOrEqual(18);
-    const [, block = ""] = /MAIL, COMPUTER[^=]*= \(([^)]*)\)/.exec(person) ?? [];
+    const [, block = ""] = /MAIL, DOMAIN, COMPUTER[^=]*= \(([^)]*)\)/.exec(person) ?? [];
     const people = [
       ...all(block, /"([^"]+)"/g),
       ...all(owner, /(?:FULL_NAME = |add\([^\n]*, )"([^"]+)"/g),
     ].map((one) => (one === "word of your list" ? `a ${one}` : `your ${one}`));
-    expect(new Set(people).size).toBe(8);
+    expect(new Set(people).size).toBe(9);
     const others = [
       ...all(look, /"(a file that stays[^"]*|the link leads[^"]*|where the picture[^"]*)"/g),
       ...all(look, /UNREADABLE, "([^"]+)"/g),

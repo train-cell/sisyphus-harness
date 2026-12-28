@@ -8,6 +8,7 @@ import type { AskedWords } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, askedIn } from "../show/asked.ts";
+import { nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
@@ -185,6 +186,8 @@ export class View {
       this.#dropLastChecks();
       const near = this.#near.map((one) => nearText(one, this.language));
       this.#add({ kind: "receipt", receipt, near });
+      const next = nextStep(receipt.state_reason, this.language);
+      if (next !== null) this.#say("quiet", next);
     }
     this.onChange();
   }
@@ -324,6 +327,11 @@ export class View {
       case "retry":
         if (payload.drop_text === true) this.#dropText();
         this.#uses(payload.use);
+        if (typeof payload.until === "string") {
+          this.#activity = "waits for the limit of the provider";
+          this.#say("warn", waitLine(payload, this.language));
+          break;
+        }
         this.#say(
           "warn",
           `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
@@ -354,6 +362,9 @@ export class View {
       }
       case "no_budget":
         this.#say("bad", limitText(textOf(payload.limit)));
+        break;
+      case "refused":
+        this.#say("bad", refusalLine(payload, this.language));
         break;
       case "input":
         this.#read(payload);

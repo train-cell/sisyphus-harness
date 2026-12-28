@@ -45,12 +45,7 @@ export async function awayText(
     // A message that waited while the computer slept may be older than the mode that is on now: a mode that began at the computer after
     // the owner sent it is a later choice, and the message does not end it.
     const mode = await status();
-    if (
-      mode.is_on &&
-      mode.since_utc !== null &&
-      Date.parse(mode.since_utc) > message.said_ms + CLOCK_SLACK_MS
-    )
-      return saidOn(mode);
+    if (mode.is_on && isAfter(mode.since_utc, message)) return saidOn(mode);
     await kernel.call("kernel.away_mode_set", { command_id, until_utc: null });
     const now = await status();
     return now.is_on ? saidOn(now) : say("away_off", language);
@@ -58,6 +53,9 @@ export async function awayText(
   // It is on already: what the person chose at the computer, a longer time or other work, stays as it is.
   const before = await status();
   if (before.is_on) return saidOn(before);
+  // The mode has ended since the owner sent this, by a person at the computer, by its time or by the battery. A message that had come at once
+  // would be over with it, so a late one does not bring it back.
+  if (isAfter(before.ended_utc, message)) return say("away_ended", language);
   const until = Math.min(message.said_ms, message.now_ms) + USUAL_MS;
   if (until <= message.now_ms) return say("away_too_old", language);
   try {
@@ -75,6 +73,11 @@ export async function awayText(
   }
   const now = await status();
   return now.is_on ? saidOn(now) : say("away_ended", language);
+}
+
+/** Whether this moment of the kernel is later than the message, as far as two clocks can tell. */
+function isAfter(utc: string | null | undefined, { said_ms }: AwayMessage): boolean {
+  return utc !== null && utc !== undefined && Date.parse(utc) > said_ms + CLOCK_SLACK_MS;
 }
 
 /** The mode that is on, in one paragraph for each language: until when, whether the computer stays awake, and what may begin meanwhile. */

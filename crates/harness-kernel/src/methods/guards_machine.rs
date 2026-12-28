@@ -38,6 +38,7 @@ fn shown(status: &Status) -> Value {
         "reason": status.reason,
         "keeps_awake": status.keeps_awake,
         "ended": status.ended,
+        "ended_utc": status.ended_ms.map(utc_text),
     })
 }
 
@@ -60,7 +61,9 @@ pub fn away_mode_set(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         if has_more || !ask.may_run.is_empty() {
             return Err(wrong("/until_utc", "an end has no other members"));
         }
-        return at_once(context, method, params, || Ok(shown(&guards.away.end())));
+        return at_once(context, method, params, || {
+            Ok(shown(&guards.away.end(guards.moment(&app.ledger))))
+        });
     };
     let until_ms = utc_millis(until).ok_or_else(|| wrong("/until_utc", "this is no UTC time"))?;
     let is_sound = ask.max_tokens.is_none_or(|tokens| tokens >= 0)

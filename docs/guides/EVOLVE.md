@@ -25,8 +25,11 @@ back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation g
 
 <!-- check: reason a pattern with placeholders in angle brackets; the real arguments are in the help of the module -->
 ```bash
-python -m harness_evolve <command> --app-home <folder>
+.venv/bin/python -m harness_evolve <command> --app-home <folder>
 ```
+
+You type this in the folder of the checkout; [INSTALL.md](INSTALL.md#what-an-installed-program-does-not-change) has the line for an installed
+program. `<folder>` is the home of the harness, `~/.sisyphus` when you have named no other. Its kernel has to run, and `sisyphus evolve` starts it.
 
 | Command | What it does |
 |---|---|
@@ -104,6 +107,7 @@ whose price nobody knows does not fit into a limit of money. A model on this com
 
 ## What the harness tries at night
 
+<!-- check: help it switches parts on, and starts a program that stays -->
 ```bash
 sisyphus evolve on      # once: the switches `evolve.observe` and `evolve.propose`, and the one for new parts
 sisyphus daemon start   # the lasting program does the rest, each night
@@ -136,7 +140,7 @@ it stays beside the new one as `<day>.damaged-<number>.json`. A record that some
 release build of the kernel (`docs/guides/ARENA.md`, "The key"). Where it does not, the model is left out with that reason before any attempt.
 
 **What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
-generator of the unseen tasks (it comes with a checkout), 5 GB on the disk ([`night.py`](../../python/harness_evolve/night/night.py)), no pause after a month that did not pay, no brake after changes
+generator of the unseen tasks (it comes with the program), 5 GB on the disk ([`night.py`](../../python/harness_evolve/night/night.py)), no pause after a month that did not pay, no brake after changes
 that failed one after the other. In that pause only what you have asked for goes on (`evolve go-on CASE`), and while the brake holds nothing does
 (`evolve release all`). The private and the sealed tasks are made in your own home, new ones for each batch.
 
@@ -155,9 +159,10 @@ A night belongs to the day on which it begins, also after midnight, and the hour
 
 The lasting program starts two commands for it, and you can do the same:
 
+<!-- check: reason a pattern with placeholders in angle brackets; it needs a home with a kernel that runs -->
 ```bash
-python -m harness_evolve night --app-home <folder> --night 2026-12-27 --look          # is there anything to do? asks no model
-python -m harness_evolve night --app-home <folder> --night 2026-12-27 --hands FILE    # does it
+.venv/bin/python -m harness_evolve night --app-home <folder> --night 2026-12-27 --look          # is there anything to do? asks no model
+.venv/bin/python -m harness_evolve night --app-home <folder> --night 2026-12-27 --hands FILE    # does it
 ```
 
 `FILE` has `hands`, one for each model: `model`, `arm` (`docs/guides/ARENA.md`, with `{part}`), `server` (`host` and `port`, or null), `critic`
@@ -176,7 +181,9 @@ sisyphus grow --writer FILE count the lines    # for what you need, in your own 
 (`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
 shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
 
-The local API has two routes of this that answer unavailable, and only these two: `POST /api/v1/evolve/grow`, because the kernel has no method for growth, and `GET /api/v1/evolve/candidates/:id/bundle`, because no bundle is served by the page yet: `python -m harness_evolve bundle` writes it. The table in [API.md](API.md) says so for each route.
+The local API has one route of this that answers unavailable, `POST /api/v1/evolve/grow`: a growth needs the program of the model that writes the
+tool, and a page may not name a program for this computer to start. `GET /api/v1/evolve/candidates/:id/bundle` gives what the engine has found
+out about an accepted change of the program (its `REPORT.md`), and whether that still holds. The table in [API.md](API.md) says so for each route.
 
 1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
    work three times by hand and no tool is missing, a skill is enough for that, and the command says so.
@@ -211,7 +218,7 @@ What helps one model can hurt another one, so switches belong to a model. `flags
 
 <!-- check: reason a pattern with placeholders and a file name; the real arguments are in the help of the module -->
 ```bash
-python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
+.venv/bin/python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
 ```
 
 The arm is a program that does one task with `--parts {part}`, as for `prove` (`docs/guides/PROMOTION.md`). Its `model_id` is the exact

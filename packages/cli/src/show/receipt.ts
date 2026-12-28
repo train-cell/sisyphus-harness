@@ -4,6 +4,7 @@ import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { NearLimit } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
+import { nextStep } from "./ended.ts";
 import { count, duration, fit, hung, type Look } from "./look.ts";
 import { nearText } from "./near.ts";
 
@@ -20,14 +21,16 @@ export function receiptText(
   const words = state.replaceAll("_", " ");
   const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
   const time = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
+  const next = nextStep(reason, look.language);
   const lines = [
     state === "succeeded" ? look.good(`✓ ${words}`) : look.bad(`✗ ${words}${why}`),
+    ...(next === null ? [] : [look.quiet(`  ${hung(next, look.width)}`)]),
     ...receipt.checks.map((check) => `  ${checkText(check, look)}`),
     ...wholeOutputOf(receipt).map((line) => look.quiet(fit(`    ${line}`, look.width))),
     ...receipt.outstanding_effects.map((effect) =>
       look.warn(fit(`  ! not known: ${effect.kind} ${effect.target}`, look.width)),
     ),
-    look.quiet(`  ${duration(time)} · ${usageText(receipt.usage)}`),
+    look.quiet(`  ${hung(`${duration(time)} · ${usageText(receipt.usage)}`, look.width)}`),
     ...near.map((one) =>
       look.warn(`  ${hung(`! ${nearText(one, look.language ?? "en")}`, look.width - 2, "    ")}`),
     ),

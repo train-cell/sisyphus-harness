@@ -88,11 +88,15 @@ export interface Chosen extends Routed {
 export async function chooseForRun(wish: RouteWish): Promise<Chosen> {
   const { file, named, before, system } = wish;
   const usual = before?.model ?? file.default;
-  const { names, isList } = namesFor(wish, usual);
-  const hasChoice = names.length > 1;
+  const { names: wanted, isList } = namesFor(wish, usual);
+  const hasChoice = wanted.length > 1;
   // What the owner has said about the list holds also for a list with one model.
   const localOnly = wish.localOnly || (isList && file.routing?.local_only === true);
-  const models = await Promise.all(names.map((name) => meet(chooseModel(file, name), wish.signal)));
+  const models = await Promise.all(
+    wanted.map((name) => meet(chooseModel(file, name), wish.signal)),
+  );
+  // The person can have named a model by its second name. From here on it has only its own.
+  const names = models.map(({ name }) => name);
   const privacy = {
     local_only: localOnly || models.every((model) => model.isLocal),
     allowed_providers: [...new Set(models.map(({ provider }) => provider.id))],

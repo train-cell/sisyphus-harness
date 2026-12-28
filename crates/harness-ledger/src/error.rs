@@ -74,10 +74,17 @@ pub enum LedgerError {
         rpc: i32,
         message: String,
     },
+    /// The system does not let this program write or open the file. Nothing was written, and a person can open it again.
+    #[error("{0}")]
+    FileClosed(&'static str),
     /// Something unexpected in the database or the process.
     #[error("internal ledger error: {0}")]
     Internal(String),
 }
+
+const NOT_WRITTEN: &str = "the ledger cannot be written: state/ledger.sqlite or its folder is closed for this program, or the disk only reads";
+/// The library gives this answer also for other reasons, such as too many open files, so the words say where to look.
+pub(crate) const NOT_OPENED: &str = "the ledger cannot be opened: look whether state/ledger.sqlite and its folder are open for this program";
 
 /// Result of every ledger function.
 pub type Result<T> = std::result::Result<T, LedgerError>;
@@ -103,6 +110,7 @@ impl LedgerError {
             Self::ContractRule { .. } => "ERR_CONTRACT_RULE",
             Self::SchemaTooNew { .. } => "ERR_SCHEMA_TOO_NEW",
             Self::Corrupt(_) => "ERR_LEDGER_CORRUPT",
+            Self::FileClosed(_) => "ERR_FILE_CLOSED",
             Self::Schema { code, .. } | Self::Refused { code, .. } => code,
             Self::Internal(_) => "ERR_INTERNAL",
         }
@@ -124,7 +132,8 @@ impl LedgerError {
             | Self::ReconcileRequired(_)
             | Self::NeedsReview
             | Self::SchemaTooNew { .. }
-            | Self::Corrupt(_) => -32005,
+            | Self::Corrupt(_)
+            | Self::FileClosed(_) => -32005,
             Self::ContractRule { .. } | Self::Schema { .. } => -32602,
             Self::Refused { rpc, .. } => *rpc,
             Self::Internal(_) => -32603,
@@ -165,6 +174,10 @@ impl From<rusqlite::Error> for LedgerError {
                 }
                 rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase => {
                     Self::Corrupt(error.to_string())
+                }
+                rusqlite::ErrorCode::ReadOnly => Self::FileClosed(NOT_WRITTEN),
+                rusqlite::ErrorCode::PermissionDenied | rusqlite::ErrorCode::CannotOpen => {
+                    Self::FileClosed(NOT_OPENED)
                 }
                 rusqlite::ErrorCode::ConstraintViolation => {
                     constraint_refusal(message.as_deref().unwrap_or_default())

@@ -3,6 +3,7 @@ import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { ASKS, askedIn, askedText } from "./asked.ts";
+import { refusalLine, waitLine } from "./ended.ts";
 import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
@@ -101,6 +102,8 @@ export class EventLines {
         const rule = textOf(payload.rule);
         if (rule !== "")
           return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
+        if (typeof payload.until === "string")
+          return warn(hung(`· ${waitLine(payload, this.#look.language)}`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
         const why = textOf(payload.reason).replaceAll("_", " ");
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
@@ -139,6 +142,8 @@ export class EventLines {
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
+      case "refused":
+        return bad(hung(`✗ ${refusalLine(payload, this.#look.language)}`, width));
       case "answer":
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))

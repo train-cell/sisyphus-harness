@@ -80,7 +80,7 @@ now      it waits for a model: /models find asks this computer for one. Without 
          demo --offline
 ```
 
-The demo needs no model, no account and no network. **It is a recording:** the answers of the model were written in advance, and the first line
+After [the installation](#start-from-a-clone), the demo plays a whole task. It needs no model, no account and no network. **It is a recording:** the answers of the model were written in advance, and the first line
 says so. The rest is real: the commands, the kernel, the sandbox, the files and the tests.
 
 <!-- check: run timeout=600 -->
@@ -129,7 +129,7 @@ The judge
 
 ## Start from a clone
 
-You need Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. There is no installer yet. Fetch this repository with `git clone`
+No release is published yet, so you build the program from its source. You need Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. Fetch this repository with `git clone`
 and the address where you read this, and go into its folder with `cd`. These lines belong there:
 
 <!-- check: reason the first command downloads the pinned packages, and the build takes minutes; docs/guides/check/fresh_clone.py does all of it in a new clone -->
@@ -210,7 +210,7 @@ flowchart LR
   of the harness (Rings 2B and 1) always wait for a person. The protected core (Ring 0) is never changed this way.
 - **What exists today:** every step for Ring 2A, each tested with played models. `sisyphus eval pilot all` plays the whole way in one piece, also with
   a bad change that has to go back by itself ([results](docs/PILOT.md)). `sisyphus grow` lets a strong model write a new tool, which then waits for its
-  trial and your yes. The harness can also write a repair of its own code: `python -m harness_evolve core`, from a checkout, makes a folder with a
+  trial and your yes. The harness can also write a repair of its own code: `.venv/bin/python -m harness_evolve core`, from a checkout, makes a folder with a
   patch. Nothing of it is used until you merge it ([CORE-CHANGES](docs/guides/CORE-CHANGES.md)).
 
 More: [proposals](docs/guides/EVOLVE.md) · [the judge](docs/guides/PROMOTION.md) · [the arena that compares two ways of
@@ -236,7 +236,7 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 | Other places to work | commands in a container or on another computer, a browser for a run, work inside an editor. No real Docker and no real editor was part of a test | [BACKENDS](docs/guides/BACKENDS.md), [BROWSER](docs/guides/BROWSER.md), [ACP](docs/guides/ACP.md) |
 | Other programs | a local API like the one of OpenAI, signed webhooks that start jobs of yours, and the whole API of the Studio | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
 | Plugins | a kit with eight templates and a check, and an account of which plugins nobody needs | [PLUGINS](docs/guides/PLUGINS.md) |
-| Self-improvement | your yes, your no, the history, the way back, what it costs, and a new tool with `grow`. Proposals and trials are started by hand with `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
+| Self-improvement | your yes, your no, the history, the way back, what it costs, and a new tool with `grow`. The night begins proposals and trials when you have switched them on, and `.venv/bin/python -m harness_evolve` begins a single one by hand | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Benchmarks | what this computer can do at once, and what a model can do here | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
 **Built and tested, and not a part of the command `sisyphus`:** [speech in Greek and English](docs/guides/VOICE.md), which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`,

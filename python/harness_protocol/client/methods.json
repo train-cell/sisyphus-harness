@@ -4220,6 +4220,15 @@
                 "person"
               ]
             }
+          },
+          "ended_utc": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
           }
         }
       }
@@ -4297,6 +4306,15 @@
                 "battery",
                 "person"
               ]
+            }
+          },
+          "ended_utc": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
             }
           }
         }
@@ -4565,6 +4583,15 @@
                         "battery",
                         "person"
                       ]
+                    }
+                  },
+                  "ended_utc": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
                     }
                   }
                 }

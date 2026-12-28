@@ -118,7 +118,7 @@ follows one.
 
 ## Give your setup to somebody
 
-<!-- check: reason the names and FOLDER are yours, and a person has to say yes -->
+<!-- check: help the names and FOLDER are yours, and a person has to say yes -->
 ```sh
 sisyphus plugin bundle                                   # what could go. Nothing is written
 sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --license MIT

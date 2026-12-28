@@ -3,22 +3,26 @@ import type { Begun } from "@harness/bff/wire";
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { useChange } from "../api/change.ts";
 import { LONG_MS } from "../api/client.ts";
+import { useSigned } from "../api/session.ts";
 import { Outcome } from "../ui/consequence.tsx";
 import { useDraft } from "../ui/draft.ts";
-import { Button } from "../ui/parts.tsx";
+import { Button, CommandLine } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
 
 interface SayProps {
   readonly sessionId: string;
   /** It still reads what a person sends. */
   readonly isAtWork: boolean;
+  /** The run whose program is gone: nobody reads before somebody goes on with it. Null while a program works on it, or when it has ended. */
+  readonly goneRun: string | null;
   readonly onBegun: (runId: string) => void;
-  /** In a pane there is little room, so the name stands inside of the field, and only a screen reader hears the hint. */
+  /** In a pane there is little room, so the name stands inside of the field, and only a screen reader hears the hint of a run that has its program. */
   readonly isShort?: boolean;
 }
 
-export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps) {
+export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: SayProps) {
   const { say: words } = useWords();
+  const { command } = useSigned();
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const { text, write, sent } = useDraft(`say ${sessionId}`);
@@ -36,6 +40,8 @@ export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps)
   const { state } = way === "steer" ? steer : message;
   const isBusy = state.at === "sending";
   const name = isAtWork ? words.toRun : words.toSession;
+  const hint = goneRun !== null ? words.waits : isAtWork ? words.steers : words.begins;
+  const done = goneRun !== null ? words.kept : words.steered;
 
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -84,14 +90,18 @@ export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps)
           {isBusy ? words.sending : words.send}
         </Button>
       </div>
-      <p id={`${id}-hint`} className={isShort ? "sr-only" : "text-sm text-muted"}>
-        {isAtWork ? words.steers : words.begins}
+      <p
+        id={`${id}-hint`}
+        className={isShort && goneRun === null ? "sr-only" : "text-sm text-muted"}
+      >
+        {hint}
       </p>
+      {goneRun !== null && <CommandLine>{`${command} resume ${goneRun}`}</CommandLine>}
       <p id={`${id}-problem`} role="alert" className="text-fail empty:hidden">
         {isEmpty ? words.empty : ""}
       </p>
       {/* A run that has ended reads nothing any more. Words that it left stand beside this (`unread.tsx`). */}
-      <Outcome state={state} done={way === "steer" && isAtWork ? words.steered : undefined} />
+      <Outcome state={state} done={way === "steer" && isAtWork ? done : undefined} />
     </form>
   );
 }

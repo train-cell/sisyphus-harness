@@ -149,12 +149,14 @@ export const en = {
     toRun: "Tell the run something",
     toSession: "Go on in this session",
     steers: "It reads this after the step that it does now. ⌘ or Ctrl with Enter sends it.",
+    waits: "Nobody works on this run now. It reads this when it goes on, in the terminal:",
     begins:
       "The run has ended, so a new one begins with this. It knows what was said before. ⌘ or Ctrl with Enter sends it.",
     empty: "Write something first.",
     send: "Send",
     sending: "Sending…",
     steered: "Sent. The run reads it after the step that it does now.",
+    kept: "Kept. The run reads it when it goes on.",
     modelAsks: "The model asks you",
     choices: "Choices for the answer",
     ownAnswer: "Or write your own answer below. An answer is words and allows nothing.",
@@ -455,6 +457,8 @@ export const en = {
     codes: {
       ERR_NOT_FOUND: "This is not here, or this page may not see it.",
       ERR_UNAVAILABLE: "This is not available here.",
+      ERR_FILE_CLOSED:
+        "A file of the app folder is closed for the program. `doctor` says which one, and how to open it.",
       ERR_UNREACHABLE: "The server does not answer.",
       ERR_STALE_BASE: "Things have changed in the meantime. Look at them again.",
       ERR_ABILITY_LEVEL:

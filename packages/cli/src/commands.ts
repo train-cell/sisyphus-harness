@@ -84,6 +84,7 @@ import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.
 import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
+import { watchFiles } from "./commands/watch-files.ts";
 import { web } from "./commands/web.ts";
 import { grow } from "./grow/grow.ts";
 import { EVOLVING } from "./history/commands.ts";
@@ -95,6 +96,7 @@ export const COMMANDS: readonly Command[] = [
   run,
   tui,
   watch,
+  watchFiles,
   web,
   devices,
   devicesAllow,

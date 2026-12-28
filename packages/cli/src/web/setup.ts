@@ -46,6 +46,7 @@ import { networkNow } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
+import { bundleOf } from "./bundle.ts";
 import { asked, memoryProgramOf, NOT_SET_UP, skillsIn } from "./memory.ts";
 import { moveOrganOf, organsViewOf } from "./organs.ts";
 
@@ -74,6 +75,7 @@ type SetupSite = Pick<
   | "dropToolServer"
   | "contextPolicies"
   | "linesOfChange"
+  | "bundleOfChange"
   | "organsView"
   | "moveOrgan"
   | "costsView"
@@ -204,6 +206,8 @@ export function setupSiteOf(given: {
       if (counted.size > MOST_COUNTED && oldest !== undefined) counted.delete(oldest);
       return { kind: "answered", files };
     },
+    bundleOfChange: (candidate_id) =>
+      withKernel((door) => bundleOf(env, appHome, door, candidate_id)),
     skills: () =>
       asked(program, async (client) =>
         skillsIn(await client.ask("skills", { project_root: root ?? "" })),

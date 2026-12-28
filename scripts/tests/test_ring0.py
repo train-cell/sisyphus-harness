@@ -139,6 +139,10 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         ("packages/testkit/src/replay/server.ts", True),
         ("packages/testkit/src/faults/run.ts", True),
         ("packages/testkit/test/cassette.test.ts", False),
+        # What builds the wall around a document of a stranger. The readers work behind it.
+        ("python/harness_documents/wall.py", True),
+        ("python/harness_documents/__main__.py", True),
+        ("python/harness_documents/pdf.py", False),
         # What the tests load, and what the checks do not look at.
         ("postcss.config.mjs", True),
         (".postcssrc", True),

@@ -9,16 +9,19 @@ import { askPorts, type FoundServer } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
 import {
   findModel,
+  goneIn,
+  goneText,
   isLoopback,
   type ModelsFile,
   namedIn,
   type ProviderSettings,
+  quoted,
   readModels,
 } from "../models/settings.ts";
 import { tokensText } from "../models/token-words.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { changeModels } from "../models/write.ts";
-import { count, type Look, table } from "../show/look.ts";
+import { count, hung, type Look, table } from "../show/look.ts";
 
 export const models: Command = {
   name: "models",
@@ -31,7 +34,9 @@ The level of a model says which changes of the harness it may propose: ${BRAND.c
   async run({ io, output, kernel, look }) {
     const settings = await readModels(kernel.appHome);
     const levels = await levelsOf(settings, kernel, io.interrupted);
-    output.result({ ...settings, levels: Object.fromEntries(levels) }, () =>
+    const gone = goneIn(settings);
+    const told = { ...settings, ...(gone.length === 0 ? {} : { gone }) };
+    output.result({ ...told, levels: Object.fromEntries(levels) }, () =>
       settingsText(settings, levels, look),
     );
     return EXIT.success;
@@ -102,13 +107,34 @@ export const modelsUse: Command = {
 
 export const modelsAlias: Command = {
   name: "models alias",
-  places: ["NAME", "PROVIDER/MODEL"],
-  options: {},
+  places: ["NAME", "PROVIDER/MODEL?"],
+  options: { remove: { type: "boolean" } },
   summary: "a second name for a model that is set up",
-  help: `NAME then stands for PROVIDER/MODEL: a run with --model NAME, ${BRAND.command} models use NAME and ${BRAND.command} models tokens NAME.
-A name has small letters, digits, dots and dashes, and no slash. It stands for a model only, never for another name.`,
+  help: `  --remove        takes the name away. The model stays
+NAME then stands for PROVIDER/MODEL: a run with --model NAME, ${BRAND.command} models use NAME and ${BRAND.command} models tokens NAME.
+A name has small letters, digits, dots and dashes, and no slash. It stands for a model only, never for another name.
+When its model goes, the name waits for it: ${BRAND.command} models shows that, and only a use of the name is refused.`,
   async run({ given, output, kernel }) {
-    const [alias = "", target = ""] = given.places;
+    const [alias = "", target] = given.places;
+    if ((given.options.remove === true) === (target !== undefined))
+      throw new UsageError(
+        "give the name and its PROVIDER/MODEL, or --remove to take the name away",
+      );
+    if (target === undefined) {
+      const { aliases = {} } = await changeModels(kernel, (before) => {
+        if (before.aliases_problem !== undefined) throw new UsageError(before.aliases_problem);
+        const { [alias]: taken, ...rest } = before.aliases ?? {};
+        if (taken !== undefined) return { ...before, aliases: rest };
+        throw new UsageError(
+          `${quoted(alias)} is no name of a model. See: ${BRAND.command} models`,
+        );
+      });
+      output.result(
+        { alias, model: null, aliases },
+        () => `✓ ${alias} is no name of a model any more`,
+      );
+      return EXIT.success;
+    }
     const settings = await changeModels(kernel, (before) => {
       if (findModel(before.providers, target) === null)
         throw new UsageError(`"${target}" is not set up. See: ${BRAND.command} models`);
@@ -198,10 +224,11 @@ function emptyText({ id, secret }: ProviderSettings, look: Look): string[] {
 }
 
 function settingsText(
-  { default: chosen, providers, aliases = {} }: ModelsFile,
+  settings: ModelsFile,
   levels: ReadonlyMap<string, ModelLevel>,
   look: Look,
 ): string {
+  const { default: chosen, providers, aliases = {}, aliases_problem: problem } = settings;
   if (providers.length === 0)
     return `No model is set up. Start a model server, then: ${BRAND.command} models find`;
   const rows = providers.flatMap((provider) =>
@@ -218,9 +245,17 @@ function settingsText(
     }),
   );
   const empty = providers.filter((one) => one.models.length === 0);
+  const gone = goneIn(settings);
   return [
     ...(rows.length === 0 ? [] : [table(rows, look.width)]),
-    ...Object.entries(aliases).map(([name, target]) => `  ${name} means ${target}`),
+    ...Object.entries(aliases).map(([name, target]) =>
+      gone.includes(name)
+        ? look.warn(`! ${hung(goneText(name, target), look.width - 2)}`)
+        : `  ${name} means ${target}`,
+    ),
+    ...(problem === undefined
+      ? []
+      : [look.warn(`! ${hung(`${problem}. No second name works until then`, look.width - 2)}`)]),
     ...empty.flatMap((one) => emptyText(one, look)),
     ...(chosen === null ? ["", `Choose one: ${BRAND.command} models use PROVIDER/MODEL`] : []),
   ].join("\n");

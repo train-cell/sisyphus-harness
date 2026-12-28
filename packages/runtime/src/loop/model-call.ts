@@ -20,6 +20,7 @@ import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../providers/t
 import {
   type AttemptFailure,
   classify,
+  limitEnds,
   type RetryRule,
   type SharedRetries,
   THINKING_NOT_TAKEN,
@@ -37,8 +38,8 @@ export const DEFAULT_PATIENCE: Patience = { firstEventMs: 600_000, betweenEvents
 
 /**
  * How long a stream may stay quiet after this event. At `/v1/responses`, after a thought has begun (`start` or `thinking_start`), the
- * first-event wait applies, since a thought may stay silent for longer than a pause between two pieces of an answer (the order of this
- * form; not checked against OpenAI's docs). Everywhere else the wait between two pieces is the short one.
+ * first-event wait applies: the words of a thought are not shown there, and one can be tens of thousands of tokens long
+ * (https://developers.openai.com/api/docs/guides/reasoning, read on 2026-12-28; it does not say how long that takes). Everywhere else the wait between two pieces is the short one.
  */
 export function waitAfter(
   event: { readonly type: string },
@@ -65,6 +66,18 @@ export interface Attempted {
   /** Bytes of the text and arguments that came, for the estimate of an unknown use. */
   readonly outputBytes: number;
   readonly timing?: AttemptTiming;
+}
+
+/** A limit of the provider with a known end, for whoever says whether the run may wait for it. */
+export interface LimitWait {
+  /** As the receipt would name it: `provider_rate_limit` or `provider_quota`. */
+  readonly reason: string;
+  /** The words of the provider, or null. */
+  readonly said: string | null;
+  readonly untilMs: number;
+  readonly waitMs: number;
+  /** False when the time of the run is over before the limit is. Then the run does not wait, and whoever is asked can only say so. */
+  readonly fits: boolean;
 }
 
 export interface ModelCall {
@@ -99,10 +112,18 @@ export interface ModelCall {
   readonly shorter?: (messages: readonly Message[]) => Message[] | null;
   /** After every attempt, good or bad: its use counts. */
   readonly onAttempt: (done: Attempted) => Promise<void>;
-  /** Before the wait. What it writes must be written before the next attempt begins. */
-  readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
+  /** Before the wait. What it writes must be written before the next attempt begins. `untilMs`: the end of a limit that the run waits for. */
+  readonly onRetry: (
+    failure: AttemptFailure,
+    made: number,
+    waitMs: number,
+    untilMs?: number,
+  ) => Promise<void>;
+  /** When no repeat of its own is left and the limit of the provider has a known end: whether the run waits until then. */
+  readonly mayWait?: (failure: AttemptFailure, untilMs: number) => Promise<boolean>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
-  readonly onFailure: (failure: AttemptFailure) => void;
+  /** When the attempts are over and none has gone through. What it writes stands in the record before the end of the run. */
+  readonly onFailure: (failure: AttemptFailure) => Promise<void>;
   /** An error of the runtime itself, not of the provider. */
   readonly onBroken: (error: unknown) => void;
 }
@@ -203,14 +224,24 @@ export function streamAnswer(
             continue;
           }
         }
-        const wait = leavesOut(call, failure, messages)
+        let wait = leavesOut(call, failure, messages)
           ? 0
           : waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
+        let until: number | undefined;
         if (wait === null) {
-          call.onFailure(failure);
-          return end(out, last, "error");
+          const ends = limitEnds(failure, call.clock.now());
+          const waits = ends !== null && (await call.mayWait?.(failure, ends)) === true;
+          if (signal.aborted) return end(out, last, "aborted");
+          if (!waits) {
+            await call.onFailure(failure);
+            return end(out, last, "error");
+          }
+          until = ends;
+          // The question can have taken long. After the limit the repeats of a request count from the beginning.
+          wait = Math.max(0, ends - call.clock.now());
+          made = 0;
         }
-        await call.onRetry(failure, made, wait);
+        await call.onRetry(failure, made, wait, until);
         try {
           await call.clock.sleep(wait, signal);
         } catch (error) {
