@@ -60,6 +60,13 @@ describe("the question to the person", () => {
     expect(search.question.endsWith(`It sends ${JSON.stringify(words)}`)).toBe(true);
   });
 
+  it("shows every sign that is sent, also one that nobody would see", async () => {
+    // The letters of the tag block are a whole alphabet without a shape, so a word in them could carry anything.
+    const hidden = [..."key 7"].map((one) => String.fromCodePoint(0xe0000 + one.charCodeAt(0)));
+    const { question } = await said({ do: "search", words: `τιμή${hidden.join("")}\u200b\u202e` });
+    expect(question).toContain("τιμή‹U+E006B›‹U+E0065›‹U+E0079›‹U+E0020›‹U+E0037›‹U+200B›‹U+202E›");
+  });
+
   it("is answered for the host from the moment of the yes", async () => {
     const seen: string[] = [];
     const desk = deskWith({
