@@ -2,10 +2,10 @@
 import type { Room } from "@harness/context";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
-import { messageOf } from "../cause.ts";
+import { codeOf, messageOf } from "../cause.ts";
 import type { RunProfile } from "../work/profile.ts";
 import type { SpentPart } from "../work/used.ts";
-import { goWithout, type PartShelf, partsIn, storedParts, type UsedPart } from "./in-use.ts";
+import { type PartShelf, partsIn, storedParts, type UsedPart } from "./in-use.ts";
 import { type Count, choose, type Learned, learnedFor, type Policy, wordsOf } from "./rules.ts";
 import { Shadows } from "./shadow.ts";
 import { fittingSkill, memoryProgram, otherVersions } from "./skill.ts";
@@ -181,7 +181,7 @@ export class RunParts {
         const files = [...part.files].map(([path, bytes]) => ({ path, bytes }));
         packs.push({ artifact_id: id, sha256: part.sha256, arm: part.arm, files });
       } catch (error) {
-        goWithout(this.#shelf, id, { error, note: this.#given.note });
+        this.#given.note(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
       }
     }
     return packs;

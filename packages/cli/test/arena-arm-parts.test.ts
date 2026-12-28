@@ -9,8 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { partsIn } from "../src/parts/in-use.ts";
-import { fittingSkill, SKILLS_FLAG } from "../src/parts/skill.ts";
+import { SKILLS_FLAG } from "../src/parts/skill.ts";
 import { MODEL, RULE, ruleOf, SETTING, SWITCHES } from "./support/changes.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -116,27 +115,11 @@ it.each([
     writeFileSync(join(parts, part, file), "{", { mode: part.startsWith("skill.") ? 0 : 0o600 });
     const done = await attempt(["--settings", settings(), "--parts", parts]);
     expect(done.exit, JSON.stringify(done)).not.toBe(0);
-    expect(done.err).toContain(`${part} of this trial cannot be read`);
+    expect(done.err).toContain(`${part} cannot be read`);
     expect([done.lines, server.player.requests]).toEqual([[], []]);
   },
   120_000,
 );
-
-it("when nobody can look for a skill, a task of a person goes on without it, and a trial has an error", async () => {
-  // stands in: the program that looks for skills, broken.
-  const broken = () => Promise.reject(new Error("the program for skills has ended"));
-  const heard: string[] = [];
-  const asked = {
-    desk: { choose: broken, open: broken, close: async () => {} },
-    ...{ goal: TASK, projectId: "p", projectRoot: folder },
-    note: (one: string) => heard.push(one),
-  };
-  const { folder: _, ...stored } = await partsIn(version("Μετράει γραμμές"));
-  expect(await fittingSkill({ ...asked, shelf: stored })).toBeNull();
-  expect(heard).toEqual(["no skill was looked for: the program for skills has ended"]);
-  const shelf = await partsIn(join(folder, "part"));
-  await expect(fittingSkill({ ...asked, shelf })).rejects.toThrow("has ended");
-});
 
 it("without its settings, or as the baseline without anything learned, it takes no version", async () => {
   await shop.modelSays([says(text("Nobody asks."))]);

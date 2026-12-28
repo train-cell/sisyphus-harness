@@ -40,25 +40,6 @@ export interface PartShelf {
   readWatched(one: ServedVersion): Promise<Files>;
 }
 
-/**
- * A part that cannot be read does not stop the task of a person: it goes on without it, and says so. In a trial it would be an answer about
- * another version than the one that is judged, so there it is an error.
- */
-export function goWithout(
-  { folder }: Pick<PartShelf, "folder">,
-  id: string,
-  {
-    error,
-    note,
-  }: { readonly error: unknown; readonly note?: ((text: string) => void) | undefined },
-): void {
-  if (folder !== undefined)
-    throw Object.assign(new Error(`${id} of this trial cannot be read`, { cause: error }), {
-      code: "ERR_PART",
-    });
-  note?.(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
-}
-
 type System = Pick<KernelClient, "call">;
 
 /**

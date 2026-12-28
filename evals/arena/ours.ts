@@ -15,6 +15,10 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT } from "../../packages/cli/src/exit.ts";
+import { partsIn } from "../../packages/cli/src/parts/in-use.ts";
+import { learnedFor } from "../../packages/cli/src/parts/rules.ts";
+import { otherVersions } from "../../packages/cli/src/parts/skill.ts";
+import { measuredFor } from "../../packages/cli/src/parts/switches.ts";
 import { runsOfTask } from "../../packages/cli/src/runs.ts";
 import { storyOf } from "../../packages/cli/src/work/story.ts";
 import { type ContractTypes, parseStrict } from "../../packages/protocol/src/index.ts";
@@ -85,6 +89,7 @@ async function main(words: readonly string[]): Promise<number> {
       await sayProgram();
       return 0;
     }
+    if (parts !== null) await mustRead(parts, arm.model);
     return await work(home, name, { isLocal: arm.isLocal, allOff, parts });
   } finally {
     await home.close();
@@ -105,6 +110,20 @@ function layIn(settings: string, appHome: string): void {
     mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
     copyFileSync(from, to);
   }
+}
+
+/**
+ * A run goes on without a part that it cannot read, and says so. In a trial that would be an answer about another version than the one that is
+ * judged, so the arm does not begin.
+ */
+async function mustRead(folder: string, modelId: string): Promise<void> {
+  const shelf = await partsIn(folder);
+  const unread: string[] = [];
+  const note = (text: string) => unread.push(text);
+  await measuredFor({ shelf, modelId, rows: [], note });
+  await learnedFor({ shelf, modelId, projectId: "", note });
+  await otherVersions(shelf, note);
+  if (unread.length > 0) throw new ExperimentError("ERR_ARM_NOT_READY", unread.join("; "));
 }
 
 interface How {
