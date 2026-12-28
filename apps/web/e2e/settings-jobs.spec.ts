@@ -14,16 +14,15 @@ async function settled(page: Page): Promise<void> {
 
 /** The next Mondays at nine in the zone, as the page writes a moment: "2026-12-28 09:00". Computed from the day on the clock of the zone. */
 function nextMondays(zone: string, from: Date, count: number): string[] {
-  const day = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
+  const clock = new Intl.DateTimeFormat("sv-SE", {
+    ...{ timeZone: zone, dateStyle: "short", timeStyle: "short" },
   }).format(from);
   const found: string[] = [];
-  const cursor = new Date(`${day}T12:00:00Z`);
+  const cursor = new Date(`${clock.slice(0, 10)}T12:00:00Z`);
   for (let step = 0; found.length < count && step < 40; step++) {
-    if (cursor.getUTCDay() === 1) found.push(`${cursor.toISOString().slice(0, 10)} 09:00`);
+    const moment = `${cursor.toISOString().slice(0, 10)} 09:00`;
+    // On a Monday after nine the next one is in a week.
+    if (cursor.getUTCDay() === 1 && moment > clock) found.push(moment);
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return found;

@@ -13,7 +13,7 @@ import {
   type KernelClient,
 } from "@harness/protocol";
 import type { NewEvent, RunGrant } from "@harness/runtime";
-import type { Answer, Question } from "@harness/tools";
+import type { Answer, AskedWords, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { NOT_ALLOWED } from "../show/events.ts";
 import { type Look, wrapped } from "../show/look.ts";
@@ -25,6 +25,11 @@ import { decisionOn } from "./decision.ts";
 export interface Sitting {
   /** Shows the text and asks for a yes. Null: nobody has answered. A surface that draws takes `about` instead of the text. */
   ask(text: string, signal: AbortSignal, about: Asked): Promise<boolean | null>;
+  /**
+   * Shows a question of the model and reads the answer here, in words. Null or nothing: they give none. Without it the surface shows the question
+   * from the record, and its answer comes as a message.
+   */
+  words?(asked: AskedWords, signal: AbortSignal): Promise<string | null>;
   /**
    * The surface, when it is a program that shows the question to somebody, such as an editor. Nothing proves who answers there, and such a
    * program can answer by itself. So a no from there counts and a yes does not (plan §6.2: a client cannot create a right).

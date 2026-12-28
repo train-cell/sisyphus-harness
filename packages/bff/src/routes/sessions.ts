@@ -177,6 +177,13 @@ export function sessionRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/sessions/:id/steer", async (c, session, input) => {
     const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
+    // Words turn a run, so a phone that only reads sends none. The mark is read from the kernel now, as for a message.
+    if (!(await actsNow(server, session)))
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "this phone only reads. Only a phone that answers for you may tell a run something",
+      );
     const text = textIn(input.fields, "text", LONGEST_TEXT);
     const talk = talkOf(server);
     const done = await server.commands.once(

@@ -316,9 +316,10 @@ export function editTool(
         const same = `${place.relative} has this content already. Nothing was written.`;
         throw new ToolError("ERR_EDIT_NO_CHANGE", same, "none");
       }
-      // Whoever has seen every line and changes some of them knows all lines of the new version too.
+      // Whoever has seen every line and changes some of them knows all lines of the new version too, and whoever saw a part knows a part.
       const count = linesOf(text).length;
       if (reads.whole(file.sha256)) reads.add(version.after, count, 1, count);
+      else if (reads.partly(file.sha256)) reads.add(version.after, count, 1, 0);
       const gone = goneNote(file.text, text);
       const answer = [
         `${place.relative} is changed. Around the change it is now:`,
@@ -356,8 +357,7 @@ export function writeTool(watch?: EditWatch, reads: ShownLines = new ShownLines(
         throw new ToolError("ERR_FILE_EXISTS", text, "none");
       }
       if (file !== null && !isDigestOf(values.digest, file.sha256)) throw stale(place);
-      // An empty file has no line that could be lost.
-      if (file !== null && file.text !== "" && !reads.whole(file.sha256)) throw partRead(place);
+      if (file !== null && reads.partly(file.sha256)) throw partRead(place);
       const text = withEndsOf(file, String(values.text));
       if (file !== null) keepsCredentials(file, text);
       const version = file === null ? firstVersion(place, text) : versionOf(file, text);

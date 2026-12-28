@@ -73,6 +73,15 @@ export type Item =
       readonly approval: string | null;
       readonly summary: string;
     }
+  /** The model asks the person in words. An answer is a message for the run. */
+  | {
+      readonly kind: "asks";
+      readonly id: string;
+      readonly question: string;
+      readonly choices: readonly string[];
+      /** The run waits for the answer. */
+      readonly isOpen: boolean;
+    }
   | {
       readonly kind: "remark";
       readonly id: string;
@@ -244,6 +253,9 @@ class Draft {
       case "context":
       case "steered":
         break;
+      case "asks":
+        this.#asks(id, payload);
+        break;
       case "started":
         this.#to.doing = { what: "begins" };
         this.#to.record = cursor;
@@ -251,6 +263,7 @@ class Draft {
       case "resumed":
         if (payload.drop_text === true) this.#dropText();
         this.#loseCalls();
+        this.#closeAsks();
         this.#say(id, "resumed");
         this.#to.end = null;
         this.#to.record = cursor;
@@ -322,9 +335,31 @@ class Draft {
       this.#say(id, state);
   }
 
+  #asks(id: string, { question, choices }: Payload): void {
+    this.#closeText();
+    this.#closeAsks();
+    const words = Array.isArray(choices) ? choices.map((one) => plain(textOf(one))) : [];
+    this.#items.push({
+      kind: "asks",
+      id,
+      question: plain(textOf(question)),
+      choices: words.filter((one) => one !== ""),
+      isOpen: true,
+    });
+    this.#to.doing = { what: "asks" };
+  }
+
+  /** One question is open at a time, and it is over with the result of its call, however that is. */
+  #closeAsks(): void {
+    const at = this.#items.findLastIndex((item) => item.kind === "asks" && item.isOpen);
+    const open = this.#items[at];
+    if (open?.kind === "asks") this.#items[at] = { ...open, isOpen: false };
+  }
+
   #ends(id: string, payload: Payload): void {
     this.#closeText();
     this.#loseCalls();
+    this.#closeAsks();
     const state = textOf(payload.terminal_state);
     if (state === "") this.#say(id, "error", plain(textOf(payload.message)));
     this.#to.end = state === "" ? "failed" : state;
@@ -422,6 +457,7 @@ class Draft {
     const index = this.#open[key];
     const begun = index === undefined ? undefined : this.#items[index];
     const tool = plain(textOf(payload.tool));
+    if (tool === "ask") this.#closeAsks();
     const call: Call =
       begun?.kind === "call"
         ? begun

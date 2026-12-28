@@ -69,6 +69,8 @@ const EVENTS: Readonly<Record<string, Names>> = {
 };
 /** The same for the notes of a run about itself, by their phase. */
 const PHASES: Readonly<Record<string, Names>> = {
+  // Words of the model for the person, as its text is. It asks for no right: such a question comes from the list alone.
+  asks: ["question", "choices"],
   resumed: ["drop_text"],
   answer: ["refused"],
   retry: ["drop_text", "reason"],

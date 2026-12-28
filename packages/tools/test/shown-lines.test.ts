@@ -9,6 +9,15 @@ describe("what the model was shown of a version", () => {
     expect(seen.whole("v1")).toBe(false);
   });
 
+  it("is a part as soon as one line was shown and another one was not, and an unknown version is no part", () => {
+    const seen = new ShownLines();
+    expect(seen.partly("v1")).toBe(false);
+    seen.add("v1", 3, 1, 2);
+    expect(seen.partly("v1")).toBe(true);
+    seen.add("v1", 3, 3, 3);
+    expect(seen.partly("v1")).toBe(false);
+  });
+
   it("is whole when pages that came in any order and overlap cover every line", () => {
     const seen = new ShownLines();
     seen.add("v1", 10, 6, 10);

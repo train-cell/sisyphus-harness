@@ -296,11 +296,20 @@ describe("a phone that the owner lets answer later", () => {
       begun.push(goal);
       return { run_id: "run-least-said", session_id };
     };
-    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, continueRun } });
+    // stands in: the way of the terminal to a run that works.
+    const steer = async ({ text }: { text: string }) => {
+      begun.push(`told ${text}`);
+      return true;
+    };
+    const talk = { steer } as never;
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, continueRun, talk } });
     const owner = await Browser.signIn(server);
     const phone = await phoneOf(server, owner, false);
     const { worker, session_id } = await runInFolder("run-least-later");
     worker.leaves();
+    const tell = (id: string) =>
+      phone.ask("POST", `/sessions/${session_id}/steer`, { command_id: id, text: "SQLite" });
+    expect(codeOf(await tell("cmd-least-tell-before"))).toBe("ERR_DENIED");
     const say = (id: string) =>
       phone.ask("POST", `/sessions/${session_id}/messages`, { command_id: id, text: "Go on" });
     expect(codeOf(await say("cmd-least-before"))).toBe("ERR_DENIED");
@@ -312,7 +321,8 @@ describe("a phone that the owner lets answer later", () => {
     expect(list.phone).toMatchObject({ acts: true, at_computer: 0 });
     expect((await phone.read<SessionView>("/auth/session")).phone).toEqual({ acts: true });
     expect((await say("cmd-least-after")).status).toBe(201);
-    expect(begun).toEqual(["Go on"]);
+    expect((await tell("cmd-least-tell-after")).status).toBe(200);
+    expect(begun).toEqual(["Go on", "told SQLite"]);
   }, 60_000);
 });
 

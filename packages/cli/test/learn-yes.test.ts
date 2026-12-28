@@ -208,7 +208,7 @@ describe("a lesson counts from its yes on", () => {
     await batteryOf(shop.at, 7);
     const at = new Terminal(shop, { words: ["learn", "yes", ...words], env: IN_GREEK.env });
     open.push(at);
-    await at.sees("Περιμένω, γιατί η μπαταρία είναι χαμηλά.", MOST);
+    await at.sees("Περιμένω: η μπαταρία είναι χαμηλά.", MOST);
     expect(at.text).not.toContain(IN_GREEK.ask);
     await batteryOf(shop.at, 90);
     await at.sees(IN_GREEK.ask, MOST);
@@ -229,11 +229,9 @@ describe("a lesson counts from its yes on", () => {
       output: { note: (text: string) => notes.push(text) },
     } as unknown as Invocation;
     await expect(proposalOf(invocation, artifact, digest, 300)).rejects.toThrow(
-      "The computer has no room for it now: the battery is low. The lesson waits, so say the same again later.",
+      "No room now: the battery is low. The lesson waits: say the same later.",
     );
-    expect(notes).toEqual([
-      "Waiting, because the battery is low. Ctrl-C stops only the waiting, and the lesson stays.",
-    ]);
+    expect(notes).toEqual(["Waiting: the battery is low. Ctrl-C stops only the waiting."]);
     await batteryOf(shop.at, 90);
     expect((await proposalOf(invocation, artifact, digest, 300)).candidate.candidate_sha256).toBe(
       digest,

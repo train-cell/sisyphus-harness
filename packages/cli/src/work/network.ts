@@ -28,6 +28,8 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     files: [
       "crates/harness-kernel/src/provider/transport.rs",
       "packages/runtime/src/providers/transport.ts",
+      // Before the work of a night it opens a connection to the server of the model and closes it again, without a word.
+      "python/harness_evolve/night/hands.py",
     ],
     setting: "config/models.json",
     default: "by_setting",
