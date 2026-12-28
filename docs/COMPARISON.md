@@ -110,7 +110,7 @@ good it is, and for how long the others have had it.
 | --- | --- | --- |
 | Screen reader | `--reader`, with the interface and every command. Nobody has tried it with a real one | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) |
 | A picture from the clipboard | `/paste`, for a model that sees | [Claude Code](https://code.claude.com/docs/en/interactive-mode.md) |
-| A link that opens a conversation | `/s/ID` in the Studio, and a link for the desktop app. It shows and does nothing else | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) |
+| A link that opens a conversation | `/s/ID` in the Studio, and a link for the desktop app. It shows and does nothing else | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.4.4), [Claude Code](https://code.claude.com/docs/en/deep-links.md), where a link also brings words |
 | Page in the browser | the Studio, on this computer only ([STUDIO](guides/STUDIO.md)) | [OpenCode](https://opencode.ai/docs/cli/web) |
 | Desktop app | for macOS, built by you and not signed ([DESKTOP](guides/DESKTOP.md)) | [Claude Code](https://code.claude.com/docs/en/desktop.md), [Codex](https://learn.chatgpt.com/docs/app.md), [Hermes](https://hermesagent.com/docs/user-guide/desktop) |
 | Inside an editor | over the Agent Client Protocol, with the open file, also when it is not saved | [OpenCode](https://opencode.ai/docs/cli/acp), [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.2.0) |
