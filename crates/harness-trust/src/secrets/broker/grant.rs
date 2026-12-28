@@ -86,7 +86,7 @@ fn is_port(text: &str) -> bool {
         && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn is_origin(origin: &str) -> bool {
+pub(super) fn is_origin(origin: &str) -> bool {
     if let Some(rest) = origin.strip_prefix("http://") {
         // A name like `localhost` can lead anywhere. A number cannot.
         let port = rest

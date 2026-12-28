@@ -3,6 +3,8 @@
 
 pub mod broker;
 #[cfg(unix)]
+mod command;
+#[cfg(unix)]
 mod git;
 #[cfg(debug_assertions)]
 mod memory;
@@ -11,6 +13,8 @@ mod store;
 mod vault;
 mod webhook;
 
+#[cfg(unix)]
+pub use command::{Fetched, KeyCommand};
 #[cfg(unix)]
 pub use git::of_git;
 #[cfg(debug_assertions)]

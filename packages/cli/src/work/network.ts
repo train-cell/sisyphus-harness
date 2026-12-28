@@ -40,9 +40,22 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   },
   {
     id: "tool_servers",
-    files: ["packages/mcp/src/connection.ts"],
+    files: [
+      "packages/mcp/src/connection.ts",
+      // Where the person has signed in, the kernel carries the messages, because it alone has the token.
+      "crates/harness-kernel/src/provider/transport.rs",
+    ],
     setting: "config/mcp.json",
     default: "by_setting",
+    reach: "tool_server",
+    canBeOff: true,
+  },
+  {
+    // It asks the server and the place that gives its tokens, and waits on this computer for the page to come back.
+    id: "tool_server_sign_in",
+    files: ["packages/mcp/src/sign-in.ts"],
+    setting: "mcp signin",
+    default: "by_command",
     reach: "tool_server",
     canBeOff: true,
   },

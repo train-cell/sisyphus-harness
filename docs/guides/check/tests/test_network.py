@@ -12,8 +12,9 @@ PAGE = ROOT / "docs" / "NETWORK.md"
 CACHE = ROOT / ".cache" / "check"
 
 ROW_IDS = {
-    "model_provider", "tool_servers", "tool_programs", "radar_feeds", "home_network", "studio_page",
-    "local_api", "webhooks", "local_model_probe", "model_facts", "memory_embedding",
+    "model_provider", "tool_servers", "tool_server_sign_in", "tool_programs", "radar_feeds",
+    "home_network", "studio_page", "local_api", "webhooks", "local_model_probe",
+    "model_facts", "memory_embedding",
     "speech_server", "trace_export", "whatsapp", "browser", "web_pages", "other_computers",
     "sandbox_bridge", "test_tools",
 }  # fmt: skip

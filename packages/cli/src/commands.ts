@@ -43,8 +43,10 @@ import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { instructions } from "./commands/instructions.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
-import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
+import { keyCommand, keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
+import { mcpServe } from "./commands/mcp-serve.ts";
+import { mcpSignIn, mcpSignOut } from "./commands/mcp-signin.ts";
 import {
   memory,
   memoryConfirm,
@@ -150,6 +152,9 @@ export const COMMANDS: readonly Command[] = [
   externalOn,
   externalOff,
   acp,
+  mcpServe,
+  mcpSignIn,
+  mcpSignOut,
   gateway,
   gatewayToken,
   gatewayTokens,
@@ -193,6 +198,7 @@ export const COMMANDS: readonly Command[] = [
   modelsUse,
   modelsAlias,
   keySet,
+  keyCommand,
   keyStatus,
   jobs,
   jobsRead,

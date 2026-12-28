@@ -6,9 +6,11 @@ mod body;
 mod grant;
 mod parts;
 mod responses;
+mod server;
 
 pub use body::BodyClass;
 pub use grant::{AuthHeader, Endpoint, ModelGrant, ProviderGrant, is_plain_address};
+pub use server::{NewSignIn, ServerDoor, ServerReceipt, ServerRequest, SignedIn, Way, secrets_of};
 
 use super::store::needed;
 use super::{Secret, SecretName, SecretStore};
@@ -19,10 +21,19 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 use zeroize::Zeroizing;
 
-/// The headers of an answer that somebody needs: its form, its number for a question to the provider, and its limits.
-const SHOWN_HEADERS: [&str; 4] = ["content-type", "retry-after", "request-id", "x-request-id"];
+/// The headers of an answer that somebody needs: its form, its number for a question to the provider, its limits, and whether and when
+/// to ask again.
+const SHOWN_HEADERS: [&str; 6] = [
+    "content-type",
+    "retry-after",
+    "retry-after-ms",
+    "x-should-retry",
+    "request-id",
+    "x-request-id",
+];
 const SHOWN_BEGINNINGS: [&str; 2] = ["anthropic-ratelimit-", "x-ratelimit-"];
 
 /// What a caller asks for.
@@ -45,6 +56,8 @@ pub struct Sealed<'a> {
     url: &'a str,
     headers: Vec<(&'a str, Zeroizing<Vec<u8>>)>,
     body: &'a [u8],
+    /// So long it may take as a whole. Without it the transport decides.
+    patience: Option<Duration>,
 }
 
 impl fmt::Debug for Sealed<'_> {
@@ -73,6 +86,11 @@ impl Sealed<'_> {
     #[must_use]
     pub const fn body(&self) -> &[u8] {
         self.body
+    }
+
+    #[must_use]
+    pub const fn patience(&self) -> Option<Duration> {
+        self.patience
     }
 
     /// Hands over every header, one of them with the key. This is the one place where a secret leaves the crate: it goes to
@@ -232,6 +250,7 @@ impl Broker {
             url: &request.url,
             headers,
             body: &bytes,
+            patience: None,
         };
 
         let mut answer = Answer {
@@ -240,6 +259,7 @@ impl Broker {
             status: None,
             bytes: 0,
             longest: grant.longest_answer_bytes,
+            shown_too: &[],
         };
         let sent = transport.send(&sealed, &mut |event| answer.take(event, show));
         drop(sealed);
@@ -288,6 +308,8 @@ struct Answer<'a> {
     status: Option<u16>,
     bytes: u64,
     longest: u64,
+    /// Headers beside `SHOWN_HEADERS` that the caller needs.
+    shown_too: &'static [&'static str],
 }
 
 impl Answer<'_> {
@@ -313,6 +335,7 @@ impl Answer<'_> {
                 let is_shown = |name: &str| {
                     let name = name.to_ascii_lowercase();
                     SHOWN_HEADERS.contains(&name.as_str())
+                        || self.shown_too.contains(&name.as_str())
                         || SHOWN_BEGINNINGS.iter().any(|start| name.starts_with(start))
                 };
                 let headers = headers
