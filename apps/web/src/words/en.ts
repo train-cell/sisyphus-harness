@@ -233,6 +233,15 @@ export const en = {
     showMore: "Show all",
     showLess: "Show less",
   },
+  steps: {
+    title: "Steps of the task",
+    how: (done: string, all: string) => `${done} of ${all} done`,
+    about: "The model keeps this list by itself. It is no proof: that is what the checks are for.",
+    open: "open",
+    now: "works on it",
+    done: "done",
+    dropped: "left out",
+  },
   call: {
     running: "runs",
     done: "done",

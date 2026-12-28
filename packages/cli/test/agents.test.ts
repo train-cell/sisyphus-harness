@@ -110,7 +110,7 @@ describe("agents", () => {
     const early = await call_it();
     expect([early.exit, flat(early)]).toEqual([2, expect.stringContaining("agents approve names")]);
     const nobody = await shop.cli(["agents", "approve", "names"]);
-    expect(nobody.exit).toBe(3);
+    expect([nobody.exit, nobody.err]).toEqual([3, expect.stringContaining("--yes")]);
     // The whole text stands above the question, also a sign that nobody would see.
     expect(nobody.err).toContain("Κοίτα τα ονόματα.");
     expect(nobody.err).toContain("U+202E");

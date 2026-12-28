@@ -1630,6 +1630,7 @@ off  orchestration.external …
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
 | `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
 | `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts. Only while `skills.fitting` is on |
+| `tools.steps` | lets the model keep a list of the steps of a longer task, at most 20 ([source](../../packages/tools/src/own/steps.ts)). You see each change of it in the terminal, in the interface and on the page of the run, and `inspect RUN` shows the list as it stands. It stands in the record of the run, so `resume` finds it. A tick is the word of the model and no proof: that is what the checks are for |
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |

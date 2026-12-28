@@ -140,8 +140,13 @@ describe("run --plan-with", () => {
 
   it("takes words of the task that forbid a change for the task, and not for a new order", async () => {
     const { small } = await twoModels(shop, WORK, [PLAN]);
-    const words = "Γράψε το νέο.txt και μην αλλάξεις τίποτα άλλο, @a.txt";
+    // With this switch words of a follow-up can take a right away. These are the first words of a task, quoted for whoever carries the plan out.
+    const switched = (value: "on" | "off") =>
+      shop.cli(["flags", "set", "context.follow_up_rules", value]);
+    expect((await switched("on")).exit).toBe(0);
+    const words = "Μην αλλάξεις τίποτα. Γράψε μόνο το νέο.txt, @a.txt";
     const ran = await shop.cli(["run", words, "--plan-with", PLANNER, "--yes", ...EDITS]);
+    expect((await switched("off")).exit).toBe(0);
     expect(ran.exit, flat(ran)).toBe(0);
     expect((await tasks()).at(-1)?.contract.mode).toBe("accept_edits");
     // The file went along with the plan, so it is in the conversation once.

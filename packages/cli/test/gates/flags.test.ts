@@ -173,6 +173,8 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
           ask: () => Promise.reject(new Error("nobody asks here")),
           begin: () => Promise.reject(new Error("nobody asks here")),
         },
+        // stands in: the record of a run. Nobody writes a step here.
+        steps: { read: async () => [], write: async () => undefined },
         // stands in: the person. Nobody is asked here, and a question needs a run.
         asker: { ask: () => Promise.reject(new Error("nobody asks here")) },
         // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.

@@ -116,6 +116,12 @@ export interface Model {
   readonly isCounted: boolean;
 }
 
+const STEP_STATES = ["open", "now", "done", "dropped"] as const;
+export interface StepOfRun {
+  readonly text: string;
+  readonly state: (typeof STEP_STATES)[number];
+}
+
 export interface Timeline {
   readonly items: readonly Item[];
   /** Where the calls stand that have not ended. */
@@ -126,6 +132,8 @@ export interface Timeline {
   readonly model: Model;
   /** The last outcome of each check of this round. */
   readonly checks: readonly Checked[];
+  /** The list that the model keeps of its task, as it stands. Empty when it keeps none. */
+  readonly steps: readonly StepOfRun[];
   /** The run has ended with this. */
   readonly end: string | null;
   /** The number of the last event after which the files, or the record of the run, may be different. */
@@ -141,6 +149,7 @@ export const NOTHING: Timeline = {
   spent: { turns: 0, tokens: 0, cost: 0, isCounted: true, isCostKnown: true },
   model: { name: null, isLocal: false, window: null, used: null, isCounted: true },
   checks: [],
+  steps: [],
   end: null,
   files: 0,
   record: 0,
@@ -255,6 +264,9 @@ class Draft {
         break;
       case "asks":
         this.#asks(id, payload);
+        break;
+      case "steps":
+        this.#to.steps = stepsIn(payload.steps);
         break;
       case "asks_over":
         this.#closeAsks();
@@ -549,4 +561,14 @@ function howNear({ percent, what, spent, most }: Payload): string {
   return what === "money"
     ? `${share} ($${spent.toFixed(2)} / $${most.toFixed(2)})`
     : `${share} (${grouped(spent)} / ${grouped(most)} tokens)`;
+}
+
+/** The record can come from another program, so only what is a step counts. The harness keeps at most 20. */
+function stepsIn(given: unknown): StepOfRun[] {
+  if (!Array.isArray(given)) return [];
+  return given.slice(0, 20).flatMap((one: Payload | null) => {
+    const text = plain(textOf(one?.text)).trim();
+    const state = STEP_STATES.find((name) => name === one?.state);
+    return text === "" || state === undefined ? [] : [{ text, state }];
+  });
 }

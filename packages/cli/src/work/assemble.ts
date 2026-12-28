@@ -132,6 +132,7 @@ import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
 import { wayOfRun } from "./signed-in.ts";
+import { stepsDesk } from "./steps.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import type { TaskServers } from "./task-servers.ts";
 import { Triage } from "./triage.ts";
@@ -381,6 +382,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
+      steps: options.helpers === undefined ? null : stepsDesk({ system, run_id: run.run_id, tell }),
       advice: isTrial ? null : (helpers?.advice ?? null),
       // A helper answers its run, and only that run speaks with the person. The conversation of a job takes no words, so there nobody can answer.
       asker:

@@ -17,7 +17,9 @@ import {
   pastTool,
   recallTool,
   type ScheduleDesk,
+  type StepsDesk,
   scheduleTool,
+  stepsTool,
   type Tool,
   type WatchSearch,
   webTool,
@@ -35,6 +37,8 @@ export interface OwnToolsGiven {
   readonly isLocal: boolean;
   readonly flags: readonly FeatureFlag[];
   readonly system: Pick<KernelClient, "call">;
+  /** Null for a run that is a helper itself: its work is one question. */
+  readonly steps: StepsDesk | null;
   /** Null for a run that is a helper itself. */
   readonly helpers: HelperDesk | null;
   /** Absent when the person has named nobody who gives advice. That is its switch, so it has no other one. */
@@ -65,6 +69,7 @@ export class OwnTools {
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
       ask: () => (asker === null ? null : askTool(asker)),
+      steps: () => (given.steps === null ? null : stepsTool(given.steps)),
       recall: () => recallTool(this.#memory, watchSearch),
       past: () => pastTool(this.#memory),
       note: () =>

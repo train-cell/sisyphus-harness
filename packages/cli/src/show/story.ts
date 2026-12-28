@@ -7,6 +7,7 @@ import type { CameFrom, Told, TurnContext } from "../work/turns.ts";
 import { outsideText } from "./external.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
+import { stepLine, stepsHead } from "./steps.ts";
 
 type HookExecution = ContractTypes["HookExecution"];
 
@@ -58,13 +59,21 @@ export function storyText(told: Told, look: Look): string {
       ),
     );
   if (story.setup !== null) {
-    const { model, effort } = story.setup;
+    const { model, effort, as_helper } = story.setup;
     const thinks = effort === undefined ? "" : ` · effort ${effort}`;
-    head.push(look.quiet(fit(`model ${model}${thinks}`, look.width)));
+    const by = as_helper === undefined ? "" : ` · the helper ${visible(as_helper)}`;
+    head.push(look.quiet(fit(`model ${model}${thinks}${by}`, look.width)));
   }
   if (story.takeovers > 0)
     head.push(look.warn(`taken over by another worker ${count(story.takeovers, "time")}`));
   const parts = [head.join("\n")];
+  if (story.steps.length > 0)
+    parts.push(
+      [
+        look.strong(stepsHead(story.steps)),
+        ...story.steps.map((one) => `  ${fit(stepLine(one), look.width - 2)}`),
+      ].join("\n"),
+    );
   if (story.agents.length > 0)
     parts.push(
       [look.strong("Agents"), ...story.agents.map((agent) => agentText(agent, look))].join("\n"),

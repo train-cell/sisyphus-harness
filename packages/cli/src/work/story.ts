@@ -8,10 +8,12 @@ import {
 } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import type { NearLimit, TakenEffort } from "@harness/runtime";
+import type { StepOfRun } from "@harness/tools";
 import { UsageError } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { isNoTask } from "../runs.ts";
 import { lastNear, nearIn } from "../show/near.ts";
+import { STEPS, stepsIn } from "../show/steps.ts";
 import type { Added } from "./adds.ts";
 import type { AnswerSchema } from "./answer-schema.ts";
 import type { SetOnce } from "./set-once.ts";
@@ -126,6 +128,8 @@ export interface Story {
   readonly agents: readonly Agent[];
   /** What a program of somebody else did, when this run was one start of it. */
   readonly outside: Outside | null;
+  /** The list of steps that the model has kept, as it stood last. Empty without `tools.steps`. */
+  readonly steps: readonly StepOfRun[];
 }
 
 export interface Outside {
@@ -257,6 +261,7 @@ function tell(events: readonly RunEvent[]): Story {
   let took_over: TookOver | null = null;
   let way: WayChoice | null = null;
   let outside: Outside | null = null;
+  let steps: readonly StepOfRun[] = [];
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
@@ -342,6 +347,7 @@ function tell(events: readonly RunEvent[]): Story {
       if (change.change === "way") way = { way: change.way, by: change.by, why: change.why };
       else board.push(change);
     } else if (payload.phase === "external") outside = outsideAfter(outside, payload);
+    else if (payload.phase === STEPS) steps = stepsIn(payload) ?? steps;
     else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
@@ -360,6 +366,7 @@ function tell(events: readonly RunEvent[]): Story {
     way,
     agents: agentsOn(board),
     outside,
+    steps,
   };
 }
 
