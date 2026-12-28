@@ -543,6 +543,12 @@ kept in `config/names` of the app folder, in a file that only you can read.
 `/session holiday plan` goes on with another conversation, by its name or by the beginning of its ID (`/sessions` shows both). While a task works
 here, stop it first with `/stop`, or let it work on in the background.
 
+### A question beside the task: `/aside`
+
+`/aside Which file was that again?` is answered out of the conversation as it is now, also while a task works or waits for your answer. The model
+has no tool for it and can change nothing. The question and its answer do not enter the conversation, and no list shows them; `history` has the
+run with what it cost. It is a request of its own, which reads the whole conversation.
+
 ### Back, and once more: `/rewind`, `/retry`
 
 `/rewind` names the files that the task on the screen has changed, and changes nothing yet. `/rewind --yes` brings them back as they were before

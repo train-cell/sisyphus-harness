@@ -4,7 +4,7 @@
  */
 import { stripVTControlCharacters } from "node:util";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
-import { SessionTrees } from "@harness/runtime";
+import { ASIDE, SessionTrees } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
 import { fit, type Look, localTime } from "./look.ts";
@@ -46,7 +46,8 @@ const MOST_AT_ONCE = 500_000;
 
 /** The conversation that somebody has named by the beginning of its ID, or the newest one. */
 export async function sessionNamed(system: KernelClient, typed: string): Promise<string> {
-  const { sessions } = await system.call("ledger.session_list", { limit: MOST_LISTED });
+  const all = await system.call("ledger.session_list", { limit: MOST_LISTED });
+  const sessions = all.sessions.filter(({ session_id }) => !session_id.startsWith(ASIDE));
   if (typed === "last") {
     if (sessions[0] === undefined) throw new UsageError("there is no conversation yet");
     return sessions[0].session_id;

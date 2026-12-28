@@ -1,5 +1,7 @@
 /** How each conversation stands: whether it waits for the person, works, has lost its program, or has ended. Three lists tell it. */
+
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
+import { ASIDE } from "@harness/runtime";
 import type { Names } from "../names.ts";
 import { hasEnded, isRewind } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
@@ -69,7 +71,7 @@ export async function conversations(
   }
   const listed = sessions
     // Nobody has talked in the conversation of a trial, nor in that of an agent that helps another one.
-    .filter(({ surface }) => surface !== TRIAL_SURFACE)
+    .filter(({ surface, session_id }) => surface !== TRIAL_SURFACE && !session_id.startsWith(ASIDE))
     .filter(({ session_id }) => tasks.has(session_id) || !helped.has(session_id))
     .map((session) => {
       const { session_id } = session;

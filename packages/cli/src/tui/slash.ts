@@ -23,6 +23,7 @@ import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
+import { aside } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { retry, rewindHere } from "./once-again.ts";
@@ -214,6 +215,12 @@ export const SLASH: readonly Slash[] = [
     takes: "[--turn N] [--yes]",
     summary: "the files as they were before the task on the screen",
     run: rewindHere,
+  },
+  {
+    name: "aside",
+    takes: "WORDS",
+    summary: "ask something beside the task: no tool, and nothing of it stays in the conversation",
+    run: (desk, _words, rest) => aside(desk, rest),
   },
   {
     name: "retry",

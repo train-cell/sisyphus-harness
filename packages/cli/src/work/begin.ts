@@ -9,6 +9,7 @@ import {
 } from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import {
+  ASIDE,
   type Effort,
   type RunGrant,
   type SessionTree,
@@ -211,7 +212,12 @@ export async function earlier(
   // Neither a trial (D47) nor the work of a job is a conversation of the person, so the newest one that is theirs is the one that goes on.
   const like =
     typed === null
-      ? sessions.filter(({ surface }) => !WITHOUT_PERSON.has(surface)).slice(0, 1)
+      ? sessions
+          .filter(
+            ({ surface, session_id }) =>
+              !WITHOUT_PERSON.has(surface) && !session_id.startsWith(ASIDE),
+          )
+          .slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {

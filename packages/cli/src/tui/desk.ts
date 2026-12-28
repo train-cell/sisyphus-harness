@@ -36,7 +36,7 @@ import { type Act, DEFAULTS } from "./settings.ts";
 import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
-import type { View } from "./view.ts";
+import type { Tone, View } from "./view.ts";
 import { spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
@@ -636,7 +636,8 @@ export class Desk {
     }
   }
 
-  paper(form: Form, stop: AbortSignal): Paper {
+  /** With `only`, what the command says beside its result is shown only in this tone. */
+  paper(form: Form, stop: AbortSignal, only?: Tone): Paper {
     return new Paper({
       form,
       stop,
@@ -644,7 +645,9 @@ export class Desk {
       kernel: this.kernel,
       look: this.front.look(),
       cwd: this.facts?.project?.ref.root ?? this.#io.cwd,
-      onNote: (text, tone) => this.view.note(asTyped(text), tone),
+      onNote: (text, tone) => {
+        if (only === undefined || only === tone) this.view.note(asTyped(text), tone);
+      },
     });
   }
 

@@ -75,6 +75,9 @@ export class SessionTree {
   }
 }
 
+/** The ID of a conversation in which somebody has only asked something beside another one begins so. No list of conversations shows it. */
+export const ASIDE = "aside-";
+
 export class SessionTrees {
   readonly #kernel: Pick<KernelClient, "call">;
   readonly #clock: Clock;
