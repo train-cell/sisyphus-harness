@@ -72,6 +72,13 @@ def _check_is(found: Json, name: str, state: str) -> None:
         (lambda f: _waits(f).update(protected=[]), "no protected task was tried"),
         (lambda f: _waits(f)["new_run"].update(is_offered=True), "a new task of the person had it"),
         (lambda f: _waits(f)["new_run"].update(is_answered=True), "new task of the person had it"),
+        (lambda f: _waits(f)["attempts"].pop("candidate"), "no task was tried with it"),
+        # What the owner reads before the yes.
+        (lambda f: _waits(f).update(change=""), "does not say what it does"),
+        (lambda f: _waits(f).update(weakness=""), "does not say why it is there"),
+        (lambda f: _waits(f).update(examples=0), "does not say which examples it puts right"),
+        (lambda f: _waits(f).update(undo=[]), "does not say how it is taken back"),
+        (lambda f: _waits(f).update(card=""), "does not say anything at all"),
         # Whether its wrong inputs mean something.
         (lambda f: f.update(tests=None), "nobody has looked"),
         (lambda f: f["tests"]["cases"].pop(), "11 wrong inputs were looked at"),

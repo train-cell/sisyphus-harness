@@ -24,6 +24,14 @@ from harness_experiments.pilot.person import Json
 # program.
 RIGHTS: Final = [{"permission": "process_exec", "scopes": [ENTRY]}]
 NEEDED: Final = 10
+# What the owner has to read before the yes.
+OF_A_QUESTION: Final = {
+    "what it does": "change",
+    "why it is there": "weakness",
+    "which examples it puts right": "examples",
+    "how it is taken back": "undo",
+    "anything at all": "card",
+}
 WAITS, STAGED, NOT_MADE = "awaiting_approval", "staged", "not_made"
 
 
@@ -192,6 +200,10 @@ def _faults_of(pack: Json) -> Iterator[str]:
             yield f"the gate has not said yes to all of it: {', '.join(left) or pack['decision']}"
         if worse:
             yield f"protected tasks got worse: {', '.join(worse)}"
+        if not sum(pack["attempts"].get(CANDIDATE, {}).values()):
+            yield "no task was tried with it"
+        if silent := [name for name, field in OF_A_QUESTION.items() if not pack[field]]:
+            yield f"the question to the owner does not say {', '.join(silent)}"
     elif not worse:
         yield "no protected task got worse, so this refusal shows nothing"
 
