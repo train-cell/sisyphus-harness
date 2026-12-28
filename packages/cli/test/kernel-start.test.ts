@@ -101,9 +101,8 @@ describe("a kernel that cannot start", () => {
       /the kernel did not start: the ledger cannot be opened: .*state\/ledger\.sqlite/,
     );
     expect(said.err).toContain(`${BRAND.command} doctor`);
-    // Without a kernel: each look of doctor at one that does not start waits for its ten seconds, and this is not about that.
     const looked = await cli(["doctor", "--no-servers"], {
-      env: { PATH: process.env["PATH"], APP_HOME: used, HARNESS_KERNEL_BIN: join(used, "none") },
+      env: { PATH: process.env["PATH"], APP_HOME: used, HARNESS_KERNEL_BIN: kernelBinary() },
       columns: 400,
     });
     expect(looked.exit).toBe(6);
