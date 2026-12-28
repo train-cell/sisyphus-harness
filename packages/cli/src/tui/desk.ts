@@ -3,6 +3,7 @@
  * It draws nothing. A task goes through the same commands as on the command line (`run`, `resume`), so both do exactly the same.
  */
 import { resolve } from "node:path";
+import type { RunSummary } from "@harness/protocol";
 import { SessionMessages } from "@harness/runtime";
 import { oneLine, visible } from "@harness/tools/text";
 import { readArguments } from "../arguments.ts";
@@ -34,6 +35,7 @@ import { findConversation } from "./conversation.ts";
 import { typedBefore } from "./earlier.ts";
 import type { Facts } from "./facts.ts";
 import { guessNext } from "./guess.ts";
+import { Inside } from "./helpers.ts";
 import { startNext } from "./next.ts";
 import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
@@ -87,6 +89,7 @@ export type SeenDesk = Pick<
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
+  readonly leadBack?: Desk["leadBack"];
 };
 
 /** The reason of a run that was refused more money or tokens, by its own limit or by the one of the day or the month. */
@@ -127,6 +130,7 @@ export class Desk {
   readonly #outlook: Outlook;
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
+  readonly #inside: Inside;
   #sessionId: string | null = null;
   #name: string | null = null;
   #task: Task | null = null;
@@ -138,6 +142,8 @@ export class Desk {
   #opening: Promise<void> | null = null;
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
+  /** Words that the person has sent and that are not in the record yet. */
+  readonly #onTheirWay = new Set<Promise<void>>();
   /** The `/again` that is on: its pause and its words. */
   #again: Again | null = null;
   readonly #pauses: Pauses;
@@ -164,6 +170,7 @@ export class Desk {
     this.front = options.front;
     this.view = options.view;
     this.choices = new Choices({ folder, model });
+    this.#inside = new Inside(options.view, options.kernel, (error) => this.tell(error));
     this.#outlook = new Outlook({
       io: options.io,
       kernel: options.kernel,
@@ -305,6 +312,8 @@ export class Desk {
     const bang = bangOf(text);
     if (bang !== null) return this.safely(() => this.#bang(bang));
     const called = slashIn(text);
+    // What comes of the words stands in the conversation, and the person wants to see it.
+    if (called?.command.name !== "helpers") this.leadBack();
     if (called !== null)
       return this.safely(async () => called.command.run(this, called.words, called.rest));
     if (this.#task !== null) return this.#send(text, "steer");
@@ -368,6 +377,16 @@ export class Desk {
     return !this.#isClosed;
   }
 
+  /** Shows the lines of an agent in the place of the conversation, while the task goes on. */
+  lookInto(name: string, run: RunSummary): Promise<void> {
+    return this.#inside.open(name, run);
+  }
+
+  /** Back to the conversation. False when the person looks at it already. */
+  leadBack(): boolean {
+    return this.#inside.close();
+  }
+
   /** Words for after the task that works. */
   async queue(text: string): Promise<void> {
     if (this.#opening !== null && !(await this.#isOpen())) return;
@@ -393,6 +412,13 @@ export class Desk {
 
   /** `isAsIs`: the words are no command and name no file, such as a choice that the model has written. */
   async #send(text: string, kind: "steer" | "queue", isAsIs = false): Promise<void> {
+    const sent = this.#writeDown(text, kind, isAsIs);
+    this.#onTheirWay.add(sent);
+    await sent;
+    this.#onTheirWay.delete(sent);
+  }
+
+  async #writeDown(text: string, kind: "steer" | "queue", isAsIs: boolean): Promise<void> {
     try {
       // A task that has just been asked for has no place yet to which the words could go.
       const known = (await this.#task?.begun) ?? null;
@@ -664,6 +690,7 @@ export class Desk {
   /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work, or not yet there. */
   async close(patienceMs: number): Promise<boolean> {
     this.#isClosed = true;
+    this.leadBack();
     this.#again?.disarm();
     this.#again = null;
     this.#command?.abort();
@@ -673,9 +700,11 @@ export class Desk {
     const late = new Promise<boolean>((done) => {
       timer = setTimeout(done, patienceMs, false);
     });
-    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long.
+    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long. And words that were sent just now
+    // would be lost: the line that they could go back to is gone.
     this.dropGuess();
-    const cleaned = Promise.all([this.#aftermath.close(), this.#guessing?.over]);
+    const guessed = this.#guessing?.over;
+    const cleaned = Promise.all([this.#aftermath.close(), guessed, ...this.#onTheirWay]);
     if (task === null) {
       await Promise.race([cleaned, late]);
       clearTimeout(timer);

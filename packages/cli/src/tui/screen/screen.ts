@@ -79,6 +79,9 @@ export class Screen implements Front {
   readonly #transcript: Transcript;
   readonly #scroll: ScrollView;
   #desk: SeenDesk | null = null;
+  /** The lines of the helper into which the person looks, and whose lines were shown last. */
+  #inside: { readonly of: View; readonly transcript: Transcript } | null = null;
+  #seen: View | null = null;
   #question: (OpenQuestion & { readonly end: (yes: boolean | null) => void }) | null = null;
   /** One question after the other. */
   #asked: Promise<unknown> = Promise.resolve();
@@ -130,6 +133,7 @@ export class Screen implements Front {
         guess: () => options.view.guess,
         dropGuess: () => this.#desk?.dropGuess(),
         stop: () => this.#stopTask(),
+        back: () => this.#desk?.leadBack?.() ?? false,
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
         toggleChanges: () => this.toggleChanges(null),
         leave: options.onLeave,
@@ -150,7 +154,7 @@ export class Screen implements Front {
       start: (width) => this.#start(width),
     });
     const content = new Container();
-    content.addChild(this.#transcript);
+    content.addChild(new Pages(() => this.#shown()));
     this.#scroll = new ScrollView(content, { follow: "end", primary: true, scrollbar: "auto" });
     this.#tui.setLayoutRoot(this.#layout());
     // Without this the signal stops the program and leaves the terminal as it is: without echo and with this picture.
@@ -378,8 +382,29 @@ export class Screen implements Front {
     if (!this.#stopTask()) this.#options.onLeave();
   }
 
+  /** The lines of the task, or of the helper into which the person looks. */
+  #shown(): Transcript {
+    const { inside } = this.#options.view;
+    if (inside === null) this.#inside = null;
+    else if (this.#inside?.of !== inside.view)
+      this.#inside = {
+        of: inside.view,
+        transcript: new Transcript({
+          view: inside.view,
+          theme: (width) => this.#theme(width),
+          start: () => [],
+        }),
+      };
+    return this.#inside?.transcript ?? this.#transcript;
+  }
+
   changed(): void {
     if (!this.#isRunning) return;
+    const now = this.#options.view.inside?.view ?? null;
+    if (now !== this.#seen) {
+      this.#seen = now;
+      this.#scroll.scrollToEnd();
+    }
     this.#tui.requestRender();
     this.#tick();
   }
@@ -554,6 +579,8 @@ export class Screen implements Front {
   #foot(theme: Theme): string {
     if (this.#said !== null) return theme.warn(fit(this.#said, theme.width));
     const { view } = this.#options;
+    if (view.inside !== null)
+      return theme.amber(fit(`${view.inside.name} · Esc leads back to the task`, theme.width));
     const desk = this.#desk;
     if (view.runId === null || desk === null)
       return theme.quiet(
@@ -597,6 +624,21 @@ class Lines implements Component {
   }
   invalidate(): void {
     // intentionally empty: nothing is kept
+  }
+}
+
+/** Whichever of the pages is on the screen now. */
+class Pages implements Component {
+  readonly #now: () => Component;
+
+  constructor(now: () => Component) {
+    this.#now = now;
+  }
+  render(width: number): string[] {
+    return [...this.#now().render(width)];
+  }
+  invalidate(): void {
+    this.#now().invalidate();
   }
 }
 

@@ -142,19 +142,6 @@ def accepts_null(registry: Registry, node: Type) -> bool:
     return option_at_use(registry, node)
 
 
-def is_nullable_definition(registry: Registry, name: str) -> bool:
-    return option_at_use(registry, registry.definition(name).body)
-
-
-def scalar_of(node: Type) -> Scalar | None:
-    return node if isinstance(node, Scalar) else None
-
-
-def const_of(node: Type) -> object | None:
-    scalar = scalar_of(node)
-    return None if scalar is None else scalar.const
-
-
 def discriminator_const(registry: Registry, variant: str, discriminator: str) -> str:
     body = registry.definition(variant).body
     if not isinstance(body, Fields):

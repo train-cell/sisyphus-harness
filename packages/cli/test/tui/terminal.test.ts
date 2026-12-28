@@ -238,6 +238,28 @@ describe("a task in the terminal", () => {
   });
 });
 
+describe("words that wait for after the task", () => {
+  it("are not lost when the window is left: it says that they wait, and they stand there again", async () => {
+    await shop.scene([bash("sleep 1; touch x"), says(text("Έτοιμο."))]);
+    const at = start();
+    await at.sees("no run yet");
+    at.type("/background on", KEY.enter);
+    await at.sees(/background · replay/);
+    at.type("Φτιάξε το x", KEY.enter);
+    await asks(at);
+    at.type("y");
+    await at.seesNot("look closer");
+    at.type("μετά κάνε κι αυτό");
+    await pause(200);
+    at.type(KEY.tab, KEY.ctrlD);
+    expect(await givenBack(at)).toBe(0);
+    expect(at.text).toContain("one message waits in this conversation");
+    const named = /tui --session (\S+)/u.exec(at.text)?.[1] ?? "";
+    const again = start({ words: ["tui", "--session", named] });
+    await again.sees(/after this task:.*μετά κάνε κι αυτό/);
+  });
+});
+
 describe("whatever ends it", () => {
   /** A task whose command runs. */
   async function atWork(given: Given = {}): Promise<Terminal> {

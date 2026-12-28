@@ -75,6 +75,18 @@ describe("the view of a run", () => {
     ]);
   });
 
+  it("knows what the last look at each check has found, and forgets it with the next run", () => {
+    const [view, ev] = [begun(), told()];
+    const check = (outcome: string) =>
+      view.show(ev("status", { phase: "check", check_id: "goal-file-1", outcome, detail: "x" }));
+    check("failed");
+    check("passed");
+    expect([...view.checked]).toEqual([["goal-file-1", { outcome: "passed", detail: "x" }]]);
+    // The next task can have a check of the same name, and nobody has looked at that one.
+    view.begins({ runId: "run-2", goal: "και το άλλο", contextWindow: null });
+    expect(view.checked.size).toBe(0);
+  });
+
   it("does not say that a call still runs when nobody knows it any more", () => {
     const [view, ev] = [begun(), told()];
     view.show(ev("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: sleep 9" }));

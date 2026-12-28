@@ -169,7 +169,10 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         ...{ modelId: MODEL, isLocal: true, flags },
         system: shop.at.system,
         // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
-        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+        helpers: {
+          ask: () => Promise.reject(new Error("nobody asks here")),
+          begin: () => Promise.reject(new Error("nobody asks here")),
+        },
         // stands in: the person. Nobody is asked here, and a question needs a run.
         asker: { ask: () => Promise.reject(new Error("nobody asks here")) },
         // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.

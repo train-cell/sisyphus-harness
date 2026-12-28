@@ -16,7 +16,7 @@ import { duration } from "../show/look.ts";
 import { lastNear, nearIn, nearText } from "../show/near.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
-import { boardLine } from "../show/team.ts";
+import { boardLine, helperLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
 import type { Details } from "./settings.ts";
 
@@ -91,6 +91,12 @@ export interface Spent {
   isCounted: boolean;
 }
 
+/** An agent whose lines the person reads in the place of these, and what it is called here. */
+export interface LookedInto {
+  readonly name: string;
+  readonly view: View;
+}
+
 export interface NewRunInView {
   readonly runId: string;
   /** Null when the words are on the screen already. */
@@ -101,6 +107,7 @@ export interface NewRunInView {
   readonly startedAt?: number;
 }
 
+type Outcome = Receipt["checks"][number]["outcome"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
 const nothingYet = (): Spent => ({
   turns: 0,
@@ -128,6 +135,8 @@ export class View {
   #endedAt: number | null = null;
   isWorking = false;
   #activity = "";
+  /** What the last look at each check of this run has found. */
+  readonly checked = new Map<string, { readonly outcome: Outcome; readonly detail: string }>();
   #calls = new Map<string, Call>();
   #lastId = 0;
   #near: readonly NearLimit[] = [];
@@ -158,6 +167,7 @@ export class View {
     this.asks = null;
     this.#activity = "begins";
     this.#calls.clear();
+    this.checked.clear();
     if (goal !== null)
       this.#add({ kind: "person", how: "goal", text: visible(goal), at: this.#now() });
     this.onChange();
@@ -189,6 +199,13 @@ export class View {
       const next = nextStep(receipt.state_reason, this.language);
       if (next !== null) this.#say("quiet", next);
     }
+    this.onChange();
+  }
+
+  /** The agent into which the person looks now. The conversation goes on meanwhile. */
+  inside: LookedInto | null = null;
+  looksInto(agent: LookedInto | null): void {
+    this.inside = agent;
     this.onChange();
   }
 
@@ -354,6 +371,13 @@ export class View {
         if (line !== null) this.#say(line.tone, line.text);
         break;
       }
+      case "helper":
+      case "waits_for_helpers": {
+        const line = helperLine(payload);
+        if (line !== null) this.#say(line.tone, line.text);
+        if (payload.phase === "waits_for_helpers") this.#activity = "waits for a helper";
+        break;
+      }
       case "review": {
         const line = reviewLine(payload);
         if (line !== null) this.#say(line.tone, line.text);
@@ -392,6 +416,10 @@ export class View {
         break;
       case "check":
         this.#closeText();
+        this.checked.set(textOf(payload.check_id), {
+          outcome: payload.outcome as Outcome,
+          detail: oneLine(textOf(payload.detail), 2_000),
+        });
         this.#add({
           kind: "check",
           name: oneLine(textOf(payload.check_id), 80),

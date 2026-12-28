@@ -43,9 +43,17 @@ describe("the scope of a read", () => {
     expect(await readOf(root, EVIDENCE)).toBe(HEAD);
   });
 
-  it("leaves the scope of a tool that reads no file as it was: the state of git", async () => {
+  it("is none for every other tool: what a job, a page or a person says next time is no matter of the files", async () => {
     const root = folderWith({ "cache.txt": "aaaa" });
-    expect(await readScopeOf(HEAD, "recall", { query: "x" }, root)).toBe(HEAD);
+    for (const [tool, values] of [
+      ["job", { action: "list" }],
+      ["web", { url: "https://example.com" }],
+      ["ask", { question: "x" }],
+      ["recall", { query: "x" }],
+      ["code_search", { text: "x" }],
+      ["mcp_demo_read", { path: "cache.txt" }],
+    ] as const)
+      expect(await readScopeOf(HEAD, tool, values, root), tool).toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@
 mod common;
 
 use common::in_process::{RUN, World, call};
-use harness_kernel::session::{MAX_LINE, Session, unix_now};
+use harness_kernel::session::{MAX_LINE, Session, ledger_now};
 use harness_kernel::tokens::RunClaims;
 use harness_ledger::runs;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
@@ -59,7 +59,7 @@ fn a_subscriber_whose_token_has_expired_is_refused() {
         run_id: RUN.into(),
         project_id: "proj-alpha".into(),
         lease_epoch: 0,
-        expires_at: unix_now() + 2,
+        expires_at: ledger_now(&world.app) + 2,
     });
     let mut worker = world.with_token(&token);
     follow(&mut worker, 0);
