@@ -11,7 +11,7 @@ import { ANSWER_FORM } from "./answer-form.ts";
 import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
 import { type NearLimit, nearOf } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
-import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
+import type { CountedAnswer, RefusedAnswers, RefusedCalls } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
 import { type AttemptUse, bytesOf, Spend } from "./spend.ts";
 
@@ -19,6 +19,8 @@ export interface RecordedResult {
   readonly turn: number;
   readonly message: ToolResultMessage;
   readonly ok: boolean;
+  /** Null when the call has worked. */
+  readonly code: string | null;
   readonly callKey: string;
   readonly failureKey: string | null;
 }
@@ -105,6 +107,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
         turn: Number(payload.turn),
         message,
         ok: payload.ok === true,
+        code: payload.ok === true ? null : String(payload.code),
         callKey: String(payload.call_key),
         failureKey: typeof payload.failure_key === "string" ? payload.failure_key : null,
       });
@@ -203,9 +206,14 @@ export function spentSoFar(
   return spend;
 }
 
-export function countAgain(recorded: Recorded, repeats: Repeats, refused: RefusedAnswers): void {
-  for (const answer of recorded.answers) refused.count(answer);
+export function countAgain(
+  recorded: Recorded,
+  repeats: Repeats,
+  refused: { readonly answers: RefusedAnswers; readonly calls: RefusedCalls },
+): void {
+  for (const answer of recorded.answers) refused.answers.count(answer);
   for (const result of recorded.results) {
+    refused.calls.count(result.code);
     if (result.failureKey === null) repeats.worked(result.callKey);
     else repeats.failed(result.callKey, result.failureKey, result.turn);
   }

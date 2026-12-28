@@ -104,28 +104,83 @@ export async function lockSkill(
   root: string,
   typed: string,
   isLocked: boolean,
-): Promise<{ readonly skill: string; readonly name: string }> {
-  const own = await readOwn(appHome);
-  if (own.skills.some(({ name }) => name === typed))
-    throw new UsageError(`${typed} is a file of your own. The harness never changes it`);
-  const asked = { skill: typed, project_root: root, asked_by_person: true };
-  const found = await withMemory(appHome, async (program) => {
-    try {
-      return openedIn(await program.ask("open_skill", asked));
-    } catch (error) {
-      // Two skills have this name, or it was put away. The program says which, and what to do.
-      if (error instanceof RuntimeError && /^ERR_SKILL_/.test(error.code))
-        throw new UsageError(error.message);
-      throw error;
-    }
-  });
-  if (found.source === "project")
-    throw new UsageError(`${found.name} is a file of this project. The harness never changes it`);
+): Promise<NamedSkill> {
+  const found = await skillOfHarness(appHome, root, typed);
   await withMemory(
     appHome,
     (program) => program.ask("pin_skill", { skill: found.skill, pinned: isLocked }),
     { asOwner: true },
   );
+  return found;
+}
+
+/** Puts a skill away in the person's name. It stays in the store with every byte, and `restoreSkill` brings it back. */
+export async function archiveSkill(
+  { appHome }: Pick<KernelDoor, "appHome">,
+  root: string,
+  typed: string,
+): Promise<NamedSkill> {
+  const found = await skillOfHarness(appHome, root, typed);
+  await withMemory(
+    appHome,
+    (program) => decided(program.ask("archive_skill", { skill: found.skill })),
+    {
+      asOwner: true,
+    },
+  );
+  return found;
+}
+
+/** Brings one back that somebody has put away, the curator or the person. Its account begins again today. */
+export async function restoreSkill(
+  { appHome }: Pick<KernelDoor, "appHome">,
+  typed: string,
+): Promise<NamedSkill> {
+  return withMemory(
+    appHome,
+    async (program) => {
+      const { away } = skillsIn(await program.ask("skills", {}));
+      const skill = away.find((one) => one === typed || one === `skill.${typed}`);
+      if (skill === undefined)
+        throw new UsageError(
+          `no skill ${JSON.stringify(typed)} is put away${away.length === 0 ? ", and no other one either" : `. These are: ${away.map(nameIn).join(", ")}`}`,
+        );
+      await decided(program.ask("restore_skill", { skill }));
+      return { skill, name: nameIn(skill) };
+    },
+    { asOwner: true },
+  );
+}
+
+export interface NamedSkill {
+  readonly skill: string;
+  readonly name: string;
+}
+
+const nameIn = (skill: string): string => skill.replace(/^skill\./u, "");
+
+/** Two skills have this name, one is put away or locked: the program says which, and what to do. */
+async function decided<T>(answer: Promise<T>): Promise<T> {
+  try {
+    return await answer;
+  } catch (error) {
+    if (error instanceof RuntimeError && /^ERR_SKILL_/.test(error.code))
+      throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+/** The skill that the person names, when the harness may change it at all. */
+async function skillOfHarness(appHome: string, root: string, typed: string): Promise<NamedSkill> {
+  const own = await readOwn(appHome);
+  if (own.skills.some(({ name }) => name === typed))
+    throw new UsageError(`${typed} is a file of your own. The harness never changes it`);
+  const asked = { skill: typed, project_root: root, asked_by_person: true };
+  const found = await withMemory(appHome, async (program) =>
+    openedIn(await decided(program.ask("open_skill", asked))),
+  );
+  if (found.source === "project")
+    throw new UsageError(`${found.name} is a file of this project. The harness never changes it`);
   return { skill: found.skill, name: found.name };
 }
 

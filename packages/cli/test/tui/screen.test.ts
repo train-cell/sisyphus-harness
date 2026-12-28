@@ -342,6 +342,22 @@ describe("a question on the screen", () => {
     },
   );
 
+  it.each([40, 80])("says the third answer where there is one, at %i columns", async (columns) => {
+    const at = await opened(columns, 24);
+    const answers = ask(at, shown(COMMAND, { always: true }));
+    await settle(3_000);
+    expect(at.terminal.screen.text).toContain("a always");
+    at.terminal.type("a");
+    await settle(200);
+    expect(answers).toEqual(["always"]);
+    const next = ask(at);
+    await settle(3_000);
+    expect(at.terminal.screen.text).not.toContain("a always");
+    at.terminal.type("a");
+    await settle(3_000);
+    expect(next).toEqual([]);
+  });
+
   it("shows the lines that a file would get", async () => {
     const at = await opened();
     const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα γραμμή" }];

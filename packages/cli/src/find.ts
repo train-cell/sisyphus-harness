@@ -45,6 +45,10 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["instructions", () => import("./commands/instructions.ts")],
   ["import, import home", () => import("./commands/import.ts")],
   ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],
+  [
+    "folders, folders allow, folders refuse, folders withdraw",
+    () => import("./commands/folders.ts"),
+  ],
   ["external, external on, external off", () => import("./commands/external.ts")],
   ["gateway", () => import("./commands/gateway.ts")],
   ["gateway whatsapp", () => import("./commands/gateway-whatsapp.ts")],
@@ -99,7 +103,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./plugins/commands.ts"),
   ],
   [
-    "plugin look, plugin add, plugin bundle, plugin try, plugin on, plugin off",
+    "plugin look, plugin get, plugin updates, plugin update, plugin add, plugin bundle, plugin try, plugin on, plugin off",
     () => import("./commands/plugin.ts"),
   ],
   [
@@ -110,8 +114,11 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["eval experiment", () => import("./commands/experiment.ts")],
   ["eval pilot", () => import("./commands/pilot.ts")],
   ["doctor", () => import("./commands/doctor.ts")],
-  ["rules, rules check", () => import("./commands/rules.ts")],
-  ["skills, skills list, skills lock, skills unlock", () => import("./commands/skills.ts")],
+  ["rules, rules allow, rules check, rules withdraw", () => import("./commands/rules.ts")],
+  [
+    "skills, skills list, skills lock, skills unlock, skills archive, skills restore",
+    () => import("./commands/skills.ts"),
+  ],
   ["config, config set", () => import("./commands/config.ts")],
   ["config export, config import", () => import("./commands/config-move.ts")],
   ["goal", () => import("./commands/goal.ts")],

@@ -29,6 +29,7 @@ import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
+import { folders, foldersAllow, foldersRefuse, foldersWithdraw } from "./commands/folders.ts";
 import { fork } from "./commands/fork.ts";
 import { gateway } from "./commands/gateway.ts";
 import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hooks.ts";
@@ -64,17 +65,20 @@ import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
   pluginAdd,
   pluginBundle,
+  pluginGet,
   pluginLook,
   pluginOff,
   pluginOn,
   pluginTry,
+  pluginUpdate,
+  pluginUpdates,
 } from "./commands/plugin.ts";
 import { report } from "./commands/report.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
-import { rules, rulesCheck } from "./commands/rules.ts";
+import { rules, rulesAllow, rulesCheck, rulesWithdraw } from "./commands/rules.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
@@ -88,7 +92,14 @@ import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
-import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.ts";
+import {
+  skills,
+  skillsArchive,
+  skillsList,
+  skillsLock,
+  skillsRestore,
+  skillsUnlock,
+} from "./commands/skills.ts";
 import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -143,7 +154,14 @@ export const COMMANDS: readonly Command[] = [
   hooks,
   hooksApprove,
   hooksWithdraw,
+  folders,
+  foldersAllow,
+  foldersRefuse,
+  foldersWithdraw,
   pluginLook,
+  pluginGet,
+  pluginUpdates,
+  pluginUpdate,
   pluginTry,
   pluginAdd,
   pluginBundle,
@@ -235,11 +253,15 @@ export const COMMANDS: readonly Command[] = [
   evalExperiment,
   evalPilot,
   rules,
+  rulesAllow,
   rulesCheck,
+  rulesWithdraw,
   skills,
   skillsList,
   skillsLock,
   skillsUnlock,
+  skillsArchive,
+  skillsRestore,
   config,
   configSet,
   configExport,

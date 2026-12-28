@@ -208,6 +208,8 @@ export interface SiteNight {
   readonly code: string | null;
   /** One sentence for the person. */
   readonly said: { readonly en: string; readonly el: string };
+  /** What the same night did about unused skills and notes that say something twice, when that is new. */
+  readonly curated?: { readonly en: string; readonly el: string };
   readonly steps: readonly SiteNightStep[];
 }
 
@@ -315,6 +317,7 @@ export interface SiteNetworkRow {
     | "feeds"
     | "allowed_hosts"
     | "stored_computers"
+    | "repository"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;

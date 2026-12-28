@@ -15,6 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { type KernelClient, KernelError, type MethodResults } from "@harness/protocol";
 import { ROOT } from "../trials/python.ts";
 import { endRun, NO_WORK, ownSession } from "../work/account.ts";
+import type { From } from "./standing.ts";
 import { type StoredVersion, stage } from "./version.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -34,6 +35,7 @@ export interface Addition {
   readonly pin: string;
   readonly license: string;
   readonly rights: readonly string[];
+  readonly from: From | null;
 }
 
 export interface Proposed {
@@ -78,7 +80,7 @@ export async function proposeAddition(
 async function propose(
   system: System,
   appHome: string,
-  { version, live, pin, license, rights }: Addition,
+  { version, live, pin, license, rights, from }: Addition,
   key: string,
 ): Promise<void> {
   const { artifact_id, sha256 } = version.manifest;
@@ -104,7 +106,7 @@ async function propose(
         contract: {
           candidate_id,
           mode: live === null ? "organic_growth" : "repair_optimize",
-          weakness: `A plugin of somebody else, with the pin ${pin} and the licence ${license}.`,
+          weakness: `A plugin of somebody else${from === null ? "" : `, from ${from.address} at ${from.commit}`}, with the pin ${pin} and the licence ${license}.`,
           change: `Adds ${artifact_id}. It asks for these rights, and no others: ${rights.join(", ") || "none"}.`,
           // A task that the change puts right, and the outcome that is expected in plain words. The outcome is not a result: the trial decides.
           expected_fixes: [

@@ -53,6 +53,7 @@ import {
 } from "../../src/work/flags.ts";
 import { RunHosts } from "../../src/work/hosts.ts";
 import { OwnTools } from "../../src/work/own-tools.ts";
+import { mostRefusedCalls, REFUSED_CALLS } from "../../src/work/refused-calls.ts";
 import { RunWeb } from "../../src/work/web.ts";
 import { Workshop } from "../support/workshop.ts";
 
@@ -215,6 +216,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
       return here === there ? here : Number.NaN;
     },
   ],
+  [REFUSED_CALLS.flag_id, fromRows(mostRefusedCalls)],
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
   // `mcp serve` begins with this question to the kernel, and does nothing after a no.
   [
@@ -254,10 +256,11 @@ async function engineSees(id: string, by = "is_on"): Promise<Seen> {
   return JSON.parse(stdout) as Seen;
 }
 
-/** The two that are not 0 when nothing is set: a number of the person for the nightly work, whose steps have switches of their own. */
+/** The ones that are not 0 when nothing is set: numbers of the person for the nightly work, whose steps have switches of their own, and one for every run. */
 const OTHER_NUMBERS: Readonly<Record<string, string>> = {
   [NIGHT_HOUR.flag_id]: "5",
   [NIGHT_MINUTES.flag_id]: "60",
+  [REFUSED_CALLS.flag_id]: "7",
 };
 const offOf = (flag_id: string): unknown =>
   flag_id in OTHER_NUMBERS

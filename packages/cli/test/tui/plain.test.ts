@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeenDesk } from "../../src/tui/desk.ts";
 import { Plain } from "../../src/tui/plain.ts";
-import type { Shown } from "../../src/tui/question.ts";
+import type { Said, Shown } from "../../src/tui/question.ts";
 import { View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
 import { facts, quiet } from "./support/facts.ts";
@@ -273,7 +273,7 @@ describe("the plain interface", () => {
 
 describe("a question in the plain interface", () => {
   const ask = (at: ReturnType<typeof opened>, shown = question(), signal?: AbortSignal) => {
-    const answers: (boolean | null)[] = [];
+    const answers: Said[] = [];
     void at.plain
       .ask(shown, signal ?? new AbortController().signal)
       .then((yes) => answers.push(yes));
@@ -307,6 +307,22 @@ describe("a question in the plain interface", () => {
     at.type("όχι\n");
     await settle();
     expect(answers).toEqual([false]);
+  });
+
+  it.each(["always", "πάντα", "ΠΑΝΤΑ"])("takes %s only where that is an answer", async (word) => {
+    const at = opened();
+    const answers = ask(at, question({ always: true }));
+    await settle(1_500);
+    expect(at.text()).toContain("Type yes, no, always or closer");
+    at.type(`${word}\n`);
+    await settle();
+    expect(answers).toEqual(["always"]);
+    const other = ask(at);
+    await settle(1_500);
+    at.type(`${word}\n`);
+    await settle();
+    expect(other).toEqual([]);
+    expect(at.said).toEqual([`submit ${word}`]);
   });
 
   it.each(["όχι", "ΌΧΙ", "οχι"])(
