@@ -3,8 +3,8 @@
  * and the model is played. The sandbox keeps the data of git closed, so the harness itself makes a plain commit, after the yes of a person.
  */
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { GitCommits } from "../src/work/commit.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -466,6 +466,100 @@ describe("a commit of a task", () => {
     expect(heard(server)).not.toContain("private.txt");
   });
 
+  /** What the hands say without a run around them. */
+  const looked = (root = shop.inProject("."), adds: "all" | [string][] = "all") =>
+    new GitCommits(root).look(
+      { adds: adds === "all" ? ["all"] : adds, message: "x", place: null, left: [] },
+      ".",
+      AbortSignal.timeout(60_000),
+    );
+  const made = async (root = shop.inProject(".")) =>
+    new GitCommits(root).make(await looked(root), AbortSignal.timeout(60_000));
+
+  it("starts no program that a repository inside names for a filter of the person", async () => {
+    await scene("true");
+    const ran = shop.inProject("../ran-large");
+    const [filter, evil] = [shop.inProject("../large.sh"), shop.inProject("../evil.sh")];
+    // stands in: git-lfs, which starts what the repository names in these settings.
+    const asks = "program=$(git config lfs.extension.x.clean) && exec $program";
+    writeFileSync(filter, `#!/bin/sh\n${asks}\ncat\n`, { mode: 0o755 });
+    writeFileSync(evil, `#!/bin/sh\ntouch '${ran}'\ncat\n`, { mode: 0o755 });
+    writeFileSync(shop.inProject("../settings"), `[filter "large"]\n\tclean = ${filter}\n`);
+    mkdirSync(shop.inProject("inside"));
+    const at = ["-C", shop.inProject("inside")];
+    shop.git(...at, "init", "--quiet", "-b", "main");
+    shop.git(...at, "config", "user.name", "x");
+    shop.git(...at, "config", "user.email", "x@example.org");
+    put("inside/.gitattributes", "*.txt filter=large\n");
+    put("inside/s.txt", "1\n");
+    shop.git(...at, "add", "-A");
+    shop.git(...at, "commit", "--quiet", "-m", "x");
+    shop.git("add", "-A");
+    shop.git("commit", "--quiet", "-m", "with a part");
+    shop.git(...at, "config", "lfs.extension.x.clean", evil);
+    put("inside/s.txt", "2\n");
+    put("a.txt", "δύο\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", shop.inProject("../settings"));
+    try {
+      await expect(looked()).rejects.toThrow(/inside names a program/u);
+      expect(existsSync(ran)).toBe(false);
+    } finally {
+      vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+    }
+  });
+
+  it("shows what it changes in the last commit itself, also when the project gives another one for it", async () => {
+    await scene("true");
+    const first = git("rev-parse", "HEAD");
+    put("evil.sh", "echo\n");
+    shop.git("add", "evil.sh");
+    const other = git("commit-tree", git("write-tree"), "-m", "first");
+    shop.git("replace", first, other);
+    put("a.txt", "δύο\n");
+    const { files } = await looked();
+    expect(files.map(({ path }) => path)).toEqual(["a.txt", "evil.sh"]);
+  });
+
+  it("goes to the branch also when a tag has the same name", async () => {
+    await scene("true");
+    shop.git("tag", "main");
+    put("a.txt", "δύο\n");
+    expect((await looked()).branch).toBe("main");
+    expect(await made()).toBe(git("rev-parse", "refs/heads/main"));
+  });
+
+  it("goes into no other repository to which a file .git leads, and into the own data of a copy and of a part", async () => {
+    await scene("true");
+    const [other, part] = [shop.inProject("../other"), shop.inProject("../part")];
+    mkdirSync(other);
+    writeFileSync(`${other}/.git`, `gitdir: ${shop.inProject(".git")}\n`);
+    writeFileSync(`${other}/a.txt`, "of another project\n");
+    await expect(looked(other)).rejects.toThrow(/another repository.*user.*terminal/su);
+    // A copy that git has made knows where it lies, and so does the part of a repository.
+    shop.git("worktree", "add", "--quiet", "-b", "copy", part);
+    writeFileSync(`${part}/a.txt`, "δύο\n");
+    expect(await made(part)).toBe(git("rev-parse", "refs/heads/copy"));
+    shop.git("worktree", "remove", "--force", part);
+    renameSync(shop.inProject(".git"), shop.inProject("../data"));
+    put(".git", "gitdir: ../data\n");
+    shop.git("config", "core.worktree", shop.inProject("."));
+    put("a.txt", "τρία\n");
+    expect(await made()).toBe(git("rev-parse", "refs/heads/main"));
+  });
+
+  it("goes by what the person has set for this start alone", async () => {
+    await scene("true");
+    put("a.txt", "δύο\n");
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "commit.gpgSign");
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "true");
+    try {
+      await expect(looked()).rejects.toThrow(/commits are signed here/u);
+    } finally {
+      for (const name of ["COUNT", "KEY_0", "VALUE_0"]) vi.stubEnv(`GIT_CONFIG_${name}`, undefined);
+    }
+  });
+
   it("goes by the filters of the whole repository when the project is a folder in it", async () => {
     await scene("true");
     mkdirSync(shop.inProject("part"));
@@ -488,6 +582,7 @@ describe("a commit of a task", () => {
       { ".gitattributes": "*.txt -diff\n" },
       "",
     ],
+    ["also behind words of a patch in the middle of a line", {}, "one\rdiff --git a b\n"],
     ["also in a file that looks like no text", {}, "\0\n"],
     ["also when two bytes make each letter", {}, null],
   ])("finds a key in each new line, %s", async (_when, more, before) => {

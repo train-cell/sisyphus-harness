@@ -249,6 +249,18 @@ def cost_a_night_that_is_cut_off(nights: Nights, day: str) -> None:
         raise KeyboardInterrupt
 
 
+def five_failures(nights: Nights) -> None:
+    """The owner says no to five changes of another model, one after the other."""
+    desk = nights.desk
+    # The rules know two lines for each of the first two.
+    twice = ("wrong_tool", "wrong_project")
+    for cause in (*twice, *twice, "invalid_provider_output"):
+        bad = desk.propose(a_case(cause, model_id="m"))
+        assert isinstance(bad, Proposal), bad
+        desk.owner.call("promotion.reject", {"candidate_id": bad.candidate_id, "reason": "όχι"})
+    assert desk.system.call("ability.brake", {})["everybody"]["holds"]
+
+
 def test_after_too_many_failures_in_a_row_nothing_goes_on_until_the_owner_has_looked(
     nights: Nights,
 ) -> None:
@@ -257,13 +269,7 @@ def test_after_too_many_failures_in_a_row_nothing_goes_on_until_the_owner_has_lo
     nights.went_wrong()
     waits = desk.propose(a_case("context_loss", model_id="other"))
     assert isinstance(waits, Proposal), waits
-    # The rules know two lines for each of the first two.
-    twice = ("wrong_tool", "wrong_project")
-    for cause in (*twice, *twice, "invalid_provider_output"):
-        bad = desk.propose(a_case(cause, model_id="m"))
-        assert isinstance(bad, Proposal), bad
-        desk.owner.call("promotion.reject", {"candidate_id": bad.candidate_id, "reason": "όχι"})
-    assert desk.system.call("ability.brake", {})["everybody"]["holds"]
+    five_failures(nights)
 
     # Not the case, and not the change that waited before: a calm sentence, each night the same.
     other = nights.hand(model="local/other")

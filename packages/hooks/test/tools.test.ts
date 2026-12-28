@@ -43,7 +43,10 @@ describe("a call of the model", () => {
       tool_class: "write",
       tool_name: "write",
       arguments: NEW,
+      result: { ok: true, text: expect.stringContaining("src/νέο.md") },
     });
+    // Before a call nobody knows how it ends.
+    expect(runner.asked[0]?.input).not.toHaveProperty("result");
     expect(await resultOf(done)).toMatchObject({ ok: true });
     expect(log.executions(1)).toHaveLength(2);
     expect(result.receipt.terminal_state).toBe("succeeded");
@@ -123,7 +126,11 @@ describe("a call of the model", () => {
     const looks = calls(call("b1", "bash"), args({ command: "ls nowhere" }));
     const done = await writing([hook], { turns: [looks, END] });
     expect(done.runner.asked).toHaveLength(1);
-    expect(await resultOf(done)).toMatchObject({ ok: false });
+    const { code } = (await resultOf(done)) as { code: string };
+    expect(done.runner.asked[0]?.input.result).toEqual({
+      ...{ ok: false, code },
+      text: expect.stringContaining("nowhere"),
+    });
   });
 });
 
@@ -188,6 +195,7 @@ describe("the hooks around a host that does not ask them", () => {
     expect(readFileSync(join(done.at.root, "src/note.md"), "utf8")).toBe("μικρό");
     expect(wrote(done)).toBe(false);
     expect(done.runner.asked[1]?.input.arguments).toEqual(next);
+    expect(done.runner.asked[1]?.input.result).toMatchObject({ ok: true });
     expect(done.bodies[1]).toContain("a hook has changed the arguments of this call");
   });
 
@@ -268,13 +276,29 @@ describe("the port for a host that asks by itself", () => {
     expect(reason.isWellFormed()).toBe(true);
   });
 
+  it("tells the hooks afterwards the beginning and the end of a long result in whole letters, and no code that is none", async () => {
+    const { hooks, runner, problems } = await hooksOf(await standing(), [
+      { hook_id: "late", event: "PostToolUse", security: false, act: allow() },
+    ]);
+    const text = `αρχή${"🦉".repeat(4_000)}τέλος`;
+    const ended = { ok: false, code: "όχι κωδικός", text };
+    await toolHooks(hooks).after(inputOf({ event: "PostToolUse" }), ended, never);
+    const half = "🦉".repeat(1_995);
+    expect(runner.asked[0]?.input.result).toEqual({
+      ok: false,
+      text: `αρχή🦉${half}\n[9 letters are left out here]\n${half}τέλος`,
+    });
+    expect(problems).toEqual([]);
+  });
+
   it("never lets the hooks afterwards fail the call", async () => {
     const { hooks, problems } = await hooksOf(await standing(), [
       { hook_id: "late", event: "PostToolUse", security: false, act: out("no") },
     ]);
-    await toolHooks(hooks).after(inputOf({ event: "PostToolUse" }), {}, never);
+    const went = { ok: true, text: "" };
+    await toolHooks(hooks).after(inputOf({ event: "PostToolUse" }), went, never);
     const wrong = { ...inputOf({ event: "PostToolUse" }), session_id: "όχι ID" };
-    await toolHooks(hooks).after(wrong, {}, never);
+    await toolHooks(hooks).after(wrong, went, never);
     expect(problems.map(({ hook_id }) => hook_id)).toEqual(["late", "late"]);
   });
 });

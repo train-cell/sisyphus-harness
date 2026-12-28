@@ -462,6 +462,40 @@ def test_no_program_goes_on_when_the_judge_was_killed(wall: Wall, tmp_path: Path
     assert begun.read_text().split() == [str(pid) for pid in pids]
 
 
+@only_on_macos
+def test_what_has_left_its_test_ends_too_when_the_judge_was_killed(wall: Wall) -> None:
+    """The first program of the run ends only the groups of the tests, and the judge that knows the
+    others is gone. A worker without a parent, a session or a limit would be idle for ever."""
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    stays = WRITES.format(place=place, name="stays")
+    works = SAY + BEGINS + waits_for(place, "stays") + "time.sleep(50)"
+    words = [str(wall.tools.python), "-c", works, STAYS, stays]
+    given = [wall.folder, wall.tools.checkout, wall.tools.programs, wall.tools.cache]
+    question = json.dumps([*map(str, given), words])
+    # One such program is enough here. The kernel ends a judge that hangs with its whole group.
+    command = [sys.executable, "-c", JUDGE.replace("] * 6", "]"), question]
+    with (
+        Popen(["/bin/sleep", "60"]) as other,
+        Popen(command, cwd=REPO_ROOT / "python", start_new_session=True) as judge,
+    ):
+        try:
+            while judge.poll() is None and not (place / "stays").is_file():
+                time.sleep(0.02)
+        finally:
+            os.killpg(judge.pid, signal.SIGKILL)
+        pid = number_of(place, "stays")
+        until = time.monotonic() + 20
+        while is_there(pid) and time.monotonic() < until:
+            time.sleep(0.05)
+        try:
+            assert not is_there(pid)
+            assert other.poll() is None
+        finally:
+            end_own(pid, place)
+            other.terminate()
+
+
 # Until this program is gone, and twenty seconds at most.
 SEES_IT_GO = """
 pid, until = int(pathlib.Path(sys.argv[1]).read_text()), time.monotonic() + 20

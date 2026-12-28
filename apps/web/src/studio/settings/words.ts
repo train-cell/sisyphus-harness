@@ -217,6 +217,7 @@ export const useSettingsWords = wordsOf(
           feeds: "Public lists of releases",
           allowed_hosts: "Only the hosts that you allow in a run",
           stored_computers: "Only the computers that you have stored as a place",
+          repository: "Only the address of the repository that you name",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -258,6 +259,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "The harness sends nothing out here. But such a program is made by somebody else and works like any program of yours: the harness does not hold it back.",
             off: "Take the server out on the page of the tool servers.",
+          },
+          plugin_address: {
+            title: "Plugins from an address",
+            sends:
+              "The address that you name, to its own server, after your yes. Git on this computer asks for it without your settings and passwords. With an address of ssh your agent answers for you. `plugin updates` and `plugin update` ask there again, and only when you call them.",
+            off: "Do not run the command. What has come stays until you take the plugin out.",
           },
           model_facts: {
             title: "Questions about a local model",
@@ -1312,6 +1319,7 @@ export const useSettingsWords = wordsOf(
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
           allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
           stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
+          repository: "Μόνο τη διεύθυνση του αποθετηρίου που ονομάζεις",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1353,6 +1361,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "Εδώ το harness δεν στέλνει τίποτα έξω. Όμως ένα τέτοιο πρόγραμμα το έφτιαξε κάποιος άλλος και δουλεύει όπως κάθε πρόγραμμά σου: το harness δεν το περιορίζει.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          plugin_address: {
+            title: "Πρόσθετα από μια διεύθυνση",
+            sends:
+              "Τη διεύθυνση που ονομάζεις, στον δικό της διακομιστή, αφού πεις ναι. Τη ζητά το git αυτού του υπολογιστή, χωρίς τις ρυθμίσεις και τους κωδικούς σου. Σε διεύθυνση ssh απαντά για σένα ο agent των κλειδιών σου. Οι εντολές `plugin updates` και `plugin update` ρωτούν ξανά εκεί, και μόνο όταν τις τρέξεις.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει έρθει μένει, ώσπου να βγάλεις το πρόσθετο.",
           },
           model_facts: {
             title: "Ερωτήσεις για ένα τοπικό μοντέλο",

@@ -19,7 +19,7 @@ import type {
   Values,
 } from "@harness/runtime";
 import type { HookDecision } from "./answer.ts";
-import { HookError } from "./errors.ts";
+import { codeOf, HookError, messageOf } from "./errors.ts";
 import type { HookEvent } from "./events.ts";
 import type { Answer, RunHooks } from "./hooks.ts";
 import type { HookInput } from "./rights.ts";
@@ -36,6 +36,27 @@ export interface HookQuestion {
   /** Which hooks ask, and why. */
   readonly reason: string;
 }
+
+/** So many letters of the beginning, and as many of the end, of what a call has given. The command of a hook has little room. */
+const MOST_OF_RESULT = 2_000;
+const ERROR_CODE = /^ERR_[A-Z0-9_]{1,60}$/u;
+
+/** How a call ended, as the hooks after it hear it. */
+export function resultOf({ ok, code, text }: Ended): NonNullable<HookInput["result"]> {
+  const letters = [...text.toWellFormed()];
+  const left = letters.length - 2 * MOST_OF_RESULT;
+  const short = () =>
+    [
+      letters.slice(0, MOST_OF_RESULT).join(""),
+      `[${left} letters are left out here]`,
+      letters.slice(-MOST_OF_RESULT).join(""),
+    ].join("\n");
+  const known = !ok && code !== undefined && ERROR_CODE.test(code) ? { code } : {};
+  return { ok, ...known, text: left <= 0 ? letters.join("") : short() };
+}
+
+/** What a hook hears of the end of a call. */
+export type Ended = Pick<ToolOutcome, "ok" | "code" | "text">;
 
 export function toolInput(
   event: "PreToolUse" | "PostToolUse",
@@ -99,10 +120,11 @@ export function withHooks(
         try {
           outcome = await host.run(real, signal);
         } catch (error) {
-          await hooks.tell(input, signal, turn);
+          const ended = { ok: false, code: codeOf(error), text: messageOf(error) };
+          await hooks.tell({ ...input, result: resultOf(ended) }, signal, turn);
           throw error;
         }
-        await hooks.tell(input, signal, turn);
+        await hooks.tell({ ...input, result: resultOf(outcome) }, signal, turn);
         const note = "[a hook has changed the arguments of this call]";
         return isChanged ? { ...outcome, text: `${note}\n${outcome.text}` } : outcome;
       },
@@ -149,7 +171,7 @@ export async function mayGoOn(
 /** The hooks as `packages/tools` asks them: one decision for all of them before a call, and a word after it. */
 export interface ToolHooks {
   before(input: HookInput, signal: AbortSignal, callId?: string): Promise<HookDecision>;
-  after(input: HookInput, outcome: unknown, signal: AbortSignal, callId?: string): Promise<void>;
+  after(input: HookInput, outcome: Ended, signal: AbortSignal, callId?: string): Promise<void>;
 }
 
 const MAX_REASON = 512;
@@ -177,6 +199,7 @@ export function toolHooks(hooks: RunHooks): ToolHooks {
         changed_arguments: values,
       };
     },
-    after: (input, _outcome, signal, callId) => hooks.tell(input, signal, undefined, callId),
+    after: (input, outcome, signal, callId) =>
+      hooks.tell({ ...input, result: resultOf(outcome) }, signal, undefined, callId),
   };
 }

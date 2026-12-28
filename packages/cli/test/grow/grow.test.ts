@@ -67,13 +67,15 @@ const greek = () => ({ env: { ...shop.env, ...GREEK } });
 const lines = (said: string) => said.split("\n").filter((line) => line !== "");
 
 describe("grow", () => {
-  it("says in the language of the person that it needs a model, and asks nobody", async () => {
-    const english = await shop.cli(["grow", "count", "the", "rows"]);
-    expect(english.exit).toBe(2);
-    expect(english.err).toContain("say with --writer FILE which model writes the tool");
-    const said = await shop.cli(["grow", "μέτρησε", "τις", "γραμμές"], greek());
-    expect(said.exit).toBe(2);
-    expect(said.err).toContain("πες με --writer FILE ποιο μοντέλο γράφει το εργαλείο");
+  it("takes one writer and not two, and says so in the language of the person", async () => {
+    const two = ["--writer", writer, "--model", "replay/replay-model"];
+    const english = await shop.cli(["grow", "count", "the", "rows", ...two]);
+    expect([english.exit, english.err]).toEqual([
+      2,
+      expect.stringContaining("a program of its own"),
+    ]);
+    const said = await shop.cli(["grow", "μέτρησε", "τις", "γραμμές", ...two], greek());
+    expect([said.exit, said.err]).toEqual([2, expect.stringContaining("δικό του πρόγραμμα")]);
     expect(await candidatesOf(shop)).toEqual([]);
   });
 

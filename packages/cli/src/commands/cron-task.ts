@@ -14,15 +14,19 @@ import {
 import { numberOf, textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { type Language, languageOf } from "../history/language.ts";
 import { readModels } from "../models/settings.ts";
+import { hung } from "../show/look.ts";
+import { sittingIn } from "../work/attend.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { classesFor, goalIn, kindsOf, TOOLS_HELP } from "../work/contract.ts";
+import { askFolder, testsFor } from "../work/folder-gate.ts";
+import { folderWordsOf } from "../work/folder-words.ts";
 import { profileOf } from "../work/job-model.ts";
 import { type TaskWords, taskWordsOf } from "../work/job-words.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
@@ -123,7 +127,22 @@ async function blueprintFor(
   const deadline = numberOf(given, "deadline") ?? DEADLINE_MINUTES;
   if (deadline < 1 || deadline > MOST_MINUTES)
     throw new UsageError(`--deadline is 1 to ${MOST_MINUTES} minutes`);
-  const checks = checksFor(mode, wordsOf(given.options.check), await testCommandOf(found.ref.root));
+  const { appHome } = invocation.kernel;
+  const { root } = found.ref;
+  const checksNow = async () =>
+    checksFor(mode, wordsOf(given.options.check), await testsFor(appHome, root));
+  const { io, look, output } = invocation;
+  const asked = await askFolder({
+    ...{ appHome, root, mode, checks: await checksNow() },
+    ...{
+      sitting:
+        given.options.yes === true ? null : sittingIn(invocation, { endText: () => undefined }),
+    },
+    ...{ language: look.language, signal: io.interrupted },
+    note: (text) => output.note(look.warn(hung(`! ${text}`, look.width))),
+  });
+  if (asked === "left") throw new Interrupted(folderWordsOf(look.language).nothingBegun);
+  const checks = await checksNow();
   return {
     format: BLUEPRINT_FORMAT,
     kind: "task",

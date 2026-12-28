@@ -56,18 +56,23 @@ pub(crate) struct Reader<'a> {
 }
 
 pub(crate) fn read(path: &str, language: Language, source: &str) -> Facts {
+    read_within(MOST_TIME, path, language, source)
+}
+
+fn read_within(most: Duration, path: &str, language: Language, source: &str) -> Facts {
     let mut parser = Parser::new();
     let grammar = (language.rules().grammar)(path);
-    let broken = |line| Facts {
-        gaps: vec![(GapKind::Syntax, line)],
+    // Nothing of such a file is known, so it may have any name: more than a mistake in the grammar, beside which the rest is read.
+    let unread = || Facts {
+        gaps: vec![(GapKind::Unreadable, 0)],
         ..Facts::default()
     };
     if parser.set_language(&grammar.into()).is_err() {
-        return broken(0);
+        return unread();
     }
     let begun = Instant::now();
     let mut goes_on = |_: &ParseState| {
-        if begun.elapsed() < MOST_TIME {
+        if begun.elapsed() < most {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
@@ -76,7 +81,7 @@ pub(crate) fn read(path: &str, language: Language, source: &str) -> Facts {
     let options = ParseOptions::new().progress_callback(&mut goes_on);
     let mut rest = |at: usize, _: Point| source.as_bytes().get(at..).unwrap_or_default();
     let Some(tree) = parser.parse_with_options(&mut rest, None, Some(options)) else {
-        return broken(0);
+        return unread();
     };
     walk(&tree, path, language, source)
 }
@@ -284,5 +289,22 @@ impl<'a> Reader<'a> {
 
     fn gap(&mut self, kind: GapKind, node: Node<'_>) {
         self.facts.gaps.push((kind, line_of(node)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MOST_TIME, read_within};
+    use crate::facts::{GapKind, Language};
+    use std::time::Duration;
+
+    #[test]
+    fn a_file_that_takes_too_long_is_unreadable_and_not_only_wrong_at_one_place() {
+        let source = "def helper():\n    return [1, 2, 3]\n\n".repeat(2_000);
+        let whole = read_within(MOST_TIME, "a.py", Language::Python, &source);
+        assert!(whole.gaps.is_empty() && !whole.symbols.is_empty());
+        let none = read_within(Duration::ZERO, "a.py", Language::Python, &source);
+        assert_eq!(none.gaps, [(GapKind::Unreadable, 0)]);
+        assert!(none.symbols.is_empty());
     }
 }

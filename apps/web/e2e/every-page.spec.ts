@@ -61,7 +61,8 @@ async function opens(page: Page, path: string): Promise<void> {
 test("the list has every page that the program has", () => {
   expect(PATHS.length).toBeGreaterThan(30);
   expect(new Set(PATHS).size).toBe(PATHS.length);
-  expect(Object.keys(OF_ONE).filter((path) => !PATHS.includes(path))).toEqual([]);
+  const known: readonly string[] = PATHS;
+  expect(Object.keys(OF_ONE).filter((path) => !known.includes(path))).toEqual([]);
 });
 
 const ADDRESSES = PATHS.flatMap((path) => {

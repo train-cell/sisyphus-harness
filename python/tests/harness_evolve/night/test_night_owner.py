@@ -22,7 +22,12 @@ from harness_evolve.propose import Proposal
 from harness_evolve.propose.runs import purse_for
 from harness_memory.distill.purse import Need
 from tests.harness_evolve.night.night_support import DAY, LOST, Nights, day_after, nights, stop
-from tests.harness_evolve.night.test_night_missing import allows, nothing_was_begun, priced_at
+from tests.harness_evolve.night.test_night_missing import (
+    allows,
+    five_failures,
+    nothing_was_begun,
+    priced_at,
+)
 from tests.harness_evolve.night.test_night_turn import shown_and_proposed, status_of, with_words
 from tests.harness_evolve.observe.evolve_support import Call, Json, Task
 from tests.harness_evolve.propose.propose_support import a_case, using
@@ -277,6 +282,22 @@ def test_the_big_switch_in_the_middle_ends_the_night_and_no_other_weakness_is_tr
     assert [one["about"] for one in told["steps"]] == [waits.candidate_id]
     assert told["code"] == "switched_off"
     assert "Nothing was tried" not in told["said"]["en"]
+
+
+def test_too_many_failures_in_the_middle_end_the_proof_that_nobody_may_follow(
+    nights: Nights,
+) -> None:
+    waits = shown_and_proposed(nights)
+    nights.desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    night = nights.started("--hands", str(nights.hands(nights.hand())))
+    nights.waits_until(lambda: nights.attempts() >= 1, "the proof", night)
+    five_failures(nights)
+    problem = ends_soon(nights, night, "the brake")
+    assert "ERR_PAUSED" in problem and "failed in a row" in problem, problem
+    told = nights.record()
+    assert [one["about"] for one in told["steps"]] == [waits.candidate_id]
+    # It goes on where it was, once the owner has looked.
+    assert (told["code"], told["steps"][-1]["result"]) == ("goes_on", "stopped")
 
 
 def test_a_server_that_answers_everybody_with_an_error_stops_the_proof_after_three_attempts(

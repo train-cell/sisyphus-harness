@@ -14,6 +14,7 @@ nothing, so then the look proves nothing and is made once more.
 `behind/keeper.py` ends what is left, from a place where the system lets it reach only programs of
 the same start. A test can end that one too, or be another process all the time. Then `Marks.end`
 does it, with a signal that goes to exactly the program that was asked, or to nobody (`Member.end`).
+When the judge itself was killed, `after.py` does the same.
 """
 
 from __future__ import annotations
@@ -163,6 +164,13 @@ class Marks:
         marks = cls(*cls.names(run), now())
         for file in (marks.member, marks.canary):
             file.touch(mode=0o600, exist_ok=False)
+        marks._files = marks._state()
+        return marks
+
+    @classmethod
+    def of(cls, run: Path, since: int) -> Marks:
+        """Those of a run that another program has begun (`after.py`)."""
+        marks = cls(*cls.names(run), since)
         marks._files = marks._state()
         return marks
 

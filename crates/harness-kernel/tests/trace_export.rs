@@ -817,6 +817,26 @@ fn without_a_key_in_the_file_none_goes_and_the_look_says_so() {
     assert_eq!(got.header("authorization"), None);
 }
 
+/// The look finds it in the store, and only the sending needs its value.
+#[test]
+fn a_stored_key_that_no_header_can_have_stops_the_export_and_nothing_leaves() {
+    let collector = collector();
+    let home = home_with_a_key(&collector, json!({"key": "my-collector"}));
+    let _kernel = start(&home);
+    with_a_turn(&home);
+    let mut owner = owner(&home);
+    ok(owner.call(
+        "trust.secret_set",
+        json!({"name": "my-collector", "value": "words with a space"}),
+    ));
+    let seen = preview(&mut owner);
+    let done = ok(owner.call(EXPORT, yes_to(&seen, "export-1")));
+    assert_eq!(done["outcome"], json!("refused"), "{done}");
+    assert_eq!(done["reason"], json!("key"), "{done}");
+    assert_eq!(done["taken"], json!(0), "{done}");
+    assert_eq!(collector.got().len(), 0);
+}
+
 /// A key that was not on the screen does not go, and neither does the same one in another header.
 #[test]
 fn a_yes_counts_for_the_key_and_the_header_that_were_shown() {

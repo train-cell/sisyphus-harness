@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Worktrees } from "../src/worktrees.ts";
 import { git, makeRepo } from "./support/repo.ts";
 
@@ -143,6 +143,52 @@ describe("the worktree of a job", () => {
       await expect(worktrees.open(name, repo)).rejects.toThrow(
         expect.objectContaining({ code: "ERR_CRON_WORKTREE" }),
       );
+    }
+  });
+
+  it("starts no program that the project names, neither for the copy nor for the changes in it", async () => {
+    // A folder that somebody sent may bring its own settings.
+    const ran = join(base, "ran");
+    const evil = join(base, "evil.sh");
+    writeFileSync(evil, `#!/bin/sh\ntouch '${ran}'\ncat\n`, { mode: 0o755 });
+    writeFileSync(join(repo, ".gitattributes"), "docs/*.md filter=own\nbig.txt filter=large\n");
+    writeFileSync(join(repo, "big.txt"), "one\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "attributes");
+    for (const what of ["clean", "smudge"]) {
+      git(repo, "config", `filter.own.${what}`, evil);
+      git(repo, "config", `lfs.extension.x.${what}`, evil);
+    }
+    // stands in: git-lfs as the person has set it up. It starts what the repository names in `lfs.extension`, and
+    // on the way to the text of a file, unless it is told to leave that.
+    const home = join(base, "home");
+    mkdirSync(home);
+    const filter = join(base, "large.sh");
+    const way = "$(git config core.sshCommand) < /dev/null; echo got; exit";
+    const gets = `[ "$1$GIT_LFS_SKIP_SMUDGE" = smudge ] && { ${way}; }`;
+    const each = 'program=$(git config "lfs.extension.x.$1") && exec "$program"';
+    writeFileSync(filter, `#!/bin/sh\n${each}\n${gets}\ncat\n`, { mode: 0o755 });
+    const words = `[filter "large"]\n\tclean = ${filter} clean\n\tsmudge = ${filter} smudge\n`;
+    writeFileSync(join(home, ".gitconfig"), words);
+    vi.stubEnv("HOME", home);
+    try {
+      const { path, revision } = await worktrees.open("exec-f", repo);
+      expect(existsSync(ran)).toBe(false);
+      writeFileSync(join(path, "docs", "a.md"), "άλλη γραμμή\n");
+      writeFileSync(join(path, "big.txt"), "two\n");
+      const { changes, patch } = await closed("exec-f", repo, revision);
+      expect(changes?.files).toBe(2);
+      expect(patch.toString()).toContain("+άλλη γραμμή");
+      expect(existsSync(ran)).toBe(false);
+      git(repo, "config", "--remove-section", "lfs.extension.x");
+      const big = async (name: string) =>
+        readFileSync(join((await worktrees.open(name, repo)).path, "big.txt"), "utf8");
+      expect(await big("exec-g")).toBe("got\n");
+      git(repo, "config", "core.sshCommand", evil);
+      expect(await big("exec-h")).toBe("one\n");
+      expect(existsSync(ran)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

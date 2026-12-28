@@ -10,6 +10,7 @@ from typing import Final, Protocol
 
 from harness_eval.arena.bounded import run_bounded
 from harness_eval.arena.errors import ArenaError
+from harness_memory.long_command import told_first
 
 SAID_BYTES: Final = 64 * 1024
 GRACE_SECONDS: Final = 10.0
@@ -32,17 +33,19 @@ class CommandCritic:
     def look(self, candidate_id: str, experiment_id: str) -> str:
         mark = f"critic-{secrets.token_hex(16)}"
         try:
-            done = run_bounded(
-                [*self._command, candidate_id, experiment_id],
-                cwd=Path.cwd(),
-                env={**os.environ, "HARNESS_CRITIC": mark},
-                deadline_s=self._seconds,
-                grace_s=min(GRACE_SECONDS, self._seconds),
-                output_limit=SAID_BYTES,
-                copy_dir=None,
-                stdin_text="",
-                mark=mark,
-            )
+            with told_first() as begins:
+                done = run_bounded(
+                    [*self._command, candidate_id, experiment_id],
+                    cwd=Path.cwd(),
+                    env={**os.environ, "HARNESS_CRITIC": mark},
+                    deadline_s=self._seconds,
+                    grace_s=min(GRACE_SECONDS, self._seconds),
+                    output_limit=SAID_BYTES,
+                    copy_dir=None,
+                    stdin_text="",
+                    mark=mark,
+                    on_start=begins,
+                )
         except ArenaError as problem:
             return problem.message
         if done.timed_out:

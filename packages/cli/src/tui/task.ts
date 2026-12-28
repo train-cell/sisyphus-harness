@@ -21,7 +21,9 @@ import { eventsOf, limitsOf, takenOver } from "../runs.ts";
 import { ASKS } from "../show/asked.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
-import type { Asked, Sitting } from "../work/approver.ts";
+import { everySign, everySignInALine } from "../show/signs.ts";
+import { alwaysWordsOf } from "../work/always-words.ts";
+import type { Asked, Sitting, ToDecide } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
 import { taskWordsOf } from "../work/job-words.ts";
@@ -32,7 +34,7 @@ import type { TaskServers } from "../work/task-servers.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
 import { LastAnswer } from "./proposal.ts";
-import { rowsOf, rowsOfAsk, rowsOfJob, type Shown } from "./question.ts";
+import { rowsOf, rowsOfAsk, rowsOfJob, type Said, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
 
 export type Contract = TaskContract;
@@ -40,7 +42,7 @@ type Run = ContractTypes["Run"];
 /** `here`: it works in this program and ends with it. `background`: in one of its own. `elsewhere`: somebody else has it. */
 export type How = "here" | "background" | "elsewhere";
 /** Shows a question and waits for its answer. Null: nobody has answered. */
-export type Ask = (shown: Shown, signal: AbortSignal) => Promise<boolean | null>;
+export type Ask = (shown: Shown, signal: AbortSignal) => Promise<Said>;
 
 export interface Begun {
   readonly contract: Contract;
@@ -130,6 +132,8 @@ export class Task {
   get stage(): Stage {
     const sitting: Sitting = {
       ask: async (_text, signal, asked) => this.#options.ask(await this.#shown(asked), signal),
+      decide: async ({ title, rows }, signal) =>
+        yesOrNo(await this.#options.ask(shownRows(title, rows), signal)),
     };
     return {
       sitting,
@@ -335,14 +339,21 @@ export class Task {
     const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
     if (kept === undefined || this.#known === null) return;
     const shown = ofKernel(kept, this.#known.contract, reason);
-    const yes = await this.#options.ask(shown, over);
+    const yes = yesOrNo(await this.#options.ask(shown, over));
     if (yes !== null && !over.aborted)
       await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
   }
 
-  async #shown({ question, kept }: Asked): Promise<Shown> {
+  async #shown({ question, kept, always }: Asked): Promise<Shown> {
     const { contract } = question;
-    if (kept !== null) return ofKernel(kept, contract, question.reason);
+    if (kept !== null) {
+      const shown = ofKernel(kept, contract, question.reason);
+      if (always === undefined) return shown;
+      const { always: name, offer } = alwaysWordsOf(this.#options.view.language);
+      const row = { name, text: everySignInALine(offer(always)) };
+      const rows: Shown["rows"] = (now, isClose) => [...shown.rows(now, isClose), row];
+      return { ...shown, rows, always: true };
+    }
     const { request, tool } = question;
     const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
     const { project, run_id: runId } = contract;
@@ -449,7 +460,7 @@ export async function answer(
     void look().catch(() => undefined);
   }, STILL_WAITS_MS);
   try {
-    const yes = await ask(shown, over.signal);
+    const yes = yesOrNo(await ask(shown, over.signal));
     if (over.signal.aborted) return "over";
     if (yes !== null) await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
     return yes;
@@ -474,6 +485,19 @@ async function shownOf(
     ...{ change: null, text: null },
     rows: (now, isClose) => rowsOfJob(kept, language, { now, isClose }),
   };
+}
+
+/** Where a question has no third answer, no surface gives one. */
+const yesOrNo = (said: Said): boolean | null => (said === "always" ? null : said);
+
+/** What the person decides when it is not whether one act may happen once. */
+export function shownRows(title: string, rows: ToDecide["rows"]): Shown {
+  // The words can come from a file of a project, and a terminal would obey what stands in them.
+  const seen = rows.map(([name, text]) => ({
+    name: everySignInALine(name),
+    text: text.split("\n").map(everySign).join("\n"),
+  }));
+  return { runId: "", title, rows: () => seen, change: null, text: null };
 }
 
 const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({

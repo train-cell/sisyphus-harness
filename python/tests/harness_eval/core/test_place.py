@@ -60,6 +60,10 @@ def test_what_a_right_change_brings_has_its_place(path: str) -> None:
     [
         (".git/config", "lies in a folder of the tools"),
         ("packages/context/Node_Modules/a.js", "lies in a folder of the tools"),
+        # Of these three it is not only the dot that is wrong: no person has a file there.
+        (".cache/target/debug/build.log", "lies in a folder of the tools"),
+        (".venv/bin/python", "lies in a folder of the tools"),
+        ("python/harness_memory/__pycache__/a.pyc", "lies in a folder of the tools"),
         ("evals/frozen/tasks/a.toml", "what a change is measured with"),
         ("packages/context/.idea/a.ts", "is hidden"),
         ("packages/context/src/.gitignore", "is hidden"),
@@ -67,6 +71,9 @@ def test_what_a_right_change_brings_has_its_place(path: str) -> None:
         ("postcss.config.cjs", "settings of a tool"),
         ("packages/context/tsconfig.json", "settings of a tool"),
         ("packages/context/vitest.config.mts", "settings of a tool"),
+        ("packages/context/vite.config.ts", "settings of a tool"),
+        ("packages/context/jsconfig.json", "settings of a tool"),
+        ("packages/context/tsconfig.test.json", "settings of a tool"),
         ("python/harness_memory/pyproject.toml", "settings of a tool"),
         ("packages/context/src/most.test.ts", "no program of the tests looks there"),
         # Only the full check runs these. A change could weaken one, and nobody here would say it.

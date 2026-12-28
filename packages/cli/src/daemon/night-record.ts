@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteNight, SiteNightStep } from "@harness/bff";
+import { curatedNights, readCurated } from "./curated.ts";
 
 export const NIGHTS = join("evals", "nights");
 const NAME = /^\d{4}-\d{2}-\d{2}\.json$/;
@@ -13,8 +14,27 @@ const FORMAT = "night/1";
 /** A sentence or a code that is longer was not written by the engine. */
 const LONGEST = 600;
 
-/** The nights that can be read, the newest first. */
+/** The nights that can be read, the newest first: what was tried, and what the curator has said. */
 export function readNights(appHome: string, most: number): SiteNight[] {
+  const days = new Set([...triedNights(appHome), ...curatedNights(appHome)]);
+  const nights: SiteNight[] = [];
+  for (const night of [...days].toSorted().toReversed()) {
+    if (nights.length === most) break;
+    const found = wholeNight(appHome, night);
+    if (found !== null) nights.push(found);
+  }
+  return nights;
+}
+
+function wholeNight(appHome: string, night: string): SiteNight | null {
+  const [tried, curated] = [readNight(appHome, night), readCurated(appHome, night)];
+  if (curated === null) return tried;
+  const { at, said } = curated;
+  if (tried !== null) return { ...tried, curated: said };
+  return { night, began_utc: at, ended_utc: at, code: null, said, steps: [] };
+}
+
+function triedNights(appHome: string): string[] {
   let names: string[];
   try {
     names = readdirSync(join(appHome, NIGHTS));
@@ -22,13 +42,10 @@ export function readNights(appHome: string, most: number): SiteNight[] {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const mine = names.filter((name) => NAME.test(name)).toSorted();
-  return mine
-    .toReversed()
-    .slice(0, most)
-    .flatMap((name) => readNight(appHome, name.slice(0, -".json".length)) ?? []);
+  return names.filter((name) => NAME.test(name)).map((name) => name.slice(0, -".json".length));
 }
 
+/** What was tried in this night, and nothing of the curator. */
 export function readNight(appHome: string, night: string): SiteNight | null {
   let told: unknown;
   try {

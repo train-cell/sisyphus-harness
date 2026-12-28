@@ -21,7 +21,7 @@ import { Earlier } from "../earlier.ts";
 import type { Facts } from "../facts.ts";
 import { answersOf, vitalsOf } from "../first.ts";
 import type { Edited } from "../own-editor.ts";
-import type { Shown } from "../question.ts";
+import type { Said, Shown } from "../question.ts";
 import { DEFAULTS, keyName, type Preferences, type TerminalSettings } from "../settings.ts";
 import { activityLine, budgetLine, headLine } from "../strip.ts";
 import { type Theme, themeOf } from "../theme.ts";
@@ -102,7 +102,7 @@ export class Screen implements Front {
   /** The lines of the helper into which the person looks, and whose lines were shown last. */
   #inside: { readonly of: View; readonly transcript: Transcript } | null = null;
   #seen: View | null = null;
-  #question: (OpenQuestion & { readonly end: (yes: boolean | null) => void }) | null = null;
+  #question: (OpenQuestion & { readonly end: (yes: Said) => void }) | null = null;
   /** One question after the other. */
   #asked: Promise<unknown> = Promise.resolve();
   /** The box of a question of the model. One that has been answered here is not shown again before the run has heard it. */
@@ -325,7 +325,7 @@ export class Screen implements Front {
     return this.#theme(this.#options.terminal.columns - 1);
   }
 
-  ask = (shown: Shown, signal: AbortSignal): Promise<boolean | null> => {
+  ask = (shown: Shown, signal: AbortSignal): Promise<Said> => {
     const mine = this.#asked
       .then(() => this.#editing?.over)
       .then(() => this.#askNow(shown, signal));
@@ -333,7 +333,7 @@ export class Screen implements Front {
     return mine;
   };
 
-  #askNow(shown: Shown, signal: AbortSignal): Promise<boolean | null> {
+  #askNow(shown: Shown, signal: AbortSignal): Promise<Said> {
     if (signal.aborted || !this.#isRunning) return Promise.resolve(null);
     return new Promise((done) => {
       const box = new QuestionBox({
@@ -346,8 +346,9 @@ export class Screen implements Front {
         now: Date.now,
         lastKeyAt: this.#line.lastKeyAt,
         drawnAt: () => box.drawnAt,
+        hasAlways: shown.always !== undefined,
       });
-      const end = (yes: boolean | null) => {
+      const end = (yes: Said) => {
         if (this.#question?.box !== box) return;
         this.#question = null;
         signal.removeEventListener("abort", isOver);
@@ -501,8 +502,8 @@ export class Screen implements Front {
       if (this.#question?.box !== box) return;
       const answer = answering.held();
       if (answer === null) return;
-      if (answer === "yes" && !box.isRead) box.hint = "read all of it first";
-      else question.answer(answer === "yes");
+      if (answer !== "no" && !box.isRead) box.hint = "read all of it first";
+      else question.answer(answer === "always" ? answer : answer === "yes");
       this.changed();
       // A timer may be a little early, and an answer is not to be lost by that.
     }, HOLD_MS + 10);

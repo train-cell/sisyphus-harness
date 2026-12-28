@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import json
 import signal
+from datetime import timedelta
 from pathlib import Path
 
+from harness_evolve.economics.used import used_in
+from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.propose import Proposal
 from tests.harness_evolve.flaglab.lab_support import (
     A_SET,
     FILTERS,
@@ -15,7 +19,13 @@ from tests.harness_evolve.flaglab.lab_support import (
     room,
 )
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import held_tokens, runs_of
+from tests.harness_evolve.propose.propose_support import (
+    a_case,
+    held_tokens,
+    runs_of,
+    used_tokens,
+    whole_comparison,
+)
 from tests.harness_memory.memory_support import PATIENCE_S
 
 __all__ = ["room"]
@@ -63,6 +73,32 @@ def test_a_stopped_search_goes_on_where_it_was(room: Room) -> None:
     assert room.desk.candidates() == []
     assert held_tokens(room.desk) == (0, 0)
     assert set(runs_of(room.desk).values()) <= {"succeeded", "cancelled"}
+
+
+def test_a_search_that_nobody_goes_on_with_pays_for_its_attempts_and_makes_room(
+    room: Room,
+) -> None:
+    """Its time is over, and the next look of the engine, about something else, ends it."""
+    room.does(slow_s=0.1)
+    desk = room.desk
+    going = room.begun("--only", FILTERS, "--report-only")
+    room.wait_for(5)
+    going.send_signal(signal.SIGINT)
+    _, problem = going.communicate(timeout=PATIENCE_S)
+    assert going.returncode == 130, problem
+    [folder] = (desk.home / "evals" / "trials").glob("search-*")
+    used, searched = used_in(folder), set(runs_of(desk))
+    assert used.attempts >= 5 and used.tokens
+    assert held_tokens(desk)[0] > used.tokens
+
+    desk.clock.advance(timedelta(days=15))
+    made = desk.propose(a_case(CONTEXT_LOSS))
+    assert isinstance(made, Proposal), made
+    states = runs_of(desk)
+    assert {states[name] for name in searched} == {"cancelled"}
+    # Only the new trial holds something, and what the search has used is paid.
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
+    assert used_tokens(desk) == used.tokens
 
 
 def test_a_search_with_a_paid_model_never_uses_more_than_its_money(room: Room) -> None:
