@@ -293,6 +293,12 @@ export const SLASH: readonly Slash[] = [
     run: (desk) => acts.contextOfTalk(desk),
   },
   {
+    name: "details",
+    takes: "[more | less]",
+    summary: "more or less of the tool calls in the lines, and the hour before each message",
+    run: (desk, words) => acts.details(desk, words),
+  },
+  {
     name: "compact",
     takes: "[what to keep]",
     summary: "a summary in the place of the oldest messages, before the next request",

@@ -12,6 +12,7 @@ import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { boardLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
+import type { Details } from "./settings.ts";
 
 export type Tone = "quiet" | "good" | "bad" | "warn";
 
@@ -22,7 +23,13 @@ interface Base {
 }
 export type Block = Base &
   (
-    | { readonly kind: "person"; readonly how: "goal" | "steer"; readonly text: string }
+    | {
+        readonly kind: "person";
+        readonly how: "goal" | "steer";
+        readonly text: string;
+        /** When the person wrote it, for `/details more`. */
+        readonly at?: number;
+      }
     | { readonly kind: "text"; text: string; isOpen: boolean }
     | {
         readonly kind: "call";
@@ -128,7 +135,8 @@ export class View {
     this.isWorking = true;
     this.#activity = "begins";
     this.#calls.clear();
-    if (goal !== null) this.#add({ kind: "person", how: "goal", text: visible(goal) });
+    if (goal !== null)
+      this.#add({ kind: "person", how: "goal", text: visible(goal), at: this.#now() });
     this.onChange();
   }
 
@@ -156,6 +164,9 @@ export class View {
     }
     this.onChange();
   }
+
+  /** How much the lines tell: see `/details`. The screen draws again when it changes. */
+  details: Details = "less";
 
   note(text: string, tone: Tone = "quiet"): void {
     if (text.trim() === "") return;
@@ -393,7 +404,7 @@ export class View {
     if (found === undefined) return;
     this.waiting = this.waiting.filter((one) => one !== found);
     if (payload.role === "steer" || payload.phase === "prompt_refused")
-      this.#add({ kind: "person", how: "steer", text: visible(found.text) });
+      this.#add({ kind: "person", how: "steer", text: visible(found.text), at: this.#now() });
   }
 
   #starts(key: string, payload: Payload, isInside: boolean, at: string): void {

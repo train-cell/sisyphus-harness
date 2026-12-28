@@ -561,6 +561,12 @@ page has the same button.
 `/compact` with words after it says what has to stay: `/compact keep the file names of the tests` sends those words into the summary as your
 wish, at most 1000 letters. Longer words are refused, and no words means the same summary as before.
 
+### How much the lines tell: `/details`
+
+`/details` says which level the lines have now. `/details more` shows every line of a tool call, its time even when it was short, and the hour
+and minute before each message that you write (the first one and each steer). `/details less` goes back to the short lines. The level is kept in
+`terminal.json` as `"details"`, and the other keys of that file stay as they are. A word that is neither `more` nor `less` is refused.
+
 ### Where you are: `/status`, `/name`, `/session`
 
 `/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what

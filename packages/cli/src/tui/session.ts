@@ -50,6 +50,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View(undefined, languageOf(io.env));
+  view.details = terminal.details;
   const isPlain = given.plain || io.env.TERM === "dumb";
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
   const desk = new Desk({

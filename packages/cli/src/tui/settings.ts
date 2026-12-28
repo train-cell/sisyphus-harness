@@ -1,12 +1,15 @@
 /** How the interface looks to this person: `$APP_HOME/config/terminal.json`, the environment and the options (plan §14, H13). */
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 import type { NoticeSetting } from "./notice.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
+/** `less` is what the lines have always told; `more` adds the calls' full words and times, and the hour before each message. */
+export const DETAILS = ["less", "more"] as const;
+export type Details = (typeof DETAILS)[number];
 
 /** The acts that have a key today, in the order of the screen. */
 export const ACTS = ["cancel", "suspend", "changes", "leave", "editor", "earlier"] as const;
@@ -43,6 +46,8 @@ export interface TerminalSettings {
   readonly line: readonly Fact[];
   /** The title of the terminal: the project, and whether the task works, waits for an answer or is done. */
   readonly title: boolean;
+  /** How much the lines tell: `/details` sets it and remembers it here. */
+  readonly details: Details;
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -56,6 +61,7 @@ export const DEFAULTS: TerminalSettings = {
   },
   line: [...FACTS],
   title: true,
+  details: "less",
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
@@ -67,6 +73,35 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
     throw error;
   }
   return settingsIn(text);
+}
+
+/** Sets one thing that a command of the interface remembers. The other keys of the file stay as they are. */
+export async function rememberTerminal(
+  appHome: string,
+  name: "details",
+  value: Details,
+): Promise<void> {
+  const path = join(appHome, TERMINAL_FILE);
+  let text: string | null = null;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  let given: Record<string, unknown> = {};
+  if (text !== null) {
+    try {
+      const value: unknown = JSON.parse(text);
+      if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error();
+      given = value as Record<string, unknown>;
+    } catch {
+      throw wrong("it is no JSON, so the setting cannot be remembered in it");
+    }
+  }
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify({ ...given, [name]: value }, null, 2)}\n`);
+  await rename(temporary, path);
 }
 
 const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
@@ -101,17 +136,21 @@ function settingsIn(text: string): TerminalSettings {
   const given = value as Record<string, unknown>;
   for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
-    if (name === "notice") continue;
+    if (name === "notice" || name === "details") continue;
     if (name === "keys" || name === "line") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
   const notice = given.notice ?? DEFAULTS.notice;
   if (!NOTICES.includes(notice as NoticeSetting))
     throw wrong(`notice is none, bell or terminal, not ${JSON.stringify(notice)}`);
+  const details = given.details ?? DEFAULTS.details;
+  if (!DETAILS.includes(details as Details))
+    throw wrong(`details is less or more, not ${JSON.stringify(details)}`);
   return {
     ...DEFAULTS,
     ...(given as Partial<TerminalSettings>),
     notice: notice as NoticeSetting,
+    details: details as Details,
     keys: keysIn(given.keys),
     line: lineIn(given.line),
   };

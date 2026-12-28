@@ -24,6 +24,7 @@ import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
+import { DETAILS, type Details, rememberTerminal } from "./settings.ts";
 import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
 import { answer } from "./task.ts";
@@ -72,6 +73,32 @@ export function contextOfTalk(desk: Desk): Promise<void> | void {
   const run = desk.task?.known?.runId ?? desk.view.runId;
   if (run === null || run === undefined) return desk.say(ROOM[languageOf(desk.env)].none);
   return page(desk, context, [run]);
+}
+
+const DETAILS_WORDS = {
+  en: {
+    takes: "/details takes more or less: /details more",
+    now: (level: string) =>
+      `details: ${level}. /details more shows the whole of each tool call and the hour before each message; /details less shows less`,
+    set: (level: string) => `details: ${level}, and the program remembers it in terminal.json`,
+  },
+  el: {
+    takes: "Το /details παίρνει more ή less: /details more",
+    now: (level: string) =>
+      `λεπτομέρειες: ${level}. Το /details more δείχνει όλη την κλήση κάθε εργαλείου και την ώρα πριν από κάθε μήνυμα· το /details less δείχνει λιγότερα`,
+    set: (level: string) => `λεπτομέρειες: ${level}, και το πρόγραμμα το θυμάται στο terminal.json`,
+  },
+} as const;
+
+/** `/details`: how much the lines tell. It is remembered in terminal.json; `/details` alone says what it is now. */
+export async function details(desk: Desk, [typed]: Words): Promise<void> {
+  const words = DETAILS_WORDS[languageOf(desk.env)];
+  if (typed === undefined) return desk.view.note(words.now(desk.view.details));
+  if (!(DETAILS as readonly string[]).includes(typed)) throw new UsageError(words.takes);
+  const level = typed as Details;
+  await rememberTerminal(desk.kernel.appHome, "details", level);
+  desk.view.details = level;
+  desk.view.note(words.set(level));
 }
 
 /**
