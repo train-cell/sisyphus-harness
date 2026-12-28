@@ -130,6 +130,9 @@ const nothingYet = (): Spent => ({
   isCounted: true,
 });
 
+/** What `activity` says from the request of a turn to the first word of its answer. */
+export const WAITS_FOR_MODEL = "waits for the model";
+
 export class View {
   readonly blocks: Block[] = [];
   onChange: () => void = () => undefined;
@@ -391,7 +394,7 @@ export class View {
         break;
       case "request":
         this.spent.turns = Number(payload.turn);
-        this.#activity = "waits for the model";
+        this.#activity = WAITS_FOR_MODEL;
         break;
       case "answer":
         this.#answered(payload);

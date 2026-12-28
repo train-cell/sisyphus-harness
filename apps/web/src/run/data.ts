@@ -1,5 +1,5 @@
 /** What the view of a run asks its server for. Each answer is kept under its run and the place in the record that it belongs to. */
-import type { BlobPart, DiffView, RunView } from "@harness/bff/wire";
+import type { BlobPart, DiffView, OrderView, RunView } from "@harness/bff/wire";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useReducer, useState } from "react";
 import { get, LONG_MS } from "../api/client.ts";
@@ -37,6 +37,21 @@ export function useDiff(run: RunView["run"] | undefined, files: number) {
       get<DiffView>(`/files/diff?run=${run?.run_id}`, { signal, within: LONG_MS }),
     enabled: run !== undefined,
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * In which order a person reads these files. It is asked once for the same files, because it can make the index of a whole project, and a run that
+ * works writes the same file again and again.
+ */
+export function useOrder(runId: string, paths: readonly string[], isWanted: boolean) {
+  return useQuery({
+    queryKey: ["order", runId, ...paths],
+    queryFn: ({ signal }) =>
+      get<OrderView>(`/files/order?run=${encodeURIComponent(runId)}`, { signal, within: LONG_MS }),
+    enabled: isWanted && paths.length > 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
   });
 }
 

@@ -11,6 +11,8 @@ export interface Look {
   readonly width: number;
   /** The words of the person: Greek or English (`languageOf`). Absent: English. */
   readonly language?: Language;
+  /** The lines go to a screen reader (`spoken.ts`). */
+  readonly speaks?: boolean;
   readonly strong: Paint;
   readonly quiet: Paint;
   readonly good: Paint;
@@ -32,11 +34,15 @@ export const plainLook = (width: number, language: Language): Look => ({
   ...{ strong: asIs, quiet: asIs, good: asIs, bad: asIs, warn: asIs, amber: asIs },
 });
 
-export function lookOf(io: Io, isPlain: boolean): Look {
+const SPOKEN_WIDTH = 100_000;
+
+export function lookOf(io: Io, isPlain: boolean, speaks = false): Look {
   const out: Writable & { isTTY?: boolean; columns?: number } = io.stdout;
   const width = Math.max(20, out.columns ?? 80);
   const { NO_COLOR, TERM } = io.env;
   const hasColors = out.isTTY === true && !isPlain && !NO_COLOR && TERM !== "dumb";
+  // Whoever listens hears whole sentences, and the terminal breaks the lines.
+  if (speaks) return { ...plainLook(SPOKEN_WIDTH, languageOf(io.env)), speaks };
   if (!hasColors) return plainLook(width, languageOf(io.env));
   return {
     width,

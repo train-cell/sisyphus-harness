@@ -101,6 +101,12 @@ export const useSettingsWords = wordsOf(
       no: "No",
       profileNote:
         "A profile says how the harness works best with a model, and it comes from measuring the model. A measurement sends real requests, so with a paid model it costs money. Type this in the terminal to measure one:",
+      alsoCalled: (names: string) => `Also called ${names}`,
+      nameWaits: (name: string, model: string) =>
+        `The name ${name} waits for ${model}, which is not here any more`,
+      namesBroken: "The second names cannot be read",
+      namesAbout:
+        "A model can have a second name that is shorter to type. You give it one in the terminal:",
       defaultChoose: "Default model",
       defaultAbout: "The default is used when a run does not name a model.",
       defaultNow: (model: string) => `Now: ${model}`,
@@ -1188,6 +1194,11 @@ export const useSettingsWords = wordsOf(
       no: "Όχι",
       profileNote:
         "Το προφίλ λέει πώς δουλεύει καλύτερα το harness με ένα μοντέλο, και βγαίνει από μια μέτρηση. Η μέτρηση στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Για να μετρήσεις ένα, γράψε αυτό στο τερματικό:",
+      alsoCalled: (names) => `Λέγεται και ${names}`,
+      nameWaits: (name, model) => `Το όνομα ${name} περιμένει το ${model}, που δεν είναι πια εδώ`,
+      namesBroken: "Τα δεύτερα ονόματα δεν διαβάζονται",
+      namesAbout:
+        "Ένα μοντέλο μπορεί να έχει και δεύτερο όνομα, πιο σύντομο για το πληκτρολόγιο. Του το δίνεις στο τερματικό:",
       defaultChoose: "Προεπιλεγμένο μοντέλο",
       defaultAbout: "Χρησιμοποιείται όταν μια εκτέλεση δεν λέει ποιο μοντέλο θέλει.",
       defaultNow: (model) => `Τώρα: ${model}`,

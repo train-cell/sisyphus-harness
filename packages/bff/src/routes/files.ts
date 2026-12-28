@@ -19,6 +19,7 @@ import {
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
+import { NEEDS } from "../table.ts";
 import type { BlobPart, DiffView, FileText, FileTree, MadeView, Run } from "../wire.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
@@ -333,27 +334,32 @@ export function fileRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/files/diff", async (c, session) => {
     const run = await runFor(session, c.req.query("run") ?? "");
     const key = `${session.id}/${run.run_id}/${run.last_seq}`;
-    const look =
-      looks.get(key) ??
-      diffOf(session, run, async () => {
-        const { effects } = await read(session.kernel, (kernel) =>
-          kernel.call("run.review", { run_id: run.run_id }),
-        );
-        return effects
-          .filter(({ kind, state }) => kind === "file_write" && state !== "prepared")
-          .map(({ target }) => target)
-          .filter(isInside);
-      }).finally(() => looks.delete(key));
+    const look = looks.get(key) ?? diffOf(session, run).finally(() => looks.delete(key));
     looks.set(key, look);
     return answer(c, await look);
   });
 
-  async function diffOf(
-    session: Session,
-    run: Run,
-    writtenBy: () => Promise<string[]>,
-  ): Promise<DiffView> {
-    const written = await writtenBy();
+  route(app, server, "GET", "/api/v1/files/order", async (c, session) => {
+    const run = await runFor(session, c.req.query("run") ?? "");
+    const { order, changes } = server.ports;
+    if (order === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.order);
+    const files = await changes(run, await writtenBy(session, run), session.ended);
+    return answer(c, await order(run, files, session.ended));
+  });
+
+  /** The files that the record of the run names, also one of which nobody has seen how the write ended. */
+  async function writtenBy(session: Session, { run_id }: Run): Promise<string[]> {
+    const { effects } = await read(session.kernel, (kernel) =>
+      kernel.call("run.review", { run_id }),
+    );
+    return effects
+      .filter(({ kind, state }) => kind === "file_write" && state !== "prepared")
+      .map(({ target }) => target)
+      .filter(isInside);
+  }
+
+  async function diffOf(session: Session, run: Run): Promise<DiffView> {
+    const written = await writtenBy(session, run);
     const byRun = new Set(written);
     const files = (await server.ports.changes(run, written, session.ended)).map((file) => ({
       ...file,

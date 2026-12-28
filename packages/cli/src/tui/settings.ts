@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import { appHomeOf } from "../kernel.ts";
 import { writePrivate } from "../private-file.ts";
 import type { NoticeSetting } from "./notice.ts";
 
@@ -27,6 +28,28 @@ export function linksOn(
     env.WT_SESSION !== undefined ||
     Number(env.VTE_VERSION ?? 0) >= 5000
   );
+}
+
+/** `auto` begins the mode for screen readers only where the system says that one is there; `on` and `off` say it. */
+export const READERS = ["auto", "on", "off"] as const;
+export type ReaderSetting = (typeof READERS)[number];
+/** The one word for it that a system can give each program without a question to anybody. Others are set in every session of a desktop. */
+export const readerOn = (
+  setting: ReaderSetting,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => (setting === "auto" ? env.ACCESSIBILITY_ENABLED === "1" : setting === "on");
+
+/** The same for a command that reads nothing else of these settings. */
+export async function readerOf(
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<boolean> {
+  let setting: ReaderSetting = DEFAULTS.reader;
+  try {
+    setting = (await readTerminalSettings(appHomeOf(env))).reader;
+  } catch {
+    // intentionally ignored: the interface and `config` say what is wrong with the file, and no other command stops for it
+  }
+  return readerOn(setting, env);
 }
 
 /** The acts that have a key today, in the order of the screen. */
@@ -68,6 +91,8 @@ export interface TerminalSettings {
   readonly details: Details;
   /** Clickable file names in our own lines (the changes of a run): `auto` asks the terminal. */
   readonly links: LinkSetting;
+  /** Whole lines with words in the place of signs, for a screen reader: `auto` asks the environment. */
+  readonly reader: ReaderSetting;
   /** The keys of vim in the line for words: `/vim` sets it and remembers it here. */
   readonly vim: boolean;
   /** One request more after each task: what the person may want to say next. `/guess` sets it and remembers it here. */
@@ -87,6 +112,7 @@ export const DEFAULTS: TerminalSettings = {
   title: true,
   details: "less",
   links: "auto",
+  reader: "auto",
   vim: false,
   guess: false,
 };
@@ -160,7 +186,7 @@ function settingsIn(text: string): TerminalSettings {
   const given = value as Record<string, unknown>;
   for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
-    if (name === "notice" || name === "details" || name === "links") continue;
+    if (["notice", "details", "links", "reader"].includes(name)) continue;
     if (name === "keys" || name === "line") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
@@ -170,6 +196,9 @@ function settingsIn(text: string): TerminalSettings {
   const links = given.links ?? DEFAULTS.links;
   if (!LINKS.includes(links as LinkSetting))
     throw wrong(`links is auto, on or off, not ${JSON.stringify(links)}`);
+  const reader = given.reader ?? DEFAULTS.reader;
+  if (!READERS.includes(reader as ReaderSetting))
+    throw wrong(`reader is auto, on or off, not ${JSON.stringify(reader)}`);
   const details = given.details ?? DEFAULTS.details;
   if (!DETAILS.includes(details as Details))
     throw wrong(`details is less or more, not ${JSON.stringify(details)}`);
@@ -179,6 +208,7 @@ function settingsIn(text: string): TerminalSettings {
     notice: notice as NoticeSetting,
     details: details as Details,
     links: links as LinkSetting,
+    reader: reader as ReaderSetting,
     keys: keysIn(given.keys),
     line: lineIn(given.line),
   };

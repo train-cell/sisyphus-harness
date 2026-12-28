@@ -1,5 +1,7 @@
 /** Models and keys (plan §14, H9, J2) through the real server, kernel and models file: a model that was never measured says so, a key is
  * written and never shown, and a default changes only when the server has saved it. */
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -46,6 +48,35 @@ test.describe("models and keys", () => {
     const models = page.getByRole("table", { name: "Every model and its profile" });
     await expect(models.getByRole("row", { name: /second-model/ })).toContainText("Not measured");
     await expect(page.locator("code", { hasText: `${BRAND.command} bench model` })).toBeVisible();
+  });
+
+  test("a model has its second names beside it, and a name whose model is gone is said", async ({
+    page,
+    context,
+  }) => {
+    const names = join(stage.shop.at.home, "config/aliases.json");
+    const given = { quick: "replay/replay-model", tiny: "replay/replay-model", old: "replay/went" };
+    writeFileSync(names, JSON.stringify(given), { mode: 0o600 });
+    await prefers(context, { language: "el" });
+    await open(page);
+    const models = page.getByRole("table");
+    const row = models.getByRole("row", { name: /replay-model/ });
+    await expect(row).toContainText("Λέγεται και quick, tiny");
+    await expect(models.getByRole("row", { name: /second-model/ })).not.toContainText("Λέγεται");
+    const main = page.getByRole("main");
+    await expect(main).toContainText(
+      "Το όνομα old περιμένει το replay/went, που δεν είναι πια εδώ",
+    );
+    await expect(
+      page.locator("code", { hasText: `${BRAND.command} models alias` }).first(),
+    ).toBeVisible();
+    await isAccessible(page);
+    await picture(page, "models-names-el");
+    writeFileSync(names, "{", { mode: 0o600 });
+    await page.reload();
+    await expect(main).toContainText("Τα δεύτερα ονόματα δεν διαβάζονται");
+    await expect(row).not.toContainText("Λέγεται");
+    rmSync(names);
   });
 
   // The numbers of the table are grouped as the other numbers of the app are (R25): 128,000 and not 128000.

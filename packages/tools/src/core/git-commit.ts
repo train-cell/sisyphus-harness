@@ -146,7 +146,8 @@ export function plainCommit(
   const left: string[] = [];
   let message: string | null = null;
   for (const words of commandsOf(then) ?? [[]]) {
-    const [program, what, ...rest] = words.filter((word) => word !== "--no-pager");
+    const [program, ...said] = words;
+    const [what, ...rest] = said[0] === "--no-pager" ? said.slice(1) : said;
     if (program === "git" && onlyLooks(what, rest)) {
       left.push(
         words.map((word) => (/^[\w./:=@%+,-]+$/u.test(word) ? word : quoted(word))).join(" "),
@@ -168,10 +169,13 @@ export function plainCommit(
   return { plan: { adds, message, place, left } };
 }
 
+/** Options with which it writes a file, or says no with its end. Git takes the beginning of such a word for the whole. */
+const MORE_THAN_A_LOOK =
+  /^--(?:ou[a-z]*|q[a-z]*|exi[a-z]*(?:-[a-z]*)?|chec[a-z]*|no-ind[a-z]*)(?:=|$)/u;
 /** One that writes a file, or on whose end the commit hangs, is more than a look. */
 const onlyLooks = (what: string | undefined, options: readonly string[]): boolean =>
   ["status", "log", "diff", "show"].includes(what ?? "") &&
-  !options.some((word) => /^--(?:output|quiet|exit-code|check)(?:=|$)/u.test(word));
+  !options.some((word) => MORE_THAN_A_LOOK.test(word));
 
 type Read =
   { readonly adds: readonly Adds[]; readonly message?: string } | { readonly why: string };

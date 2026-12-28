@@ -164,6 +164,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
     shows("/files/content?path=by-hand.txt", `/files/content?path=${encodeURIComponent("β.txt")}`),
   "/files/preview/:id": () => "an address is good for one look: the previews below",
   "/files/diff": () => shows(`/files/diff?run=${placed.run_id}`),
+  "/files/order": () => shows(`/files/order?run=${placed.run_id}`),
   "/files/made": () => shows(`/files/made?run=${placed.run_id}`),
   "/capabilities": () => never("the rows of the table", "/capabilities"),
 };
@@ -238,6 +239,8 @@ describe("every row that reads", () => {
         ({ is_lost }) => !is_lost,
       );
     await expect.poll(atWork).toEqual([]);
+    // The first question makes the index of the project, which is a file more. That must not be between the two questions either.
+    await page.owner.get(`/files/order?run=${placed.run_id}`);
     const before = await ask();
     await shop.at.owner.call("trust.secret_set", { name: "probe", value: WORD });
     const after = await ask();
