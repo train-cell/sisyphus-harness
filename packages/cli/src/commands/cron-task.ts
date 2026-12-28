@@ -167,7 +167,7 @@ const wordsOf = (value: string | boolean | readonly string[] | undefined): reado
 
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-function nameFor(goal: string): string {
+export function nameFor(goal: string): string {
   const [first = ""] = goal.split("\n");
   let name = "";
   for (const { segment } of letters.segment(first.trim())) {
@@ -178,7 +178,7 @@ function nameFor(goal: string): string {
 }
 
 /** The calendar refuses a wish that cannot be kept with a reason of its own: that reason is what a person needs. */
-function proposed(make: () => Proposal): Proposal {
+export function proposed(make: () => Proposal): Proposal {
   try {
     return make();
   } catch (error) {

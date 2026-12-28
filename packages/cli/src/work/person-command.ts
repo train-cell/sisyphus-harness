@@ -11,9 +11,12 @@ import {
   isKeptCommand,
   KernelRunStore,
   NO_USE,
+  type ResultReceipt,
+  type RunGrant,
   receiptOf,
   SessionTrees,
   type TaskContract,
+  type ToolOutcome,
 } from "@harness/runtime";
 import {
   ALL_OFF,
@@ -46,22 +49,12 @@ export function bangOf(text: string): Bang | null {
   return { command: line.slice(tell ? 1 : 2).trim(), tell };
 }
 
-export interface PersonCommandGiven {
+/** What a command needs of the program around it, whoever has begun its run: the person with `!`, or the calendar at its time. */
+export interface AroundCommand {
   readonly system: Pick<KernelClient, "call">;
   /** A connection of the person, for the answers of somebody who sits here. */
   readonly owner: () => Promise<Pick<KernelClient, "call">>;
   readonly appHome: string;
-  /** The conversation that the command belongs to. */
-  readonly sessionId: string;
-  readonly project: TaskContract["project"];
-  /** The mode of the conversation: the same rules for the command as for the model. */
-  readonly mode: TaskContract["mode"];
-  /** What the conversation may change: the same places for the command as for the model. */
-  readonly scope: readonly string[];
-  /** Whether the words of the conversation may leave this computer. Absent: they may not. */
-  readonly privacy?: TaskContract["privacy"];
-  readonly command: string;
-  readonly tell: boolean;
   /** Whoever sits at the screen and answers a question of the rules. Null: nobody does. */
   readonly sitting: Sitting | null;
   readonly look: Look;
@@ -73,6 +66,20 @@ export interface PersonCommandGiven {
   readonly signal: AbortSignal;
   /** Hears the lines that the command prints while it works. */
   readonly says?: (lines: string) => void;
+}
+
+export interface PersonCommandGiven extends AroundCommand {
+  /** The conversation that the command belongs to. */
+  readonly sessionId: string;
+  readonly project: TaskContract["project"];
+  /** The mode of the conversation: the same rules for the command as for the model. */
+  readonly mode: TaskContract["mode"];
+  /** What the conversation may change: the same places for the command as for the model. */
+  readonly scope: readonly string[];
+  /** Whether the words of the conversation may leave this computer. Absent: they may not. */
+  readonly privacy?: TaskContract["privacy"];
+  readonly command: string;
+  readonly tell: boolean;
 }
 
 export interface PersonCommandDone {
@@ -104,7 +111,7 @@ export async function personCommand(given: PersonCommandGiven): Promise<PersonCo
 }
 
 async function runCommand(given: PersonCommandGiven, runId: string): Promise<PersonCommandDone> {
-  const { system, appHome, sessionId, project, mode, command, tell, seconds, signal } = given;
+  const { system, sessionId, project, mode, command, tell } = given;
   const contract = commandContract({
     run_id: runId,
     session_id: sessionId,
@@ -116,6 +123,32 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
     isKept: !tell,
   });
   const grant = await system.call("run.submit", { contract, command_id: runId });
+  const { outcome, unanswered, receipt } = await doCommand(given, contract, grant);
+  if (tell) await tellConversation(system, sessionId, project, command, outcome);
+  const { ok, text } = outcome;
+  return {
+    ...{ runId, ok, text, head: headOf(text) },
+    ...(outcome.ok ? {} : { code: outcome.code }),
+    isUnanswered: !ok && unanswered > 0,
+    receipt: { terminal_state: receipt.terminal_state },
+  };
+}
+
+export interface CommandDone {
+  readonly outcome: ToolOutcome;
+  /** So many questions of the rules had no answer in their time. */
+  readonly unanswered: number;
+  readonly receipt: ResultReceipt;
+}
+
+/** Runs the command of a run that was begun for it (`isCommandRun`), and ends that run. */
+export async function doCommand(
+  given: AroundCommand,
+  contract: TaskContract,
+  grant: RunGrant,
+): Promise<CommandDone> {
+  const { system, appHome, seconds, signal } = given;
+  const { mode, project } = contract;
   const store = await KernelRunStore.connect({ appHome, grant });
   try {
     await store.open();
@@ -149,23 +182,24 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
         commandsAsJobs: "to its end",
       });
       try {
+        const command = commandIn(contract.goal);
         const outcome = await tools.ofPerson(
           { command, ...(seconds === undefined ? {} : { seconds }) },
           signal,
           given.says,
         );
-        const ok = outcome.ok;
-        const code = outcome.ok ? undefined : outcome.code;
-        const checks: CheckResult[] = [
+        const results: CheckResult[] = [
           {
             check_id: PERSON_CHECK,
-            outcome: ok ? "passed" : "failed",
-            detail: ok ? "the person ran this command" : (code ?? "the command did not run"),
+            outcome: outcome.ok ? "passed" : "failed",
+            detail: outcome.ok
+              ? "the person ran this command"
+              : (outcome.code ?? "the command did not run"),
           },
         ];
         const receipt = receiptOf(contract, {
           stop: null,
-          results: checks,
+          results,
           answer: [],
           ...(await store.account()),
           usage: NO_USE,
@@ -178,16 +212,7 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
           nextState: "verifying",
         });
         await store.finish(receipt);
-        if (tell) await tellConversation(system, sessionId, project, command, outcome);
-        return {
-          runId,
-          ok,
-          ...(code === undefined ? {} : { code }),
-          head: headOf(outcome.text),
-          text: outcome.text,
-          isUnanswered: !ok && approver.unanswered > 0,
-          receipt: { terminal_state: receipt.terminal_state },
-        };
+        return { outcome, unanswered: approver.unanswered, receipt };
       } finally {
         tools.close();
       }

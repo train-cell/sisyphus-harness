@@ -1,6 +1,12 @@
 import { decode } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
-import { type Blueprint, blueprintText, contractFor, parseBlueprint } from "../src/blueprint.ts";
+import {
+  type Blueprint,
+  blueprintText,
+  contractFor,
+  parseBlueprint,
+  parseJobBlueprint,
+} from "../src/blueprint.ts";
 
 const DIGEST = "ab".repeat(32);
 
@@ -129,5 +135,39 @@ describe("the task contract of one execution", () => {
       startedAt: new Date(0),
     };
     expect(contractFor(short, at).caps.max_wall_ms).toBe(1000);
+  });
+});
+
+describe("a command of the person", () => {
+  const COMMAND = {
+    ...{ format: "cron_blueprint/1", kind: "person_command", command: "git status" },
+    ...{ project: TASK.project, mode: "plan", editable_scope: [], deadline_minutes: 5 },
+  };
+  const refused = (more: object): string => {
+    try {
+      parseJobBlueprint({ ...COMMAND, ...more });
+    } catch (error) {
+      return (error as { path: string }).path;
+    }
+    return "accepted";
+  };
+
+  it("is known where the job of a person is read, and nowhere where somebody else proposes or offers one", () => {
+    expect(parseJobBlueprint(COMMAND)).toEqual(COMMAND);
+    expect(parseJobBlueprint(TASK)).toEqual(TASK);
+    expect(refusal(COMMAND)).toBe("ERR_CRON_BLUEPRINT /kind");
+  });
+
+  it.each([
+    [{ command: "" }, "/command"],
+    [{ command: "x".repeat(20_001) }, "/command"],
+    [{ mode: "accept_edits" }, "/mode"],
+    [{ editable_scope: ["docs"] }, "/editable_scope"],
+    [{ deadline_minutes: 1441 }, "/deadline_minutes"],
+    [{ project: { ...TASK.project, root: "/work/../alpha" } }, "/project/root"],
+    // What a model would need stands in none.
+    [{ model_profile: "profile-small" }, ""],
+  ])("is refused with %j", (more, path) => {
+    expect(refused(more)).toBe(path);
   });
 });

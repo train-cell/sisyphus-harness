@@ -5,11 +5,12 @@
 import { basename, sep } from "node:path";
 import { type ContractTypes, KernelError } from "@harness/protocol";
 import {
-  type Blueprint,
   contractFor,
-  parseBlueprint,
+  type JobBlueprint,
+  NO_MODEL,
+  parseJobBlueprint,
   runIdOf,
-  type TaskBlueprint,
+  type WorkBlueprint,
 } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
 import { type Call, codeOf, patient } from "./kernel.ts";
@@ -47,7 +48,7 @@ export interface Tools {
   readonly answerOf?: (run: Run) => Promise<string | null>;
 }
 
-export async function readBlueprint(call: Call, sha256: string): Promise<Blueprint> {
+export async function readBlueprint(call: Call, sha256: string): Promise<JobBlueprint> {
   const parts: Buffer[] = [];
   for (let offset = 0, total = 1; offset < total; ) {
     const part = await call("store.get_blob", { sha256, project_id: CRON_PROJECT, offset });
@@ -56,7 +57,7 @@ export async function readBlueprint(call: Call, sha256: string): Promise<Bluepri
     offset += part.length;
     total = part.total;
   }
-  return parseBlueprint(JSON.parse(Buffer.concat(parts).toString("utf8")));
+  return parseJobBlueprint(JSON.parse(Buffer.concat(parts).toString("utf8")));
 }
 
 const ENDED: readonly Run["state"][] = ["succeeded", "failed", "cancelled", "budget_exhausted"];
@@ -118,7 +119,7 @@ export class Activity {
   }
 
   async #perform(isTakenOver: boolean): Promise<Outcome> {
-    let blueprint: Blueprint;
+    let blueprint: JobBlueprint;
     try {
       blueprint = await readBlueprint(this.#call, this.#job.blueprint_sha256);
     } catch {
@@ -159,7 +160,7 @@ export class Activity {
     }
   }
 
-  async #work(blueprint: TaskBlueprint, startedAt: Date): Promise<Outcome> {
+  async #work(blueprint: WorkBlueprint, startedAt: Date): Promise<Outcome> {
     const { worktrees, worker } = this.#tools;
     const { exec_id, lease_epoch } = this.#execution;
     const { root } = blueprint.project;
@@ -175,7 +176,7 @@ export class Activity {
     this.#worker = worker.start({
       format: "cron_work/1",
       contract,
-      model_profile: blueprint.model_profile,
+      model_profile: blueprint.kind === "task" ? blueprint.model_profile : NO_MODEL,
       worktree: tree?.path ?? null,
       repo_root: root,
     });
@@ -184,7 +185,7 @@ export class Activity {
     const run = await this.#findRun();
     // The worker of the scheduler before this one was faster, and it goes on with the run.
     if (code === TAKEN_CODE && run !== null) return this.#follow(blueprint, run);
-    const outcome = this.#judge(run, problem ?? "worker_ended");
+    const outcome = this.#judge(blueprint, run, problem ?? "worker_ended");
     await this.#endRun(run);
     return {
       ...outcome,
@@ -195,7 +196,7 @@ export class Activity {
   }
 
   /** The worker of another scheduler may still be at work. It gets the time that it had. */
-  async #follow(blueprint: TaskBlueprint, first: Run): Promise<Outcome> {
+  async #follow(blueprint: WorkBlueprint, first: Run): Promise<Outcome> {
     let run = first;
     for (let looks = 0; !ENDED.includes(run.state); looks += 1) {
       this.checkDeadline();
@@ -204,7 +205,10 @@ export class Activity {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       run = (await this.#findRun()) ?? run;
     }
-    const outcome = { ...this.#judge(run, "interrupted"), ...(await this.#saidIn(run)) };
+    const outcome = {
+      ...this.#judge(blueprint, run, "interrupted"),
+      ...(await this.#saidIn(blueprint, run)),
+    };
     await this.#endRun(run);
     const revision = run.contract.base_revision;
     if (blueprint.mode !== "worktree" || revision === null) return outcome;
@@ -227,8 +231,10 @@ export class Activity {
   }
 
   /** What a run has said whose worker told it to a scheduler that is gone. The end of the run counts without it too. */
-  async #saidIn(run: Run): Promise<Pick<Outcome, "answer">> {
-    if (run.state !== "succeeded") return {};
+  async #saidIn({ kind }: WorkBlueprint, run: Run): Promise<Pick<Outcome, "answer">> {
+    // How a command has ended is said also when it has ended with an error.
+    const hasEnd = kind === "person_command" && run.state === "failed";
+    if (run.state !== "succeeded" && !hasEnd) return {};
     try {
       const answer = await this.#tools.answerOf?.(run);
       return answer ? { answer: cutTo(answer, MAX_ANSWER) } : {};
@@ -239,7 +245,7 @@ export class Activity {
   }
 
   /** `unfinished` is the reason when the run has no end although nobody works on it any more. */
-  #judge(run: Run | null, unfinished: FailureReason): Outcome {
+  #judge({ kind }: WorkBlueprint, run: Run | null, unfinished: FailureReason): Outcome {
     const usage = run?.receipt?.usage;
     const counts = [
       usage?.input_uncached_tokens,
@@ -257,7 +263,8 @@ export class Activity {
     if (run?.state === "budget_exhausted") return { status: "failed", reason: "budget", tokens };
     if (run?.state === "failed" && run.state_reason === CRASHED)
       return { status: "failed", reason: "worker_ended", tokens };
-    const reason = run?.state === "failed" ? "run_failed" : unfinished;
+    const failed = kind === "person_command" ? "command" : "run_failed";
+    const reason = run?.state === "failed" ? failed : unfinished;
     return { status: "failed", reason, tokens };
   }
 

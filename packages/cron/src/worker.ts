@@ -7,6 +7,7 @@ import type { ContractTypes } from "@harness/protocol";
 export interface Work {
   readonly format: "cron_work/1";
   readonly contract: ContractTypes["TaskContract"];
+  /** `NO_MODEL` for a command of the person, which asks none. */
   readonly model_profile: string;
   /** The folder to work in, or null when the job changes nothing. */
   readonly worktree: string | null;
