@@ -11,7 +11,9 @@ import {
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { type Conversations, conversations } from "../src/show/standing.ts";
 import { cli } from "./support/terminal.ts";
+import { down, many, Thinking, twoModels } from "./support/two-models.ts";
 import { bash, Workshop } from "./support/workshop.ts";
+import { until } from "./tui/support/desk.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -100,6 +102,22 @@ describe("sessions", () => {
     expect(after.sessions).toHaveLength(before + 1);
     expect(after.sessions.map((one) => one.session_id)).not.toContain(helper?.session_id);
     expect((await shop.cli(["flags", "set", "tools.helper", "off"])).exit).toBe(0);
+  });
+
+  it("says that a conversation works when another model has taken its task over", async () => {
+    const thinking = new Thinking();
+    const { large } = await twoModels(shop, many(down(), 3), [says(text("Εγώ.", 1_000))], {
+      takesTime: thinking,
+    });
+    const going = shop.cli(["run", "Πες κάτι άλλο"]);
+    await until(() => large.player.requests.length === 1);
+    const [first] = (await listed()).sessions;
+    expect([first?.now.run?.goal, first?.now.state]).toEqual(["Πες κάτι άλλο", "works"]);
+    thinking.goOn();
+    expect((await going).exit).toBe(0);
+    const { sessions } = await listed();
+    const one = sessions.find(({ now }) => now.run?.goal === "Πες κάτι άλλο");
+    expect(one?.now).toMatchObject({ state: "ended", run: { state: "succeeded" } });
   });
 
   it("calls a run quiet when nothing was heard of it for minutes, and never says that it works", async () => {
