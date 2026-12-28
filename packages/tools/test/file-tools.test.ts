@@ -371,6 +371,8 @@ describe("write", () => {
     const gone = await call("write", { path: "b.txt", text: "x", digest: digest("other") });
     expect(gone.code).toBe("ERR_STALE_BASE");
     expect(read(root, "a.txt")).toBe("παλιό");
+    // The digest of a file counts only after all of the file was read.
+    expect((await call("read", { path: "a.txt" })).ok).toBe(true);
     expect((await call("write", { path: "a.txt", text: "νέο", digest: digest("παλιό") })).ok).toBe(
       true,
     );
@@ -384,6 +386,46 @@ describe("write", () => {
     expect(refused.code).toBe("ERR_DENIED");
     expect(kernel.asked.map(({ permission }) => permission)).toEqual(["fs_read", "fs_write"]);
     expect(read(root, "docs/a.txt")).toBe("x");
+  });
+});
+
+describe("a write over a file that was read only in part", () => {
+  const text = `${Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+
+  it("is refused while some line of it was never shown, and goes through once every line was", async () => {
+    const { call, root } = await world({ files: { "long.md": text } });
+    expect((await call("read", { path: "long.md", lines: 5 })).ok).toBe(true);
+    const refused = await call("write", { path: "long.md", text: "short\n", digest: digest(text) });
+    expect(refused.code).toBe("ERR_PART_READ");
+    expect(read(root, "long.md")).toBe(text);
+    expect((await call("read", { path: "long.md", from: 6, lines: 35 })).ok).toBe(true);
+    const done = await call("write", { path: "long.md", text: "short\n", digest: digest(text) });
+    expect(done.ok).toBe(true);
+    expect(read(root, "long.md")).toBe("short\n");
+  });
+
+  it("does not hold back a second write of the text that the first one wrote", async () => {
+    const { call, root } = await world({ files: { "a.txt": "one\ntwo\n" } });
+    expect((await call("read", { path: "a.txt" })).ok).toBe(true);
+    expect(
+      (await call("write", { path: "a.txt", text: "three\n", digest: digest("one\ntwo\n") })).ok,
+    ).toBe(true);
+    const again = await call("write", { path: "a.txt", text: "four\n", digest: digest("three\n") });
+    expect(again.ok).toBe(true);
+    expect(read(root, "a.txt")).toBe("four\n");
+  });
+
+  it("is refused when the page cut the first line short, because the rest of that line was not shown", async () => {
+    const long = `${"ω".repeat(10_000)}\n`;
+    const { call, root } = await world({
+      files: { "a.json": long },
+      settings: { ...ALL_OFF, outputBytes: 4_000 },
+    });
+    const page = await call("read", { path: "a.json" });
+    expect(page.text).toContain("[line 1 has 20000 bytes and is cut]");
+    const refused = await call("write", { path: "a.json", text: "x\n", digest: digest(long) });
+    expect(refused.code).toBe("ERR_PART_READ");
+    expect(read(root, "a.json")).toBe(long);
   });
 });
 

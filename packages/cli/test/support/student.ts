@@ -72,7 +72,11 @@ export const strong: Kind = (task, turn) => {
     return { name: "write", args: { path, text, ...digest } };
   });
   const names = Object.keys(task.files);
-  return { calls: writes.length > 0 ? writes : names.slice(0, 2).map(read) };
+  // It reads a file before it writes over it: the digest alone is no permission for the whole file.
+  const reads = Object.keys(task.write)
+    .filter((path) => task.files[path] !== undefined)
+    .map(read);
+  return { calls: writes.length > 0 ? [...reads, ...writes] : names.slice(0, 2).map(read) };
 };
 
 /** Small things go well, and of a larger change it makes only the first part. */

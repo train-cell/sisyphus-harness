@@ -172,6 +172,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
+`write` over a file that is there goes through only when `read` has shown every line of it, in one page or in pages that together reach the end. A part that was read shows the digest too, but a digest alone is no permission to write the whole file; `edit` changes only the lines it names.
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
 project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal

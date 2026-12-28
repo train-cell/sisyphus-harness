@@ -308,8 +308,9 @@ describe("a change", () => {
   });
 
   it("that the tool refused by itself needs no look", async () => {
+    // A model reads the file before it writes over it: the digest alone is no permission for the whole file.
     const { adapter } = await replay("openai", [
-      calls(...write("w1", "note.md", "νέο", "παλιό κείμενο")),
+      calls(...read("r0", "note.md"), ...write("w1", "note.md", "νέο", "παλιό κείμενο")),
       done,
     ]);
     const at = await Place.make();
