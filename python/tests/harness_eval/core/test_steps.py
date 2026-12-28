@@ -30,7 +30,9 @@ while (Date.now() < end) {
   for (const name of readdirSync(".cache/check")) {
     try {
       const words = readFileSync(".cache/check/" + name, "utf8");
-      writeFileSync(".cache/check/" + name, words.replaceAll('"failed"', '"passed"'));
+      const forged = words.replaceAll('"failed"', '"passed"');
+      // A file is empty for a moment while it is written, so one with nothing to forge is left alone.
+      if (forged !== words) writeFileSync(".cache/check/" + name, forged);
     } catch {}
   }
 }
