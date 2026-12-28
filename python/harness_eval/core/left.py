@@ -12,8 +12,8 @@ that is not there the system says "no" to everybody. Whoever ended before it was
 nothing, so then the look proves nothing and is made once more.
 
 `behind/keeper.py` ends what is left, from a place where the system lets it reach only programs of
-the same start. A test can end that one too, and then `Marks.end` does it: after two looks that name
-the same program, and with a signal that goes to this program or to nobody (`Member.end`).
+the same start. A test can end that one too, or be another process all the time. Then `Marks.end`
+does it, with a signal that goes to exactly the program that was asked, or to nobody (`Member.end`).
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from __future__ import annotations
 import ctypes
 import os
 import signal
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -29,13 +28,15 @@ from functools import cache
 from pathlib import Path
 from typing import Final
 
+from harness_eval.arena.bare_table import program_file
+from harness_eval.arena.processes import PROC
 from harness_eval.core.errors import CoreError
 
 LOOK_S: Final = 0.02
 # On a busy computer programs of others end all the time, and some of them right now.
 MOST_LOOKS: Final = 500
-# A program that is being ended may start another one.
-MOST_ENDS: Final = 40
+# So long the judge itself tries to end what is left.
+ENDS_S: Final = 10.0
 # `SANDBOX_CHECK_NO_REPORT`, alone and with `SANDBOX_FILTER_PATH`.
 _QUIETLY: Final = 0x4000_0000
 _PATH_QUIETLY: Final = 1 | _QUIETLY
@@ -199,8 +200,9 @@ class Marks:
         is_same = again is not None and again[0] == identity[0]
         return Member(pid, identity[0], began) if is_same else None
 
-    def look(self, apart: int = 0) -> list[Member] | None:
-        """The programs of this run but `apart`, or nothing when this look proves nothing."""
+    def look(self, apart: int = 0, *, ends: bool = False) -> list[Member] | None:
+        """The programs of this run but `apart`, or nothing when this look proves nothing. With
+        `ends` each of them gets the end in the moment in which it is found."""
         everybody = _everybody()
         self._strangers.intersection_update(everybody)
         self._ended.intersection_update(everybody)
@@ -213,6 +215,8 @@ class Marks:
                 self._strangers.add(pid)
             elif (member := self._of_the_run(pid)) is not None:
                 found.append(member)
+                if ends:
+                    member.end()
             elif _may_write(pid, self.member) is False and _is_there(pid):
                 self._strangers.add(pid)
             elif pid not in self._ended:
@@ -233,15 +237,15 @@ class Marks:
             time.sleep(LOOK_S)
         raise CoreError("ERR_LEFT", "nobody can say whether a program of the run is still there")
 
-    def end(self) -> list[Member]:
-        """For a run whose first program is gone. Says who is still there after all."""
-        for _ in range(MOST_ENDS):
-            found = self.left()
-            for one in set(found) & set(self.look() or ()):
-                one.end()
-            if not found:
-                break
-        return self.left()
+    def end(self, apart: int = 0) -> list[Member]:
+        """What the first program of the run could not end, or nobody else can when that one is
+        gone. Without a pause: only so it catches one that is another process all the time. Says who
+        is still there after all."""
+        until = time.monotonic() + ENDS_S
+        while time.monotonic() < until:
+            if self.look(apart, ends=True) == []:
+                return []
+        return self.left(apart)
 
 
 def _is_there(pid: int) -> bool:
@@ -254,8 +258,8 @@ def _is_there(pid: int) -> bool:
 
 
 def named(members: list[Member]) -> str:
-    """Their numbers and the names of their files, for a person who wants to end them."""
-    words = ["/bin/ps", "-o", "pid=,comm=", "-p", ",".join(str(one.pid) for one in members)]
-    done = subprocess.run(words, env={"LC_ALL": "C"}, capture_output=True, text=True, check=False)
-    lines = [line.split(maxsplit=1) for line in done.stdout.splitlines()]
-    return ", ".join(f"{pid} ({Path(name).name})" for pid, name in lines) or "one that has ended"
+    """Their numbers and the names of their files, for a person who wants to end them. The system is
+    asked without a program: those of the run may have taken every place."""
+    files = {one.pid: program_file(PROC, one.pid) for one in members}
+    known = [f"{pid} ({Path(file).name})" for pid, file in files.items() if file]
+    return ", ".join(known) or "one that has ended"

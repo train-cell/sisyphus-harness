@@ -41,8 +41,10 @@ def test_only_a_new_program_from_the_folder_is_ours(tmp_path: Path, ending: Exit
     known = process_table()
     assert before in known
     new = started(ending, [str(ours / "program"), waits], tmp_path)
-    # The same program from a folder whose name only begins like ours.
-    beside = started(ending, [str(other / "program"), waits], tmp_path)
+    # The same program from a folder whose name only begins like ours. It has one name, unlike the
+    # one below that is linked.
+    shutil.copy2(code, other / "alone")
+    beside = started(ending, [str(other / "alone"), waits], tmp_path)
     # A person who looks around in the folder, and one who has a file of it open.
     looking = started(ending, ["/bin/cat"], ours)
     # A program from outside that has a second name in the folder.

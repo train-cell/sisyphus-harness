@@ -29,6 +29,7 @@ from harness_eval.core.tests import (
     SAYS_NO,
     SCRIPT,
     Results,
+    Why,
     file_of,
     language_of,
     run_tests,
@@ -209,7 +210,11 @@ _TEXTS: Final = {SCRIPT: _in_typescript, PYTHON: _in_python, RUST: _in_rust}
 
 
 def judged(
-    stand: Stand, files: Collection[str], code: Change, left: Callable[[], float]
+    stand: Stand,
+    files: Collection[str],
+    code: Change,
+    left: Callable[[], float],
+    why: Why | None = None,
 ) -> Results:
     """The tests of these files on code of a change, with the witnesses beside them."""
     if not files:
@@ -217,7 +222,7 @@ def judged(
     beside = witnesses(stand, files, code)
     stand.write(beside.files)
     try:
-        found = run_tests(stand.wall, stand.tree, [*files, *beside.files], left())
+        found = run_tests(stand.wall, stand.tree, [*files, *beside.files], left(), why)
     finally:
         stand.write(dict.fromkeys(beside.files))
     return beside.believe(found)

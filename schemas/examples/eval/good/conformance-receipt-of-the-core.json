@@ -15,6 +15,15 @@
       "crates/harness-kernel/tests/sockets.rs::a_port_is_open",
       "packages/cli/test/demo.test.ts::(no result)"
     ],
+    "not_noticed": [
+      "packages/context/src/slots/share.ts:7: total > 0 => total >= 0"
+    ],
+    "known_before": {
+      "mistakes": 10,
+      "test_files": [
+        "packages/context/test/slots/steps.test.ts"
+      ]
+    },
     "not_run": [
       {
         "language": "python",

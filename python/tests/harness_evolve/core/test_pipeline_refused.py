@@ -147,3 +147,64 @@ def test_an_author_that_fails_has_cost_what_nobody_knows(bench: CoreBench) -> No
     made = refused(bench, used=0, steps=1, unknown=int(most.number))
     assert made.code == "unfit"
     assert "το μοντέλο δεν απαντά" in made.reason
+
+
+def test_nobody_is_paid_while_the_person_has_work_there_that_is_in_no_commit(
+    bench: CoreBench,
+) -> None:
+    """The kernel takes a change only of what stands in the checkout. The author starts from the
+    last commit, so what it writes could never be proposed."""
+    code = bench.checkout.root / share.CODE
+    beside = bench.checkout.root / "docs" / "δικό-μου.md"
+
+    before = used_tokens(bench.desk), runs_of(bench.desk)
+
+    def edited() -> None:
+        code.write_text(f"{share.FAULTY}// δικό μου\n", encoding="utf-8")
+
+    def linked() -> None:
+        code.unlink()
+        code.symlink_to("/etc/hosts")
+
+    for does in (edited, code.unlink, linked, lambda: code.chmod(0o755)):
+        does()
+        try:
+            made = bench.propose()
+        finally:
+            code.unlink(missing_ok=True)
+            code.write_text(share.FAULTY, encoding="utf-8")
+        assert isinstance(made, NoProposal)
+        assert made.code == "held"
+        assert share.CODE in made.reason
+        assert (bench.asked(), used_tokens(bench.desk), runs_of(bench.desk)) == ([], *before)
+    # Work in another place is no reason to wait.
+    beside.write_text("σημείωση\n", encoding="utf-8")
+    try:
+        bench.writes(tests={"files": {}})
+        made = bench.propose()
+    finally:
+        beside.unlink()
+    assert isinstance(made, NoProposal)
+    assert (made.code, len(bench.asked())) == ("unfit", 1)
+
+
+def test_never_the_same_case_again_and_again(bench: CoreBench) -> None:
+    """At most three attempts for a case and a day between two of the same part (plan §10.6), also
+    when the author has written nothing of use. Nobody is asked and paid after that."""
+    desk = bench.desk
+    bench.writes(tests={"files": {}})
+    # Each smaller change for this case was an attempt too.
+    before = len(desk.candidates())
+    for limits, answers in [
+        ({"cooldown_hours": 0, "max_per_cluster": before + 2}, ["unfit", "unfit", "rests"]),
+        ({"cooldown_hours": 24, "max_per_cluster": 20}, ["rests"]),
+    ]:
+        desk.limits(**limits, max_per_day=20)
+        for answer in answers:
+            asked, used = len(bench.asked()), used_tokens(desk)
+            made = bench.propose()
+            assert isinstance(made, NoProposal)
+            assert made.code == answer, made
+            is_asked = answer == "unfit"
+            assert len(bench.asked()) == asked + is_asked
+            assert used_tokens(desk) == used + 900 * is_asked

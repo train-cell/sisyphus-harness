@@ -5,8 +5,9 @@
 mod common;
 
 use common::candidates::{wish, written};
+use common::devices::{connect, pair_with};
 use common::evolving::{Lab, NIGHT, code_of};
-use common::machine::ok;
+use common::machine::{ok, refused};
 use harness_ledger::evolution::conformance;
 use serde_json::{Value, json};
 use std::fs;
@@ -18,6 +19,7 @@ const OLD: &str = "export const share = 1;\n";
 const NEW: &str = "export const share = 2;\n";
 const PROOF: &str = "// a test\n";
 const SHADOW: &str = "promotion.start_shadow";
+const UNDO: &str = "promotion.roll_back";
 const DAY_MS: i64 = 86_400_000;
 
 type File<'a> = (&'a str, &'a str);
@@ -82,6 +84,11 @@ fn merges(lab: &Lab) {
     writes(lab, TEST, PROOF);
 }
 
+fn takes_out(lab: &Lab) {
+    writes(lab, CODE, OLD);
+    fs::remove_file(lab.checkout.root.join(TEST)).unwrap();
+}
+
 #[test]
 fn a_merged_change_is_in_use_and_one_that_is_taken_out_again_is_not() {
     let mut lab = Lab::new();
@@ -104,16 +111,73 @@ fn a_merged_change_is_in_use_and_one_that_is_taken_out_again_is_not() {
     // The next change of the same package begins from what stands there now.
     assert_eq!(lab.step(SHADOW, "cand-1")["status"], "promoted");
 
-    let refused = lab.undo("cand-1", json!({}));
-    assert_eq!(code_of(&refused), "ERR_OWNER_MERGES");
-    assert_eq!(lab.status("cand-1"), "promoted");
-    writes(&lab, CODE, OLD);
-    fs::remove_file(lab.checkout.root.join(TEST)).unwrap();
+    // As it was merged, and changed once more since: then nobody can say whether it is still in it.
+    for (code, why) in [
+        (NEW, "this change is in the code"),
+        (
+            "export const share = 3;\n",
+            "has moved on since this change",
+        ),
+    ] {
+        writes(&lab, CODE, code);
+        let refused = lab.undo("cand-1", json!({}));
+        assert_eq!(code_of(&refused), "ERR_OWNER_MERGES");
+        let said = refused["error"]["message"].as_str().unwrap();
+        assert!(said.contains(why), "{said}");
+        assert_eq!(lab.status("cand-1"), "promoted");
+    }
+    takes_out(&lab);
     let story = lab.undo("cand-1", json!({}))["result"].clone();
     assert_eq!(
         (&story["status"], &story["reason"]),
         (&json!("rolled_back"), &json!("Δεν μου άρεσε"))
     );
+}
+
+/// The person has merged it, and no step has seen that yet. Taken back now, the record would say that a change is gone that is in the program.
+#[test]
+fn a_change_that_stands_in_the_code_is_not_taken_back_in_the_record_alone() {
+    let mut lab = Lab::new();
+    waits_for_its_person(&mut lab, "cand-1");
+    for status in ["awaiting_approval", "approved"] {
+        if status == "approved" {
+            lab.approve("cand-1");
+        }
+        merges(&lab);
+        let refused = lab.undo("cand-1", json!({}));
+        assert_eq!(code_of(&refused), "ERR_OWNER_MERGES", "{refused}");
+        assert_eq!(lab.status("cand-1"), status);
+        takes_out(&lab);
+    }
+    let story = lab.undo("cand-1", json!({}))["result"].clone();
+    assert_eq!(story["status"], "rolled_back", "{story}");
+}
+
+/// A device that acts for the owner decides other changes (decision D67). One of the core it neither lets in nor takes back: not while the change
+/// waits, not when its person has merged it, and not when the code is again as it was.
+#[test]
+fn a_device_neither_answers_a_change_of_the_core_nor_takes_it_back() {
+    let mut lab = Lab::new();
+    waits_for_its_person(&mut lab, "cand-1");
+    let for_owner = json!({"acts_for_owner": true});
+    let (_, token) = pair_with(&lab.home, "Το κινητό μου", for_owner);
+    let mut device = connect(&lab.home, &token);
+    let undo = || json!({"candidate_id": "cand-1", "reason": "Όχι"});
+    let yes = json!({"candidate_id": "cand-1", "candidate_sha256": lab.wished("cand-1")});
+
+    let asked = lab.step_refused("promotion.ask_owner", "cand-1");
+    assert_eq!(asked, "ERR_OWNER_MERGES");
+    assert_eq!(refused(&mut device, "promotion.approve", yes), "ERR_DENIED");
+    assert_eq!(refused(&mut device, UNDO, undo()), "ERR_OWNER_MERGES");
+    assert_eq!(lab.status("cand-1"), "awaiting_approval");
+
+    lab.approve("cand-1");
+    merges(&lab);
+    assert_eq!(lab.step(SHADOW, "cand-1")["status"], "promoted");
+    assert_eq!(refused(&mut device, UNDO, undo()), "ERR_OWNER_MERGES");
+    takes_out(&lab);
+    assert_eq!(refused(&mut device, UNDO, undo()), "ERR_OWNER_MERGES");
+    assert_eq!(lab.status("cand-1"), "promoted");
 }
 
 /// The last good state and the conversations that go on know the parts of the store. The program itself has no version there that anybody could go
@@ -186,9 +250,29 @@ fn a_forged_word_of_the_gate_merges_nothing() {
     let mut lab = Lab::new();
     waits_for_its_person(&mut lab, "cand-1");
     lab.approve("cand-1");
-    lab.any_sql("UPDATE rollouts SET approval_mark = 'x' WHERE candidate_id = 'cand-1'");
     merges(&lab);
-    assert_eq!(lab.step_refused(SHADOW, "cand-1"), "ERR_APPROVAL_TAMPERED");
+    // The word of the gate itself, and the yes of the owner to it. Each has a mark of its own.
+    for (table, mark) in [
+        ("gate_decisions", "decision_mark"),
+        ("rollouts", "approval_mark"),
+    ] {
+        let good = lab.word(&format!(
+            "SELECT {mark} FROM {table} WHERE candidate_id = 'cand-1'"
+        ));
+        let writes = |lab: &Lab, text: &str| {
+            lab.any_sql(&format!(
+                "UPDATE {table} SET {mark} = '{text}' WHERE candidate_id = 'cand-1'"
+            ));
+        };
+        writes(&lab, "x");
+        assert_eq!(
+            lab.step_refused(SHADOW, "cand-1"),
+            "ERR_APPROVAL_TAMPERED",
+            "{table}"
+        );
+        writes(&lab, &good);
+    }
     let told: Value = lab.story("cand-1");
     assert_eq!(told["status"], "approved");
+    assert_eq!(lab.step(SHADOW, "cand-1")["status"], "promoted");
 }

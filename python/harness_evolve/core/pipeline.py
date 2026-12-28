@@ -19,9 +19,11 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.core.check import is_refusal
-from harness_eval.core.objects import PROGRAM, Git
+from harness_eval.core.errors import CoreError
+from harness_eval.core.objects import PROGRAM, Git, Tree
 from harness_eval.core.room import Stand
-from harness_eval.core.tests import PASSED, Results, language_of, run_tests
+from harness_eval.core.tests import PASSED, Results, Why, because, language_of, run_tests
+from harness_eval.core.tree import entry_of
 from harness_eval.gate.policy import load as load_policy
 from harness_memory.distill.author import NOT_STARTED, Written
 from harness_memory.errors import MemoryFailure
@@ -53,7 +55,7 @@ from harness_evolve.propose.proposal import NoProposal, Proposal, Proposer, none
 from harness_evolve.propose.runs import SESSION, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial
-from harness_evolve.propose.words import LOST
+from harness_evolve.propose.words import LOST, NOT_COMMITTED
 from harness_evolve.propose.writer import Model
 from harness_evolve.suites import ROOT
 
@@ -122,6 +124,11 @@ class CorePipeline:
             if problem.code != RING0:
                 raise
             return none_for(case, "ring0", problem.message)
+        # The kernel takes only a change of what stands in the checkout, and says so when the author
+        # has been paid.
+        if other := [path for path in files if not _stands(self._checkout / path, base, path)]:
+            why = say(NOT_COMMITTED, case.language).format(files=_listed(other))
+            return none_for(case, "held", why)
         blobs = dict(git.blobs({base[path].blob for path in files}))
         old = {path: blobs[base[path].blob] for path in files}
         runs = frozenset(path for path in files if base[path].mode == PROGRAM)
@@ -210,8 +217,9 @@ class CorePipeline:
             text = f"a change has one to {MOST_CODE} files, and at most {MOST_LINES} lines"
             raise EvolveFailure(UNFIT, text)
         stand.write(code)
-        results = self._results(stand, proofs)
-        if wrong := [test for test, how in results.items() if how != PASSED]:
+        why: Why = {}
+        results = self._results(stand, proofs, why)
+        if wrong := [f"{test}{because(why, test)}" for test in results if results[test] != PASSED]:
             raise EvolveFailure(UNFIT, f"these tests do not pass with the change: {_listed(wrong)}")
         if (count := sum(map(is_refusal, results))) < self._negative:
             text = f"{self._negative} tests of what is refused are wanted, and there are {count}"
@@ -228,12 +236,20 @@ class CorePipeline:
         return Written(text, written.tokens, written.cost_usd)
 
     @staticmethod
-    def _results(stand: Stand, proofs: Files) -> Results:
+    def _results(stand: Stand, proofs: Files, why: Why | None = None) -> Results:
         """The new tests, behind the wall of the judge."""
         files = sorted(path for path in proofs if language_of(path) is not None)
         if not files:
             raise EvolveFailure(UNFIT, "no file of the tests has a test in it")
-        return run_tests(stand.wall, stand.tree, files, TESTS_S)
+        return run_tests(stand.wall, stand.tree, files, TESTS_S, why)
+
+
+def _stands(place: Path, base: Tree, path: str) -> bool:
+    """Whether a file of the commit is in the checkout, and nothing else in its place."""
+    try:
+        return entry_of(place, base[path].blob) == base[path]
+    except (CoreError, OSError):
+        return False
 
 
 def open_runs(system: KernelClient) -> set[str]:

@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
 import {
   type Student,
   strong,
@@ -20,6 +21,7 @@ import {
   tasksOf,
 } from "../../../packages/cli/test/support/student.ts";
 import { asked, toItsEnd } from "../e6/played.ts";
+import { inItsTurn } from "../e6/turn.ts";
 import { ExperimentError } from "../lib/errors.ts";
 import { writeConfig } from "../lib/home.ts";
 import { runCommand } from "../lib/product.ts";
@@ -29,6 +31,9 @@ const MODEL = "able-author";
 const NAME = `here/${MODEL}`;
 /** What a played answer of the other author counts as. */
 const LETTERS_IN_A_TOKEN = 4;
+/** So long the exam waits for its turn: the scenarios of the suite begin at the same moment, and only one of them measures a model at a time. */
+const WAITS_MS = 7_200_000;
+const PAUSE_MS = 3_000;
 
 /** What the author writes against one mistake: whole files, by their paths. `needs`: words without which it does not know what is meant. */
 interface Written {
@@ -58,7 +63,10 @@ await toItsEnd("author", async (opened, signal) => {
     const place = mkdtempSync(join(tmpdir(), "t-"));
     opened.push(async () => rmSync(place, { recursive: true, force: true }));
     const words = ["bench", "model", NAME, "--now", "--json"];
-    const { exit, notes, out } = await runCommand(words, { goal: "", env, cwd: place, signal });
+    const say = (text: string) => process.stderr.write(`author: ${text}\n`);
+    const turn = { until: performance.now() + WAITS_MS, pauseMs: PAUSE_MS, signal, say };
+    const ask = () => runCommand(words, { goal: "", env, cwd: place, signal });
+    const { exit, notes, out } = await inItsTurn(ask, turn);
     if (exit !== 0) throw new ExperimentError("ERR_PRODUCT", `bench (exit ${exit}): ${notes}`);
     process.stdout.write(out);
     return;

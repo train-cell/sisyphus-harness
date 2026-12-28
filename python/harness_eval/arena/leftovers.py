@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness_eval.arena import processes
-from harness_eval.arena.bare_table import is_in_environment, open_names
+from harness_eval.arena.bare_table import is_in_environment, open_names, program_file
 from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.processes import (
     Identity,
@@ -162,7 +162,7 @@ def programs_in(folder: Path, known: Table) -> tuple[Process, ...]:
         if pid not in known or not same_start(known[pid].started, process.started)
     }
     inside = f"{folder.resolve()}{os.sep}"
-    programs = _program_files(new)
+    programs = {pid: program_file(processes.PROC, pid) for pid in new}
     return tuple(
         new[pid]
         for pid, name in programs.items()
@@ -175,18 +175,6 @@ def _has_one_name(path: str) -> bool:
         return os.lstat(path).st_nlink == 1
     except OSError:
         return False
-
-
-def _program_files(pids: Collection[int]) -> dict[int, str]:
-    """The program file of each one. One that has ended just now, or that belongs to another user,
-    shows none, so nothing is proven of it."""
-    found: dict[int, str] = {}
-    for pid in pids:
-        for kind, name in open_names(processes.PROC, pid):
-            if kind == "program":
-                found[pid] = name
-                break
-    return found
 
 
 def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Process]]:

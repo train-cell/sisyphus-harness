@@ -13,6 +13,7 @@ from harness_eval.core.room import Stand
 from harness_eval.core.tests import (
     BROKEN,
     LEFT_OUT,
+    LOOSE,
     NOT_LOADED,
     PASSED,
     SAYS_NO,
@@ -23,6 +24,7 @@ from tests.harness_eval.core.core_support import Checkout, text
 
 SCRIPT = "packages/context/test/kinds.test.ts"
 NO_SCRIPT = "packages/context/test/nothing.test.ts"
+HOOKS = "packages/context/test/hooks.test.ts"
 PYTHON = "python/tests/test_kinds.py"
 NO_PYTHON = "python/tests/test_nothing.py"
 RUST = "crates/harness-tokenizer/tests/kinds.rs"
@@ -51,7 +53,30 @@ describe("α", () => {
   });
   it("passes", () => expect(1).toBe(1));
   it.skip("is left out", () => {});
+  it("leaves itself out", ({ skip }) => skip());
   it.each(["α", "b > c"])("has an input: %s", () => {});
+  let times = 0;
+  it("passes at the second time", { retry: 2 }, () => {
+    times += 1;
+    expect(times).toBe(2);
+  });
+});
+"""),
+    HOOKS: text("""import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+describe("before", () => {
+  beforeAll(() => {
+    throw new Error("no");
+  });
+  it("never begins", () => {});
+  describe("below", () => {
+    it("never begins", () => {});
+    it.skip("is left out", () => {});
+  });
+});
+describe("after", () => {
+  afterAll(() => expect(1).toBe(2));
+  it("passes", () => {});
 });
 """),
     NO_SCRIPT: text('import "./not-there.ts";\n'),
@@ -82,6 +107,16 @@ def broken():
 
 
 def test_with_a_broken_fixture(broken):
+    pass
+
+
+@pytest.fixture
+def breaks_behind():
+    yield
+    raise OSError("behind the test")
+
+
+def test_before_its_fixture_breaks(breaks_behind):
     pass
 
 
@@ -150,9 +185,23 @@ def test_a_test_of_typescript(stand: Stand) -> None:
         f"{SCRIPT}::α > waits for one that is not there": BROKEN,
         f"{SCRIPT}::α > passes": PASSED,
         f"{SCRIPT}::α > is left out": LEFT_OUT,
+        f"{SCRIPT}::α > leaves itself out": LEFT_OUT,
         f"{SCRIPT}::α > has an input: α": PASSED,
         f"{SCRIPT}::α > has an input: b > c": PASSED,
+        # What it has once said cannot be taken back, not by itself either.
+        f"{SCRIPT}::α > passes at the second time": SAYS_NO,
         f"{NO_SCRIPT}::{NOT_LOADED}": BROKEN,
+    }
+
+
+def test_a_hook_that_fails_takes_its_tests_with_it_and_is_never_silent(stand: Stand) -> None:
+    """vitest leaves the tests out then, or lets them pass, and only the file is red."""
+    assert run_tests(stand.wall, stand.tree, [HOOKS], 300) == {
+        f"{HOOKS}::before > never begins": BROKEN,
+        f"{HOOKS}::before > below > never begins": BROKEN,
+        f"{HOOKS}::before > below > is left out": LEFT_OUT,
+        f"{HOOKS}::after > passes": PASSED,
+        f"{HOOKS}::{LOOSE}": BROKEN,
     }
 
 
@@ -164,6 +213,7 @@ def test_a_test_of_python(stand: Stand) -> None:
         f"{PYTHON}::test_passes[\\u03ac]": PASSED,
         f"{PYTHON}::test_passes[b::c]": PASSED,
         f"{PYTHON}::test_with_a_broken_fixture": BROKEN,
+        f"{PYTHON}::test_before_its_fixture_breaks": BROKEN,
         f"{PYTHON}::test_left_out": LEFT_OUT,
         f"{PYTHON}::test_left_out_too": LEFT_OUT,
         f"{NO_PYTHON}::{NOT_LOADED}": BROKEN,
@@ -195,6 +245,32 @@ it("goes on", () => expect(1).toBe(1));
     found = run_tests(wall, stand.tree, [name], 120)
     assert found == {f"{name}::waits": BROKEN, f"{name}::goes on": PASSED}
     stand.write({name: None})
+
+
+def test_a_test_that_never_comes_back_is_broken_and_takes_no_other_file_with_it(
+    stand: Stand,
+) -> None:
+    """One small mistake in the step of a loop makes such a test. No limit of vitest ends it,
+    because its program never looks at the clock again, and the whole check would wait for hours."""
+    one, other = "packages/context/test/loops.test.ts", "packages/context/test/goes-on.test.ts"
+    loops = """import { it } from "vitest";
+it("comes before it", () => {});
+it("never comes back", () => {
+  for (let at = 0; at < 3; at -= 1);
+});
+it("comes after it", () => {});
+"""
+    ends = 'import { it } from "vitest";\nit("ends", () => {});\n'
+    stand.write({one: text(loops), other: text(ends)})
+    found = run_tests(replace(stand.wall, test_limit_s=2), stand.tree, [one, other], 120)
+    stand.write({one: None, other: None})
+    assert found.pop(f"{one}::comes before it") in (PASSED, BROKEN)
+    assert found == {
+        f"{one}::never comes back": BROKEN,
+        f"{one}::comes after it": BROKEN,
+        f"{one}::{LOOSE}": BROKEN,
+        f"{other}::ends": PASSED,
+    }
 
 
 def test_a_run_without_an_end_is_no_result(stand: Stand) -> None:

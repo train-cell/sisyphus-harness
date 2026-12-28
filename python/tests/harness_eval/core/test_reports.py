@@ -10,6 +10,7 @@ import pytest
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Change, Stand
+from harness_eval.core.talk import Heard
 from harness_eval.core.tests import (
     BROKEN,
     LOOSE,
@@ -19,9 +20,11 @@ from harness_eval.core.tests import (
     Results,
     names_in,
     run_tests,
+    rust_results,
 )
 from tests.harness_eval.core.core_support import Checkout, text
 
+RUST = "crates/a/tests/b.rs"
 # The name of each file says in which order they work: the first letters come first.
 FIRST = "packages/context/test/a-first.test.ts"
 SECOND = "packages/context/test/b-second.test.ts"
@@ -399,3 +402,32 @@ def test_the_tests_inside_of_a_package_of_rust_are_known(stand: Stand) -> None:
     assert found
     assert found == dict.fromkeys(found, PASSED)
     assert names_in(stand.wall, stand.tree, [inside], 900) == found.keys()
+
+
+@pytest.mark.parametrize(
+    ("states", "counts", "code", "is_believed"),
+    [
+        (["ok", "ok"], (2, 0, 0), 0, True),
+        (["ok", "FAILED"], (1, 1, 0), 101, True),
+        (["ok", "ignored"], (1, 0, 1), 0, True),
+        # Something has ended the program behind its last line, or one of the lines is not its own.
+        (["ok", "ok"], (2, 0, 0), 101, False),
+        (["ok", "ok"], (2, 0, 0), 3, False),
+        (["ok", "ok"], (2, 0, 0), None, False),
+        (["ok", "FAILED"], (1, 1, 0), 0, False),
+        (["ok", "ok"], (1, 0, 0), 0, False),
+        (["ok"], (1, 0, 0), 0, False),
+        (["ok", "ok", "ok"], (3, 0, 0), 0, False),
+    ],
+)
+def test_a_report_of_rust_counts_only_when_its_parts_say_the_same(
+    states: list[str], counts: tuple[int, int, int], code: int | None, is_believed: bool
+) -> None:
+    lines = "".join(f"test t{at} ... {state}\n" for at, state in enumerate(states))
+    passed, failed, ignored = counts
+    word = "FAILED" if failed else "ok"
+    said = f"\nrunning 2 tests\n{lines}\ntest result: {word}. {passed} passed; {failed} failed; "
+    said += f"{ignored} ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+    found = rust_results(RUST, Heard(code, said), {})
+    assert (f"{RUST}::{NOT_LOADED}" not in found) is is_believed
+    assert len(found) == (2 if is_believed else 1)
