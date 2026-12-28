@@ -983,7 +983,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
   `undo` takes them back. Another digest than the one that you have read is refused. While learning is off nothing is proposed
-  to you, and `learn yes` says how to switch it on.
+  to you, and `learn yes` says how to switch it on. On a busy computer (another run, short memory, a hot or loaded processor, a low battery) the
+  yes waits up to two minutes and says for what. After that the lesson still waits, and you say the same again later.
 - **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
   home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
   proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the

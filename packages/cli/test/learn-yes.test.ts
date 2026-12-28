@@ -8,6 +8,9 @@ import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import type { Invocation } from "../src/command.ts";
+import { proposalOf } from "../src/commands/learn.ts";
+import { batteryOf } from "./support/battery.ts";
 import {
   answering,
   corrects,
@@ -197,6 +200,43 @@ describe("a lesson counts from its yes on", () => {
       env: { ...shop.env, ...IN_GREEK.env },
     });
     expect(out).toContain("`pnpm`");
+  });
+
+  // Seen live on 2026-12-28: the yes was refused with `No trial is allowed now: background work waits: load`.
+  it("a yes on a busy computer waits, says for what, and goes on by itself", async () => {
+    const words = await waits(IN_GREEK);
+    await batteryOf(shop.at, 7);
+    const at = new Terminal(shop, { words: ["learn", "yes", ...words], env: IN_GREEK.env });
+    open.push(at);
+    await at.sees("Περιμένω, γιατί η μπαταρία είναι χαμηλά.", MOST);
+    expect(at.text).not.toContain(IN_GREEK.ask);
+    await batteryOf(shop.at, 90);
+    await at.sees(IN_GREEK.ask, MOST);
+    at.type("ναι", KEY.enter);
+    await at.ended;
+    expect(at.text).not.toContain("ERR_");
+    expect(await hasLessonNow(shop, "pnpm")).toBe(true);
+  });
+
+  it("a yes waits only so long, and then the lesson is still there", async () => {
+    const [artifact, digest] = await waits(IN_ENGLISH);
+    await batteryOf(shop.at, 7);
+    const notes: string[] = [];
+    const invocation = {
+      io: { env: { ...shop.env, ...IN_ENGLISH.env }, interrupted: new AbortController().signal },
+      kernel: { appHome: shop.at.home, owner: async () => shop.at.owner },
+      output: { note: (text: string) => notes.push(text) },
+    } as unknown as Invocation;
+    await expect(proposalOf(invocation, artifact, digest, 300)).rejects.toThrow(
+      "The computer has no room for it now: the battery is low. The lesson waits, so say the same again later.",
+    );
+    expect(notes).toEqual([
+      "Waiting, because the battery is low. Ctrl-C stops only the waiting, and the lesson stays.",
+    ]);
+    await batteryOf(shop.at, 90);
+    expect((await proposalOf(invocation, artifact, digest, 300)).candidate.candidate_sha256).toBe(
+      digest,
+    );
   });
 
   it("two that say yes at once bring it into use once, and none of them hears an error", async () => {

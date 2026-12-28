@@ -71,6 +71,9 @@ const GREEK_REASONS: Reasons = {
 };
 const inWords = (reasons: readonly string[], words: Reasons): string =>
   reasons.map((why) => words[why] ?? why).join(", ");
+/** Why background work waits, for a sentence with `because`. */
+export const roomIn = (reasons: readonly string[], language: "el" | "en"): string =>
+  inWords(reasons, language === "el" ? GREEK_REASONS : REASONS);
 
 export const ENGLISH: DaemonWords = {
   started: (pid) => `The lasting program started (pid ${pid}).`,
