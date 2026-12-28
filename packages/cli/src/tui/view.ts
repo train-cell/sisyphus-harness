@@ -83,6 +83,12 @@ export interface Spent {
   isCounted: boolean;
 }
 
+/** An agent whose lines the person reads in the place of these, and what it is called here. */
+export interface LookedInto {
+  readonly name: string;
+  readonly view: View;
+}
+
 export interface NewRunInView {
   readonly runId: string;
   /** Null when the words are on the screen already. */
@@ -178,6 +184,13 @@ export class View {
       const next = nextStep(receipt.state_reason, this.language);
       if (next !== null) this.#say("quiet", next);
     }
+    this.onChange();
+  }
+
+  /** The agent into which the person looks now. The conversation goes on meanwhile. */
+  inside: LookedInto | null = null;
+  looksInto(agent: LookedInto | null): void {
+    this.inside = agent;
     this.onChange();
   }
 

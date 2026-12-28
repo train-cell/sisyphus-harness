@@ -582,6 +582,11 @@ sisyphus external off claude
 
 `inspect RUN` of such a run shows what was started, how it ended, what it has changed and where its words are kept.
 
+**Looking into one.** In the interface `/helpers` lists everybody who works for the task on the screen: the helpers of `tools.helper`, whoever
+does a part, and whoever plans or reviews, each with what it does now. `/helpers 2` shows the lines of the second one while the task goes on.
+Esc leads back and stops nothing, and so do words for the task. With `--plain` its lines come between those of the task, with its name before
+them, and `/helpers off` ends that. You can only look: whoever works for the task hears nothing of you there.
+
 `inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
 way.
 

@@ -29,6 +29,7 @@ import * as acts from "./acts.ts";
 import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { helpers } from "./helpers.ts";
 import { mcp } from "./mcp.ts";
 import { retry, rewindHere } from "./once-again.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
@@ -209,6 +210,12 @@ export const SLASH: readonly Slash[] = [
     takes: RUN,
     summary: "follow a run that works elsewhere, or read again what it did",
     run: (desk, words) => acts.watch(desk, words),
+  },
+  {
+    name: "helpers",
+    takes: "[N | off]",
+    summary: "who else works for this task, and the lines of helper N while the task goes on",
+    run: helpers,
   },
   {
     name: "approve",

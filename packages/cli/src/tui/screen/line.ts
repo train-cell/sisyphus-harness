@@ -32,6 +32,8 @@ export interface KeyMeanings {
   isWorking(): boolean;
   /** Esc or Ctrl-C. False: nothing works that could stop. */
   stop(): boolean;
+  /** Esc, before it stops anything: leaves the lines of a helper. False: the person looks at the task itself. */
+  back?(): boolean;
   /** Words for after the task. */
   queue(text: string): void;
   toggleChanges(): void;
@@ -213,6 +215,12 @@ export class MessageLine implements Component, Focusable {
       return;
     }
     const at = Date.now();
+    if (this.#means.back?.() === true) {
+      // The same press, still held down, does not stop the task.
+      this.#lastStop = { key: data, at };
+      this.#lastEscape = 0;
+      return;
+    }
     // Only an empty line with nothing that works counts: then a second Esc means `/rewind`, and one Esc cancels as before.
     const counts = !this.#means.isWorking() && !this.hasDraft;
     const gap = at - this.#lastEscape;
