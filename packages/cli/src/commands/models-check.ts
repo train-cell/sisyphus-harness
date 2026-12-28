@@ -4,7 +4,7 @@ import { type ConformanceFinding, conformanceOf, type ProviderAdapter } from "@h
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { readModels } from "../models/settings.ts";
+import { MODELS_FILE, readModels } from "../models/settings.ts";
 import { count } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { throughKernel } from "../work/kernel-check.ts";
@@ -36,11 +36,14 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
   const chosen = chooseModel(await readModels(kernel.appHome), given.places[0]);
   const model = await meet(chosen, signal);
   const { name, isLocal, info, provider } = model;
-  // A price says that this server passes the words on to somebody who takes money.
-  const why = isLocal ? (info.price === null ? null : "has a price") : "is not on this computer";
-  if (why !== null)
+  if (!isLocal)
     throw new UsageError(
-      `${name} ${why}, and this asks only a server on this computer that costs nothing. Its first run shows whether it works: ${BRAND.command} run "…" --model ${name} --max-cost 0.50`,
+      `${name} is not on this computer, and this asks only a server on this computer that costs nothing. Its first run shows whether it works: ${BRAND.command} run "…" --model ${name} --max-cost 0.50`,
+    );
+  // A price says that this server passes the words on to somebody who takes money, which cannot be seen from here. No budget is proposed for it.
+  if (info.price !== null)
+    throw new UsageError(
+      `${name} has a price written down, so this check does not ask it: a price says that its server may pass the words on to somebody who takes money. If this server passes nothing on, take the price out of ${MODELS_FILE}`,
     );
   const { secret } = provider;
   if (secret !== null) await mustHaveKey(model, kernel);

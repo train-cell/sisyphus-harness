@@ -30,6 +30,8 @@ It ends with 1 when one of them is ✗, and also when the model has called no to
 as in a run: up to ten minutes until its first word, and up to two between two pieces. It says nothing about how good the model is:
 `sisyphus bench model PROVIDER/MODEL` measures that.
 
+A server on this computer that has a price written down is not asked, and no budget is proposed for it: a price says that its server may pass the words on to somebody who takes money. The check names the file where the price is; take it out there if this server passes nothing on.
+
 When the check says that a call comes as text, the server does not know how this model writes its calls. Ollama needs a model whose page
 names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-tool-choice` with the `--tool-call-parser` of the model.
 
