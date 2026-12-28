@@ -509,4 +509,10 @@ them. All three are in order. The library that speaks with the proxy prints the 
 either, and `a_proxy_that_wants_a_password_gets_the_stored_one_and_nobody_else_sees_it` holds that. The password goes to the proxy itself without
 encryption, because the address of a proxy is `http`. 15 rules were taken out by hand. Two that no test had missed have one now (`15d97d5df`).
 
-**Nobody yet:** `15d97d5df`, tests alone. The second reader was not asked about `b11a5f294` (the scan of a plugin reads the names too) and has not read it.
+**How a call ended, for a hook, and two tests about the key of a collector.** `76f950f36` and `15d97d5df` have a reader of their own, who wrote neither.
+Both are in order. The first adds one optional member to what a hook gets, the same in the three languages, and the kernel does nothing with it. It
+gives no right: the answer of a hook after a call changes nothing. What fills it (`93344398f`, not on the list) cleans the result of credentials
+before a hook hears it. No test held that, and one does now (`863009ead`). The second is two tests and no code. Four rules were taken out by hand (the
+mark of the header, the refusal and its reason when the key cannot be read, and the look at the signs of a key), and each time one of the two turned red.
+
+**Nobody yet:** the second reader was not asked about `b11a5f294` (the scan of a plugin reads the names too) and has not read it.
