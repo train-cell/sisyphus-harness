@@ -471,6 +471,7 @@ With `--no-attachments` that holds for all of them, for a goal that somebody els
 `.pptm`), OpenDocument (`.odt`, `.ods`, `.odp`) and notebooks (`.ipynb`). Pages, sheets, slides and cells have their numbers, and a table is told
 row by row.
 
+- **A document is parsed once per run.** The text of the last four documents, and at most 16 MiB of text, stays in memory for the run, by the bytes of the file. The next page of the same file is given from there, and a file that has changed is read again.
 - **What the eye does not see is named, where it can be found.** In Word and OpenDocument that is hidden, white and tiny text, in Word also
   deleted and moved text, in Excel hidden sheets, rows, columns and values, in PowerPoint hidden slides and shapes. It stands in brackets, such
   as `[hidden: …]`, or behind a name such as `sheet "Q1" (hidden)`. There are more ways to hide words from you, for example behind a picture,

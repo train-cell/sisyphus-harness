@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { documents } from "../src/work/documents.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "../../../..");
@@ -65,5 +66,16 @@ describe("a Word file of the project", () => {
     expect(said.err).toContain("χαλασμένο.docx by its name only: this document cannot be read");
     expect(said.err).not.toContain("a rule closes it");
     expect(heard(server)[0]).toContain("χαλασμένο.docx: this document cannot be read");
+  });
+});
+
+describe("the reader of a run", () => {
+  it("gives the same answer from memory for the same bytes, so a page does not parse the document again", async () => {
+    const reading = documents();
+    if (reading === undefined) throw new Error("the Python of this installation is not here");
+    const bytes = letter();
+    const signal = new AbortController().signal;
+    const first = await reading(bytes, signal);
+    expect(await reading(bytes, signal)).toBe(first);
   });
 });
