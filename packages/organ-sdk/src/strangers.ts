@@ -8,7 +8,8 @@ import { OrganError } from "./errors.ts";
 import { MANIFEST_FILE, sha256Of } from "./files.ts";
 import type { PermissionName } from "./kinds.ts";
 import { loadSource, type OrganManifest, type Plugin } from "./plugin.ts";
-import { refuseFindings, scanValue } from "./scan.ts";
+import { type Finding, refuseFindings, scanValue } from "./scan.ts";
+import { TOOLS_FILE } from "./tools-file.ts";
 
 export type Origin = "human" | "harness" | "imported" | "upstream";
 
@@ -29,11 +30,26 @@ export interface AdmitOptions {
   readonly license?: string;
 }
 
+/**
+ * What the letters of the files do not show: `organ.json`, and the list of tools, whose descriptions and names of arguments a model reads. A list
+ * that is no JSON is refused by the kit.
+ */
+export function unseenIn({ manifest, files }: Pick<Plugin, "manifest" | "files">): Finding[] {
+  const tools = files.find(({ path }) => path === TOOLS_FILE);
+  let listed: unknown = null;
+  try {
+    if (tools !== undefined) listed = JSON.parse(new TextDecoder().decode(tools.bytes));
+  } catch {
+    // intentionally ignored: the kit reads the same text, and says that it is no list
+  }
+  return [...scanValue(MANIFEST_FILE, manifest), ...scanValue(TOOLS_FILE, listed)];
+}
+
 /** Loads a stranger's folder and checks it against the pin. The result approves nothing: no right is granted. */
 export function admitStranger(folder: string, options: AdmitOptions): Admission {
   // The scan and the content checks run inside loadSource, before the pin is compared.
   const plugin = loadSource(folder);
-  refuseFindings(scanValue(MANIFEST_FILE, plugin.manifest));
+  refuseFindings(unseenIn(plugin));
   const license = options.license?.trim() ?? "";
   if (options.origin === "imported" && license === "")
     throw new OrganError(

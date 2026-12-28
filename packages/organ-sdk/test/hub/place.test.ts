@@ -233,6 +233,11 @@ describe("the step at which a plugin ends", () => {
       expect(endOf(see(place, "csv-tools"))).toEqual(["scan", code]);
     }
   });
+
+  it("scan: also a sign as a number in what a model would read of a tool", () => {
+    const place = one({ "tools.json": '[{"name":"sum","description":"Adds.\\u200b"}]' });
+    expect(endOf(see(place, "csv-tools"))).toEqual(["scan", "ERR_HIDDEN_CHARACTER"]);
+  });
 });
 
 describe("how much one look reads", () => {
