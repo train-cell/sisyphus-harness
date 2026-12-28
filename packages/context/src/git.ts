@@ -60,15 +60,18 @@ function commandAt(args: readonly string[]): number {
   return at;
 }
 
+/** Before a command that changes something: the hooks of a repository are programs too, and nobody has allowed them. */
+export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
+
 /**
  * These look into a repository that is a part of this one, with the settings of that one and the programs in them. So only its commit is
- * compared, whatever this repository says about it.
+ * compared, whatever this repository says about it. And when a file has a new time, `diff` writes the index, and a hook hears of that.
  */
 const LOOK_INSIDE: ReadonlySet<string> = new Set(["diff", "status"]);
 function notInside(args: readonly string[]): readonly string[] {
   const after = commandAt(args) + 1;
   return LOOK_INSIDE.has(args[after - 1] ?? "")
-    ? [...args.slice(0, after), "--ignore-submodules=dirty", ...args.slice(after)]
+    ? [...NO_HOOKS, ...args.slice(0, after), "--ignore-submodules=dirty", ...args.slice(after)]
     : args;
 }
 
@@ -77,7 +80,10 @@ const STILL = ["core.fsmonitor=false", "log.showSignature=false", "core.quotePat
   (one) => ["-c", one],
 );
 
-/** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
+/**
+ * Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name, and no hook at a look.
+ * Whoever changes something says `NO_HOOKS` too.
+ */
 export function gitIn(folder: string, { env = {}, ...limits }: GitLimits = {}): GitRunner {
   const git = async (
     args: readonly string[],
@@ -121,6 +127,7 @@ export function gitIn(folder: string, { env = {}, ...limits }: GitLimits = {}): 
 /**
  * The settings of the filters, each with the place where it is set. A filter is a program that `git status` starts. One of them, git-lfs, starts
  * further programs: for each file what `lfs.extension.NAME.clean` and `.smudge` name, and the others here on the way to a file that is missing.
+ * `merge.NAME.driver` starts when two changes of a file are joined.
  */
 const FILTERS = [
   "config",
@@ -130,7 +137,7 @@ const FILTERS = [
   "-z",
   "--get-regexp",
 ].concat(
-  "^(filter\\..*\\.(clean|smudge|process|required)|lfs\\..*\\.(clean|smudge|path)|core\\.(sshcommand|askpass)|credential\\.(.*\\.)?helper)$",
+  "^(filter\\..*\\.(clean|smudge|process|required)|merge\\..*\\.driver|lfs\\..*\\.(clean|smudge|path)|core\\.(sshcommand|askpass)|credential\\.(.*\\.)?helper)$",
 );
 
 /** Git ends with 1 when there is none, and with 128 where there is no repository. The question itself says that then. */
@@ -139,6 +146,9 @@ function nothingSet(error: unknown): string {
   if (code === 1 || code === 128) return "";
   throw error;
 }
+
+/** Joins the changes of a file as git itself does it for everybody who has not set up the program that the repository names. */
+const PLAIN_MERGE = "git merge-file --marker-size=%L -- %A %O %B";
 
 /**
  * Switches the filters off that the repository itself brings, by the environment, because their names may have any sign in
@@ -150,17 +160,25 @@ function withoutFilters(settings: string): Record<string, string> {
   const found = parts.flatMap((name, at) => (at % 2 === 1 ? [{ name, scope: parts[at - 1] }] : []));
   const own = found.filter(({ scope }) => scope === "local" || scope === "worktree");
   const off = own.some(({ name }) => /^lfs\..*\.(?:clean|smudge)$/u.test(name)) ? found : own;
-  const names = off.flatMap(({ name }) => (name.startsWith("filter.") ? [name] : []));
+  const joins = own.filter(({ name }) => name.startsWith("merge."));
+  const values = [
+    ...off
+      .filter(({ name }) => name.startsWith("filter."))
+      .map(({ name }) => [name, whenOff(name)]),
+    ...joins.map(({ name }) => [name, PLAIN_MERGE]),
+  ];
   // The person can have given settings in the same way.
   const theirs = Number(process.env.GIT_CONFIG_COUNT) || 0;
-  const env: Record<string, string> = { GIT_CONFIG_COUNT: `${theirs + names.length}` };
-  if (own.some(({ name }) => !name.startsWith("filter."))) env.GIT_LFS_SKIP_SMUDGE = "1";
-  for (const [at, name] of names.entries()) {
+  const env: Record<string, string> = { GIT_CONFIG_COUNT: `${theirs + values.length}` };
+  if (own.some(({ name }) => !/^(?:filter|merge)\./u.test(name))) env.GIT_LFS_SKIP_SMUDGE = "1";
+  for (const [at, [name = "", value = ""]] of values.entries()) {
     env[`GIT_CONFIG_KEY_${theirs + at}`] = name;
-    env[`GIT_CONFIG_VALUE_${theirs + at}`] = name.endsWith(".required") ? "false" : "";
+    env[`GIT_CONFIG_VALUE_${theirs + at}`] = value;
   }
   return env;
 }
+
+const whenOff = (name: string): string => (name.endsWith(".required") ? "false" : "");
 
 /** The environment without what names another repository, for example inside of a hook of git. */
 function outside(): NodeJS.ProcessEnv {
