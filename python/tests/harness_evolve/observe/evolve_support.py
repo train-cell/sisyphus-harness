@@ -56,6 +56,8 @@ class Task:
     answered: int = 0
     # What the worker says that it used. None: it says nothing.
     used: Json | None = None
+    # When it ended. A case counts for 30 days from here, so a test that moves its clock says it.
+    ended_utc: str = "2026-12-23T18:00:01.000Z"
 
 
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
@@ -207,7 +209,7 @@ def receipt_of(run_id: str, task: Task) -> Json:
         "approvals": [],
         "outstanding_effects": [],
         "started_utc": "2026-12-23T18:00:00.000Z",
-        "finished_utc": "2026-12-23T18:00:01.000Z",
+        "finished_utc": task.ended_utc,
         "usage": {
             "input_uncached_tokens": task.tokens,
             "input_cached_tokens": None if task.tokens is None else 0,

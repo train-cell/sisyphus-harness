@@ -9,15 +9,17 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from harness_evolve.clock import utc_text
 from harness_evolve.night import hands_in
 from harness_evolve.night.book import Book
 from harness_evolve.night.words import said
+from harness_evolve.observe.cases import open_cases
 from harness_evolve.observe.reproduce import reproduce
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.runs import asks_for, run_of, works_of
 from harness_evolve.propose.writer import Model
 from harness_protocol.client import KernelError
-from tests.harness_evolve.night.night_support import DAY, Nights, day_after, nights, stop
+from tests.harness_evolve.night.night_support import DAY, LOST, Nights, day_after, nights, stop
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import (
     a_case,
@@ -300,7 +302,8 @@ def test_after_a_month_that_did_not_pay_no_night_begins_something_new(
     assert isinstance(before, Proposal), before
     desk.clock.advance(timedelta(days=3))
     clock.write_text(json.dumps(32 * a_day))
-    nights.went_wrong()
+    nights.went_wrong(task=replace(LOST, ended_utc=utc_text(desk.clock.now())))
+    assert len(open_cases(desk.system, desk.clock).cases) == 1
     # Nobody has asked for a trial since the month was over, so the kernel has begun no pause yet.
     assert desk.system.call("promotion.accounts", {"limit": 1})["pause"] is None
     told = nights.inside().go()

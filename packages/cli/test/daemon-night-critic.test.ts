@@ -27,6 +27,8 @@ let answers: number;
 /** Where the server hands its work on to, as Ollama says it, and where it sends whoever asks for an answer. */
 let remote: string | null;
 let elsewhere: string | null;
+/** With what it answers whoever asks for an answer, when it is broken. */
+let refuses: number | null;
 
 beforeAll(async () => {
   const details = { quantization_level: "Q4_K_M" };
@@ -40,6 +42,11 @@ beforeAll(async () => {
     request.resume();
     if (request.url === "/v1/chat/completions") {
       answers += 1;
+      if (refuses !== null) {
+        response.writeHead(refuses, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { message: "out of memory" } }));
+        return;
+      }
       if (elsewhere !== null) {
         response.writeHead(307, { location: `${elsewhere}/v1/chat/completions` });
         response.end();
@@ -66,6 +73,7 @@ beforeEach(async () => {
   answers = 0;
   remote = null;
   elsewhere = null;
+  refuses = null;
   shop = await Workshop.open();
   execFileSync(
     join(ROOT, ".venv/bin/python"),
@@ -221,6 +229,20 @@ describe("a model that is not where it was", () => {
     });
     expect(answers).toBe(0);
   });
+
+  // By this number the night knows that it was the server and not the part (`NO_ANSWER` in `python/harness_evolve/night/night.py`).
+  it.each([500, 404])(
+    "and answers only with the error %d ends the arm with 6 and without an answer",
+    async (code) => {
+      withPrice(null);
+      const before = (await hands()).hands[0] ?? expect.unreachable("it is here");
+      refuses = code;
+      const done = await attempt(before.arm.command as string[]);
+      expect(answers).toBeGreaterThan(0);
+      expect([done.exit, done.out], done.err).toEqual([6, ""]);
+    },
+    180_000,
+  );
 
   it("and sends its guests on to another address is followed by nobody", async () => {
     withPrice(null);
