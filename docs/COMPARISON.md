@@ -15,7 +15,7 @@ change every week. No program was measured against another one here, so nothing 
   work with a model on your own computer or in Greek, and when a program that improves itself should have to prove it first.
 
 **In numbers.** The features of the others, as their pages and release notes tell them, fill 584 rows, and one feature can stand in the rows of several programs. On 2026-12-28 Sisyphus had
-448 of them and 73 in part; 13 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
+449 of them and 73 in part; 12 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
 good it is, and for how long the others have had it.
 
 ## What the others do better
@@ -73,7 +73,7 @@ good it is, and for how long the others have had it.
 | Go back, with the files | `rewind RUN --turn N`. It also brings back what commands changed, and can be undone | [Claude Code](https://code.claude.com/docs/en/checkpointing.md), [Hermes](https://hermesagent.com/docs/user-guide/checkpoints-and-rollback), [OpenCode](https://opencode.ai/docs/snapshots) |
 | Go on until something is true | `run --until`, `/goal` | [Claude Code](https://code.claude.com/docs/en/goal.md) |
 | Several agents on one task | `--split`, `--part`, `--script`. The one that leads puts their work together, and they do not talk with each other. The terminal and the page of the run show what each one does and costs | [Claude Code](https://code.claude.com/docs/en/agent-teams.md), where they do, and [Hermes](https://hermesagent.com/docs/user-guide/features/delegation) |
-| Work by the clock | `cron task` ([CRON](guides/CRON.md)). The computer has to be awake | [Claude Code](https://code.claude.com/docs/en/scheduled-tasks.md), [Codex](https://learn.chatgpt.com/docs/automations.md), [Hermes](https://hermesagent.com/docs/user-guide/features/cron) |
+| Work by the clock | `cron task`, and `cron command` for one command without a model ([CRON](guides/CRON.md)). The computer has to be awake | [Claude Code](https://code.claude.com/docs/en/scheduled-tasks.md), [Codex](https://learn.chatgpt.com/docs/automations.md), [Hermes](https://hermesagent.com/docs/user-guide/features/cron) |
 | A second look at changes | `check-changes`, also for a stack of branches; a file for GitHub and GitLab ([CI](guides/CI.md)) | [Claude Code](https://code.claude.com/docs/en/code-review-local.md), [Codex](https://learn.chatgpt.com/docs/developer-commands.md) |
 | A formatter after each edit | `config/formatters.json` | [OpenCode](https://opencode.ai/docs/formatters) |
 
@@ -143,7 +143,6 @@ Nothing in this list is against a rule of this project. It is not built.
 
 - **Bedrock, Vertex and Foundry**, acting on a page in the browser, a rule about one value of a server's tool, and the newest revision of MCP: all of them stand above.
 - **Several keys for one provider**, so that the next one takes over when one is at its limit. Hermes has [pools of keys](https://hermesagent.com/docs/user-guide/features/credential-pools).
-- **A job that only runs a command**, without a model. Hermes has [such jobs](https://hermesagent.com/docs/guides/cron-script-only). Here a job is a task or a reminder.
 - **Pictures in the terminal.** Crush [draws them](https://github.com/charmbracelet/crush/releases/tag/v1.1.0). Here you see a line with the name, and the page shows the picture.
 - **Diagrams in the terminal.** Pi [draws them](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/CHANGELOG.md). Here only the page does.
 - **An image for Docker** with the program in it. Hermes [has one](https://hermesagent.com/docs/user-guide/docker).

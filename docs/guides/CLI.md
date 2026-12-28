@@ -149,6 +149,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes |
 | `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
 | `cron resume JOB` | lets it run again from now on |

@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { ApprovalQuestion, ContractTypes } from "@harness/protocol";
-import { type Blueprint, blueprintText, parseBlueprint } from "./blueprint.ts";
+import { blueprintText, type JobBlueprint, parseJobBlueprint } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
 import { CRON_PROJECT } from "./execution.ts";
@@ -48,7 +48,7 @@ export interface JobWish {
   readonly text?: string;
   readonly trigger?: Trigger;
   readonly timezone: string;
-  readonly does: Blueprint;
+  readonly does: JobBlueprint;
   readonly quiet_hours?: QuietHours | null;
   readonly missed_run_policy?: ContractTypes["MissedRunPolicy"];
   readonly delivery_channel?: string | null;
@@ -62,7 +62,7 @@ export interface Proposal {
     readonly name: string;
     readonly trigger: Trigger;
     readonly timezone: string;
-    readonly does: Blueprint;
+    readonly does: JobBlueprint;
     readonly quiet_hours: QuietHours | null;
     readonly missed_run_policy: ContractTypes["MissedRunPolicy"];
     readonly delivery_channel: string | null;
@@ -175,6 +175,12 @@ export class CronService {
     run: { readonly run_id: string; readonly lease_epoch: number },
   ): Promise<ApprovalQuestion> {
     this.#refuseJobs();
+    if (proposal.job.does.kind === "person_command")
+      throw new CronError(
+        "ERR_CRON_COMMAND",
+        "only a person at the terminal makes a job that runs a command by itself",
+        "/does/kind",
+      );
     const { run_id, lease_epoch } = run;
     const job = await this.#stored(proposal);
     return this.#call("cron.propose", { run_id, lease_epoch, job });
@@ -358,7 +364,7 @@ export function proposalOf(wish: JobWish, now: number): Proposal {
   const quiet = wish.quiet_hours ?? null;
   if (quiet !== null) checkQuietHours(quiet);
   const { moments, note } = shownMoments(trigger, zone, quiet, now, language);
-  const does = parseBlueprint(wish.does);
+  const does = parseJobBlueprint(wish.does);
   if (note !== null) notes.push(note);
   return {
     job: {

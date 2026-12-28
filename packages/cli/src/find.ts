@@ -84,6 +84,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./commands/cron.ts"),
   ],
   ["cron task", () => import("./commands/cron-task.ts")],
+  ["cron command", () => import("./commands/cron-command.ts")],
   [
     "daemon, daemon start, daemon stop, daemon status, daemon serve",
     () => import("./commands/daemon.ts"),
