@@ -37,7 +37,7 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
 8. **The bundle.** Only after the gate has accepted: `$APP_HOME/store/prs/<candidate>/`.
 9. **You.** `evolve approve CANDIDATE` says yes to exactly this version, and changes nothing in the program. Then you merge the patch. `rollout` finds
    its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no
-   to a change that waits for you, and to one that nobody has tried yet. What the gate has just accepted waits for you as soon as `rollout` has run.
+   to a change that waits for you, and earlier: nobody has tried it yet, its trial is at work, or the gate has just accepted it.
    A paired phone that acts for you can say no to a change that waits for you, with a reason, and that is all. It cannot say yes to a change of
    the program, and it cannot take one back (decision [D67](../DECISIONS.md)). A no gives nobody a right.
 

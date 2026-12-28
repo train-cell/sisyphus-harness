@@ -199,8 +199,7 @@ at the private tasks is still there. It waits until the time of its trial is ove
 
 - let a model be measured for this work (`sisyphus bench model`), or name another one in the file of `--critic`, and start the same `prove`
   again. It goes on where it was, and no attempt is made twice;
-- say no to the change. There is no command for that yet: `sisyphus evolve reject` takes only a change that waits for your yes, and this one is
-  still being tested. There is only the call `promotion.reject` with the key of the owner.
+- say no to the change with `sisyphus evolve reject`. Its trial ends, and what it has not used of its budget goes back.
 
 You cannot say yes in the place of the critic. So a change that is longer than its question may be (60,000 letters with everything around
 it), or that has a file which is no text, waits until its time is over. Then it has had its trial. The limit is set in [`policy/promotion.json`](../../policy/promotion.json) (`critic.most_letters`).
