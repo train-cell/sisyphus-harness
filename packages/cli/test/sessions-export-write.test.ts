@@ -27,9 +27,7 @@ describe("writeNew", () => {
   it("refuses a file that is there, and leaves it as it was", () => {
     const at = join(folder, "there.md");
     writeFileSync(at, "old words");
-    expect(() => writeNew(at, "new words")).toThrow(
-      expect.objectContaining({ code: "EEXIST" }),
-    );
+    expect(() => writeNew(at, "new words")).toThrow(expect.objectContaining({ code: "EEXIST" }));
     expect(readFileSync(at, "utf8")).toBe("old words");
   });
 

@@ -9,7 +9,7 @@ import { boundTo, withBoundThinking } from "../../src/providers/bound.ts";
 import type { Carried } from "../../src/providers/transport.ts";
 import type { ProviderAdapter } from "../../src/providers/types.ts";
 import { claudeServer, type Step, thinkingIn } from "../support/claude-server.ts";
-import { closeRawServers, rawServer, type RawServer } from "../support/raw-server.ts";
+import { closeRawServers, type RawServer, rawServer } from "../support/raw-server.ts";
 import { read, request, testModel } from "../support/replay.ts";
 import { closePlaces, closeTasks, Place, payloads, sharedKernel } from "../support/task.ts";
 import { user } from "../support/worker-extras.ts";
@@ -216,7 +216,10 @@ describe("thinking of a model that binds it to its conversation", () => {
   });
 
   it("does not send thinking behind a message of another speaker that has the same words", () => {
-    const before = withBoundThinking({ messages: [{ role: "user", content: "x" }] }, []).stoodBefore;
+    const before = withBoundThinking(
+      { messages: [{ role: "user", content: "x" }] },
+      [],
+    ).stoodBefore;
     const conversation = [
       {
         role: "assistant",

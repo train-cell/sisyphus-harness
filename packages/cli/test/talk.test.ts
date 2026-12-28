@@ -134,7 +134,10 @@ describe("sessions export", () => {
     const typed = first.slice(0, shared);
     expect(typed.length).toBeGreaterThan(0);
     const ambiguous = await shop.cli(["sessions", "export", typed]);
-    expect([ambiguous.exit, ambiguous.err]).toEqual([2, expect.stringContaining("Type more of it")]);
+    expect([ambiguous.exit, ambiguous.err]).toEqual([
+      2,
+      expect.stringContaining("Type more of it"),
+    ]);
     expect((await shop.cli(["sessions", "export", first])).exit).toBe(0);
   });
 
@@ -168,7 +171,7 @@ describe("sessions export", () => {
     const body = "Αβγδ ".repeat(66_666);
     let parent_entry_id: string | null = null;
     for (let turn = 1; turn <= 8; turn += 1) {
-      const entry = await shop.at.system.call("ledger.append_entry", {
+      const entry: { entry_id: string } = await shop.at.system.call("ledger.append_entry", {
         session_id,
         parent_entry_id,
         turn_index: turn,

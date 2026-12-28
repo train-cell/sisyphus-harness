@@ -7,7 +7,7 @@ import {
   conformanceOf,
 } from "../../src/providers/conformance.ts";
 import type { Carried } from "../../src/providers/transport.ts";
-import type { ProviderAdapter } from "../../src/providers/types.ts";
+import type { ModelInfo, ProviderAdapter } from "../../src/providers/types.ts";
 import {
   closePlayed,
   type Faults,
@@ -263,7 +263,7 @@ it("asks a slow computer for no more than it needs", async () => {
 
 it("asks a model that takes levels with the least of them, as a run asks", async () => {
   const server = await played(ollama);
-  const leveled = { ...model, efforts: ["low", "high", "max"] };
+  const leveled: ModelInfo = { ...model, efforts: ["low", "high", "max"] };
   const found: string[] = [];
   const signal = new AbortController().signal;
   for await (const one of conformanceOf(adapterTo(ollama, server), leveled, signal))
