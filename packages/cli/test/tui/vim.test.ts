@@ -353,6 +353,17 @@ describe("what was pasted", () => {
     expect(editor.getExpandedText()).toBe(`${long} twox`);
   });
 
+  it("is one sign also when it is a picture, so that no half of its mark is left, and can be put elsewhere", () => {
+    const mark = "[picture 1: 40 × 30]";
+    expect(after(`a ${mark} b`, "wx")).toBe("a | b");
+    expect(after(`a ${mark} b`, "wlX")).toBe("a | b");
+    expect(after(`a ${mark} b`, "wdw")).toBe("a |b");
+    expect(after(`a ${mark} b`, "wdwp")).toBe(`a b${mark}| `);
+    expect(after(`a ${mark} b`, "wr.")).toBe("a |. b");
+    expect(after(`a ${mark} b`, "w~")).toBe(`a |${mark} b`);
+    expect(after(`a ${mark} b`, "wdi[")).toBe(`a |${mark} b`);
+  });
+
   it("is no bracket and has no letters for a command", () => {
     type("[a ");
     paste(long);
