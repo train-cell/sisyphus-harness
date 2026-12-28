@@ -13,6 +13,11 @@ export interface KnownProvider {
   readonly secret: string;
   /** Where it says what its models cost. */
   readonly prices: string;
+  /**
+   * Whether its second form, `/v1/responses` (`--form responses`), is offered under this name. Only OpenAI has one: its guide says that some models take tools only
+   * there (GPT-6 Astra, GPT-6.1 Sol). Nobody else is offered it.
+   */
+  readonly responses: boolean;
 }
 
 export const KNOWN_PROVIDERS: readonly KnownProvider[] = [
@@ -22,6 +27,7 @@ export const KNOWN_PROVIDERS: readonly KnownProvider[] = [
     base_url: "https://api.openai.com/v1",
     secret: "openai-key",
     prices: "https://platform.openai.com/docs/pricing",
+    responses: true,
   },
   {
     id: "anthropic",
@@ -29,6 +35,7 @@ export const KNOWN_PROVIDERS: readonly KnownProvider[] = [
     base_url: "https://api.anthropic.com",
     secret: "anthropic-key",
     prices: "https://platform.claude.com/docs/en/about-claude/pricing",
+    responses: false,
   },
   {
     id: "gemini",
@@ -36,6 +43,7 @@ export const KNOWN_PROVIDERS: readonly KnownProvider[] = [
     base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
     secret: "gemini-key",
     prices: "https://ai.google.dev/gemini-api/docs/pricing",
+    responses: false,
   },
   {
     id: "openrouter",
@@ -43,5 +51,6 @@ export const KNOWN_PROVIDERS: readonly KnownProvider[] = [
     base_url: "https://openrouter.ai/api/v1",
     secret: "openrouter-key",
     prices: "https://openrouter.ai/models",
+    responses: false,
   },
 ];
