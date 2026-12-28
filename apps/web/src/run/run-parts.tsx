@@ -18,6 +18,7 @@ import { useDeciding } from "./decide.ts";
 import { Details } from "./details.tsx";
 import { endOf, yoursOf } from "./proof.ts";
 import { Questions } from "./question.tsx";
+import { goneRunOf } from "./states.ts";
 import { useTold } from "./told.ts";
 import { Trouble } from "./trouble.tsx";
 import { Unread } from "./unread.tsx";
@@ -66,7 +67,11 @@ export function useRunParts(given: Given) {
     pending: (
       <>
         <Unread run={run} onBegun={onBegun} />
-        <PendingForRun sessionId={run.session_id} isAtWork={run.receipt === undefined} />
+        <PendingForRun
+          sessionId={run.session_id}
+          isAtWork={run.receipt === undefined}
+          isGone={goneRunOf(view) !== null}
+        />
       </>
     ),
     questions: (
