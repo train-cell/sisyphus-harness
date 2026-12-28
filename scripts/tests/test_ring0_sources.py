@@ -456,3 +456,21 @@ def test_the_tasks_that_the_gate_counts_are_ring0() -> None:
     tasks = {below(path) for suite in OPEN_SUITES for path in (suite / "tasks").rglob("*")}
     assert len(tasks) > 100
     assert free(tasks) == []
+
+
+def test_what_works_before_the_wall_of_a_document_stands_is_ring0() -> None:
+    """The reader of documents puts itself behind its wall. Whatever it has loaded until then works
+    without one, and could leave the wall out. The readers of the formats are not among it."""
+    ask = """import sys
+import harness_documents.__main__
+for name, one in sorted(sys.modules.items()):
+    if name.partition(".")[0] == "harness_documents":
+        print(one.__file__)
+"""
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", ask], capture_output=True, text=True, check=True, cwd="/"
+    )
+    ours = {below(Path(line)) for line in done.stdout.splitlines()}
+    assert "python/harness_documents/wall.py" in ours
+    assert not {"python/harness_documents/pdf.py", "python/harness_documents/reader.py"} & ours
+    assert free(ours) == []
