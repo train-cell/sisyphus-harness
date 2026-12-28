@@ -1,6 +1,6 @@
 /** Public surface of @harness/bff. */
 
-export type { RunCosts } from "./costs.ts";
+export type { CacheMiss, RunCosts } from "./costs.ts";
 export type { ForkPlace, Forks } from "./fork.ts";
 export {
   chooseHomeAddress,

@@ -16,6 +16,21 @@ export interface Share extends Tokens {
   readonly ms: number | null;
 }
 
+/** One request that read less from the cache than the one before it, with what the record knows of what changed in front of it. */
+export interface CacheMiss {
+  readonly turn: number;
+  /** Tokens read from the cache less than for the request before. */
+  readonly fewer: number;
+  readonly causes: readonly (
+    | { readonly kind: "model" | "effort" | "rules" | "tools" | "shorter" }
+    | { readonly kind: "earlier"; readonly message: number }
+  )[];
+  /** False when a part of an earlier request is not known, so the causes may be too few. */
+  readonly complete: boolean;
+  /** The time between the two requests. A fact, never a cause. Null: not known. */
+  readonly paused_ms: number | null;
+}
+
 export interface RunCosts {
   readonly run_id: string;
   /** How many runs are added up: this one and every one that worked for it. */
@@ -31,6 +46,8 @@ export interface RunCosts {
   /** The checks that the harness ran itself, and the time that they took. */
   readonly commands: { readonly count: number; readonly ms: number | null };
   readonly first_word_ms: number | null;
+  /** The requests that read less from the cache than the one before them (plan 7.3). Empty when none did. */
+  readonly misses: readonly CacheMiss[];
   /** Which model was chosen for what, and why. */
   readonly decisions: readonly {
     readonly run_id: string;

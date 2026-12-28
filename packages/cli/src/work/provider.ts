@@ -23,6 +23,7 @@ import {
   MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
+  namedIn,
   type ProviderSettings,
 } from "../models/settings.ts";
 import { count } from "../show/look.ts";
@@ -48,7 +49,8 @@ export interface ChosenModel {
 }
 
 export function chooseModel(file: ModelsFile, wanted: string | undefined): ChosenModel {
-  const name = wanted ?? file.default;
+  // A second name of a model is the model itself: the run keeps the name of the model, not the alias.
+  const name = wanted === undefined ? file.default : namedIn(file, wanted);
   if (name === null) {
     throw new UsageError(
       "no model is chosen yet. See which ones answer here with: models find, and choose one with: models use PROVIDER/MODEL",

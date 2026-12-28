@@ -11,6 +11,7 @@ import {
   findModel,
   isLoopback,
   type ModelsFile,
+  namedIn,
   type ProviderSettings,
   readModels,
 } from "../models/settings.ts";
@@ -68,7 +69,10 @@ ${BRAND.command} flags set tokenizer.calibrated on --model ID`,
   async run({ given, io, output, kernel, look }) {
     const [name] = given.places;
     const settings = await readModels(kernel.appHome);
-    const found = await tokensOf(name === undefined ? settings : only(settings, name), kernel);
+    const found = await tokensOf(
+      name === undefined ? settings : only(settings, namedIn(settings, name)),
+      kernel,
+    );
     output.result({ models: found }, () => tokensText(found, languageOf(io.env), look));
     return EXIT.success;
   },
@@ -83,13 +87,37 @@ export const modelsUse: Command = {
   async run({ given, output, kernel }) {
     const [name = ""] = given.places;
     const settings = await changeModels(kernel, (before) => {
-      if (findModel(before.providers, name) !== null) return { ...before, default: name };
+      // An alias is written as the model it stands for, so the file never names a model by a second name.
+      const target = namedIn(before, name);
+      if (findModel(before.providers, target) !== null) return { ...before, default: target };
       const all = before.providers.flatMap((one) => namesOf(one));
       const near = all.filter((one) => one.toLowerCase().includes(name.toLowerCase())).slice(0, 5);
       const hint = near.length === 0 ? `${BRAND.command} models` : near.join(", ");
       throw new UsageError(`"${name}" is not set up. See: ${hint}`);
     });
     output.result(settings, () => `✓ ${name} works from the next run on`);
+    return EXIT.success;
+  },
+};
+
+export const modelsAlias: Command = {
+  name: "models alias",
+  places: ["NAME", "PROVIDER/MODEL"],
+  options: {},
+  summary: "a second name for a model that is set up",
+  help: `NAME then stands for PROVIDER/MODEL: a run with --model NAME, ${BRAND.command} models use NAME and ${BRAND.command} models tokens NAME.
+A name has small letters, digits, dots and dashes, and no slash. It stands for a model only, never for another name.`,
+  async run({ given, output, kernel }) {
+    const [alias = "", target = ""] = given.places;
+    const settings = await changeModels(kernel, (before) => {
+      if (findModel(before.providers, target) === null)
+        throw new UsageError(`"${target}" is not set up. See: ${BRAND.command} models`);
+      return { ...before, aliases: { ...before.aliases, [alias]: target } };
+    });
+    output.result(
+      { alias, model: target, aliases: settings.aliases ?? {} },
+      () => `✓ ${alias} means ${target}`,
+    );
     return EXIT.success;
   },
 };
@@ -170,7 +198,7 @@ function emptyText({ id, secret }: ProviderSettings, look: Look): string[] {
 }
 
 function settingsText(
-  { default: chosen, providers }: ModelsFile,
+  { default: chosen, providers, aliases = {} }: ModelsFile,
   levels: ReadonlyMap<string, ModelLevel>,
   look: Look,
 ): string {
@@ -192,6 +220,7 @@ function settingsText(
   const empty = providers.filter((one) => one.models.length === 0);
   return [
     ...(rows.length === 0 ? [] : [table(rows, look.width)]),
+    ...Object.entries(aliases).map(([name, target]) => `  ${name} means ${target}`),
     ...empty.flatMap((one) => emptyText(one, look)),
     ...(chosen === null ? ["", `Choose one: ${BRAND.command} models use PROVIDER/MODEL`] : []),
   ].join("\n");

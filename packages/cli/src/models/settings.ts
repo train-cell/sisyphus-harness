@@ -65,9 +65,12 @@ export interface ModelsFile {
   readonly routing: RoutingSettings | null;
   /** Ports of this computer on which model servers usually answer. */
   readonly ask_ports: readonly number[];
+  /** A second name for a model: `name` to `provider/model`. Absent when nobody has written one. */
+  readonly aliases?: Readonly<Record<string, string>>;
 }
 
 export const MODELS_FILE = "config/models.json";
+export const ALIASES_FILE = "config/aliases.json";
 /** Ollama, LM Studio, llama.cpp, and vLLM or oMLX. */
 const USUAL_PORTS = [11434, 1234, 8080, 8000];
 export const NO_MODELS: ModelsFile = {
@@ -103,7 +106,9 @@ export async function readModels(appHome: string): Promise<ModelsFile> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return NO_MODELS;
     throw error;
   }
-  return modelsIn(text);
+  const settings = modelsIn(text);
+  const aliases = await readAliases(appHome, settings.providers);
+  return Object.keys(aliases).length === 0 ? settings : { ...settings, aliases };
 }
 
 type Values = { readonly [name: string]: unknown };
@@ -133,6 +138,64 @@ export function modelsIn(text: string): ModelsFile {
   const routing =
     (file.routing ?? null) === null ? null : routingIn(file.routing, providers, chosen);
   return { default: chosen, providers, routing, ask_ports: ports };
+}
+
+/** A name has no slash: a `provider/model` always has one, so the two can never be the same word. */
+const ALIAS = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/**
+ * The second names of models, from `config/aliases.json`: `{ "name": "provider/model" }`. The kernel does not read this file, so it is
+ * kept out of `config/models.json`, whose keys the kernel refuses when it does not know them. Each name stands for a model that is set up,
+ * and never for another name, so no two can go round in a circle.
+ */
+export function aliasesIn(
+  text: string,
+  providers: readonly ProviderSettings[],
+): Record<string, string> {
+  const wrongAlias = (why: string): UsageError => new UsageError(`${ALIASES_FILE}: ${why}`);
+  let value: unknown;
+  try {
+    value = parseStrict(text);
+  } catch {
+    throw wrongAlias("it is no JSON, or it has a name twice");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw wrongAlias("it is an object from names to models");
+  const out: Record<string, string> = {};
+  for (const [name, target] of Object.entries(value)) {
+    if (!ALIAS.test(name))
+      throw wrongAlias(
+        `${quoted(name)} is no name: small letters, digits, dots and dashes, and no slash`,
+      );
+    if (typeof target !== "string") throw wrongAlias(`${name} is no text`);
+    if (Object.hasOwn(value, target))
+      throw wrongAlias(`${name} names ${quoted(target)}, which is another alias`);
+    if (findModel(providers, target) === null)
+      throw wrongAlias(`${name} names ${quoted(target)}, which is not in the file`);
+    out[name] = target;
+  }
+  return out;
+}
+
+/** The aliases that are written, or none: a missing file has no alias. */
+export async function readAliases(
+  appHome: string,
+  providers: readonly ProviderSettings[],
+): Promise<Record<string, string>> {
+  let text: string;
+  try {
+    text = await readFile(join(appHome, ALIASES_FILE), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
+  }
+  return aliasesIn(text, providers);
+}
+
+/** The `provider/model` that a name stands for: an alias gives its model, and any other name stays as it is. */
+export function namedIn(file: Pick<ModelsFile, "aliases">, name: string): string {
+  const aliases = file.aliases ?? {};
+  return Object.hasOwn(aliases, name) ? (aliases[name] as string) : name;
 }
 
 function routingIn(
