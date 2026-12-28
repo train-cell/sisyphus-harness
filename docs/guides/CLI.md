@@ -898,6 +898,9 @@ Your own table lies in `config/router.json`. It is used as a whole or not at all
 The same table as `config/router-trial.json` is on trial. It decides nothing, and no request is made for it. The record keeps what it would
 have chosen, so that both can be compared later.
 
+A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
+cut to its first 1,024 characters; the cut says so. A second refusal ends the run with the reason `request_too_large`.
+
 ### What a task costs
 
 `sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
@@ -1006,6 +1009,11 @@ result takes the place of the lowered one.
 A profile says how to work with one exact model: the form of its edits, how much it writes, when a conversation is made shorter. Without
 one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
 the model that its server gave.
+
+`parallelism` says how many calls of one answer may run at the same time (1 to 8). Only calls that read anything run side by side; a call
+that changes something waits for everything before it, and a read after it waits for the change. A call that hangs ends at its own time
+limit, and a cancel or the end of the budget starts none of the calls that have not begun yet.
+`retry` says when a refused request is sent again, and `output_limits.max_tool_output_bytes` how much of a tool result the model reads at once.
 
 <!-- check: schema ModelProfile -->
 ```json profiles/qwen3-coder.json

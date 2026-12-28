@@ -23,6 +23,7 @@ import {
   type RetryRule,
   type SharedRetries,
   THINKING_NOT_TAKEN,
+  TOO_LARGE_REASON,
   waitBeforeRetry,
 } from "../retry/policy.ts";
 import type { StreamPiece } from "./ports.ts";
@@ -91,6 +92,11 @@ export interface ModelCall {
   readonly reader?: () => ((piece: StreamPiece) => boolean) | null;
   /** After an answer that a reader has ended, when its use is counted. */
   readonly onStopped?: () => Promise<void>;
+  /**
+   * For a request that the provider says is too large: the messages cut to be sent again, or null when nothing can be cut. It is asked
+   * once per answer; the second refusal ends the attempts.
+   */
+  readonly shorter?: (messages: readonly Message[]) => Message[] | null;
   /** After every attempt, good or bad: its use counts. */
   readonly onAttempt: (done: Attempted) => Promise<void>;
   /** Before the wait. What it writes must be written before the next attempt begins. */
@@ -111,8 +117,9 @@ export function streamAnswer(
   // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
   const before = [...context.messages];
   const work = async () => {
-    const messages = await call.filled(before);
+    let messages = await call.filled(before);
     let started = false;
+    let shortened = false;
     for (let made = 1; ; made += 1) {
       const hasPlace = !signal.aborted && (await call.mayBegin());
       if (!hasPlace || signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
@@ -187,6 +194,15 @@ export function streamAnswer(
       if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
         if (wire.tooLarge) return finish(call, out, withoutContent(last), attempt);
         const failure = classify(attempt, last.errorMessage ?? "", stoodStill);
+        if (failure.reason === TOO_LARGE_REASON && !shortened && call.shorter !== undefined) {
+          const cut = call.shorter(messages);
+          if (cut !== null) {
+            shortened = true;
+            messages = cut;
+            await call.onRetry(failure, made, 0);
+            continue;
+          }
+        }
         const wait = leavesOut(call, failure, messages)
           ? 0
           : waitBeforeRetry(call.rule, failure, made, call.shared, call.random);

@@ -51,6 +51,7 @@ import { RefusedAnswers } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
+import { shortenResults } from "./shorter.ts";
 import {
   type AttemptUse,
   endOfTime,
@@ -590,6 +591,7 @@ class TaskRun {
       tools: this.#shapes,
       turn,
       rule: this.#settings.retry,
+      shorter: shortenResults,
       shared: this.#shared,
       patience: this.#settings.patience,
       clock: this.#clock,
