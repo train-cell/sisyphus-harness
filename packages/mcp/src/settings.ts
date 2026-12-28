@@ -53,6 +53,8 @@ export interface ProgramSettings extends CommonSettings {
   readonly args?: readonly string[];
   /** Added to the clean environment. No credentials. */
   readonly env?: Readonly<Record<string, string>>;
+  /** Variables that get a stored key of the person, each with the name of the key. The kernel starts such a program, and nobody else has the key. */
+  readonly keys?: Readonly<Record<string, string>>;
 }
 
 export interface HttpSettings extends CommonSettings {
@@ -160,6 +162,8 @@ export function requestFor(settings: ServerSettings): ActionRequest {
       permission: "process_exec",
       tool_class: "mcp",
       command: { argv: [settings.command, ...(settings.args ?? [])] },
+      // The kernel reads in the file of the person which keys the program of this server gets.
+      ...(settings.keys === undefined ? {} : { target: settings.name }),
     };
   }
   const url = new URL(settings.url);
@@ -181,11 +185,12 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
   if (found.config.enabled === false) return null;
   const { timeout } = found.config;
   // A member of our own. The library keeps what it does not know.
-  const given = found.config as { readonly key?: unknown };
+  const given = found.config as { readonly key?: unknown; readonly keys?: unknown };
   const limits = typeof timeout === "number" ? { limits: { callMs: timeout } } : {};
   if (found.kind === "stdio") {
     const { command, args, env, cwd } = found.config;
-    if (given.key !== undefined) refuse("is a program, and `key` is for one with an address");
+    if (given.key !== undefined)
+      refuse("is a program, and `key` is for one with an address. It takes `keys`");
     if (cwd !== undefined) refuse("wants a folder of its own. It starts in the project");
     const settings: ServerSettings = {
       kind: "stdio",
@@ -193,11 +198,14 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
       command,
       ...(args === undefined ? {} : { args }),
       ...(env === undefined ? {} : { env }),
+      ...(given.keys === undefined ? {} : { keys: keysOf(given.keys, env ?? {}, refuse) }),
       ...limits,
     };
     checkSettings(settings);
     return settings;
   }
+  if (given.keys !== undefined)
+    refuse("has an address, and `keys` is for a program. It takes `key`");
   const { url, headers, oauth } = found.config;
   const signIn = oauth === undefined ? null : signInOf(oauth, refuse);
   const key = given.key === undefined ? null : keyOf(given.key, refuse);
@@ -214,6 +222,25 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
   };
   checkSettings(settings);
   return settings;
+}
+
+/** The member `keys`. The kernel checks it too, and it decides. Nothing wrong is repeated here either. */
+function keysOf(
+  given: unknown,
+  env: Readonly<Record<string, string>>,
+  refuse: (why: string) => never,
+): Readonly<Record<string, string>> {
+  const pairs = typeof given === "object" && given !== null ? Object.entries(given) : [];
+  if (pairs.length === 0) refuse("has nothing in keys. It takes VARIABLE: NAME of a stored key");
+  for (const [variable, name] of pairs) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable) || byForm(variable) !== variable)
+      refuse("has a name in keys that is none for a variable");
+    if (["PATH", "HOME", "TMPDIR", "LANG"].includes(variable) || Object.hasOwn(env, variable))
+      refuse(`has ${variable} in keys, which has another value already`);
+    if (typeof name !== "string" || !KEY_NAME.test(name) || byForm(name) !== name)
+      refuse(`has no NAME of a stored key for ${variable}. The key itself never goes there`);
+  }
+  return Object.fromEntries(pairs) as Readonly<Record<string, string>>;
 }
 
 /** The member `key`. Whatever is wrong with it is not repeated: somebody can have written the key itself there. */

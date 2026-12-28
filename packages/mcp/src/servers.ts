@@ -8,6 +8,7 @@ import {
   type Judges,
   mayHappen,
   mayStartOutside,
+  mayStartWithKeys,
   type Outcome,
   oneLine,
   ToolError,
@@ -15,6 +16,7 @@ import {
 } from "@harness/tools";
 import { type ConnectionPlace, McpConnection } from "./connection.ts";
 import { wordsOf } from "./errors.ts";
+import type { HeldPrograms } from "./held.ts";
 import type { Fetch } from "./http.ts";
 import { argumentsOf } from "./mentions.ts";
 import type { ProgramEnd } from "./program.ts";
@@ -57,6 +59,8 @@ export interface McpServersOptions extends Judges {
   readonly wayTo?: (settings: HttpSettings) => Promise<Fetch | null>;
   /** How a message leaves this program where the person has not signed in. Absent: directly. */
   readonly send?: Fetch;
+  /** The kernel, where a program gets a stored key. */
+  readonly held?: HeldPrograms;
 }
 
 export interface ServerStatus {
@@ -104,6 +108,7 @@ export class McpServers {
         project: contract.project.root,
         homes,
         ...(options.send === undefined ? {} : { send: options.send }),
+        ...(options.held === undefined ? {} : { held: options.held }),
         ...(options.wayTo === undefined || settings.kind !== "http"
           ? {}
           : { wayTo: () => wayTo(settings) }),
@@ -166,6 +171,14 @@ export class McpServers {
     signal: AbortSignal,
   ): Promise<Decision> {
     const about = { tool: sourceOf(settings.name), request: requestFor(settings) };
+    if (settings.kind === "stdio" && settings.keys !== undefined) {
+      const { command, args = [], keys } = settings;
+      const names = Object.entries(keys).map(
+        ([variable, key]) => `your key "${key}" as ${variable}`,
+      );
+      const summary = `Start the program of the MCP server "${settings.name}" outside of the sandbox, with ${names.join(" and ")}: ${JSON.stringify([command, ...args])}`;
+      return mayStartWithKeys(this.#options, { ...about, summary }, signal);
+    }
     if (settings.kind === "stdio") {
       const folder = this.#options.contract.project.root;
       const summaryFor = (isAllowed: boolean) => startOf(settings, folder, isAgain, isAllowed);

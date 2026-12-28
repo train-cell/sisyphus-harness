@@ -1,12 +1,18 @@
 /**
- * The MCP servers with an address at which the person has signed in (plan M8.2, H12), or for which they have named a stored key (D212). Their
- * messages go through the kernel, which has the token and the key: this process never sees them.
+ * The MCP servers with an address at which the person has signed in (plan M8.2, H12), or for which they have named a stored key (D212), and
+ * the programs that get one (D213). Their messages go through the kernel, which has the token and the key: this process never sees them.
  */
 import { readOwn, readProject } from "@harness/importers";
-import type { Fetch, HttpSettings, NamedKey } from "@harness/mcp";
+import {
+  type Fetch,
+  type HeldPrograms,
+  type HttpSettings,
+  type NamedKey,
+  requestFor,
+} from "@harness/mcp";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { carriedMessage, type RunGrant } from "@harness/runtime";
-import { ToolError } from "@harness/tools";
+import { lineTo, ToolError } from "@harness/tools";
 import { codeOf } from "../cause.ts";
 
 /** Those with an address, as a run of this project has them: a server of the person hides the project's with the same name. */
@@ -25,6 +31,35 @@ interface WayOptions {
   readonly note: (line: string) => void;
 }
 
+/** Refuses a key that is not there before anybody is asked about it. */
+async function mustBeStored(system: KernelClient, server: string, key: string): Promise<void> {
+  if ((await system.call("trust.secret_status", { name: key })).is_set) return;
+  const why = `the server ${server} wants your key ${key}, and none is stored under this name: ${BRAND.command} key set ${key}`;
+  throw new ToolError("ERR_MCP_KEY", why, "none");
+}
+
+/** A program that prints a key can ask the person for a finger, and the kernel waits for that when it starts a server. */
+const START_MS = 60_000;
+
+/** The programs of servers that get stored keys (D213). The kernel starts them with the yes of the person, and this process has only their pipes. */
+export const programsOfRun = ({
+  system,
+  appHome,
+  grant,
+}: Omit<WayOptions, "note">): HeldPrograms => ({
+  check: async ({ name, keys = {} }) => {
+    for (const key of Object.values(keys)) await mustBeStored(system, name, key);
+  },
+  start: (settings, approval_id) => {
+    const { run_id, lease_epoch } = grant.run;
+    const wish = { run_id, lease_epoch, request: requestFor(settings), approval_id };
+    return lineTo({
+      ...{ appHome, runId: run_id, speaker: system },
+      begin: (speaker) => speaker.call("mcp.open_program", wish, { deadlineMs: START_MS }),
+    });
+  },
+});
+
 /** How a run reaches a server. It is asked at each connection, so a sign-in counts from the next one on. Null: directly, as nobody. */
 export const wayOfRun =
   ({ system, note, ...run }: WayOptions) =>
@@ -34,11 +69,7 @@ export const wayOfRun =
         note(`the headers of the server ${name} in its file do not go along with your ${what}`);
     };
     if (key !== undefined) {
-      const { is_set } = await system.call("trust.secret_status", { name: key.name });
-      if (!is_set) {
-        const why = `the server ${name} wants your key ${key.name}, and none is stored under this name: ${BRAND.command} key set ${key.name}`;
-        throw new ToolError("ERR_MCP_KEY", why, "none");
-      }
+      await mustBeStored(system, name, key.name);
       alone("key");
       return throughKernel(run, name, url, key);
     }

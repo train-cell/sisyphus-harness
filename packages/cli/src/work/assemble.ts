@@ -137,7 +137,7 @@ import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
-import { wayOfRun } from "./signed-in.ts";
+import { programsOfRun, wayOfRun } from "./signed-in.ts";
 import { stepsDesk } from "./steps.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { mannerOf, type Style } from "./style.ts";
@@ -926,6 +926,7 @@ async function startServers(
     ),
     homes: join(appHome, "run", "servers"),
     wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
+    held: programsOfRun({ system: judges.system, appHome, grant }),
     send: companyFetch(appHome),
     off,
   });

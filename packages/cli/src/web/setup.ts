@@ -302,6 +302,7 @@ function viewOf(
     runs: isProgram ? [settings.command, ...(settings.args ?? [])].join(" ") : settings.url,
     variables: [
       ...Object.keys((isProgram ? settings.env : settings.headers) ?? {}),
+      ...(isProgram ? Object.keys(settings.keys ?? {}) : []),
       ...(isProgram || settings.key === undefined ? [] : [settings.key.header ?? "Authorization"]),
     ],
     ...{ from, path, is_hidden, without },

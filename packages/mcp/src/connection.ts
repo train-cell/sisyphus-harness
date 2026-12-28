@@ -15,12 +15,18 @@ import {
   StreamableHttpTransport,
 } from "@earendil-works/pi-mcp";
 import { BRAND } from "@harness/protocol";
-import { byForm, type Decision, ToolError } from "@harness/tools";
+import { byForm, type Decision, type KernelLine, ToolError } from "@harness/tools";
 import { type Failure, failureOf, wordsOf } from "./errors.ts";
+import { HeldProgram, type HeldPrograms } from "./held.ts";
 import { boundTo, type Fetch } from "./http.ts";
-import { type ProgramEnd, ServerProgram } from "./program.ts";
+import { type Program, type ProgramEnd, ServerProgram } from "./program.ts";
 import { PerSecond } from "./rate.ts";
-import { DEFAULT_SERVER_LIMITS, type ServerLimits, type ServerSettings } from "./settings.ts";
+import {
+  DEFAULT_SERVER_LIMITS,
+  type ProgramSettings,
+  type ServerLimits,
+  type ServerSettings,
+} from "./settings.ts";
 
 export interface ConnectionPlace {
   /** Where a program starts. */
@@ -31,6 +37,8 @@ export interface ConnectionPlace {
   readonly wayTo?: () => Promise<Fetch | null>;
   /** How a message as nobody leaves this program. Absent: directly. */
   readonly send?: Fetch;
+  /** How a program starts that gets stored keys. Absent: it does not. */
+  readonly held?: HeldPrograms;
   /**
    * Asked before every start. `isAgain`: it has run before, and what it consists of may have changed since then. `isSignedIn`: it hears the
    * run in the name of the person.
@@ -57,7 +65,7 @@ export type CallEnd = Exchange<CallToolResult>;
 interface Session {
   readonly client: McpClient;
   /** Null for a server elsewhere. */
-  program: ServerProgram | null;
+  program: Program | null;
 }
 
 /** Nobody has allowed the start, so nothing was started and nothing was sent. */
@@ -78,7 +86,7 @@ export class McpConnection {
   /** A start that is on its way, and the signal of whoever has asked for it. */
   #opening: { readonly work: Promise<Session>; readonly signal: AbortSignal } | null = null;
   /** Programs that have not ended yet, also when their session is over already. */
-  readonly #programs = new Set<ServerProgram>();
+  readonly #programs = new Set<Program>();
   #starts = 0;
   #hasRun = false;
   /** Aborted when it is closed for good, also while somebody is still asked about a start. */
@@ -274,6 +282,7 @@ export class McpConnection {
     // Nobody is asked about a key that then would not go along.
     if (this.settings.kind === "http" && this.settings.key !== undefined && carried === null)
       throw new ToolError("ERR_MCP_KEY", "it wants a key, and only the kernel can add one", "none");
+    const held = await this.#heldBy(stop);
     const start = { isAgain: this.#hasRun, isSignedIn: carried !== null };
     const decision = await stoppable(this.#place.mayStart(start, stop), stop);
     if (!decision.allow) throw new NotAllowed(decision.code, decision.reason, "none");
@@ -290,7 +299,14 @@ export class McpConnection {
       this.#trouble ??= why;
       void this.#stop(session, true);
     };
-    const transport = this.#transport(session, carried ?? this.#place.send ?? fetch, give);
+    const program =
+      held === null
+        ? null
+        : new HeldProgram(() => held(decision.approvalId ?? ""), {
+            maxMessageBytes: this.limits.messageBytes,
+            onFlood: give,
+          });
+    const transport = this.#transport(session, carried ?? this.#place.send ?? fetch, give, program);
     this.#watch(session, transport, give);
     try {
       await stoppable(client.connect(transport), stop);
@@ -318,7 +334,29 @@ export class McpConnection {
     return session;
   }
 
-  #transport(session: Session, send: Fetch, onFlood: (why: string) => void): McpTransport {
+  /** How this server starts when its program gets keys, and null for every other one. */
+  async #heldBy(
+    signal: AbortSignal,
+  ): Promise<((approvalId: string) => Promise<KernelLine>) | null> {
+    const { settings } = this;
+    if (settings.kind !== "stdio" || settings.keys === undefined) return null;
+    const { held } = this.#place;
+    if (held === undefined)
+      throw new ToolError(
+        "ERR_MCP_KEY",
+        "it wants a key, and only the kernel can give one",
+        "none",
+      );
+    await stoppable(held.check(settings), signal);
+    return (approvalId) => held.start(settings, approvalId);
+  }
+
+  #transport(
+    session: Session,
+    send: Fetch,
+    onFlood: (why: string) => void,
+    held: HeldProgram | null,
+  ): McpTransport {
     const { settings, limits } = this;
     if (settings.kind === "http") {
       return new StreamableHttpTransport({
@@ -328,9 +366,20 @@ export class McpConnection {
         maxMessageBytes: limits.messageBytes,
       });
     }
+    const program = held ?? this.#ownProgram(settings, onFlood);
+    session.program = program;
+    this.#programs.add(program);
+    void program.ended.then(({ ended }) => {
+      if (ended) this.#programs.delete(program);
+    });
+    return program.transport;
+  }
+
+  #ownProgram(settings: ProgramSettings, onFlood: (why: string) => void): ServerProgram {
+    const { limits } = this;
     const home = join(this.#place.homes, settings.name);
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    const program = new ServerProgram({
+    return new ServerProgram({
       command: settings.command,
       args: settings.args ?? [],
       folder: this.#place.project,
@@ -345,12 +394,6 @@ export class McpConnection {
       maxMessageBytes: limits.messageBytes,
       stopMs: limits.stopMs,
     });
-    session.program = program;
-    this.#programs.add(program);
-    void program.ended.then(({ ended }) => {
-      if (ended) this.#programs.delete(program);
-    });
-    return program.transport;
   }
 
   /** What no server should do ends it: it writes no messages, answers what nobody asked, or never stops talking. */

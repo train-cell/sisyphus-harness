@@ -32,8 +32,8 @@ export interface Row {
   readonly kind: "program" | "address";
   readonly where: "your own" | "of the project";
   readonly origin?: string;
-  /** The name of the stored key that goes to an address. */
-  readonly key?: string;
+  /** The names of the stored keys that it gets. */
+  readonly keys?: readonly string[];
 }
 
 export interface Listed {
@@ -74,22 +74,28 @@ async function list(invocation: Invocation): Promise<ExitCode> {
 
 /** What a person may see of a server: its name, what kind it is, where it is set up, and for an address its origin alone. */
 function rowOf(settings: ServerSettings, where: Row["where"]): Row {
-  if (settings.kind === "stdio") return { name: settings.name, kind: "program", where };
+  if (settings.kind === "stdio") {
+    const { name, keys } = settings;
+    return {
+      ...{ name, kind: "program", where },
+      ...(keys === undefined ? {} : { keys: Object.values(keys) }),
+    };
+  }
   const { name, url, key } = settings;
   const origin = new URL(url).origin;
   return {
     ...{ name, kind: "address", where, origin },
-    ...(key === undefined ? {} : { key: key.name }),
+    ...(key === undefined ? {} : { keys: [key.name] }),
   };
 }
 
 export function text(rows: readonly Row[], look: Look): string {
   if (rows.length === 0)
     return "No MCP server is set up. Your own are in config/mcp.json of the app folder, the project's in .mcp.json.";
-  const lines = rows.map(({ name, kind, where, origin, key }) =>
+  const lines = rows.map(({ name, kind, where, origin, keys = [] }) =>
     [
       ...[name, kind === "program" ? "a program" : origin],
-      ...(key === undefined ? [] : [`with your key ${JSON.stringify(key)}`]),
+      ...keys.map((key) => `with your key ${JSON.stringify(key)}`),
       look.quiet(where),
     ].join("  "),
   );

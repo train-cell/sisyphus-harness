@@ -42,12 +42,15 @@ export const rowsText = (rows: readonly Line[], look: Look): string =>
 function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
   const payload = approval.payload as Values;
   const request = (payload.request ?? {}) as Values;
+  const server = payload.server as Values | undefined;
   const command = request.command as { argv?: string[]; shell?: string } | undefined;
   return [
     ["what", approval.summary],
     // The whole command, not only the beginning that the summary has.
     ...(command === undefined ? [] : [["command", commandText(command)] as const]),
-    ["where", folderOf(approval.target, request)],
+    ...(server === undefined
+      ? [["where", folderOf(approval.target, request)] as const]
+      : [["where", "a folder of its own, and not the project"] as const, ...variablesOf(server)]),
     ["may use", approval.scopes.map(textOfScope).join(", ")],
     ...openedOf(payload.sandbox as Values | undefined),
     ...(typeof payload.wall_ms === "number"
@@ -58,6 +61,13 @@ function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
       `${approval.issuer.kind}${approval.run_id === undefined ? "" : `, run ${approval.run_id}`}`,
     ],
   ];
+}
+
+/** What a program of a server gets beside its keys, which stand in the summary. */
+function variablesOf({ env }: Values): Line[] {
+  const all = Object.entries((env ?? {}) as Values);
+  if (all.length === 0) return [];
+  return [["with", all.map(([name, value]) => `${name}=${JSON.stringify(value)}`).join(" ")]];
 }
 
 export function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {

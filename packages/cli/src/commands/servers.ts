@@ -26,11 +26,14 @@ export const serversAdd: Command = {
   ${run} servers add docs -- npx -y docs-server --port 3
   ${run} servers add web --address https://docs.example/mcp
   ${run} servers add web --address https://docs.example/mcp --key docs-key --header X-API-Key
+  ${run} servers add search --key BRAVE_API_KEY=brave -- npx --prefix=/ -y brave-server@1.2.3
 
   --address URL   an address that starts with https (or with http on this computer only). Not with a COMMAND
   --env NAME=VALUE  a variable for the program, can be given more than once. A name that looks like a key is refused
   --key NAME      the server at this address gets the key that you have stored under NAME (${run} key set NAME). The kernel adds it
-  --header NAME   the header for that key, such as X-API-Key. Without it: Authorization: Bearer
+  --key VARIABLE=NAME  the program gets that key in this variable, more than once for several. It can give the key to anybody. The kernel
+                  starts it, and not in the project
+  --header NAME   the header for the key of an address, such as X-API-Key. Without it: Authorization: Bearer
   --replace       changes a server that has this name already. Without it a name that is there is refused
 
 Nothing is started and nothing is asked now. A run asks before it uses the server. A key never goes into this file, only the name of a
@@ -67,11 +70,14 @@ async function add(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError("--env is for a program, not for an address");
   const keys = textsOf(given, "key");
   const header = textOf(given, "header");
-  if (address === undefined && (keys.length > 0 || header !== undefined))
-    throw new UsageError("--key and --header are for an --address");
-  if (keys.length > 1) throw new UsageError("an address gets one --key");
-  const [key] = keys;
-  if (key === undefined && header !== undefined)
+  if (address === undefined && header !== undefined)
+    throw new UsageError(
+      "--header is for an --address. A program gets a key with --key VARIABLE=NAME",
+    );
+  if (address !== undefined && keys.length > 1) throw new UsageError("an address gets one --key");
+  const ofProgram = address === undefined ? keysOf(keys) : {};
+  const key = address === undefined ? undefined : keys[0];
+  if (address !== undefined && key === undefined && header !== undefined)
     throw new UsageError("--header is for a key, so it goes with --key NAME");
   const settings: Record<string, unknown> =
     address === undefined
@@ -79,6 +85,7 @@ async function add(invocation: Invocation): Promise<ExitCode> {
           command: command[0],
           ...(command.length > 1 ? { args: command.slice(1) } : {}),
           ...(env.length > 0 ? { env: envOf(env) } : {}),
+          ...(keys.length > 0 ? { keys: ofProgram } : {}),
         }
       : {
           ...{ type: "http", url: address },
@@ -92,13 +99,12 @@ async function add(invocation: Invocation): Promise<ExitCode> {
   } catch (error) {
     throw asRequest(error, name, OWN.servers);
   }
-  // It has the form of a name now, so it can be repeated.
-  if (key !== undefined && !(await isStored(kernel, key)))
-    output.note(`! no key ${key} is stored yet. Store it: ${run} key set ${key}`);
+  await noteMissing(invocation, key === undefined ? Object.values(ofProgram) : [key]);
   output.result(
     {
       ...{ name, kind: address === undefined ? "stdio" : "http", path: OWN.servers },
       ...(key === undefined ? {} : { key }),
+      ...(keys.length > 0 && address === undefined ? { keys: ofProgram } : {}),
       replaced: replaces,
     },
     () =>
@@ -108,6 +114,17 @@ async function add(invocation: Invocation): Promise<ExitCode> {
       ].join("\n"),
   );
   return EXIT.success;
+}
+
+/** Says which of these keys are not there yet. The file has taken them, so each has the form of a name and can be repeated. */
+export async function noteMissing(
+  { kernel, output }: Pick<Invocation, "kernel" | "output">,
+  names: readonly string[],
+): Promise<void> {
+  for (const name of new Set(names)) {
+    if (!(await isStored(kernel, name)))
+      output.note(`! no key ${name} is stored yet. Store it: ${run} key set ${name}`);
+  }
 }
 
 /** Without a home there is no kernel to ask, and nothing is stored. */
@@ -133,6 +150,16 @@ export function asRequest(error: unknown, name: string, file: string): unknown {
   if (code === "ERR_EXISTS")
     return new UsageError(`${file} has a server ${name} by now. Add --replace to change it`);
   return error;
+}
+
+/** `VARIABLE=NAME` of a stored key. Nothing of a wrong one is repeated: it may be the key itself. */
+function keysOf(pairs: readonly string[]): Record<string, string> {
+  const all = pairs.map((pair) => pair.split("="));
+  if (all.some(({ length }) => length !== 2))
+    throw new UsageError(
+      "a program gets a key with --key VARIABLE=NAME, with the NAME of a stored key",
+    );
+  return Object.fromEntries(all) as Record<string, string>;
 }
 
 /** `NAME=VALUE`, split at the first `=`. The value may hold more of them. */

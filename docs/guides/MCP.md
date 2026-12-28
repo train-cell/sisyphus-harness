@@ -123,6 +123,28 @@ sisyphus servers add tickets --address https://tickets.example.com/mcp --key tic
 - A server has a key or a sign-in, and not both.
 - The server gets the key, and what it does with it is its own matter. Give it one that can do no more than you need there.
 
+**A program** gets a key in a variable of its environment, more than one with more than one `--key`:
+
+<!-- check: help it wants a key of yours -->
+```bash
+sisyphus key set brave
+sisyphus servers add search --key BRAVE_API_KEY=brave -- npx --prefix=/ -y brave-search-server@1.2.3
+```
+
+<!-- check: parse -->
+```json
+{ "mcpServers": { "search": { "command": "npx", "args": ["--prefix=/", "-y", "brave-search-server@1.2.3"], "keys": { "BRAVE_API_KEY": "brave" } } } }
+```
+
+- **The kernel starts this program**, after your yes to exactly this command, these variables and these keys. The question comes with each start, and no
+  rule and no mode answers it. The run gets only what the program says, without the key in it.
+- **What stays possible: the program can give the key to anybody.** It runs outside of the sandbox, as you, and the question says so. A package that `npx` or
+  `uvx` fetches is as good as the people who made it, so name its exact version. Another program of yours can read the environment of this one.
+- It starts in a folder of its own and not in your project, and a program, or a word of the command, that leads into the project is refused: a model
+  could have written what lies there. A server that needs a key and your project cannot be used.
+- It gets nothing else of your environment. `PATH`, `HOME`, `TMPDIR` and `LANG` are set by the kernel and take no key.
+- It ends with the run, and when your file changes. What it has started ends with it, but not a program that has left its group on purpose.
+
 ## Give tasks to this program from another agent
 
 `mcp serve` turns it around: another agent starts this program as an MCP server and gives it tasks in one project. It is off until you switch it on.
@@ -163,5 +185,6 @@ Then put the command into the MCP settings of that agent. Most of them read this
 
 - A key itself never stands in these files, because they are plain text: it is refused there. They have [its name](#give-a-server-your-key).
 - A sign-in is for a server with an address. A program gets none.
+- A program that gets a key does not see the project, and nobody can check what it does with the key.
 - A task in the background, or in another program, keeps its servers as they were when it began.
 - Without the shelf (`tools.deferral` off) a tool that is new since the beginning of a run counts from the next one on.

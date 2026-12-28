@@ -1,4 +1,6 @@
 /** Public surface of @harness/mcp (plan H4, "Code intelligence and MCP"). */
+
+export type { HeldPrograms } from "./held.ts";
 export type { Fetch } from "./http.ts";
 export { type Names, namesIn, type ResourceName, type Start } from "./mentions.ts";
 export type { ProgramEnd } from "./program.ts";
@@ -16,6 +18,7 @@ export {
   isSecretName,
   type NamedKey,
   type ProgramSettings,
+  requestFor,
   type ServerLimits,
   type ServerSettings,
   settingsFrom,

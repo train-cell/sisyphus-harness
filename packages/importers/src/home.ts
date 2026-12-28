@@ -576,11 +576,12 @@ function entryOf(settings: ServerSettings): object {
       ...more,
     };
   }
-  const { command, args, env } = settings;
+  const { command, args, env, keys } = settings;
   return {
     command,
     ...(args === undefined ? {} : { args }),
     ...(env === undefined ? {} : { env }),
+    ...(keys === undefined ? {} : { keys }),
     ...more,
   };
 }

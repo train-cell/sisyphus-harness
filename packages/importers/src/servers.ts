@@ -98,9 +98,9 @@ function serverFrom(
   const without: string[] = [];
   const unknown = new Set<string>();
   const filled = fill(entry, variables, unknown);
-  const { env, headers, type, key, ...rest } = members(filled);
+  const { env, headers, type, key, keys, ...rest } = members(filled);
   const where = `${path} (${name})`;
-  if (key !== undefined && !isOwn) {
+  if ((key !== undefined || keys !== undefined) && !isOwn) {
     source.note(
       where,
       "it names a key of yours, and only your own file (config/mcp.json) can do that. Without its key it means something else, so it is left out",
@@ -124,6 +124,7 @@ function serverFrom(
     ...(env === undefined ? {} : { env: kept(env) }),
     ...(headers === undefined ? {} : { headers: kept(headers) }),
     ...(key === undefined ? {} : { key }),
+    ...(keys === undefined ? {} : { keys }),
   };
   const open = [...unknown].filter((variable) => JSON.stringify(clean).includes(`\${${variable}}`));
   if (open.length > 0) {
