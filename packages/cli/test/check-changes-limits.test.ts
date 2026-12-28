@@ -89,9 +89,13 @@ describe("a stack", () => {
 
 describe("the order of the files", () => {
   it("does not count a file as its own user", async () => {
-    put("src/loop.ts", "export const down = (n: number): number => (n < 1 ? 0 : down(n - 1));\n");
+    // A line outside of any function, which the index names as a place of its own.
+    const starts = "down(3);\n";
+    const down = (end: number) =>
+      `export const down = (n: number): number => (n < ${end} ? 0 : down(n - 1));\n`;
+    put("src/loop.ts", down(1) + starts);
     commit("before");
-    put("src/loop.ts", "export const down = (n: number): number => (n < 2 ? 0 : down(n - 1));\n");
+    put("src/loop.ts", down(2) + starts);
     const said = await shop.cli(["check-changes", "--files", "--json"]);
     expect(JSON.parse(said.out).files).toMatchObject([{ file: "src/loop.ts", users: 0 }]);
   });
