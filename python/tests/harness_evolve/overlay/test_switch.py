@@ -35,8 +35,13 @@ OLD: dict[str, What] = {
     "Readme.md": "# τίτλος\n",
     "becomes": "ένα αρχείο\n",
     "raw.bin": bytes(range(256)),
+    "real/d/x.txt": "ξ\n",
+    "was-link": link("real"),
+    "was-folder/x.txt": "χ\n",
+    "was-folder/d/x.txt": "ψ\n",
 }
-# Text, a deletion, a new folder, a mode, a link, a name in other letters, a file for a folder.
+# Text, a deletion, a new folder, a mode, a link, a name in other letters, a file for a folder, a
+# folder for a link to one, and a link for a folder.
 CHANGES: dict[str, What] = {
     "a.txt": "άλφα, δεύτερη έκδοση\n",
     "gone/deep/b.txt": None,
@@ -49,6 +54,11 @@ CHANGES: dict[str, What] = {
     "becomes/a/folder.txt": "τώρα φάκελος\n",
     "raw.bin": bytes(reversed(range(256))),
     "new/ένα.txt": "νέο\n",
+    "was-link": None,
+    "was-link/d/x.txt": "ξ 2\n",
+    "was-folder/x.txt": None,
+    "was-folder/d/x.txt": None,
+    "was-folder": link("real"),
 }
 
 

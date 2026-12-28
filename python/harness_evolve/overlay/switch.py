@@ -32,7 +32,7 @@ from typing import Final, NoReturn
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.errors import ArenaError
 from harness_eval.core.errors import CoreError
-from harness_eval.core.objects import Entry, Git
+from harness_eval.core.objects import LINK, Entry, Git
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.overlay.journal import (
@@ -176,7 +176,8 @@ class Switch:
                 return way
         here = self._here(one, told)
         if here is None and is_folder(self.checkout / one.path):
-            return left_in(self.checkout, one.path, gone)
+            is_elsewhere = self._is_behind_a_link(one, told)
+            return None if is_elsewhere else left_in(self.checkout, one.path, gone)
         return None if here in (None, one.new) else one.path
 
     @contextmanager
@@ -557,14 +558,32 @@ class Switch:
             return None  # The disk has shown the other one.
         if found == OTHER and one.path in told.folders and is_folder(self.checkout / one.path):
             return None  # The files in it have a line of their own.
+        if found == OTHER and self._is_behind_a_link(one, told):
+            return None  # It would be a file of the folder to which that link leads.
         return found
+
+    def _is_behind_a_link(self, one: File, told: Told) -> bool:
+        """A folder on the way was a link, or becomes one, and that link stands there now."""
+        ways = {str(way) for way in PurePosixPath(one.path).parents}
+        links = (way for way in told.files if way.path in ways)
+        return any(
+            entry is not None and entry.mode == LINK and entry == self._here(way, told)
+            for way in links
+            for entry in (way.old, way.new)
+        )
 
     def _ref(self, name: str) -> str | None:
         found = self._git.line("for-each-ref", "--format=%(objectname)", name)
         return found or None
 
     def _remove_empty(self, folder: Path) -> None:
-        """Git knows no empty folder, so one that holds nothing any more goes too."""
+        """Git knows no empty folder, so one that holds nothing any more goes too. Behind a link it
+        is a folder of another place."""
+        way = folder
+        while way != self.checkout:
+            if way.is_symlink():
+                return
+            way = way.parent
         while folder != self.checkout:
             try:
                 folder.rmdir()
