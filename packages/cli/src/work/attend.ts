@@ -316,7 +316,7 @@ async function tell(
       receiptText(receipt, look, nearLimits),
     );
   }
-  if (answerTo !== undefined) await writeAnswer(answerTo, answer, { output, look });
+  const isKept = answerTo === undefined || (await writeAnswer(answerTo, answer, { output, look }));
   if (seen !== null) output.note(secondLookText(seen, look));
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;
@@ -331,5 +331,6 @@ async function tell(
     );
     if (exit !== EXIT.success) return EXIT.personNeeded;
   }
-  return exit;
+  // A program would read a file that is not the answer, or none.
+  return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;
 }

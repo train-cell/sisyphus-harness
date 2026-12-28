@@ -1,10 +1,18 @@
 /** `run --answer FILE`, `run --image FILE` and `run --web`: what a run writes and reads for the person, and the switch of one run. Real program, kernel and runs; the model is played. */
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
+  chmodSync,
+  closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -14,7 +22,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { killedAtWork } from "./support/cut-off.ts";
 import { switchOff, switchOn } from "./support/team.ts";
+import { Thinking } from "./support/two-models.ts";
 import { Workshop } from "./support/workshop.ts";
+import { until } from "./tui/support/desk.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -62,6 +72,7 @@ describe("run --answer FILE", () => {
     await shop.scene([says(text(""))]);
     const ran = await shop.cli(["run", "Πες τίποτα", "--answer", "empty.txt"]);
     expect(existsSync(shop.inProject("empty.txt"))).toBe(false);
+    expect(ran.exit).not.toBe(0);
     expect(ran.err + ran.out).toContain("no answer");
   });
 
@@ -71,6 +82,85 @@ describe("run --answer FILE", () => {
     const ran = await shop.cli(["run", "Πες κάτι", "--answer", "again.txt", "--force"]);
     expect(ran.exit, ran.err).toBe(0);
     expect(read("again.txt")).toBe("Τρία.\n");
+  });
+
+  it("puts the whole answer in the place of the file: whoever reads the old one reads it to its end", async () => {
+    await shop.scene([says(text("Τέσσερα."))]);
+    writeFileSync(shop.inProject("real.txt"), "παλιό\n");
+    chmodSync(shop.inProject("real.txt"), 0o640);
+    symlinkSync("real.txt", shop.inProject("link.txt"));
+    const reader = openSync(shop.inProject("real.txt"), "r");
+    try {
+      const ran = await shop.cli(["run", "Πες κάτι", "--answer", "link.txt", "--force"]);
+      expect(ran.exit, ran.err).toBe(0);
+      expect(readFileSync(reader, "utf8")).toBe("παλιό\n");
+    } finally {
+      closeSync(reader);
+    }
+    expect(read("real.txt")).toBe("Τέσσερα.\n");
+    expect(lstatSync(shop.inProject("link.txt")).isSymbolicLink()).toBe(true);
+    expect(statSync(shop.inProject("real.txt")).mode & 0o777).toBe(0o640);
+    // Nothing of the way there is left.
+    const names = readdirSync(shop.root).sort();
+    expect(names).toEqual([".git", "AGENTS.md", "a.txt", "link.txt", "real.txt"]);
+  });
+
+  it("writes into the file itself where its folder takes no other one", async () => {
+    await shop.scene([says(text("Τέσσερα."))]);
+    mkdirSync(shop.inProject("closed"));
+    writeFileSync(shop.inProject("closed/a.txt"), "παλιό και πιο μεγάλο\n");
+    chmodSync(shop.inProject("closed"), 0o500);
+    const ran = await shop.cli(["run", "Πες κάτι", "--answer", "closed/a.txt", "--force"]);
+    chmodSync(shop.inProject("closed"), 0o700);
+    expect([ran.exit, read("closed/a.txt")], ran.err).toEqual([0, "Τέσσερα.\n"]);
+  });
+
+  it("writes into what is no file, such as a pipe that another program reads, and leaves it what it is", async () => {
+    await shop.scene([says(text("Πέντε."))]);
+    const pipe = shop.inProject("pipe");
+    execFileSync("mkfifo", [pipe]);
+    const reader = spawn("cat", [pipe], { stdio: ["ignore", "pipe", "ignore"] });
+    const heard: Buffer[] = [];
+    reader.stdout.on("data", (piece: Buffer) => heard.push(piece));
+    const gone = once(reader, "close");
+    try {
+      const ran = await shop.cli(["run", "Πες κάτι", "--answer", "pipe", "--force"]);
+      expect(ran.exit, ran.err).toBe(0);
+      expect(lstatSync(pipe).isFIFO()).toBe(true);
+      await gone;
+    } finally {
+      reader.kill();
+    }
+    expect(Buffer.concat(heard).toString("utf8")).toBe("Πέντε.\n");
+  });
+
+  /** What happens to the place of the answer while the model thinks. */
+  const meanwhile = async (name: string, act: () => void) => {
+    const model = new Thinking();
+    const server = await shop.scene([says(text("Έξι.", 1))], { sleep: model.sleep });
+    mkdirSync(shop.inProject("out"));
+    const running = shop.cli(["run", "Πες κάτι", "--answer", name]);
+    await until(() => server.player.requests.length === 1);
+    act();
+    model.goOn();
+    return running;
+  };
+
+  it("does not end well when the file came there meanwhile, which stays as it is", async () => {
+    const ran = await meanwhile("out/a.txt", () =>
+      writeFileSync(shop.inProject("out/a.txt"), "άλλου\n"),
+    );
+    expect([ran.exit, read("out/a.txt")], ran.err).toEqual([6, "άλλου\n"]);
+    expect(ran.out).toContain("succeeded");
+    expect(ran.err.replace(/\s+/g, " ")).toContain("a file is there now");
+    expect(readdirSync(shop.inProject("out"))).toEqual(["a.txt"]);
+  });
+
+  it("does not end well either when the folder is gone, and the receipt is there all the same", async () => {
+    const ran = await meanwhile("out/a.txt", () => rmSync(shop.inProject("out"), { recursive: true }));
+    expect(ran.exit, ran.err).toBe(6);
+    expect(ran.out).toContain("succeeded");
+    expect(ran.err.replace(/\s+/g, " ")).toContain("the answer is not in");
   });
 });
 

@@ -131,7 +131,8 @@ ${MODE_HELP}
   --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
-  --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
+  --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force.
+                      When it cannot be written, the exit code is 6
   --force             lets --answer write over a file that is there
   --schema FILE       the last answer is one JSON value that fits the JSON Schema in this file, for a program that reads it. When it does not fit,
                       the model is asked twice more, and then the exit code is 1. One agent does the task

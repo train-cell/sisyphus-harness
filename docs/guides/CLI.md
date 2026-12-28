@@ -247,8 +247,9 @@ tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and o
 a success.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
-where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. A run that gave no
-answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
+where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
+as a whole, so nobody reads half of it. When it cannot be written, because a file came there meanwhile or the folder is gone, you read why, and a run that
+succeeded ends with exit code 6. A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
