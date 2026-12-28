@@ -274,7 +274,20 @@ export const TABLE: readonly Entry[] = [
       "guards.killswitch_status",
       "kernel.resource_status",
       "cron.list",
+      "guards.lock_holder",
     ],
+  }),
+  // The phone names no time, no limit and no other work, as the chat does not (D80), so it has a row of its own.
+  row("POST", "/api/v1/mobile/away", "system", "session", {
+    scope: "person",
+    mobile: true,
+    body: ["command_id", "enabled"],
+    command: true,
+    answer:
+      "PhoneAway: on for ten hours and for the scheduled jobs; a mode that is on already stays as it is",
+    needs: ["system"],
+    inPlan: false,
+    via: ["kernel.away_mode_status", "kernel.away_mode_set", "kernel.resource_status"],
   }),
   row("GET", "/api/v1/away", "system", "session", {
     scope: "person",

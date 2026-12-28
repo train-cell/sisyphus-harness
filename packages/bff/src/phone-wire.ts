@@ -110,6 +110,16 @@ export interface PhoneStatus {
     readonly more: boolean;
   } | null;
   readonly channel: ChannelState | null;
+  /** Whether the lasting program runs on the computer. Without it no job of the calendar begins, also in away mode. */
+  readonly program: boolean | null;
+}
+
+/** What a press on the switch of away mode has done: the mode as the kernel says it afterwards. */
+export interface PhoneAway {
+  readonly is_on: boolean;
+  readonly until_utc: string | null;
+  /** Only when it did not begin because of the battery: what is left in it, or null when nobody can read that. */
+  readonly refused: { readonly battery_percent: number | null } | null;
 }
 
 /** The longest recording of a phone, in seconds, and the most bytes that it has as the page sends it (base64 in JSON). */

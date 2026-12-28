@@ -498,6 +498,8 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     };
   },
   "POST /memory/rebuild": () => ({ at: "/memory/rebuild", body: {}, status: 200 }),
+  // An off, so that no test keeps this computer awake. The press has no words of anybody in it.
+  "POST /mobile/away": () => ({ at: "/mobile/away", body: { enabled: false }, status: 200 }),
   "POST /cron": () => ({
     at: "/cron",
     body: {

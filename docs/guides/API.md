@@ -18,7 +18,8 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/health` | nobody (no session) | yes | none | none | no | no | Health | `kernel.ping` | built |
 | `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
-| `GET /api/v1/mobile/status` | a signed-in session | yes | none | none | no | no | PhoneStatus: a part that could not be read now is null | `kernel.away_mode_status`, `guards.killswitch_status`, `kernel.resource_status`, `cron.list` | built |
+| `GET /api/v1/mobile/status` | a signed-in session | yes | none | none | no | no | PhoneStatus: a part that could not be read now is null | `kernel.away_mode_status`, `guards.killswitch_status`, `kernel.resource_status`, `cron.list`, `guards.lock_holder` | built |
+| `POST /api/v1/mobile/away` | a signed-in session | yes | none | `command_id`, `enabled` | yes | no | PhoneAway: on for ten hours and for the scheduled jobs; a mode that is on already stays as it is | `kernel.away_mode_status`, `kernel.away_mode_set`, `kernel.resource_status` | built |
 | `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
 | `GET /api/v1/record-numbers` | a signed-in session | no | none | none | no | no | { recorded: RecordedNumbers \| null } | `run.list`, `run.get`, `kernel.resource_status`, `promotion.candidates` | built |
@@ -256,7 +257,8 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
-| `GET /api/v1/mobile/status` | a signed-in session | yes | none | none | no | no | PhoneStatus: a part that could not be read now is null | `kernel.away_mode_status`, `guards.killswitch_status`, `kernel.resource_status`, `cron.list` | built |
+| `GET /api/v1/mobile/status` | a signed-in session | yes | none | none | no | no | PhoneStatus: a part that could not be read now is null | `kernel.away_mode_status`, `guards.killswitch_status`, `kernel.resource_status`, `cron.list`, `guards.lock_holder` | built |
+| `POST /api/v1/mobile/away` | a signed-in session | yes | none | `command_id`, `enabled` | yes | no | PhoneAway: on for ten hours and for the scheduled jobs; a mode that is on already stays as it is | `kernel.away_mode_status`, `kernel.away_mode_set`, `kernel.resource_status` | built |
 | `GET /api/v1/record-numbers` | a signed-in session | no | none | none | no | no | { recorded: RecordedNumbers \| null } | `run.list`, `run.get`, `kernel.resource_status`, `promotion.candidates` | built |
 | `GET /api/v1/daemon` | a signed-in session | no | `language` | none | no | no | DaemonView | `guards.lock_holder`, `cron.list`, `cron.history`, `trust.approval_list`, `promotion.candidates` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |

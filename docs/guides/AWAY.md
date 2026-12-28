@@ -13,7 +13,8 @@ away off
 ```
 
 - The kernel holds the mode and keeps the computer awake (`caffeinate -di` on macOS, tied to the kernel: when the kernel ends, it ends). The page
-  `/settings/away` uses the same method, and so does `/away on` or `/away off` in your own WhatsApp chat ([WhatsApp](WHATSAPP.md)), for ten hours.
+  `/settings/away` uses the same method, and so does `/away on` or `/away off` in your own WhatsApp chat ([WhatsApp](WHATSAPP.md)) and the Status tab of a phone that may act
+  ([phone](MOBILE.md)), each for ten hours.
 - It ends at its time, with `away off`, with the kernel, and below 20 % of battery. A battery that cannot be read is unknown and never full: away
   mode is refused with it, and ends with it. More charge does not bring it back. When the battery has ended it, the lasting program tells you once
   in the channel that is on.
