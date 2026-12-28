@@ -685,6 +685,7 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        network: "Network",
         tokens: "Count of tokens",
         models: "Models",
         ability: "Its changes here",
@@ -1775,6 +1776,7 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        network: "Δίκτυο",
         tokens: "Μέτρηση των tokens",
         models: "Μοντέλα",
         ability: "Αλλαγές που μπορεί να προτείνει",
@@ -1845,6 +1847,17 @@ export const useSettingsWords = wordsOf(
         "own_parts.in_order": "Είναι σε τάξη.",
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
+        "network.wrong":
+          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε κανένας πάροχος αλλού, καμία σελίδα και καμία αναζήτηση δεν ρωτιέται.",
+        "network.wrong.next":
+          "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
+        "network.proxy":
+          "Πάροχοι, σελίδες και αναζητήσεις περνούν από τον διαμεσολαβητή (proxy) σου.",
+        "network.environment":
+          "Το περιβάλλον ορίζει έναν διαμεσολαβητή (proxy), και δεν χρησιμοποιείται.",
+        "network.environment.next":
+          'Αν τον χρειάζεσαι, γράψε {"proxy": "http://HOST:PORT"} στο config/network.json του φακέλου της εφαρμογής.',
+        "network.certificates": "Τα πιστοποιητικά της εταιρείας σου μετράνε μαζί με τα άλλα.",
         "models.chosen": "Έχεις διαλέξει μοντέλο.",
         "models.none_chosen": "Υπάρχουν μοντέλα, αλλά δεν έχεις διαλέξει ποιο θα δουλεύει.",
         "models.none_chosen.next": "Διάλεξε ένα με αυτή την εντολή.",

@@ -55,6 +55,11 @@ const FILES: readonly {
     what: "The addresses that the browser of a run may open",
     change: null,
   },
+  {
+    file: "config/network.json",
+    what: "The proxy and the certificates of a company, for providers, pages and searches",
+    change: null,
+  },
   { file: "config/voice.json", what: "The programs that hear and speak", change: null },
   {
     file: "config/sandbox.json",

@@ -10,6 +10,7 @@ import {
   BrowserError,
   type BrowserProblem,
   BrowserRun,
+  type CompanyProxy,
   decide,
   NOTHING_ALLOWED,
   placeOf,
@@ -28,6 +29,7 @@ import {
   ToolError,
 } from "@harness/tools";
 import { UsageError } from "../errors.ts";
+import { readCompany } from "./company.ts";
 import { RunHosts } from "./hosts.ts";
 import { SCRATCH } from "./scratch.ts";
 
@@ -98,7 +100,11 @@ export async function browserOf(
   const folder = join(appHome, SCRATCH, contract.run_id);
   const { project_id: projectId } = contract.project;
   const allowed = await readBrowserFile(appHome);
-  return new RunBrowser({ folder, system, sees, projectId, allowed, hosts });
+  const { proxy } = await readCompany(appHome);
+  return new RunBrowser({
+    ...{ folder, system, sees, projectId, allowed, hosts },
+    ...(proxy === undefined ? {} : { proxy }),
+  });
 }
 
 export interface RunBrowserOptions {
@@ -110,6 +116,8 @@ export interface RunBrowserOptions {
   /** Whether the model gets the pictures that it takes. */
   readonly sees?: boolean;
   readonly hosts?: RunHosts;
+  /** The proxy of a company. Which certificates count for Chromium says the system. */
+  readonly proxy?: CompanyProxy;
   readonly idleMs?: number;
 }
 
@@ -181,7 +189,7 @@ export class RunBrowser implements BrowserDesk {
     if (this.#open?.run.isOpen === true) return this.#open.run;
     await this.#open?.run.close();
     this.#open = null;
-    const { folder, allowed } = this.#options;
+    const { folder, allowed, proxy } = this.#options;
     const end = new AbortController();
     const stop = () => end.abort();
     signal.addEventListener("abort", stop, { once: true });
@@ -189,6 +197,7 @@ export class RunBrowser implements BrowserDesk {
       if (signal.aborted) end.abort();
       const run = await BrowserRun.open({
         ...{ folder, allowed, mayReach: this.isAllowed, signal: end.signal },
+        ...(proxy === undefined ? {} : { proxy }),
       });
       this.#open = { run, end };
       return run;
