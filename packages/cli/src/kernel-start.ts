@@ -1,4 +1,4 @@
-/** What a person can do when the kernel does not start (plan H12). The kernel says why in its own words, and this says the next step. */
+/** What a person can do when the kernel does not start, or cannot use a file of its folder (plan H12). It says why in its own words, and this says the next step. */
 import { BRAND } from "@harness/protocol";
 import { codeOf, messageOf } from "./cause.ts";
 import { type Language, languageOf } from "./history/language.ts";
@@ -28,7 +28,8 @@ const WORDS: Readonly<Record<Language, { readonly aside: string; readonly doctor
 
 /** One line for the person, or nothing when the error is another one. */
 export function nextStepOf(error: unknown, env: Env): string | null {
-  if (codeOf(error) !== "ERR_KERNEL_START") return null;
   const words = WORDS[languageOf(env)];
+  if (codeOf(error) === "ERR_FILE_CLOSED") return words.doctor;
+  if (codeOf(error) !== "ERR_KERNEL_START") return null;
   return OTHER_VERSION.test(messageOf(error)) ? words.aside : words.doctor;
 }

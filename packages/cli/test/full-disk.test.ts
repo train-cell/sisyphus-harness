@@ -35,10 +35,11 @@ const fullDisk = new KernelError({
   outcome: "answered",
 });
 
-/** What the store says when a write of the ledger is refused by the system: the kernel names only the kind of the failure. */
+/** What the kernel says when the system refuses a write of the ledger. `kernel-start.test.ts` has it from the real kernel. */
 const unwritable = new KernelError({
-  code: "ERR_INTERNAL",
-  message: "file operation failed: PermissionDenied",
+  code: "ERR_FILE_CLOSED",
+  message:
+    "the ledger cannot be written: state/ledger.sqlite or its folder is closed for this program, or the disk only reads",
   outcome: "answered",
 });
 
@@ -69,6 +70,6 @@ describe("a ledger that cannot be written on the command line", () => {
     output.failure(unwritable, exit);
     await output.flush();
     expect(exit).toBe(6);
-    expect(words().err).toContain("(ERR_INTERNAL)");
+    expect(words().err).toBe(`${unwritable.message} (ERR_FILE_CLOSED)\n`);
   });
 });

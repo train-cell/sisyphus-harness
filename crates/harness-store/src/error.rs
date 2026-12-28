@@ -19,6 +19,7 @@ pub enum ErrorCode {
     ReconcileRequired,
     InvalidTransition,
     InvalidInput,
+    FileClosed,
     Internal,
 }
 
@@ -40,6 +41,7 @@ impl ErrorCode {
             Self::ReconcileRequired => "ERR_RECONCILE_REQUIRED",
             Self::InvalidTransition => "ERR_INVALID_TRANSITION",
             Self::InvalidInput => "ERR_INVALID_INPUT",
+            Self::FileClosed => "ERR_FILE_CLOSED",
             Self::Internal => "ERR_INTERNAL",
         }
     }
@@ -74,7 +76,7 @@ impl StoreError {
 }
 
 /// A full disk is `ERR_LOW_DISK` (plan Appendix A, storage limits), and a name that the disk cannot hold is
-/// `ERR_ARTIFACT_PATH`. Other failures are internal.
+/// `ERR_ARTIFACT_PATH`. What the system does not let this program read or write is `ERR_FILE_CLOSED`: a person opens it. Other failures are internal.
 impl From<io::Error> for StoreError {
     fn from(error: io::Error) -> Self {
         // 28 is ENOSPC on every Unix; 69 (macOS) and 122 (Linux) are EDQUOT.
@@ -84,6 +86,13 @@ impl From<io::Error> for StoreError {
             Self::new(ErrorCode::LowDisk, "the disk is full or over its quota")
         } else if error.kind() == io::ErrorKind::InvalidFilename {
             Self::new(ErrorCode::ArtifactPath, "a name is too long for this disk")
+        } else if error.kind() == io::ErrorKind::PermissionDenied {
+            Self::new(
+                ErrorCode::FileClosed,
+                "a file or a folder is closed for this program",
+            )
+        } else if error.kind() == io::ErrorKind::ReadOnlyFilesystem {
+            Self::new(ErrorCode::FileClosed, "the disk is open for reading only")
         } else {
             Self::new(
                 ErrorCode::Internal,
@@ -97,4 +106,32 @@ impl From<io::Error> for StoreError {
 /// panic in an earlier call does not take the store from everybody else.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// These words reach a person, so they say what to look at. The name of the kind alone says it only to a programmer.
+    #[test]
+    fn a_file_that_is_closed_and_a_disk_that_only_reads_have_words_and_a_code() {
+        for (kind, words) in [
+            (
+                io::ErrorKind::PermissionDenied,
+                "a file or a folder is closed for this program",
+            ),
+            (
+                io::ErrorKind::ReadOnlyFilesystem,
+                "the disk is open for reading only",
+            ),
+        ] {
+            let error = StoreError::from(io::Error::from(kind));
+            assert_eq!(
+                (error.code().as_str(), error.message()),
+                ("ERR_FILE_CLOSED", words)
+            );
+        }
+        let other = StoreError::from(io::Error::from(io::ErrorKind::IsADirectory));
+        assert_eq!(other.code(), ErrorCode::Internal);
+    }
 }

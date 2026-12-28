@@ -43,6 +43,8 @@ export interface AwayMode {
   readonly reason: string | null;
   readonly keeps_awake: boolean;
   readonly ended: "time" | "battery" | "person" | null;
+  /** When it ended. An answer that a kernel from before 2026-12-28 has kept for a repeat does not have it. */
+  readonly ended_utc?: string | null;
 }
 
 /** What the computer says. A value that it does not tell is null. */
@@ -122,6 +124,7 @@ const awayMode = object<AwayMode>({
   reason: nullable(str),
   keeps_awake: bool,
   ended: nullable(oneOf("time", "battery", "person")),
+  ended_utc: optional(nullable(str)),
 });
 
 const machine = object<Machine>({

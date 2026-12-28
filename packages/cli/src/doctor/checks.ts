@@ -3,8 +3,9 @@
  * something is missing. No check starts a model, sends a credential or asks a computer outside of this one.
  */
 import { execFile } from "node:child_process";
-import { statfs } from "node:fs/promises";
+import { access, constants, statfs } from "node:fs/promises";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
@@ -92,6 +93,43 @@ const late = (key: string): Answer =>
 /** A place of this computer: for the person as it is, for a report without the name of the home folder. */
 const placeIn = ({ env, isReport }: Around, path: string): string =>
   isReport ? folderShown(path, env.HOME ?? homedir(), "whole") : path;
+
+/** What the kernel writes in, the folder itself first. Below `store` there are files that are closed on purpose. */
+const PARTS = [
+  ...["", "config", "logs", "run", "secrets", "state", "state/ledger.sqlite"],
+  ...["store", "store/archives", "store/artifacts", "store/blobs", "store/store.lock"],
+];
+
+/** The first part of the app folder that this program may not read and write. The kernel says of some of them only that a write was refused. */
+async function closedPart(around: Around, appHome: string): Promise<Answer | null> {
+  for (const part of PARTS) {
+    const path = join(appHome, part);
+    const isFolder = (await lookAt(path))?.isDirectory() ?? false;
+    const wanted = constants.R_OK | constants.W_OK | (isFolder ? constants.X_OK : 0);
+    const code = await access(path, wanted).then(
+      () => null,
+      (error: NodeJS.ErrnoException) => error.code,
+    );
+    const shown = `${part === "" ? "" : `${part} in `}${placeIn(around, appHome)}`;
+    if (code === "EROFS")
+      return missing(
+        "home.only_reads",
+        `${shown} is on a disk that only reads, so nothing new is kept`,
+        "make that disk writable again",
+      );
+    // One that is not there yet is made by the kernel.
+    if (code !== "EACCES" && code !== "EPERM") continue;
+    const says = `${shown} is closed for this program, so nothing new is kept`;
+    const mode = isFolder ? "u+rwx" : "u+rw";
+    return around.isReport
+      ? missing("home.closed", says, `open it again: chmod ${mode}`)
+      : {
+          ...missing("home.closed", says, `chmod ${mode} ${commandLine([path])}`),
+          isCommand: true,
+        };
+  }
+  return null;
+}
 
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
@@ -196,7 +234,8 @@ const CHECKS: readonly Check[] = [
       if (found === null) return ok("home.first_run", `${shown} begins with the first run`);
       if (!found.isDirectory())
         return missing("home.not_folder", `${shown} is no folder`, "move that file away");
-      if ((found.mode & 0o077) === 0) return ok("home.private", `${shown}, only for you`);
+      if ((found.mode & 0o077) === 0)
+        return (await closedPart(around, appHome)) ?? ok("home.private", `${shown}, only for you`);
       const isOpen = (next: string) =>
         missing("home.open_to_others", `others may look into ${shown}`, next);
       return around.isReport

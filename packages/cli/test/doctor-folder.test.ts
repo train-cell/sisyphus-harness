@@ -54,6 +54,25 @@ it("says the real folder at the terminal, and the command that closes it stays i
   expect(statSync(appHome).mode & 0o777).toBe(0o700);
 });
 
+it("says which part of the folder is closed for the program itself, and the command that opens it does it", async () => {
+  const { appHome, env } = person();
+  const config = join(appHome, "config");
+  mkdirSync(config, { mode: 0o500 });
+  const closed = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  const report = await cli(["doctor", "--no-servers", "--json"], { env });
+  expect(closed.exit).toBe(6);
+  expect(closed.out).toContain(`config in ${appHome} is closed for this program`);
+  const { checks } = report.json() as { checks: { id: string; key: string; next: string }[] };
+  const found = checks.find(({ id }) => id === "home");
+  expect(found?.key).toBe("home.closed");
+  expect(found?.next).not.toContain("giannis");
+  const command = closed.out.split("\n").find((line) => line.includes("chmod"));
+  execFileSync("/bin/sh", ["-c", command?.replace(/^ *→ /, "") ?? "false"]);
+  expect(statSync(config).mode & 0o777).toBe(0o700);
+  const open = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  expect(open.out).toContain(`${appHome}, only for you`);
+});
+
 it("names in --json no folder, no person, no model, no provider and no key, also for an open folder", async () => {
   const { appHome, home, env, models } = person();
   models({
