@@ -704,6 +704,36 @@ describe("a file that git ignores", () => {
     },
   );
 
+  it("has nothing to do with one that a command brings from outside: that one is new, however old it is", async () => {
+    const h = await ignoring();
+    const outside = join(h.root, "..", "fetched.txt");
+    await writeFile(outside, "fetched");
+    await new Promise((done) => setTimeout(done, 20));
+    await change(h, 1, "c1", () => rename(outside, join(h.root, "here.txt")));
+    expect((await planOf(h)).actions.map(({ path }) => path)).toEqual(["here.txt"]);
+    await back(h);
+    expect(await exists(join(h.root, "here.txt"))).toBe(false);
+  });
+
+  it("stays also when a command has given it to git by force", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", async () => {
+      await promisify(execFile)("git", ["add", "-f", LOCAL], { cwd: h.root });
+    });
+    expect((await planOf(h)).actions).toEqual([]);
+    expect(await textOf(join(h.root, LOCAL))).toBe("mine");
+  });
+
+  it("changed by the command that takes the repository away, stays too", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", async () => {
+      await rm(join(h.root, ".git"), { recursive: true });
+      await writeFile(join(h.root, LOCAL), "by the command");
+    });
+    await back(h);
+    expect(await textOf(join(h.root, LOCAL))).toBe("by the command");
+  });
+
   it("only since the command, is not gone for that: it stays, or comes back as it was", async () => {
     const h = await ignoring();
     await writeFile(join(h.root, "a.txt"), "one");
