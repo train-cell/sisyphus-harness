@@ -20,6 +20,7 @@ import pytest
 from harness_memory.vault import Claim, Index, Vault
 from harness_memory.vault.forget import Forgetter
 from harness_protocol.client import JsonObject, KernelClient
+from harness_protocol.client.methods import METHODS
 from tests.harness_protocol.client_support import (
     CASE_FILE,
     kill_kernel,
@@ -58,10 +59,13 @@ class Patient(KernelClient):
         deadline_ms: int | None = None,
         resolve_large_answer_project: str | None = None,
     ) -> Any:
+        if deadline_ms is None:
+            # Some methods have more time than that already: the judge of a change has hours.
+            deadline_ms = max(PATIENCE_S * 1000, METHODS[method].deadline_ms)
         return super().call(
             method,
             params,
-            deadline_ms=PATIENCE_S * 1000 if deadline_ms is None else deadline_ms,
+            deadline_ms=deadline_ms,
             resolve_large_answer_project=resolve_large_answer_project,
         )
 
