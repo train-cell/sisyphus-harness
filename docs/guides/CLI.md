@@ -793,8 +793,8 @@ file that is not there is refused before anything begins, and the file is looked
 
 `run --schema FILE` is for a program that reads the answer: the last one is a single JSON value that fits the JSON Schema in this file. When it does not
 fit, the model hears which place is wrong and is asked again, twice at most. Then the run has failed with `answer_misfit`, and the exit code is 1.
-The file has at most 16 KiB and describes an object. `pattern`, `format` and a few other words are not measured, and the run names those that stand in
-your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
+The file has at most 16 KiB and describes an object. A `pattern` is measured too, and all patterns of an answer have a second together: one that needs
+longer fits nothing. `format` and a few other words are not measured, and the run names those that stand in your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
 ([source](../../packages/cli/src/work/answer-schema.ts)).
 
 `run --set KEY=VALUE` sets one thing for this run only: `width` (columns of what is written), `prefer` (as `--prefer`), `manner` (`economy`, `balanced` or
