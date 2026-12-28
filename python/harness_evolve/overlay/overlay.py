@@ -128,11 +128,22 @@ class Overlay:
             return False
         return True
 
+    def _named_so(self, base: str, own: Iterable[Own]) -> str | None:
+        """How the person has called it when an update has brought it."""
+        said = next((one.release for one in own if one.release and base in one.parents), None)
+        return said or release_in(self.app_home, base)
+
+    def is_public(self, base: str, own: Iterable[Own]) -> bool:
+        """An overlay can begin on a commit of the person, and nobody else has that one. An update
+        has brought it, or a tag or a branch from elsewhere has it: then others have it too."""
+        if self._named_so(base, own):
+            return True
+        words = ("for-each-ref", "--count=1", "--contains", base, "refs/tags", "refs/remotes")
+        return bool(quiet(self.checkout).line(*words))
+
     def release(self, base: str, own: Iterable[Own]) -> str:
         """The person's name for it, or a tag of this commit, or the commit itself."""
-        said = next((one.release for one in own if one.release and base in one.parents), None)
-        kept = release_in(self.app_home, base)
-        if name := said or kept:
+        if name := self._named_so(base, own):
             return name
         words = ("for-each-ref", "--points-at", base, "--format=%(refname:short)", "refs/tags")
         tags = quiet(self.checkout).line(*words).split("\n")
@@ -181,6 +192,8 @@ class Overlay:
                 raise Refused("ERR_HUMAN_DRIFT_HALVES", *seen.halves)
             edits = (*seen.changed, *seen.beside) if with_edits else ()
             own = history(self.checkout, base, seen.commit)
+            if not self.is_public(base, []):
+                self.notes.add("own_release", base[:12])
             told: Json = {
                 "onto": seen.commit,
                 "base": base,

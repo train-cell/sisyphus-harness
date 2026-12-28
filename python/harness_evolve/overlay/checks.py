@@ -32,10 +32,11 @@ from harness_evolve.overlay.standing import quiet
 
 UPDATES: Final = "updates"
 TREE, HOME, PROGRAM, LOGS = "tree", "home", "program.json", "logs"
-# How `Trial.new` calls a folder, and `Trial._runs` a step. `$APP_HOME/updates` can be a link to a
-# larger disk, on which other things stand too, and a note can be damaged. So only what has such a
-# name is ours.
-_FOLDER: Final = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
+# How `Trial.new` calls a folder, and `Trial._runs` a step. Both are random names, long enough to
+# prove that a program with one of them in its environment is ours (`leftovers.SHORTEST_MARK`).
+# `$APP_HOME/updates` can be a link to a larger disk, on which other things stand too, and a note
+# can be damaged. So only what has such a name is ours.
+_FOLDER: Final = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{16}")
 _MARK: Final = re.compile(r"update-[0-9a-f]{32}")
 _BUILT: Final = ".cache/target"
 _HOUR: Final = 3600.0
@@ -83,7 +84,7 @@ class Trial:
 
     @classmethod
     def new(cls, app_home: Path) -> Trial:
-        name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
+        name = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(8)}"
         place = app_home / UPDATES / name
         place.mkdir(mode=0o700, parents=True)
         return cls(place)
@@ -98,7 +99,11 @@ class Trial:
 
     def lay(self, checkout: Path, commit: str) -> None:
         git = quiet(checkout)
-        lay(git, git.entries(commit), self.tree)
+        try:
+            lay(git, git.entries(commit), self.tree)
+        except OSError as problem:
+            where, why = str(problem.filename or self.folder), problem.strerror or ""
+            raise Refused("ERR_OVERLAY_FILE", where, why) from None
         own = quiet(self.tree)
         letters = "sha1" if len(commit) == 40 else "sha256"
         own.ask("init", "-q", "-b", "main", f"--object-format={letters}")
@@ -213,7 +218,10 @@ def clear(app_home: Path, *, only_looks: bool = False) -> None:
         if only_looks and (folder / LOGS).is_dir() and not (folder / PROGRAM).exists():
             continue
         _end_program(folder)
-        remove_tree(folder)
+        try:
+            remove_tree(folder)
+        except ArenaError as problem:
+            raise Refused("ERR_OVERLAY_FILE", str(folder), problem.message) from None
 
 
 def recorded(folder: Path) -> tuple[Identity, str] | None:

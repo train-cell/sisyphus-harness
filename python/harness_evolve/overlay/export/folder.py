@@ -30,9 +30,11 @@ def looked_through(overlay: Overlay, folder: Path) -> Json:
     release = base or "HEAD"
     with TemporaryDirectory() as held_in:
         policy = policy_of(quiet(checkout), release, Path(held_in))
-    reader = reader_for(overlay, policy, release, own)
+    # A name in a commit that only the person has is known to nobody else.
+    is_public = overlay.is_public(release, own)
+    reader = reader_for(overlay, policy, release, own, is_public=is_public)
     found = list(dict.fromkeys(_found(reader, folder)))
-    refuse(found, overlay.app_home)
+    refuse(found, overlay)
     return {
         "allowed": [asdict(one) for one in sorted(found)],
         "pictures": sorted(set(reader.pictures)),

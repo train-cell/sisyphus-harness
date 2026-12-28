@@ -19,14 +19,15 @@ import re
 import secrets
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from email.utils import parseaddr
+from functools import partial
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
-from harness_eval.core.objects import LINK, Git
+from harness_eval.core.objects import LINK, REPOSITORY, Git
 from scan_private import Policy
 
 from harness_evolve.core.bundle import REPORT, bundles
@@ -97,13 +98,20 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             series(overlay.checkout, name, wish.mail, mine) as make,
         ):
             sign = make.sign()
-            reader = reader_for(overlay, policy_of(make.git, base, make.folder), base, own)
+            is_public = overlay.is_public(base, own)
+            if not is_public:
+                overlay.notes.add("no_release", base[:12])
+            policy = policy_of(make.git, base, make.folder)
+            reader = reader_for(overlay, policy, base, own, is_public=is_public)
             try:
                 leaves, is_one = _named(own, reader, lambda: _leaves(make, base, tip, own, wish))
                 overlay.tells("look")
                 release = overlay.release(base, own)
                 files = _written(overlay, make, leaves, base, release)
-                allowed = _put(overlay, make, reader, files, (mine, place), base, leaves)
+                looks = partial(
+                    _looked_at, make, reader, base=base, leaves=leaves, is_public=is_public
+                )
+                allowed = _put(overlay, reader, files, (mine, place), looks)
             except CoreError as problem:
                 # Git names the files that it is about.
                 raise CoreError(problem.code, reader.told(problem.message)) from None
@@ -137,9 +145,12 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
         }
 
 
-def reader_for(overlay: Overlay, policy: Policy, base: str, own: Sequence[Own]) -> Reader:
+def reader_for(
+    overlay: Overlay, policy: Policy, base: str, own: Sequence[Own], *, is_public: bool
+) -> Reader:
     home, said = overlay.app_home, listed(overlay.app_home)
-    words = person(overlay.system, home, overlay.checkout, base, own, policy, said.words)
+    about = (overlay.checkout, base, own, policy, said.words)
+    words = person(overlay.system, home, *about, is_public=is_public)
     if words.read is not None:
         overlay.notes.add("older_projects", str(words.read), at_home(home / "config" / FILE))
     return Reader(policy, words, said.allow, lambda text: _redacted(overlay, text))
@@ -161,20 +172,18 @@ def _named[T](own: Sequence[Own], reader: Reader, act: Callable[[], T]) -> T:
 
 def _put(
     overlay: Overlay,
-    make: Series,
     reader: Reader,
     files: dict[str, bytes],
     places: tuple[Path, Path],
-    base: str,
-    leaves: Sequence[Leaves],
+    looks: Callable[[Path], list[Found]],
 ) -> list[Found]:
     """Into the place, when nothing is found. What the person lets out comes back."""
     mine, place = places
     first = mine / "folder"
     first.mkdir(mode=0o700)
     _write(first, files)
-    found = _looked_at(make, reader, first, base, leaves)
-    refuse(found, overlay.app_home)
+    found = looks(first)
+    refuse(found, overlay)
     try:
         part, key = _beside(place, mine)
         overlay.tells("write")
@@ -186,7 +195,7 @@ def _put(
         try:
             overlay.tells("look again")
             reader.pictures.clear()
-            refuse(_looked_at(make, reader, place, base, leaves), overlay.app_home)
+            refuse(looks(place), overlay)
             is_done = True
         finally:
             if not is_done:
@@ -345,9 +354,16 @@ def _read(folder: Path) -> dict[str, bytes]:
 
 
 def _looked_at(
-    make: Series, reader: Reader, folder: Path, base: str, leaves: Sequence[Leaves]
+    make: Series,
+    reader: Reader,
+    folder: Path,
+    base: str,
+    leaves: Sequence[Leaves],
+    *,
+    is_public: bool = True,
 ) -> list[Found]:
-    """Everything that is on the disk, as somebody else would get it."""
+    """Everything that is on the disk, as somebody else would get it. `is_public`: they have the
+    base already."""
     sign = make.sign()
     data = _read(folder)
     names = sorted(data)
@@ -361,16 +377,26 @@ def _looked_at(
         if tree != make.git.tree_of(one.commit):
             raise Refused("ERR_RECONCILE_EXPORT_READ", name)
         head = data[name].partition(b"\ndiff --git ")[0].decode("utf-8", "replace")
+        begins = len(found)
         # The newest of them, when they are told as one.
         found += reader.message(name, one.own[-1].commit[:_SHORT], _unsigned(head, sign))
         for path, (before, mode, blob) in sorted(make.changed(at, tree).items()):
             if before is None:
                 found += reader.name(path)
+            if mode == REPOSITORY:
+                found += reader.repository(path)
+                continue
             if mode == LINK:
                 found += reader.link(path, os.fsdecode(blob))
                 continue
             was = None if before is None else dict(make.git.blobs([before]))[before]
             found += reader.file(path, blob, was)
+        if len(one.own) == 1:
+            mine = one.own[0].commit[:_SHORT]
+            found[begins:] = [replace(each, commit=mine) for each in found[begins:]]
+        if not is_public:
+            for path, old in sorted(make.taken(base, at, tree, data[name]).items()):
+                found += reader.before(path, old)
         at = tree
     for name in names:
         if name not in patches:
@@ -393,15 +419,32 @@ def _unsigned(head: str, sign: str) -> str:
     return top[: found.start()] + lines + top[found.end() :] + blank + body
 
 
-def refuse(found: Sequence[Found], app_home: Path) -> None:
-    held_back = sorted(one for one in found if one.allowed is None)
+def _anew(found: Sequence[Found]) -> Json | None:
+    """How a commit is made anew out of which something has to go. A later one can have taken it
+    out already, and then it leaves with the earlier one all the same. The oldest is the first."""
+    commits = list(dict.fromkeys(one.commit for one in found if one.commit))
+    if not commits:
+        return None
+    # The merge of an update comes again, and a commit that has nothing left goes.
+    begin = f"git rebase --interactive --rebase-merges --empty=drop {commits[0]}^"
+    return {
+        "commits": commits,
+        "commands": [begin, "git commit --all --amend", "git rebase --continue"],
+    }
+
+
+def refuse(found: Sequence[Found], overlay: Overlay) -> None:
+    open_ones = [one for one in found if one.allowed is None]
+    held_back = sorted(open_ones)
     if not held_back:
         return
     lines = [f"{one.path}:{one.line}" if one.line else one.path for one in held_back]
     more: Json = {
         "found": [asdict(one) for one in held_back],
         "allowed": [asdict(one) for one in sorted(found) if one.allowed is not None],
-        "list": at_home(app_home / "config" / FILE),
+        "list": at_home(overlay.app_home / "config" / FILE),
+        "anew": _anew(open_ones),
+        "notes": overlay.notes.all,
     }
     raise Refused("ERR_PRIVATE_FOUND", str(len(held_back)), *dict.fromkeys(lines), more=more)
 

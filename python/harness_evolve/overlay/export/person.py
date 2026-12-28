@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import unicodedata
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +22,7 @@ from typing import Any, Final
 from harness_dev.owner_words import (
     COMMON,
     FULL_NAME,
+    GAP,
     SHORTEST,
     OwnerWords,
     fold,
@@ -36,6 +38,7 @@ from harness_evolve.overlay.commits import Own
 from harness_evolve.overlay.export.cases import (
     Spelled,
     as_typed,
+    inside_of,
     is_a_person,
     of_a_person,
     of_words,
@@ -73,6 +76,12 @@ _GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 # The name of an account can be a first name, and `MariaDB` belongs to nobody. A longer one with
 # something right beside it is looked for as well.
 _LONG_ACCOUNT: Final = 7
+# `4711+name@users.noreply.github.com`: what GitHub signs with, and the name is the account there.
+_NO_REPLY: Final = re.compile(r"\d+\+([^@]+)@users\.noreply\.[\w.-]+")
+# In German and in the languages of the north, for whoever does not have the letter.
+_WITHOUT_DOTS: Final = str.maketrans(
+    {"ä": "ae", "ö": "oe", "ü": "ue", "ø": "oe", "æ": "ae", "å": "aa", "ß": "ss"}
+)
 
 # Patterns, each with the kind of the word.
 _Forms = Iterator[tuple[str, str]]
@@ -100,12 +109,13 @@ class Listed:
 class _Patterns:
     """One pattern for all words of a kind, so that a long text is read once for each kind."""
 
-    def __init__(self, found: Iterable[tuple[str, str]]) -> None:
+    def __init__(self, found: Iterable[tuple[str, str]], *, is_loose: bool = False) -> None:
         forms: dict[str, dict[str, None]] = {}
         for form, kind in found:
             forms.setdefault(kind, {})[form] = None
+        before, after = ("", "") if is_loose else (r"(?<![^\W_])", r"(?![^\W_])")
         self._all = tuple(
-            (re.compile(rf"(?<![^\W_])(?:{'|'.join(some)})(?![^\W_])"), kind)
+            (re.compile(rf"{before}(?:{'|'.join(some)}){after}"), kind)
             for kind, some in forms.items()
         )
 
@@ -122,13 +132,30 @@ class _Words:
         names = {word: kind for word, kind in words.items() if kind != NOTE}
         self._heard = _Patterns(_as_heard(names))
         self._typed = _Patterns(_as_typed(names))
+        # A long family name is one also in the middle of other letters: `karatzopoulosdev`.
+        people = {word: kind for word, kind in names.items() if kind in _FINDS_MORE}
+        self._inside = tuple(
+            _Patterns(_inside(people, spelled, letters), is_loose=True)
+            for spelled, letters in (
+                (skeleton, re.escape),
+                (sound, re.escape),
+                (skeleton, as_typed),
+            )
+        )
+        # Between two values of a program there is often nothing at all.
+        self._loose = _Patterns(_in_data(names), is_loose=True)
 
     def written_in(self, plain: str) -> set[str]:
-        return self._written.hits(plain)
+        return self._written.hits(plain) | self._inside[0].hits(plain)
 
     def spelled_in(self, text: str, plain: str) -> set[str]:
         # On a Latin keyboard there are no Greek letters, so these stay in the text.
-        return self._heard.hits(sound_of(plain)) | self._typed.hits(text.casefold())
+        said, typed = sound_of(plain), text.casefold()
+        found = self._heard.hits(said) | self._inside[1].hits(said)
+        return found | self._typed.hits(typed) | self._inside[2].hits(typed)
+
+    def loose_in(self, plain: str) -> set[str]:
+        return self._loose.hits(plain)
 
 
 @dataclass(slots=True)
@@ -164,7 +191,13 @@ class Person:
 
     def is_in(self, text: str) -> set[str]:
         """Only as it is written: for the many wrong readings of a binary file."""
-        return self._all.written_in(plain_of(text))
+        plain = plain_of(text)
+        return self._all.written_in(plain) | self._all.loose_in(plain)
+
+    def in_data(self, text: str) -> set[str]:
+        """In a file that is no text. A letter beside a name can be its length there, or the
+        beginning of the next value."""
+        return self._all.loose_in(plain_of(text))
 
 
 def _as_written(words: Mapping[str, str]) -> _Forms:
@@ -189,6 +222,21 @@ def _as_typed(words: Mapping[str, str]) -> _Forms:
     for word, kind in words.items():
         if kind in _FINDS_MORE:
             yield from ((form, kind) for form in _cases(word, kind, skeleton, as_typed))
+
+
+def _inside(words: Mapping[str, str], spelled: Spelled, letters: Spelled) -> _Forms:
+    for word, kind in words.items():
+        if kind == FULL_NAME or is_a_person(word):
+            yield from ((form, kind) for form in inside_of(word, spelled, letters))
+
+
+def _in_data(words: Mapping[str, str]) -> _Forms:
+    """In the letters of `skeleton`, and long enough to be no part of something else."""
+    for word, kind in words.items():
+        if _letters_in(word) >= _LONG_ACCOUNT:
+            yield GAP.join(re.escape(one) for one in re.findall(r"[^\W_]+", skeleton(word))), kind
+        if kind == FULL_NAME:
+            yield from ((form, kind) for form in inside_of(word, least=SHORTEST))
 
 
 def _is_whole(word: str, kind: str) -> bool:
@@ -267,8 +315,11 @@ def person(
     own: Iterable[Own],
     policy: Policy,
     words: Collection[str],
+    *,
+    is_public: bool = True,
 ) -> Person:
-    """From this computer, from git, from the kernel and from their own list."""
+    """From this computer, from git, from the kernel and from their own list. `is_public`: others
+    have the base too."""
     found = dict(OwnerWords.from_machine(policy.placeholder_users).words)
     nobody = {fold(name) for name in (*COMMON, *policy.placeholder_users)}
 
@@ -276,6 +327,11 @@ def person(
         cleaned = " ".join((word or "").split())
         if len(cleaned) >= SHORTEST and fold(cleaned) not in nobody:
             found.update(with_words(found, [(cleaned, kind)]))
+        small = unicodedata.normalize("NFC", cleaned).lower()
+        if (plain := small.translate(_WITHOUT_DOTS)) != small:
+            add(plain, kind)
+        if account := _NO_REPLY.fullmatch(cleaned):
+            add(account[1], kind)
 
     add(pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0], FULL_NAME)
     for name in _computer_names():
@@ -291,7 +347,7 @@ def person(
             public.setdefault(word, kind)
     # What stands in the public release already is no secret, and a project can be called like a
     # folder of it. This is not asked for a name: an example with it says nothing about the person.
-    known = _in_release(checkout, base, public)
+    known = _in_release(checkout, base, public) if is_public else set[str]()
     more = [(word, kind) for word, kind in public.items() if word not in known]
     found = with_words(found, [*more, *((" ".join(word.split()), LISTED) for word in words)])
     # The kernel has no second page, so older ones can only be named as missing.
@@ -363,9 +419,11 @@ def _titles(app_home: Path) -> Iterator[tuple[str, str]]:
 def _in_release(checkout: Path, base: str, words: Collection[str]) -> set[str]:
     if not words:
         return set()
-    patterns = [part for word in words for part in ("-e", word)]
+    # Not as words of the command: everybody at this computer can read those of every program.
+    given = "".join(f"{word}\n" for word in words).encode()
     try:
-        said = quiet(checkout).ask("grep", "-I", "-h", "-o", "-i", "-w", "-F", *patterns, base)
+        ways = ("-I", "-h", "-o", "-i", "-w", "-F", "-f", "-")
+        said = quiet(checkout).ask("grep", *ways, base, given=given)
     except CoreError:
         return set()  # intentionally ignored: git says it with an error when it finds none
     there = {fold(line) for line in said.decode("utf-8", "replace").splitlines()}

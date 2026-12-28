@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.core.errors import CoreError
-from harness_eval.core.objects import Git
+from harness_eval.core.objects import REPOSITORY, Entry, Git
 
 from harness_evolve.overlay.commits import Own, title_of
 from harness_evolve.overlay.names import QUIET
@@ -30,6 +30,8 @@ _PATCH: Final = (
     *("--no-renames", "--no-ext-diff", "--no-textconv", "--zero-commit", "--no-numbered"),
     *("--no-encode-email-headers", "--no-attach", "--no-thread", "--no-notes", "--no-base"),
 )
+# Git cuts a long one, so this is how that line begins.
+_ABOVE: Final = re.compile(rb"^@@ -[\d,]+ \+[\d,]+ @@ (.+)$", re.MULTILINE)
 # `Signed-off-by: …` and our own lines at the end say who and which, and not what.
 _TRAILERS: Final = re.compile(r"(?:\n+[A-Za-z][A-Za-z0-9-]*: \S.*)+\s*\Z")
 # With one of these at its beginning a line of the message would end it for `git am`. In the first
@@ -125,23 +127,60 @@ class Series:
                 index.ask("apply", "--cached", "--whitespace=nowarn", given=patch)
                 yield index.line("write-tree")
 
+    def taken(self, base: str, old: str, new: str, patch: bytes) -> dict[str, bytes]:
+        """What a patch carries of the files as they were in `base`: the lines that go, the ones
+        that stand beside a change, and the one from above that git writes behind `@@`. The other
+        lines are left empty, so that each keeps its number. A file that is no text is there as a
+        whole. What an earlier patch has brought was looked at there."""
+        first, before = self.git.entries(base), self.git.entries(old)
+        after = self.git.entries(new)
+        gone = {p: one for p, one in before.items() if p in first and after.get(p) != one}
+        data = self._bytes([*gone.values(), *(first[path] for path in gone)])
+        carried = {line[1:] for line in patch.split(b"\n") if line[:1] in (b" ", b"-")}
+        above = tuple(set(_ABOVE.findall(patch)))
+        found: dict[str, bytes] = {}
+        for path, one in gone.items():
+            whole, at_first = data[one.blob], data[first[path].blob]
+            if b"\0" in whole:
+                if whole == at_first:
+                    found[path] = whole
+                continue
+            stood = set(at_first.split(b"\n"))
+            found[path] = b"\n".join(
+                line if line in stood and (line in carried or line.startswith(above)) else b""
+                for line in whole.split(b"\n")
+            )
+        return found
+
     def changed(self, old: str, new: str) -> dict[str, tuple[str | None, str, bytes]]:
         """What comes with a tree: the mode of each file, its bytes, and its blob before."""
-        before, after = self.git.entries(old), self.git.entries(new)
+        before = {
+            path: one for path, one in self.git.entries(old).items() if one.mode != REPOSITORY
+        }
+        after = self.git.entries(new)
         new_ones = {path: entry for path, entry in after.items() if before.get(path) != entry}
-        data: Mapping[str, bytes] = dict(self.git.blobs({one.blob for one in new_ones.values()}))
+        data = self._bytes(new_ones.values())
         return {
             path: (before[path].blob if path in before else None, entry.mode, data[entry.blob])
             for path, entry in new_ones.items()
         }
 
+    def _bytes(self, entries: Iterable[Entry]) -> dict[str, bytes]:
+        """Of a repository inside of this one git has the commit alone, so it comes without any."""
+        files = {one.blob for one in entries if one.mode != REPOSITORY}
+        return {one.blob: b"" for one in entries} | dict(self.git.blobs(files))
+
 
 def message_for(message: str) -> str:
     """The title, and what it does."""
-    text = _TRAILERS.sub("", "\n" + message.replace("\r\n", "\n").strip()).strip()
-    title, _, rest = text.partition("\n")
-    said = _ENDS_IT.sub(" ", rest.strip())
-    return "\n\n".join(part for part in (title_of(title), said) if part) + "\n"
+    title, _, rest = message.replace("\r\n", "\n").strip().partition("\n")
+    # `fix: typo` is a title, and no line at the end that says who.
+    said = _TRAILERS.sub("", f"\n{rest}").strip()
+    whole, short = " ".join(title.split()), title_of(title)
+    if whole not in ("", short):
+        # It was cut, so the whole of it stands below.
+        said = f"{whole}\n\n{said}".strip()
+    return "\n\n".join(part for part in (short, _ENDS_IT.sub(" ", said)) if part) + "\n"
 
 
 @contextmanager

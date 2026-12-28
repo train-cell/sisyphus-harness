@@ -29,7 +29,7 @@ const EN = {
   pictures: (names: string) =>
     `Look at these pictures and listen to these recordings yourself. Nobody has done that: ${names}`,
   nobodyFinds:
-    "No program finds these, so read everything yourself before you send it: a first name alone, a nickname, people who stand in none of your notes, projects or lists, a name written backwards, with spaces between its letters or in a secret writing (ROT13, UTF-7), and what can be seen on a picture or heard in a recording.",
+    "No program finds these, so read everything yourself before you send it: a first name alone, a nickname, a name of fewer than five letters that does not stand in your list, people who stand in none of your notes, projects or lists, a street, the number of a bank account, of an identity card or of a tax office, a name written backwards, with spaces between its letters or in a secret writing (ROT13, UTF-7), and what can be seen on a picture or heard in a recording.",
   unreadable:
     "What cannot be read may have everything in it. Put it into your change as plain text, or without a password. If you have looked at it yourself and want it to leave, write it into your list.",
   letOut: "You let these out:",
@@ -39,6 +39,8 @@ const EN = {
   found: "This may not leave:",
   more: (count: number) => `… and ${count} more`,
   goOn: "Take it out of your changes. When a later commit has removed the line, it still leaves with the earlier one: that one has to be made anew too. Or export only the changes without it.",
+  anew: (commits: string) =>
+    `To make a commit anew, in the folder of the program: the first command opens a list. Write edit in the place of pick in the lines of ${commits}, and save. Git stops at each of them. Take it out of the file there, or out of the message in the window that the second command opens, and go on with the third:`,
   orLet: (list: string) =>
     `If something of it may leave, write that with your reason into ${list}. A star in the path stands for anything. For example:`,
   reason: "why it may leave",
@@ -56,6 +58,7 @@ const EN = {
     glued: "with something right beside it",
     tags: "with signs of a page or a document in it",
     domain: "as in the address of a site",
+    misread: "saved with the letters of another alphabet",
     "two-lines": "over two lines",
   } as Readonly<Record<string, string>>,
 };
@@ -96,6 +99,7 @@ const CLOSED: Readonly<Record<string, string>> = {
   "a document of an old office program": "έγγραφο παλιού προγράμματος γραφείου",
   "a film, a recording or a photo of a phone": "βίντεο, ηχογράφηση ή φωτογραφία κινητού",
   "a font of the kind WOFF2": "γραμματοσειρά του τύπου WOFF2",
+  "a repository of its own": "άλλο αποθετήριο του git (submodule)",
   "something packed or encrypted": "κάτι συμπιεσμένο ή κρυπτογραφημένο",
   "too large": "πολύ μεγάλο",
   encrypted: "κρυπτογραφημένο",
@@ -109,6 +113,7 @@ function kindInGreek(said: string): string {
   for (const [before, where] of [
     ["in the name of the file: ", "στο όνομα του αρχείου: "],
     ["in the link: ", "στον σύνδεσμο: "],
+    ["from before your changes: ", "από πριν από τις αλλαγές σου: "],
   ] as const)
     if (said.startsWith(before)) return where + kindInGreek(said.slice(before.length));
   const [, commit, rest] = IN_MESSAGE.exec(said) ?? [];
@@ -154,7 +159,7 @@ const EL: typeof EN = {
   pictures: (names: string) =>
     `Δες και άκουσε εσύ αυτές τις εικόνες και τις ηχογραφήσεις. Δεν το έκανε κανείς: ${names}`,
   nobodyFinds:
-    "Αυτά δεν τα βρίσκει κανένα πρόγραμμα, οπότε διάβασέ τα όλα ο ίδιος πριν τα στείλεις: ένα μικρό όνομα μόνο του, ένα παρατσούκλι, ανθρώπους που δεν υπάρχουν σε σημειώσεις, project ή λίστα σου, ένα όνομα γραμμένο ανάποδα, με κενά ανάμεσα στα γράμματα ή σε κρυφή γραφή (ROT13, UTF-7), και ό,τι φαίνεται σε μια εικόνα ή ακούγεται σε μια ηχογράφηση.",
+    "Αυτά δεν τα βρίσκει κανένα πρόγραμμα, οπότε διάβασέ τα όλα εσύ πριν τα στείλεις: ένα μικρό όνομα μόνο του, ένα παρατσούκλι, ένα όνομα με λιγότερα από πέντε γράμματα που δεν είναι στη λίστα σου, ανθρώπους που δεν υπάρχουν σε σημειώσεις, project ή λίστα σου, μια διεύθυνση σπιτιού, έναν αριθμό λογαριασμού, ταυτότητας, ΑΦΜ ή ΑΜΚΑ, ένα όνομα γραμμένο ανάποδα, με κενά ανάμεσα στα γράμματα ή σε κρυφή γραφή (ROT13, UTF-7), και ό,τι φαίνεται σε μια εικόνα ή ακούγεται σε μια ηχογράφηση.",
   unreadable:
     "Ό,τι δεν διαβάζεται μπορεί να έχει μέσα τα πάντα. Βάλε το στην αλλαγή σου ως απλό κείμενο ή χωρίς κωδικό. Αν το κοίταξες ο ίδιος και θέλεις να φύγει, γράψε το στη λίστα σου.",
   letOut: "Αυτά τα αφήνεις εσύ να φύγουν:",
@@ -166,6 +171,8 @@ const EL: typeof EN = {
   found: "Αυτά δεν επιτρέπεται να φύγουν:",
   more: (count: number) => `… και άλλα ${count}`,
   goOn: "Βγάλε τα από τις αλλαγές σου. Αν ένα νεότερο commit έσβησε τη γραμμή, αυτή φεύγει ακόμη με το παλιότερο commit: πρέπει να ξαναγίνει και εκείνο. Ή δώσε μόνο τις αλλαγές που δεν την έχουν.",
+  anew: (commits: string) =>
+    `Για να ξαναγίνει ένα commit, στον φάκελο του προγράμματος: η πρώτη εντολή ανοίγει μια λίστα. Γράψε edit στη θέση του pick στις γραμμές των ${commits} και αποθήκευσε. Το git σταματά σε καθένα. Βγάλε το εκεί από το αρχείο, ή από το μήνυμα στο παράθυρο που ανοίγει η δεύτερη εντολή, και συνέχισε με την τρίτη:`,
   orLet: (list: string) =>
     `Αν κάτι από αυτά μπορεί να φύγει, γράψε το μαζί με τον λόγο στο ${list}. Ένα αστεράκι στο path σημαίνει οτιδήποτε. Για παράδειγμα:`,
   reason: "γιατί μπορεί να φύγει",
@@ -183,6 +190,7 @@ const EL: typeof EN = {
     glued: "κολλημένο με κάτι άλλο",
     tags: "με σημάδια σελίδας ή εγγράφου μέσα του",
     domain: "όπως στη διεύθυνση ενός site",
+    misread: "αποθηκευμένο με λάθος κωδικοποίηση",
     "two-lines": "σε δύο γραμμές",
   },
 };

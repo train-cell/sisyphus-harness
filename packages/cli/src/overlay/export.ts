@@ -19,7 +19,7 @@ import type { OverlayWords } from "./words.ts";
 const SHOWN = 40;
 const [UNREADABLE, OWNER] = ["unreadable", "owner-data"];
 /** Before the kind itself stands where it is, and that is no part of what the person lets out. */
-const WHERE = /^in the [a-z0-9 ]+: /;
+const WHERE = /^(?:in the [a-z0-9 ]+|from before your changes): /;
 
 export const overlayExport: Command = {
   name: "overlay export",
@@ -50,7 +50,7 @@ read the folder yourself before you send it.`,
     const { name, mail } = await signOf(invocation, own);
     const wish = [`--to=${to}`, `--below=${io.cwd}`, `--name=${name}`, `--mail=${mail}`];
     const places = given.places.length > 0 ? ["--", ...given.places] : [];
-    const done = await explained(invocation, own, () =>
+    const done = await explained(invocation, own, words, () =>
       asked<Leaving>(
         invocation,
         { ...words, steps: { ...words.steps, ...own.steps } },
@@ -132,19 +132,29 @@ function folderText(done: Leaving, own: ExportWords, words: OverlayWords, look: 
 export async function explained<T>(
   { output, look }: Invocation,
   own: ExportWords,
+  words: OverlayWords,
   act: () => Promise<T>,
 ): Promise<T> {
   try {
     return await act();
   } catch (error) {
     if (!(error instanceof OverlayRefused)) throw error;
-    const { found = [], allowed = [], list } = error.more;
+    const { found = [], allowed = [], list, anew, notes = [] } = error.more;
     const [first] = found;
     if (first === undefined) throw error;
+    if (notes.length > 0) output.note(notesText(notes, words, look).join("\n"));
     output.note([look.bad(own.found), foundText(found, own, look.width)].join("\n"));
     if (allowed.length > 0)
       output.note([look.warn(own.letOut), foundText(allowed, own, look.width)].join("\n"));
     output.note(wrapped(own.goOn, look.width));
+    // The commands are not wrapped: a person copies them.
+    if (anew)
+      output.note(
+        [
+          wrapped(own.anew(anew.commits.join(", ")), look.width),
+          ...anew.commands.map((one) => `  ${one}`),
+        ].join("\n"),
+      );
     if (found.some(({ rule }) => rule === UNREADABLE))
       output.note(wrapped(own.unreadable, look.width));
     if (list !== undefined) output.note(allowText(first, list, own, look.width));

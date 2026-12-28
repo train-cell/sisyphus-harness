@@ -26,6 +26,8 @@ What = str | bytes | tuple[str, str] | None
 REFUSED = "refused"
 # The name of a file that somebody writes right after the switch has begun.
 WRITES = "KILLED_WRITES"
+# The home of a kernel to which the program is connected meanwhile, as each command is.
+KERNEL = "KILLED_KERNEL"
 REPO = Path(__file__).resolve().parents[4]
 DRIVER = REPO / "packages/cli/test/tui/support/pseudo-terminal.py"
 
@@ -142,13 +144,16 @@ def killed_at(
     wanted: Move | None,
     number: signal.Signals = signal.SIGKILL,
     writes: str | None = None,
+    kernel: Path | None = None,
 ) -> bool:
     """The same work in a program of its own, which gets this signal at this step. False when it
-    came to its end before. `writes`: a file that somebody writes in the middle of it."""
+    came to its end before. `writes`: a file that somebody writes in the middle of it. `kernel`: the
+    home of one that it is connected to."""
+    more = {WRITES: writes, KERNEL: kernel and str(kernel)}
     done = subprocess.run(
         killed_words(step, repo, state, wanted, number),
         cwd=REPO / "python",
-        env={**os.environ, **({} if writes is None else {WRITES: writes})},
+        env={**os.environ, **{name: value for name, value in more.items() if value is not None}},
         capture_output=True,
         text=True,
         check=False,
