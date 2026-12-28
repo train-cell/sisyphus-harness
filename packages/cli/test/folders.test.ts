@@ -272,6 +272,49 @@ describe("where nobody can be asked", () => {
     }
   });
 
+  it("the yes for the folder is none for a copy of it in which another script stands", async () => {
+    // The copy is made from the last commit, and the person has read what lies in the folder.
+    await projectWith({ "package.json": packageWith({ test: "echo other" }) });
+    writeFileSync(shop.inProject("package.json"), PACKAGE);
+    await shop.cli(["folders", "allow"], person([EN.question, "y"]));
+    for (const [mode, starts] of [
+      ["accept-edits", 1],
+      ["worktree", 0],
+    ] as const) {
+      await shop.modelSays(WORK);
+      const ran = await shop.cli(["run", "Γράψε", "--mode", mode, "--json"]);
+      const { run_id, checks } = ran.json() as Receipt;
+      expect(await started(run_id), `${mode}: ${flat(ran)}`).toBe(starts);
+      expect(checks[0]?.outcome === "missing", mode).toBe(starts === 0);
+    }
+    // Who sits there is asked, and reads the script of the copy.
+    await shop.modelSays(WORK);
+    const asked = await shop.cli(
+      ["run", "Γράψε", "--mode", "worktree"],
+      person(["Allow this once?", "n"]),
+    );
+    expect(inOne(asked.screen)).toContain("test: echo other");
+  });
+
+  it("the yes for a project is none for another one that lies in its place later", async () => {
+    const cargo = (name: string) => `[package]\nname = "${name}"\nversion = "0.1.0"\n`;
+    await projectWith({ "Cargo.toml": cargo("mine") });
+    await shop.cli(["folders", "allow"], person([EN.question, "y"]));
+    writeFileSync(shop.inProject("Cargo.toml"), `${cargo("mine")}# more\n`);
+    const isSame = async () => {
+      const { folders: all } = (await shop.cli(["folders", "--json"])).json() as {
+        folders: { root: string; starts: { is_same: boolean }[] }[];
+      };
+      return all.find(({ root }) => root === shop.root)?.starts.map(({ is_same }) => is_same);
+    };
+    expect(await isSame()).toEqual([true]);
+    writeFileSync(shop.inProject("Cargo.toml"), cargo("theirs"));
+    expect(await isSame()).toEqual([false]);
+    const ran = await shop.cli([...EDITS, "--json"]);
+    expect(ran.exit, flat(ran)).toBe(3);
+    expect(await started((ran.json() as Receipt).run_id)).toBe(0);
+  });
+
   it("a command that the person has named is their word, and so is a rule of theirs", async () => {
     await projectWith({ "package.json": PACKAGE });
     const named = await shop.cli([...EDITS, "--check", "npm test", "--json"]);
