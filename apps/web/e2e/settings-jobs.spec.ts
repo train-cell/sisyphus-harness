@@ -115,6 +115,8 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await stage.shop.modelSays([
       calls(call("c1", "bash"), args({ command: "echo from the background", background: true })),
       says(text("Τρέχει.")),
+      // The model is asked once more only when the command ends after that answer.
+      says(text("Τελείωσε.")),
     ]);
     // The rules let `echo` run without a question.
     const ran = await stage.shop.cli(["run", "Τρέξε το", "-m", "accept-edits"]);

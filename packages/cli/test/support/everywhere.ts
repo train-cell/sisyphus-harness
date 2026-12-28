@@ -168,10 +168,14 @@ async function inBackground(shop: Workshop, word: string): Promise<string> {
   await shop.modelSays([
     calls(call("c1", "bash"), args({ command: `echo ${word}`, background: true })),
     says(text("Τρέχει.")),
+    // The model is asked once more only when the command ends after that answer.
+    says(text("Τελείωσε.")),
   ]);
   const ended = await shop.cli(["run", "Τρέξε το", "-m", "accept-edits", "--wait-minutes", "1"]);
   const [job] = await shop.at.system.call("jobs.list", { limit: 1 });
   if (ended.exit !== 0 || job === undefined)
-    throw new Error(`no command has run in the background: ${ended.err}`);
+    throw new Error(
+      `no command has run in the background (${ended.exit}): ${ended.out}${ended.err}`,
+    );
   return job.session_id;
 }

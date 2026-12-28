@@ -141,6 +141,8 @@ describe("the commands in the background", () => {
     await shop.modelSays([
       calls(call("c1", "bash"), args({ command: "echo γεια; exit 3", background: true })),
       says(text("Τρέχει.")),
+      // The model is asked once more only when the command ends after that answer.
+      says(text("Τελείωσε.")),
     ]);
     const going = shop.cli([
       ...["run", "Τρέξε το", "--json", "-m", "accept-edits", "--wait-minutes", "2"],
