@@ -128,6 +128,7 @@ import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
+import { wayOfRun } from "./signed-in.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import type { TaskServers } from "./task-servers.ts";
 import { Triage } from "./triage.ts";
@@ -439,7 +440,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   if (hooks !== null) opened.add(hooks, close);
 
-  const servers = await startServers(options, contract, { kernel, approver, registry }, opened);
+  const servers = await startServers(
+    options,
+    contract,
+    { kernel, approver, registry, system },
+    opened,
+  );
   const filters = outputFilters({
     system,
     runId: run.run_id,
@@ -824,9 +830,9 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 
 /** Starts the servers of the run and returns them, so that the words of the person can name their resources and prompts. Null without MCP tools. */
 async function startServers(
-  { setup, own, appHome, asking, staysHome, note, signal, servers: ofTask }: WorkOptions,
+  { setup, own, appHome, grant, asking, staysHome, note, signal, servers: ofTask }: WorkOptions,
   contract: TaskContract,
-  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
+  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry; system: KernelClient },
   opened: Opened,
 ): Promise<McpServers | null> {
   if (!contract.tool_classes.includes("mcp")) return null;
@@ -856,6 +862,7 @@ async function startServers(
       ({ kind, name }) => kind !== "stdio" || hasPerson || off.includes(name),
     ),
     homes: join(appHome, "run", "servers"),
+    wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
     off,
   });
   const isGone = ofTask?.add(all);

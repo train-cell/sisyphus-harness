@@ -15,6 +15,7 @@ import {
 } from "@harness/tools";
 import { type ConnectionPlace, McpConnection } from "./connection.ts";
 import { wordsOf } from "./errors.ts";
+import type { Fetch } from "./http.ts";
 import { argumentsOf } from "./mentions.ts";
 import type { ProgramEnd } from "./program.ts";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./reading.ts";
 import {
   checkSettings,
+  type HttpSettings,
   type ProgramSettings,
   requestFor,
   type ServerSettings,
@@ -48,7 +50,8 @@ export interface McpServersOptions extends Judges {
   readonly homes: string;
   /** Servers that are off from the beginning. The person can switch one on while the run works. */
   readonly off?: readonly string[];
-  readonly fetch?: ConnectionPlace["fetch"];
+  /** The way to a server with an address when it is not the direct one: the kernel carries the messages where the person has signed in. */
+  readonly wayTo?: (settings: HttpSettings) => Promise<Fetch | null>;
 }
 
 export interface ServerStatus {
@@ -70,6 +73,8 @@ interface Server {
   refused: readonly Refused[];
   problem: string | null;
   hasBegun: boolean;
+  /** The person has said yes to it with their sign-in. */
+  asPerson: boolean;
   /** Switched off for this run: it is not started, and its tools are not on the shelf. */
   off: boolean;
 }
@@ -88,14 +93,21 @@ export class McpServers {
       throw new ToolError("ERR_MCP_SETTINGS", "two MCP servers have the same name", "none");
     }
     this.#options = options;
+    const { wayTo = async () => null } = options;
     this.#servers = servers.map((settings) => {
       const place: ConnectionPlace = {
         project: contract.project.root,
         homes,
-        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-        mayStart: async (isAgain, signal) => {
-          const decision = await this.#mayStart(settings, isAgain, signal);
-          if (decision.allow) server.hasBegun = true;
+        ...(options.wayTo === undefined || settings.kind !== "http"
+          ? {}
+          : { wayTo: () => wayTo(settings) }),
+        mayStart: async (start, signal) => {
+          // The person has said yes to a server that did not know who asks. With their sign-in it does what they may do there.
+          const isAgain = start.isAgain && (server.asPerson || !start.isSignedIn);
+          const decision = await this.#mayStart(settings, { ...start, isAgain }, signal);
+          if (!decision.allow) return decision;
+          server.hasBegun = true;
+          server.asPerson ||= start.isSignedIn;
           return decision;
         },
       };
@@ -109,6 +121,7 @@ export class McpServers {
         refused: [],
         problem: null,
         hasBegun: false,
+        asPerson: false,
         off: false,
       };
       if (options.off?.includes(settings.name) === true) {
@@ -143,7 +156,7 @@ export class McpServers {
 
   async #mayStart(
     settings: ServerSettings,
-    isAgain: boolean,
+    { isAgain, isSignedIn }: { readonly isAgain: boolean; readonly isSignedIn: boolean },
     signal: AbortSignal,
   ): Promise<Decision> {
     const about = { tool: sourceOf(settings.name), request: requestFor(settings) };
@@ -154,7 +167,8 @@ export class McpServers {
     }
     // The same address again. Nothing of it is here, so nothing can have changed here.
     if (isAgain) return { allow: true };
-    const summary = `Connect to the MCP server ${settings.name}: ${settings.url}`;
+    const how = isSignedIn ? " with your sign-in" : "";
+    const summary = `Connect to the MCP server ${settings.name}${how}: ${settings.url}`;
     return mayHappen(this.#options, { ...about, summary }, signal);
   }
 

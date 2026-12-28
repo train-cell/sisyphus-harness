@@ -41,6 +41,33 @@ wait on the shelf until the model looks for them, and each call is asked about u
 `run --without-server NAME` leaves one out of a single run, and can be given more than once. A server that is off is off for the whole task: for every
 agent of it, for another model that takes it over, and for `resume`.
 
+## Sign in at a server
+
+A server with an address can want to know who you are. A run says so then, and goes on without it:
+
+<!-- check: help it asks a server, and a person at a browser -->
+```bash
+sisyphus mcp signin tickets        # tickets is its name in config/mcp.json or .mcp.json
+sisyphus mcp signin                # where you have signed in
+sisyphus mcp signout tickets
+```
+
+`mcp signin` asks the server who gives its tokens, shows you the server, the page on which you would sign in, who gives the token and the rights that it
+wants, and asks you. **Before your yes nobody is told anything of you.** Then it prints an address. Open it in the browser of this computer and sign in
+there within five minutes. For that time the program listens on `127.0.0.1`, on a free port, for the one answer of your page.
+
+- **The kernel keeps the token**, where your keys are, and renews it. It adds it to messages to exactly this address. No run, no model, no file and no
+  record has it.
+- A run asks you before it connects, and the question says that it is with your sign-in: its tools can do there what you can. `/mcp again NAME` connects
+  anew after a sign-in in the middle of a task, and then you are asked once more.
+- An address with `localhost` is written `127.0.0.1`: a name can lead anywhere.
+- Some places do not know this program and take no new one. Register it there by hand, and use `--client-id ID` and `--port N`, with
+  `http://127.0.0.1:N/callback` as the address to which the page comes back. `--scope "WORDS"` asks for other rights than the server names.
+  All three can stand in the file of the server too: `"oauth": { "clientId": "ID", "callbackPort": 8123, "scope": "WORDS" }`. A secret cannot.
+- A place that does not protect the answer of the page (PKCE with S256) is refused, and so is one that leads to another address on the way.
+- In the network of a company the messages of a run go through its proxy ([PROVIDERS.md](PROVIDERS.md)). The sign-in itself does not yet.
+- `mcp signout` forgets the token here. The place that gave it still knows it: end it in the settings of your account there too.
+
 ## Give tasks to this program from another agent
 
 `mcp serve` turns it around: another agent starts this program as an MCP server and gives it tasks in one project. It is off until you switch it on.
@@ -79,6 +106,7 @@ Then put the command into the MCP settings of that agent. Most of them read this
 
 ## What does not work
 
-- A server that wants a key cannot be used: these files are plain text, so a key in them is refused.
+- A server that wants a key of its own, and not a sign-in, cannot be used: these files are plain text, so a key in them is refused.
+- A sign-in is for a server with an address. A program gets none.
 - A task in the background, or in another program, keeps its servers as they were when it began.
 - Without the shelf (`tools.deferral` off) a tool that is new since the beginning of a run counts from the next one on.

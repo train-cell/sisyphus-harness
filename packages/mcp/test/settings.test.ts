@@ -92,11 +92,18 @@ describe("the shared form of settings", () => {
       ...http,
       name: "docs",
     });
+    const oauth = { clientId: "known-there", scope: "read", callbackPort: 8_123 };
+    expect(settingsFrom("docs", { url: "https://example.com/mcp", oauth })).toEqual({
+      ...{ ...http, name: "docs" },
+      signIn: { clientId: "known-there", scope: "read", port: 8_123 },
+    });
     expect(settingsFrom("off", { command: "x", enabled: false })).toBeNull();
     for (const entry of [
       {},
       { command: "x", cwd: "/" },
-      { url: "https://example.com", oauth: {} },
+      { url: "https://example.com", oauth: { clientSecret: "a-word-for-this-test" } },
+      { url: "https://example.com", oauth: { clientRegistration: "cimd" } },
+      { url: "https://example.com", oauth: { authServerMetadataUrl: "https://example.org/x" } },
       { command: "x", env: { SECRET: "a" } },
       "text",
     ])

@@ -241,6 +241,12 @@ export const useSettingsWords = wordsOf(
               "What a run gives to a tool of that server. The run asks you before the first use.",
             off: "Take the server out on the page of the tool servers.",
           },
+          tool_server_sign_in: {
+            title: "Sign-in at a tool server",
+            sends:
+              "The name of this program and the rights that you want there, after your yes. You sign in on a page of your browser, and its answer comes back to this computer. The kernel renews the token later.",
+            off: "Do not run the command. What it has kept goes with `mcp signout`.",
+          },
           tool_programs: {
             title: "Tool servers that are a program",
             sends:
@@ -1324,6 +1330,12 @@ export const useSettingsWords = wordsOf(
             title: "Διακομιστές εργαλείων σε διεύθυνση του διαδικτύου",
             sends: "Όσα δίνει μια εκτέλεση σε ένα εργαλείο του. Πριν από την πρώτη χρήση σε ρωτά.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          tool_server_sign_in: {
+            title: "Σύνδεση σε διακομιστή εργαλείων",
+            sends:
+              "Το όνομα αυτού του προγράμματος και τα δικαιώματα που θέλεις εκεί, αφού πεις ναι. Συνδέεσαι σε μια σελίδα του browser σου, και η απάντησή της γυρίζει σε αυτόν τον υπολογιστή. Αργότερα ο πυρήνας ανανεώνει το διακριτικό.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει κρατηθεί σβήνει με `mcp signout`.",
           },
           tool_programs: {
             title: "Διακομιστές εργαλείων που είναι πρόγραμμα",

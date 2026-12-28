@@ -97,6 +97,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags` | the features that can be switched on and off |
 | `flags WORDS` | only the switches that have every one of these words in their name or in what they do, and where each stands: stored, or default |
 | `flags set FLAG VALUE` | switches one |
+| `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
+| `mcp signout NAME` | forgets that sign-in |
 | `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, and shows an address by its origin only |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |

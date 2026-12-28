@@ -26,9 +26,16 @@ export interface ConnectionPlace {
   readonly project: string;
   /** Each program gets a folder of its own below this one as its home, for its settings and caches. */
   readonly homes: string;
-  readonly fetch?: Fetch;
-  /** Asked before every start. `isAgain`: it has run before, and what it consists of may have changed since then. */
-  readonly mayStart: (isAgain: boolean, signal: AbortSignal) => Promise<Decision>;
+  /** The way to a server with an address, asked at each connection. Null or absent: directly, as nobody. */
+  readonly wayTo?: () => Promise<Fetch | null>;
+  /**
+   * Asked before every start. `isAgain`: it has run before, and what it consists of may have changed since then. `isSignedIn`: it hears the
+   * run in the name of the person.
+   */
+  readonly mayStart: (
+    start: { readonly isAgain: boolean; readonly isSignedIn: boolean },
+    signal: AbortSignal,
+  ) => Promise<Decision>;
 }
 
 export type Exchange<T> =
@@ -254,7 +261,9 @@ export class McpConnection {
       throw new ToolError("ERR_MCP_START", text.trim(), "none");
     }
     const stop = AbortSignal.any([signal, this.#closed.signal, this.#turn.signal]);
-    const decision = await stoppable(this.#place.mayStart(this.#hasRun, stop), stop);
+    const carried = await stoppable(this.#place.wayTo?.() ?? Promise.resolve(null), stop);
+    const start = { isAgain: this.#hasRun, isSignedIn: carried !== null };
+    const decision = await stoppable(this.#place.mayStart(start, stop), stop);
     if (!decision.allow) throw new NotAllowed(decision.code, decision.reason, "none");
     this.#starts += 1;
     this.#hasRun = true;
@@ -269,7 +278,7 @@ export class McpConnection {
       this.#trouble ??= why;
       void this.#stop(session, true);
     };
-    const transport = this.#transport(session, give);
+    const transport = this.#transport(session, carried ?? fetch, give);
     this.#watch(session, transport, give);
     try {
       await stoppable(client.connect(transport), stop);
@@ -283,7 +292,11 @@ export class McpConnection {
         this.#mustBeWanted();
         throw new ToolError("ERR_TOOL_STOPPED", "it was stopped", "none");
       }
-      const why = this.#trouble ?? `the server gives no usable answer: ${wordsOf(error)}`;
+      const why =
+        this.#trouble ??
+        (error instanceof ToolError && error.code === "ERR_MCP_SIGN_IN"
+          ? error.message
+          : `the server gives no usable answer: ${wordsOf(error)}`);
       this.#trouble = words === "" ? why : `${why}. Its last words: ${wordsOf(words.slice(-300))}`;
       if (error instanceof ToolError) throw error;
       throw new ToolError("ERR_MCP_START", this.#trouble, "none");
@@ -293,13 +306,13 @@ export class McpConnection {
     return session;
   }
 
-  #transport(session: Session, onFlood: (why: string) => void): McpTransport {
+  #transport(session: Session, send: Fetch, onFlood: (why: string) => void): McpTransport {
     const { settings, limits } = this;
     if (settings.kind === "http") {
       return new StreamableHttpTransport({
         url: settings.url,
         headers: { ...settings.headers },
-        fetch: boundTo(this.#place.fetch ?? fetch, onFlood),
+        fetch: boundTo(settings.name, send, onFlood),
         maxMessageBytes: limits.messageBytes,
       });
     }
