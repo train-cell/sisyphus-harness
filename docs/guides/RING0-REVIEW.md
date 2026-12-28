@@ -77,7 +77,7 @@ and the seal still fits.
 | `packages/runtime`, `packages/hooks`, `packages/cron`, `packages/gateways` | the same for tests of the kit: most start a run with the helpers in `packages/runtime/test/support`, and the one about the templates uses the code of all four |
 | `.cache/check` | `scripts/gate.py` and `scripts/trace.py` read there which commit had a green full check. The check writes it, so a run can write it too. Let the full check end right before the gate, and let no harness work in this checkout meanwhile |
 | `.mypy_cache`, `.ruff_cache` | mypy and ruff remember there which files were right, by time and size, and believe it. A mistake with the time and size of the right file stays unseen. The check writes both folders. Remove them before the check that counts (part 2) |
-| a new file or folder in `python` or at the top with the name of a library, such as `python/statistics.py` | Python takes it before the library when pytest or `python -m` starts. The gate and the examiner start in another way and are not fooled. Git shows such a file: in `python` there are only folders, `harness_*` and `tests` |
+| a new file or folder in `python` or at the top with the name of a library, such as `python/statistics.py` | Python takes it before the library when pytest or `python -m` starts. The gate and the examiner start in another way and are not fooled. Git shows such a file: in `python` there are only folders, `harness_*` and `tests`. The judge of a change of the program refuses it. A `*` of the list crosses folders, so `python/*.py` would name every Python file, and no other form says "only here" |
 | `evals/dev/arms`, `evals/experiments`, the rest of `evals/contracts` | results, prices and cases for reports and for the tests of other parts. No decision of the gate reads them |
 | `docs/decisions/0002-kernel.md`, `templates/organs` | tests of the kernel read them. A change can only make these tests fail |
 | `docs/PLAN.md` | tests of the kernel compare names with it. `scripts/trace.py` also takes the list of the parts and their requirements from it, so a change can take a requirement away from a build gate. Look at its history before `scripts/gate.py` |
@@ -88,12 +88,11 @@ and the seal still fits.
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
 happened, and the protected parts still change. State of 2026-12-27, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 50 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
-- **15 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
+- 52 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
+- **8 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
   2026-12-27, and `*` means that `policy/ring0.toml` is one of them:
-  `build/M5.3-judge` 97\*, `build/M5.5` 52, `build/M5.5-export` 53, `build/M5.6` 45, `build/state-before` 55,
-  `build/M6.4` 7, `build/M6.5` 1, `build/M6.5-worker` 65, `build/M7.4` 88\*, `build/M7.4-pages` 140\*,
-  `build/M7.6` 7, `build/otlp` 24, `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 93\*. Many of them hold the same commits.
+  `build/M5.3-judge` 97\*, `build/M5.5-export` 76, `build/M7.4-pages` 88\*, `build/M7.6` 1, `build/otlp` 25,
+  `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 95\*. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
@@ -145,13 +144,14 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 | Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `evals/contracts/places/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
-| What vitest loads before each test | `packages/testkit/package.json`, `packages/testkit/src/errors.ts`, `packages/testkit/src/egress/**` |
+| What vitest loads before each test, and what the tests ask instead of a model | `packages/testkit/package.json`, `packages/testkit/src/**` |
 | Programs and what they are built from, not in git | `.venv/**`, `.cache/target/*/harness-kernel`, `.cache/cargo/**`, `.cache/uv/**`, `.cache/pnpm-store/**`, `bin/harness-kernel`, `target/*/harness-kernel`, `node_modules/**`, `packages/*/node_modules/**` |
 | Build, at the top | `Cargo.toml`, `Cargo.lock`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `uv.lock`, `tsconfig.base.json`, `tsconfig.json`, `brand.toml`, `.gitignore`, `.gitattributes`, `.npmrc` |
 | Settings and hidden code that would come before others, in every folder | `**/.cargo/**`, `**/pyproject.toml`, `**/conftest.py`, `**/*.pyc`, `**/pytest.ini`, `**/.pytest.ini`, `**/pytest.toml`, `**/.pytest.toml`, `**/tox.ini`, `**/setup.cfg`, `**/mypy.ini`, `**/.mypy.ini`, `**/ruff.toml`, `**/.ruff.toml`, `**/clippy.toml`, `**/.clippy.toml`, `**/rustfmt.toml`, `**/.rustfmt.toml`, `**/biome.json`, `**/biome.jsonc` |
-| The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*` |
+| The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*`, `postcss.config.*`, `.postcssrc*` |
+| What git, and so the checks, would pass over in a folder of the code | `crates/.gitignore`, `crates/**/.gitignore`, `packages/.gitignore`, `packages/**/.gitignore`, `python/.gitignore`, `python/**/.gitignore` |
 
-Most patterns of the last two groups match nothing today. They are there so that nobody adds such a file unseen.
+Most patterns of the last three groups match nothing today. They are there so that nobody adds such a file unseen.
 
 **What the seal leaves out.** `.venv`, `node_modules`, the built kernel and the fetched packages in `.cache/cargo`, `.cache/uv` and
 `.cache/pnpm-store` are Ring 0: no command of the harness may write there. But git does not hold them, so the seal cannot list them, and nothing

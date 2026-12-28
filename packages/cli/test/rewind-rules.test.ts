@@ -86,6 +86,32 @@ describe("the rules of the files", () => {
     expect(readFileSync(shop.inProject("target/out.bin"), "utf8")).toBe("out");
   });
 
+  it("a file that git ignores comes back when a command has named it, because nobody else has it", async () => {
+    await shop.scene([
+      bash("echo x > over.local", "c1"),
+      bash("mv away.local moved.txt", "c2"),
+      bash("sh by.sh", "c3"),
+      says(text("Έγινε.")),
+    ]);
+    writeFileSync(shop.inProject(".gitignore"), "*.local\ntarget/\n");
+    const names = ["over.local", "away.local", "script.local"];
+    for (const name of names) writeFileSync(shop.inProject(name), "δικό μου\n");
+    writeFileSync(shop.inProject("by.sh"), "echo x > script.local\n");
+    const yes = ["Allow this once?", "y"] as const;
+    const made = await shop.cli(["run", "Άλλαξέ τα", "-m", "accept-edits", "--json"], {
+      isTerminal: true,
+      replies: [yes, yes],
+    });
+    expect(made.exit, made.screen).toBe(0);
+    expect(readFileSync(shop.inProject("over.local"), "utf8")).toBe("x\n");
+    const back = await shop.cli(["rewind", runIdOf(made), "--yes", "--json"]);
+    const { restored, removed } = back.json() as { restored: string[]; removed: string[] };
+    expect([restored.sort(), removed]).toEqual([["away.local", "over.local"], ["moved.txt"]]);
+    const now = names.map((name) => readFileSync(shop.inProject(name), "utf8"));
+    // What a script opens by itself nobody has named. The guide says so.
+    expect(now).toEqual(["δικό μου\n", "δικό μου\n", "x\n"]);
+  });
+
   it("keeps no store of its own, and no content of a file that the harness did not change", async () => {
     await shop.scene([bash("printf a > n.txt", "c1"), says(text("Έγινε."))]);
     writeFileSync(shop.inProject("keep.txt"), "TOPSECRET-VALUE");

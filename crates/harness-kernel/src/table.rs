@@ -907,6 +907,12 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it says the same again to the language server, and what it had answered is gone",
         )),
+    row("provider.has_begun", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RequestBegun"))
+        .answers(Answer::Shape("RequestKnown")),
+    row("provider.now", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("ProvidersNow")),
     row("provider.open_request", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderAsk"))
         .answers(Answer::Shape("ProviderAsked"))
@@ -3471,6 +3477,26 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "RequestBegun",
+        fields: &[("run_id", "string"), ("entry_id", "string")],
+    },
+    Shape {
+        name: "RequestKnown",
+        fields: &[("is_known", "boolean")],
+    },
+    Shape {
+        name: "ProvidersNow",
+        fields: &[("providers", "[ProviderLoad]")],
+    },
+    Shape {
+        name: "ProviderLoad",
+        fields: &[
+            ("provider", "string"),
+            ("open", "integer"),
+            ("waiting", "integer"),
+        ],
+    },
+    Shape {
         name: "ProviderAsked",
         fields: &[("request_id", "string")],
     },
@@ -3592,6 +3618,7 @@ pub const SHAPES: &[Shape] = &[
         name: "ReviewReply",
         fields: &[
             ("run", "Run"),
+            ("is_lost", "boolean"),
             ("effects", "[EffectRecord]"),
             ("approvals", "WaitingApprovals"),
         ],
@@ -3716,6 +3743,7 @@ pub const SHAPES: &[Shape] = &[
             ("state_reason", "string|null"),
             ("created_at", "string"),
             ("updated_at", "string"),
+            ("is_lost", "boolean"),
         ],
     },
     Shape {

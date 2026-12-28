@@ -4,9 +4,11 @@ import {
   decodePrintableKey,
   type Editor,
   type Focusable,
+  type KeyId,
   matchesKey,
 } from "@earendil-works/pi-tui";
 import type { Answering, Key } from "../answering.ts";
+import { type Act, DEFAULTS } from "../settings.ts";
 import type { QuestionBox } from "./box.ts";
 
 export interface OpenQuestion {
@@ -42,10 +44,16 @@ export class MessageLine implements Component, Focusable {
   readonly #means: KeyMeanings;
   #lastStop: { readonly key: string; readonly at: number } | null = null;
   #saidLeave = 0;
+  readonly #keys: Readonly<Record<Act, string>>;
 
-  constructor(editor: Editor, means: KeyMeanings) {
+  constructor(
+    editor: Editor,
+    means: KeyMeanings,
+    keys: Readonly<Record<Act, string>> = DEFAULTS.keys,
+  ) {
     this.#editor = editor;
     this.#means = means;
+    this.#keys = keys;
   }
 
   get focused(): boolean {
@@ -72,11 +80,12 @@ export class MessageLine implements Component, Focusable {
   handleInput(data: string): void {
     this.#means.say(null);
     const question = this.#means.question();
+    // Ctrl-C always works: the keys of the file are for the other acts.
     if (matchesKey(data, "ctrl+c")) this.#interrupt(data);
-    else if (matchesKey(data, "escape")) this.#escape(data);
-    else if (matchesKey(data, "ctrl+z")) this.#means.suspend();
-    else if (matchesKey(data, "ctrl+o")) this.#means.toggleChanges();
-    else if (matchesKey(data, "ctrl+d") && !this.hasDraft) this.#means.leave();
+    else if (matchesKey(data, this.#keys.cancel as KeyId)) this.#escape(data);
+    else if (matchesKey(data, this.#keys.suspend as KeyId)) this.#means.suspend();
+    else if (matchesKey(data, this.#keys.changes as KeyId)) this.#means.toggleChanges();
+    else if (matchesKey(data, this.#keys.leave as KeyId) && !this.hasDraft) this.#means.leave();
     else if (question !== null) this.#atQuestion(question, data);
     else this.#words(data);
     this.lastKeyAt = Date.now();
@@ -139,7 +148,8 @@ export class MessageLine implements Component, Focusable {
   }
 
   #escape(data: string): void {
-    if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput(data);
+    // The library closes its list with Esc alone, also when the person has another key for it.
+    if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput("\u001b");
     else this.#stop(data);
   }
 

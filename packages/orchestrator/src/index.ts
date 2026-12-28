@@ -16,7 +16,15 @@ export type { Ended, Errand, Hands, Listening, Role } from "./crew/hands.ts";
 export { helperStep } from "./crew/helper.ts";
 export { type Leave, Room } from "./crew/room.ts";
 export { titleOf } from "./crew/words.ts";
-export { criticStep } from "./critic/critic.ts";
+export { criticStep, ownChangesQuestion } from "./critic/critic.ts";
+export {
+  type Finding,
+  findingsIn,
+  SEVERITIES,
+  type Severity,
+  type Shown,
+  shownIn,
+} from "./critic/findings.ts";
 export { MANY_FILES, reasonsForCritic } from "./critic/need.ts";
 export { type Verdict, verdictIn } from "./critic/verdict.ts";
 export { type OrchestratorCode, OrchestratorError } from "./errors.ts";

@@ -1,5 +1,5 @@
 /** What the learner says to a person, in both languages: a part of the table in `words.ts`, with the same rule of one line of 80 columns. */
-import { BRAND } from "@harness/protocol";
+import { BRAND } from "@harness/protocol/brand";
 
 const run = BRAND.command;
 

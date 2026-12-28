@@ -136,6 +136,7 @@ export class Pipeline {
       effects: planned.effects,
       ...(planned.wallMs === undefined ? {} : { wallMs: planned.wallMs }),
       ...(planned.background === true ? { background: true } : {}),
+      ...(planned.named === undefined ? {} : { named: planned.named }),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
@@ -152,6 +153,21 @@ export class Pipeline {
       hookAsk: ask,
       changedByHook: changed,
     });
+  }
+
+  /** Whether the rules and the hooks would let this call begin as it is, without a question to anybody. Nothing is done. */
+  async isOpen(tool: Tool, values: Values, signal: AbortSignal): Promise<boolean> {
+    const { contract, hooks, kernel } = this.#options;
+    try {
+      for (const request of await tool.asks(values, { contract, reader: "model", signal }))
+        if ((await kernel.check(request, signal)).verdict !== "allow") return false;
+      const input = hookInput("PreToolUse", contract, tool, values);
+      const { changed, ask } = await askHooks(hooks, input, values, signal);
+      return !changed && ask === null;
+    } catch (error) {
+      if (!(error instanceof ToolError)) throw error;
+      return false;
+    }
   }
 
   /** The last word, right before the call. */
@@ -281,7 +297,9 @@ function mustFit(tool: Tool, values: Values): void {
   }
   const found = problems(tool.parameters as Schema, values);
   if (found.length === 0) return;
-  throw new ToolError("ERR_TOOL_ARGUMENTS", `${tool.name}: ${found.join("; ")}`, "none");
+  const help = tool.explains?.(values) ?? "";
+  const text = `${tool.name}: ${found.join("; ")}${help === "" ? "" : `: ${help}`}`;
+  throw new ToolError("ERR_TOOL_ARGUMENTS", text, "none");
 }
 
 export function failureOf(tool: Tool, error: unknown): Outcome {

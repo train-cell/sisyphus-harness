@@ -359,7 +359,8 @@ fn these_stay_for_the_review() {
         "npx eslint src/[id]/a.ts src/[...rest]/a.ts",
         "npx tsc >> tsc.log 2>&1",
         "sed -i '' 's/a/b/g' x",
-        "sed -n '1,20p' x",
+        // `sed -n '1,20p' x` only shows lines, and a rule allows it (`looking.rs`).
+        "sed -n '/^a/p' x",
         "sed '/^#/d' x",
         "sed -e 's/a/b/' -e '3d' x",
         "sed 's|a|b|g;s/c/d/2' x",
@@ -421,6 +422,10 @@ fn a_pattern_that_can_mean_a_protected_name_is_for_a_person() {
         "cp src/[!a]env out/x",
         "cp 'src/{.env,a}' out/x",
         "cp 'src/.e*' out/x",
+        // A quoted `[` is a letter for the shell, so the word does not say which files these are.
+        "npx eslint --fix src/\"[\"a]*",
+        // `..` is a name in each folder.
+        "cp src/.?/.?/b.ts out/x",
         "cp deploy/service-acc*.json out/x",
         "chmod +x '.githook?/pre-commit'",
         "chmod -x '.githook?/pre-commit'",

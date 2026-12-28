@@ -21,7 +21,23 @@ export const WORDS = {
     unknown_command:
       "I do not know that command. Free text is a task. Try /status to see the computer.",
     screenshot_off: "Screenshots are off, and this build takes none.",
-    away_later: "Away mode comes with the next part of the build.",
+    away_on: "Away mode is on until {until}.",
+    away_awake: "The computer stays awake.",
+    away_not_awake:
+      "The computer is not kept awake, because the program for that does not run there: when it falls asleep, the work waits.",
+    away_may_cron: "Your scheduled jobs may begin meanwhile.",
+    away_no_program:
+      "No scheduled job begins, because the lasting program does not run: daemon start, at the computer.",
+    away_may_trials: "The tests of its own changes may begin too.",
+    away_may_nothing: "Nothing new begins meanwhile.",
+    away_no_right: "It gives no right to anything: what needs your yes waits for you.",
+    away_off: "Away mode is off. The computer may sleep again.",
+    away_low:
+      "Away mode was not switched on: the battery has {percent} %, and it needs 20 % or more.",
+    away_no_reading: "Away mode was not switched on: the battery of the computer cannot be read.",
+    away_too_old:
+      "This message is older than the ten hours that away mode lasts, so nothing was switched on. Send it again if you want it now.",
+    away_ended: "Away mode has ended since you sent this. Send it again if you want it now.",
     card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
     diff_line: "[{id}] {summary}. It waits until {expires}.",
     approval_kernel_refused:
@@ -174,7 +190,7 @@ export const WORDS = {
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
     help_models: "the model profiles that are set up",
-    help_away: "not connected in this build",
+    help_away: "keeps the computer awake for ten hours while you are away, or ends that",
     help_screenshot: "off in this build",
     help_subscribe: "alerts go to a number that the owner has allowed, for some days",
     help_unsubscribe: "alerts stop",
@@ -194,7 +210,25 @@ export const WORDS = {
     unknown_command:
       "Δεν ξέρω αυτή την εντολή. Το ελεύθερο κείμενο είναι εργασία. Δοκίμασε /status για να δεις τον υπολογιστή.",
     screenshot_off: "Τα στιγμιότυπα οθόνης είναι κλειστά, και αυτή η έκδοση δεν παίρνει κανένα.",
-    away_later: "Η λειτουργία απουσίας έρχεται με το επόμενο κομμάτι της κατασκευής.",
+    away_on: "Η λειτουργία απουσίας είναι ανοιχτή έως {until}.",
+    away_awake: "Ο υπολογιστής μένει ξύπνιος.",
+    away_not_awake:
+      "Ο υπολογιστής δεν κρατιέται ξύπνιος, γιατί το πρόγραμμα που το κάνει δεν τρέχει εκεί: όταν κοιμηθεί, η δουλειά περιμένει.",
+    away_may_cron: "Στο μεταξύ μπορούν να ξεκινούν οι προγραμματισμένες εργασίες σου.",
+    away_no_program:
+      "Καμία προγραμματισμένη εργασία δεν ξεκινά, γιατί το συνεχές πρόγραμμα δεν τρέχει: daemon start, στον υπολογιστή.",
+    away_may_trials: "Μπορούν να ξεκινούν και οι δοκιμές των δικών του αλλαγών.",
+    away_may_nothing: "Στο μεταξύ δεν ξεκινά τίποτα καινούριο.",
+    away_no_right: "Δεν δίνει κανένα δικαίωμα: ό,τι θέλει το ναι σου σε περιμένει.",
+    away_off: "Η λειτουργία απουσίας είναι κλειστή. Ο υπολογιστής μπορεί πάλι να κοιμηθεί.",
+    away_low:
+      "Η λειτουργία απουσίας δεν άνοιξε: η μπαταρία έχει {percent} %, και χρειάζεται τουλάχιστον 20 %.",
+    away_no_reading:
+      "Η λειτουργία απουσίας δεν άνοιξε: η μπαταρία του υπολογιστή δεν μπορεί να διαβαστεί.",
+    away_too_old:
+      "Αυτό το μήνυμα είναι παλιότερο από τις δέκα ώρες που κρατά η λειτουργία απουσίας, οπότε δεν άνοιξε τίποτα. Στείλ' το ξανά αν τη θέλεις τώρα.",
+    away_ended:
+      "Η λειτουργία απουσίας έχει τελειώσει από τότε που το έστειλες. Στείλ' το ξανά αν τη θέλεις τώρα.",
     card: "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
     diff_line: "[{id}] {summary}. Περιμένει έως {expires}.",
     approval_kernel_refused:
@@ -355,7 +389,7 @@ export const WORDS = {
     help_help: "αυτή η λίστα",
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
     help_models: "τα μοντέλα που έχουν ρυθμιστεί",
-    help_away: "δεν είναι συνδεδεμένο σε αυτή την έκδοση",
+    help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
     help_screenshot: "κλειστό σε αυτή την έκδοση",
     help_subscribe:
       "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",

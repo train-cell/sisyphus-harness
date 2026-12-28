@@ -5,20 +5,14 @@ import { join } from "node:path";
 import { isOn } from "@harness/gateways";
 import {
   allowApprovals,
-  connectionKeptAt,
   denyApprovals,
   hasSessionAt,
   installCommandOf,
-  libraryEntryOf,
   libraryFolderOf,
-  type OwnerRules,
-  ownerRulesOf,
   PAIR_PROGRAM,
   PAIRING_EXIT,
   type PairingNext,
   type PairingRun,
-  packageVersionAt,
-  pairedNumberAt,
   pairedSessionAt,
   pairingNextOf,
   pluginFolder,
@@ -36,6 +30,7 @@ import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson, type Io } from "../io.ts";
+import { libraryPlaceOf, whatsAppFactsOf } from "./whatsapp-facts.ts";
 
 const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
 
@@ -46,10 +41,18 @@ export async function allow({ output, kernel, look }: Invocation): Promise<ExitC
     await kernel.system(),
     kernel.appHome,
   );
-  output.result({ device_id, acts_for_owner: true }, () =>
+  const paired = pairedSessionAt(join(pluginFolder(kernel.appHome), "session"));
+  output.result({ device_id, acts_for_owner: true, paired }, () =>
     [
       look.good("✓ the WhatsApp account of the owner can now answer approvals"),
       "It can also say yes or no to a change of the harness and take one back.",
+      ...(paired
+        ? []
+        : [
+            look.warn(
+              `No phone is paired yet, so nobody can answer there. First: ${BRAND.command} gateway whatsapp pair`,
+            ),
+          ]),
       `If the phone is lost: ${BRAND.command} gateway whatsapp deny-approvals`,
     ].join("\n"),
   );
@@ -67,72 +70,33 @@ export async function deny({ output, kernel, look }: Invocation): Promise<ExitCo
 }
 
 export async function status(invocation: Invocation): Promise<ExitCode> {
-  const { kernel, output, look } = invocation;
-  const system = await kernel.system();
-  const on = await isOn(system, WHATSAPP_FLAG);
-  // The numbers come from the owner's file, the paired session and the environment: the same sources as the channel reads.
-  const folder = pluginFolder(kernel.appHome);
-  let fromFile: OwnerRules | undefined;
-  let fileProblem: string | undefined;
-  try {
-    fromFile = ownerRulesOf(kernel.appHome);
-  } catch (error) {
-    fileProblem = error instanceof Error ? error.message : "the file cannot be read";
-  }
-  const hasOwner =
-    fromFile?.owner !== undefined || (invocation.io.env.APP_WHATSAPP_OWNER ?? "") !== "";
-  const hasAccount =
-    pairedNumberAt(join(folder, "session")) !== null ||
-    fromFile?.account !== undefined ||
-    (invocation.io.env.APP_WHATSAPP_ACCOUNT ?? "") !== "";
-  const numbers = hasOwner && hasAccount;
-  // The library is looked for only while the channel is on: with the channel off, "not installed" would state a fact nobody has checked.
-  const place = on ? libraryPlaceOf(kernel.appHome) : null;
-  const version = place?.entry ? packageVersionAt(place.entry) : null;
-  const libraryLine =
-    place === null
-      ? "not checked, because the channel is off"
-      : place.problem !== null
-        ? `not safe: ${place.problem}`
-        : place.entry !== null
-          ? `installed${version === null ? "" : `, version ${version}`}, in ${libraryFolderOf(kernel.appHome)}`
-          : `not installed. Its place is ${libraryFolderOf(kernel.appHome)}; the owner puts it there by hand, with: ${installCommandOf(kernel.appHome)}`;
-  const library =
-    place === null
-      ? "not checked"
-      : place.problem !== null
-        ? "not safe"
-        : place.entry !== null
-          ? "installed"
-          : "not installed";
-  const paired = pairedSessionAt(join(folder, "session"));
-  const connected = on && connectionKeptAt(join(folder, "connection.json"));
+  const { kernel, io, output, look } = invocation;
+  const { appHome } = kernel;
+  const facts = await whatsAppFactsOf(await kernel.system(), appHome, io.env);
+  const { on, numbers, library_version: version, paired, connected, waiting } = facts;
+  const library = facts.library.replaceAll("_", " ");
+  const libraryLine = {
+    not_checked: "not checked, because the channel is off",
+    not_safe: `not safe: ${facts.library_problem}`,
+    installed: `installed${version === null ? "" : `, version ${version}`}, in ${libraryFolderOf(appHome)}`,
+    not_installed: `not installed. Its place is ${libraryFolderOf(appHome)}; the owner puts it there by hand, with: ${facts.library_command}`,
+  }[facts.library];
+  const problem = facts.numbers_problem;
   const lines = [
     `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
-    `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${fileProblem === undefined ? "" : `; the owner's file is not right: ${fileProblem}`}`,
+    `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${problem === null ? "" : `; the owner's file is not right: ${problem}`}`,
     `library: ${libraryLine}`,
     `paired: ${paired ? "yes, the session folder holds a paired device" : "no: pair it with gateway whatsapp setup"}`,
     `connected: ${connected ? "yes, the gateway process that has the connection is running" : "no"}`,
+    `approvals: ${facts.answers_for_owner ? "the account of the owner may answer them" : "only at the computer"}`,
+    `waiting: ${waiting} message${waiting === 1 ? "" : "s"} not sent yet`,
   ];
-  output.result({ on, numbers, library, version, paired, connected }, () =>
-    lines.map((line) => look.quiet(line)).join("\n"),
+  const { answers_for_owner } = facts;
+  output.result(
+    { on, numbers, library, version, paired, connected, answers_for_owner, waiting },
+    () => lines.map((line) => look.quiet(line)).join("\n"),
   );
   return EXIT.success;
-}
-
-/**
- * The library in its one place: the file that it is loaded from, or the sentence that says why the place cannot be used. Only the place is
- * looked at here: nothing is loaded.
- */
-function libraryPlaceOf(appHome: string): { entry: string | null; problem: string | null } {
-  try {
-    return { entry: libraryEntryOf(appHome), problem: null };
-  } catch (error) {
-    return {
-      entry: null,
-      problem: error instanceof Error ? error.message : "the place cannot be read",
-    };
-  }
 }
 
 /**

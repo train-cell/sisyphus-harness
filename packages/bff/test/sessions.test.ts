@@ -94,7 +94,13 @@ describe("a session", () => {
     expect(answer.text).not.toContain(key);
     const { csrf_token, ...session } = dataOf<NewSession>(answer);
     expect(csrf_token).toMatch(/^[\w-]{43}$/);
-    expect(session).toEqual({ expires_at: expect.any(String), project: null, command: "harness" });
+    // The person at this computer is no phone, so nothing is said about what a phone may do.
+    expect(session).toEqual({
+      expires_at: expect.any(String),
+      project: null,
+      command: "harness",
+      phone: null,
+    });
     const both = { cookie: pair, "x-csrf-token": csrf_token };
     const later = await send(server, "GET", "/api/v1/auth/session", both);
     expect(dataOf(later)).toEqual(session);
@@ -308,6 +314,33 @@ describe("the files of the page", () => {
       "/assets/page-1.js",
       "/index.html",
     ]);
+  });
+
+  it("the phone's files are read like the Studio's: its hashed files are kept for a year, and its manifest, icons and worker are served by their type", async () => {
+    const phone = mkdtempSync(join(tmpdir(), "phone-page-"));
+    try {
+      mkdirSync(join(phone, "m", "assets"), { recursive: true });
+      mkdirSync(join(phone, "m", "icons"));
+      writeFileSync(join(phone, "index.html"), "x");
+      for (const name of [
+        "index.html",
+        "sw.js",
+        "manifest.webmanifest",
+        "icon.svg",
+        "icons/icon-192.png",
+        "assets/phone-1.js",
+      ])
+        writeFileSync(join(phone, "m", name), "1");
+      const page = await readPage(phone);
+      expect(page.get("/m/assets/phone-1.js")?.isFixed).toBe(true);
+      expect(page.get("/m/index.html")?.isFixed).toBe(false);
+      expect(page.get("/m/sw.js")?.isFixed).toBe(false);
+      expect(page.get("/m/manifest.webmanifest")?.type).toBe("application/manifest+json");
+      expect(page.get("/m/icon.svg")?.type).toBe("image/svg+xml");
+      expect(page.get("/m/icons/icon-192.png")?.type).toBe("image/png");
+    } finally {
+      rmSync(phone, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,11 +1,16 @@
 /** A run whose program is killed while it waits for an answer. */
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
+import { says, text } from "../../../runtime/test/support/replay.ts";
 import type { Workshop } from "./workshop.ts";
 
 const PROGRAM = join(import.meta.dirname, "../../src/bin.ts");
 /** The kernel gives a run away five seconds after its worker is gone. */
 const LOST_MS = 5_500;
+
+/** A played model that thinks for as long as somebody waits for its answer. */
+const untilNobodyAsks = (_ms: number, asked: AbortSignal | undefined): Promise<void> =>
+  new Promise((done) => asked?.addEventListener("abort", () => done(), { once: true }));
 
 /** A run in a program of its own, which waits long enough for an answer. */
 export function startRun(shop: Workshop, goal: string, words: readonly string[] = []): Started {
@@ -42,6 +47,36 @@ export async function cutOff(
     const runId = runs.find((run) => run.parent_run_id === null)?.run_id ?? "";
     await whileItWorks(runId);
     return runId;
+  } finally {
+    child.kill("SIGKILL");
+    await gone;
+    await new Promise((done) => setTimeout(done, LOST_MS));
+  }
+}
+
+/**
+ * A run whose program is killed while its model thinks: it asks nothing, and in the record it goes on for ever. `whileItWorks` is told the
+ * run before. When this ends, the kernel knows that nobody works on it.
+ */
+export async function killedAtWork(
+  shop: Workshop,
+  goal: string,
+  whileItWorks: (runId: string) => Promise<void> = async () => undefined,
+  words: readonly string[] = [],
+): Promise<string> {
+  await shop.modelSays([says(text("Αυτό δεν θα φτάσει ποτέ.", 1))], { sleep: untilNobodyAsks });
+  const { child, gone } = startRun(shop, goal, words);
+  try {
+    for (const until = Date.now() + 60_000; ; ) {
+      const { runs } = await shop.at.system.call("run.list", { open: true, limit: 500 });
+      const run = runs.find((one) => one.goal === goal && one.state === "running");
+      if (run !== undefined) {
+        await whileItWorks(run.run_id);
+        return run.run_id;
+      }
+      if (Date.now() > until) throw new Error("the run has not begun to work");
+      await new Promise((done) => setTimeout(done, 50));
+    }
   } finally {
     child.kill("SIGKILL");
     await gone;

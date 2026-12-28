@@ -28,8 +28,13 @@ export class Stage {
   }
 
   /** Exactly these words after `web`. Nobody sits at a terminal here. */
-  async webWith(...words: readonly string[]): Promise<Web> {
-    const web = new Web(["web", ...words], this.shop);
+  webWith(...words: readonly string[]): Promise<Web> {
+    return this.webAs({}, ...words);
+  }
+
+  /** With more settings than the workshop has. */
+  async webAs(env: Readonly<Record<string, string>>, ...words: readonly string[]): Promise<Web> {
+    const web = new Web(["web", ...words], this.shop, env);
     this.#webs.push(web);
     await web.opened;
     return web;
@@ -56,10 +61,14 @@ export class Web {
   err = "";
   readonly opened: Promise<void>;
 
-  constructor(words: readonly string[], shop: Workshop) {
+  constructor(
+    words: readonly string[],
+    shop: Workshop,
+    env: Readonly<Record<string, string>> = {},
+  ) {
     const child = spawn(process.execPath, [PROGRAM, ...words], {
       cwd: shop.root,
-      env: { ...process.env, ...shop.env },
+      env: { ...process.env, ...shop.env, ...env },
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.#process = child;

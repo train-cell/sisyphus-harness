@@ -1,17 +1,12 @@
 /** The changes that the harness has made in itself, as a person asks about them (plan §4 rule 6, §10.1, Appendix J4). */
 import { type AnyChange, isDamaged, isLesson, standingOf } from "@harness/bff/wire";
-import type {
-  ContractTypes,
-  KernelClient,
-  Proposal,
-  ProposalPage,
-  RolloutStory,
-} from "@harness/protocol";
+import type { ContractTypes, KernelClient, ProposalPage, RolloutStory } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
 import type { FileChange } from "../tui/changes.ts";
+import { aboutOf, CAN_GO, expectedOf, idOf, shortChange, stateText, whatOf } from "./about.ts";
 import type { Language } from "./language.ts";
 import { fileLines, filesOfChange } from "./lines.ts";
 import { codeText, reasonText } from "./reasons.ts";
@@ -46,13 +41,6 @@ export async function* allChanges(system: System): AsyncGenerator<AnyChange> {
     cursor = page.next_cursor;
   } while (cursor !== null && seen < MOST);
 }
-
-export const idOf = (one: AnyChange): string =>
-  isDamaged(one) ? one.candidate_id : one.candidate.candidate_id;
-
-/** As a person types it: without the word that every ID of the engine begins with. */
-export const shortChange = (id: string): string =>
-  id.replace(/^cand-(?=[0-9a-f]{32}$)/, "").slice(0, 16);
 
 /** Finds a change by its ID, by the beginning of it, or the newest one of `wanted` by `last`. */
 export async function findChange(
@@ -110,25 +98,6 @@ export async function changeOf(
   return { proposal, story, decision, files };
 }
 
-const SIGNS: Readonly<Record<Status, string>> = {
-  staged: "·",
-  evaluating: "·",
-  awaiting_approval: "?",
-  approved: "·",
-  shadow: "·",
-  canary: "·",
-  promoted: "✓",
-  rejected: "✗",
-  undecided: "-",
-  rolled_back: "-",
-};
-export const stateText = (status: Status, words: Words): string =>
-  `${SIGNS[status]} ${words.states[status]}`;
-
-/** What a change does, in the words of whoever proposed it, without line breaks and hidden signs. */
-export const whatOf = (one: AnyChange, words: Words): string =>
-  isDamaged(one) ? words.damagedOf(one.artifact_id) : oneLine(one.contract.change, 400);
-
 export function changesText(changes: readonly AnyChange[], language: Language, look: Look): string {
   const words = wordsIn(language);
   const rows = changes.map(
@@ -149,31 +118,6 @@ export function changesText(changes: readonly AnyChange[], language: Language, l
       return `${hung(`${id}  ${state}`, look.width)}\n    ${more}`;
     })
     .join("\n");
-}
-
-function partName(one: AnyChange, words: Words): string {
-  if (isDamaged(one)) return one.artifact_id;
-  const { artifact_id, artifact_type } = one.candidate;
-  return `${words.kinds[artifact_type] ?? artifact_type.replaceAll("_", " ")}, ${artifact_id}`;
-}
-
-/** What a change does, for which reason and to which part. A damaged one tells only its part. */
-export const aboutOf = (one: AnyChange, words: Words): (readonly [string, string])[] => [
-  [words.what, whatOf(one, words)],
-  ...(isDamaged(one) ? [] : [[words.why, oneLine(one.contract.weakness, 400)] as const]),
-  [words.part, partName(one, words)],
-];
-
-/** What it is expected to bring. */
-function expectedOf(one: Proposal, language: Language, words: Words): string[] {
-  const { contract, economics } = one;
-  const saving = economics.expected_saving_30d_tokens;
-  return [
-    ...(contract.expected_fixes.length > 0 ? [words.fixes(contract.expected_fixes.length)] : []),
-    ...(saving === null || saving === undefined || saving <= 0
-      ? []
-      : [words.saves(saving.toLocaleString(language === "el" ? "el-GR" : "en-US"))]),
-  ];
 }
 
 /** One change from its reason to its way back. `isAsked`: the question about it follows, so no other way to answer is named. */
@@ -217,17 +161,6 @@ export async function changeText(
     ...(CAN_GO.includes(status) && !isAsked ? [look.quiet(words.sayUndo(id))] : []),
   ].join("\n\n");
 }
-
-/** What a person can take back. */
-export const CAN_GO: readonly Status[] = [
-  "staged",
-  "evaluating",
-  "awaiting_approval",
-  "approved",
-  "shadow",
-  "canary",
-  "promoted",
-];
 
 /** How it was tested, one line for each check. */
 export function checkLines(

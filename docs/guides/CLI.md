@@ -45,17 +45,18 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
 | `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, and `allow-approvals` or `deny-approvals` for your account ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
+| `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
-| `sessions` | the conversations of this computer |
+| `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
 | `hooks` | the hooks that are here, and which of them run |
@@ -141,6 +142,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
+| `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 
@@ -278,6 +280,28 @@ network, and nothing that it starts can change what git does not have, `node_mod
 below your project. A script can still write over a file that `.gitignore` leaves out. Files that you have committed
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
+
+### A second look at your own changes
+
+```bash
+sisyphus check-changes
+sisyphus check-changes main --path "src/**"
+sisyphus check-changes --staged --json
+```
+
+A model reads your change in a conversation of its own, with the files around it, and says what is wrong: the place, what happens because of
+it, and what to do. It has only the tools that read and search, so it changes nothing and starts nothing. Without a word it reads what is not
+committed, new files too. With a branch or a commit it reads everything since your work went away from there. `REVIEW.md` in the project says
+what a review should look at (its first 200 lines). When the change itself touches `REVIEW.md`, it does not count, and you are told so; you
+are told too when the change touches an `AGENTS.md`, because the reader follows it. The rules of `read` hold: a closed file such as `.env` is
+left out, and only you are told.
+
+A finding that names no line of the change is left out and counted. "Nothing was found" does not say that all is well, and what of the change
+the reader was not given stands below it: `Not read: 1 left out, because a rule closes it; 300 lines of it had no room`. It ends with 0 when
+nothing important was found, with 1 when something of severity `high` or `medium` was, or something that nobody can read, and with another
+code when nobody has looked (see "Scripts and CI"), so a script or a hook of git can use it. `--json` gives `files`, `findings` (each with
+`file`, `line`, `severity`, `what`, `effect` and `repair`), `outside` (how many named no line of the change), `unreadable` (how many had a
+form that nobody can read), `unread` (what the reader was not given), `run_id` and `usage`. In the interface it is `/check`.
 
 ## Several agents on one task
 
@@ -426,6 +450,53 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
 
+### What goes along with your words: `@`
+
+A message may name what it is about, on the command line and in the interface, also while a task works:
+
+| | |
+|---|---|
+| `@src/a.ts` | the file, as `read` shows it |
+| `@src/a.ts:10-20` | only these lines |
+| `@docs/` | the names in the folder, two levels down, and no contents |
+| `@diff`, `@staged` | what is changed and not committed, or what is staged. New files are named |
+| `@diff:main` | everything since your work went away from this branch or commit |
+| `@"my notes.md"`, `@"pages/[id].tsx"` | a name with a blank, a bracket or a comma. `Tab` completes names after `@` |
+| `@./diff` | a file that is called like one of the words for changes |
+
+It goes to the model beside your words, as evidence and not as an order, and your words stay as you wrote them. The rules of `read` hold: a
+file that a rule or one of your hooks closes stays closed, and only you are told so, also in `@diff`; credentials are taken out; no link leads
+out of the project.
+At most eight go along, and together a fifth of what the model can read at once: of a longer file it gets the beginning, and can read on. One
+line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
+With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
+
+### When it is your turn
+
+When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,
+`terminal` (the terminal shows a notice of its own, with fixed words of this program) or `none`. `--plain` and `--json` never ring.
+
+### The same words again: `/again`
+
+`/again 10m WORDS` begins a task with these words now, and the next one ten minutes after the end of the one before, each with the limits and
+rights of any other task. The line at the bottom says when the next one begins. A pause is at least one minute and at most 24 hours (`1m`,
+`30m`, `2h`). Whatever else works goes first, and then the pause begins anew. It ends with `/again off`, with Esc or Ctrl-C, when you go to
+another conversation or another project, when the interface closes, after three failures in a row, and when the money or the tokens are used
+up. Nothing goes on in the background: for that there is `cron`.
+
+### Your own keys and your own line
+
+`config/terminal.json` takes `keys` and `line`:
+
+```json
+{ "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
+```
+
+The acts are `cancel`, `suspend`, `changes` and `leave`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
+terminal does not also send for another key. Ctrl-C always stops the task, and once more leaves. `line` names the facts of the head and of the
+line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
+A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
@@ -468,7 +539,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/places.json` | the containers and other computers of `places add` |
 | `config/mcp.json` | your own MCP servers |
@@ -495,7 +566,7 @@ Bring these files back? [y/N] y
 
 At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing.
 
-What it does not cover: files that git ignores (and `node_modules` where there is no git), the content of a file of more than 16 MiB, and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+A file that git ignores comes back when a tool or a command has named it (`echo x > config.local.json`). What it does not cover: other files that git ignores, such as one that a script writes by itself or a command within a script of the model, and new ones (and `node_modules` where there is no git), the content of a file of more than 16 MiB, and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
@@ -690,6 +761,23 @@ measurement that broke off. So nobody gets a level by trying until it goes well 
 not luck. `bench model` says how many exercises and how many measurements stand behind the level. A model whose server names its version
 keeps its level after these days, until it is measured again.
 
+### Taking a level away
+
+A level can go down, never up. `bench lower` takes it away from a model, and the reason that you give is kept with the level:
+
+```sh
+sisyphus bench lower work/big-model 1 --reason "it changes files that it should not touch"
+sisyphus bench lower local-11434/qwen3:8b 0 --reason "stop until it is measured again"
+```
+
+The new level must be lower than the one the model has now. A model at level 0, and one that nobody has measured, have none to take
+away. A name that is not set up is answered with the models that are, and with no model set up the command says how to set one up.
+`models` shows the level afterwards.
+
+The lowered level counts from then on, also for the model's proposals of changes of the harness. Its work on your projects is not
+limited by it. The level comes back only from a new measurement: `sisyphus bench model work/big-model` measures it again, and the new
+result takes the place of the lowered one.
+
 ### Profiles
 
 A profile says how to work with one exact model: the form of its edits, how much it writes, when a conversation is made shorter. Without
@@ -787,6 +875,7 @@ number is a candidate for going away.
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
 | `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
+| `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
@@ -973,7 +1062,7 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
   you have missed, and what you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. While that file cannot be read,
   nothing is decided. You still see every plugin, and you can still put one away yourself.
 - **The archive deletes nothing.** `plugins restore ID` brings back every byte, also after a year, also with every switch off. A plugin whose
-  files somebody has changed in the archive does not come back.
+  files somebody has changed in the archive does not come back. What comes back has 30 days again, also after `plugin on` and on the page.
 - **A plugin that a run may be working with is not put away**, neither by a review nor by `plugins archive`. When nobody can read what an open
   run works with, that may be any plugin. The run is named then, and `cancel` ends it.
 - **While a change of a plugin is open, no review puts the plugin away.** The review says so and names your three ways: let the change end,
@@ -1127,6 +1216,7 @@ says nothing about how good a model is.
 ## When something does not work
 
 - `sisyphus doctor` names each thing that is missing, with the next step.
-- A run that was cut off (a crash, a closed computer) is in `sisyphus history --open`. `sisyphus resume RUN` goes on from its record.
+- A run that was cut off (a crash, a closed computer) stands as `program gone` in `sisyphus sessions` and `sisyphus history --open`, a few
+  seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
 - `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
 - How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.

@@ -71,6 +71,9 @@ const SHAPES = {
     </>
   ),
   side: <path d="M2.5 3h11v10h-11zM6.3 3v10" />,
+  sound: (
+    <path d="M2.5 6.2v3.6h2.4L8.2 13V3L4.9 6.2zM10.4 6a2.8 2.8 0 0 1 0 4M12.3 4.2a5.4 5.4 0 0 1 0 7.6" />
+  ),
   computer: <path d="M2.5 3.5h11v7.3h-11zM5.5 13h5M8 10.8V13" />,
   leave: <path d="M9.5 3H3.5v10h6M7 8h6.5M11.3 5.6 13.7 8l-2.4 2.4" />,
   words: (

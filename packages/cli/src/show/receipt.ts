@@ -1,7 +1,8 @@
 /** The receipt of a run in words (plan H1). What is not known is called unknown, never zero. */
 import { OPINION } from "@harness/orchestrator";
-import type { ContractTypes } from "@harness/protocol";
+import { BRAND, type ContractTypes } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
+import { shortId } from "../runs.ts";
 import { count, duration, fit, hung, type Look } from "./look.ts";
 
 export type Receipt = ContractTypes["ResultReceipt"];
@@ -15,6 +16,7 @@ export function receiptText(receipt: Receipt, look: Look): string {
   const lines = [
     state === "succeeded" ? look.good(`✓ ${words}`) : look.bad(`✗ ${words}${why}`),
     ...receipt.checks.map((check) => `  ${checkText(check, look)}`),
+    ...wholeOutputOf(receipt).map((line) => look.quiet(fit(`    ${line}`, look.width))),
     ...receipt.outstanding_effects.map((effect) =>
       look.warn(fit(`  ! not known: ${effect.kind} ${effect.target}`, look.width)),
     ),
@@ -24,6 +26,15 @@ export function receiptText(receipt: Receipt, look: Look): string {
     lines.push(look.quiet(`  ${count(receipt.approvals.length, "approval")} used`));
   }
   return lines.join("\n");
+}
+
+/** A receipt has the end of what a check has written, and what broke can stand above it. So the first check that failed gets the way to all of it. */
+function wholeOutputOf({ run_id, checks }: Receipt): string[] {
+  const failed = checks.find(({ outcome, evidence }) => outcome === "failed" && evidence);
+  if (failed === undefined) return [];
+  return [
+    `all that it has written: ${BRAND.command} inspect ${shortId({ run_id })} --check ${failed.check_id}`,
+  ];
 }
 
 interface CheckSaid {

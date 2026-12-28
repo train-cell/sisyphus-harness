@@ -15,6 +15,7 @@ import {
   calls,
   cassetteOf,
   isOpen,
+  noWait,
   replay,
 } from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
@@ -53,6 +54,8 @@ async function backgroundEnds(appHome: string): Promise<void> {
   }
 }
 
+type Sleep = NonNullable<ReplayServerOptions["sleep"]>;
+
 export class Workshop {
   readonly at: KernelHome;
   readonly env: Readonly<Record<string, string>>;
@@ -60,6 +63,7 @@ export class Workshop {
   root = "";
   #count = 0;
   #model: ReplayServer | null = null;
+  #sleep: Sleep = noWait;
 
   private constructor(at: KernelHome) {
     this.at = at;
@@ -76,7 +80,9 @@ export class Workshop {
   }
 
   /** `keepsSecrets` is for a scene with a word of the gate (`Changes`): its mark needs the key of the kernel. */
-  static async open(options: { readonly keepsSecrets?: boolean } = {}): Promise<Workshop> {
+  static async open(
+    options: { readonly keepsSecrets?: boolean; readonly isSealed?: boolean } = {},
+  ): Promise<Workshop> {
     return new Workshop(await kernelHome(options));
   }
 
@@ -108,13 +114,17 @@ export class Workshop {
     this.git("add", ".");
     this.git("commit", "--quiet", "-m", "first");
     this.#model = null;
+    this.#sleep = noWait;
     return this.modelSays(turns, time);
   }
 
   /** What the model says from now on. It stays at its address, because a model at another one is another model. */
   async modelSays(turns: unknown[], time?: ReplayServerOptions): Promise<ReplayServer> {
+    if (time !== undefined) this.#sleep = time.sleep ?? noWait;
     if (this.#model !== null && isOpen(this.#model)) return this.#model.goOn(cassetteOf(turns));
-    const { server } = await replay("openai", turns, {}, time);
+    // The server stays, also when the test gives the model another time.
+    const sleep: Sleep = (ms, signal) => this.#sleep(ms, signal);
+    const { server } = await replay("openai", turns, {}, { ...time, sleep });
     this.#model = server;
     const model = { id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 };
     const provider = {
@@ -147,6 +157,8 @@ export class Workshop {
   }
 
   inProject(name: string): string {
+    // Without a folder the name would be one of this checkout, and a test would write over its files.
+    if (this.root === "") throw new Error("there is no project yet: a scene makes it");
     return join(this.root, name);
   }
 
@@ -163,3 +175,5 @@ export class Workshop {
 export const writes = (path: string, content: string, id = "c1") =>
   calls(call(id, "write"), args({ path, text: content }));
 export const bash = (command: string, id = "c1") => calls(call(id, "bash"), args({ command }));
+/** A command that changes nothing and that no rule allows, so the run waits for a person. */
+export const needsYes = (id = "c1") => bash("date -u", id);

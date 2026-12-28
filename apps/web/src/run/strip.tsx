@@ -9,7 +9,7 @@ import { Button, State, Wrong } from "../ui/parts.tsx";
 import { oneLine } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
 import type { Followed } from "./data.ts";
-import { endOf } from "./proof.ts";
+import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
 import type { Doing, Spent } from "./timeline.ts";
 
@@ -26,7 +26,8 @@ interface StripProps {
   readonly onStopped: () => Promise<unknown>;
 }
 
-export function Strip({ view: { run, branch }, title, followed, waiting, onStopped }: StripProps) {
+export function Strip({ view, title, followed, waiting, onStopped }: StripProps) {
+  const { run, branch } = view;
   const words = useWords();
   const format = useFormat();
   const place = useRef<HTMLDivElement>(null);
@@ -84,7 +85,7 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <p className="min-w-0 flex-1 basis-40 font-medium">
-            <Now run={run} doing={timeline.doing} waiting={waiting} />
+            <Now view={view} doing={timeline.doing} waiting={waiting} />
           </p>
           {!isOver && (
             <Stop run={run} onStopped={onStopped} onOver={() => heading.current?.focus()} />
@@ -115,7 +116,8 @@ export function Part({ name, children }: { name: string; children: React.ReactNo
 }
 
 /** What the run does at this moment, or how it has ended. */
-export function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: number }) {
+export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; waiting: number }) {
+  const { run, is_lost } = view;
   const words = useWords();
   if (run.receipt === undefined && waiting > 0)
     return (
@@ -125,9 +127,9 @@ export function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: 
         </State>
       </a>
     );
-  const { text, sign, tone } = endOf(run, words);
-  const isAtWork = run.state === "running" || run.state === "verifying";
-  const reason = run.state_reason;
+  const { text, sign, tone } = is_lost ? endOfState("gone", words) : endOf(run, words);
+  const isAtWork = !is_lost && (run.state === "running" || run.state === "verifying");
+  const reason = is_lost ? undefined : run.state_reason;
   return (
     <State sign={sign} tone={isAtWork ? "warn" : tone} isAtWork={isAtWork}>
       {isAtWork && doing.what !== "nothing" ? doingText(doing, words) : text}

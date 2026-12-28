@@ -13,7 +13,7 @@
 //! On Linux `bwrap --die-with-parent` does this.
 
 use super::folder::{self, PrivateFolder};
-use super::members::{Look, Looks};
+use super::members::{self, Look, Looks};
 use super::run::Stop;
 use super::streams::only_streams;
 use super::wall::unavailable;
@@ -46,6 +46,10 @@ const HURRY: Duration = Duration::from_secs(10);
 /// From then on the pauses grow up to this. Where the processes cannot be seen at all, for example inside of another sandbox, the end is never
 /// proven, and hundreds of wardens that look without a rest take the whole computer.
 const LONGEST_PAUSE: Duration = Duration::from_secs(1);
+const FIRST_PAUSE: Duration = Duration::from_millis(50);
+/// So long it asks again when the system does not show it the processes at all. Behind the wall of another sandbox that never changes, and no
+/// command of ours can begin there. The sleep of the computer does not count.
+const BLIND: Duration = Duration::from_secs(5 * 60);
 
 /// The program that is started as the warden: it calls `warden::watch` with the folder after the word.
 #[derive(Debug, Clone)]
@@ -185,13 +189,27 @@ pub fn watch(folder: &Path) -> Result<()> {
 
 fn clear(folder: &PrivateFolder) -> Result<()> {
     let mut looks = Looks::new(folder);
-    end_run(folder, || looks.look(Some(Signal::SIGKILL)))
+    end_run(folder, BLIND, || looks.look(Some(Signal::SIGKILL)))
 }
 
 /// Does the work of wardens that were killed together with their kernel, for example by their name: both are the same program.
 /// A new kernel calls it with the folder for temporary files. Runs of a kernel that lives, and runs whose warden still works, are
 /// let alone.
 pub fn end_left_runs(boxes: &Path) {
+    end_left_by(boxes, BLIND, || members::of_user().map(drop));
+}
+
+/// `list` says whether the system shows the processes at all. As long as it does not, no folder is taken: nobody could be ended, and behind the
+/// wall of another sandbox there can be hundreds of folders, each with a thread that finds out the same. After the time `blind` they are left
+/// where they are, for a kernel that is free.
+fn end_left_by(boxes: &Path, blind: Duration, mut list: impl FnMut() -> Result<()>) {
+    let (start, mut pause) = (Instant::now(), FIRST_PAUSE);
+    while list().is_err() {
+        if start.elapsed() >= blind {
+            return;
+        }
+        rest(&mut pause);
+    }
     let Ok(boxes) = boxes.canonicalize() else {
         return;
     };
@@ -268,38 +286,59 @@ fn wait_for_the_end(folder: &PrivateFolder) -> std::io::Result<Seen> {
 }
 
 /// SIGKILL until a look finds nobody for sure. Each look sends it. When the folder is not the one that was made for the run any
-/// more, nobody can say who belongs to it, and it ends without another signal.
-fn end_run(folder: &PrivateFolder, mut look: impl FnMut() -> Result<Look>) -> Result<()> {
+/// more, nobody can say who belongs to it, and it ends without another signal. When the system has shown nobody for the time `blind`, it
+/// leaves the folder, with everything in it, to the next kernel (`end_left_runs`).
+fn end_run(
+    folder: &PrivateFolder,
+    blind: Duration,
+    mut look: impl FnMut() -> Result<Look>,
+) -> Result<()> {
     // The kernel may have been killed just after it started the command, when that was not in the sandbox yet and so looks
     // like a stranger. From here on such a one ends by itself, because it begins with a look at this file (`run::QUOTAS`). One
     // that has seen the file is in the sandbox already, and the looks below find it.
     // intentionally ignored: only a program of the run can have closed the folder, so the command is not late.
     let _ = fs::remove_file(folder.go());
     let start = Instant::now();
-    let mut pause = Duration::from_millis(50);
+    let mut pause = FIRST_PAUSE;
+    let mut last_seen = start;
     // As long as it can tell who belongs to the run it never gives up: nobody comes after it.
     loop {
+        let mut is_shown = true;
         match look() {
             Ok(Look::Nobody) => return Ok(()),
             Ok(Look::Lost) => {
                 return Err(unavailable("the folder of the run is not there any more"));
             }
-            _ => {}
+            // Every other error is about a program that was found and does not end.
+            Err(error) if error.code() == Code::SandboxUnavailable => {
+                if last_seen.elapsed() >= blind {
+                    folder.leave();
+                    return Err(error);
+                }
+                is_shown = false;
+            }
+            _ => last_seen = Instant::now(),
         }
         // A program that changes its process all the time is caught only without a pause. What is still there after that time
-        // does not end for another reason, and is looked at now and then.
-        if start.elapsed() > HURRY {
-            thread::sleep(pause);
-            pause = (pause * 2).min(LONGEST_PAUSE);
+        // does not end for another reason, and is looked at now and then. Whoever is shown nobody catches nobody.
+        if !is_shown || start.elapsed() > HURRY {
+            rest(&mut pause);
         }
         thread::yield_now();
     }
+}
+
+/// Waits, and the next time twice as long.
+fn rest(pause: &mut Duration) {
+    thread::sleep(*pause);
+    *pause = (*pause * 2).min(LONGEST_PAUSE);
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
     use super::*;
+    use crate::error::TrustError;
 
     /// A command that comes later finds the door closed, so the first look is late enough. And only one answer is the end: the
     /// list of processes can fail, and a look can prove nothing.
@@ -314,7 +353,7 @@ mod tests {
             Ok(Look::Nobody),
         ]
         .into_iter();
-        end_run(&folder, || {
+        end_run(&folder, BLIND, || {
             assert!(!folder.go().exists());
             answers.next().unwrap()
         })
@@ -322,13 +361,16 @@ mod tests {
         assert_eq!(answers.count(), 0);
     }
 
-    /// It never gives up, and it does not keep the computer busy either.
+    /// The list was there each time, so it never gives up, and it does not keep the computer busy either.
     #[test]
     fn who_cannot_see_the_processes_looks_less_and_less_often() {
         let folder = PrivateFolder::new().unwrap();
-        let start = Instant::now();
+        // The clock of the first look goes behind the one of the warden. So a look that is late here is late there too, also on a
+        // computer that lets this program wait between the two.
+        let mut start = None;
         let mut late = 0;
-        end_run(&folder, || {
+        end_run(&folder, Duration::ZERO, || {
+            let start = *start.get_or_insert_with(Instant::now);
             if start.elapsed() < HURRY {
                 return Ok(Look::Unsure);
             }
@@ -350,7 +392,103 @@ mod tests {
     fn a_folder_that_is_gone_ends_the_work_without_another_look() {
         let folder = PrivateFolder::new().unwrap();
         let mut answers = [Ok(Look::Found(1)), Ok(Look::Lost), Ok(Look::Found(300))].into_iter();
-        end_run(&folder, || answers.next().unwrap()).unwrap_err();
+        end_run(&folder, BLIND, || answers.next().unwrap()).unwrap_err();
         assert_eq!(answers.count(), 1);
+    }
+
+    /// Behind the wall of another sandbox the system shows nobody the processes. The warden ends after a while, and the next kernel, which may be
+    /// free, finds the folder. A program that was found and does not end is another thing: it is there, so the warden stays.
+    #[test]
+    fn who_is_shown_nobody_for_a_while_leaves_the_folder_to_the_next_kernel() {
+        const SHORT: Duration = Duration::from_millis(300);
+        let folder = PrivateFolder::new().unwrap();
+        let top = folder.top().to_path_buf();
+        let none = || Err(unavailable("the processes cannot be listed"));
+        let stays = || Err(TrustError::new(Code::SandboxTeardown, "it does not end"));
+        let start = Instant::now();
+        let mut last_seen = start;
+        let error = end_run(&folder, SHORT, || {
+            thread::sleep(Duration::from_millis(1));
+            let since = start.elapsed();
+            assert!(since < SHORT * 100, "it never gives up");
+            // Much longer than it would wait for nothing.
+            if since < SHORT * 4 {
+                last_seen = Instant::now();
+                return stays();
+            }
+            // Not shown, but not for long enough, and then one look that shows somebody.
+            if since < SHORT * 4 + SHORT / 2 {
+                return none();
+            }
+            if since < SHORT * 5 {
+                last_seen = Instant::now();
+                return Ok(Look::Unsure);
+            }
+            none()
+        })
+        .unwrap_err();
+        assert_eq!(error.code(), Code::SandboxUnavailable, "{error}");
+        assert!(last_seen.elapsed() >= SHORT, "it gave up too early");
+        assert!(start.elapsed() >= SHORT * 5);
+        drop(folder);
+        assert!(
+            top.join("member").exists(),
+            "nobody could tell any more who belongs to it"
+        );
+        // Every kernel that starts on this computer looks into the shared folder. In one of its own nobody else is the next one.
+        let boxes = tempfile::tempdir().unwrap();
+        let left = boxes.path().join(top.file_name().unwrap());
+        fs::rename(&top, &left).unwrap();
+        mkfifo(&left.join("life"), Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+        fs::write(left.join("ready"), "").unwrap();
+        end_left_runs(boxes.path());
+        assert!(!left.exists(), "the next kernel did not find it");
+    }
+
+    /// To hurry helps only whoever sees something. A look that is shown nothing comes with a pause from the first one on.
+    #[test]
+    fn who_is_shown_nobody_does_not_hurry() {
+        let folder = PrivateFolder::new().unwrap();
+        let top = folder.top().to_path_buf();
+        let mut looks = 0;
+        end_run(&folder, Duration::from_secs(1), || {
+            looks += 1;
+            Err(unavailable("the processes cannot be listed"))
+        })
+        .unwrap_err();
+        assert!((3..30).contains(&looks), "{looks} looks in a second");
+        drop(folder);
+        fs::remove_dir_all(top).unwrap();
+    }
+
+    /// Behind the wall of another sandbox hundreds of folders can be left, and each kernel that starts there would take all of them, with a
+    /// thread for each. It is shown nobody, so it leaves them where they are, for one that is free.
+    #[test]
+    fn a_kernel_that_is_shown_nobody_takes_no_folder() {
+        let boxes = tempfile::tempdir().unwrap();
+        let folder = PrivateFolder::new().unwrap();
+        folder.leave();
+        let left = boxes.path().join(folder.top().file_name().unwrap());
+        fs::rename(folder.top(), &left).unwrap();
+        drop(folder);
+        mkfifo(&left.join("life"), Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+        fs::write(left.join("ready"), "").unwrap();
+        let mut looks = 0;
+        end_left_by(boxes.path(), Duration::from_millis(300), || {
+            looks += 1;
+            // Nobody holds it meanwhile, so a kernel that is free can take it at any time.
+            let held = File::open(left.join("held")).unwrap();
+            held.try_lock().unwrap();
+            Err(unavailable("the processes cannot be listed"))
+        });
+        assert!((2..30).contains(&looks), "{looks} looks");
+        assert!(left.join("member").exists());
+        // The first answer is enough.
+        let mut looks = 0;
+        end_left_by(boxes.path(), Duration::ZERO, || {
+            looks += 1;
+            Ok(())
+        });
+        assert_eq!((looks, left.exists()), (1, false));
     }
 }

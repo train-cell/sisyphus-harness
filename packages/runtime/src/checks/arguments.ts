@@ -10,6 +10,11 @@ export interface ToolShape {
   readonly name: string;
   readonly description: string;
   readonly parameters: object;
+  /**
+   * What a model has probably meant with arguments that do not fit, and what is wanted in their place: one sentence for the answer, or null.
+   * It gets the arguments as they came. The names of the tool are in it, and never a value.
+   */
+  readonly explains?: (values: Values) => string | null;
 }
 
 export interface Defect {
@@ -56,11 +61,16 @@ export function misfit(tool: ToolShape, values: Values): Defect | null {
       { type: "toolCall", id: "", name: tool.name, arguments: values },
     );
   } catch (error) {
-    return { code: "ERR_TOOL_ARGUMENTS", detail: problemsIn(error) };
+    return misfits(tool, values, problemsIn(error));
   }
   if (canonicalJson(fitted) === canonicalJson(values)) return null;
   const where = firstDifference(values, fitted, "") || "the whole object";
-  return { code: "ERR_TOOL_ARGUMENTS", detail: `wrong type at ${where}` };
+  return misfits(tool, values, `wrong type at ${where}`);
+}
+
+function misfits(tool: ToolShape, values: Values, problem: string): Defect {
+  const detail = [problem, tool.explains?.(values) ?? ""].filter((part) => part !== "").join(": ");
+  return { code: "ERR_TOOL_ARGUMENTS", detail };
 }
 
 /** The lines of the vendor's message that name a path. The rest repeats the arguments. */

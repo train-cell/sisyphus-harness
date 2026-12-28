@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Status: version 0, before the MVP" src="https://img.shields.io/badge/status-version_0,_before_the_MVP-e5a03b?style=flat-square&labelColor=14151b">
-  <img alt="50 of 61 parts are finished" src="https://img.shields.io/badge/parts-50_of_61-e5a03b?style=flat-square&labelColor=14151b">
+  <img alt="52 of 61 parts are finished" src="https://img.shields.io/badge/parts-52_of_61-e5a03b?style=flat-square&labelColor=14151b">
   <img alt="Rust, TypeScript and Python" src="https://img.shields.io/badge/written_in-Rust_·_TypeScript_·_Python-5c6170?style=flat-square&labelColor=14151b">
   <img alt="Tested on macOS with Apple silicon" src="https://img.shields.io/badge/tested_on-macOS_·_Apple_silicon-5c6170?style=flat-square&labelColor=14151b">
 </p>
@@ -29,7 +29,7 @@ comes into use step by step. What does harm while it is tried goes back by itsel
 
 The boulder rolls down in every version of the story. Here somebody writes down how far it came, and the next push starts from there.
 
-> **Where it stands.** This is version 0, before the MVP, which is the point at which its owner calls it ready to be shown: 50 of the 61 parts
+> **Where it stands.** This is version 0, before the MVP, which is the point at which its owner calls it ready to be shown: 52 of the 61 parts
 > of the [plan](docs/PLAN.md) are finished and nothing is released. Every model in the tests so far was a played one that gives answers written
 > in advance. The results show that the harness works, not how well a real model does with it. The name is a working name.
 
@@ -42,8 +42,8 @@ The boulder rolls down in every version of the story. Here somebody writes down 
   it. Ring 0 is not sealed yet, so today nothing comes into use without you. [What this does not
   stop](docs/guides/PROMOTION.md#what-this-does-not-stop)
 - **Its own changes can go back.** Every version of a rule, a skill or a setting stays. `undo` takes back one change, `restore --last-good` brings
-  back the last state that was known to be good, and neither writes over what you have edited by hand. This is about the harness itself. For your
-  project use git: taking back the work of a run is not built yet.
+  back the last state that was known to be good, and neither writes over what you have edited by hand. In your project
+  `rewind` brings back the files that the harness has changed, from any turn, and leaves what somebody else has changed since.
 - **Rights follow ability.** A model has to show in up to 71 fresh exercises what it can do here. One that nobody has measured may work on your
   projects, but may propose nothing about the harness. With level 1 it may propose small things, and with level 2 also code. A model whose
   changes fail three times in a row is stopped, so that a weak one cannot make things worse in a loop. [What a model may
@@ -161,7 +161,8 @@ flowchart LR
 - **Three rings.** Skills, rules and settings (Ring 2A) may one day come into use without a question, if you allow it. New tools and the code
   of the harness (Rings 2B and 1) always wait for a person. The protected core (Ring 0) is never changed this way.
 - **What exists today:** every step for Ring 2A, each tested with played models. `sisyphus eval pilot all` plays the whole way in one piece, also with
-  a bad change that has to go back by itself ([results](docs/PILOT.md)). A person starts each step; nothing runs at night yet. Its own code comes with milestone M5.
+  a bad change that has to go back by itself ([results](docs/PILOT.md)). A person starts each trial. The lasting program can watch, count and look for news at night;
+  that it also proposes and proves by itself is being built. Its own code comes with milestone M5.
 
 More: [proposals](docs/guides/EVOLVE.md) · [the judge](docs/guides/PROMOTION.md) · [the arena that compares two ways of
 working](docs/guides/ARENA.md)
@@ -178,25 +179,25 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 | Teams | a planner, several agents at once or a script, and a second model that reviews | [CLI](docs/guides/CLI.md#several-agents-on-one-task) |
 | Memory | notes in files that you can read, a search in them and in old conversations, lessons from your corrections; each is off until you switch it on | [MEMORY](docs/guides/MEMORY.md), [CLI](docs/guides/CLI.md) |
 | Browser | begin, follow, review and approve runs beside each other, with files, a terminal and a preview; the history with each turn, its cost and its steps in time; notes, models and settings; on this computer only | [STUDIO](docs/guides/STUDIO.md) |
+| Always on | a lasting program that you start with `daemon start`: jobs with a time, reminders, work that goes on after a sleep, and away mode, which keeps the Mac awake | [CRON](docs/guides/CRON.md), [AWAY](docs/guides/AWAY.md) |
+| WhatsApp | give work, answer questions, get reminders and voice notes from your own chat. Tested with a played connection only; no real account was ever paired | [WHATSAPP](docs/guides/WHATSAPP.md) |
 | Other programs | a local API like the one of OpenAI, and the whole API of the Studio | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
 | Plugins | a kit with eight templates and a check, and an account of which plugins nobody needs | [PLUGINS](docs/guides/PLUGINS.md) |
 | Self-improvement | your yes, your no, the history, the way back and what it costs. All other steps are started by hand with `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Benchmarks | what this computer can do at once, and what a model can do here | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
-**Built and tested, and not reached by `sisyphus` yet:** [jobs with a time](docs/guides/CRON.md) can be made and stopped in the browser, and
-nothing starts them. So a [signed webhook](docs/guides/GATEWAYS.md) is received and starts nothing.
-[Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
+**Built and tested, and not reached by `sisyphus` yet:** [Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
 programs; their guides show how to start them. [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You
 build it yourself, it is not signed, and no person has looked at it on a screen yet.
 
-**Not there yet:** changes of the harness to its own code, WhatsApp, the pages of the Studio for what the harness has learned, the pages
+**Not there yet:** changes of the harness to its own code, the pages of the Studio for what the harness has learned, the pages
 for a phone, and installers. No result with a real model has been measured.
 
 ## Numbers, and where they come from
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in the last full check | 18,221 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M7.7 |
+| Tests in the last full check | 19,225 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M6.4 |
 | A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
 | What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
@@ -227,8 +228,8 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | M2 · Speed and cost | model profiles, router, teams, review, experiments | 8 of 8 | passed |
 | M3 · Memory and learning | notes, search, skills, lessons, distillation | 6 of 6 | passed |
 | M4 · Self-upgrade | watch, propose, judge, roll out, undo | 8 of 8 | passed |
-| M5 · Code that improves itself | plugins, new parts, its own code | 2 of 6 | open |
-| M6 · Always on | jobs, gateways, voice, WhatsApp | 3 of 5 | open |
+| M5 · Code that improves itself | plugins, new parts, its own code | 3 of 6 | open |
+| M6 · Always on | jobs, gateways, voice, WhatsApp | 4 of 5 | open |
 | M7 · Studio, phone, desktop | the whole work in the browser and beside you | 5 of 7 | open |
 | M8 · Release 1.0 | installers, guides, final report | 3 of 6 | open |
 

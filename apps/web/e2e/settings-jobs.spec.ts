@@ -3,7 +3,7 @@
  * no missed moment and no right of a job, so those states are answered by the route in the tests that show them, and say so. No job is
  * started here: the scheduler does not run in a test, and every job lives in the temporary home of its stage. */
 import type { Locator, Page } from "@playwright/test";
-import { says, text } from "../../../packages/runtime/test/support/replay.ts";
+import { args, call, calls, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
@@ -102,6 +102,32 @@ test.describe("scheduled jobs, in a fresh home", () => {
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
       ),
     ).toBeVisible();
+  });
+
+  test("a command that a run has left in the background stands below the jobs, with its end and its run", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    const part = page.getByRole("region", { name: "Commands in the background" });
+    await expect(part).toContainText("No command has run in the background.");
+    await stage.shop.modelSays([
+      calls(call("c1", "bash"), args({ command: "echo from the background", background: true })),
+      says(text("Τρέχει.")),
+      // The model is asked once more only when the command ends after that answer.
+      says(text("Τελείωσε.")),
+    ]);
+    // The rules let `echo` run without a question.
+    const ran = await stage.shop.cli(["run", "Τρέξε το", "-m", "accept-edits"]);
+    expect(ran.exit, ran.screen).toBe(0);
+    // The page looks again by itself.
+    await expect(part).toContainText("echo from the background", { timeout: 20_000 });
+    await expect(part).toContainText("Ended, exit code 0", { timeout: 20_000 });
+    await isAccessible(page);
+    await fitsIn(page);
+    await part.getByRole("link", { name: "Open the run that began it" }).click();
+    await expect(page).toHaveURL(/\/runs\//);
   });
 
   test("a new job is shown with its next moments before it is saved, and saved only on the yes", async ({

@@ -13,7 +13,8 @@ away off
 ```
 
 - The kernel holds the mode and keeps the computer awake (`caffeinate -di` on macOS, tied to the kernel: when the kernel ends, it ends). The page
-  `/settings/away` uses the same method. Only the person at this computer switches it on, never a phone.
+  `/settings/away` uses the same method, and so does `/away on` or `/away off` in your own WhatsApp chat ([WhatsApp](WHATSAPP.md)) and the Status tab of a phone that may act
+  ([phone](MOBILE.md)), each for ten hours.
 - It ends at its time, with `away off`, with the kernel, and below 20 % of battery. A battery that cannot be read is unknown and never full: away
   mode is refused with it, and ends with it. More charge does not bring it back. When the battery has ended it, the lasting program tells you once
   in the channel that is on.
@@ -49,7 +50,7 @@ away off
 
 Whether the program runs, since when and with which process number; the last look; the jobs that are at work, the one that ran last and how it ended,
 the one that comes next and when, on the clock of the job, and why it has not begun when its time has come: a run of yours goes first, or the computer has no
-room; the WhatsApp channel; the nightly work; what waits for you and where you answer it
+room; the WhatsApp channel, and whether a phone is paired with it at all; the nightly work; what waits for you and where you answer it
 (`approve CODE` for a question of a run, `evolve` for a change of the harness, `gateway questions` for a message that may not have arrived); what the
 last sleep has skipped; and the last trouble of the program. In Greek and in English, and with `--json`. It takes nothing and changes nothing, and it
 works while no program runs.

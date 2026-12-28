@@ -10,7 +10,13 @@ import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
-import { type Preferences, preferencesOf, readTerminalSettings } from "./settings.ts";
+import { noticeOf } from "./notice.ts";
+import {
+  type Preferences,
+  preferencesOf,
+  readTerminalSettings,
+  type TerminalSettings,
+} from "./settings.ts";
 import { colorsOf } from "./theme.ts";
 import { View } from "./view.ts";
 
@@ -36,13 +42,36 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const folder = textOf(given, "project");
   if (folder !== undefined && !(await isFolder(folder)))
     throw new UsageError(`${folder} is no folder`);
-  const preferences = preferencesOf(given, io.env, await readTerminalSettings(kernel.appHome));
+  const terminal = await readTerminalSettings(kernel.appHome);
+  const preferences = preferencesOf(given, io.env, terminal);
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View(undefined, languageOf(io.env));
   const isPlain = given.plain || io.env.TERM === "dumb";
-  const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, view, end);
-  const desk = new Desk({ io, kernel, view, front, folder, model: undefined });
+  const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
+  const desk = new Desk({
+    io,
+    kernel,
+    view,
+    front,
+    folder,
+    model: undefined,
+    keys: terminal.keys,
+    notify: (turn, elapsedMs) => {
+      const text = noticeOf(
+        {
+          setting: terminal.notice,
+          elapsedMs,
+          isPlain,
+          isJson: false,
+          hasTerminal: io.stdout.isTTY === true,
+          env: io.env,
+        },
+        turn,
+      );
+      if (text !== "") io.stdout.write(text);
+    },
+  });
   front.attach(desk);
   let isEnding = false;
   const release = guard(
@@ -82,17 +111,18 @@ const isFolder = (path: string): Promise<boolean> =>
 type Opens = (
   invocation: Invocation,
   preferences: Preferences,
+  own: TerminalSettings,
   view: View,
   end: (ending: End) => void,
 ) => Promise<Surface>;
 
-const plainOf: Opens = async ({ io }, _preferences, view, end) => {
+const plainOf: Opens = async ({ io }, _preferences, _own, view, end) => {
   const { Plain } = await import("./plain.ts");
   const write = (text: string) => void io.stdout.write(text);
   return new Plain({ stdin: io.stdin, write, view, onLeave: () => end({ why: "left" }) });
 };
 
-const screenOf: Opens = async ({ io }, preferences, view, end) => {
+const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
   const [{ Screen }, { ProcessTerminal }] = await Promise.all([
     import("./screen/screen.ts"),
     import("@earendil-works/pi-tui"),
@@ -102,6 +132,7 @@ const screenOf: Opens = async ({ io }, preferences, view, end) => {
     view,
     colors: colorsOf(io),
     preferences,
+    own,
     onLeave: () => end({ why: "left" }),
     suspend,
     onCrash: (error) => end({ why: "broken", error }),

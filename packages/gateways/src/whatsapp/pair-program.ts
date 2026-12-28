@@ -187,15 +187,21 @@ export function waitSecondsOf(args: readonly string[]): number | null {
 async function main(): Promise<void> {
   const home = process.env.APP_HOME ?? "";
   // The phone number comes from the environment, which the starter cleans; `--qr` means that the code is scanned instead.
-  const scanned = process.argv.includes("--qr");
+  const scanned = process.argv.includes("--qr") || process.argv.includes("--page");
   const phone = scanned ? null : (process.env.APP_PAIRING_PHONE ?? "");
+  // For the page of the owner (`PagePairing`) it writes each code alone, as a line of JSON. How it ended says the exit code.
+  const forPage = process.argv.includes("--page");
   const write = (line: string): void => {
-    process.stdout.write(`${line}\n`);
+    if (!forPage) process.stdout.write(`${line}\n`);
   };
   // The code is drawn on the owner's terminal. A new code replaces the old one there; in a pipe it is only written.
   let hinted = false;
   let drawnLines = 0;
   const show = (text: string): boolean => {
+    if (forPage) {
+      process.stdout.write(`${JSON.stringify({ code: text })}\n`);
+      return true;
+    }
     const { lines, columns } = qrDrawingOf(text);
     const terminal = process.stdout.isTTY === true;
     const width = process.stdout.columns;

@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 from harness_evolve.clock import SystemClock
 from harness_evolve.observe.cases import open_cases
-from tests.harness_evolve.core.core_bench import smaller_ones_fail
+from harness_evolve.propose.writer import Model
+from tests.harness_evolve.core.core_bench import VERY_ABLE, smaller_ones_fail
 from tests.harness_evolve.core.written_author import __file__ as AUTHOR
 from tests.harness_evolve.observe.evolve_support import Json, Task
 from tests.harness_evolve.observe.test_program import started
 from tests.harness_evolve.observe.test_reproduce import arm
-from tests.harness_evolve.propose.propose_support import Desk, desk, runs_of
+from tests.harness_evolve.propose.propose_support import Desk, desk, measured, runs_of, used_tokens
 from tests.harness_evolve.propose.test_command import ASTRAY, WRONG
 
 __all__ = ["desk"]
@@ -80,6 +81,26 @@ def test_never_asks_an_author_about_what_only_a_person_changes(
     assert "policy/promotion.json" in made["reason"]
     kinds = [one["candidate"]["artifact_type"] for one in desk.candidates()]
     assert "core_code" not in kinds
+
+
+def test_refuses_in_words_when_nobody_can_start_the_judge(
+    desk: Desk, tmp_path: Path, case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The programs of this installation are gone, for example while it is built again. Nobody was
+    asked, so nothing is charged, and the trial goes on when they are back."""
+    measured(desk, Model("local", "able", "rev-1", "Q8"), "able", VERY_ABLE)
+    [known] = [one for one in open_cases(desk.system, SystemClock()).cases if one.case_id == case]
+    assert smaller_ones_fail(desk, known) >= 1
+    before = used_tokens(desk)
+    monkeypatch.setenv("HARNESS_KERNEL_BIN", str(tmp_path / "programs" / "harness-kernel"))
+    (tmp_path / "programs").mkdir()
+    code, made, said = started(
+        desk.work, *words(tmp_path, case, GOOD, "packages/context/src/slots")
+    )
+    assert (code, made) == (1, {}), made
+    assert said.startswith("evolve: ERR_TOOLS: "), said
+    assert "Traceback" not in said
+    assert used_tokens(desk) == before
 
 
 def test_never_a_bundle_for_a_change_that_nobody_knows(desk: Desk) -> None:

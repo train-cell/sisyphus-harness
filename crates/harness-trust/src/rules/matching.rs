@@ -131,25 +131,60 @@ pub(super) fn rest_fits(name: &str, wanted: &[Names], words: &[Word]) -> bool {
     false
 }
 
-/// For an allowance: exactly these words, nothing unknown around them.
-pub(super) fn fits_exactly(prefix: &[Names], unless: &[String], part: &Part) -> bool {
+/// In a prefix: which lines `sed -n` prints (`5p`, `1,80p`, `10,$p`), and nothing else that a program of `sed` can do.
+pub(super) const LINES: &str = "{lines}";
+
+fn is_lines(text: &str) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|sign| sign.is_ascii_digit());
+    text.strip_suffix('p').is_some_and(|lines| {
+        let (from, to) = lines.split_once(',').unwrap_or((lines, "1"));
+        is_number(from) && (is_number(to) || to == "$")
+    })
+}
+
+/// The shell puts names of files in the place of this word, and does nothing else with it. In one of the shells `=a` is a program and `a=~` a
+/// home folder, so a `=` stands only behind the name of an option.
+fn is_pattern(word: &Word) -> bool {
+    let text = word.text.as_str();
+    !word.home
+        && !word.masked
+        && text.contains(['*', '?', '['])
+        && !text.contains(['$', '`', '{', '}', '(', ')', '~', '\\'])
+        && (text.starts_with("--") || !text.contains('='))
+}
+
+/// For an allowance: exactly these words, nothing unknown around them. `patterns`: the words behind the prefix may stand for files.
+pub(super) fn fits_exactly(
+    prefix: &[Names],
+    unless: &[String],
+    patterns: bool,
+    part: &Part,
+) -> bool {
     !part.wrapper
         && !part.more_words
         && !prefix.is_empty()
         && part.words.len() >= prefix.len()
         && part.environment.iter().all(|name| is_harmless(name))
-        && part
-            .words
+        && part.settings.iter().all(|word| word.fixed)
+        && part.words[..prefix.len()].iter().all(|word| word.fixed)
+        && part.words[prefix.len()..]
             .iter()
-            .chain(&part.settings)
-            .all(|word| word.fixed)
+            .all(|word| word.fixed || patterns && is_pattern(word))
         && prefix
             .iter()
             .zip(&part.words)
-            .all(|(names, word)| !word.home && names.contains(&word.text))
+            .all(|(names, word)| !word.home && names.iter().any(|name| is_name(name, &word.text)))
         && !unless
             .iter()
             .any(|option| has_option(&part.words[1..], option))
+}
+
+fn is_name(name: &str, text: &str) -> bool {
+    if name == LINES {
+        is_lines(text)
+    } else {
+        name == text
+    }
 }
 
 fn is_harmless(name: &str) -> bool {
@@ -167,8 +202,8 @@ pub(super) fn has_option(words: &[Word], option: &str) -> bool {
     if long {
         return words.iter().any(|word| {
             let name = word.text.split('=').next().unwrap_or(&word.text);
-            // `--` alone ends the options and names none.
-            name.len() > 3 && name.starts_with("--") && option.starts_with(name)
+            // `--` alone ends the options and names none. One letter behind it is enough for GNU: `sed --e 'w x'`.
+            name.len() > 2 && name.starts_with("--") && option.starts_with(name)
         });
     }
     if letters.chars().count() > 3 {

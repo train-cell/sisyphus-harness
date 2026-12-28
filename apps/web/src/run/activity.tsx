@@ -24,6 +24,7 @@ import { type Followed, useContent, wordsIn } from "./data.ts";
 import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
 import { sayingOf } from "./saying.ts";
+import { Speak } from "./speak.tsx";
 import type { Call, Checked, Item } from "./timeline.ts";
 
 /** So many entries come at once, when somebody asks for more of them. */
@@ -274,7 +275,7 @@ export const ActivityLine = memo(function ActivityLine({
   }
 });
 
-/** What the agent has said, for example its plan. A person can comment on any line of it, as on a line of a file. */
+/** What the agent has said, for example its plan. A person can comment on any line of it, as on a line of a file, and hear it. */
 function Said({ id, text }: { id: string; text: string }) {
   const words = usePreviewWords();
   const [isLined, setLined] = useState(false);
@@ -291,15 +292,12 @@ function Said({ id, text }: { id: string; text: string }) {
       ) : (
         <Prose text={text} most={200} />
       )}
-      <Button
-        isSmall
-        look="quiet"
-        className="-ms-2.5 mt-1"
-        aria-expanded={isLined}
-        onClick={() => setLined(!isLined)}
-      >
-        {isLined ? words.asText : words.byLine}
-      </Button>
+      <div className="-ms-2.5 mt-1 flex flex-wrap items-center gap-x-2">
+        <Button isSmall look="quiet" aria-expanded={isLined} onClick={() => setLined(!isLined)}>
+          {isLined ? words.asText : words.byLine}
+        </Button>
+        <Speak text={text} />
+      </div>
     </>
   );
 }

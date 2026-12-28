@@ -21,7 +21,7 @@ import { askYes } from "../ask.ts";
 import type { Invocation } from "../command.ts";
 import { PersonNeeded, Refused } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { shortChange } from "../history/changes.ts";
+import { shortChange } from "../history/about.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
 import { realAt } from "../look-at.ts";

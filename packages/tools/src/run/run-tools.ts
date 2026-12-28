@@ -14,12 +14,13 @@ import type {
   ToolOutcome,
   ToolPlan,
   ToolSpec,
+  Values,
 } from "@harness/runtime";
 import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
 import { jobTool } from "../core/job-tool.ts";
-import { CODE, CORE, TOOL_SEARCH } from "../core/names.ts";
+import { CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
 import { shortlist, toolSearchTool } from "../core/tool-search.ts";
@@ -111,10 +112,11 @@ export class RunTools implements ToolHost, ToolGate {
     const tool = this.#callers.get(name) ?? this.shelf.find(name);
     const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal, call.callId);
     this.#waiting.set(call.values, prepared);
-    const { summary, effects, background } = prepared.action;
+    const { summary, effects, background, named } = prepared.action;
     return {
       ...{ summary: oneLine(summary, MAX_SUMMARY), effects },
       ...(background === true ? { background } : {}),
+      ...(named === undefined ? {} : { named }),
     };
   }
 
@@ -175,6 +177,30 @@ export class RunTools implements ToolHost, ToolGate {
       if (seen !== undefined && seen !== "unknown") return seen;
     }
     return "unknown";
+  }
+
+  /**
+   * What `read` shows of a file, for words that the program itself says to the model. It goes the way of every call, with the rules, the hooks
+   * and the question to a person, and stands in the record with those words and not as a call.
+   */
+  async shows(values: Values, signal: AbortSignal): Promise<ToolOutcome> {
+    try {
+      const prepared = await this.#pipeline.prepare(this.shelf.find(READ), values, "model", signal);
+      const said = await this.#pipeline.judge(prepared, signal);
+      if (!said.allow) return { ok: false, code: said.code, text: said.reason };
+      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, async () => {
+        throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
+      });
+      return outcome;
+    } catch (error) {
+      if (!(error instanceof ToolError)) throw error;
+      return { ok: false, code: error.code, text: error.message };
+    }
+  }
+
+  /** Whether `read` would show this file without a question to anybody, for words of the program that have a part of it from elsewhere. */
+  async mayShow(path: string, signal: AbortSignal): Promise<boolean> {
+    return this.#pipeline.isOpen(this.shelf.find(READ), { path }, signal);
   }
 
   /** The words of the user, and before them what changed on the shelf and which tools fit the task. */

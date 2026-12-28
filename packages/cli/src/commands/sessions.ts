@@ -1,0 +1,159 @@
+/** `sessions`: the conversations of this computer, and which of them needs the person (extras §2). With `--watch` the list stays and changes. */
+import { basename } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BRAND } from "@harness/protocol";
+import { textOf } from "../arguments.ts";
+import { codeOf } from "../cause.ts";
+import type { Command, Invocation } from "../command.ts";
+import { UsageError } from "../errors.ts";
+import { EXIT, type ExitCode } from "../exit.ts";
+import { shortId, stateWords } from "../runs.ts";
+import { duration, fit, type Look, localTime, table } from "../show/look.ts";
+import { type Conversations, conversations, type OpenQuestion } from "../show/standing.ts";
+import { empty, LIST, limitOf, signOf, USUAL } from "./history.ts";
+
+const LOOK_EVERY_MS = 2_000;
+/** Of one conversation. The rest is counted. */
+const MOST_QUESTIONS = 3;
+
+export const sessions: Command = {
+  name: "sessions",
+  places: [],
+  options: { ...LIST, watch: { type: "boolean" } },
+  summary: "the conversations of this computer. Those that wait for you come first",
+  help: `  --project ID    only this project
+  --limit N       at most N sessions (${USUAL})
+  --watch         keeps the list new until Ctrl-C. With --jsonl one line for each change
+Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with a conversation: ${BRAND.command} tui --session ID
+"quiet" says that nothing was heard of a run for some minutes: it may think, or its program may be gone. ${BRAND.command} resume RUN finds out.`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    const limit = limitOf(invocation);
+    const isWatched = given.options.watch === true;
+    if (isWatched && output.form === "json")
+      throw new UsageError("--json gives one result. With --watch use --jsonl");
+    if (!kernel.hasHome) return empty(invocation, { sessions: [] });
+    const project = textOf(given, "project");
+    const system = await kernel.system();
+    const listed = async () => {
+      const all = await conversations(system, project, Date.now());
+      return { ...all, sessions: all.sessions.slice(0, limit) };
+    };
+    if (isWatched) return watched(invocation, listed);
+    const found = await listed();
+    if (found.sessions.length + found.questions.length === 0) return empty(invocation, found);
+    output.result(found, () => conversationsText(found, look, Date.now()).join("\n"));
+    return EXIT.success;
+  },
+};
+
+/** On a terminal the list stands where it stood. Elsewhere it comes again when a conversation stands in another way. */
+async function watched(
+  { given, io, output, kernel, look }: Invocation,
+  listed: () => Promise<Conversations>,
+): Promise<ExitCode> {
+  const signal = AbortSignal.any([io.interrupted, output.closed.signal]);
+  const out: typeof io.stdout & { readonly rows?: number } = io.stdout;
+  const isDrawn = out.isTTY === true && !given.plain && io.env.TERM !== "dumb";
+  let before = "";
+  let height = 0;
+  let isGone = false;
+  while (!signal.aborted) {
+    try {
+      const found = await listed();
+      if (isGone) output.note(look.quiet("· the kernel answers again"));
+      isGone = false;
+      const lines = conversationsText(found, look, Date.now());
+      const shown = lines.slice(0, Math.max(1, (out.rows ?? 24) - 2));
+      const key = isDrawn ? shown.join("\n") : JSON.stringify(standOf(found));
+      if (key !== before) {
+        if (output.form === "human") {
+          // Up to the first line of the last list, and away with everything below.
+          if (isDrawn && height > 0) output.piece(`\u001b[${height}A\u001b[J`);
+          output.text((isDrawn ? shown : lines).join("\n") || "Nothing here yet.");
+          height = Math.max(1, shown.length);
+        } else output.event(found);
+        before = key;
+      }
+    } catch (error) {
+      if (signal.aborted) break;
+      if (!isGone)
+        output.note(look.warn(`! the kernel does not answer (${codeOf(error)}). Trying again`));
+      [isGone, before, height] = [true, "", 0];
+      // intentionally ignored: the next look says whether it is there again
+      await kernel.wake().catch(() => undefined);
+    }
+    // intentionally ignored: Ctrl-C ends the pause with an error, and the loop looks at the signal itself
+    await sleep(LOOK_EVERY_MS, undefined, { signal }).catch(() => undefined);
+  }
+  return EXIT.success;
+}
+
+/** What has to be another one before a list that is not drawn in its place comes again: the time alone is none. */
+const standOf = ({ sessions, questions }: Conversations) => [
+  sessions.map(({ session_id, now }) => [
+    session_id,
+    now.state === "quiet" ? "works" : now.state,
+    now.run?.run_id,
+    now.questions.map(({ code }) => code),
+  ]),
+  questions.map(({ code }) => code),
+];
+
+type Row = Conversations["sessions"][number];
+
+export function conversationsText(
+  { sessions, questions }: Conversations,
+  look: Look,
+  nowMs: number,
+): string[] {
+  const rows = sessions.map((one) => [
+    one.session_id.slice(0, 20),
+    wordOf(one, nowMs),
+    localTime(one.updated_at),
+    basename(one.repo_root ?? one.project_id ?? "") || "no project",
+    one.now.run?.goal ?? "",
+  ]);
+  const lines = rows.length === 0 ? [] : table(rows, look.width).split("\n");
+  // On a narrow terminal each row has a second line for the words of the task.
+  const each = lines.length / Math.max(1, rows.length);
+  const told = sessions.flatMap((one, at) => [
+    ...lines.slice(at * each, (at + 1) * each),
+    ...questionLines(one, look),
+  ]);
+  if (questions.length === 0) return told;
+  return [...told, "Of no conversation here:", ...asked(questions, look)];
+}
+
+function wordOf({ now: { state, run } }: Row, nowMs: number): string {
+  if (state === "waits") return "? waits for you";
+  if (state === "empty" || run === null) return "  nothing yet";
+  if (state === "works") return `· works, ${duration(nowMs - Date.parse(run.created_at))}`;
+  if (state === "quiet") return `· quiet, ${duration(nowMs - Date.parse(run.updated_at))}`;
+  if (state === "paused") return "- paused";
+  return `${signOf(run)}${stateWords(run)}`;
+}
+
+function questionLines({ now: { state, run, questions } }: Row, look: Look): string[] {
+  if (state === "gone" && run !== null)
+    return [
+      `    ${fit(`to go on with it: ${BRAND.command} resume ${shortId(run)}`, look.width - 4)}`,
+    ];
+  if (state !== "waits" || run === null) return [];
+  if (questions.length > 0) return asked(questions, look);
+  const why =
+    run.state === "reconciling"
+      ? "nobody knows how one of its actions has ended"
+      : "it cannot go on without you";
+  return [`    ${fit(`${why}: ${BRAND.command} explain ${shortId(run)}`, look.width - 4)}`];
+}
+
+function asked(questions: readonly OpenQuestion[], look: Look): string[] {
+  const more = questions.length - MOST_QUESTIONS;
+  return [
+    ...questions
+      .slice(0, MOST_QUESTIONS)
+      .map(({ code, summary }) => `    ${fit(`${code} ${summary}`, look.width - 4)}`),
+    ...(more > 0 ? [`    and ${more} more`] : []),
+  ];
+}

@@ -125,6 +125,7 @@ function callOf(
   turn: number,
   callId: string,
   effects: ToolPlan["effects"],
+  named?: readonly string[],
 ): PlannedCall {
   return {
     contract: contractOf(RUN, h.root),
@@ -132,7 +133,10 @@ function callOf(
     callId,
     tool: EDIT,
     values: {},
-    plan: { summary: `turn ${turn}`, effects },
+    plan: {
+      ...{ summary: `turn ${turn}`, effects },
+      ...(named === undefined ? {} : { named: async () => named }),
+    },
   };
 }
 
@@ -143,6 +147,7 @@ async function change(
   callId: string,
   work: () => Promise<void>,
   effects: ToolPlan["effects"] = [],
+  named?: readonly string[],
 ): Promise<void> {
   const host = withSnapshots({
     host: standIn(work),
@@ -151,7 +156,8 @@ async function change(
     ...(h.maxFiles === undefined ? {} : { maxFiles: h.maxFiles }),
   });
   try {
-    const outcome = await host.run(callOf(h, turn, callId, effects), new AbortController().signal);
+    const call = callOf(h, turn, callId, effects, named);
+    const outcome = await host.run(call, new AbortController().signal);
     expect(outcome).toMatchObject({ ok: true });
   } finally {
     await host.close();
@@ -571,6 +577,81 @@ describe("a rewind", () => {
     expect(second?.size).toBe(5000);
     expect(firstMs).toBeLessThan(120_000);
   }, 180_000);
+});
+
+describe("a file that git ignores", () => {
+  const LOCAL = "local.json";
+  /** A project with git that ignores `local.json`, which is there. */
+  async function ignoring(): Promise<Harness> {
+    const h = await setup();
+    await promisify(execFile)("git", ["init", "-q"], { cwd: h.root });
+    await writeFile(join(h.root, ".gitignore"), `${LOCAL}\n`);
+    await writeFile(join(h.root, LOCAL), "mine");
+    return h;
+  }
+
+  it("comes back when the command has named it, also after it was taken away", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", () => writeFile(join(h.root, LOCAL), "x"), [], [LOCAL]);
+    await change(h, 2, "c2", () => unlink(join(h.root, LOCAL)), [], [LOCAL]);
+    expect((await planOf(h)).actions.map(({ path }) => path)).toEqual([LOCAL]);
+    await back(h);
+    expect(await textOf(join(h.root, LOCAL))).toBe("mine");
+  });
+
+  it("is left alone when no command has named it: somebody else may write there", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", () => writeFile(join(h.root, LOCAL), "by a server"), [], ["a.txt"]);
+    expect((await planOf(h)).actions).toEqual([]);
+  });
+
+  it("is one file under every spelling, and one that git has is not there twice", async () => {
+    const h = await ignoring();
+    await writeFile(join(h.root, "a.txt"), "one");
+    const work = new WorkTree(h.root, h.scratch);
+    try {
+      const tree = await work.look(["LOCAL.json", LOCAL, "A.txt", "a.txt"]);
+      const isOneName = await exists(join(h.root, "A.txt"));
+      const first = isOneName ? "LOCAL.json" : LOCAL;
+      expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "a.txt", first].sort());
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("is never one of git itself, a folder, or one behind a link", async () => {
+    const h = await ignoring();
+    const beside = join(h.root, "..", "beside");
+    await mkdir(beside);
+    await writeFile(join(beside, "b.txt"), "of somebody else");
+    await symlink(beside, join(h.root, "link"));
+    await mkdir(join(h.root, "folder"));
+    const work = new WorkTree(h.root, h.scratch);
+    try {
+      const named = [".git/config", ".GIT/config", "link/b.txt", "folder", "nobody.txt"];
+      const tree = await work.look(named);
+      expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "link"]);
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("whose name the kernel cannot say does not let the command begin", async () => {
+    const h = await ignoring();
+    let hasRun = false;
+    const work = async () => {
+      hasRun = true;
+    };
+    const store = h.stores.get(RUN) ?? (await recordOf(RUN, h.root));
+    const host = withSnapshots({ host: standIn(work), store, scratch: h.scratch });
+    const call = callOf(h, 1, "c1", []);
+    const plan = { ...call.plan, named: () => Promise.reject(new Error("the kernel is gone")) };
+    const outcome = await host.run({ ...call, plan }, new AbortController().signal);
+    await host.close();
+    expect(outcome).toMatchObject({ ok: false, effect: "none" });
+    expect(outcome.text).toContain("the kernel is gone");
+    expect(hasRun).toBe(false);
+  });
 });
 
 describe("a look that fails, and a file that a person makes in the moment of a rewind", () => {

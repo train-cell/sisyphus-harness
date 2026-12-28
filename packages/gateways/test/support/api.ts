@@ -87,13 +87,17 @@ export class ApiLab {
     });
   }
 
-  /** One that still works would start another kernel as soon as this one is gone. */
+  /**
+   * One that still works would start another kernel as soon as this one is gone. After its last line the first program of a home still writes the
+   * compiled code of all its files there: 3 s at a load of 60 (measured), and longer when the disk is busy too. So the net is as wide as the one
+   * of the workshop. Nothing else keeps such a program: its loop is empty as soon as the run has ended.
+   */
   async close(): Promise<void> {
     await this.stop();
     for (const { run_id, state } of await this.runs())
       if (!["succeeded", "failed", "cancelled", "budget_exhausted"].includes(state))
         await this.shop.at.system.call("run.cancel", { run_id, command_id: `end-${run_id}` });
-    for (const until = Date.now() + 30_000; this.workers().length > 0; ) {
+    for (const until = Date.now() + 60_000; this.workers().length > 0; ) {
       if (Date.now() > until) throw new Error("a program that works on a run does not end");
       await new Promise((done) => setTimeout(done, 50));
     }

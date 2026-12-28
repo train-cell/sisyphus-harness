@@ -11,7 +11,10 @@ import {
 export { expect };
 
 /** What the browser says about an answer of the server that is no success. The page shows it in its own words. */
-const USUAL = /Failed to load resource|WebSocket connection/;
+// A worker is fetched over the home-network certificate of the test, which no browser trusts; ignoreHTTPSErrors does not reach a worker.
+// The page only tries to register its worker there, and the phone is tested on its own address for the worker.
+const USUAL =
+  /Failed to load resource|WebSocket connection|An SSL certificate error occurred when fetching the script/;
 
 function watch(context: BrowserContext): string[] {
   const complaints: string[] = [];

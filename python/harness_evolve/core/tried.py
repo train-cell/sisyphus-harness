@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
-from harness_eval.core.check import run_steps
 from harness_eval.core.objects import FILE, Entry, blob_id
 from harness_eval.core.room import Change, File, Room, tools_of
+from harness_eval.core.steps import FAILED, run_steps
 from harness_eval.core.tree import look
 from harness_memory.distill.place import keep
 
-from harness_evolve.core.workplace import is_left_out, programs_of
+from harness_evolve.core.workplace import programs_of
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.prove.arm import Places, Tried
 from harness_evolve.suites import ROOT
@@ -53,9 +53,9 @@ class CoreTried(Tried):
                 is_rust = any(path.startswith("crates/") for path in change)
                 stand = room.stand(name, change, has_history=is_rust)
                 if is_rust:
-                    step = run_steps(stand, ["build-rust"], BUILD_S)["steps"]["build-rust"]
-                    if step["status"] == "failed":
-                        raise EvolveFailure("ERR_NOT_BUILT", f"no program: {step['note']}")
+                    step = run_steps(stand, ["build-rust"], BUILD_S, builds=True)["build-rust"]
+                    if step.status == FAILED:
+                        raise EvolveFailure("ERR_NOT_BUILT", f"no program: {step.note}")
                 (root / f"{name}.{_READY}").touch()
 
     def where(self, place: str) -> str:
@@ -84,8 +84,7 @@ class CoreTried(Tried):
 
     def _room(self, root: Path, commit: str) -> Room:
         tools = tools_of(self.checkout, programs_of(self.checkout))
-        # What the change is measured with is not there, for no version.
-        return Room(self.checkout, root, tools, commit=commit, left_out=is_left_out)
+        return Room(self.checkout, root, tools, commit=commit)
 
     @staticmethod
     def _versions(

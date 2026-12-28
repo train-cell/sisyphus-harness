@@ -4,7 +4,10 @@
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.
  */
+import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { momentsAfter, type Trigger, Zone } from "@harness/cron";
+import { VOICE_FLAGS } from "@harness/gateways";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TABLE } from "../../../bff/src/table.ts";
 import { Phone, typeWords } from "../../../bff/test/support/home.ts";
@@ -18,6 +21,9 @@ import { bash, Workshop } from "../support/workshop.ts";
 
 // It fits into a name, an ID, a branch, an event and a file, so every one of them can have it.
 const WORD = "korydallos_7741_amvrosia_93";
+const SPEECH = fileURLToPath(
+  new URL("../../../gateways/test/support/speech-stand-in.mjs", import.meta.url),
+);
 /** So often the page looks when it waits for a run. */
 const SLOWLY = { timeout: 60_000, interval: 500 };
 
@@ -41,6 +47,9 @@ interface Read {
 const shows = (...at: string[]): Read => ({ at, shows: true });
 /** The word gets into no answer of this row, or not here. The reason says why. */
 const never = (_because: string, ...at: string[]): Read => ({ at, shows: false });
+
+/** For a row that has no answer yet, and for no other one: a test below looks at that. */
+const notBuilt = () => "it is not built, and says so";
 
 const READS: Readonly<Record<string, () => Read | string>> = {
   "/health": () => never("what this program is", "/health"),
@@ -71,6 +80,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   // Files that a person has changed are named, because they would not come along.
   "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
+  "/approvals/:id/change": () => "a question about a change: phone-changes.test.ts",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
   "/sessions/:id/snapshots/:turn": () => shows(`/sessions/${placed.session_id}/snapshots/${TURN}`),
@@ -78,6 +88,15 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/evolve/queue": () => shows("/evolve/queue", "/evolve/queue?status=awaiting_approval"),
   "/evolve/candidates/:id": () =>
     never("a gate has not decided yet", `/evolve/candidates/${placed.candidate.id}`),
+  "/evolve/candidates/:id/change": () => shows(`/evolve/candidates/${placed.candidate.id}/change`),
+  "/evolve/candidates/:id/bundle": notBuilt,
+  "/evolve/edits/:artifactId": () => shows(`/evolve/edits/${placed.edited}`),
+  "/ability": () => never("the limits of this computer", "/ability"),
+  "/ability/levels": () => shows("/ability/levels"),
+  "/brake": () => never("numbers of changes, and no model that has any", "/brake"),
+  "/restore/preview": () => never("IDs, digests and times", "/restore/preview"),
+  "/costs": () => shows("/costs"),
+  "/record-numbers": () => never("numbers of the runs and changes", "/record-numbers"),
   "/evolve/gaps": () => shows("/evolve/gaps?since=2026-01-01T00:00:00.000Z"),
   "/organs": () => never("parts with an ID and digests", "/organs"),
   "/skills": () => shows("/skills"),
@@ -109,15 +128,22 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/cron": () => shows("/cron"),
   "/cron/view": () => shows("/cron/view"),
   "/daemon": () => shows("/daemon"),
-  "/gateways/whatsapp/status": () => "it is not built, and says so",
+  "/gateways/whatsapp/status": () =>
+    never("whether each part of the channel is there, and no number", "/gateways/whatsapp/status"),
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),
+  // The page of a phone reads the names of the next jobs in it.
+  "/mobile/status": () => ({
+    ...shows("/mobile/status"),
+    moves: ["memory_free_percent", "gpu_busy_percent"],
+  }),
   // Whoever is away can say why, and the numbers are those of this moment.
   "/hardware/status": () => ({
     ...shows("/hardware/status"),
     moves: [
       ...["memory", "memory_free_percent", "load_per_core", "gpu_busy_percent", "battery_percent"],
-      ...["power", "heat", "free_bytes"],
+      // The moment of the look at the models: one look serves every question of two seconds.
+      ...["power", "heat", "free_bytes", "read_at"],
     ],
   }),
   "/arena/runs": () => never("no arena has run here", "/arena/runs"),
@@ -131,7 +157,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   }),
   "/ideas": () => shows("/ideas"),
   "/sessions/search": () => shows(`/sessions/search?q=${encodeURIComponent(FINDS)}`),
-  "/jobs": () => "it is not built, and says so",
+  "/jobs": () => shows("/jobs", `/jobs?session=${placed.session_of_job}&limit=1`),
   "/autopromote": () => never("a switch", "/autopromote"),
   "/files/tree": () => shows("/files/tree"),
   "/files/content": () =>
@@ -151,7 +177,12 @@ beforeAll(async () => {
   shop = await Workshop.open({ keepsSecrets: true });
   await shop.scene([says(text("Έτοιμο."))]);
   placed = await putEverywhere(shop, WORD);
-  page = await pageInside(shop);
+  // stands in: the speech program that the owner installs. It hears the word.
+  const APP_VOICE_PROGRAM = JSON.stringify({
+    command: [process.execPath, SPEECH],
+    env: { STAND_IN_TEXT: `Πες το ${WORD}`, STAND_IN_LANGUAGE: "el" },
+  });
+  page = await pageInside(shop, { env: { APP_VOICE_PROGRAM } });
 }, 300_000);
 afterAll(async () => {
   await page.close();
@@ -172,6 +203,15 @@ function textsOf(value: Json, at = "", name = ""): { at: string; name: string; t
 const isIn = (answer: Answer): boolean =>
   answer.text.includes(WORD) || textsOf(json(answer)).some(({ text }) => text.includes(WORD));
 
+it("a row is left out as not built only while it is not built", () => {
+  const all = { ...READS, ...CHANGES } as Readonly<Record<string, () => unknown>>;
+  const wrong = [...rows(true), ...rows(false)].filter(({ method, path, missing }) => {
+    const wish = all[method === "GET" ? short(path) : `${method} ${short(path)}`];
+    return (wish === notBuilt) !== (missing !== null);
+  });
+  expect(wrong.map(({ method, path }) => `${method} ${path}`)).toEqual([]);
+});
+
 describe("every row that reads", () => {
   it("stands in the list", () => {
     expect(Object.keys(READS).sort()).toEqual(
@@ -191,6 +231,12 @@ describe("every row that reads", () => {
       }
       return found;
     };
+    // Nobody works on the open runs of the fixture. The kernel says so after a while, and that must not be between the two questions.
+    const atWork = async () =>
+      (await page.owner.read<{ runs: { is_lost: boolean }[] }>("/runs?open=true")).runs.filter(
+        ({ is_lost }) => !is_lost,
+      );
+    await expect.poll(atWork).toEqual([]);
     const before = await ask();
     await shop.at.owner.call("trust.secret_set", { name: "probe", value: WORD });
     const after = await ask();
@@ -358,7 +404,15 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/evolve/rollback/${WORD}`,
     ...{ body: { reason: WORD, candidate_sha256: NOBODY }, status: 409 },
   }),
-  "POST /evolve/grow": () => "it is not built, and says so",
+  "POST /evolve/grow": notBuilt,
+  "POST /evolve/go-on": () => ({ at: "/evolve/go-on", body: { began_at: WORD }, status: 409 }),
+  "POST /brake/release": () => ({
+    ...{ at: "/brake/release", body: { provider_id: WORD, model_id: WORD }, status: 200 },
+  }),
+  "POST /restore": async () => {
+    const { live_sha256 } = await page.owner.read<{ live_sha256: string }>("/restore/preview");
+    return { at: "/restore", body: { state_id: WORD, live_sha256 }, status: 409 };
+  },
   ...Object.fromEntries(
     ["enable", "disable", "archive", "restore"].map((act) => [
       `POST /organs/:id/${act}`,
@@ -376,7 +430,11 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     body: { expected_revision: await revision("/soul"), text: `Νέο πρόσωπο, ${WORD}\n` },
     ...{ status: 200, repeats: true },
   }),
-  "POST /tokenizer/calibrate": () => "it is not built, and says so",
+  // The answer names the model that was asked for.
+  "POST /tokenizer/calibrate": () => ({
+    ...{ at: "/tokenizer/calibrate", body: { provider_id: "replay", model_id: WORD } },
+    ...{ status: 200, repeats: true },
+  }),
   "PUT /providers": async () => {
     const now = await page.owner.read<Setup>("/providers");
     const [played] = now.providers.filter(({ id }) => id === "replay");
@@ -446,6 +504,8 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     };
   },
   "POST /memory/rebuild": () => ({ at: "/memory/rebuild", body: {}, status: 200 }),
+  // An off, so that no test keeps this computer awake. The press has no words of anybody in it.
+  "POST /mobile/away": () => ({ at: "/mobile/away", body: { enabled: false }, status: 200 }),
   "POST /cron": () => ({
     at: "/cron",
     body: {
@@ -493,9 +553,21 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /cron/:id/resume": () => ({
     ...{ at: `/cron/${placed.job}/resume`, status: 200, repeats: true },
   }),
-  "POST /gateways/whatsapp/pair": () => "it is not built, and says so",
-  "POST /voice/transcribe": () => "it is not built, and says so",
-  "POST /voice/speak": () => "it is not built, and says so",
+  // The channel is off, so nothing begins.
+  "POST /gateways/whatsapp/pair": () => ({ at: "/gateways/whatsapp/pair", status: 409 }),
+  // The program hears the word in the recording.
+  "POST /voice/transcribe": async () => {
+    await shop.at.owner.call("flags.set", {
+      ...{ flag_id: VOICE_FLAGS.hear.flag_id, model_id: "*", proven_benefit: false },
+      ...{
+        value: { kind: "switch", value: true },
+        default_value: { kind: "switch", value: false },
+      },
+    });
+    const sound = Buffer.from("any sound").toString("base64");
+    return { at: "/voice/transcribe", body: { sound }, status: 200, repeats: true };
+  },
+  "POST /voice/speak": () => "a sound of the words that the page has sent: channels-site.test.ts",
   "PUT /flags": () => ({
     at: "/flags",
     body: {
@@ -594,6 +666,24 @@ describe("a question about a command", () => {
     expect(yes.status, yes.text).toBe(200);
     expect(yes.text).not.toContain(later);
     await othersEnd();
+  }, 120_000);
+});
+
+describe("the terminal", () => {
+  it("shows all that a check has written with stars where a word stood that has become a secret since", async () => {
+    const later = "terpsichore_7714_erato_05";
+    await othersEnd();
+    await shop.modelSays([says(text("Έτοιμο."))]);
+    writeFileSync(shop.inProject("written.txt"), `before ${later} after\n`);
+    const ran = await shop.cli(["run", "Κοίτα το", "--check", "cat written.txt missing.txt"]);
+    expect(ran.exit, ran.screen).toBe(1);
+    const look = () => shop.cli(["inspect", "last", "--check", "named-1"]);
+    expect((await look()).out).toContain(`before ${later} after`);
+    await shop.at.owner.call("trust.secret_set", { name: "terminal", value: later });
+    const { out } = await look();
+    expect(out).not.toContain(later);
+    expect(out).toContain(`before ${"*".repeat(later.length)} after`);
+    expect(out).toContain("a stored secret stood in it");
   }, 120_000);
 });
 

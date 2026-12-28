@@ -63,10 +63,12 @@ describe("the page of the kernel", () => {
       all: told(README, /by namespace \((\d+) methods\)/u),
       reads: told(README, /In this build (\d+) methods are reads/u),
       commands: told(README, /reads, (\d+) writes take a `command_id`/u),
+      nothing: told(README, /only for the (\w+) methods that take nothing/u),
     }).toEqual({
       all: methods.length,
       reads: repeated("none"),
       commands: repeated("command_id"),
+      nothing: methods.filter(([, { types }]) => types.params === null).length,
     });
   });
 });

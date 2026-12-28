@@ -35,10 +35,19 @@ keyboard alone.
 | History (`/history`) | Every run, by project, branch, end, time and words |
 | The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
+| What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
+| To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
+| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
+| Refused (`/learn/refused`) | The changes that were refused, and why |
+| What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often |
+| Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
+| Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
+| Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
+| Safety and limits (`/learn/safety`) | Ring 0, the kill switch, harmless changes without your yes, the limits of this computer, the level of each model, the brake, and the last good state |
 | Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it. Below it, what works without you: the same as `daemon status` in the terminal |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
-each one is told in both languages. The pages about what the harness has learned and changed come with M7.4.
+each one is told in both languages.
 
 **Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
@@ -60,12 +69,26 @@ record, and sends nothing. Fork from a turn: a new conversation gets the words u
 project. The page says before the button what the fork will not have. Run again: a new run with the same goal, after a question that names the mode,
 the model, the first run's time and tokens, and what is not taken over.
 
+**When the harness changes itself.** "What changed" lists what is or was in use. "Take back" says first what comes back, which later changes go
+along, and which files you have edited yourself: both versions stand there, and yours is written over only when you say so for exactly that edit,
+with a copy put aside. Under "To approve" your yes counts for the version that you have read. When it has moved on meanwhile, the yes does not
+count, and the page says how the change stands now. A yes to a change of the program itself merges nothing: you merge the folder that the page names.
+"Not decided" and "Not measured" are answers like the others, and numbers from a recording say that they are.
+
+**What the harness may do.** Harmless changes come into use without your yes only while Ring 0 is sealed, and only after you have typed the words
+that the page asks for, at this computer. The brake stops a model after some bad changes in a row, until you let it go on. "Back to the last good
+state" shows each part that would move, and moves nothing else.
+
 **What a run used.** The turns of a run come with its receipt: useful work, planning, retries, checks and learning apart from each other, the context
 that a server read again, the time to the first word, and which model was chosen and why. What nobody measured is called "not measured".
 `sisyphus costs --run ID` has the same numbers.
 
 **This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
-what background work waits for. It asks only while it is open.
+what background work waits for. Below that stand your models: which one each server on this computer has in memory, how large it is and until
+when it stays, how long the last call of each model took to its first word, how many tokens a second it wrote and how long ago that was, and how
+many requests of the harness are under way and wait for a first word. A model that nobody called in the last 24 hours is "not measured today".
+A server that wants a key, or whose list does not say what is loaded, says so. A provider on the internet is never asked. While evolution waits,
+the reason stands above: the computer, or the money of the month. It asks every two seconds, only while it is open and the page is seen.
 
 ## What it can do
 
@@ -239,19 +262,19 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Way back** (Πώς γυρίζει πίσω): Remove it here. It goes out of your own file, for every project. A server of the project's file stays. — Σβήσε τον από εδώ. Φεύγει από το δικό σου αρχείο, για κάθε έργο. Ό,τι είναι σε αρχείο του έργου μένει.
 
 ### Scheduled jobs (Προγραμματισμένες δουλειές) — `/settings/jobs`
-- **What it does** (Τι κάνει): Shows the jobs with their state and their next moments. You pause a job, resume it, ask for one run now, or make a new job. A new job is saved only after you have seen its next moments and said yes. — Δείχνει τις δουλειές, την κατάστασή τους και τις επόμενες φορές τους. Σταματάς μια δουλειά για λίγο, τη συνεχίζεις, ζητάς μία εκτέλεση τώρα, ή φτιάχνεις νέα. Μια νέα αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι.
-- **Default** (Προεπιλογή): No program starts the jobs yet, so what you save here waits. A new job says a text, and asks no model. — Κανένα πρόγραμμα δεν ξεκινά ακόμη τις δουλειές, οπότε όσα αποθηκεύεις εδώ περιμένουν. Μια νέα δουλειά λέει ένα κείμενο, και δεν ρωτά κανένα μοντέλο.
+- **What it does** (Τι κάνει): Shows the jobs with their state and their next moments. You pause a job, resume it, ask for one run now, or make a new job. A new job is saved only after you have seen its next moments and said yes. Below them stand the commands that a run has left at work in the background, and how each ended. — Δείχνει τις δουλειές, την κατάστασή τους και τις επόμενες φορές τους. Σταματάς μια δουλειά για λίγο, τη συνεχίζεις, ζητάς μία εκτέλεση τώρα, ή φτιάχνεις νέα. Μια νέα αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι. Από κάτω φαίνονται οι εντολές που άφησε μια εκτέλεση να δουλεύουν στο παρασκήνιο, και πώς τελείωσε η καθεμία.
+- **Default** (Προεπιλογή): Jobs start only while the lasting program works (`daemon start`); without it the page says that what you save here waits. A new job says a text, and asks no model. — Οι δουλειές ξεκινούν μόνο όσο δουλεύει το μόνιμο πρόγραμμα (`daemon start`). Χωρίς αυτό η σελίδα λέει ότι όσα αποθηκεύεις εδώ περιμένουν. Μια νέα δουλειά λέει ένα κείμενο, και δεν ρωτά κανένα μοντέλο.
 - **Way back** (Πώς γυρίζει πίσω): Pause the job. When you resume it, the schedule goes on from then, and what came during the pause does not run. A job cannot be deleted here. — Σταμάτησέ την για λίγο. Όταν τη συνεχίσεις, οι ώρες της μετρούν από τότε, και ό,τι ήρθε στο μεταξύ δεν τρέχει. Από εδώ δεν σβήνεται καμία δουλειά.
 
 ### Channels and webhooks (Κανάλια και webhooks) — `/settings/channels`
-- **What it does** (Τι κάνει): Shows the phones that are connected and the webhooks. You connect or disconnect a phone, and add a webhook or take it away. WhatsApp is not part of this version. — Δείχνει τα συνδεδεμένα τηλέφωνα και τα webhooks. Συνδέεις ή αποσυνδέεις ένα τηλέφωνο, και προσθέτεις ή αφαιρείς ένα webhook. Το WhatsApp δεν υπάρχει σε αυτή την έκδοση.
-- **Default** (Προεπιλογή): A connected phone only reads. You choose whether it may also answer for you. — Ένα συνδεδεμένο τηλέφωνο μόνο διαβάζει. Εσύ διαλέγεις αν μπορεί και να απαντά για σένα.
-- **Way back** (Πώς γυρίζει πίσω): Disconnect the phone, and it sees nothing more. Take the webhook away, and messages to its address are refused and its secret is deleted. You can add both again. — Αποσύνδεσε το τηλέφωνο, και δεν βλέπει πια τίποτα. Αφαίρεσε το webhook, και όσα μηνύματα έρχονται στη διεύθυνσή του δεν γίνονται δεκτά, και το μυστικό του σβήνεται. Μπορείς να τα προσθέσεις ξανά.
+- **What it does** (Τι κάνει): Shows the phones that are connected and the webhooks. You connect or disconnect a phone, and add a webhook or take it away. For WhatsApp you turn the channel on, see what is still missing, and pair your phone with the code on the page. — Δείχνει τα συνδεδεμένα τηλέφωνα και τα webhooks. Συνδέεις ή αποσυνδέεις ένα τηλέφωνο, και προσθέτεις ή αφαιρείς ένα webhook. Για το WhatsApp ανοίγεις το κανάλι, βλέπεις τι λείπει ακόμη, και συνδέεις το τηλέφωνό σου με τον κωδικό της σελίδας.
+- **Default** (Προεπιλογή): A connected phone only reads. You choose whether it may also answer for you. WhatsApp is off. — Ένα συνδεδεμένο τηλέφωνο μόνο διαβάζει. Εσύ διαλέγεις αν μπορεί και να απαντά για σένα. Το WhatsApp είναι κλειστό.
+- **Way back** (Πώς γυρίζει πίσω): Turn WhatsApp off, and nothing connects; `gateway whatsapp remove` in the terminal takes the computer out of your account. Disconnect the phone, and it sees nothing more. Take the webhook away, and messages to its address are refused and its secret is deleted. You can add both again. — Κλείσε το WhatsApp, και τίποτα δεν συνδέεται· το `gateway whatsapp remove` στο τερματικό βγάζει τον υπολογιστή από τον λογαριασμό σου. Αποσύνδεσε το τηλέφωνο, και δεν βλέπει πια τίποτα. Αφαίρεσε το webhook, και όσα μηνύματα έρχονται στη διεύθυνσή του δεν γίνονται δεκτά, και το μυστικό του σβήνεται. Μπορείς να τα προσθέσεις ξανά.
 
 ### Voice (Φωνή) — `/settings/voice`
-- **What it does** (Τι κάνει): Shows the programs that turn a voice note into text and those that speak an answer, and what is missing for each. It opens no microphone and plays no sound. You cannot hear a test sentence from here yet. — Δείχνει τα προγράμματα που κάνουν κείμενο ό,τι λες και όσα διαβάζουν δυνατά μια απάντηση, και τι λείπει στο καθένα. Δεν ανοίγει το μικρόφωνο και δεν παίζει ήχο. Δεν μπορείς ακόμη να ακούσεις μια δοκιμή από εδώ.
-- **Default** (Προεπιλογή): No program understands voice notes until you name one in `config/voice.json`. Answers are spoken by the voice of the system. — Κανένα πρόγραμμα δεν ακούει ώσπου να γράψεις ένα στο `config/voice.json`. Τις απαντήσεις τις διαβάζει η φωνή του συστήματος.
-- **Way back** (Πώς γυρίζει πίσω): The page changes nothing. The programs are named in `config/voice.json`, in the folder of the harness. — Η σελίδα δεν αλλάζει τίποτα. Τα προγράμματα γράφονται στο `config/voice.json`, στον φάκελο του harness.
+- **What it does** (Τι κάνει): Shows the programs that turn a voice note into text and those that speak an answer, and what is missing for each. You turn voice notes and spoken answers on and off, and hear a test sentence when you press for it. Opening the page opens no microphone and plays no sound. — Δείχνει τα προγράμματα που κάνουν κείμενο ό,τι λες και όσα διαβάζουν δυνατά μια απάντηση, και τι λείπει στο καθένα. Ανοίγεις και κλείνεις τα ηχητικά μηνύματα και τις απαντήσεις με φωνή, και ακούς μια δοκιμή όταν το πατήσεις. Από μόνη της η σελίδα δεν ανοίγει το μικρόφωνο και δεν παίζει ήχο.
+- **Default** (Προεπιλογή): No program understands voice notes until you name one in `config/voice.json`. Both switches are off. Once you turn them on, answers are spoken by the voice of the system. — Κανένα πρόγραμμα δεν ακούει ώσπου να γράψεις ένα στο `config/voice.json`. Και οι δύο διακόπτες είναι κλειστοί. Όταν τους ανοίξεις, τις απαντήσεις τις διαβάζει η φωνή του συστήματος.
+- **Way back** (Πώς γυρίζει πίσω): Turn the switch off again. The programs are named in `config/voice.json`, in the folder of the harness. — Κλείσε πάλι τον διακόπτη. Τα προγράμματα γράφονται στο `config/voice.json`, στον φάκελο του harness.
 
 ### Persona (Περσόνα) — `/settings/persona`
 - **What it does** (Τι κάνει): Keeps your text on how the harness should speak to you. It is a wish and gives no right: the rules, the permissions and the tools stay the same. A run reads it once, when it starts. Scheduled jobs, helpers and tests do not get it. — Κρατά το κείμενό σου για το πώς θέλεις να σου μιλά το harness. Δεν δίνει κανένα δικαίωμα: οι κανόνες, οι άδειες και τα εργαλεία μένουν ίδια. Μια εκτέλεση το διαβάζει μία φορά, όταν αρχίζει. Οι προγραμματισμένες δουλειές, οι βοηθοί και οι δοκιμές δεν το παίρνουν.

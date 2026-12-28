@@ -81,10 +81,17 @@ import { SKILLS_FLAG } from "../parts/skill.ts";
 import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
-import { usesBelow } from "../runs.ts";
+import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
+import {
+  ATTACHED_SHARE,
+  attachedSteering,
+  hasAttached,
+  mentionsIn,
+  withSteering,
+} from "./attach.ts";
 import { askedByPerson } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
@@ -92,6 +99,7 @@ import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
+import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
 import { withLook } from "./look.ts";
@@ -107,11 +115,14 @@ import { SCRATCH, sweepScratch } from "./scratch.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
+import { webOf } from "./web.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
   /** False when the person has switched the snapshots off. */
   readonly snapshots?: boolean;
+  /** False when the goal has words of somebody else, so that no `@` in it names a file. */
+  readonly attachments?: boolean;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -279,10 +290,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const { reviewer, lineOf } = options;
-  const browser = await browserOf(
-    { appHome, contract, system, note, hasPerson: mayAllow(options.asking.sitting) },
-    (flag) => isOn(flag, model.info.id, rows),
-  );
+  const hosts = new RunHosts();
+  const around = { appHome, contract, note, hosts, hasPerson: mayAllow(options.asking.sitting) };
+  const isSwitchedOn = (flag: string) => isOn(flag, model.info.id, rows);
+  const browser = await browserOf({ ...around, system }, isSwitchedOn);
+  const web = await webOf(around, isSwitchedOn);
   const reviewed = reviewedBy(
     {
       ...{ appHome, system, run, rows, model, tell },
@@ -291,7 +303,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
-  const approver = browser === null ? reviewed : oncePerHost(reviewed, browser);
+  const approver = browser === null && web === null ? reviewed : oncePerHost(reviewed, hosts);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -318,7 +330,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const ownTools = opened.add(
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
-      ...{ flags: isTrial ? [] : rows, system, helpers, browser },
+      ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({
@@ -396,13 +408,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     note,
   });
   const git = gitIn(root);
+  const mayRead = async (absolute: string): Promise<boolean> => {
+    const look = { permission: "fs_read", tool_class: "read" } as const;
+    const { verdict } = await kernel.check({ ...look, paths: [absolute] }, signal);
+    return verdict === "allow";
+  };
   const folderRules = new FolderRules({
     source: new Source(root, {
-      mayRead: async ({ absolute }) => {
-        const look = { permission: "fs_read", tool_class: "read" } as const;
-        const { verdict } = await kernel.check({ ...look, paths: [absolute] }, signal);
-        return verdict === "allow";
-      },
+      mayRead: ({ absolute }) => mayRead(absolute),
     }),
     ...{ git, known: setup.instructions, note },
   });
@@ -423,6 +436,18 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
   // Whoever goes on with a task finds the skill in the conversation. A goal that names a text has its instructions already.
   const isNew = options.from === undefined && (await setupOfRun(system, run.run_id)) === null;
+  // The words of a run below another one are not the person's, and whoever goes on with a run has in its conversation what came with them. Only
+  // whoever takes a task over after failures begins anew, without that conversation.
+  const words =
+    run.parent_run_id === undefined
+      ? contract.goal
+      : options.from?.kind === "escalation"
+        ? await wishOf(system, run.run_id)
+        : "";
+  const isAsked =
+    options.attachments !== false &&
+    mentionsIn(words).length > 0 &&
+    (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
@@ -562,7 +587,20 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       once(
         skill,
         folderRules.steering(
-          tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
+          tools.steering(
+            withSteering(
+              inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
+              attachedSteering(isAsked ? words : null, {
+                ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id) },
+                shows: (values, stop) => tools.shows(values, stop),
+                mayShow: (path) => tools.mayShow(path, signal),
+                mayRead,
+                count: (text) => sizeOf(counter, text),
+                mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
+                mostBytes: settings.outputBytes,
+              }),
+            ),
+          ),
         ),
       ),
     ),

@@ -16,7 +16,8 @@ import {
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { allChanges, changesText, idOf, shortChange, whatOf } from "./changes.ts";
+import { idOf, shortChange, whatOf } from "./about.ts";
+import { allChanges, changesText } from "./changes.ts";
 import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";

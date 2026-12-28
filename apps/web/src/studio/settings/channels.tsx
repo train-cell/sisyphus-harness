@@ -1,7 +1,7 @@
 /**
- * Channels and webhooks (plan §14, §13, §16.3): the ways in which messages reach this computer. WhatsApp is not built in this version, so it
- * says that it is not connected, and why. A phone is paired only when the person asks for its words, and it is listed once a phone has typed
- * them. A webhook is added with its name and event, and its secret is shown once. The page starts nothing.
+ * Channels and webhooks (plan §14, §13, §16.3): the ways in which messages reach this computer. WhatsApp has a file
+ * of its own. A phone is paired only when the person asks for its words, and it is listed once a phone has typed
+ * them. A webhook is added with its name and event, and its secret is shown once. Opening the page starts nothing.
  */
 
 import type { Capabilities } from "@harness/bff/wire";
@@ -18,6 +18,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, Notice, Wrong } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { reasonOf } from "./unavailable.ts";
+import { WhatsApp } from "./whatsapp.tsx";
 import { useSettingsWords } from "./words.ts";
 
 interface Phone {
@@ -48,24 +49,11 @@ interface Added {
 
 export default function ChannelsPage(_: PageProps) {
   const words = useSettingsWords();
-  const capabilities = useRead<Capabilities>("/capabilities");
   return (
     <Page title={words.channels.title} about={words.channels.about}>
       <div className="space-y-6">
         <Part title={words.channels.whatsapp}>
-          <Loaded found={capabilities}>
-            {(view) => {
-              const reason = reasonOf(view, "GET", "/api/v1/gateways/whatsapp/status");
-              return (
-                <div className="space-y-3">
-                  <p className="text-lg font-semibold">{words.channels.whatsappState}</p>
-                  <p className="text-secondary">{words.channels.whatsappAbout}</p>
-                  {reason !== null && <p lang="en">{exposed(reason)}</p>}
-                  <Notice tone="warn" sign="skip" title={words.channels.whatsappRisk} />
-                </div>
-              );
-            }}
-          </Loaded>
+          <WhatsApp />
         </Part>
         <Part title={words.channels.phones} about={words.channels.phonesAbout}>
           <Phones />

@@ -172,14 +172,14 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the seventeen methods that take nothing. `repeat` is `null` for a read, and otherwise
+`[T]` for a list. `params` is `null` only for the eighteen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 92
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 94
 methods are reads, 90 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (195 methods):
+Registered now, by namespace (197 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
@@ -196,7 +196,7 @@ Registered now, by namespace (195 methods):
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`, `renew_token`; for a run whose worker is lost `take_over`, `close`.
 - `jobs.*` (M1.8): `start` (system only, a command that goes on after its turn), `list`, `read`, `stop` (owner or system).
 - `tokenizer.*` (system only): `count`, `calibrate_drift`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`; for the worker of the run `weigh_request`.
-- `provider.*` (for the worker of the run): `open_request`, `read_answer`: a request to a model with the key of the owner, which stays in the kernel.
+- `provider.*`: for the worker of the run `open_request`, `read_answer`: a request to a model with the key of the owner, which stays in the kernel, and `has_begun` for one that the run has sent itself; `now` (owner and system): how many requests each provider has.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`, `list_traces`,
   `save_turn_snapshot`, `get_turn_snapshots`, `session_turns`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,

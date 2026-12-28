@@ -132,6 +132,20 @@ export class Lab {
     return new Worker(this.at.system, client, grant.run);
   }
 
+  /** A worker for a run that was resumed: the kernel gives its token to the resume, and the lab takes it as a worker would. */
+  async resume(runId: string): Promise<Worker> {
+    const resumed = await this.at.system.call("run.resume", {
+      run_id: runId,
+      command_id: `resume-${runId}`,
+    });
+    const client = await KernelClient.connectWith({
+      socketPath: join(this.at.home, "run", "kernel.sock"),
+      token: new Token(resumed.run_token),
+    });
+    this.#workers.push(client);
+    return new Worker(this.at.system, client, resumed.run);
+  }
+
   /** The question that a run asks before a command. */
   async question(runId: string, shell: string): Promise<Question> {
     const { lease_epoch } = await this.at.system.call("run.get", { run_id: runId });

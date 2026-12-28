@@ -1,10 +1,11 @@
 /** `inspect RUN` and `explain RUN`: what a run did turn by turn, and why it cost what it cost (plan H12). Both only read. */
 import type { KernelClient, MethodResults } from "@harness/protocol";
-import { numberOf } from "../arguments.ts";
+import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun, followerOf } from "../runs.ts";
+import { checkOutputOf, checkOutputText } from "../show/check-output.ts";
 import { contextText, storyText, turnText } from "../show/story.ts";
 import { whyText } from "../show/why.ts";
 import { storyOf } from "../work/story.ts";
@@ -13,14 +14,22 @@ import { contextOf, type Told } from "../work/turns.ts";
 export const inspect: Command = {
   name: "inspect",
   places: ["RUN"],
-  options: { turn: { type: "string" } },
+  options: { turn: { type: "string" }, check: { type: "string" } },
   summary: "what a run did, turn by turn",
   help: `RUN is an ID, the beginning of one, or "last".
-  --turn N        one turn: its calls and what the model had before it`,
+  --turn N        one turn: its calls and what the model had before it
+  --check NAME    everything that a check of the run has written, for example --check tests`,
   async run(invocation) {
     const { given, output, look } = invocation;
     const { told, system } = await read(invocation);
     const number = numberOf(given, "turn");
+    const check = textOf(given, "check");
+    if (check !== undefined) {
+      if (number !== undefined) throw new UsageError("--turn and --check are two questions");
+      const found = await checkOutputOf(system, told, check);
+      output.result(found, () => checkOutputText(found, look));
+      return EXIT.success;
+    }
     if (number === undefined) {
       output.result(plain(told), () => storyText(told, look));
       return EXIT.success;
@@ -66,13 +75,15 @@ async function read({ given, kernel }: Invocation): Promise<{ told: Told; system
   const session = await system.call("ledger.session_get", { session_id: run.session_id });
   const { parent_session_id: parent, forked_from_turn: turn } = session;
   const forked_from = parent === null ? null : { session_id: parent, turn: turn ?? 0 };
-  const came_from = { origin_id: await originOf(system, run), surface: session.surface };
+  const listed = await inList(system, run);
+  const came_from = { origin_id: listed?.origin_id ?? null, surface: session.surface };
+  const is_lost = listed?.is_lost === true;
   const routes = items.toReversed();
-  return { told: { run, story, routes, next_run_id, forked_from, came_from }, system };
+  return { told: { run, is_lost, story, routes, next_run_id, forked_from, came_from }, system };
 }
 
-/** The record of a run does not carry who has asked for it, and the list does. */
-async function originOf(system: KernelClient, { run_id, session_id }: Told["run"]) {
+/** The record of a run does not carry who has asked for it and whether its program is gone, and the list does. */
+async function inList(system: KernelClient, { run_id, session_id }: Told["run"]) {
   let cursor: string | null = null;
   do {
     const page: MethodResults["run.list"] = await system.call("run.list", {
@@ -80,23 +91,24 @@ async function originOf(system: KernelClient, { run_id, session_id }: Told["run"
       ...(cursor === null ? {} : { cursor }),
     });
     const found = page.runs.find((one) => one.run_id === run_id);
-    if (found !== undefined) return found.origin_id;
+    if (found !== undefined) return found;
     cursor = page.next_cursor;
   } while (cursor !== null);
   return null;
 }
 
-const plain = ({ run, story, routes, next_run_id, forked_from, came_from }: Told) => ({
+const plain = ({ run, is_lost, ...told }: Told) => ({
   run_id: run.run_id,
   session_id: run.session_id,
   parent_run_id: run.parent_run_id ?? null,
-  forked_from,
-  came_from: came_from ?? null,
+  forked_from: told.forked_from,
+  came_from: told.came_from ?? null,
   state: run.state,
+  is_lost: is_lost === true,
   state_reason: run.state_reason ?? null,
   caps: run.contract.caps,
   usage: run.receipt?.usage ?? null,
-  routes,
-  next_run_id,
-  ...story,
+  routes: told.routes,
+  next_run_id: told.next_run_id,
+  ...told.story,
 });

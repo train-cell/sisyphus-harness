@@ -1,5 +1,5 @@
-/** Channels and webhooks (plan §14, §13, §16.3) through the real server. WhatsApp is not built in this version: the page says that it is not
- * connected and why, and starts nothing. A phone is paired only when the person asks for its words, and it is listed only once a phone has
+/** Channels and webhooks (plan §14, §13, §16.3) through the real server. WhatsApp has its own file
+ * (`settings-whatsapp.spec.ts`); here it is only off, and starts nothing. A phone is paired only when the person asks for its words, and it is listed only once a phone has
  * typed them, which no test can do. A webhook is added and taken away on the real routes; its secret is shown once. The states that a fresh
  * home does not have (a paired phone, a webhook with messages that wait) are answered by the route in their tests, and each says so. */
 import type { Locator, Page } from "@playwright/test";
@@ -45,7 +45,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await signIn(page, `${new URL(web.url).origin}/settings/channels`, await web.anotherCode());
   };
 
-  test("WhatsApp is not connected, says why, warns about the account, and offers no button", async ({
+  test("WhatsApp is off, says what comes first, warns about the account, and offers no pairing", async ({
     page,
     context,
   }) => {
@@ -56,9 +56,10 @@ test.describe("channels and webhooks, in a fresh home", () => {
       page.getByRole("heading", { level: 1, name: "Channels and webhooks" }),
     ).toBeVisible();
     const whatsapp = page.getByRole("region", { name: "WhatsApp" });
-    await expect(whatsapp).toContainText("Not connected");
-    await expect(whatsapp).toContainText("WhatsApp is not part of this version yet");
+    await expect(whatsapp).toContainText("Switched off");
+    await expect(whatsapp).toContainText("To pair your phone, turn WhatsApp on first.");
     await expect(whatsapp).toContainText("WhatsApp may restrict an account that uses one.");
+    await expect(whatsapp.getByRole("switch", { name: "Use WhatsApp" })).not.toBeChecked();
     await expect(whatsapp.getByRole("button")).toHaveCount(0);
   });
 
@@ -234,7 +235,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
       page.getByRole("heading", { level: 1, name: "Κανάλια και webhooks" }),
     ).toBeVisible();
     await expect(page.getByRole("region", { name: "WhatsApp" })).toContainText(
-      "Δεν είναι συνδεδεμένο",
+      "Για να συνδέσεις το τηλέφωνό σου, άνοιξε πρώτα το WhatsApp.",
     );
   });
 });

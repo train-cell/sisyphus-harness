@@ -141,6 +141,18 @@ export class SessionTrees {
     };
   }
 
+  /** What the program itself has said to the model in one run, in its order. */
+  async saidIn(tree: SessionTree, runId: string): Promise<readonly string[]> {
+    const project = await this.#projectOf(tree.sessionId);
+    const said: string[] = [];
+    for (const node of tree.nodes) {
+      if (node.run_id !== runId || node.entry.role !== "program") continue;
+      const { content } = await this.#wordsOf(node, project);
+      if (typeof content === "string") said.push(content);
+    }
+    return said;
+  }
+
   async #place(tree: SessionTree, entryId: string): Promise<History> {
     const project = await this.#projectOf(tree.sessionId);
     const messages: Message[] = [];

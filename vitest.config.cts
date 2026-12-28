@@ -18,6 +18,10 @@ module.exports = defineConfig({
     pool: "forks",
     // Every test file runs under the egress guard, and only the mock gateway may be selected (plan §13).
     setupFiles: [join(__dirname, "packages/testkit/src/egress/vitest-setup.ts")],
-    env: { TZ: "UTC", NO_COLOR: "1", FORCE_COLOR: "0", APP_GATEWAY_MODE: "mock" },
+    env: {
+      ...{ TZ: "UTC", NO_COLOR: "1", FORCE_COLOR: "0", APP_GATEWAY_MODE: "mock" },
+      // A program that a test starts without a word about its home would work in that of the person. In this one nobody can make a file.
+      APP_HOME: "/dev/null/this-test-has-named-no-home",
+    },
   },
 });

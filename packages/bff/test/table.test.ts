@@ -60,17 +60,22 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only twenty-six routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, and the three of the first guide", () => {
+  it("only forty-one routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
         "DELETE /api/v1/auth/session",
         "GET /api/v1/auth/session",
+        "GET /api/v1/approvals/:id/change",
         "GET /api/v1/budget",
         "GET /api/v1/capabilities",
+        "GET /api/v1/costs",
+        "GET /api/v1/record-numbers",
         "GET /api/v1/files/preview/:id",
         "GET /api/v1/first-guide",
         "GET /api/v1/providers/answering",
+        "GET /api/v1/mobile/status",
+        "POST /api/v1/mobile/away",
         "GET /api/v1/network",
         "GET /api/v1/storage",
         "GET /api/v1/voice",
@@ -90,6 +95,16 @@ describe("Appendix C", () => {
         "POST /api/v1/memory/notes/:id/forget",
         "POST /api/v1/memory/rebuild",
         "POST /api/v1/runs/:id/unread/forget",
+        "GET /api/v1/ability",
+        "GET /api/v1/ability/levels",
+        "GET /api/v1/brake",
+        "POST /api/v1/brake/release",
+        "GET /api/v1/restore/preview",
+        "POST /api/v1/restore",
+        "GET /api/v1/evolve/candidates/:id/bundle",
+        "GET /api/v1/evolve/candidates/:id/change",
+        "GET /api/v1/evolve/edits/:artifactId",
+        "POST /api/v1/evolve/go-on",
       ].sort(),
     );
   });
@@ -108,6 +123,9 @@ describe("Appendix C", () => {
             entry.path === `${PREFIX}/health` ||
             // The counts are the server's own: it answers them without the kernel, and says nothing of a name, a path or a text.
             entry.path === "/metrics" ||
+            // The numbers of the record come from the program that starts the server. The cleaner asks the system's line before it writes a
+            // text, and a record number is written with its words, so the row needs the system and names no kernel method.
+            entry.path === `${PREFIX}/record-numbers` ||
             // The text of a preview comes from the page and goes back to it. It says nothing that the page did not have.
             entry.path.startsWith(`${PREFIX}/files/preview`) ||
             // The setup of the person (models, providers, persona) is read and written by the command line's own functions, behind the
@@ -251,8 +269,6 @@ describe("the routes", () => {
       "POST /api/v1/evolve/rollback/:artifactId",
       "POST /api/v1/organs/:id/enable",
       "POST /api/v1/organs/:id/disable",
-      "POST /api/v1/organs/:id/archive",
-      "POST /api/v1/organs/:id/restore",
       "POST /api/v1/secrets",
       "DELETE /api/v1/secrets/:name",
       "POST /api/v1/memory/probation/:id/approve",
@@ -262,6 +278,9 @@ describe("the routes", () => {
       "POST /api/v1/cron/:id/pause",
       "POST /api/v1/cron/:id/resume",
       "PUT /api/v1/flags",
+      "POST /api/v1/evolve/go-on",
+      "POST /api/v1/brake/release",
+      "POST /api/v1/restore",
       "PUT /api/v1/autopromote",
     ]);
     for (const entry of changes) {
@@ -292,5 +311,14 @@ describe("the routes", () => {
       surprise: true,
     });
     expect([answer.status, codeOf(answer)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+  });
+});
+
+describe("no bench route", () => {
+  // The plan names no bench route, and no kernel method or engine gives one, so the suite of a change is read from its decision.
+  it("no row of the table has a path with bench in it", () => {
+    expect(
+      TABLE.filter((entry) => entry.path.includes("bench")).map((entry) => entry.path),
+    ).toEqual([]);
   });
 });

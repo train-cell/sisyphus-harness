@@ -3,11 +3,12 @@
  * and what the kernel keeps beside them. A test that stores the word as a secret afterwards has it in the clear in every place, as it is
  * when somebody has typed a key into a chat and stores it only then.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { SessionMessages } from "@harness/runtime";
-import { says, text } from "../../../runtime/test/support/replay.ts";
-import { Changes, learnedOf, RULE } from "./changes.ts";
+import { args, call, calls, says, text } from "../../../runtime/test/support/replay.ts";
+import { ruleId } from "../../src/parts/rules.ts";
+import { Changes, learnedOf, RULE, ruleOf } from "./changes.ts";
 import { type Workshop, writes } from "./workshop.ts";
 
 /** The project of the notes. */
@@ -28,7 +29,11 @@ export interface Placed {
   readonly blob: string;
   /** Changes of the harness: one waits, one is promoted. */
   readonly candidate: { readonly id: string; readonly sha256: string };
+  /** A part in use, for another model, whose file a person has edited by hand. */
+  readonly edited: string;
   readonly job: string;
+  /** The conversation in which a command has run in the background, with the word in it. */
+  readonly session_of_job: string;
 }
 
 export async function putEverywhere(shop: Workshop, word: string): Promise<Placed> {
@@ -74,6 +79,7 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   if (project_id === undefined) throw new Error("the run has no project");
   // What a person says in the moment in which a run ends: the run has not read it.
   await new SessionMessages(system, session_id).steer(run_id, `Και το ${word};`, "says-too-late");
+  const session_of_job = await inBackground(shop, word);
   const models = JSON.parse(readFileSync(join(home, "config/models.json"), "utf8")) as {
     providers: object[];
   };
@@ -134,6 +140,11 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   const changes = await Changes.in(shop);
   const id = "lesson-everywhere";
   const sha256 = await changes.propose(id, RULE, learnedOf(project_id, `Μη γράφεις ${word}`), word);
+  const edited = ruleId("other-model");
+  await changes.taught("lesson-edited", edited, ruleOf("Κράτα το μήνυμα μικρό"));
+  const by = changes.liveFile(edited, "RULE.md");
+  chmodSync(by, 0o644);
+  writeFileSync(by, `${readFileSync(by, "utf8")}- και το ${word}\n`);
   // Last, because somebody who is away has not allowed the work above.
   await owner.call("kernel.away_mode_set", {
     until_utc: new Date(Date.now() + 3_600_000).toISOString(),
@@ -146,6 +157,25 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     project_id,
     blob,
     candidate: { id, sha256 },
+    edited,
     job: job_id,
+    session_of_job,
   };
+}
+
+/** A command that has run in the background and says the word. The rules let `echo` run without a question. */
+async function inBackground(shop: Workshop, word: string): Promise<string> {
+  await shop.modelSays([
+    calls(call("c1", "bash"), args({ command: `echo ${word}`, background: true })),
+    says(text("Τρέχει.")),
+    // The model is asked once more only when the command ends after that answer.
+    says(text("Τελείωσε.")),
+  ]);
+  const ended = await shop.cli(["run", "Τρέξε το", "-m", "accept-edits", "--wait-minutes", "1"]);
+  const [job] = await shop.at.system.call("jobs.list", { limit: 1 });
+  if (ended.exit !== 0 || job === undefined)
+    throw new Error(
+      `no command has run in the background (${ended.exit}): ${ended.out}${ended.err}`,
+    );
+  return job.session_id;
 }

@@ -288,6 +288,12 @@ export const useSettingsWords = wordsOf(
               "What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.",
             off: "Turn the switch off.",
           },
+          web_pages: {
+            title: "Web pages as text, and search",
+            sends:
+              "The address of a page, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it. The words of a search go only to the service that you have written down yourself.",
+            off: "Turn the switch off.",
+          },
           other_computers: {
             title: "Commands on another computer",
             sends:
@@ -785,15 +791,43 @@ export const useSettingsWords = wordsOf(
       saveYes: "Yes, save this job",
       saved: "Saved. The job is in the list.",
     },
+    devices: {
+      title: "Devices",
+      about:
+        "The phones that are paired with this computer. A phone sees and answers only what its pairing allows, and you can withdraw a pairing here.",
+      listTitle: "Paired devices",
+      none: "No device is paired with this computer.",
+      acts: "It can answer for you",
+      reads: "It only reads",
+      paired: (time: string) => `Paired ${time}`,
+      withdraw: "Withdraw",
+      withdrawTitle: (name: string) => `Withdraw "${name}"?`,
+      withdrawAbout:
+        "The device sees nothing more and answers nothing from now on, within seconds. It can be paired again with a new code.",
+      withdrawYes: "Yes, withdraw it",
+      withdrawn: (name: string) => `${name} is withdrawn.`,
+      pairTitle: "Pair a phone",
+      pairAbout:
+        "The page makes a picture for the camera of the phone, and four words for whoever types them. They count once, and for two minutes.",
+      acting: "Let it answer for me",
+      actingAbout: "Off: the phone only reads. It cannot answer questions unless you turn this on.",
+      make: "Make the words",
+      scan: "Point the camera of the phone at this picture and open the address that it finds.",
+      picture: "Picture for the camera of the phone, with the address and the four words",
+      orOpen: "Or open this address in the phone:",
+      wordsOnce: "Type these words in the phone. They are shown once.",
+      wordsOver: "The time of these words is over. Make new ones.",
+      until: (time: string) => `They count until ${time}.`,
+      pairedNow: "A phone has paired. Its words are gone, and the list shows it.",
+      noHome:
+        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan ADDR --cert FILE --key FILE. ADDR is one private address of this computer.",
+      refresh: "Look again",
+    },
     channels: {
       title: "Channels and webhooks",
       about:
         "How messages reach this computer: from the phones that you connect, and from other programs, through webhooks.",
       whatsapp: "WhatsApp",
-      whatsappState: "Not connected",
-      whatsappAbout: "WhatsApp is not part of this version yet, so you cannot connect it here.",
-      whatsappRisk:
-        "The harness would use a program that is not from WhatsApp. WhatsApp may restrict an account that uses one.",
       phones: "Phones",
       phonesNone: "No phone is connected to this computer.",
       phonesAbout:
@@ -852,10 +886,85 @@ export const useSettingsWords = wordsOf(
       webhookYes: "Yes, take it away",
       webhookTaken: (name: string) => `The webhook ${name} is taken away.`,
     },
+    background: {
+      title: "Commands in the background",
+      about:
+        "A run can leave a command at work and go on. It ends with the harness, and its end is told to the conversation that began it.",
+      none: "No command has run in the background.",
+      states: { running: "Running", lost: "Lost: the harness stopped while it ran" },
+      ends: {
+        exited: "Ended",
+        signal: "Ended by another program",
+        deadline: "Stopped: its time was over",
+        output_limit: "Stopped: it printed too much",
+        stopped: "Stopped",
+      } as Readonly<Record<string, string>>,
+      code: (code: string) => `exit code ${code}`,
+      began: (time: string) => `Began ${time}`,
+      printed: (size: string) => `Printed ${size}`,
+      run: "Open the run that began it",
+      read: "To read what it printed, or to stop it, use the terminal:",
+    },
+    whatsapp: {
+      risk: "This uses a program that is not from WhatsApp. WhatsApp may restrict an account that uses one.",
+      turnOn: "Use WhatsApp",
+      turnOnAbout:
+        "You write to yourself, and the harness answers in that chat. Nobody else can speak to it. Off, nothing connects.",
+      states: {
+        off: "Switched off",
+        notPaired: "On, and not paired with your phone yet",
+        waiting: "Paired, and not connected now. The lasting program makes the connection",
+        connected: "Connected",
+      },
+      numbers: "Phone numbers",
+      given: "Given",
+      notGiven: "Not given yet",
+      numbersWrong: "The file with the numbers is not right:",
+      library: "The program for WhatsApp",
+      libraries: {
+        installed: "Installed",
+        not_installed: "Not installed",
+        not_safe: "In a place that is not safe, so it is not used",
+        not_checked: "Nobody has looked, because WhatsApp is switched off",
+      },
+      approvals: "Questions of the harness",
+      answers: "You can answer them in WhatsApp",
+      answersNot: "You answer them at this computer",
+      waits: "Messages that wait to be sent",
+      first: {
+        on: "To pair your phone, turn WhatsApp on first.",
+        library: "To pair your phone, install the program first. Type this in the terminal:",
+      },
+      pair: "Pair my phone",
+      pairTitle: "Pair your phone with this computer?",
+      pairAbout:
+        "This computer becomes one more device of your WhatsApp account, like WhatsApp Web. It can read your messages from then on, and the harness uses only the chat with yourself.",
+      pairYes: "Pair it",
+      codeComes: "The code is on its way.",
+      scan: "On the phone, open WhatsApp, Linked devices, Link a device, and point the camera here.",
+      picture: "The code that your phone reads",
+      until: (time: string) => `The pairing ends at ${time} when no phone has read the code.`,
+      stop: "Stop the pairing",
+      ends: {
+        paired: "Your phone is paired.",
+        refused: "WhatsApp has refused the pairing. Nothing is left of it.",
+        timeout: "No phone has read the code in time. Nothing is left of it.",
+        stopped: "The pairing was stopped. Nothing is left of it.",
+        failed: "The pairing could not begin. Try it in the terminal, which says why.",
+      },
+      removeAbout: "To take this computer out of your account again, type this in the terminal:",
+    },
     voice: {
       title: "Voice",
       about:
-        "You can send voice notes and hear the answers. All of it stays on this computer, with programs and models that you installed yourself. This page only shows it.",
+        "You can send voice notes and hear the answers. All of it stays on this computer, with programs and models that you installed yourself.",
+      switches: "Switches",
+      hear: "Understand voice notes",
+      hearAbout:
+        "A voice note of your phone or of WhatsApp becomes words. Off, you are asked to write.",
+      speak: "Read answers aloud",
+      speakAbout:
+        "An answer becomes sound when you press for it, and in WhatsApp when you have sent a voice note.",
       hearing: "Understanding",
       hearingAbout:
         "A voice note becomes a request. The first program in the list that is there is used.",
@@ -887,7 +996,9 @@ export const useSettingsWords = wordsOf(
       speedNone: "There is no setting for the speed of the speech yet.",
       test: "Test sentence",
       testAbout: "Opening this page opens no microphone and plays no sound.",
-      testNone: "You cannot hear a test sentence from here yet:",
+      testSentence: "Good morning. This is the voice that reads the answers to you.",
+      testHear: "Hear it",
+      testNone: "You cannot hear a test sentence from here:",
     },
     persona: {
       title: "Persona",
@@ -1261,6 +1372,12 @@ export const useSettingsWords = wordsOf(
             title: "Φυλλομετρητής μιας εκτέλεσης",
             sends:
               "Όσα ζητά μια σελίδα, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          web_pages: {
+            title: "Σελίδες του διαδικτύου ως κείμενο, και αναζήτηση",
+            sends:
+              "Τη διεύθυνση μιας σελίδας, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης. Τα λόγια μιας αναζήτησης πάνε μόνο στην υπηρεσία που έχεις γράψει εσύ.",
             off: "Κλείσε τον διακόπτη.",
           },
           other_computers: {
@@ -1859,16 +1976,44 @@ export const useSettingsWords = wordsOf(
       saveYes: "Ναι, αποθήκευσε τη δουλειά",
       saved: "Αποθηκεύτηκε. Η δουλειά είναι στη λίστα.",
     },
+    devices: {
+      title: "Συσκευές",
+      about:
+        "Τα τηλέφωνα που είναι συνδεδεμένα με αυτόν τον υπολογιστή. Ένα τηλέφωνο βλέπει και απαντά μόνο όσα επιτρέπει η σύνδεσή του, και εδώ μπορείς να την ανακαλέσεις.",
+      listTitle: "Συνδεδεμένες συσκευές",
+      none: "Δεν είναι συνδεδεμένη συσκευή με αυτόν τον υπολογιστή.",
+      acts: "Μπορεί να απαντά για σένα",
+      reads: "Μόνο διαβάζει",
+      paired: (time: string) => `Συνδέθηκε ${time}`,
+      withdraw: "Ανάκληση",
+      withdrawTitle: (name: string) => `Ανάκληση της «${name}»;`,
+      withdrawAbout:
+        "Η συσκευή δεν βλέπει τίποτα άλλο και δεν απαντά τίποτα από εδώ και πέρα, μέσα σε λίγα δευτερόλεπτα. Μπορεί να συνδεθεί ξανά με νέο κωδικό.",
+      withdrawYes: "Ναι, ανάκληση",
+      withdrawn: (name: string) => `Η «${name}» ανακλήθηκε.`,
+      pairTitle: "Σύνδεση τηλεφώνου",
+      pairAbout:
+        "Η σελίδα φτιάχνει μια εικόνα για την κάμερα του τηλεφώνου, και τέσσερις λέξεις για όποιον τις γράφει. Ισχύουν μία φορά, και για δύο λεπτά.",
+      acting: "Να απαντά για μένα",
+      actingAbout:
+        "Ανενεργό: το τηλέφωνο μόνο διαβάζει. Δεν απαντά σε ερωτήσεις αν δεν το ενεργοποιήσεις.",
+      make: "Φτιάξε τις λέξεις",
+      scan: "Στρέψε την κάμερα του τηλεφώνου σε αυτή την εικόνα και άνοιξε τη διεύθυνση που βρίσκει.",
+      picture: "Εικόνα για την κάμερα του τηλεφώνου, με τη διεύθυνση και τις τέσσερις λέξεις",
+      orOpen: "Ή άνοιξε αυτή τη διεύθυνση στο τηλέφωνο:",
+      wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Εμφανίζονται μία φορά.",
+      wordsOver: "Ο χρόνος αυτών των λέξεων τελείωσε. Φτιάξε νέες.",
+      until: (time: string) => `Ισχύουν μέχρι ${time}.`,
+      pairedNow: "Ένα τηλέφωνο συνδέθηκε. Οι λέξεις του έφυγαν, και η λίστα το δείχνει.",
+      noHome:
+        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan ADDR --cert FILE --key FILE. Το ADDR είναι μία ιδιωτική διεύθυνση αυτού του υπολογιστή.",
+      refresh: "Κοίταξε ξανά",
+    },
     channels: {
       title: "Κανάλια και webhooks",
       about:
         "Από πού φτάνουν μηνύματα σε αυτόν τον υπολογιστή: από τα τηλέφωνα που συνδέεις, και από άλλα προγράμματα μέσα από webhooks.",
       whatsapp: "WhatsApp",
-      whatsappState: "Δεν είναι συνδεδεμένο",
-      whatsappAbout:
-        "Το WhatsApp δεν υπάρχει ακόμη σε αυτή την έκδοση, οπότε δεν μπορείς να το συνδέσεις από εδώ.",
-      whatsappRisk:
-        "Το harness θα χρησιμοποιούσε πρόγραμμα που δεν είναι της WhatsApp. Η WhatsApp μπορεί να περιορίσει τον λογαριασμό όποιου το κάνει.",
       phones: "Τηλέφωνα",
       phonesNone: "Κανένα τηλέφωνο δεν είναι συνδεδεμένο με αυτόν τον υπολογιστή.",
       phonesAbout:
@@ -1929,10 +2074,90 @@ export const useSettingsWords = wordsOf(
       webhookYes: "Ναι, σβήσε το",
       webhookTaken: (name: string) => `Το webhook ${name} σβήστηκε.`,
     },
+    background: {
+      title: "Εντολές στο παρασκήνιο",
+      about:
+        "Μια εκτέλεση μπορεί να αφήσει μια εντολή να δουλεύει και να συνεχίσει. Η εντολή σταματά μαζί με το harness, και το τέλος της το μαθαίνει η συνομιλία που την ξεκίνησε.",
+      none: "Καμία εντολή δεν έτρεξε στο παρασκήνιο.",
+      states: { running: "Τρέχει", lost: "Χάθηκε: το harness σταμάτησε όσο έτρεχε" },
+      ends: {
+        exited: "Τελείωσε",
+        signal: "Την τερμάτισε άλλο πρόγραμμα",
+        deadline: "Σταμάτησε: τελείωσε ο χρόνος της",
+        output_limit: "Σταμάτησε: τύπωσε πάρα πολλά",
+        stopped: "Σταμάτησε",
+      },
+      code: (code) => `κωδικός εξόδου ${code}`,
+      began: (time) => `Ξεκίνησε ${time}`,
+      printed: (size) => `Τύπωσε ${size}`,
+      run: "Άνοιξε την εκτέλεση που την ξεκίνησε",
+      read: "Για να διαβάσεις τι τύπωσε, ή για να τη σταματήσεις, χρησιμοποίησε το τερματικό:",
+    },
+    whatsapp: {
+      risk: "Χρησιμοποιεί πρόγραμμα που δεν είναι της WhatsApp. Η WhatsApp μπορεί να περιορίσει τον λογαριασμό όποιου το κάνει.",
+      turnOn: "Χρήση του WhatsApp",
+      turnOnAbout:
+        "Γράφεις στον εαυτό σου, και το harness απαντά σε εκείνη τη συνομιλία. Κανείς άλλος δεν μπορεί να του μιλήσει. Όσο είναι κλειστό, τίποτα δεν συνδέεται.",
+      states: {
+        off: "Κλειστό",
+        notPaired: "Ανοιχτό, και δεν έχει συνδεθεί ακόμη με το τηλέφωνό σου",
+        waiting:
+          "Έχει συνδεθεί με το τηλέφωνό σου, αλλά τώρα δεν έχει γραμμή. Τη γραμμή την ανοίγει το μόνιμο πρόγραμμα",
+        connected: "Συνδεδεμένο",
+      },
+      numbers: "Αριθμοί τηλεφώνου",
+      given: "Έχουν δοθεί",
+      notGiven: "Δεν έχουν δοθεί ακόμη",
+      numbersWrong: "Το αρχείο με τους αριθμούς δεν είναι σωστό:",
+      library: "Το πρόγραμμα για το WhatsApp",
+      libraries: {
+        installed: "Εγκατεστημένο",
+        not_installed: "Δεν είναι εγκατεστημένο",
+        not_safe: "Βρίσκεται σε μέρος που δεν είναι ασφαλές, οπότε δεν χρησιμοποιείται",
+        not_checked: "Δεν το κοίταξε κανείς, γιατί το WhatsApp είναι κλειστό",
+      },
+      approvals: "Ερωτήσεις του harness",
+      answers: "Μπορείς να τις απαντάς στο WhatsApp",
+      answersNot: "Τις απαντάς σε αυτόν τον υπολογιστή",
+      waits: "Μηνύματα που περιμένουν να σταλούν",
+      first: {
+        on: "Για να συνδέσεις το τηλέφωνό σου, άνοιξε πρώτα το WhatsApp.",
+        library:
+          "Για να συνδέσεις το τηλέφωνό σου, εγκατάστησε πρώτα το πρόγραμμα. Γράψε αυτό στο τερματικό:",
+      },
+      pair: "Σύνδεσε το τηλέφωνό μου",
+      pairTitle: "Να συνδεθεί το τηλέφωνό σου με αυτόν τον υπολογιστή;",
+      pairAbout:
+        "Ο υπολογιστής γίνεται μία ακόμη συσκευή του λογαριασμού σου στο WhatsApp, όπως το WhatsApp Web. Από τότε μπορεί να διαβάζει τα μηνύματά σου, και το harness χρησιμοποιεί μόνο τη συνομιλία με τον εαυτό σου.",
+      pairYes: "Σύνδεσέ το",
+      codeComes: "Ο κωδικός έρχεται.",
+      scan: "Στο τηλέφωνο άνοιξε το WhatsApp, Συνδεδεμένες συσκευές, Σύνδεση συσκευής, και στρέψε την κάμερα εδώ.",
+      picture: "Ο κωδικός που διαβάζει το τηλέφωνό σου",
+      until: (time: string) =>
+        `Η σύνδεση σταματά στις ${time}, αν ως τότε δεν έχει διαβάσει κανένα τηλέφωνο τον κωδικό.`,
+      stop: "Σταμάτα τη σύνδεση",
+      ends: {
+        paired: "Το τηλέφωνό σου συνδέθηκε.",
+        refused: "Η WhatsApp δεν δέχτηκε τη σύνδεση. Δεν έμεινε τίποτα από αυτήν.",
+        timeout:
+          "Κανένα τηλέφωνο δεν διάβασε έγκαιρα τον κωδικό. Δεν έμεινε τίποτα από τη σύνδεση.",
+        stopped: "Η σύνδεση σταμάτησε. Δεν έμεινε τίποτα από αυτήν.",
+        failed: "Η σύνδεση δεν μπόρεσε να αρχίσει. Δοκίμασέ την στο τερματικό, που λέει γιατί.",
+      },
+      removeAbout:
+        "Για να βγει πάλι αυτός ο υπολογιστής από τον λογαριασμό σου, γράψε στο τερματικό:",
+    },
     voice: {
       title: "Φωνή",
       about:
-        "Μπορείς να στέλνεις φωνητικά μηνύματα και να ακούς τις απαντήσεις. Όλα μένουν σε αυτόν τον υπολογιστή, με προγράμματα και μοντέλα που έβαλες εσύ. Αυτή η σελίδα μόνο δείχνει.",
+        "Μπορείς να στέλνεις φωνητικά μηνύματα και να ακούς τις απαντήσεις. Όλα μένουν σε αυτόν τον υπολογιστή, με προγράμματα και μοντέλα που έβαλες εσύ.",
+      switches: "Διακόπτες",
+      hear: "Να καταλαβαίνει ηχητικά μηνύματα",
+      hearAbout:
+        "Ένα ηχητικό μήνυμα από το τηλέφωνο ή από το WhatsApp γίνεται λέξεις. Όσο είναι κλειστό, σου ζητά να γράψεις.",
+      speak: "Να διαβάζει δυνατά τις απαντήσεις",
+      speakAbout:
+        "Μια απάντηση γίνεται ήχος όταν το πατήσεις, και στο WhatsApp όταν έχεις στείλει ηχητικό μήνυμα.",
       hearing: "Ακούει",
       hearingAbout:
         "Κάνει κείμενο ό,τι λες. Χρησιμοποιείται το πρώτο πρόγραμμα της λίστας που υπάρχει εδώ.",
@@ -1964,7 +2189,9 @@ export const useSettingsWords = wordsOf(
       speedNone: "Δεν υπάρχει ακόμη ρύθμιση για την ταχύτητα της ομιλίας.",
       test: "Δοκιμή της φωνής",
       testAbout: "Αυτή η σελίδα δεν ανοίγει το μικρόφωνο και δεν παίζει ήχο.",
-      testNone: "Δεν μπορείς ακόμη να ακούσεις μια δοκιμή από εδώ:",
+      testSentence: "Καλημέρα. Αυτή είναι η φωνή που σου διαβάζει τις απαντήσεις.",
+      testHear: "Άκουσέ το",
+      testNone: "Δεν μπορείς να ακούσεις μια δοκιμή από εδώ:",
     },
     persona: {
       title: "Περσόνα",

@@ -9,6 +9,9 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Final
 
+from harness_eval.core.check import MOST, OF
+from harness_eval.core.closed import CLOSED, INSTEAD
+
 from harness_evolve.core.slice import Slice
 from harness_evolve.observe.cases import Case
 from harness_evolve.propose.words import weakness
@@ -34,6 +37,15 @@ Write tests, and change nothing else in this step.
   Their names begin with "refuses" or "never" (in Python with `test_refuses_` or `test_never_`), and
   each one can tell the right code from code without that limit. Inputs in Greek belong to them.
 - Each function of ours that they need is the real one.
+- They ask what the code does. A test that reads the text of the code, or the name of its folder,
+  proves nothing.
+- They ask for each part of a condition by itself, and for both sides of each limit. Afterwards
+  small mistakes are put into the new lines of the code, such as `<` for `<=`, another number or a
+  condition without one of its parts. The tests have to notice at least {most} of {of}.
+- They work behind a wall, also when they are right. There a test cannot
+{closed}
+  What works there instead:
+{instead}
 """
 _PATCH: Final = """
 The new tests are there:
@@ -41,6 +53,9 @@ The new tests are there:
 Make them pass with the smallest change of the code that this is about.
 - You may change the files that are named above, and add a file beside them.
 - Every test that passes now still passes. No test is changed.
+- Write no line that the new tests do not ask about: they have to notice at least {most} of {of}
+  small mistakes that are put into your lines afterwards. A line that leaves no place for one, such
+  as a mere call or a line less, is not enough by itself.
 - A file that is made out of others, a dependency, a rule, a limit and a check are not yours to
   change.
 """
@@ -57,8 +72,20 @@ def order_for(step: str, case: Case, about: Slice, negative: int, proofs: Iterab
         gap="" if about.is_complete else "\nThe index does not see every use. Look for more.",
     )
     if step == TESTS:
-        return text + _TESTS.format(proofs=about.proofs, negative=negative)
-    return text + _PATCH.format(proofs=_listed(proofs))
+        closed, instead = (_below(names) for names in ([one.does for one in CLOSED], INSTEAD))
+        return text + _TESTS.format(
+            proofs=about.proofs,
+            negative=negative,
+            closed=closed,
+            instead=instead,
+            most=MOST,
+            of=OF,
+        )
+    return text + _PATCH.format(proofs=_listed(proofs), most=MOST, of=OF)
+
+
+def _below(names: Iterable[str]) -> str:
+    return "\n".join(f"  - {name}" for name in names)
 
 
 def _listed(paths: Iterable[str]) -> str:

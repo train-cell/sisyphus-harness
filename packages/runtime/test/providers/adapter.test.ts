@@ -40,6 +40,21 @@ describe.each(DIALECTS)("an answer through %s", (dialect) => {
     expect(server.player.requests[0]?.request.messages.at(-1)?.text).toBe("Πες γεια");
   });
 
+  // Each word of it is a call of the kernel, and an answer can have thousands of pieces.
+  it("says once for each request that its answer has begun, and with what paid for it", async () => {
+    const begun: string[] = [];
+    const onBegun = async (chargeId: string) => void begun.push(chargeId);
+    const many = Array.from({ length: 20 }, (_, index) => text(`${index} `));
+    const { adapter } = await replay(dialect, [says(...many), says(...many)], { onBegun });
+    for (const chargeId of ["first", "second"])
+      await read(
+        adapter.stream(
+          request("x", { admit: async () => ({ chargeId, maxOutputTokens: 100, inputTokens: 1 }) }),
+        ),
+      );
+    expect(begun).toEqual(["first", "second"]);
+  });
+
   it("keeps the argument text as the model wrote it", async () => {
     const raw = '{ "path" : "σημείωση.md",\n "n": 1.50 }';
     const { adapter } = await replay(dialect, [

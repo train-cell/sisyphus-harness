@@ -192,6 +192,7 @@ export function editTool(format: EditFormat, watch?: EditWatch): Tool {
       required: ["path", ...format.required],
       additionalProperties: false,
     },
+    ...(format.explains === undefined ? {} : { explains: format.explains }),
     asks: (values, { contract }) => both("edit", contract, values),
     async prepare(values, { contract, signal }, asks) {
       const place = await judged(contract, asks);

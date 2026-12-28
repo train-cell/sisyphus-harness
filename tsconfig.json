@@ -8,6 +8,7 @@
     "evals/experiments/arm.ts",
     "evals/experiments/prepare.ts",
     "evals/experiments/lib",
+    "python/harness_eval/core/behind",
     "vitest.config.cts"
   ],
   "exclude": ["**/node_modules", "**/dist", ".cache", ".worktrees"]

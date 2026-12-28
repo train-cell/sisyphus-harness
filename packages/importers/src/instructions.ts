@@ -11,6 +11,9 @@ export interface Instruction {
 }
 
 const NAMES = ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"];
+/** Whether whoever works on the project, or in one folder of it, is told what this file says. */
+export const isInstruction = (path: string): boolean =>
+  NAMES.some((name) => path === name || path.endsWith(`/${name}`));
 /** How many files can name each other in a row. */
 const MOST_STEPS = 5;
 const MOST_FILES = 50;

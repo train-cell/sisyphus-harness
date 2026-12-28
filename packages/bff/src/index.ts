@@ -8,14 +8,23 @@ export {
   HomeAddressError,
   type HomeRefusal,
 } from "./home-address.ts";
-export type { ChangeCount, RecordedNumbers } from "./metrics.ts";
+export type { ChangeCount, LastCall, RecordedNumbers } from "./metrics.ts";
+export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
+  ChangeReview,
+  ChangeVersion,
   Ports,
   Project,
   Site,
   SiteAnswering,
+  SiteChangeFile,
+  SiteChangeLine,
+  SiteChangeLines,
   SiteClaim,
+  SiteCostCounted,
+  SiteCostGroup,
+  SiteCosts,
   SiteDaemon,
   SiteDaemonJob,
   SiteDoctor,
@@ -32,6 +41,7 @@ export type {
   SiteMemoryChange,
   SiteMemoryNote,
   SiteMemoryProblem,
+  SiteModelLevel,
   SiteModelPolicies,
   SiteModels,
   SiteModelsChange,
@@ -39,6 +49,13 @@ export type {
   SiteModelView,
   SiteNetwork,
   SiteNetworkRow,
+  SiteOrgan,
+  SiteOrganMoved,
+  SiteOrganNumbers,
+  SiteOrgansView,
+  SiteOrganWait,
+  SiteOrganWish,
+  SitePartEdits,
   SitePolicies,
   SitePolicy,
   SiteProviderView,

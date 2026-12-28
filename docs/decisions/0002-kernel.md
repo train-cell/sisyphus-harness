@@ -206,7 +206,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 92 reads, 90 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 94 reads, 90 writes with a
 `command_id`, one same-key write and twelve `not_safe` methods.
 
 - `command_id` (90 writes, every write except the thirteen below): the call takes an optional `command_id`, an ID. With it, the write
@@ -614,6 +614,8 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 
 | Method | What it does |
 |---|---|
+| `provider.has_begun` | The first word of a request is there that the run has sent itself, to a server on this computer that wants no key. The kernel hears of such a request with `tokenizer.weigh_request`, and `guards.settle` ends it, or the end of the run, or the loss of its worker. Without this call it counts as one that waits. Appendix B has no method for it |
+| `provider.now` | How many requests each provider has now (`open`), and how many of them wait for the first piece of their answer (`waiting`): they stand behind others in front of the server, or the model still reads. For the owner and the system: names of providers and two numbers, no run and nothing of what was asked. A provider without a request is not there. Appendix B has no method for it; the monitor and `/metrics` of §14 and §15 need it |
 | `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
 | `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
 
@@ -1187,12 +1189,15 @@ links in `packages/*/node_modules/`, which say which real file a package is, are
 imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the
 list fits, such as `packages/hooks`, can be the one place of a run, and what the list names below it stays closed there.
 
-**A change of the core has a judge of its own (M5.3, D57, D58).** A version of the kind `core_code` without an `organ.json` has the paths of the checkout. Its base is live when each file of the old
+**A change of the core has a judge of its own (M5.3, D57, D58, D69).** A version of the kind `core_code` without an `organ.json` has the paths of the checkout. Its base is live when each file of the old
 version stands in the checkout of this kernel with the same bytes and the same mode, and when nothing stands in the place of a new one. The kernel goes down to each file through folders alone,
 so a link is another base. It reads at most 8 MiB for that (`ERR_CHANGE_TOO_LARGE`), and it looks once more before the word of the gate is written. A kernel that was not started out of a checkout
 cannot say it (`ERR_UNAVAILABLE`). A version with one file of Ring 0 is refused, changed or not (`ERR_RING0`). `promotion.check_part` then starts `python -m harness_eval.core` in place of the kit, for at most
-three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval` and `scripts`, so every change of a judge makes old receipts worthless. Its answer also has `not_judged`,
-the number of tests that cannot run behind its wall. It ends with its kernel, and it ends what the code of the change has started, also programs that have left their family, before it answers.
+three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval` and `scripts`, so every change of a judge makes old receipts worthless. Its answer also has
+`base_commit`, the commit that the change was judged on. Without one the kernel writes no receipt, and an old receipt without one counts for nothing. `not_judged` is the number of tests that cannot
+run behind its wall, `not_judged_tests` the names of the first 200, and `not_run` the languages that nobody has started. `not_noticed` names the places in the new lines where no new test has noticed a
+small mistake, and `known_before` how many mistakes only old tests noticed, with their files. A judge that does not say these two leaves them out of the receipt. The judge ends with its kernel, and it ends what the code of the change has
+started, also programs that have left their family, before it answers. How it believes its test programs stands in D69 and in the guide `docs/guides/CORE-CHANGES.md`.
 
 **A person merges a change of the core, and the kernel sees it (M5.3, D57).** It never writes into the checkout. `promotion.start_shadow` looks which version stands there. The old one: the change waits
 for the yes of the owner, and after the yes for the merge (`ERR_OWNER_MERGES`). The new one, after the yes: the change is `promoted`, without a shadow and without a canary, because no session could have

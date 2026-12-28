@@ -51,6 +51,7 @@ export { type NoteDesk, noteTool } from "./own/note.ts";
 export { pastTool } from "./own/past.ts";
 export { recallTool, type SearchFacts, type WatchSearch } from "./own/recall.ts";
 export { type JobAsked, type JobWanted, type ScheduleDesk, scheduleTool } from "./own/schedule.ts";
+export { type FoundPage, type WebDesk, webTool } from "./own/web.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
 export { deferredList, type List, type SkillLine, skillList } from "./prompt/lists.ts";

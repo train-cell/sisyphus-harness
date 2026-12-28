@@ -12,9 +12,12 @@ import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/sett
 import { changeModels } from "../models/write.ts";
 import { firstSiteOf } from "./first.ts";
 import { hooksOf } from "./hooks.ts";
+import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
+import { voiceSiteOf } from "./voice.ts";
+import { whatsAppSiteOf } from "./whatsapp.ts";
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -113,6 +116,8 @@ export function siteOf(
   // One program of the memory for the page: it starts with the first question, and `close` ends it.
   const program = memoryProgramOf(appHome);
   const withKernel = kernelFor(env);
+  const voice = voiceSiteOf(appHome, env);
+  const channel = whatsAppSiteOf(appHome, env);
   return {
     models: async () => {
       const file = await readModels(appHome);
@@ -148,7 +153,20 @@ export function siteOf(
     ...firstSiteOf(appHome),
     ...memoryChangesOf(appHome, program),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
-    close: () => program?.close() ?? Promise.resolve(),
+    ...learnSiteOf({ appHome, env }),
+    hear: voice.hear,
+    say: voice.say,
+    whatsApp: channel.whatsApp,
+    pairWhatsApp: channel.pairWhatsApp,
+    stopPairing: channel.stopPairing,
+    channelState: () =>
+      withKernel(async (kernel) => {
+        const { channelStateOf } = await import("../gateway/state.ts");
+        return channelStateOf(await kernel.system(), appHome);
+      }),
+    close: async () => {
+      await Promise.all([program?.close(), voice.close(), channel.close()]);
+    },
     hooks: () => hooksOf(appHome),
   };
 }

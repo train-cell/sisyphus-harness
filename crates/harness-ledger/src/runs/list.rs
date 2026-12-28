@@ -1,11 +1,12 @@
 //! The runs of this computer in short, for a person who looks for one.
 
 use super::HOME_PROJECT;
+use super::lost::has_worker;
 use crate::clock::utc_input;
-use crate::codec::text_of;
+use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use harness_protocol::contracts_generated::run_generated::TerminalState;
+use harness_protocol::contracts_generated::run_generated::{RunState, TerminalState};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Row, ToSql};
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,16 @@ pub struct RunSummary {
     pub state_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// The lease of its worker. It is for the kernel, which knows whether that worker lives, and stands in no answer.
+    #[serde(skip)]
+    pub lease_epoch: i64,
+}
+
+impl RunSummary {
+    /// Whether a worker should be at work on it. One that waits, is paused or has ended needs none.
+    pub fn has_worker(&self) -> Result<bool> {
+        enum_of::<RunState>(&self.state).map(has_worker)
+    }
 }
 
 /// One page of runs. `next_cursor` is there when more runs come after this page; it goes into the next query.
@@ -199,7 +210,7 @@ impl Bound {
 const SQL: &str = "SELECT runs.rowid, runs.run_id, runs.session_id, runs.parent_run_id,
         coalesce(runs.project_id, :home), json_extract(runs.contract_json, '$.goal'),
         json_extract(runs.contract_json, '$.mode'), coalesce(run_origins.origin_id, 'user'),
-        runs.state, runs.state_reason, runs.created_at, runs.updated_at
+        runs.state, runs.state_reason, runs.created_at, runs.updated_at, runs.lease_epoch
     FROM runs LEFT JOIN run_origins ON run_origins.run_id = runs.run_id
     WHERE (:project IS NULL OR coalesce(runs.project_id, :home) = :project)
       AND (:session IS NULL OR runs.session_id = :session)
@@ -228,5 +239,6 @@ fn summary_of(row: &Row<'_>) -> rusqlite::Result<RunSummary> {
         state_reason: row.get(9)?,
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
+        lease_epoch: row.get(12)?,
     })
 }

@@ -1,6 +1,7 @@
 /** A run turn by turn, in words. */
 import type { ContractTypes } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
+import { openStateText } from "../runs.ts";
 import type { Agent, Call, Turn } from "../work/story.ts";
 import type { CameFrom, Told, TurnContext } from "../work/turns.ts";
 import { outsideText } from "./external.ts";
@@ -69,7 +70,7 @@ export function storyText(told: Told, look: Look): string {
     parts.push(story.turns.map((turn) => turnText(turn, look)).join("\n"));
   parts.push(
     run.receipt === undefined
-      ? `State: ${run.state.replaceAll("_", " ")}`
+      ? openStateText({ ...run, is_lost: told.is_lost === true })
       : receiptText(run.receipt, look),
   );
   if (next_run_id !== null)

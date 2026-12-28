@@ -29,6 +29,8 @@ export function apiPorts(options: ApiPortsOptions): ApiPorts {
       beginRun(
         { io, root, words, localOnly },
         [
+          // The goal has all that was said in it, also by a model and by whoever wrote to the other program.
+          "--no-attachments",
           ...(model === null ? [] : [`--model=${model}`]),
           ...(tools === null ? [] : ["--tools", tools.length === 0 ? "none" : tools.join(",")]),
         ],

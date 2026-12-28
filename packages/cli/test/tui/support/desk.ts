@@ -7,6 +7,40 @@ import { themeOf } from "../../../src/tui/theme.ts";
 import { type Block, View } from "../../../src/tui/view.ts";
 import type { Workshop } from "../../support/workshop.ts";
 
+/**
+ * The pauses of `/again`, moved by the test: a pause waits until the test fires it, so no test waits for a clock. A pause that is
+ * cancelled never fires, and is no longer pending.
+ */
+export class Pauses {
+  readonly #waiting: { readonly done: () => void; readonly signal: AbortSignal }[] = [];
+
+  /** How many pauses wait now. */
+  get pending(): number {
+    return this.#waiting.length;
+  }
+
+  wait(_ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((done) => {
+      const one = { done: () => done(), signal };
+      this.#waiting.push(one);
+      signal.addEventListener(
+        "abort",
+        () => {
+          const at = this.#waiting.indexOf(one);
+          if (at >= 0) this.#waiting.splice(at, 1);
+          done();
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /** The oldest pause ends now. With none waiting, nothing happens. */
+  fire(): void {
+    this.#waiting.shift()?.done();
+  }
+}
+
 export class Opened {
   readonly desk: Desk;
   readonly view = new View();
@@ -17,8 +51,18 @@ export class Opened {
   givenBack: string[] = [];
   toggled: (string | null)[] = [];
   isLeft = false;
+  /** What the screen was told that it is the person's turn: the turn and how long the task had run. */
+  signs: [string, number][] = [];
 
-  constructor(shop: Workshop, given: { readonly folder?: string; readonly model?: string } = {}) {
+  constructor(
+    shop: Workshop,
+    given: {
+      readonly folder?: string;
+      readonly model?: string;
+      readonly pauses?: Pauses;
+      readonly clock?: () => number;
+    } = {},
+  ) {
     this.kernel = new KernelDoor(shop.env);
     // stands in: the screen of a person. `terminal.test.ts` has the real one, in a real terminal.
     const front: Front = {
@@ -39,6 +83,9 @@ export class Opened {
       view: this.view,
       folder: given.folder,
       model: given.model,
+      pauses: given.pauses,
+      clock: given.clock,
+      notify: (turn, elapsedMs) => this.signs.push([turn, elapsedMs]),
     });
     // A test that fails or hangs says what the person would have seen.
     onTestFailed(({ task }) => {

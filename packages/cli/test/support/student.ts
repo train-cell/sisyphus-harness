@@ -176,6 +176,11 @@ export async function student(
       response.end(JSON.stringify(about()));
       return;
     }
+    // A question that is no chat and has no body is a probe for another kind of server: this one has no such answer.
+    if (body === "") {
+      response.writeHead(404).end();
+      return;
+    }
     open += 1;
     state.atOnce = Math.max(state.atOnce, open);
     state.answers += 1;

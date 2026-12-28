@@ -5,7 +5,6 @@ import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
 import type { AcceptanceCheck } from "@harness/runtime";
-import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
@@ -29,6 +28,7 @@ import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
+import { outsideTools } from "../work/browser.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
@@ -69,6 +69,7 @@ export const run: Command = {
     session: { type: "string" },
     "no-servers": { type: "boolean" },
     "no-snapshots": { type: "boolean" },
+    "no-attachments": { type: "boolean" },
     parts: { type: "string" },
     "all-off": { type: "boolean" },
     tools: { type: "string" },
@@ -95,6 +96,7 @@ ${BUDGET_HELP}
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
+  --no-attachments    a word with @ in GOAL names no file: for a text that somebody else has written
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
   --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
                       behind a switch, so they do not run either
@@ -273,12 +275,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
   const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
-  const wantsBrowser =
-    origin === undefined &&
-    mode !== "plan" &&
-    isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows);
-  if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
+  const wantsBrowser = origin === undefined && mode !== "plan" && outside.length > 0;
+  if (wantsBrowser && staysHome)
+    for (const tool of outside) note(`${tool} is not there, ${AT_HOME}`);
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -345,6 +346,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
     snapshots: given.options["no-snapshots"] !== true,
+    attachments: given.options["no-attachments"] !== true,
     patienceMs,
     preference,
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },

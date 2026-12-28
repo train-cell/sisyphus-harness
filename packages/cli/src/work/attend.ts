@@ -208,6 +208,7 @@ export async function oneRun(
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
+      attachments: job.attachments !== false,
       helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(history === null ? {} : { history }),
@@ -271,7 +272,7 @@ async function tell(
   if (unanswered > 0 && exit !== EXIT.reconcile) {
     output.note(
       look.warn(
-        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted`,
+        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
     if (exit !== EXIT.success) return EXIT.personNeeded;

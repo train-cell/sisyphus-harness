@@ -137,8 +137,12 @@ export class View {
     return Math.max(0, (this.#endedAt ?? now) - this.startedAt);
   }
 
+  /** Why the last run of this screen has ended, in the word of the record. */
+  lastReason: string | null = null;
+
   ends(receipt: Receipt | null): void {
     this.isWorking = false;
+    this.lastReason = receipt?.state_reason ?? null;
     this.#endedAt = receipt === null ? this.#now() : Date.parse(receipt.finished_utc);
     this.#closeText();
     for (const call of this.#calls.values()) {

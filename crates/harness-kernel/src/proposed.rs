@@ -136,7 +136,7 @@ pub fn starts_from_live(app: &App, wish: &Wish<'_>) -> Result<(), KernelError> {
     if wish.baseline_sha256.is_none() != is_new {
         return Err(stale());
     }
-    // The base first: of a part that was put away meanwhile neither version is there, and it is the ground that has gone.
+    // The base first: a part that somebody has just put away has taken all its versions along, the new one too.
     let old = wish
         .baseline_sha256
         .map(|digest| artifacts.get_manifest(wish.artifact_id, digest));

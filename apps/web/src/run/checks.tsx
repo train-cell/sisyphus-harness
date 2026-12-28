@@ -12,7 +12,14 @@ import { type End, endOf, yoursOf } from "./proof.ts";
 import { sayingOf } from "./saying.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
-export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
+interface ChecksProps {
+  readonly run: Run;
+  /** Its program is gone. */
+  readonly isLost: boolean;
+  readonly timeline: Timeline;
+}
+
+export function Checks({ run, isLost, timeline }: ChecksProps) {
   const id = useId();
   const words = useWords();
   const format = useFormat();
@@ -89,7 +96,7 @@ export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
           <ReceiptView receipt={receipt} end={endOf(run, words)} />
         )}
       </section>
-      <Next run={run} />
+      <Next run={run} isLost={isLost} />
     </div>
   );
 }
@@ -170,7 +177,7 @@ function usageText(usage: Receipt["usage"], words: Words, format: Format): strin
 }
 
 /** Each state has a next step, and what this page cannot do has a line for the terminal. */
-function Next({ run }: { run: Run }) {
+function Next({ run, isLost }: { run: Run; isLost: boolean }) {
   const id = useId();
   const words = useWords();
   const { command } = useSigned();
@@ -181,9 +188,11 @@ function Next({ run }: { run: Run }) {
       ? state === "succeeded"
         ? ([contract.mode === "worktree" ? succeededApart : succeeded, `review ${run_id}`] as const)
         : ([words.next.ended, `inspect ${run_id}`] as const)
-      : state === "waiting_input" || state === "paused" || state === "reconciling"
-        ? ([words.next[state], `resume ${run_id}`] as const)
-        : null;
+      : isLost
+        ? ([words.next.gone, `resume ${run_id}`] as const)
+        : state === "waiting_input" || state === "paused" || state === "reconciling"
+          ? ([words.next[state], `resume ${run_id}`] as const)
+          : null;
   if (next === null) return null;
   const [text, line] = next;
   return (

@@ -56,6 +56,8 @@ export interface AdapterOptions {
   readonly carrier?: Carrier;
   /** Hears of each request that this process sends itself (`kernelScale`). */
   readonly onSent?: (sent: SentRequest) => Promise<void>;
+  /** Hears once for each request that the first piece of its answer is there. Nobody waits for it, and it never fails (`kernelBegun`). */
+  readonly onBegun?: (chargeId: string) => Promise<void>;
   readonly fetch?: FetchFunction;
   readonly maxResponseBytes?: number;
   readonly now?: () => number;
@@ -155,6 +157,11 @@ export function anthropicCompatible(options: AdapterOptions): ProviderAdapter {
   return adapter(ANTHROPIC, options);
 }
 
+/** What a list says of the size of a model counts only when it can be one. */
+const MOST_WINDOW = 100_000_000;
+const isWindow = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= MOST_WINDOW;
+
 function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter {
   const base = endpointUrl(options.baseUrl);
   const baseUrl = base.href.replace(/\/$/, "");
@@ -176,6 +183,8 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     let refused: { code: string; message: string } | null = null;
     let tooLarge = false;
     let admitted: Admitted | null = null;
+    /** What pays for the request that has left, until the first piece of its answer. */
+    let waiting: string | null = null;
     /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
     const admit = async (written: unknown) => {
       // Both vendor clients stream, and one of them says so only after this.
@@ -193,6 +202,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
         admitted = null;
         if (paid === null)
           throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
+        waiting = paid.chargeId;
         const response = await send(input, init, paid.chargeId);
         return bounded(response, maxBytes, () => {
           tooLarge = true;
@@ -220,7 +230,11 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       onResponse: (answer) => {
         http = { status: answer.status, retryAfterMs: retryAfterMs(answer.headers, now()) };
       },
-      onProviderStreamEvent: (event) => reader.read(event),
+      onProviderStreamEvent: (event) => {
+        if (waiting !== null) void options.onBegun?.(waiting);
+        waiting = null;
+        reader.read(event);
+      },
     });
     return {
       events,
@@ -235,7 +249,11 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     };
   }
 
-  async function listModels(signal: AbortSignal, chargeId?: string): Promise<readonly string[]> {
+  async function listModels(
+    signal: AbortSignal,
+    chargeId?: string,
+    reads?: (id: string, contextWindow: number) => void,
+  ): Promise<readonly string[]> {
     const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal }, chargeId ?? null);
     if (!response.ok) {
       throw new RuntimeError("ERR_PROVIDER_STATUS", `the model list answered ${response.status}`);
@@ -247,14 +265,14 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     if (!Array.isArray(data)) {
       throw new RuntimeError("ERR_PROVIDER_ANSWER", "the model list has no list `data`");
     }
-    return data.flatMap((item) =>
-      typeof item === "object" &&
-      item !== null &&
-      !Array.isArray(item) &&
-      typeof item.id === "string"
-        ? [item.id]
-        : [],
-    );
+    return data.flatMap((item) => {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) return [];
+      const { id, max_model_len, context_length } = item;
+      if (typeof id !== "string") return [];
+      const window = [max_model_len, context_length].find(isWindow);
+      if (window !== undefined) reads?.(id, window);
+      return [id];
+    });
   }
 
   return {

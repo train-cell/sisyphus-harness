@@ -17,7 +17,7 @@ import type { Front, SeenDesk } from "../desk.ts";
 import type { Facts } from "../facts.ts";
 import { answersOf, vitalsOf } from "../first.ts";
 import type { Shown } from "../question.ts";
-import type { Preferences } from "../settings.ts";
+import { DEFAULTS, keyName, type Preferences, type TerminalSettings } from "../settings.ts";
 import { activityLine, budgetLine, headLine } from "../strip.ts";
 import { type Colors, type Theme, themeOf } from "../theme.ts";
 import type { View } from "../view.ts";
@@ -32,6 +32,8 @@ export interface ScreenOptions {
   readonly view: View;
   readonly colors: Colors;
   readonly preferences: Preferences;
+  /** The keys and the facts of the lines that the person has set. */
+  readonly own?: Pick<TerminalSettings, "keys" | "line">;
   readonly onLeave: () => void;
   /** Lets the shell have the terminal, and calls `again` when this program is in front once more. */
   readonly suspend: (again: () => void) => void;
@@ -50,6 +52,7 @@ const DRAIN_MS = 250;
 
 export class Screen implements Front {
   readonly #options: ScreenOptions;
+  readonly #own: Pick<TerminalSettings, "keys" | "line">;
   readonly #tui: SafeTui;
   readonly #editor: Editor;
   readonly #line: MessageLine;
@@ -69,8 +72,9 @@ export class Screen implements Front {
   #first: Facts | null = null;
 
   constructor(options: ScreenOptions) {
-    const { terminal, view, preferences } = options;
+    const { terminal, view, preferences, own = DEFAULTS } = options;
     this.#options = options;
+    this.#own = own;
     const more = () => this.#theme(80).amber(" more below: PageDown ");
     this.#tui = new SafeTui(terminal, options.onCrash, {
       mouse: preferences.mouse,
@@ -78,19 +82,23 @@ export class Screen implements Front {
     });
     this.#editor = new Editor(this.#tui, editorLook(this.#theme(80)));
     this.#editor.onSubmit = (text) => this.#send(text, (desk) => desk.submit(text));
-    this.#line = new MessageLine(this.#editor, {
-      question: () => this.#question,
-      isWorking: () => this.#desk?.task != null,
-      stop: () => this.#stopTask(),
-      queue: (text) => this.#send(text, (desk) => desk.queue(text)),
-      toggleChanges: () => this.toggleChanges(null),
-      leave: options.onLeave,
-      suspend: () => this.#suspend(),
-      say: (text) => {
-        this.#said = text;
+    this.#line = new MessageLine(
+      this.#editor,
+      {
+        question: () => this.#question,
+        isWorking: () => this.#desk?.task != null,
+        stop: () => this.#stopTask(),
+        queue: (text) => this.#send(text, (desk) => desk.queue(text)),
+        toggleChanges: () => this.toggleChanges(null),
+        leave: options.onLeave,
+        suspend: () => this.#suspend(),
+        say: (text) => {
+          this.#said = text;
+        },
+        hold: (question) => this.#hold(question),
       },
-      hold: (question) => this.#hold(question),
-    });
+      this.#own.keys,
+    );
     this.#transcript = new Transcript({
       view,
       theme: (width) => this.#theme(width),
@@ -291,7 +299,8 @@ export class Screen implements Front {
 
   #head(theme: Theme): string {
     const place = this.#desk?.place ?? null;
-    return place === null ? theme.quiet("reading the project …") : headLine(place, theme);
+    const { line } = this.#own;
+    return place === null ? theme.quiet("reading the project …") : headLine(place, theme, line);
   }
 
   #start(width: number): string[] {
@@ -352,6 +361,7 @@ export class Screen implements Front {
           frame: Math.floor(Date.now() / STEP_MS),
           isStill: preferences.isStill,
           how,
+          stopKey: keyName(this.#own.keys.cancel),
         },
         theme,
       ),
@@ -371,7 +381,11 @@ export class Screen implements Front {
     const { spent, context } = view;
     const elapsedMs = view.elapsedMs(Date.now());
     const isLocal = desk.place?.isLocal ?? false;
-    return budgetLine({ spent, caps: desk.caps, elapsedMs, isLocal, context }, theme);
+    return budgetLine(
+      { spent, caps: desk.caps, elapsedMs, isLocal, context, againMs: desk.again?.leftMs ?? null },
+      theme,
+      this.#own.line,
+    );
   }
 
   /** Draws again while something moves: the boulder, the sign of the work, the time. Otherwise nobody is woken. */
@@ -380,13 +394,14 @@ export class Screen implements Front {
     const { isStill, hasArt } = this.#options.preferences;
     const isWorking = this.#desk?.task != null;
     const isRolling = hasArt && !isStill && Date.now() - this.#startedAt < FRAMES * ROLL_MS;
-    if (!isWorking && !isRolling) return;
+    const isAgain = this.#desk?.again?.leftMs != null;
+    if (!isWorking && !isRolling && !isAgain) return;
     this.#timer = setTimeout(
       () => {
         this.#timer = null;
         this.changed();
       },
-      isRolling ? ROLL_MS : isStill ? SECOND : STEP_MS,
+      isRolling ? ROLL_MS : isStill || !isWorking ? SECOND : STEP_MS,
     );
   }
 }

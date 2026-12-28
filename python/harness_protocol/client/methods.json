@@ -11320,6 +11320,76 @@
         }
       }
     },
+    "provider.has_begun": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RequestBegun",
+        "result": "RequestKnown"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_known": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "provider.now": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "ProvidersNow"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "providers": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider": {
+                  "t": "str"
+                },
+                "open": {
+                  "t": "int"
+                },
+                "waiting": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "provider.open_request": {
       "principals": [
         "worker"
@@ -12371,6 +12441,9 @@
                 },
                 "updated_at": {
                   "t": "str"
+                },
+                "is_lost": {
+                  "t": "bool"
                 }
               }
             }
@@ -12597,6 +12670,9 @@
           "run": {
             "t": "contract",
             "name": "Run"
+          },
+          "is_lost": {
+            "t": "bool"
           },
           "effects": {
             "t": "list",

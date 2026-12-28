@@ -103,6 +103,7 @@ export const en = {
     waiting_approval: "Waits for your answer",
     paused: "Paused",
     reconciling: "Not known what became of a change",
+    gone: "Its program has ended without a word",
     succeeded: "Done",
     failed: "Failed",
     cancelled: "Stopped",
@@ -130,6 +131,20 @@ export const en = {
   } as Readonly<Record<string, string>>,
 
   /** The line in which a person speaks to a run. */
+  speak: {
+    read: "Read it aloud",
+    stop: "Stop the voice",
+    waits: "This computer makes the sound.",
+    beginning: "Only the beginning is read, because the text is long.",
+    failed: {
+      ERR_VOICE_OFF:
+        "The voice for answers is switched off. You turn it on in the settings, under Voice.",
+      ERR_SPEECH_NONE:
+        "There is no voice for this text on this computer. The settings say which voices are there.",
+      ERR_TOO_MANY: "Another answer is being read. Wait until it ends.",
+      otherwise: "The voice does not work now. The answer stays as text.",
+    } as Readonly<Record<string, string>> & { readonly otherwise: string },
+  },
   say: {
     toRun: "Tell the run something",
     toSession: "Go on in this session",
@@ -416,6 +431,7 @@ export const en = {
     waiting_input: "Answer in the terminal:",
     paused: "Go on in the terminal:",
     reconciling: "Go on in the terminal:",
+    gone: "What it has done is still there. Another program can go on with it, in the terminal:",
     succeeded:
       "Look at the changes. They are in the folder of the project and in no commit, so you decide what becomes of them. In the terminal:",
     succeededApart:
@@ -431,6 +447,21 @@ export const en = {
       ERR_UNAVAILABLE: "This is not available here.",
       ERR_UNREACHABLE: "The server does not answer.",
       ERR_STALE_BASE: "Things have changed in the meantime. Look at them again.",
+      ERR_ABILITY_LEVEL:
+        'A model that wrote this change may not do that now. Its level is under "Safety and limits".',
+      ERR_CHANGE_BRAKE:
+        'Too many changes have failed one after the other. None goes on until you let it, under "Safety and limits".',
+      ERR_EVOLUTION_OFF: "The kill switch has stopped changes. Nothing was changed.",
+      ERR_GROWTH_OFF: "The kill switch has stopped new parts. Nothing was changed.",
+      ERR_RING0_UNSEALED: "Ring 0 is not sealed, so the kernel refuses this.",
+      ERR_INVALID_TRANSITION: "The change has moved on in the meantime. Look at it again.",
+      ERR_CANDIDATE_OPEN: "Another change of the same part is still open. That one comes first.",
+      ERR_LEARN_DRIFT:
+        "The files of this change are not the ones that the kernel has written down, so the page does not show them.",
+      ERR_HUMAN_DRIFT_DETECTED: "A file was edited by hand. It stays as it is.",
+      ERR_RECONCILE_REQUIRED:
+        "An earlier step was cut off and is not at its end. Try again in a moment.",
+      ERR_SWITCH_UNDER_WAY: "The files are switched right now. Try again in a moment.",
       ERR_CONNECTION_LOST: "The kernel does not answer.",
       ERR_KERNEL_NOT_RUNNING: "The kernel does not run.",
       ERR_TOO_MANY: "Too many at once. Try again in a moment.",

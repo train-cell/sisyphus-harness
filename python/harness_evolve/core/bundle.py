@@ -9,15 +9,19 @@ Nothing here merges, pushes or asks anybody.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
+import shlex
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
+from harness_eval.core.errors import CoreError
 from harness_eval.core.objects import FILE, Entry, Git, blob_id, tree_id
 from harness_eval.gate.trial import FILE as DECLARATION
 from harness_protocol.brand_generated import COMMAND
@@ -30,6 +34,7 @@ from harness_evolve.economics.used import folder_for
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import version_files
+from harness_evolve.propose.runs import GONE
 from harness_evolve.suites import ROOT
 
 FORM: Final = 1
@@ -60,17 +65,20 @@ The patch belongs to the commit `{commit}`.
 
 ```sh
 git switch -c {branch} {commit}
-git apply --index {place}/{patch}
+git apply --index {patch}
 git write-tree   # says {tree}
 bash scripts/check.sh --full
 ```
 
-Some tests cannot run while a change is judged, because they need the network of this computer or a
-sandbox of their own: {not_judged} of them here. The full check runs them too.
+Some tests cannot run while a change is judged, because they need the network of this computer, a
+sandbox of their own or the tasks that a change is measured with: {not_judged} of them here. The
+report names them. The full check runs them too, and those of the languages that the change does not
+touch.
 
 ## Take it
 
-1. Say yes to it: `{command} evolve approve {candidate_id}`.
+1. Say yes to it: `{command} evolve approve {candidate_id}`. When it does not wait for you yet, the
+   engine's `rollout` has to run once before that.
 2. Commit it on that branch and merge it as you merge everything else.
 3. Build the program again and start it. The engine's `rollout` then finds the change in the code
    and writes down that it is in use. If you merge something else than this patch, the change ends
@@ -104,9 +112,13 @@ what it was compared with.
 
 ## The code itself
 
-The judge started by the kernel has made {passed} of {total} checks, and all of these have passed.
-{refused} of {refusals} tests of what the code refuses were seen to fail on a wrong version.
-{not_judged} tests could not run behind the wall of the judge.
+The judge started by the kernel has compared the change with the commit `{base_commit}`. It has made
+{passed} of {total} checks, and all of these have passed. {refused} of {refusals} tests of what the
+code refuses were seen to fail on a wrong version.
+
+{not_noticed}
+
+{not_judged}
 
 ## What only a person changes
 
@@ -134,14 +146,36 @@ def write(
     proposal, said = _accepted(system, candidate_id)
     if place.is_dir():
         return place
+    if ended := _ended(proposal):
+        raise EvolveFailure("ERR_NOT_ACCEPTED", ended)
     files = _made(system, app_home, proposal, said, checkout)
-    beside = place.with_name("next")
-    remove_tree(beside)
-    (beside / PROOFS).mkdir(mode=0o700, parents=True)
-    for name, data in files.items():
-        (beside / name).write_bytes(data)
-    beside.rename(place)
+    with _alone(place.parent):
+        # Somebody else can have made it meanwhile.
+        if not place.is_dir():
+            beside = place.with_name("next")
+            remove_tree(beside)
+            (beside / PROOFS).mkdir(mode=0o700, parents=True)
+            for name, data in files.items():
+                (beside / name).write_bytes(data)
+            beside.rename(place)
     return place
+
+
+@contextmanager
+def _alone(folder: Path) -> Iterator[None]:
+    """One writer at a time. `prove` makes the folder at its end, and a person can ask for it in the
+    same moment. The system opens the lock when its program ends, however it ends."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (folder / ".lock").open("ab") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def _ended(proposal: Json) -> str:
+    """The gate has said yes to the version, and the person counts more: they did not want the
+    change, have taken it out again, or have other code by now."""
+    status = proposal["candidate"]["status"]
+    return f"it has ended: {status}" if status in GONE else ""
 
 
 def _made(
@@ -155,7 +189,11 @@ def _made(
     if trial is None or not (trial / BASE).is_file():
         raise EvolveFailure("ERR_NO_EVIDENCE", "nobody has tried this change of the program here")
     git, commit = Git(checkout), json.loads((trial / BASE).read_text(encoding="utf-8"))
-    base = git.entries(commit)
+    try:
+        base = git.entries(commit)
+    except CoreError:
+        text = f"the commit {commit} that it starts from is not in this repository any more"
+        raise EvolveFailure("ERR_STALE_BASE", text) from None
     versions = [
         _files(system, app_home, candidate["artifact_id"], candidate[name])
         for name in ("baseline_sha256", "candidate_sha256")
@@ -200,8 +238,7 @@ def _made(
         change=about["change"],
         commit=commit,
         branch=f"evolve/{candidate_id}",
-        place=place,
-        patch=PATCH,
+        patch=shlex.quote(str(place / PATCH)),
         tree=wanted,
         not_judged=receipt.get("not_judged", 0),
     )
@@ -216,6 +253,47 @@ def _made(
             if (trial / name).is_file()
         },
     }
+
+
+def what_no_new_test_notices(receipt: Json) -> str:
+    """The judge lets a change pass when few of its new lines are asked about by nobody. A person
+    who reads the patch begins with them."""
+    places = receipt.get("not_noticed")
+    if places is None:
+        return "Nobody has said which new lines no new test asks about."
+    text = "The new tests have noticed every small mistake that was made in the new lines."
+    if places:
+        text = "No new test asks what the code does in these places. Read them yourself:\n\n"
+        text += _in_lines(places)
+    known = receipt.get("known_before", {})
+    if known.get("mistakes"):
+        files = ", ".join(f"`{path}`" for path in known["test_files"])
+        text += (
+            f"\n\n{known['mistakes']} more were noticed by old tests alone, so what the code does "
+            "there is not new, and they were not counted. "
+            f"These tests stand in {files}."
+        )
+    return text
+
+
+def _in_lines(names: Sequence[str]) -> str:
+    return "\n".join(f"- `{name.replace('`', chr(39))}`" for name in names)
+
+
+def what_was_not_judged(receipt: Json) -> str:
+    """What the judge has not seen, so that nobody takes its yes for more than it is."""
+    count, names = receipt.get("not_judged", 0), receipt.get("not_judged_tests", [])
+    text = f"{count} tests could not be judged"
+    if names:
+        more = f"\n- and {count - len(names)} more" if count > len(names) else ""
+        text += f":\n\n{_in_lines(names)}{more}\n"
+    else:
+        text += ".\n"
+    languages = [f"{one['files']} files in {one['language']}" for one in receipt.get("not_run", [])]
+    if languages:
+        text += "\nThe change does not touch these tests, and nobody has started them: "
+        text += f"{', '.join(languages)}.\n"
+    return text.rstrip()
 
 
 def _report(about: Json) -> str:
@@ -235,7 +313,9 @@ def _report(about: Json) -> str:
         total=receipt["checks_total"],
         refused=receipt["negative_refused"],
         refusals=receipt["negative_total"],
-        not_judged=receipt.get("not_judged", 0),
+        base_commit=receipt["base_commit"],
+        not_noticed=what_no_new_test_notices(receipt),
+        not_judged=what_was_not_judged(receipt),
         ring0=RING0_LIST,
         ring0_sha256=about["ring0"]["list_sha256"],
         frozen=FROZEN,
@@ -342,12 +422,14 @@ def state_of(
         raise EvolveFailure("ERR_BUNDLE", "there is no such bundle, or it is damaged") from None
     git, why = Git(checkout), []
     proposal, said = _accepted(system, candidate_id)
+    if ended := _ended(proposal):
+        why.append(ended)
     if said != decision:
         why.append("the gate has said something else since then")
     try:
         # What the change has cost goes on growing, and nobody has to try it again because of that.
         made = _made(system, app_home, {**proposal, "economics": economics}, decision, checkout)
-    except EvolveFailure as problem:
+    except (CoreError, EvolveFailure) as problem:
         # The program is another one, or what was found out about the change is gone.
         return {"candidate_id": candidate_id, "state": OUTDATED, "why": [*why, problem.message]}
     changed = sorted(one for one in {*made, *there} if made.get(one) != there.get(one))
