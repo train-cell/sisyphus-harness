@@ -379,7 +379,7 @@ async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer 
   } catch (error) {
     return limited(
       "network.wrong",
-      `${messageOf(error)}. Until then no provider elsewhere, no page and no search is asked`,
+      `${messageOf(error)}. Until then no provider elsewhere, no page, no search and no tool server elsewhere is asked`,
       `correct ${NETWORK_FILE} in the app folder, or take it away`,
     );
   }
@@ -400,10 +400,10 @@ async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer 
         );
       return ok(
         "network.password",
-        `requests to providers go through your proxy${at} with its password${also}. Pages, searches and the radar do not, because only the kernel has it`,
+        `requests to providers go through your proxy${at} with its password${also}. Pages, searches, the radar and tool servers without a sign-in do not, because only the kernel has it`,
       );
     }
-    const what = "providers, pages, searches and the radar";
+    const what = "providers, pages, searches, the radar and tool servers with an address";
     const names =
       proxy.takesNames === true
         ? ". A page whose name is unknown here is looked up there, so nobody here judges its address"

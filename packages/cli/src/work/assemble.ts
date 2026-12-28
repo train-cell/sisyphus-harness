@@ -109,6 +109,7 @@ import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { GitCommits } from "./commit.ts";
+import { companyFetch } from "./company-fetch.ts";
 import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
@@ -890,6 +891,7 @@ async function startServers(
     ),
     homes: join(appHome, "run", "servers"),
     wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
+    send: companyFetch(appHome),
     off,
   });
   const isGone = ofTask?.add(all);

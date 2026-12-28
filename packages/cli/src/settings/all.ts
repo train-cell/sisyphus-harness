@@ -59,7 +59,7 @@ const FILES: readonly {
   },
   {
     file: "config/network.json",
-    what: "The proxy and the certificates of a company, for providers, pages, searches and the radar",
+    what: "The proxy and the certificates of a company, for providers, pages, searches, the radar and tool servers",
     change: null,
   },
   {
