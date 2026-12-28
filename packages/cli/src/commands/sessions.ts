@@ -2,7 +2,7 @@
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BRAND, type KernelClient } from "@harness/protocol";
-import { readArchived } from "../archive.ts";
+import { readTakenOut } from "../archive.ts";
 import { textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -44,7 +44,7 @@ Answer a question with: ${BRAND.command} approve CODE, or deny CODE. Go on with 
     const words = wordsOf(given.places);
     const system = await kernel.system();
     const listed = async () => {
-      const archive = { ids: await readArchived(kernel.appHome), view } as const;
+      const archive = { taken: await readTakenOut(kernel.appHome), view } as const;
       const all = await conversations(
         system,
         project,

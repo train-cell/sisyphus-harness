@@ -1,5 +1,13 @@
 /** `run --answer FILE`, `run --image FILE` and `run --web`: what a run writes and reads for the person, and the switch of one run. Real program, kernel and runs; the model is played. */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -84,6 +92,51 @@ describe("run --image FILE", () => {
       expect(refused.err, name).toContain(name);
     }
     expect((await runs()).length).toBe(before);
+  });
+
+  it("names the picture for the project, also from a folder below it", async () => {
+    await shop.scene([says(text("Βλέπω."))]);
+    const below = shop.inProject("εικόνες (νέες)");
+    mkdirSync(below);
+    writeFileSync(join(below, "shot 1.png"), PIXEL);
+    // Another picture has the same name where the project begins: it is not the one that was meant.
+    writeFileSync(shop.inProject("shot 1.png"), PIXEL);
+    // The shell can stand there by a link, and the project has the name of its folder without links.
+    const link = join(shop.at.home, "..", "σύνδεσμος");
+    symlinkSync(below, link);
+    const ran = await shop.cli(["run", "Από κάτω;", "--image", "shot 1.png"], { cwd: link });
+    expect(ran.exit, ran.err).toBe(0);
+    const goal = (await runs()).find((run) => run.goal.startsWith("Από κάτω;"))?.goal;
+    expect(goal).toBe('Από κάτω; @"εικόνες (νέες)/shot 1.png"');
+  });
+
+  it("names a picture that lies outside of the project by its whole place", async () => {
+    await shop.scene([says(text("Βλέπω."))]);
+    const outside = realpathSync(join(shop.at.home, ".."));
+    writeFileSync(join(outside, "outside.png"), PIXEL);
+    const ran = await shop.cli(["run", "Από έξω;", "--image", "outside.png", "-C", shop.root], {
+      cwd: outside,
+    });
+    expect(ran.exit, ran.err).toBe(0);
+    const goal = (await runs()).find((run) => run.goal.startsWith("Από έξω;"))?.goal;
+    expect(goal).toContain(join(outside, "outside.png"));
+  });
+
+  it("goes along once, also when the words take the rights of the run away", async () => {
+    await shop.scene([says(text("Ναι.")), says(text("Βλέπω."))]);
+    writeFileSync(shop.inProject("once.png"), PIXEL);
+    expect((await shop.cli(["run", "Ξεκίνα"])).exit).toBe(0);
+    const rules = async (value: string) =>
+      (await shop.cli(["flags", "set", "context.follow_up_rules", value])).exit;
+    expect(await rules("on")).toBe(0);
+    const words = "μόνο δες, μην αλλάξεις τίποτα";
+    const ran = await shop.cli(["run", words, "--continue", "--image", "once.png"]);
+    expect(await rules("off")).toBe(0);
+    expect(ran.exit, ran.err).toBe(0);
+    const [last] = await runs();
+    expect(last?.goal).toBe(`${words} @once.png`);
+    const { contract } = await shop.at.system.call("run.get", { run_id: last?.run_id ?? "" });
+    expect(contract.mode).toBe("plan");
   });
 
   it("goes neither with --no-attachments", async () => {

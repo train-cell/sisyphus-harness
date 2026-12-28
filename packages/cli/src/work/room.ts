@@ -24,9 +24,10 @@ import type { Look } from "../show/look.ts";
 import { PersonsWord } from "./approver.ts";
 import { type WorkOptions, work } from "./assemble.ts";
 import { begin, newRunId, TRIAL_SURFACE } from "./begin.ts";
+import { fullCopy } from "./bring.ts";
 import type { Caps } from "./budget.ts";
 import { checksFor } from "./checks.ts";
-import { type Copy, copyFor } from "./copy.ts";
+import type { Copy } from "./copy.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type FoundProject, projectAt } from "./project.ts";
 import { type ChosenModel, chooseModel, meet } from "./provider.ts";
@@ -184,15 +185,17 @@ const unsaid = (): void => undefined;
 
 /** The copy of the project from its commit. */
 async function makeCopy(
-  { trial }: RoomGiven,
+  { appHome, trial }: RoomGiven,
   { project }: Ground,
   name: string,
   signal: AbortSignal,
 ): Promise<Copy> {
   signal.throwIfAborted();
   try {
-    return await copyFor(project, name, trial.env);
+    // What it could not bring, the checks of the try show: nobody sits before it.
+    return (await fullCopy({ appHome, env: trial.env, signal }, project, name)).copy;
   } catch (error) {
+    signal.throwIfAborted();
     throw new RuntimeError("ERR_LEARN_COPY", messageOf(error));
   }
 }

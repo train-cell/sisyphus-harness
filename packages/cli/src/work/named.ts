@@ -6,6 +6,8 @@ import {
   type FoundCommand,
   type FoundSkill,
   type ProjectSetup,
+  readOwn,
+  readProject,
   skillText,
   withArguments,
 } from "@harness/importers";
@@ -54,6 +56,15 @@ export async function spelledOut(goal: string, project: Home, own: Home): Promis
     );
   }
   return { goal: `${goal}\n\n${await textFor(first, words)}`, from: placeOf(first) };
+}
+
+/** `/NAME` as the text of the project or of the person that has this name. */
+export async function spelledIn(text: string, root: string, appHome: string): Promise<Spelled> {
+  return spelledOut(
+    text,
+    { name: "project", root, setup: await readProject(root) },
+    { name: "own", root: appHome, setup: await readOwn(appHome) },
+  );
 }
 
 /** A command before a skill, as a person who writes a command for a skill wants it. */

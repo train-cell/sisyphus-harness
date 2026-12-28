@@ -50,7 +50,7 @@ const PHASE = "plan_of_work";
 export function orchestrate(
   given: { readonly plan: Plan; readonly choice: WayChoice } | null,
   { hands: handsFor, ...rest }: Orchestration,
-): Promise<Omit<RunResult, "flagsFired">> {
+): Promise<Omit<RunResult, "flagsFired" | "nearLimits">> {
   const { contract, stage } = rest;
   return leadTask(contract, { ...rest, isInCopy: stage !== null }, async (at) => {
     const options = { ...rest, hands: handsFor(at) };

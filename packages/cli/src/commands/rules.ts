@@ -1,0 +1,169 @@
+/** `rules` and `rules check`: whether a file of permission rules is right, and which rule a command would meet (plan §6.2, H12). It changes nothing. */
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { BRAND } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
+import { textOf } from "../arguments.ts";
+import type { Command, Invocation } from "../command.ts";
+import { UsageError } from "../errors.ts";
+import { EXIT } from "../exit.ts";
+import { hung, type Look, table } from "../show/look.ts";
+import { modeOf } from "../work/contract.ts";
+import { projectAt } from "../work/project.ts";
+import { askRules, type RulesSaid, type Verdict } from "../work/rule-room.ts";
+
+const FILE = "config/rules.toml";
+
+export const rules: Command = {
+  name: "rules",
+  places: [],
+  options: { project: { type: "string", short: "C" } },
+  summary: "your own permission rules, and whether the kernel takes them",
+  help: `Your rules stand in ${FILE} of the folder of the program. They come on top of the rules of the program, and the strictest one counts.
+As long as the file is wrong every command is refused, so \`rules check FILE\` looks at a draft first.
+
+  -C, --project DIR   the project in which they are asked (the folder you are in)`,
+  async run(invocation) {
+    const { output, look, kernel } = invocation;
+    const file = await ownFile(kernel.appHome);
+    const said = await askedOf(invocation, file, []);
+    const own = file === null ? [] : rulesIn(await readFile(file, "utf8"));
+    output.result(
+      { file, is_right: said.problem === null, problem: said.problem, rules: own },
+      () => [headOf(file, said, look), ...(own.length === 0 ? [] : [listOf(own, look)])].join("\n"),
+    );
+    return said.problem === null ? EXIT.success : EXIT.failedCheck;
+  },
+};
+
+export const rulesCheck: Command = {
+  name: "rules check",
+  places: ["FILE?"],
+  options: {
+    command: { type: "string", multiple: true },
+    mode: { type: "string", short: "m" },
+    project: { type: "string", short: "C" },
+  },
+  summary: "whether a file of permission rules is right, and which rule a command would meet",
+  help: `FILE is a draft. Without it your own ${FILE} is asked, and when there is none the rules of the program alone. The kernel itself judges:
+it runs the examples of the file as it does when the file counts. No command is run, and nothing is written.
+
+  --command TEXT      which rule this command would meet, and what it says. Can be given more than once
+  -m, --mode MODE     in this mode (ask). A plan may only run what reads
+  -C, --project DIR   in this project (the folder you are in)
+
+The exit code is 0 when the file is right, whatever it says about a command, and 1 when it is not.`,
+  async run(invocation) {
+    const { given, io, output, kernel, look } = invocation;
+    const [typed] = given.places;
+    const file = typed === undefined ? await ownFile(kernel.appHome) : resolve(io.cwd, typed);
+    const commands = (given.options.command ?? []) as readonly string[];
+    if (commands.some((one) => one.trim() === "")) throw new UsageError("--command is a command");
+    const said = await askedOf(invocation, file, commands);
+    const answers = said.verdicts.map((verdict, at) => ({
+      command: commands[at] ?? "",
+      ...verdict,
+    }));
+    output.result(
+      { file, is_right: said.problem === null, problem: said.problem, commands: answers },
+      () =>
+        [
+          headOf(file, said, look),
+          ...answers.map(({ command, accept_edits: other, ...here }) =>
+            [
+              hung(oneLine(command, 400), look.width),
+              ...verdictText(here, look),
+              ...(other === undefined
+                ? []
+                : [hung("  with --mode accept-edits:", look.width), ...verdictText(other, look)]),
+            ].join("\n"),
+          ),
+        ].join("\n"),
+    );
+    return said.problem === null ? EXIT.success : EXIT.failedCheck;
+  },
+};
+
+const WORDS = { allow: "allowed", ask: "asked about", deny: "refused" } as const;
+
+function verdictText({ verdict, rule_id, reason, ring }: Verdict, look: Look): string[] {
+  const paint = { allow: look.good, ask: look.warn, deny: look.bad }[verdict];
+  const whose = ring === null ? "" : ` (${ring.replaceAll("_", " ")})`;
+  return [
+    `  ${paint(WORDS[verdict])}`,
+    `  ${hung(`rule ${rule_id}${whose}: ${oneLine(reason, 400)}`, look.width - 2, "  ").replaceAll("\n", "\n  ")}`,
+  ];
+}
+
+async function askedOf(
+  { given, io }: Invocation,
+  file: string | null,
+  commands: readonly string[],
+): Promise<RulesSaid> {
+  const project = await projectAt(resolve(io.cwd, textOf(given, "project") ?? "."), io.env);
+  const mode = modeOf(given);
+  try {
+    const { env, interrupted: signal } = io;
+    return await askRules({ file, project, mode, commands, env, signal });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && file !== null)
+      throw new UsageError(`there is no file ${file}`);
+    throw error;
+  }
+}
+
+/** Null when the person has written none. */
+async function ownFile(appHome: string): Promise<string | null> {
+  const place = join(appHome, FILE);
+  return readFile(place).then(
+    () => place,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      // Another reason is one that the kernel says better.
+      return place;
+    },
+  );
+}
+
+function headOf(file: string | null, { problem }: RulesSaid, look: Look): string {
+  if (file === null)
+    return hung(
+      `· You have no rules of your own. The ones of the program count. Yours would stand in ${FILE}: ${BRAND.command} rules check FILE looks at a draft`,
+      look.width,
+    );
+  if (problem === null) return hung(`${look.good("✓")} ${file} is right`, look.width);
+  return hung(
+    `${look.bad("✗")} ${file} is refused: ${problem}. As long as it counts, every command is refused`,
+    look.width,
+  );
+}
+
+interface OwnRule {
+  readonly id: string;
+  readonly decision: string;
+  readonly about: "command" | "path";
+  readonly reason: string;
+}
+
+/** The names of the rules, read line by line. The kernel has read the file: this only lists what stands there in the usual form. */
+export function rulesIn(text: string): OwnRule[] {
+  return text
+    .split(/^\s*\[\[(?=(?:command|path)\]\])/m)
+    .slice(1)
+    .map((part) => {
+      const value = (name: string) =>
+        new RegExp(`^\\s*${name}\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"`, "m").exec(part)?.[1] ?? "?";
+      return {
+        ...{ id: value("id"), decision: value("decision"), reason: value("reason") },
+        about: part.startsWith("path") ? ("path" as const) : ("command" as const),
+      };
+    });
+}
+
+const listOf = (own: readonly OwnRule[], look: Look): string =>
+  table(
+    own.map(({ id, decision, about, reason }) =>
+      [decision, about, id, reason].map((one) => oneLine(one, 200)),
+    ),
+    look.width,
+  );

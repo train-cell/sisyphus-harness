@@ -4,6 +4,7 @@ import { textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { foldedWords } from "../names.ts";
 import { storedParts } from "../parts/in-use.ts";
 import { everyMeasured, MEASURED_FLAGS } from "../parts/switches.ts";
 import { type Look, table } from "../show/look.ts";
@@ -27,7 +28,7 @@ A line with the name of a model counts for this model instead of the line for al
 A line that says "measured" was found by trying: it counts for its model until you set another value for it.
 A number such as 3× says how often the feature changed something in your tasks of the last 30 days.`,
   async run({ given, output, kernel, look }) {
-    const words = given.places.map((word) => word.toLowerCase());
+    const words = given.places.map(foldedWords);
     const system = kernel.hasHome ? await kernel.system() : null;
     const stored = system === null ? [] : await storedFlags(system);
     const measured =
@@ -62,7 +63,7 @@ A number such as 3× says how often the feature changed something in your tasks 
       };
     });
     const found = listed.filter(({ flag_id, what }) => {
-      const text = `${flag_id} ${what}`.toLowerCase();
+      const text = foldedWords(`${flag_id} ${what}`);
       return words.every((word) => text.includes(word));
     });
     output.result({ flags: found }, () =>

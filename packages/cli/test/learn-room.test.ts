@@ -2,12 +2,12 @@
  * The place where a lesson is tried (plan §9.2, D47): with the model that went wrong and nothing else of the person, and gone when it is over.
  * The real program, kernel and git, with played models.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { ReplayServer } from "@harness/testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { startRun } from "./support/cut-off.ts";
 import {
   copiesOf,
@@ -174,6 +174,20 @@ describe("nothing of a try stays", () => {
     expect(copiesOf(shop)).toEqual([]);
     expect(inGit(shop)).toEqual([]);
     expect(existsSync(shop.inProject("new.txt"))).toBe(false);
+  });
+
+  it("has what the owner has named for each copy of the project", async () => {
+    await begins();
+    mkdirSync(shop.inProject("node_modules"));
+    writeFileSync(shop.inProject("node_modules/x.js"), "of the project\n");
+    writeFileSync(join(shop.root, ".git", "info", "exclude"), "node_modules\n");
+    expect((await shop.cli(["copies", "node_modules"])).exit).toBe(0);
+    const look = calls(call("r1", "read"), args({ path: "node_modules/x.js" }));
+    const { player } = await shop.modelSays([YES, look, ...WITHOUT, ...withIt("pnpm")]);
+    expect((await runWithYes(shop, ["run", IN_GREEK.correction, "--continue"])).exit).toBe(0);
+    const told = player.requests.map(({ request }) => JSON.stringify(request.messages));
+    expect(told.some((messages) => messages.includes("of the project"))).toBe(true);
+    expect(copiesOf(shop)).toEqual([]);
   });
 
   for (const [which, turns] of [

@@ -52,10 +52,18 @@ const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const FAILED: ReadonlySet<string> = new Set(["failed", "budget_exhausted"]);
 const MOST_RECENT = 10;
 
-export function bundleOf(facts: Facts): Bundle {
+/** What a report of a problem has beside the bundle: what is inside stands before everything, and the runs after it. */
+export interface More {
+  readonly contents: Readonly<Record<string, string>>;
+  readonly last_errors: readonly unknown[];
+  readonly run: unknown;
+}
+
+export function bundleOf(facts: Facts, more?: More): Bundle {
   // The kernel lists the newest run first.
   const failed = facts.runs.filter(({ state }) => FAILED.has(state)).slice(0, MOST_RECENT);
   const content = {
+    ...(more === undefined ? {} : { contents: more.contents }),
     versions: { harness: facts.version, node: facts.node },
     system: {
       platform: facts.platform,
@@ -78,6 +86,7 @@ export function bundleOf(facts: Facts): Bundle {
       updated_at: TIME.test(run.updated_at) ? run.updated_at : null,
       seconds: secondsOf(run),
     })),
+    ...(more === undefined ? {} : { last_errors: more.last_errors, run: more.run }),
   };
 
   const { value, tally } = cleaned(content, { home: facts.home, names: facts.personal });

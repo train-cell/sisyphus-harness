@@ -54,6 +54,25 @@ estimates. In both cases the upper end of the count has to fit, so with an estim
 In a run of `sisyphus` the list has the skills of the project only. A skill that came with the harness, or that is installed, reaches a run when
 the flag `skills.fitting` is on and its words fit the task: then its text is sent along with the goal.
 
+## In the terminal
+
+<!-- check: help the lock needs a skill of that name -->
+```bash
+sisyphus skills                  # where each is from, what its line costs, when it was last used
+sisyphus skills lock greek-text  # the harness proposes no change of this one
+sisyphus skills unlock greek-text
+```
+
+`/skills` shows the same in the interface. Three things to know about the list:
+
+- **What a line costs** is an estimate for one request. Only a skill of the project has a line in the list of a run, so every other one says
+  `no line`: it costs nothing until its text is used.
+- **When it was last used** is known while `evolve.observe` is on, because that is when the harness looks at tasks that have ended. Without it the list
+  says `not counted` and not `never used`. For a skill of the project it always says so: the model opens that file by itself.
+- **A lock** is the same mark as a pin on the page. Nobody proposes other words for a locked skill, a lesson does not go into it (it becomes a rule of
+  its own), it is proposed for no merge and it is not put away. A proposal that was there before the lock stays until you answer it. A skill of the
+  project, or one of your own, cannot be locked, because the harness never changes it.
+
 ## Which skill fits
 
 No model is asked. A phrase fits when all its words, in any of their forms, stand close together in the request. The phrase with

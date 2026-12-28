@@ -19,25 +19,29 @@ import {
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { isNoTask, limitsOf, taskOf } from "../runs.ts";
+import type { AnswerSchema } from "./answer-schema.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
 import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
+import type { SetOnce } from "./set-once.ts";
 
-/** What a worker needs. It goes to another process as text, and its token is worth the run. */
 /** Where the last answer goes: an absolute path, and whether it may be written over a file that is there. */
 export interface AnswerFile {
   readonly path: string;
   readonly force: boolean;
 }
 
+/** What a worker needs. It goes to another process as text, and its token is worth the run. */
 export interface Job {
   readonly grant: RunGrant;
   /** `provider/model`. */
   readonly model: string;
   /** The entry of the session after which the run goes on, or null at its beginning. */
   readonly after: string | null;
+  /** The run begins the conversation anew, although the session has entries: their words were taken back before a model had answered them. */
+  readonly isAnew?: boolean;
   readonly hasServers: boolean;
   /** Servers of the project or of the person that do not start for this run (`--without-server`). */
   readonly withoutServers?: readonly string[];
@@ -70,6 +74,10 @@ export interface Job {
   readonly parts?: string;
   /** `--answer FILE`: where the last answer of the run is written when it ends. */
   readonly answerTo?: AnswerFile;
+  /** `--set KEY=VALUE`: for this run and every agent below it. */
+  readonly setOnce?: SetOnce;
+  /** `--schema FILE`: what the last answer of the run fits. */
+  readonly answerSchema?: AnswerSchema;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
   /** `--web`: the tool web is on in this run, and in no other. */
