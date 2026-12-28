@@ -1104,6 +1104,7 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
+  A git that does not answer within half a minute is ended, and the copy of the try is taken away without it: what git could not take away goes with the next look. A copy of the work that git does not make within five minutes is not made, and the error says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
   as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall`, `tools.schedule` and `tools.helper` give.
   Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.

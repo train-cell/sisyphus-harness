@@ -11,6 +11,11 @@ import { type FoundProject, projectAt } from "./project.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+/** Git may take this long for one question or one removal. Past it, git is ended, and the error says so. */
+export const GIT_LIMIT_MS = 30_000;
+/** A copy checks out every file of the project, so its adding may take longer than a question. */
+const COPY_LIMIT_MS = 5 * 60_000;
+
 export interface Copy {
   readonly project: FoundProject;
   readonly branch: string;
@@ -41,7 +46,7 @@ export async function copyFor(
   // Hooks of the repository are programs. Nobody has allowed them, and a copy needs none.
   const words = ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "-b", branch];
   try {
-    await gitIn(ref.root)([...words, "--", folder, base]);
+    await gitIn(ref.root, { timeout: COPY_LIMIT_MS })([...words, "--", folder, base]);
   } catch (error) {
     // Git makes the branch first, so a copy that was cut off can leave it.
     await dropCopy(ref.root, { folder, branch });
@@ -66,8 +71,9 @@ export async function copyFor(
 export async function dropCopy(
   root: string,
   { folder, branch }: Pick<Copy, "folder" | "branch">,
+  limits: { readonly timeout?: number } = { timeout: GIT_LIMIT_MS },
 ): Promise<void> {
-  const git = gitIn(root);
+  const git = gitIn(root, limits);
   const steps = [
     () => git(["worktree", "remove", "--", folder]),
     () => git(["branch", "-d", "--", branch]),
@@ -88,6 +94,6 @@ export async function dropFilled(
 ): Promise<void> {
   const remove = ["worktree", "remove", "--force", "--force", "--", copy.folder];
   // intentionally ignored: a copy that cannot go stays, and what went wrong first is what the person has to read
-  await gitIn(root)(remove).catch(() => undefined);
+  await gitIn(root, { timeout: GIT_LIMIT_MS })(remove).catch(() => undefined);
   await dropCopy(root, copy);
 }
