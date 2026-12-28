@@ -142,11 +142,11 @@ describe("speaking in the terminal", () => {
       go = done;
     });
     // The answer has no end until then, so the task works all the time.
-    const server = await shop.scene([says(text("Έτοιμο."))], { sleep: () => held });
+    await shop.scene([says(text("Αρχή."), text(" Τέλος.", 1))], { sleep: () => held });
     const on = start({ env: voices("κάτι", ["tone:2"]) });
     await on.sees("nothing works and nothing waits");
     on.type("Κάνε κάτι\r");
-    await until(() => server.player.requests.length === 1);
+    await on.sees("Αρχή.");
     on.type("\u0014");
     await on.sees("it listens");
     on.type(KEY.esc);
@@ -155,6 +155,7 @@ describe("speaking in the terminal", () => {
     expect(on.text).toContain("Esc stops");
     expect(on.text).not.toContain("stopping");
     go();
+    await on.sees("Τέλος.");
     expect(written(0)).not.toContain("hear");
   });
 

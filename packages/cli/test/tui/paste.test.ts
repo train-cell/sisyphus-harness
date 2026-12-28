@@ -178,20 +178,28 @@ describe("a picture that was given by hand", () => {
     const held = new Promise<void>((done) => {
       go = done;
     });
-    const server = await shop.scene([says(text("Ένα.")), says(text("Δύο.")), says(text("Τρία."))], {
-      sleep: () => held,
-    });
+    // The first answer has no end until then, so the task works while the others are given to it.
+    const server = await shop.scene(
+      [says(text("Ένα"), text(".", 1)), says(text("Δύο.")), says(text("Τρία."))],
+      { sleep: () => held },
+    );
     shop.sees(2_000);
     const one = await fresh(holds("raw", shot()));
     const first = one.desk.submit("Αρχή");
     await until(() => server.player.requests.length === 1);
     await one.desk.submit("/paste");
+    await one.desk.submit("Και αυτό");
+    await one.desk.submit("/paste");
     await one.desk.queue("Μετά αυτό");
+    expect(heard(server)).toHaveLength(1);
     go();
     await first;
-    await until(() => heard(server).length === 2);
-    expect(heard(server).at(-1)).toContain("Μετά αυτό [picture 1: 40 × 30");
-    expect(heard(server).at(-1)).toContain("[image]");
+    await until(() => heard(server).length === 3);
+    const [, works = "", waits = ""] = heard(server);
+    expect(works).toContain("Και αυτό [picture 1: 40 × 30");
+    expect(works).toContain("[image]");
+    expect(works).not.toContain("Μετά αυτό");
+    expect(waits).toContain("Μετά αυτό [picture 2: 40 × 30");
   });
 
   it("is shown once more by the handle that stands beside it, and never as letters", async () => {
