@@ -77,9 +77,15 @@ What you have put into that folder yourself stays.
 
 ## What an installed program does not change
 
-An installed program does not change its own code. `python -m harness_evolve core`, `bundle` and `prove` of a change of the program need a git
-checkout of the program. An installed program has none beside its code, so these stop at once and say so, before they ask the kernel for anything.
-Run them from a checkout; everything else works from the installed program.
+An installed program does not change its own code. What works on that code needs a git checkout of the program, and an installed program has none:
+
+- `sisyphus overlay` with all its commands ([OVERLAY.md](OVERLAY.md));
+- `python -m harness_evolve core`, `bundle`, and `prove` of a change of the program ([CORE-CHANGES.md](CORE-CHANGES.md));
+- `sisyphus eval experiment` and `sisyphus eval pilot`, because the experiments are work on the harness itself;
+- `sisyphus plugin bundle` with names, because the scan that looks for something private lies in the checkout. Without a name it lists what could go.
+
+They stop at once and say so. Run them from a checkout ([README](../../README.md#start-from-a-clone)). Everything else works from the installed
+program. Where a guide says `python -m harness_evolve`, the installed one is `"$HOME/.sisyphus/program/current/.venv/bin/python" -m harness_evolve`.
 
 ## The desktop app
 

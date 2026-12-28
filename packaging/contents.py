@@ -150,6 +150,7 @@ def plan(
     data = manifest()
     release = data["release"]
     skip = set(data["contents"]["skip_caches"])
+    stays = tuple(data["contents"]["not_of_trees"])
     found: dict[str, Member] = {}
 
     def add(member: Member) -> None:
@@ -172,13 +173,15 @@ def plan(
     for tree in data["contents"]["trees"]:
         for path in _walk(root / tree, skip):
             name = path.relative_to(root).as_posix()
-            if not name.startswith(tuple(data["contents"]["not_of_trees"])):
+            if not name.startswith(stays):
                 add(Member(name, False, source=path))
     python_root = root / "python"
     for package in sorted(python_root.glob(f"{data['contents']['python_prefix']}*")):
         if package.is_dir():
             for path in _walk(package, skip):
-                add(Member(path.relative_to(root).as_posix(), False, source=path))
+                name = path.relative_to(root).as_posix()
+                if not name.startswith(stays):
+                    add(Member(name, False, source=path))
     for package in sorted((root / "packages").glob("*")):
         manifest_file = package / "package.json"
         if manifest_file.is_file():

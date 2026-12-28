@@ -57,7 +57,6 @@ from harness_evolve.homeostasis.cli import main as homeostasis_main
 from harness_evolve.night import NO_HANDS, Night, hands_in
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
-from harness_evolve.overlay.cli import main as overlay_main
 from harness_evolve.propose import (
     CommandWriter,
     Model,
@@ -86,9 +85,12 @@ OF_A_CASE: Final = ("reproduce", "propose", "core")
 # The program changes its own code only in a checkout of it, so these need one. Without it, they
 # say so before the kernel is asked, and not after a whole reproduction (M8.1-R38).
 OWN_CODE: Final = ("core", "bundle")
+# It works on the branches of the checkout, with tools of the project itself (`scripts/`). An
+# installed program has neither, so nothing of it may be loaded before that is known.
+OVERLAY: Final = "overlay"
 NO_CHECKOUT: Final = (
     "this program has no git checkout beside its code, so it cannot change its own code: "
-    "`core`, `bundle` and `prove` of a change of the program need a checkout of it "
+    "`core`, `bundle`, `overlay` and `prove` of a change of the program need a checkout of it "
     "(docs/guides/INSTALL.md says how)"
 )
 
@@ -197,8 +199,8 @@ def main(arguments: list[str] | None = None) -> int:
     words = sys.argv[1:] if arguments is None else arguments
     if words[:1] == ["homeostasis"]:
         return homeostasis_main(words[1:])
-    if words[:1] == ["overlay"]:
-        return overlay_main(words[1:])
+    if words[:1] == [OVERLAY]:
+        return _overlay(words[1:])
     given = _options(arguments)
     try:
         if given.command in OWN_CODE and checkout_missing(ROOT):
@@ -217,6 +219,15 @@ def main(arguments: list[str] | None = None) -> int:
     is_text = isinstance(found, str)
     print(found if is_text else json.dumps(found, ensure_ascii=False, default=_plain))
     return 0
+
+
+def _overlay(words: list[str]) -> int:
+    if checkout_missing(ROOT):
+        print(f"evolve: ERR_NO_CHECKOUT: {NO_CHECKOUT}", file=sys.stderr)
+        return 1
+    from harness_evolve.overlay.cli import main as overlay_main
+
+    return overlay_main(words)
 
 
 def _plain(value: object) -> object:

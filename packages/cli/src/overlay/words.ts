@@ -30,6 +30,7 @@ const stillInUse = (say: (id: string) => string) => ({ shadow: say, canary: say,
 const EN = {
   stopped: `stopped. How it stands now: ${run} overlay`,
   none: `There is no overlay yet. Your own changes and the ones of the harness that you accept go there: ${run} overlay begin`,
+  noCheckout: `this needs a git checkout of ${BRAND.name}, and an installed program has none beside its code. docs/guides/INSTALL.md says what else needs one`,
   release: "release",
   branch: "branch",
   noBranch: "none",
@@ -120,6 +121,7 @@ const EN = {
 const EL: typeof EN = {
   stopped: `σταμάτησε. Για να δεις πώς είναι τώρα: ${run} overlay`,
   none: `Δεν υπάρχει ακόμη overlay. Εκεί μπαίνουν οι δικές σου αλλαγές και όσες αλλαγές του harness δέχεσαι: ${run} overlay begin`,
+  noCheckout: `αυτό χρειάζεται ένα git checkout του ${BRAND.name}, και ένα εγκατεστημένο πρόγραμμα δεν έχει δίπλα στον κώδικά του. Το docs/guides/INSTALL.md λέει τι άλλο χρειάζεται ένα`,
   release: "έκδοση",
   branch: "κλαδί",
   noBranch: "κανένα",
