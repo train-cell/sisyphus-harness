@@ -10,7 +10,7 @@ import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import type { TakenEffort } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 import type { Added } from "./adds.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
@@ -214,7 +214,7 @@ export async function heldIn(
   if (story.way === null) return heldBy(story);
   // Who led the task asked no model, and neither did a rewind. The last one who worked in this conversation did.
   const { runs } = await kernel.call("run.list", { session_id, limit: 500 });
-  const last = runs.find((run) => !isRewind(run));
+  const last = runs.find((run) => !isNoTask(run));
   return last === undefined || last.run_id === run_id
     ? 0
     : heldBy(await storyOf(kernel, last.run_id));

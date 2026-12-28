@@ -2,7 +2,7 @@
 import type { KernelClient, RunSummary } from "@harness/protocol";
 import { SessionMessages } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 import { earlier } from "../work/begin.ts";
 import type { Last } from "./choices.ts";
 import type { Waiting } from "./view.ts";
@@ -29,7 +29,7 @@ export async function findConversation(system: KernelClient, typed: string): Pro
     throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
   const { session_id } = session;
   const listed = await system.call("run.list", { session_id, limit: MOST_LISTED });
-  const runs = listed.runs.filter((run) => !isRewind(run)).slice(0, MOST_RUNS);
+  const runs = listed.runs.filter((run) => !isNoTask(run)).slice(0, MOST_RUNS);
   const isFork = runs.length === 0 && session.parent_session_id != null;
   const waiting = await new SessionMessages(system, session_id).waiting();
   return {

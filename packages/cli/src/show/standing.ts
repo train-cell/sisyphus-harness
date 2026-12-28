@@ -3,7 +3,7 @@
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
 import { ASIDE } from "@harness/runtime";
 import type { Names } from "../names.ts";
-import { hasEnded, isRewind, NO_MODEL } from "../runs.ts";
+import { hasEnded, isNoTask, NO_MODEL } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
 
 type Session = MethodResults["ledger.session_list"]["sessions"][number];
@@ -57,7 +57,7 @@ export async function conversations(
     const isHelp =
       run.parent_run_id !== null && runs.get(run.parent_run_id)?.session_id !== run.session_id;
     if (isHelp) helped.add(run.session_id);
-    else if (!isRewind(run)) tasks.set(run.session_id, [...(tasks.get(run.session_id) ?? []), run]);
+    else if (!isNoTask(run)) tasks.set(run.session_id, [...(tasks.get(run.session_id) ?? []), run]);
   }
   const waiting = new Map<string, OpenQuestion[]>();
   const loose: OpenQuestion[] = [];

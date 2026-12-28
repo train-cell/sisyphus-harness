@@ -1,7 +1,7 @@
 /** What the runs of a conversation may change. */
 import type { KernelClient, MethodResults } from "@harness/protocol";
 import { SessionTrees, type TaskContract } from "@harness/runtime";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 
 /**
  * A plan may change nothing, so it says nothing about the run after it, and neither does a rewind. Then it is the run before the plan that says it, also in the
@@ -18,7 +18,7 @@ export async function scopeOf(
   for (let session_id: string | null = sessionId; session_id !== null; ) {
     const { runs } = await system.call("run.list", { session_id, limit: 500 });
     const changing = runs.find(
-      (run) => run.mode !== "plan" && !isRewind(run) && (taken?.has(run.run_id) ?? true),
+      (run) => run.mode !== "plan" && !isNoTask(run) && (taken?.has(run.run_id) ?? true),
     );
     if (changing !== undefined)
       return (await system.call("run.get", { run_id: changing.run_id })).contract.editable_scope;

@@ -15,7 +15,7 @@ import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { NotAvailable } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { eventsOf, hasEnded, isRewind } from "../runs.ts";
+import { eventsOf, hasEnded, isNoTask } from "../runs.ts";
 import { receiptText } from "../show/receipt.ts";
 import { Aftermath } from "../tui/aftermath.ts";
 import { Paper } from "../tui/paper.ts";
@@ -166,7 +166,7 @@ async function runsOf(
 ): Promise<RunsPage> {
   const after = cursor === null ? {} : { cursor };
   const page = await system.call("run.list", { session_id, limit: MOST_RUNS, ...after });
-  return { runs: page.runs.filter((one) => !isRewind(one)), next: page.next_cursor };
+  return { runs: page.runs.filter((one) => !isNoTask(one)), next: page.next_cursor };
 }
 
 async function allRunsOf(system: KernelClient, sessionId: string): Promise<RunSummary[]> {
