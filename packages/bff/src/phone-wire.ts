@@ -85,9 +85,15 @@ export const MOST_CHANGE_LETTERS = 40_000;
 /** The channel to the owner's messenger: switched off, on and not paired, paired and not connected, or connected. */
 export type ChannelState = "off" | "not_paired" | "waiting" | "connected";
 
+/** Away mode as the kernel says it, without the words, the limits and the hour of its beginning, which are for the page of the computer. */
+export type PhoneAwayNow = Pick<
+  MethodResults["kernel.away_mode_status"],
+  "is_on" | "until_utc" | "keeps_awake" | "may_run"
+>;
+
 /** What the status of the phone says. A part that could not be read now is null, and the page says so of that part alone. */
 export interface PhoneStatus {
-  readonly away: { readonly is_on: boolean; readonly until_utc: string | null } | null;
+  readonly away: PhoneAwayNow | null;
   readonly switches: {
     readonly evolution_enabled: boolean;
     readonly growth_enabled: boolean;

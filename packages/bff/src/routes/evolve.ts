@@ -152,10 +152,8 @@ export function evolveRoutes(app: App, server: Server): void {
     if (input.fields.max_tokens !== undefined)
       params.max_tokens = numberIn(input.fields, "max_tokens");
     if (max_cost_usd !== undefined) params.max_cost_usd = max_cost_usd;
-    return answer(
-      c,
-      await changeOnce(server, session, input, "kernel.away_mode_set", params, "away-on"),
-    );
+    const set = () => changeOnce(server, session, input, "kernel.away_mode_set", params, "away-on");
+    return answer(c, await server.awayTurns.run(set));
   });
 
   route(app, server, "GET", "/api/v1/ideas", async (c, session) =>

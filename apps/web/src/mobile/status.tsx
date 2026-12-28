@@ -48,7 +48,7 @@ export function Status() {
                       ? words.statusOn
                       : words.statusOff}
                 </State>
-                <AwaySwitch away={away} onDone={reload} />
+                <AwaySwitch away={away} hasProgram={data.program !== false} onDone={reload} />
               </>
             )}
           </Part>

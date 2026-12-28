@@ -270,8 +270,14 @@ export const en = {
     "None begins by itself now, because the lasting program does not run: daemon start, at the computer.",
   away: {
     on: "Turn it on for ten hours",
-    onWhy:
-      "The computer stays awake and your scheduled jobs can begin. It gives no right to anything: what needs your yes waits for you.",
+    stays: "The computer stays awake.",
+    jobs: "Your scheduled jobs can begin.",
+    noProgram:
+      "The lasting program does not run, so no scheduled job begins, and away mode can end before its time: daemon start, at the computer.",
+    noRight: "It gives no right to anything: what needs your yes waits for you.",
+    notAwake:
+      "The computer is not kept awake, because the program for that does not run there: when it falls asleep, the work waits.",
+    jobsWait: "Your scheduled jobs wait meanwhile: that was chosen at the computer.",
     off: "Turn it off",
     offWhy:
       "The computer may fall asleep then. A time or a limit that you have chosen at the computer is gone.",
@@ -610,20 +616,27 @@ export const el: Words = {
     "Καμία δεν ξεκινά τώρα μόνη της, γιατί το συνεχές πρόγραμμα δεν τρέχει: daemon start, στον υπολογιστή.",
   away: {
     on: "Άνοιξέ την για δέκα ώρες",
-    onWhy:
-      "Ο υπολογιστής μένει ξύπνιος και μπορούν να ξεκινούν οι προγραμματισμένες δουλειές σου. Δεν δίνει κανένα δικαίωμα: ό,τι θέλει το ναι σου σε περιμένει.",
+    stays: "Ο υπολογιστής μένει ξύπνιος.",
+    jobs: "Μπορούν να ξεκινούν οι προγραμματισμένες δουλειές σου.",
+    noProgram:
+      "Το συνεχές πρόγραμμα δεν τρέχει, άρα δεν ξεκινά καμία προγραμματισμένη δουλειά, και η λειτουργία απουσίας μπορεί να τελειώσει πριν από την ώρα της: daemon start, στον υπολογιστή.",
+    noRight: "Δεν δίνει κανένα δικαίωμα: ό,τι θέλει το ναι σου σε περιμένει.",
+    notAwake:
+      "Ο υπολογιστής δεν κρατιέται ξύπνιος, γιατί το πρόγραμμα που το κάνει δεν τρέχει εκεί: όταν κοιμηθεί, η δουλειά περιμένει.",
+    jobsWait:
+      "Οι προγραμματισμένες δουλειές σου περιμένουν στο μεταξύ: αυτό διαλέχτηκε στον υπολογιστή.",
     off: "Κλείσε την",
     offWhy:
       "Ο υπολογιστής μπορεί τότε να κοιμηθεί. Αν διάλεξες στον υπολογιστή άλλη ώρα ή κάποιο όριο, χάνονται.",
     offYes: "Ναι, κλείσε την",
-    offNo: "Άφησέ την ανοικτή",
+    offNo: "Άφησέ την ανοιχτή",
     readsOnly: "Αυτό το τηλέφωνο μόνο διαβάζει. Άνοιξέ την ή κλείσε την στον υπολογιστή.",
     battery: (percent: number | null) =>
       percent === null
         ? "Δεν άνοιξε: η μπαταρία του υπολογιστή δεν μπορεί να διαβαστεί."
         : `Δεν άνοιξε: η μπαταρία έχει ${Math.round(percent)} %, και χρειάζεται τουλάχιστον 20 %.`,
     told: {
-      on: "Η λειτουργία απουσίας είναι ανοικτή.",
+      on: "Η λειτουργία απουσίας είναι ανοιχτή.",
       off: "Η λειτουργία απουσίας είναι κλειστή.",
       refused: "Ο υπολογιστής δεν το δέχτηκε. Δεν άλλαξε τίποτα.",
       unknown: "Κανείς δεν ξέρει αν έγινε. Αυτό που γράφει πιο πάνω διαβάζεται ξανά.",

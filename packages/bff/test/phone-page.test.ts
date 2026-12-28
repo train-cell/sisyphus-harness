@@ -215,7 +215,12 @@ describe("the status of the phone", () => {
       ["away", "channel", "jobs", "loaded", "machine", "models", "program", "switches"].sort(),
     );
     expect(status.away?.is_on).toBe(true);
-    expect(Object.keys(status.away ?? {}).sort()).toEqual(["is_on", "until_utc"]);
+    expect(Object.keys(status.away ?? {}).sort()).toEqual([
+      "is_on",
+      "keeps_awake",
+      "may_run",
+      "until_utc",
+    ]);
     expect(answer.text).not.toContain("Patras");
     expect(status.models).toEqual(["gemma3", "qwen3-coder"]);
     expect(status.channel).toBe("waiting");
