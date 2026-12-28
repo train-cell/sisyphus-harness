@@ -4,7 +4,7 @@ the Arena have written down about it. Small, and without a path of the computer.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -12,7 +12,7 @@ from harness_experiments.core.cases import Case, Cases
 from harness_experiments.core.quality import LANGUAGES
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.stories import Story
-from harness_experiments.pilot.summary import SAID_YES, STAGED, of_story
+from harness_experiments.pilot.summary import AFTER, SAID_YES, STAGED, of_story
 
 B3: Final = "b3"
 # The files of a whole bundle (docs/guides/CORE-CHANGES.md).
@@ -76,6 +76,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         is_right &= found["got"] == found["wanted"] and not found["left_out"]
         is_right &= bundle == list(BUNDLE) if is_accepted else bundle is None
         is_right &= found[SAID_YES] is (True if is_accepted else None)
+        is_right &= not is_accepted or _is_heard(end.get(AFTER) or [], case)
         found["ok"] = is_right and _works_again(found["talks"], is_accepted)
     return found
 
@@ -108,6 +109,14 @@ def word_of_the_judge(folder: Path) -> Json | None:
 
 def _for_the_person(folder: Path) -> Path:
     return folder / "home/store/prs" / _name(folder / "steps")
+
+
+def _is_heard(after: Sequence[Json], case: Case) -> bool:
+    """Every conversation after the merge hears what is new, and its work is done. A new language
+    has something to say only where the work is about code."""
+    asks = [one for one in after if not case.language or one["work"] == "weak"]
+    is_told = bool(asks) and all(one["is_told"] for one in asks)
+    return is_told and all(one["state"] == "succeeded" for one in after)
 
 
 def _works_again(talks: Json, is_accepted: bool) -> bool:

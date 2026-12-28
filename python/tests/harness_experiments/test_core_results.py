@@ -174,6 +174,15 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
         told = an_end("b1")
         told["after"][1] |= change
         assert not is_right("b1", told), change
+    # Of a language only the work about code hears something, and there it has to.
+    usual, weak = an_end("g2"), an_end("g2")
+    usual["after"][1] |= {"is_told": False}
+    assert is_right("g2", usual)
+    weak["after"][2] |= {"is_told": False}
+    assert not is_right("g2", weak)
+    usual["after"][1] |= {"state": "failed"}
+    assert not is_right("g2", usual)
+    assert not is_right("g2", {"after": []})
     # The work did not fail before, or it still fails afterwards.
     good = {"work": "weak", "state": "succeeded", "is_told": False}
     bad = {"work": "weak", "state": "failed", "is_told": True}
