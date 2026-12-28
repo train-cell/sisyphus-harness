@@ -225,6 +225,8 @@ describe("the events that a phone follows", () => {
     await status({ phase: "answer", turn: 1, use: { cost: 7.25, tokens: 4_321 } });
     await status({ phase: "check", check_id: "tests", outcome: "passed", detail: "HIDDEN-detail" });
     await status({ phase: "steered", note: "HIDDEN-steered" });
+    // The model asks the person, and a phone is where the person may be.
+    await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
     await worker.event({
       event_type: "tool_start",
@@ -253,7 +255,9 @@ describe("the events that a phone follows", () => {
         // The numbers by themselves: the ID of a command or a time can have the same digits in it.
         expect(text).not.toMatch(/HIDDEN-|(?<![\w.:-])(?:7\.25|4321)(?![\w.-])|"use"/u);
         // The parts from which its page is drawn are there.
-        for (const part of ["the last word", "read notes.md", "ERR_TOOL", "tests", "rate_limit"])
+        const questions = ["Which one?", "red"];
+        const calls = ["read notes.md", "ERR_TOOL", "tests", "rate_limit"];
+        for (const part of ["the last word", ...calls, ...questions])
           expect(text, part).toContain(part);
         expect(text).toContain('"drop_text":true');
         expect(text).toContain('"terminal_state":"cancelled"');

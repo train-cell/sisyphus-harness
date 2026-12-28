@@ -111,7 +111,10 @@ describe("a question of the model", () => {
     const answer = at.screen.ask(shown([{ name: "command", text: "ls" }]), never);
     await settle();
     expect(screen(at)).not.toContain("The model asks you");
+    // Esc stops the task, as it does at every question about a right, and is no answer to the one that nobody sees.
     await read();
+    await type(at, KEY.esc);
+    expect(at.said).toEqual(["stop: stops"]);
     await type(at, "n");
     await settle(200);
     expect(await answer).toBe(false);
