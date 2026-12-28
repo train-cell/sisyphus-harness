@@ -7,7 +7,7 @@ import type { AssistantMessage, Message, Tool } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { lineOf } from "../checks/answer.ts";
 import { messageOf } from "../errors.ts";
-import { DEFAULT_PATIENCE, type Patience, readAnswer } from "../loop/model-call.ts";
+import { DEFAULT_PATIENCE, type Patience, readAnswer, waitAfter } from "../loop/model-call.ts";
 import { effortFor } from "./effort.ts";
 import type { ModelAttempt, ModelInfo, ProviderAdapter } from "./types.ts";
 
@@ -178,15 +178,14 @@ class Asker {
       // Nothing is paid here: whoever asks this way has made sure that the server is on this computer and free.
       admit: async () => ({ chargeId: "conformance", maxOutputTokens }),
     });
-    const { firstEventMs, betweenEventsMs } = this.#patience;
-    let waited = firstEventMs;
+    let waited = this.#patience.firstEventMs;
     const wait = () => setTimeout(() => quiet.abort(), waited);
     let timer = wait();
     let pieces = 0;
     try {
       for await (const event of attempt.events) {
         clearTimeout(timer);
-        waited = betweenEventsMs;
+        waited = waitAfter(event, this.#adapter.dialects, this.#patience);
         timer = wait();
         if (event.type !== "text_delta" && event.type !== "thinking_delta") continue;
         pieces += 1;
@@ -204,21 +203,33 @@ class Asker {
       failure:
         isAborted && quiet.signal.aborted
           ? `it said nothing for ${Math.ceil(waited / 1_000)} seconds, and a run waits no longer`
-          : failureOf(attempt, message),
+          : failureOf(attempt, message, this.#adapter.dialects),
       isStopped: isAborted && stop.signal.aborted,
     };
   }
 }
 
-function failureOf(attempt: ModelAttempt, message: AssistantMessage): string | null {
+/** What a server that knows only the chat form answers to `/responses`: the address is not there. */
+const NO_SUCH_ADDRESS = [404, 405, 501];
+
+function failureOf(
+  attempt: ModelAttempt,
+  message: AssistantMessage,
+  dialects: readonly string[],
+): string | null {
   const wire = attempt.wire();
   if (wire.tooLarge) return "the answer is larger than any answer may be";
   if (message.stopReason === "error" || message.stopReason === "aborted") {
     const status = attempt.http()?.status;
     const why = (message.errorMessage ?? "it broke off").slice(0, 400);
-    return status === undefined || status < 400 || why.includes(String(status))
-      ? why
-      : `${status} ${why}`;
+    const said =
+      status === undefined || status < 400 || why.includes(String(status))
+        ? why
+        : `${status} ${why}`;
+    // The way out is the other form of the same server, which the person sets up with a flag of the command line.
+    return dialects.includes("openai-responses") && NO_SUCH_ADDRESS.includes(status ?? 0)
+      ? `${said}. This server has no /responses, so it speaks only the form of chat completions: set it up with --form openai`
+      : said;
   }
   return wire.ended ? null : `the answer has no end (${attempt.wire().finish ?? "no reason"})`;
 }
