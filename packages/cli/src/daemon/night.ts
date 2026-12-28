@@ -35,7 +35,14 @@ import {
 import { type PauseRule, pauseFor } from "./channels.ts";
 import { improving, sayImproved, tellMorning } from "./improve.ts";
 import { freeLock, takeLock } from "./lock.ts";
-import { NIGHT_HOUR, NIGHT_MINUTES, nightHour, nightMinutes } from "./night-settings.ts";
+import {
+  NIGHT_DOLLARS,
+  NIGHT_HOUR,
+  NIGHT_MINUTES,
+  nightDollars,
+  nightHour,
+  nightMinutes,
+} from "./night-settings.ts";
 import { keptEnvironment } from "./spawn.ts";
 
 const OWNER = "night";
@@ -227,7 +234,7 @@ async function nightWithLock(
     }
     if (options.signal.aborted) return "stopped";
     if (why === "person") return "not_idle";
-    if (why === "computer") {
+    if (why === "computer" || why === "owner") {
       waiting.push(step.name);
       continue;
     }
@@ -293,8 +300,8 @@ async function nightWithLock(
 
 /** What goes before the work of the night: a person at work, or a computer that is short of memory, too hot, on a low battery or asleep. */
 type InTheWay = "person" | "computer";
-/** Why a step was told to end, or null when it ended by itself. */
-type Told = InTheWay | "late" | null;
+/** Why a step was told to end, or null when it ended by itself. `owner`: a yes with which it began does not hold any more. */
+type Told = InTheWay | "owner" | "late" | null;
 
 /**
  * One step from its start to its end. A person who begins to work, or the limit of the step, stops it as a stop of the program does. Its time is
@@ -330,6 +337,7 @@ async function work(
   };
   let lastWall = now().getTime();
   let isLooking = false;
+  const allowed = isHeavy ? await allowedBy(kernel) : 0;
   const watch = setInterval(() => {
     count();
     if (workedMs >= stepMs) tell("late");
@@ -340,8 +348,10 @@ async function work(
     if (isLooking) return;
     isLooking = true;
     void whyWait(kernel)
-      .then((reason) => {
+      .then(async (reason) => {
         if (reason === "person" || (reason === "computer" && isHeavy)) tell(reason);
+        // The engine asks for it only between two attempts, and one attempt can take three quarters of an hour.
+        else if (isHeavy && (await allowedBy(kernel)) < allowed) tell("owner");
       })
       // intentionally ignored: a kernel that is busy says nothing about a person. The next look asks again.
       .catch(() => undefined)
@@ -407,6 +417,15 @@ async function whyWait(kernel: KernelClient): Promise<InTheWay | null> {
   );
   if (isAtWork) return "person";
   return machine.background_waits_for.some((reason) => STOPS_WORK.has(reason)) ? "computer" : null;
+}
+
+/** What the owner allows the step that tries a change: so many dollars, and less than nothing while changes are switched off. */
+async function allowedBy(kernel: KernelClient): Promise<number> {
+  const { evolution_enabled, growth_enabled } = await kernel.call("guards.killswitch_status", {});
+  const rows = (await storedFlags(kernel)).filter(({ model_id }) => model_id === EVERY_MODEL);
+  const setTo = (flag_id: string) => rows.find((row) => row.flag_id === flag_id)?.value;
+  const isAllowed = (evolution_enabled || growth_enabled) && setTo(PROPOSE)?.value === true;
+  return isAllowed ? nightDollars(setTo(NIGHT_DOLLARS.flag_id)) : -1;
 }
 
 const lastLine = (err: string): string => err.trim().split("\n").at(-1) || "no reason";

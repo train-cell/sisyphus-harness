@@ -3,6 +3,7 @@
  * models of the person are looked at, so a night without a weakness sends nothing to anybody. What was missing, what was tried and what it
  * cost stands in the record that the engine writes.
  */
+import type { SiteNight } from "@harness/bff";
 import type { Call } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
@@ -42,6 +43,9 @@ const [MORNING, EVENING] = [8, 22];
 const TOLD: ReadonlySet<string> = new Set([
   ...["accepted", "by_itself", "rejected", "undecided", "waits", "goes_on"],
 ]);
+/** Also when the last look of the night found something missing: a model that has worked for hours is no secret. */
+const hasTried = ({ steps }: SiteNight): boolean =>
+  steps.some(({ what, attempts }) => what === "prove" && (attempts ?? 0) > 0);
 
 /** In the morning one line says what the night has tried, what it cost and what waits, over the channel that is on. */
 export async function tellMorning(
@@ -51,7 +55,7 @@ export async function tellMorning(
   now: Date,
 ): Promise<void> {
   const told = readNight(appHome, night);
-  if (told === null || told.code === null || !TOLD.has(told.code)) return;
+  if (told === null || told.code === null || !(TOLD.has(told.code) || hasTried(told))) return;
   if (told.steps.length === 0) return;
   const text = oneLine(told.said[languageOf(process.env)], SENTENCE);
   await tellPerson(call, { kind: "night_summary", about: night, text, at: morningAfter(now) });

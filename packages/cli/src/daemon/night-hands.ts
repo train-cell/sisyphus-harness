@@ -105,6 +105,8 @@ const FOLDER = join("evals", "nights");
 /** An answer of a critic is short, and it may cost this part of what the night may spend. */
 const CRITIC_PART = 0.05;
 const LONGEST_WHY = 300;
+/** So long the arm may take to end its kernel after a stop. A person waits for it. */
+const END_MS = 5_000;
 
 /** Writes the file for the engine and gives its place. */
 export async function writeHands(asked: HandsAsked): Promise<string> {
@@ -325,9 +327,14 @@ async function checked(
     child.stderr.setEncoding("utf8").on("data", (piece: string) => {
       err += piece;
     });
-    const code = await new Promise<number | null>((done, fail) => {
-      child.once("error", fail);
-      child.once("close", done);
+    const ended = new Promise<number | null>((done) => child.once("close", done));
+    const failed = new Promise<never>((_, fail) => child.once("error", fail));
+    const code = await Promise.race([ended, failed]).catch(async (error: unknown) => {
+      // A stop is heard here before the program has ended, and its kernel works in the folder that goes now.
+      const kill = setTimeout(() => child.kill("SIGKILL"), END_MS);
+      if (child.pid !== undefined) await ended;
+      clearTimeout(kill);
+      throw error;
     });
     const said = code === 0 ? (JSON.parse(out) as { program_sha256?: unknown }) : {};
     if (typeof said.program_sha256 === "string") return { program: said.program_sha256 };
