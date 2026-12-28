@@ -148,6 +148,32 @@ test("the models step finds the server that answers, and says what to do when no
   }
 });
 
+/** So many words a minute most people read of a text that is not theirs, a little less than what is measured for a text on paper. */
+const WORDS_A_MINUTE = 230;
+
+for (const [language, looks, models] of [
+  ["en", "Look at it", "Look for models"],
+  ["el", "Κοίταξε", "Ψάξε για μοντέλα"],
+] as const)
+  test(`the guide takes less than a minute with every word read and every answer waited for, ${language}`, async ({
+    page,
+    context,
+  }) => {
+    const web = await stage.web();
+    ports([await freePort()]);
+    await prefers(context, { language, theme: "light" });
+    await openGuide(page, web);
+    const words = await page.locator("main").innerText();
+    const began = Date.now();
+    await page.getByRole("button", { name: looks, exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: /\S/ })).toHaveCount(1);
+    await page.getByRole("button", { name: models, exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: /\S/ })).toHaveCount(2);
+    const waited = (Date.now() - began) / 1_000;
+    const read = ((words.match(/\p{L}+/gu) ?? []).length / WORDS_A_MINUTE) * 60;
+    expect(waited + read, `${waited} s for the answers, ${read} s for the words`).toBeLessThan(60);
+  });
+
 test("the first page offers the guide once, on this computer and not in one browser", async ({
   page,
   browser,
