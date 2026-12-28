@@ -1,5 +1,5 @@
 /**
- * The request as the fake provider sees it, whatever the front end was: pi transcript, OpenAI body or
+ * The request as the fake provider sees it, whatever the front end was: pi transcript, one of the two OpenAI bodies or
  * Anthropic body. Every request is recorded in this form, so tests read one shape.
  */
 
@@ -24,8 +24,11 @@ export interface NeutralTool {
   parameters: unknown;
 }
 
+/** The forms that the replay server speaks. `openai` is the older form of OpenAI, `/v1/chat/completions`. */
+export type Endpoint = "openai" | "openai-responses" | "anthropic";
+
 export interface ReplayRequest {
-  source: "stream" | "openai" | "anthropic";
+  source: "stream" | Endpoint;
   model: string;
   messages: NeutralMessage[];
   tools: NeutralTool[];
