@@ -1,8 +1,8 @@
 """Everything that the program starts or reads lies in the archive (plan section 16.6, card M8.1).
 
-Nobody writes a list here. The code that ships says what it names: a file of the repository, a folder
-beside itself, a Python program. What it names and the archive has not is a program that stops in
-the hands of a person, and works in every checkout."""
+Nobody writes a list here. The code that ships says what it names: a file of the repository, a
+folder beside itself, a Python program. What it names and the archive has not is a program that
+stops in the hands of a person, and works in every checkout."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ ONLY_IN_A_CHECKOUT = {
     "python/harness_experiments/": "the experiments: `eval experiment` says that they need one",
     "python/harness_eval/core/": "the judge of a change of the program itself, which is made there",
     "python/harness_evolve/core/": "the way of a change of the program itself: it says so first",
+    "python/harness_evolve/overlay/": "the person's own commits upon a release, in their checkout",
 }
 # A name in the code that is not a file for the program to open, and what it is.
 ONLY_A_NAME = {
@@ -47,6 +48,8 @@ ONLY_A_NAME = {
     "crates/harness-trust/Cargo.toml": "a name on the list of the protected files",
     "crates/harness-kernel/Cargo.toml": "a name on the list of the protected files",
     "pnpm-lock.yaml": "a file of the project on which somebody works",
+    "pnpm-workspace.yaml": "a file of the project on which somebody works",
+    "Cargo.toml": "a file of the project on which somebody works",
     "scripts/demo.sh": "the same demo behind a wall, in a sentence for whoever has a checkout",
     "packages/organ-sdk/src/probes/behavior.json": "the kit writes it beside a copy of the probe",
 }
@@ -101,7 +104,7 @@ def word(node: Node) -> str | None:
 
 
 def beside(by: str, address: str) -> str:
-    return os.path.normpath(os.path.join(os.path.dirname(by), address))
+    return os.path.normpath(Path(by).parent / address)
 
 
 def in_typescript(by: str, text: str) -> Iterator[Named]:
@@ -119,7 +122,7 @@ def in_typescript(by: str, text: str) -> Iterator[Named]:
         if len(words) == 2 and HERE.fullmatch(text_of(words[1])) and parts[0]:
             yield Named(beside(by, parts[0]), by, is_certain=True)
         elif len(words) > 1 and HERE.fullmatch(text_of(words[0])) and None not in parts[1:]:
-            # `resolve(fileURLToPath(import.meta.url), "..")`: here the file itself is the first step.
+            # `resolve(fileURLToPath(import.meta.url), "..")`: the file itself is the first step.
             rest = "/".join(filter(None, parts[1:]))
             yield Named(os.path.normpath(f"{by}/{rest}"), by, is_certain=True)
         else:
