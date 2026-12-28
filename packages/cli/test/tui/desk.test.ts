@@ -5,6 +5,7 @@ import { BRAND } from "@harness/protocol";
 import { SessionTrees } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { readTerminalSettings } from "../../src/tui/settings.ts";
 import { bash, Workshop, writes } from "../support/workshop.ts";
 import { Opened, until } from "./support/desk.ts";
 
@@ -447,5 +448,23 @@ describe("/tree", () => {
     expect(at.lines.at(-1)).toBe(
       `note: turn ${first.entry.turn_index}: 2 ways from here. To go on from here: ${BRAND.command} fork ${first.run_id} --turn ${first.entry.turn_index}`,
     );
+  });
+});
+
+describe("two terminals of one person", () => {
+  it("keep what the other one remembers in the same moment", async () => {
+    const [one, other] = [await opened([says(text("Ναι."))]), await again()];
+    const kept = () => readTerminalSettings(shop.at.home);
+    for (const [level, vim] of [
+      ["more", true],
+      ["less", false],
+      ["more", true],
+    ] as const) {
+      await Promise.all([
+        one.desk.submit(`/details ${level}`),
+        other.desk.submit(`/vim ${vim ? "on" : "off"}`),
+      ]);
+      expect(await kept()).toMatchObject({ details: level, vim });
+    }
   });
 });

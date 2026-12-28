@@ -1,9 +1,10 @@
 /** How the interface looks to this person: `$APP_HOME/config/terminal.json`, the environment and the options (plan §14, H13). */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import { writePrivate } from "../private-file.ts";
 import type { NoticeSetting } from "./notice.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
@@ -121,10 +122,7 @@ export async function rememberTerminal<Name extends "details" | "vim">(
       throw wrong("it is no JSON, so the setting cannot be remembered in it");
     }
   }
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify({ ...given, [name]: value }, null, 2)}\n`);
-  await rename(temporary, path);
+  await writePrivate(path, `${JSON.stringify({ ...given, [name]: value }, null, 2)}\n`);
 }
 
 const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
