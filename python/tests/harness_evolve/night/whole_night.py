@@ -72,7 +72,8 @@ def with_critic(nights: Nights, model: PlayedModel) -> Json:
     node = shutil.which("node")
     assert node is not None
     words = [node, str(REPO_ROOT / "packages/cli/src/bin.ts"), "evolve", "critic"]
-    return {"command": [*words, "--model", f"here/{MODEL}", "--json"], "model": f"here/{MODEL}"}
+    command = [*words, "--model", f"here/{MODEL}", "--json"]
+    return {"command": command, "model": f"here/{MODEL}", "most_usd": None}
 
 
 def main(is_automatic: bool) -> int:

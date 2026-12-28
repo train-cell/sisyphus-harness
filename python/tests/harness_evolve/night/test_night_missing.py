@@ -73,6 +73,7 @@ MISSING = {
     "no_model": ("no model", "μοντέλο"),
     "not_local": ("local/big", "trust.night_dollars"),
     "no_answer": ("local/big", "δεν απαντά"),
+    "not_there": ("does not have this model", "δεν έχει τώρα αυτό το"),
     "no_key": ("key set", "κλειδί"),
     "wants_key": ("names none for it", "ζητά κλειδί"),
     "no_key_there": ("an empty home without it", "άδειο σπίτι χωρίς αυτό"),

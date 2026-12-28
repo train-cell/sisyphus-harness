@@ -130,6 +130,7 @@ class Nights:
         critic = {
             "command": ["/usr/bin/touch", str(self.folder / "critic")],
             "model": "local/other",
+            "most_usd": None,
         }
         return {
             "model": self.model,

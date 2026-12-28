@@ -3,6 +3,7 @@ conversation in it. The codes and the numbers stand beside it in the record."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -12,9 +13,11 @@ from harness_evolve.propose.operators import Say
 
 # What has to be there before anything begins.
 OFF: Final = "off"
+SWITCHED_OFF: Final = "switched_off"
 NO_MODEL: Final = "no_model"
 NOT_LOCAL: Final = "not_local"
 NO_ANSWER: Final = "no_answer"
+NOT_THERE: Final = "not_there"
 NO_KEY: Final = "no_key"
 NO_ARM: Final = "no_arm"
 WANTS_KEY: Final = "wants_key"
@@ -37,6 +40,7 @@ TOO_DEAR: Final = "too_dear"
 NO_EXAMPLES: Final = "no_examples"
 # What has become of a change.
 GOES_ON: Final = "goes_on"
+FAILED: Final = "failed"
 ACCEPTED: Final = "accepted"
 BY_ITSELF: Final = "by_itself"
 REJECTED: Final = "rejected"
@@ -47,6 +51,10 @@ _SAYS: Final[dict[str, Say]] = {
     OFF: (
         "Nothing was tried, because the owner has switched changes off: {command} evolve on.",
         "Δεν δοκιμάστηκε τίποτα, γιατί οι αλλαγές είναι κλειστές: {command} evolve on.",
+    ),
+    SWITCHED_OFF: (
+        "The work was stopped, because the owner has switched changes off: {command} evolve on.",
+        "Η δουλειά σταμάτησε, γιατί οι αλλαγές έκλεισαν: {command} evolve on.",
     ),
     NO_MODEL: (
         "Nothing was tried, because no model is set up: {command} models find.",
@@ -63,6 +71,11 @@ _SAYS: Final[dict[str, Say]] = {
     NO_ANSWER: (
         "Nothing was tried, because {model} does not answer. Start its server.",
         "Δεν δοκιμάστηκε τίποτα, γιατί το {model} δεν απαντά. Ξεκίνα τον server του.",
+    ),
+    NOT_THERE: (
+        "Nothing was tried, because the server of {model} answers and does not have this model now.",
+        "Δεν δοκιμάστηκε τίποτα, γιατί ο server του {model} απαντά και δεν έχει τώρα αυτό το "
+        "μοντέλο.",
     ),
     NO_KEY: (
         "Nothing was tried, because the key of {model} is not stored: {command} key set NAME.",
@@ -139,16 +152,16 @@ _SAYS: Final[dict[str, Say]] = {
         "Δες την: {command} evolve show {change}.",
     ),
     NOTHING_CAME: (
-        "{count} weaknesses were looked at, and no change came of them. The first one: {why}",
-        "Κοίταξα {count} αδυναμίες, και δεν βγήκε αλλαγή. Η πρώτη: {why}",
+        "Nothing came of {count} weaknesses and waiting changes. The first one: {why}",
+        "Δεν βγήκε κάτι από {count} αδυναμίες και αλλαγές που περιμένουν. Η πρώτη: {why}",
     ),
     ONE_A_NIGHT: (
         "This night has brought one change to its end already. The next one comes tomorrow.",
         "Αυτή η νύχτα έφερε ήδη μία αλλαγή ως το τέλος. Η επόμενη έρχεται αύριο.",
     ),
     OTHER_MODEL: (
-        "It belongs to a model that the night cannot ask now.",
-        "Αφορά μοντέλο που η νύχτα δεν μπορεί να ρωτήσει τώρα.",
+        "A weakness or a change belongs to {model}, and the night cannot ask that model now.",
+        "Μια αδυναμία ή μια αλλαγή αφορά το {model}, και η νύχτα δεν μπορεί να το ρωτήσει τώρα.",
     ),
     WAITS: (
         "A change of {part} waits: nobody was able enough to judge it, or somebody works on it. "
@@ -171,6 +184,11 @@ _SAYS: Final[dict[str, Say]] = {
         "The proof of a change of {part} was stopped after {used}. It goes on where it was.",
         "Η απόδειξη μιας αλλαγής στο {part} σταμάτησε μετά από {used}. Συνεχίζει από εκεί που "
         "έμεινε.",
+    ),
+    FAILED: (
+        "The proof of a change of {part} cannot go on ({why}). Nothing that is in use has changed.",
+        "Η απόδειξη μιας αλλαγής στο {part} δεν μπορεί να συνεχίσει ({why}). Τίποτα από όσα "
+        "χρησιμοποιείς δεν άλλαξε.",
     ),
     ACCEPTED: (
         "A change of {part} has passed every check: {used}. It waits for your yes: {command} "
@@ -206,6 +224,23 @@ _USED: Final[Say] = (
     "{attempts} attempts, {tokens} tokens",
     "{attempts} δοκιμές, {tokens} tokens",
 )
+_COST: Final[Say] = (", at most {dollars} dollars", ", το πολύ {dollars} δολάρια")
+_NOBODY_COUNTED: Final[Say] = (
+    ", and nobody knows how many dollars",
+    ", και κανείς δεν ξέρει πόσα δολάρια",
+)
+# How a sentence begins, and how it does when the same night has tried something before.
+_MORE: Final[dict[str, tuple[Say, ...]]] = {
+    "en": (
+        ("Nothing was tried", "Nothing more was tried"),
+        ("Nothing that costs", "Nothing more that costs"),
+        ("No change was tried", "No other change was tried"),
+    ),
+    "el": (
+        ("Δεν δοκιμάστηκε τίποτα", "Δεν δοκιμάστηκε τίποτα άλλο"),
+        ("Δεν δοκιμάστηκε αλλαγή", "Δεν δοκιμάστηκε άλλη αλλαγή"),
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,10 +260,27 @@ def said(code: str, **facts: object) -> Said:
     return Said(code, text)
 
 
-def used(attempts: int, tokens: int | None) -> tuple[str, str]:
+def after_others(why: Said) -> Said:
+    """The same sentence for a night that has tried something already."""
+    text = dict(why.text)
+    for language, sentence in why.text.items():
+        for alone, later in _MORE[language]:
+            if sentence.startswith(alone):
+                text[language] = later + sentence.removeprefix(alone)
+    return Said(why.code, text)
+
+
+def used(attempts: int, tokens: int | None, dollars: float | None = 0.0) -> tuple[str, str]:
+    """A model of this computer costs nothing, and that is not worth a word."""
+    cost = ("", "")
+    if dollars is None:
+        cost = _NOBODY_COUNTED
+    elif dollars > 0:
+        shown = f"{math.ceil(dollars * 100) / 100:.2f}"
+        cost = (_COST[0].format(dollars=shown), _COST[1].format(dollars=shown))
     counted = ("an unknown number of", "άγνωστος αριθμός από") if tokens is None else None
     english, greek = counted or (f"{tokens:,}", f"{tokens:,}".replace(",", "."))
     return (
-        _USED[0].format(attempts=f"{attempts:,}", tokens=english),
-        _USED[1].format(attempts=f"{attempts:,}".replace(",", "."), tokens=greek),
+        _USED[0].format(attempts=f"{attempts:,}", tokens=english) + cost[0],
+        _USED[1].format(attempts=f"{attempts:,}".replace(",", "."), tokens=greek) + cost[1],
     )

@@ -35,7 +35,7 @@ from harness_evolve.clock import Clock, utc_text
 from harness_evolve.economics.used import OPEN, Used, folder_for, used_by, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.night import words
-from harness_evolve.night.book import FOLDER, PROVE, SHOW, Book, last_nights
+from harness_evolve.night.book import FAILED, FOLDER, PROVE, SHOW, Book, last_nights
 from harness_evolve.night.book import PROPOSE as PROPOSED
 from harness_evolve.night.hands import NO_HANDS, Hand, Hands
 from harness_evolve.night.words import Said, said
@@ -43,7 +43,7 @@ from harness_evolve.observe import Case, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.observe.record import Json
 from harness_evolve.propose import NoProposal, Proposer, Worth, rank
-from harness_evolve.propose.part import listed
+from harness_evolve.propose.part import listed, of_model
 from harness_evolve.propose.runs import (
     GONE,
     OF_A_LESSON,
@@ -57,7 +57,7 @@ from harness_evolve.propose.words import REASONS
 from harness_evolve.prove import CommandCritic, Prover, Tasks
 from harness_evolve.prove.arm import FILE as ARMS
 from harness_evolve.prove.arm import PLACE, Places, below_all
-from harness_evolve.prove.prover import NO_CRITIC, OWNER_REVIEW
+from harness_evolve.prove.prover import CRITIC_STARTS, NO_CRITIC, OWNER_REVIEW
 from harness_evolve.prove.tasks import GENERATOR
 from harness_evolve.rollout import Way
 from harness_evolve.switches import PROPOSE, is_on, number_of
@@ -127,6 +127,10 @@ class Night:
         self._book = Book(app_home, clock, night)
         self._proposer = Proposer(system, app_home, clock)
         self._paused = ""
+        # So many steps this night had before somebody went on with it, and what the owner allowed
+        # when the work began.
+        self._before = len(self._book.steps)
+        self._allowed = 0.0
 
     # ---------- what there is to do ----------
 
@@ -156,27 +160,53 @@ class Night:
                 raise EvolveFailure(PAUSED, "another night works in this home") from None
             # Whoever worked here until now has written more into it.
             self._book = Book(self._home, self._clock, self._night)
+            self._before = len(self._book.steps)
             yield
+
+    def _ends(self, why: Said) -> Json:
+        """Why nothing (more) is done. When this night has brought a change to its end already and
+        nothing came after it, its record keeps what has become of that change: it can wait for the
+        yes of the person, and this is where they read it."""
+        if len(self._book.steps) > self._before or not self._has_ended_one:
+            return self._book.end(words.after_others(why) if self._book.steps else why)
+        if self._book.told["ended_utc"] is None:
+            # Whoever worked here was killed between the word of the gate and its sentence.
+            self._book.end(self._said_again())
+        return {**self._book.told, "code": why.code, "said": why.text}
+
+    def _said_again(self) -> Said:
+        [*_, last] = [one for one in self._book.steps if one["what"] == PROVE]
+        name = last["about"]
+        proposal = next(
+            one
+            for one in self._proposer.candidates_of()
+            if one["candidate"]["candidate_id"] == name
+        )
+        decision = self._system.call("promotion.decision", {"candidate_id": name})
+        found = {"decision": decision, "proposal": proposal}
+        return self._said_of(found, name, proposal["candidate"]["artifact_id"])
 
     def _look(self) -> Json:
         if (why := self._closed()) is not None:
-            return self._book.end(why)
+            return self._ends(why)
         left: list[Said] = []
         task = next(self._to_do(left), None)
         if task is None:
-            return self._book.end(self._nothing(left))
+            return self._ends(self._nothing(left))
         found = said(words.READY, what=task.what)
         return {"code": found.code, "said": found.text}
 
     def _go(self) -> Json:
         if (why := self._closed() or self._missing()) is not None:
-            return self._book.end(why)
+            return self._ends(why)
         left: list[Said] = []
         failed: EvolveFailure | None = None
         for task in self._to_do(left):
+            if self._closed() is not None:
+                break
             hand = self._hand_for(task)
             if hand is None:
-                left.append(said(words.OTHER_MODEL))
+                left.append(self._without(task))
                 continue
             if (why := self._too_dear(task, hand)) is not None:
                 left.append(why)
@@ -185,6 +215,11 @@ class Night:
                 left.append(said(words.NO_ANSWER, model=hand.model))
                 continue
             candidate = task.candidate or self._proposed(task, hand, left)
+            if candidate is not None and task.case is not None:
+                # What the examples have cost is gone, and the kernel has said what the rest is.
+                if (why := self._too_dear(Task(candidate=candidate), hand)) is not None:
+                    left.append(why)
+                    break
             if candidate is not None:
                 try:
                     return self._book.end(self._proven(candidate, hand))
@@ -200,9 +235,12 @@ class Night:
                     return self._book.end(said(words.WAITS, part=candidate["artifact_id"]))
             if self._is_over or (candidate is not None and task.case is not None):
                 break
+        # The owner can have said no in the middle. That is no fault, and nothing else is begun.
+        if (why := self._closed()) is not None:
+            return self._ends(why)
         if failed is not None:
             raise failed
-        return self._book.end(self._nothing(left))
+        return self._ends(self._nothing(left))
 
     def _to_do(self, left: list[Said]) -> Iterator[Task]:
         """In the order of their turn. Each is worked out when the one before it came to nothing."""
@@ -286,7 +324,9 @@ class Night:
     def _closed(self) -> Said | None:
         switches = self._system.call("guards.killswitch_status", {})
         is_open = switches["evolution_enabled"] or switches["growth_enabled"]
-        return None if is_open and is_on(self._system, PROPOSE) else said(words.OFF)
+        if is_open and is_on(self._system, PROPOSE):
+            return None
+        return said(words.SWITCHED_OFF if self._book.steps else words.OFF)
 
     def _missing(self) -> Said | None:
         """Asked before anything begins, the cheap things first."""
@@ -356,14 +396,41 @@ class Night:
             return next((one for one in self._hands.all if one.model == arms[0]["model_id"]), None)
         return self._hands.of_part(task.candidate["artifact_id"])
 
+    def _without(self, task: Task) -> Said:
+        """Why the model of this task is not among those of the night."""
+        if task.case is not None:
+            case = task.case
+            model = f"{self._proposer.provider_of(case)}/{case.model_id}"
+        else:
+            assert task.candidate is not None
+            model = self._model_of(task.candidate)
+        known = {
+            name: (code, why)
+            for code, full, why in self._hands.without
+            for name in (full, of_model(full.partition("/")[2]))
+        }
+        if model not in known:
+            return said(words.OTHER_MODEL, model=model)
+        code, why = known[model]
+        return said(code, model=model, why=why)
+
+    def _model_of(self, candidate: Json) -> str:
+        """As the trial has it, or as the name of the part has it."""
+        folder = folder_for(self._home, candidate["candidate_id"])
+        arms = _read(folder / ARMS) if folder is not None else None
+        part = str(candidate["artifact_id"])
+        return str(arms[0]["model_id"]) if arms else part.partition(".for-")[2] or part
+
     def _too_dear(self, task: Task, hand: Hand) -> Said | None:
         """A model that is paid or not on this computer needs a yes of its own with an amount, and
-        the whole trial has to fit into it."""
-        if hand.is_local:
+        the whole trial has to fit into it, with all that its critic may cost."""
+        if hand.is_free:
             return None
         allowed = number_of(self._system, DOLLARS)
         if not allowed > 0:
-            return said(words.NOT_LOCAL, model=hand.model)
+            model = hand.critic_model if hand.is_local else hand.model
+            return said(words.NOT_LOCAL, model=model)
+        cost: float | None
         if task.case is not None:
             most = self._proposer.whole_of(task.case).dollars
             cost = None if most is None else float(most.number)
@@ -378,9 +445,14 @@ class Night:
         left = allowed - spent
         # The estimate comes from the runs in which the weakness was seen. When a model that costs
         # money has cost nothing there, or has no price now, nobody has counted, and 0 fits always.
-        if hand.prices is None or not cost:
+        if hand.is_local:
+            cost = 0.0
+        elif hand.prices is None or not cost:
             cost = None
+        if cost is not None:
+            cost += CRITIC_STARTS * (hand.critic_most or 0.0)
         if cost is not None and cost <= left:
+            self._allowed = allowed
             return None
         shown = ("nobody knows how many", "άγνωστο πόσα") if cost is None else f"{cost:.2f}"
         return said(words.TOO_DEAR, cost=shown, left=f"{max(0.0, left):.2f}")
@@ -396,15 +468,18 @@ class Night:
 
     def _spent(self, but: str | None = None) -> float | Said:
         """What the nights of the last month have spent on everything `but` this candidate, whose
-        whole trial is counted by itself. An attempt that was cut off has a cost that nobody knows.
+        whole trial is counted by itself. The critic is in no such trial, so its questions count
+        for this one too. An attempt that was cut off has a cost that nobody knows.
         Then the trial counts with all that was set aside for it, and where nothing was, or when a
         night does not read, nothing that costs money begins."""
         spent: dict[str, float] = defaultdict(float)
         most: dict[str, float] = {}
+        critics = 0.0
         for day, night in last_nights(self._home, self._clock, BUDGET_DAYS).items():
             if night is None:
                 return said(words.NOT_READ, file=f"{FOLDER}/{day}.json")
             for step in night["steps"]:
+                critics += step.get("critic_most_usd") or 0.0
                 if not step.get("is_paid") or step["about"] == but:
                     continue
                 if step["cost_usd"] is not None:
@@ -413,7 +488,7 @@ class Night:
                     most[step["about"]] = step["most_usd"]
                 else:
                     return said(words.NOT_COUNTED, file=f"{FOLDER}/{day}.json")
-        return math.fsum((spent | most).values())
+        return math.fsum([critics, *(spent | most).values()])
 
     # ---------- the steps ----------
 
@@ -477,7 +552,7 @@ class Night:
             "is_paid": not hand.is_local,
             "most_usd": None if hand.is_local else self._most_of(name),
         }
-        critic = _Asked(self._home, hand)
+        critic = _Asked(self._home, hand, self._book)
         prover = Prover(
             self._system, self._home, self._clock, hand.tried, critic,
             tasks=self._tasks, prices=hand.price_table, pauses=lambda: self._pause(hand),
@@ -490,22 +565,47 @@ class Night:
             except EvolveFailure as problem:
                 if problem.code == STOPPED and self._paused:
                     raise EvolveFailure(PAUSED, self._paused) from None
+                if problem.code != PAUSED and self._closed() is None:
+                    step |= {"result": FAILED, "why": problem.code}
                 raise
             finally:
                 after = used_by(self._home, name)
                 step |= _less(after, before)
                 step["attempts"] = after.attempts - before.attempts
-                count = words.used(after.attempts, after.tokens)
-                self._book.leaves(said(words.GOES_ON, part=part, used=count))
+                self._book.leaves(
+                    said(words.FAILED, part=part, why=step["why"])
+                    if step["result"] == FAILED
+                    else said(words.GOES_ON, part=part, used=self._used(name))
+                )
             decision = found["decision"]
             step["result"] = "none" if decision is None else decision["decision"]
             step["why"] = _deciding(decision)
             step["critic_failed"] = found.get("critic")
         return self._said_of(found, name, part)
 
-    def _said_of(self, found: Json, name: str, part: str) -> Said:
+    def _used(self, name: str) -> tuple[str, str]:
+        """What all nights together have used for this change, in the words of a person."""
         whole = used_by(self._home, name)
-        facts = {"part": part, "used": words.used(whole.attempts, whole.tokens), "change": name}
+        nights = last_nights(self._home, self._clock, BUDGET_DAYS).values()
+        steps = [
+            step
+            for night in nights
+            if night is not None
+            for step in night["steps"]
+            if step["about"] == name
+        ]
+        dollars = whole.cost_usd
+        if dollars is None:
+            # Of an attempt that was cut off nobody knows it. More than was set aside it is not.
+            dollars = next(
+                (one["most_usd"] for one in reversed(steps) if one.get("most_usd")), None
+            )
+        if dollars is not None:
+            dollars += math.fsum(one.get("critic_most_usd") or 0.0 for one in steps)
+        return words.used(whole.attempts, whole.tokens, dollars)
+
+    def _said_of(self, found: Json, name: str, part: str) -> Said:
+        facts = {"part": part, "used": self._used(name), "change": name}
         decision, status = found["decision"], found["proposal"]["candidate"]["status"]
         why = _deciding(decision) or status
         if decision is not None and decision["decision"] == "accept":
@@ -542,6 +642,10 @@ class Night:
             self._paused = f"the work of the night waits: {', '.join(found)}"
         elif hand.is_away():
             self._paused = f"the work of the night waits: {hand.model} does not answer"
+        elif not hand.is_free and number_of(self._system, DOLLARS) < self._allowed:
+            self._paused = f"the work of the night waits: {DOLLARS} allows less than before"
+        elif self._brake() is not None:
+            self._paused = "the work of the night waits: too many changes have failed in a row"
         return self._paused or None
 
     @contextmanager
@@ -586,13 +690,17 @@ class Night:
 
 
 class _Asked:
-    """The critic of the night. It writes down who was asked, in the folder of the trial."""
+    """The critic of the night. It writes down who was asked, in the folder of the trial, and what
+    that may have cost, in the record of the night."""
 
-    def __init__(self, app_home: Path, hand: Hand) -> None:
+    def __init__(self, app_home: Path, hand: Hand, book: Book) -> None:
         self._home = app_home
         self._hand = hand
+        self._book = book
 
     def look(self, candidate_id: str, experiment_id: str) -> str:
+        if self._hand.critic_most is not None:
+            self._book.counts_critic(self._hand.critic_most)
         why = CommandCritic([*self._hand.critic]).look(candidate_id, experiment_id)
         folder = folder_for(self._home, candidate_id)
         if not why and folder is not None:
@@ -633,8 +741,8 @@ def _short(code: str) -> dict[str, str]:
 # These sentences of the engine consist of what comes after them.
 _OWN_WORDS: Final[Mapping[str, tuple[str, str]]] = {
     "waits": (
-        "It would cost more than it saves.",
-        "Θα κόστιζε περισσότερα από όσα γλιτώνει.",
+        "A change for a weakness would cost more than it saves.",
+        "Μια αλλαγή για μια αδυναμία θα κόστιζε περισσότερα από όσα γλιτώνει.",
     ),
 }
 

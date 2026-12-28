@@ -113,7 +113,9 @@ def test_the_same_critic_is_not_asked_every_night_and_another_one_is(nights: Nig
     told = nights.works(day=day_after(1))
     assert (told["code"], told["steps"]) == ("waits", [])
     assert nights.requests() == asked
-    another = nights.hand(critic={"command": ["/usr/bin/true"], "model": "local/new"})
+    another = nights.hand(
+        critic={"command": ["/usr/bin/true"], "model": "local/new", "most_usd": None}
+    )
     given = nights.hands(another)
     night = nights.started("--hands", str(given), day=day_after(2))
     nights.waits_until(lambda: nights.requests() > asked, "the proof goes on", night)

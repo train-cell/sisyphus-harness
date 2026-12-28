@@ -6,6 +6,7 @@ weakness belongs to the model in which it was seen."""
 from __future__ import annotations
 
 import json
+import math
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -34,6 +35,8 @@ class Hand:
     server: tuple[str, int] | None
     critic: tuple[str, ...]
     critic_model: str
+    # The most dollars that one question to the critic may cost. None: nobody is paid for it.
+    critic_most: float | None = None
     prices: Path | None = None
 
     @property
@@ -43,6 +46,11 @@ class Hand:
     @property
     def is_local(self) -> bool:
         return self.arm.get("local") is True
+
+    @property
+    def is_free(self) -> bool:
+        """Neither the model that works nor the one that judges costs anything."""
+        return self.is_local and self.critic_most is None
 
     @property
     def model_id(self) -> str:
@@ -109,11 +117,15 @@ def _hand(told: Mapping[str, Any]) -> Hand:
     server, prices, critic = told["server"], told["prices"], told["critic"]
     if not (critic and all(isinstance(word, str) and word for word in critic["command"])):
         raise ValueError("a critic is a list of words")
+    most = critic["most_usd"]
+    if most is not None and not (math.isfinite(most) and most >= 0):
+        raise ValueError("most_usd is an amount of dollars, or null")
     return Hand(
         model=str(told["model"]),
         arm=dict(told["arm"]),
         server=None if server is None else (str(server["host"]), int(server["port"])),
         critic=tuple(critic["command"]),
         critic_model=str(critic["model"]),
+        critic_most=None if most is None else float(most),
         prices=None if prices is None else Path(prices),
     )
