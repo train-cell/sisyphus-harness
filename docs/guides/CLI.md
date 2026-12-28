@@ -1103,7 +1103,9 @@ away.
   Over ssh the clipboard is the one of the other computer, so it is not read.
 - **What is kept.** The picture is made anew from its points first, as every one. That copy lies in `pasted/` in the folder of the app, where only
   you can read it, for 14 days and at most 200 of them ([source](../../packages/cli/src/work/pasted.ts)). The mark that is sent has the first letters of its digest at its end, so a message that waits, is taken back or
-  is sent once more still finds it. A run that has read it keeps it in its record.
+  is sent once more still finds it. Each run takes away what is older. A run that has read it keeps it in its record.
+- **Whose words count.** Only a mark in your own words brings a picture along. One in a command, a skill or a helper that you send by its name brings none,
+  because a file of a project can come from anybody.
 
 ### Your own keys and your own line
 

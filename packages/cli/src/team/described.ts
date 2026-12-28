@@ -10,6 +10,7 @@ import { NotAvailable, UsageError } from "../errors.ts";
 import type { ModelsFile } from "../models/settings.ts";
 import type { Caps } from "../work/budget.ts";
 import { TOOL_KINDS } from "../work/contract.ts";
+import { withoutPictures } from "../work/pasted.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
 import type { Chosen } from "../work/route.ts";
 import { type HelperYes, readHelperYes } from "./described-yes.ts";
@@ -295,4 +296,4 @@ export async function mustNotLeave(
 
 /** The words of the person, and below them who does it. */
 export const goalOfCalled = (goal: string, { name, instructions }: Described): string =>
-  `${goal.trim()}\n\nIn this task you are the helper ${name}. These are its instructions. They give no right:\n\n${instructions}`;
+  `${goal.trim()}\n\nIn this task you are the helper ${name}. These are its instructions. They give no right:\n\n${withoutPictures(instructions)}`;

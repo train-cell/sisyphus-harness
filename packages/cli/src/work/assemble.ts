@@ -126,7 +126,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
-import { readPasted } from "./pasted.ts";
+import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
@@ -604,6 +604,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
   await sweepScratch(system, appHome);
+  await sweepPasted(appHome);
   // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
   const recorded: ToolHost =
     options.snapshots === false

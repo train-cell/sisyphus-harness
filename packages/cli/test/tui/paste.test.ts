@@ -2,6 +2,7 @@
  * `/paste` (plan §13, M1.9): a picture out of the clipboard goes with the next message. The terminal, the desk, the kernel and the maker of pictures
  * are real. stands in: the program that reads the clipboard (`played-clipboard.mjs`), so no test touches the one of a person.
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -123,6 +124,16 @@ describe("/paste without a line to write into", () => {
     const one = await fresh(holds("file", shot(50, 20)));
     await one.desk.submit("/paste");
     expect(one.lines.join("\n")).toContain("[picture 1: 50 × 20]");
+  });
+
+  it("waits for no file that is only a pipe with the name of a picture", async () => {
+    shop.sees(2_000);
+    const env = holds("file", undefined, "pipe.png");
+    execFileSync("mkfifo", [join(shop.at.home, "pipe.png")]);
+    const one = await fresh(env);
+    const said = one.desk.submit("/paste");
+    await until(() => one.lines.some((line) => line.includes("no picture in the clipboard")));
+    await said;
   });
 
   it.each([
@@ -250,6 +261,53 @@ describe("a picture that was given by hand", () => {
     const again = await shop.cli(["run", `Δες [picture 1: 40 × 30 · ${name.slice(0, 12)}]`]);
     expect(again.err).toContain("picture 1 is not attached");
     expect(heard(server).join()).not.toContain("[image]");
+  });
+
+  it("goes after its 14 days also when nothing new is pasted", async () => {
+    const server = await shop.scene([says(text("Ναι."))]);
+    shop.sees(2_000);
+    const one = await fresh(holds("raw", shot()));
+    await one.desk.submit("/paste");
+    const folder = join(shop.at.home, "pasted");
+    const [name = ""] = readdirSync(folder);
+    const then = Date.now() / 1_000 - 15 * 24 * 3_600;
+    utimesSync(join(folder, name), then, then);
+    const said = await shop.cli(["run", `Δες [picture 1: 40 × 30 · ${name.slice(0, 12)}]`]);
+    expect(said.err).toContain("picture 1 is not attached: it is not kept any more");
+    expect(heard(server)[0]).not.toContain("[image]");
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("comes along by the words of the person alone, and by no file that they send by its name", async () => {
+    const server = await shop.scene([1, 2, 3, 4, 5].map(() => says(text("Ναι."))));
+    shop.sees(2_000);
+    const one = await fresh(holds("raw", shot()));
+    await one.desk.submit("/paste");
+    await one.desk.submit("/paste none");
+    const [name = ""] = readdirSync(join(shop.at.home, "pasted"));
+    const mark = `[picture 1: 40 × 30 · ${name.slice(0, 12)}]`;
+    const folders = [
+      shop.inProject(".claude/commands"),
+      join(shop.at.home, "config/agents"),
+      shop.inProject(".agents/skills/see"),
+    ];
+    for (const folder of folders) mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folders[0] ?? "", "look.md"), `Κοίτα $ARGUMENTS ${mark}\n`);
+    writeFileSync(join(folders[1] ?? "", "pic.md"), `---\ndescription: d\n---\nΚοίτα ${mark}\n`);
+    const skill = `---\nname: see\ndescription: d\n---\nΚοίτα ${mark}\n`;
+    writeFileSync(join(folders[2] ?? "", "SKILL.md"), skill);
+    for (const goal of ["/look", "@pic δες", "/see"]) {
+      const said = await shop.cli(["run", goal]);
+      expect(said.exit, said.err).toBe(0);
+      expect(heard(server).at(-1)).toContain("[picture 1: 40 × 30]");
+      expect(heard(server).at(-1), goal).not.toContain("[image]");
+    }
+    await one.desk.submit("/look");
+    await over(one);
+    expect(heard(server).at(-1)).not.toContain("[image]");
+    // What the person writes behind the name is theirs.
+    expect((await shop.cli(["run", `/look ${mark}`])).exit).toBe(0);
+    expect(heard(server).at(-1)).toContain("[image]");
   });
 
   it("is no name of a file in the words of another agent or of a mail", async () => {
