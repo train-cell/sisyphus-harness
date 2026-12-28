@@ -35,11 +35,11 @@ describe("a command that commits", () => {
 
   it("leaves out what only looks, and names it", () => {
     expect(
-      plan("git add a && git commit -m x && git status --short && git log --oneline -1"),
+      plan("git add a && git commit -m x && git status --short && git --no-pager log --oneline -1"),
     ).toEqual({
       adds: [["a"]],
       message: "x",
-      left: ["git status --short", "git log --oneline -1"],
+      left: ["git status --short", "git --no-pager log --oneline -1"],
     });
     expect(plan("git diff --stat; git commit -am 'x'; git show --stat HEAD")).toEqual({
       ...{ adds: ["tracked"], message: "x" },
