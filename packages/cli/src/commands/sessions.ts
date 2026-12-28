@@ -83,6 +83,7 @@ async function watched(
       // intentionally ignored: the next look says whether it is there again
       await kernel.wake().catch(() => undefined);
     }
+    // intentionally ignored: Ctrl-C ends the pause with an error, and the loop looks at the signal itself
     await sleep(LOOK_EVERY_MS, undefined, { signal }).catch(() => undefined);
   }
   return EXIT.success;
