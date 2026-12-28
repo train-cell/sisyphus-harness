@@ -138,12 +138,19 @@ impl Flight {
         let deadline = Instant::now() + wait;
         let mut state = locked(&self.state);
         loop {
+            if is_gone() {
+                return Piece {
+                    head: None,
+                    data: Vec::new(),
+                    end: None,
+                };
+            }
             state.asked = Instant::now();
             let left = deadline.saturating_duration_since(Instant::now());
             let has_news = !state.data.is_empty()
                 || state.end.is_some()
                 || (state.head.is_some() && !state.is_head_told);
-            if has_news || left.is_zero() || is_gone() {
+            if has_news || left.is_zero() {
                 break;
             }
             state = self
@@ -539,6 +546,11 @@ mod tests {
         let cord = Http::with_roots("harness/0", &[]).cord();
         let flight = Arc::new(Flight::new("cloud", ("run-2", 1), cord));
         flights.keep_a_place("req-1", &flight).unwrap();
+        // Both workers live, so the look has to ask the ledger about them. Lost ones are settled without a question.
+        let workers = Workers::default();
+        for run_id in ["run-1", "run-2"] {
+            workers.expect(run_id, 1, Instant::now());
+        }
         let (reads, is_reading) = channel();
         let (done, is_done) = channel::<()>();
         let (answers, answered) = channel();
@@ -552,7 +564,7 @@ mod tests {
                 })
             });
             is_reading.recv().unwrap();
-            scope.spawn(|| flights.look(&ledger, &Workers::default()));
+            scope.spawn(|| flights.look(&ledger, &workers));
             thread::sleep(Duration::from_millis(300));
             scope.spawn(|| {
                 let open = flights.now().len();
@@ -583,6 +595,30 @@ mod tests {
         ] {
             assert!(!says_too_long(words), "{words}");
         }
+    }
+
+    /// Its connection is closed, so what is taken out now reaches nobody. The worker may come back within its grace and ask again.
+    #[test]
+    fn a_worker_that_is_gone_takes_nothing_out_of_the_answer() {
+        let cord = Http::with_roots("harness/0", &[]).cord();
+        let flight = Flight::new("cloud", ("run-1", 1), cord);
+        let headers = Vec::new();
+        flight
+            .put(Shown::Head {
+                status: 200,
+                headers,
+            })
+            .unwrap();
+        flight
+            .put(Shown::Data(b"the first words".to_vec()))
+            .unwrap();
+        flight.finish(Err(KernelError::internal()));
+        let lost = flight.take(64, Duration::ZERO, &|| true);
+        assert!(lost.head.is_none() && lost.data.is_empty() && lost.end.is_none());
+        let again = flight.take(64, Duration::ZERO, &|| false);
+        assert_eq!(again.head, Some((200, Vec::new())));
+        assert_eq!(again.data, b"the first words");
+        assert!(again.end.is_some());
     }
 
     /// A request without an end holds one of the few places of its run for ever, and its worker waits for nothing.
