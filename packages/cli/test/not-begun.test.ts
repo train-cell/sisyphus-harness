@@ -14,9 +14,13 @@ import { chooseForRun } from "../src/work/route.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
+/** The places that this file itself holds between its tests. */
+let own = 0;
+const places = () => shop.at.system.call("kernel.resource_status", {});
 beforeAll(async () => {
   shop = await Workshop.open();
   await shop.scene([says(text("Έγινε."))]);
+  own = (await places()).clients;
 });
 afterAll(async () => {
   await closeReplays();
@@ -44,10 +48,12 @@ async function given(runId: string): Promise<Job> {
 /** Takes every place that the kernel has left. */
 async function fill(): Promise<KernelClient[]> {
   const held: KernelClient[] = [];
-  const { system, home } = shop.at;
-  const { max_clients, clients } = await system.call("kernel.resource_status", {});
+  // A busy computer hears late that the clients of the test before have gone. Counted as there, they would leave their places free afterwards.
+  const taken = async () => (await places()).clients;
+  await expect.poll(taken, { timeout: 30_000 }).toBeLessThanOrEqual(own);
+  const { max_clients, clients } = await places();
   for (let free = max_clients - clients; free > 0; free -= 1)
-    held.push(await KernelClient.connect({ appHome: home, as: "system" }));
+    held.push(await KernelClient.connect({ appHome: shop.at.home, as: "system" }));
   return held;
 }
 
