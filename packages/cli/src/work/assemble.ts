@@ -694,7 +694,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
+  {
+    model,
+    own,
+    setup,
+    reviewer,
+    allOff,
+    staysHome,
+    attachments,
+    snapshots,
+    parts: folder,
+  }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
   profile: RunProfile,
@@ -719,6 +729,9 @@ function setupOf(
     parts,
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
+    ...(attachments === false ? { no_attachments: true } : {}),
+    ...(snapshots === false ? { no_snapshots: true } : {}),
+    ...(folder === undefined ? {} : { parts_trial: true }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

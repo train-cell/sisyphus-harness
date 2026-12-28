@@ -657,6 +657,7 @@ sisyphus history --json
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line. A failure is `error` with `code`,
   `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found.
+  `--json`, `--jsonl`, `--plain` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
@@ -1299,6 +1300,7 @@ models could do the task, neither finished tasks nor what `bench model` has show
 from the others. Whoever goes on with it with `resume` has every switch off as well. Only a run that was cut off before it had written down
 how it was begun goes on like any other one, and `resume` says so. `--parts`, `--plan-first`, `--part`, `--split` and `--script` ask for what
 it switches off, so they are refused beside it. What you have asked for is still your work: with `evolve.observe` on, it is counted like it.
+`resume` goes on with `--no-attachments` and `--no-snapshots` of the first start, as the record of that run says them. A run that was begun with `--parts` cannot go on: its parts are in a folder that the record does not name, so cancel it and begin the task again.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.

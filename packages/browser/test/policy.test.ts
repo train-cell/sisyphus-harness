@@ -20,6 +20,18 @@ describe("refusals of the address policy", () => {
     ["http://[fe80::1]/", "link-local"],
     ["http://[fc00::1]/", "private"],
     ["http://printer.local/", "private"],
+    // The same names with the dot at their end, which names the same host (a trailing dot is one more way to write it).
+    ["http://localhost./", "loopback"],
+    ["http://localhost../", "loopback"],
+    ["http://LOCALHOST.../", "loopback"],
+    ["http://app.localhost./", "loopback"],
+    ["http://printer.local./", "private"],
+    // Other spellings of this computer: the address that the URL writes is the one that is judged.
+    ["http://127.1/", "loopback"],
+    ["http://2130706433/", "loopback"],
+    ["http://0x7f.1/", "loopback"],
+    ["http://[0:0:0:0:0:0:0:1]/", "loopback"],
+    ["http://[::ffff:7f00:1]/", "loopback"],
     ["http://someone@example.com/", "credentials"],
     ["http://:pw@example.com/", "credentials"],
     ["file:///etc/hosts", "scheme"],

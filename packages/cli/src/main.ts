@@ -1,7 +1,7 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
 import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
-import { formIn, readArguments } from "./arguments.ts";
+import { formIn, frontOptionsOf, readArguments } from "./arguments.ts";
 import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { Interrupted, UsageError } from "./errors.ts";
@@ -30,9 +30,10 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     const early = await beforeCommands(words, output);
     if (early !== null) exit = early;
     else {
-      const found = await find(words);
+      const { front, rest } = frontOptionsOf(words);
+      const found = await find(rest);
       if (found === null) throw new UsageError(unknown(words, await listed()));
-      const given = readArguments(found.command, found.rest);
+      const given = readArguments(found.command, [...front, ...found.rest]);
       if (given.help) {
         output.result(helpValue(found.command), () => helpText(found.command));
         exit = EXIT.success;

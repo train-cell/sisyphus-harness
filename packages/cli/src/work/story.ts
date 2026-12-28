@@ -47,6 +47,12 @@ export interface Setup {
   readonly adds?: readonly Added[];
   /** The run had every switch off and nothing that was learned, whatever was stored (`--all-off`). */
   readonly all_off?: true;
+  /** No word with `@` named a file in this run (`--no-attachments`). `resume` keeps that, and it is not asked again. */
+  readonly no_attachments?: true;
+  /** Nothing before a change was kept in this run (`--no-snapshots`). `resume` keeps that. */
+  readonly no_snapshots?: true;
+  /** The run read the parts of a folder of a trial (`--parts`). Only that folder can give them again, and no path of it is kept. */
+  readonly parts_trial?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */

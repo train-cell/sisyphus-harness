@@ -15,6 +15,8 @@ type Away = MethodResults["kernel.away_mode_status"];
 
 /** What `away on` takes in the terminal when no time is named, and the page too: a night. The chat names no time. */
 const USUAL_MS = 10 * 3_600_000;
+/** The clocks of the phone and of the computer may differ a little: a choice at the computer counts as later only beyond this. */
+const CLOCK_SLACK_MS = 60_000;
 /** The lock of the lasting program (packages/cli/src/daemon/lock.ts). Without that program no job of the calendar begins, whatever the mode allows. */
 const LASTING_PROGRAM = { kind: "resource", name: "daemon" } as const;
 
@@ -40,6 +42,15 @@ export async function awayText(
     return wordsOf(now, holder !== null, language, message.zone);
   };
   if (!on) {
+    // A message that waited while the computer slept may be older than the mode that is on now: a mode that began at the computer after
+    // the owner sent it is a later choice, and the message does not end it.
+    const mode = await status();
+    if (
+      mode.is_on &&
+      mode.since_utc !== null &&
+      Date.parse(mode.since_utc) > message.said_ms + CLOCK_SLACK_MS
+    )
+      return saidOn(mode);
     await kernel.call("kernel.away_mode_set", { command_id, until_utc: null });
     const now = await status();
     return now.is_on ? saidOn(now) : say("away_off", language);

@@ -142,4 +142,19 @@ describe("/away off", () => {
     expect(now.is_on).toBe(true);
     expect(answer).toContain(say("away_on", "en", { until: until(now.until_utc) }));
   });
+
+  it("an off that was sent before the mode began at the computer, and waited while the computer slept, does not end it", async () => {
+    // The owner sent the off two hours ago. Meanwhile the person chose away mode at the computer, and it began after the message.
+    const old = message("m-old", 2 * HOUR);
+    await at.owner.call("kernel.away_mode_set", {
+      command_id: "away-desk",
+      until_utc: new Date(Date.now() + 5 * HOUR).toISOString(),
+      may_run: [],
+      reason: "a journey",
+    });
+    const before = await status();
+    const answer = await awayText(at.system, "en", false, old);
+    expect(await status()).toEqual(before);
+    expect(answer).toContain(say("away_on", "en", { until: until(before.until_utc) }));
+  });
 });

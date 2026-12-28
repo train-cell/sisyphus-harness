@@ -185,6 +185,13 @@ describe("the program", () => {
     expect((await cli(["history", "--limit", "many", "--json"])).exit).toBe(2);
   });
 
+  it("takes --json and --plain in front of the command as well: they are no command, and no word of the command is lost", async () => {
+    const helped = await cli(["--json", "approve", "--help"]);
+    expect(helped.err).not.toContain("there is no command");
+    expect(helped.exit).toBe(0);
+    expect(JSON.stringify(helped.json())).toContain("approve");
+  });
+
   it("names no home folder of the person when it fails, also when the folder is behind a link", async () => {
     const top = mkdtempSync(join(tmpdir(), "home-"));
     const [real, link] = [join(top, "άτομο"), join(top, "link")];
