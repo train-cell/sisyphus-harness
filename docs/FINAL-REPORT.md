@@ -8,7 +8,7 @@ This page brings together what was measured with this project so far, and says w
 
 **What replay can show:** that each experiment runs from its registration to its verdict, that every attempt is counted once, that a gain which may be luck is not called a win, and that a bad change is refused or taken back. **What it cannot show:** how fast or how well a real model works, what a real provider charges, or whether this harness is better than any other one. Those rows are `pending` under Live runs.
 
-**Only this line is different after another run of the same code.** Made at 2026-12-28T00:20:41Z from the stored files listed at the end.
+**Only this line is different after another run of the same code.** Made at 2026-12-28T00:29:58Z from the stored files listed at the end.
 
 ## Status at a glance
 
