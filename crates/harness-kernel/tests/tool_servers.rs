@@ -298,7 +298,7 @@ fn only_the_owner_signs_in_and_out_and_nobody_reads_a_token() {
 fn a_server_elsewhere_is_reached_through_the_proxy_of_the_company_and_a_place_here_is_not() {
     let (served, proxy) = (
         server("second"),
-        Provider::saying(answer("403 Forbidden", "", "")),
+        Provider::saying(answer("407 Proxy Authentication Required", "", "")),
     );
     let (address, there) = (served.address(), "https://tools.example");
     let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
@@ -314,6 +314,10 @@ fn a_server_elsewhere_is_reached_through_the_proxy_of_the_company_and_a_place_he
     let begun = worker.call("mcp.open_request", message("run-1", there));
     let (piece, _) = all_of(&mut worker, "run-1", begun);
     assert_eq!(piece["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
+    assert!(
+        piece["failed"].to_string().contains("password_key"),
+        "{piece}"
+    );
     // The token was renewed here, without the proxy, and the proxy heard the name of the host and nothing else.
     let lines = |of: &Provider| {
         of.got()
@@ -324,9 +328,25 @@ fn a_server_elsewhere_is_reached_through_the_proxy_of_the_company_and_a_place_he
     assert_eq!(lines(&served), ["POST /token HTTP/1.1"]);
     assert_eq!(lines(&proxy), ["CONNECT tools.example:443 HTTP/1.1"]);
 
+    // The next message goes with the password that the proxy wants, and the server that renews tokens here hears nothing of it.
+    let password = ["tide", "-of-", "march"].concat();
+    let wish = json!({"name": "corp-proxy", "value": password});
+    ok(home.owner().call("trust.secret_set", wish));
+    let file = json!({"proxy": proxy.address(), "user": "me", "password_key": "corp-proxy"});
+    home.config("network.json", &file.to_string());
+    let begun = worker.call("mcp.open_request", message("run-1", there));
+    all_of(&mut worker, "run-1", begun);
+    let given = |got: &Got| got.header("proxy-authorization").map(str::to_owned);
+    let pair = STANDARD.encode(format!("me:{password}"));
+    assert_eq!(
+        proxy.got().iter().map(given).collect::<Vec<_>>(),
+        [None, Some(format!("Basic {pair}"))]
+    );
+    assert!(served.got().iter().all(|got| given(got).is_none()));
+
     // Nobody goes around a proxy because its line is wrong.
     home.config("network.json", "{\"proxy\":\"proxy.example\"}");
     let refused = worker.call("mcp.open_request", message("run-1", there));
     assert_eq!(code_of(&refused), "ERR_SETTINGS_INVALID", "{refused}");
-    assert_eq!(proxy.got().len(), 1);
+    assert_eq!(proxy.got().len(), 2);
 }

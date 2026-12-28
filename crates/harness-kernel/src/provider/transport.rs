@@ -210,6 +210,10 @@ impl Http {
             Error::Timeout(_) => "it took too long",
             Error::HostNotFound => "nobody knows its host",
             _ if is_unproven(error) => UNPROVEN,
+            // The reason is the status of its answer and nothing else of it.
+            Error::ConnectProxyFailed(said) if said.contains(" 407/") => {
+                "the proxy of config/network.json does not know who asks: it wants a user and a password_key that it takes"
+            }
             Error::ConnectProxyFailed(_) => "the proxy of config/network.json opens no way there",
             Error::Http(_) | Error::BadUri(_) => {
                 return TrustError::new(Code::Denied, "the request cannot be written");

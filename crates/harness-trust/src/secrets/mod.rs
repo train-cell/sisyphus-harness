@@ -1,5 +1,6 @@
 //! Secrets go in and never come out (Appendix B, "Secrets"). A caller can store one, delete it and ask whether it is there.
-//! Only the broker uses it, for a request that it has checked, and `webhook` to say whether a signature fits.
+//! Only the broker uses it, for a request that it has checked, `proxy` for the way through the network of a company, and `webhook` to say
+//! whether a signature fits.
 
 pub mod broker;
 #[cfg(unix)]
@@ -8,6 +9,7 @@ mod command;
 mod git;
 #[cfg(debug_assertions)]
 mod memory;
+mod proxy;
 mod store;
 #[cfg(unix)]
 mod vault;
@@ -19,6 +21,7 @@ pub use command::{Fetched, KeyCommand};
 pub use git::of_git;
 #[cfg(debug_assertions)]
 pub use memory::MemoryStore;
+pub use proxy::proxy_password;
 pub(crate) use store::needed;
 pub use store::{Inside, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
 #[cfg(unix)]

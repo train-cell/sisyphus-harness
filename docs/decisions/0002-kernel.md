@@ -698,7 +698,9 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
 - **The rules hold.** Each message is judged as `network_connect` of the class `mcp` to this host, and a no of the rules or of the contract ends it. A
   question of the rules is asked by the program of the run before it connects, as for a server without a sign-in.
 - **The way is that of each address.** A server elsewhere is reached through the proxy of `config/network.json`, as a provider is, and so is the place
-  that renews its tokens. What is on this computer never goes through it.
+  that renews its tokens. What is on this computer never goes through it. A proxy can want a password: the file names the person (`user`) and a
+  stored key (`password_key`), and the kernel alone writes it into the request for a way (`Proxy-Authorization: Basic`). The site behind the proxy
+  does not hear it. A key that is not stored, or that a program would have to print, stops the request before anybody is asked.
 - **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
   no place from the model.
 - `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
