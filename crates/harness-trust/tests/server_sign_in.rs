@@ -410,7 +410,7 @@ fn a_sign_in_that_is_over_says_so_and_nothing_of_the_other_side_is_told() {
         (0, format!("no way there with {secret}")),
         (500, "{}".to_owned()),
         (429, "{}".to_owned()),
-        (302, "{}".to_owned()),
+        (302, format!("{{\"access_token\":\"{}\"}}", token("second"))),
         (200, "no json".to_owned()),
         (200, "{}".to_owned()),
         (200, without_end),
