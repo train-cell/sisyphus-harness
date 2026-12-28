@@ -7,6 +7,8 @@ import { benchLower } from "./commands/bench-lower.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { checkChanges } from "./commands/check-changes.ts";
+import { ciFile } from "./commands/ci-file.ts";
+import { commitWords } from "./commands/commit-words.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { context } from "./commands/context.ts";
 import { costs } from "./commands/costs.ts";
@@ -78,6 +80,8 @@ export const COMMANDS: readonly Command[] = [
   devicesRemove,
   review,
   checkChanges,
+  commitWords,
+  ciFile,
   approve,
   deny,
   cancel,

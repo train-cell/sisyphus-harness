@@ -36,10 +36,13 @@ export function criticStep(
  */
 export const ownChangesQuestion = ({
   change,
+  part = null,
   rules,
   language,
 }: {
   readonly change: string;
+  /** The branch, when the change is one part of a stack of them. The files are those of the whole stack then. */
+  readonly part?: string | null;
   /** What the project itself says about a review, when it says something. */
   readonly rules: string | null;
   readonly language: string;
@@ -47,6 +50,9 @@ export const ownChangesQuestion = ({
   paragraphs(
     // The first words are the name of the conversation in every list, so they say which change it is.
     `Check this change before others read it: ${change}`,
+    part === null
+      ? ""
+      : `It is the part of the branch ${JSON.stringify(part)} in a stack of branches. A file that you read has the later parts in it too, so judge this part by what the change shows, and take the numbers of the lines from it.`,
     `${LOOK} does it do what its own text says, does it break something that uses it, is a case forgotten, is something unsafe?`,
     rules === null
       ? ""
