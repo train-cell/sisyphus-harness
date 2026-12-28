@@ -49,7 +49,7 @@ const TABLE: &[Entry] = &[
     },
     Entry {
         programs: &["git"],
-        reason: "it writes into the data of git, and the sandbox keeps that closed for every command, so only you can do it at your own terminal",
+        reason: "it writes into the data of git. After your yes the harness makes a plain commit itself. Inside of any other command the sandbox keeps that data closed, also after your yes",
         commands: &[&["add"], &["commit"]],
     },
     Entry {
