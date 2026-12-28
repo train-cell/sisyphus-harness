@@ -3,8 +3,11 @@ export type { Fetch } from "./http.ts";
 export {
   type Expanded,
   expandMentions,
+  type Names,
+  namesIn,
   type PromptCommand,
   parsePromptCommand,
+  type ResourceName,
 } from "./mentions.ts";
 export type { ProgramEnd } from "./program.ts";
 export { McpServers, type McpServersOptions, type ServerStatus } from "./servers.ts";

@@ -99,7 +99,7 @@ import {
   ATTACHED_SHARE,
   attachedSteering,
   hasAttached,
-  mentionsIn,
+  namesAnything,
   withSteering,
 } from "./attach.ts";
 import { askedByPerson } from "./begin.ts";
@@ -417,7 +417,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   if (hooks !== null) opened.add(hooks, close);
 
-  await startServers(options, contract, { kernel, approver, registry }, opened);
+  const servers = await startServers(options, contract, { kernel, approver, registry }, opened);
   const filters = outputFilters({
     system,
     runId: run.run_id,
@@ -467,7 +467,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
         : "";
   const isAsked =
     options.attachments !== false &&
-    mentionsIn(words).length > 0 &&
+    namesAnything(words, servers ?? undefined) &&
     (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
@@ -613,6 +613,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
               attachedSteering(isAsked ? words : null, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id) },
+                ...(servers === null ? {} : { servers }),
                 shows: (values, stop) => tools.shows(values, stop),
                 mayShow: (path) => tools.mayShow(path, signal),
                 mayRead,
@@ -743,13 +744,14 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
   return first ?? null;
 }
 
+/** Starts the servers of the run and returns them, so that the words of the person can name their resources and prompts. Null without MCP tools. */
 async function startServers(
   { setup, own, appHome, asking, staysHome, note, signal }: WorkOptions,
   contract: TaskContract,
   judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
   opened: Opened,
-): Promise<void> {
-  if (!contract.tool_classes.includes("mcp")) return;
+): Promise<McpServers | null> {
+  if (!contract.tool_classes.includes("mcp")) return null;
   const names = new Set(own.servers.map(({ settings }) => settings.name));
   const found = [
     ...own.servers,
@@ -778,6 +780,7 @@ async function startServers(
     if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
+  return all;
 }
 
 /** Words of the harness that go to the model once, in front of everything else that is said beside the goal. */

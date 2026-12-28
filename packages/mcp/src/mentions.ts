@@ -17,22 +17,42 @@ const MENTION = /(?<![\p{L}\p{N}_@.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,30}):(\S+)/gu
 /** Punctuation that comes after an address in a sentence, and is not part of it. */
 const AFTER = /[.,;:!?)\]}>"']+$/;
 
-export async function expandMentions(
-  text: string,
-  servers: McpServers,
-  signal: AbortSignal,
-): Promise<Expanded> {
-  const known = new Set(servers.status().map(({ name }) => name));
-  const named = new Map<string, { readonly server: string; readonly address: string }>();
+/** The resources that a message names with `@server:address`, in their order and each once. Only servers that are there count. */
+export interface ResourceName {
+  readonly server: string;
+  readonly address: string;
+}
+
+/** What a message names of the servers that are there: its resources, and the prompt that it starts when it is only that. */
+export interface Names {
+  readonly resources: readonly ResourceName[];
+  readonly prompt: PromptCommand | null;
+}
+
+export function namesIn(text: string, names: readonly string[]): Names {
+  const known = new Set(names);
+  const named = new Map<string, ResourceName>();
   for (const [, server = "", raw = ""] of text.matchAll(MENTION)) {
     const address = raw.replace(AFTER, "");
     if (!known.has(server) || address === "") continue;
     named.set(`${server}:${address}`, { server, address });
   }
-  if (named.size === 0) return { text, notes: [] };
+  return { resources: [...named.values()], prompt: parsePromptCommand(text, names) };
+}
+
+export async function expandMentions(
+  text: string,
+  servers: McpServers,
+  signal: AbortSignal,
+): Promise<Expanded> {
+  const { resources } = namesIn(
+    text,
+    servers.status().map(({ name }) => name),
+  );
+  if (resources.length === 0) return { text, notes: [] };
   const blocks: string[] = [];
   const notes: string[] = [];
-  for (const { server, address } of named.values()) {
+  for (const { server, address } of resources) {
     const read: Outcome = await servers.readResource(server, address, signal);
     if (read.ok) blocks.push(read.text);
     else notes.push(`@${server}:${address}: ${read.text}`);

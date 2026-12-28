@@ -3,7 +3,7 @@
  * into the conversation as text from outside, marked, bounded and without credentials, and only when the person names it.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { expandMentions, parsePromptCommand } from "../src/mentions.ts";
+import { expandMentions, namesIn, parsePromptCommand } from "../src/mentions.ts";
 import { closeServers, program, withServers } from "./support/servers.ts";
 
 afterEach(async () => {
@@ -127,5 +127,32 @@ describe("mentions that a person writes", () => {
     expect(parsePromptCommand("/nobody:review code=x", ["demo"])).toBeNull();
     expect(parsePromptCommand("/demo:review code", ["demo"])).toBeNull();
     expect(parsePromptCommand("/help", ["demo"])).toBeNull();
+  });
+});
+
+describe("the names that a message gives to a server", () => {
+  it("lists the resources of the servers that are there, in order and each once", () => {
+    expect(
+      namesIn("see @demo:demo://notes, @nobody:x and @demo:demo://notes again", ["demo"]),
+    ).toEqual({
+      resources: [{ server: "demo", address: "demo://notes" }],
+      prompt: null,
+    });
+  });
+
+  it("reads a prompt only when the whole message is the command", () => {
+    expect(namesIn("/demo:review code=print(1)", ["demo"])).toEqual({
+      resources: [],
+      prompt: { server: "demo", prompt: "review", args: { code: "print(1)" } },
+    });
+    expect(namesIn("/demo:review code=print(1) and then more", ["demo"]).prompt).toBeNull();
+    expect(namesIn("/nobody:review code=x", ["demo"]).prompt).toBeNull();
+  });
+
+  it("names nothing in a message without a server", () => {
+    expect(namesIn("plain @ and a: colon, mail@demo:x", ["demo"])).toEqual({
+      resources: [],
+      prompt: null,
+    });
   });
 });
