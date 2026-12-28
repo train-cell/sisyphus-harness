@@ -26,6 +26,8 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import { writePng } from "../../../tools/src/files/picture/png.ts";
 import { pasteProgram } from "../../src/tui/clipboard.ts";
+import { hasAttached } from "../../src/work/attach.ts";
+import { keepPasted } from "../../src/work/pasted.ts";
 import { Workshop } from "../support/workshop.ts";
 import { Opened, until } from "./support/desk.ts";
 import { Terminal } from "./support/pty.ts";
@@ -250,6 +252,34 @@ describe("a picture that was given by hand", () => {
     const again = await shop.cli(["run", `Δες [picture 1: 40 × 30 · ${name.slice(0, 12)}]`]);
     expect(again.err).toContain("picture 1 is not attached");
     expect(heard(server).join()).not.toContain("[image]");
+  });
+
+  it("is told by its name to a model that gets none, and is not read again by whoever goes on with the run", async () => {
+    const server = await shop.scene([1, 2].map(() => says(text("Ναι."))));
+    shop.sees(2_000);
+    const { id } = await keepPasted(shop.at.home, shot(), new AbortController().signal);
+    const goal = `Δες [picture 1: 40 × 30 · ${id}]`;
+    const said = await shop.cli(["run", "--json", goal]);
+    expect(said.exit, said.err).toBe(0);
+    expect(heard(server)[0]).toContain("[image]");
+    const { run_id } = said.json() as { run_id: string };
+    const run = await shop.at.system.call("run.get", { run_id });
+    expect(await hasAttached(shop.at.system, run)).toBe(true);
+    shop.sees(null);
+    const other = await shop.cli(["run", goal]);
+    expect(other.err).toContain("picture 1 by its name only: this model gets no pictures");
+    expect(heard(server).at(-1)).toContain("picture 1: this model gets no pictures");
+  });
+
+  it("keeps the newest two hundred at most", async () => {
+    const folder = join(shop.at.home, "pasted");
+    mkdirSync(folder, { mode: 0o700 });
+    for (let nth = 0; nth < 201; nth += 1)
+      writeFileSync(join(folder, `${`${nth}`.padStart(12, "0")}-4x3.png`), "x");
+    const { id } = await keepPasted(shop.at.home, shot(), new AbortController().signal);
+    const names = readdirSync(folder);
+    expect(names).toHaveLength(200);
+    expect(names).toContain(`${id}-40x30.png`);
   });
 
   it("is no name of a file in the words of another agent or of a mail", async () => {
