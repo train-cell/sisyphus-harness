@@ -256,6 +256,10 @@ class Draft {
       case "asks":
         this.#asks(id, payload);
         break;
+      case "asks_over":
+        this.#closeAsks();
+        this.#to.doing = { what: "works" };
+        break;
       case "started":
         this.#to.doing = { what: "begins" };
         this.#to.record = cursor;
@@ -350,7 +354,7 @@ class Draft {
     this.#to.doing = { what: "asks" };
   }
 
-  /** One question is open at a time, and it is over with the result of its call, however that is. */
+  /** One question is open at a time. The result of a call says nothing about it: that of the one before can come after it has begun. */
   #closeAsks(): void {
     const at = this.#items.findLastIndex((item) => item.kind === "asks" && item.isOpen);
     const open = this.#items[at];
@@ -458,7 +462,6 @@ class Draft {
     const index = this.#open[key];
     const begun = index === undefined ? undefined : this.#items[index];
     const tool = plain(textOf(payload.tool));
-    if (tool === "ask") this.#closeAsks();
     const call: Call =
       begun?.kind === "call"
         ? begun

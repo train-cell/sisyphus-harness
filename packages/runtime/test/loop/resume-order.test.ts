@@ -4,9 +4,11 @@
  * result that comes twice, a result without a call, and a result that names another call than the one at its place. What goes out
  * after them is read as the played model got it: each call has its result right behind it, and no result is without its call.
  */
-import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { SessionTrees } from "../../src/interaction/tree.ts";
 import { Journal } from "../../src/loop/journal.ts";
+import { readRecorded } from "../../src/loop/resume.ts";
 import type { AttemptUse } from "../../src/loop/spend.ts";
 import { dieAfter, killWorkers } from "../support/deaths.ts";
 import {
@@ -19,7 +21,7 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { closePlaces, closeTasks, type Place, payloads } from "../support/task.ts";
+import { closePlaces, closeTasks, type Place, payloads, run } from "../support/task.ts";
 
 const SLOW = 300_000;
 
@@ -43,6 +45,7 @@ const turns = () => [
 
 interface Said {
   readonly role: string;
+  readonly text?: string;
   readonly toolCallId: string | null;
   readonly toolCalls: readonly { readonly id: string }[];
 }
@@ -116,10 +119,16 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     async () => {
       const { at } = await dieAfter(work, { type: "tool_result" });
       await resultIn(at, "r1", 0, "δεύτερο");
+      // For the count of calls that fail the same way it is one call too.
+      expect((await readRecorded(await at.store.open(), at.store)).results).toHaveLength(1);
       const { receipt, sent, requests } = await goOn(at);
       expect(receipt.terminal_state).toBe("succeeded");
       expect(requests).toBe(1);
       expect(whyNotWhole(sent)).toBeNull();
+      // The model has had the first one.
+      const [result] = sent.filter(({ role }) => role === "tool");
+      expect(result?.text).toContain("παλιό κείμενο");
+      expect(result?.text).not.toContain("δεύτερο");
     },
     SLOW,
   );
@@ -176,5 +185,61 @@ describe.each(DIALECTS)("through %s", (dialect) => {
         { role: "tool", toolCallId: "b", toolCalls: [] },
       ]),
     ).toBe("a result for b has no open call");
+  });
+});
+
+/** A new task in a conversation whose last run was cut off and ended by somebody else (`--continue` after `cancel`). */
+describe("the next task of the conversation", () => {
+  const began = ["a call that began and got no result", { type: "tool_start" }, null] as const;
+
+  it.each([
+    ["openai", ...began],
+    ["openai-responses", ...began],
+    ["anthropic", ...began],
+    ["openai", "an answer of which no call began", { phase: "answer" }, null],
+    ["openai", "a result that comes twice", { type: "tool_result" }, ["r1", 0]],
+    ["openai", "a result without a call", { phase: "answer" }, ["ghost", 9]],
+  ] as const)(
+    "through %s with %s goes on in a conversation that a provider takes",
+    async (dialect, _name, moment, more) => {
+      const { at, system } = await dieAfter({ dialect, turns }, moment);
+      if (more !== null) {
+        // Whoever opens the run knows its last entry, and what it writes comes after that.
+        await at.store.open();
+        await resultIn(at, more[0], more[1], "φάντασμα");
+      }
+      // The run is ended from outside, so nobody writes the missing results. The next one goes on from its last entry.
+      await at.cancel();
+      const { session_id, project } = at.contract;
+      const trees = new SessionTrees(system);
+      const tree = await trees.read(session_id);
+      const history = await trees.goTo(tree, tree.last?.entry.entry_id ?? "");
+      const { adapter, server } = await replay(dialect, [says(text("Έτοιμο"))]);
+      const { receipt } = await run(adapter, { contract: { session_id, project }, history });
+      expect(receipt.terminal_state).toBe("succeeded");
+      expect(server.player.requests).toHaveLength(1);
+      const sent = server.player.requests[0]?.request.messages ?? [];
+      expect(whyNotWhole(sent)).toBeNull();
+      expect(JSON.stringify(sent)).not.toContain("φάντασμα");
+      // Nobody went back here, and the call may have changed something.
+      const lost = sent.find(({ toolCallId }) => toolCallId === "w1");
+      expect(lost?.text).toContain("No result of this call");
+      expect(lost?.text).not.toContain("went back");
+    },
+    SLOW,
+  );
+
+  it("with a history that no provider takes ends before any request, with its receipt", async () => {
+    const first = await run((await replay("openai", turns())).adapter);
+    const events = await first.at.events();
+    const [answered] = payloads(events, "answer");
+    const open = await first.at.store.read(answered?.message as string[]);
+    const entry = events.flatMap(({ payload }) => (payload.entry_id ?? []) as string[]).at(-1);
+    const { session_id, project } = first.at.contract;
+    const history = { entry: entry ?? "", turn: 9, messages: [JSON.parse(open) as Message] };
+    const { adapter, server } = await replay("openai", [says(text("Ποτέ"))]);
+    const { receipt } = await run(adapter, { contract: { session_id, project }, history });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "context_failed" });
+    expect(server.player.requests).toHaveLength(0);
   });
 });

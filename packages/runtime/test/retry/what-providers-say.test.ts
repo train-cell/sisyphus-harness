@@ -169,3 +169,12 @@ describe("a word of the provider about asking again", () => {
     },
   );
 });
+
+it.each(["openai", "openai-responses", "anthropic"] as const)(
+  "half a sign in its words is the picture of one, because the record takes none, through %s",
+  async (dialect) => {
+    const message = `Όχι ${String.fromCharCode(0xd83d)}`;
+    const { said } = await madeOf(dialect, 400, { type: "invalid_request_error", message });
+    expect(said).toBe("Όχι \ufffd");
+  },
+);

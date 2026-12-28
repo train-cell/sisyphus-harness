@@ -118,6 +118,7 @@ export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
+  Beside,
   CheckAnswer,
   CheckResult,
   CheckRunner,

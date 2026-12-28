@@ -39,6 +39,8 @@ export interface Given {
   readonly note: (text: string) => void;
   /** Who does it, and why. */
   readonly tell: (text: string) => void;
+  /** Does something for which a person can wait too long: Esc ends it. */
+  readonly stoppable: <T>(act: (stop: AbortSignal) => Promise<T>) => Promise<T>;
   /** Gets a new copy ready with the command of the person. False: there is none. */
   readonly ready: (copy: Copy, places: Places) => Promise<boolean>;
 }
@@ -72,7 +74,9 @@ export async function startNext(given: Given): Promise<Next | null> {
     const { repo_root } = await system.call("ledger.session_get", { session_id: sessionId });
     const from = project.ref.root;
     const name = shortId({ run_id: runId });
-    const full = await fullCopy({ appHome, env }, project, name, repo_root ?? from);
+    const full = await given.stoppable((signal) =>
+      fullCopy({ appHome, env, signal, tell: note }, project, name, repo_root ?? from),
+    );
     copy = {
       from,
       made: full.copy,

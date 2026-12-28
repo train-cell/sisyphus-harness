@@ -4,7 +4,7 @@
  * brings in is of somebody else. The program reads the files and asks git. Nothing leaves this computer here.
  */
 import { stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type GitRunner, gitIn } from "@harness/context";
 import { isPrivateFile } from "@harness/importers";
 import { lookAt } from "../look-at.ts";
@@ -33,21 +33,29 @@ export interface Looked {
   readonly left: readonly { readonly mark: Placed; readonly why: string }[];
 }
 
-/** What a task of ours has written, so that no mark in it counts. `isUnsure`: it may have written more than its record names. */
+/** What tasks have written, so that no mark in it counts. `isUnsure`: they may have written more than their records name. */
 export interface Ours {
   readonly paths: ReadonlySet<string>;
   readonly isUnsure: boolean;
 }
 
+/** Of a task that this program has not begun, for example in another terminal. `since`: when the last look began, in milliseconds. */
+export type Others = (since: number) => Promise<Ours>;
+export const NOTHING: Ours = { paths: new Set(), isUnsure: false };
+
 export class MarkedFiles {
   readonly #root: string;
   readonly #git: GitRunner;
-  /** How often each mark stood in each file at the last look. */
-  #seen: ReadonlyMap<string, number> = new Map();
+  /** How often each mark stood in each file when it was last there to be read. */
+  #seen: ReadonlyMap<string, ReadonlyMap<string, number>> = new Map();
   /** The keys of the notes that the person has written since the beginning. */
   #told: ReadonlySet<string> = new Set();
   /** When the last look began. */
   #since = Number.POSITIVE_INFINITY;
+  #changed = 0;
+  /** Where git keeps the list of the stashes, and how it was at the last look. */
+  #stashLog: string | null = null;
+  #stash: string | null = null;
 
   private constructor(root: string) {
     this.#root = root;
@@ -61,21 +69,38 @@ export class MarkedFiles {
     return files;
   }
 
-  async look(ours: Ours = { paths: new Set(), isUnsure: false }): Promise<Looked> {
+  /** How many files are changed when they are too many to look at all of them, or null. */
+  get tooMany(): number | null {
+    return this.#changed > MOST_FILES ? this.#changed : null;
+  }
+
+  async look(ours = NOTHING, others: Others = async () => NOTHING): Promise<Looked> {
     const since = this.#since;
     this.#since = Date.now();
     const changes = await ownChanges(this.#git, { kind: "diff", base: null, paths: [] });
+    this.#changed = changes.known.length + changes.fresh.length;
     const names = [...changes.known, ...changes.fresh].sort().slice(0, MOST_FILES);
-    const now = new Map<string, number>();
+    const isStashed = await this.#isStashed();
+    const seen = await this.#awayFrom(names);
+    const away = new Set(seen.keys());
     const fresh: Placed[] = [];
     const notes: Placed[] = [];
     const told = new Set<string>();
     const left: { mark: Placed; why: string }[] = [];
+    let theirs: Ours | null = null;
     for (const path of names) {
       const found = await inFolder(this.#root, path, MOST_BYTES);
-      if (found.kind !== "file") continue;
+      const before = this.#seen.get(path);
+      if (found.kind !== "file") {
+        // A file that is away in this moment comes back with its old marks: an editor puts a new one in its place.
+        if (before !== undefined) seen.set(path, before);
+        away.add(path);
+        continue;
+      }
       const marks = marksIn(found.bytes.toString("utf8"));
       if (marks.length === 0) continue;
+      const now = new Map<string, number>();
+      seen.set(path, now);
       const known = await this.#knownToGit(path);
       const savedAt = await stat(join(this.#root, path)).then(
         ({ mtimeMs }) => mtimeMs,
@@ -83,10 +108,11 @@ export class MarkedFiles {
         () => 0,
       );
       for (const mark of marks) {
-        const key = `${path}\n${keyOf(mark)}`;
-        const count = (now.get(key) ?? 0) + 1;
-        now.set(key, count);
-        const isOld = count <= (this.#seen.get(key) ?? 0) || count <= (known.get(keyOf(mark)) ?? 0);
+        const own = keyOf(mark);
+        const key = `${path}\n${own}`;
+        const count = (now.get(own) ?? 0) + 1;
+        now.set(own, count);
+        const isOld = count <= (before?.get(own) ?? 0) || count <= (known.get(own) ?? 0);
         const placed = { ...mark, path };
         if (this.#told.has(key)) {
           told.add(key);
@@ -94,13 +120,20 @@ export class MarkedFiles {
           continue;
         }
         if (isOld || savedAt < since) continue;
+        theirs ??= await others(since);
         const why = isPrivateFile(path)
           ? "the file may hold keys"
           : ours.paths.has(path)
             ? "the task has written this file"
-            : ours.isUnsure
-              ? "nobody knows whether the task has written it"
-              : null;
+            : theirs.paths.has(path)
+              ? "another task has written this file"
+              : isStashed
+                ? "a stash has changed, so it may be from before"
+                : ours.isUnsure
+                  ? "nobody knows whether the task has written it"
+                  : theirs.isUnsure
+                    ? "nobody knows whether another task has written it"
+                    : null;
         if (why !== null) left.push({ mark: placed, why });
         else if (mark.kind !== "note") fresh.push(placed);
         else {
@@ -109,7 +142,8 @@ export class MarkedFiles {
         }
       }
     }
-    this.#seen = now;
+    this.#seen = seen;
+    for (const key of this.#told) if (away.has(key.slice(0, key.indexOf("\n")))) told.add(key);
     const isNew = fresh.length > 0 || told.size > this.#told.size;
     if (isNew && (await this.#isUnfinished())) {
       const why = "a merge or a rebase is not finished, so it may be of somebody else";
@@ -119,12 +153,31 @@ export class MarkedFiles {
     return { fresh, notes, left };
   }
 
-  /** The marks of the last commit, and of what is staged: a merge or a stash brings a file in there first, before a person has touched it. */
+  /** The marks of the files that are gone, as git sees it too. One that is there and not changed any more has only what its commit has. */
+  async #awayFrom(names: readonly string[]): Promise<Map<string, ReadonlyMap<string, number>>> {
+    const away = new Map<string, ReadonlyMap<string, number>>();
+    const changed = new Set(names);
+    for (const [path, marks] of this.#seen)
+      if (!changed.has(path) && (await lookAt(join(this.#root, path))) === null)
+        away.set(path, marks);
+    return away;
+  }
+
+  /** Whether somebody has put a stash away or taken one out since the last look. What it brings is from before. */
+  async #isStashed(): Promise<boolean> {
+    this.#stashLog ??= (await this.#git(["rev-parse", "--git-path", "logs/refs/stash"])).trim();
+    const log = await lookAt(resolve(this.#root, this.#stashLog));
+    const [before, now] = [this.#stash, log === null ? "none" : `${log.mtimeMs} ${log.size}`];
+    this.#stash = now;
+    return before !== null && before !== now;
+  }
+
+  /** The marks of the last commit, of what is staged and of the last stash: a merge brings a file in there first, before a person has touched it. */
   async #knownToGit(path: string): Promise<ReadonlyMap<string, number>> {
     const most = new Map<string, number>();
-    for (const at of ["HEAD:./", ":./"]) {
+    for (const at of ["HEAD:./", ":./", "refs/stash:./", "refs/stash^3:./"]) {
       const text = await this.#git(["cat-file", "blob", `${at}${path}`]).catch(
-        // intentionally ignored: a new file is in neither of them, and before the first commit there is no HEAD
+        // intentionally ignored: a new file is in none of them, and before the first commit there is no HEAD
         () => "",
       );
       const counts = new Map<string, number>();

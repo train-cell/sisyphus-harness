@@ -56,6 +56,9 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     const results = payloads(events, "tool_result");
     expect(results.map((result) => result.ok)).toEqual([false, false, true]);
     expect(results.slice(0, 2).map((result) => result.code)).toContain(code);
+    // The person does not read that the good call had the mistake of the other one.
+    if (!["ERR_CALL_ID_DUPLICATE", "ERR_ANSWER_LENGTH"].includes(code))
+      expect(results[0]?.code).toBe("ERR_ANSWER_REFUSED");
     expect(payloads(events, "tool_start")).toHaveLength(1);
     expect(payloads(events, "answer")[0]?.refused).toBe(code);
     const told = server.player.requests[1]?.request.messages.slice(-2) ?? [];

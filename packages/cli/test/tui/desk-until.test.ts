@@ -59,6 +59,39 @@ describe("/until", () => {
     expect(at.lines.at(-1)).toContain("the next task has no condition of its own");
   });
 
+  it("takes one condition after the other, and shows how each of them stands", async () => {
+    const done = says(text("Έτοιμο."));
+    await twoModels(shop, [writes("one.md", "x\n"), done, writes("two.md", "x\n"), done], []);
+    const at = await opened();
+    await at.desk.submit("/mode accept-edits");
+    await at.desk.submit("/until one.md exists");
+    await at.desk.submit("/until και υπάρχει two.md");
+    expect(at.lines.at(-1)).toBe(
+      "note: the next task that you begin here is done when: one.md exists; and υπάρχει two.md",
+    );
+    const states: string[] = [];
+    const { view } = at;
+    const draw = view.onChange;
+    // The person asks after the first look, when the second file is still missing.
+    view.onChange = () => {
+      draw();
+      if (view.checked.size !== 2 || states.length > 0) return;
+      states.push("asked");
+      void at.desk.submit("/until").then(() => states.push(at.of("page").at(-1)?.text ?? ""));
+    };
+    await at.desk.submit("Γράψε δύο αρχεία");
+    expect(at.lines).toContain("receipt: succeeded");
+    expect(states[1]).toBe(
+      "1. holds: one.md is there\n2. does not hold: two.md is there\n   It is not there.\n1 of 2 hold. The task is done when all of them do.",
+    );
+    await at.desk.submit("/until");
+    expect(at.of("page").at(-1)?.text).toContain("2 of 2 hold.");
+    expect(at.lines.at(-1)).toContain("the next task has no condition of its own");
+    // Without one before it, "and" is a word like any other.
+    await at.desk.submit("/until and it is clear");
+    expect(at.desk.choices.until).toBe("and it is clear");
+  });
+
   it("stays with the words when nothing could begin, and can be taken back", async () => {
     await twoModels(shop, [], []);
     const at = await opened();

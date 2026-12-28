@@ -93,7 +93,7 @@ export const run: Command = {
     "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
     "no-check": { type: "boolean" },
-    until: { type: "string" },
+    until: { type: "string", multiple: true },
     goal: { type: "string" },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
@@ -385,7 +385,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const tree = before?.tree ?? brought?.tree;
   const made = needsCopy
     ? await fullCopy(
-        { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+        { appHome: kernel.appHome, env: io.env, signal: io.interrupted, tell: note },
         kept,
         shortId({ run_id }),
         home,
@@ -491,6 +491,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
+    ...(invocation.assigned?.asksNobody === true ? { asksNobody: true } : {}),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)

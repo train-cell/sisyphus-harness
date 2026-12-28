@@ -1,5 +1,6 @@
 /** `sessions import FILE`: a conversation of another computer, brought in as words (f-more §8). Two real homes with a kernel each; the model is played. */
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { Workshop, writes } from "./support/workshop.ts";
@@ -116,6 +117,9 @@ describe("sessions import", { timeout: 60_000 }, () => {
     await here.scene([done("Κανείς δεν ρωτά.")]);
     expect((await bring(talk(task("Φτιάξε το μενού", "Έγινε.")))).exit).toBe(0);
     expect((await here.cli(["sessions"])).out).toContain("Φτιάξε το μενού");
+    // The same file once more, or another one that begins like it.
+    expect((await bring(talk(task("Φτιάξε το μενού", "Έγινε.")))).exit).toBe(0);
+    expect((await here.cli(["sessions"])).out).toMatch(/Φτιάξε το μενού \(\d\)/u);
     const named = await bring(talk(task("Φτιάξε το μενού", "Έγινε.")), "--name", "Από το γραφείο");
     expect(named.exit, named.err).toBe(0);
     expect(named.out).toContain("run --session");
@@ -145,6 +149,48 @@ describe("sessions import", { timeout: 60_000 }, () => {
     expect(asked.match(/<\/conversation>/gu)).toHaveLength(1);
     expect(asked).not.toContain(key);
     expect(asked).not.toContain("[2J");
+  });
+
+  it("shows no key in the list either, when the first words have one", async () => {
+    await here.scene([done("Κανείς δεν ρωτά.")]);
+    const key = `sk-proj-${"Cd4".repeat(16)}`;
+    const said = await bring(talk(task(`Με το ${key} κάνε`, "Έγινε.")), "--json");
+    const { session_id } = said.json() as Brought;
+    const row = (await here.cli(["sessions"])).out;
+    expect(row).toContain("Με το");
+    expect(row).not.toContain("Cd4");
+    const name = readFileSync(join(here.at.home, "config", "names", session_id), "utf8");
+    expect(name).not.toContain("Cd4");
+  });
+
+  it("brings half a sign as the picture of one, also where a long task is cut in the middle of a sign", async () => {
+    const server = await here.scene([done("Ναι."), done("Ναι.")]);
+    const before = (await sessionsHere()).length;
+    const half = String.fromCharCode(0xd83d);
+    const odd = await bring(talk(task(`Μισό ${half}`, `Έγινε ${half}`)), "--json");
+    expect(odd.exit, odd.err).toBe(0);
+    const ends = ["ΤΕΛΟΣ", "ΤΕΛΟΣ."];
+    for (const end of ends) {
+      const long = await bring(talk(task("Μεγάλο", `${"😀".repeat(40_000)}${end}`)), "--json");
+      expect(long.exit, long.err).toBe(0);
+      const { session_id } = long.json() as Brought;
+      expect((await here.cli(["run", "--session", session_id, "Λοιπόν;"])).exit).toBe(0);
+    }
+    expect(await sessionsHere()).toHaveLength(before + 3);
+    expect(JSON.stringify(server.player.requests[0]?.request)).toContain("ΤΕΛΟΣ");
+  });
+
+  it("takes a file with one very long answer, and one with very many tasks", async () => {
+    await here.scene([done("Κανείς δεν ρωτά.")]);
+    const one = await bring(talk(task("Μεγάλο", `${"λόγια ".repeat(2_000_000)}ΤΕΛΟΣ`)), "--json");
+    expect(one.exit, one.err).toBe(0);
+    const many = Array.from({ length: 30_000 }, (_, at) => task(`task-${at}.`, "ναι ".repeat(50)));
+    const began = performance.now();
+    const said = await bring(talk(...many), "--json");
+    expect(said.exit, said.err).toBe(0);
+    expect(performance.now() - began).toBeLessThan(15_000);
+    const { tasks, left_out } = said.json() as Brought;
+    expect(tasks + left_out).toBe(30_000);
   });
 
   it("takes the newest tasks of a long one, and says how many stayed out", async () => {

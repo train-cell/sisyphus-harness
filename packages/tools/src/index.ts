@@ -45,7 +45,7 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
-export { type AskDesk, type AskedWords, askTool } from "./own/ask.ts";
+export { type AskDesk, type AskEnd, type AskedWords, askTool } from "./own/ask.ts";
 export {
   type BrowserDesk,
   browserTool,
@@ -55,7 +55,13 @@ export {
   type PictureSize,
   type ReadPage,
 } from "./own/browser.ts";
-export { HELPER_MS, type Helped, type HelperDesk, helperTool } from "./own/helper.ts";
+export {
+  HELPER_MS,
+  type Helped,
+  type HelperDesk,
+  helpedText,
+  helperTool,
+} from "./own/helper.ts";
 export type { MemoryDesk } from "./own/memory.ts";
 export { type NoteDesk, noteTool } from "./own/note.ts";
 export { pastTool } from "./own/past.ts";

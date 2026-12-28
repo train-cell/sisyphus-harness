@@ -129,7 +129,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         },
         stop,
       ),
-    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, note }),
+    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, env, note }),
     hands: ({ until }) => {
       hands = new KernelHands({
         around: {
@@ -169,7 +169,7 @@ async function stageOf(
   system: System,
   run: Run,
   way: WayChoice["way"] | null,
-  { appHome, note }: Pick<WorkOptions, "appHome" | "note">,
+  { appHome, env, note }: Pick<WorkOptions, "appHome" | "note"> & Pick<LeadOptions, "env">,
 ) {
   const { session_id, contract } = run;
   const { root } = contract.project;
@@ -178,7 +178,7 @@ async function stageOf(
   const isOurs =
     worktree_path === root && repo_root !== root && git_branch?.startsWith(`${BRAND.command}/`);
   if (isOurs === true && git_branch !== null && repo_root !== null)
-    return new Stage(root, git_branch, fillerFor(appHome, repo_root, note));
+    return new Stage(root, git_branch, fillerFor({ appHome, env, note }, repo_root));
   if (way !== null && needsParts(way))
     throw new NotAvailable(
       "parts of a task come together in a copy of the project, and there is none",
