@@ -12,7 +12,8 @@ export interface Kit {
 }
 
 const EN = {
-  noWriter: `say with --writer FILE which model writes the tool. \`${run} grow --help\` shows what stands in that file`,
+  twoWriters:
+    "--writer FILE names a program of its own, so --model, --yes and --max-cost say nothing beside it",
   stopped:
     "stopped. Nothing is in use, and nothing is lost: the same command goes on where it was. An answer that the model was still writing is asked for again, once",
   brokeOff: (why: string) => `the work broke off: ${why}`,
@@ -31,7 +32,8 @@ const EN = {
 };
 
 const EL: typeof EN = {
-  noWriter: `πες με --writer FILE ποιο μοντέλο γράφει το εργαλείο. Τι έχει μέσα αυτό το αρχείο το δείχνει το \`${run} grow --help\``,
+  twoWriters:
+    "το --writer FILE δίνει δικό του πρόγραμμα, οπότε τα --model, --yes και --max-cost δεν λένε τίποτα δίπλα του",
   stopped:
     "σταμάτησε. Τίποτα δεν μπήκε σε χρήση και τίποτα δεν χάθηκε: η ίδια εντολή συνεχίζει από εκεί που έμεινε. Αν το μοντέλο έγραφε ακόμη, ρωτιέται άλλη μία φορά",
   brokeOff: (why) => `η δουλειά διακόπηκε: ${why}`,

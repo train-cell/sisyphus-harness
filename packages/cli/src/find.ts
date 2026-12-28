@@ -76,6 +76,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["doctor", () => import("./commands/doctor.ts")],
   ["demo", () => import("./commands/demo.ts")],
   ["evolve critic", () => import("./commands/critic.ts")],
+  ["evolve writer", () => import("./commands/writer.ts")],
   ["grow", () => import("./grow/grow.ts")],
 ];
 

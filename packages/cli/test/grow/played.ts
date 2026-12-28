@@ -3,7 +3,7 @@
  * stands in: the model that writes the tool, which is outside of us. It is a program that answers a pack, the same one as in the Python tests
  * (`grow_support.py`). The kernel, the store, the kit and the sandbox that judge the pack are the real ones.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
@@ -37,9 +37,13 @@ const WRITERS = { answers: ANSWERS, wordy: WORDY, waits: WAITS };
 const MEASURE = `${HERE}from harness_protocol.client import KernelClient
 from harness_evolve.propose.writer import Model
 from tests.harness_evolve.propose.propose_support import measured_in
-home = Path(sys.argv[1])
+home, named = Path(sys.argv[1]), json.loads(sys.argv[2])
 with KernelClient.connect(home, "system") as system:
-    measured_in(system, home, Model("local", "small", "rev-1"), "able", (12, 12, 12))
+    measured_in(system, home, Model(**named), "able", (12, 12, 12))
+`;
+/** The pack as a model writes it. */
+const PACK = `${HERE}from tests.harness_evolve.grow.grow_support import played_answer
+print(played_answer()["text"])
 `;
 
 /** The file for `--writer`. `place` is where the played model keeps what it was asked, or its process ID. */
@@ -51,8 +55,11 @@ export function writerIn(shop: Workshop, kind: keyof typeof WRITERS, place: stri
   return file;
 }
 
-export async function measured(shop: Workshop): Promise<void> {
-  const program = spawn(PYTHON, ["-c", MEASURE, shop.at.home], { cwd: REPO, stdio: "pipe" });
+const SMALL = { provider_id: "local", model_id: "small", version: "rev-1" };
+
+export async function measured(shop: Workshop, model: object = SMALL): Promise<void> {
+  const words = ["-c", MEASURE, shop.at.home, JSON.stringify(model)];
+  const program = spawn(PYTHON, words, { cwd: REPO, stdio: "pipe" });
   let err = "";
   program.stderr.setEncoding("utf8").on("data", (piece: string) => {
     err += piece;
@@ -60,6 +67,9 @@ export async function measured(shop: Workshop): Promise<void> {
   const code = await new Promise((done) => program.once("close", done));
   expect(code, err).toBe(0);
 }
+
+export const packText = (): string =>
+  execFileSync(PYTHON, ["-c", PACK], { cwd: REPO, encoding: "utf8" }).trim();
 
 /** Growing is on, as the owner switches it on. */
 export async function growing(shop: Workshop): Promise<void> {

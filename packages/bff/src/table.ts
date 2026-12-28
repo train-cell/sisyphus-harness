@@ -114,8 +114,6 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
   };
 };
 
-const KERNEL_NO = (what: string): string => `the kernel has no method for ${what}`;
-
 /** Why a port that a route needs is not there. The command that starts the server gives it. */
 export const NEEDS: Readonly<Record<Need, string>> = {
   system:
@@ -625,15 +623,18 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     scope: "person",
-    body: ["command_id", "capability"],
+    body: ["command_id", "capability", "language", "is_new", "stop"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("growth; a person starts it with the command `grow`"),
+    answer:
+      "{ growing: Growing | null }: the tool whose making has begun, or the one that is under way already; its steps and its end stand in `GET /evolve/gaps`. An empty `capability` looks for a tool that was missing again and again. With `stop` the work ends. What is made waits for its trial and for a yes",
+    needs: ["site"],
+    via: ["ability.level", "promotion.propose", "promotion.check_part"],
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
     scope: "person",
-    answer: "{ items: GapCount[] }",
+    answer:
+      "{ items: GapCount[], growing: Growing | null }: the tool that is being made for this page, or the last one",
     needs: ["system"],
     via: ["ledger.query_gaps"],
   }),
