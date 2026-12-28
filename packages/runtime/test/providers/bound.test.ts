@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { SessionTrees } from "../../src/interaction/tree.ts";
 import type { ContextDoor } from "../../src/loop/ports.ts";
 import { anthropicCompatible } from "../../src/providers/adapter.ts";
-import { boundTo } from "../../src/providers/bound.ts";
+import { boundTo, withBoundThinking } from "../../src/providers/bound.ts";
 import type { Carried } from "../../src/providers/transport.ts";
 import type { ProviderAdapter } from "../../src/providers/types.ts";
 import { claudeServer, type Step, thinkingIn } from "../support/claude-server.ts";
@@ -182,6 +182,68 @@ describe("thinking of a model that binds it to its conversation", () => {
     expect(message.stopReason).toBe("stop");
     expect(server.seen.map(thinkingIn)).toEqual([[]]);
     expect(server.seen[0]?.body).toContain("Από πριν.");
+  });
+
+  // Thinking that nobody can bind is kept, hidden thinking of another conversation is not sent, and a message that has nothing left goes out.
+  it("keeps thinking that has no signature, since nobody can bind it", () => {
+    const messages = [
+      { role: "assistant", content: [{ type: "thinking", thinking: "σκέψη", signature: "" }] },
+    ];
+    expect(withBoundThinking({ messages }, []).body.messages).toEqual(messages);
+  });
+
+  it("does not send hidden thinking that this conversation did not make", () => {
+    const hidden = "δεδομένα-κρυπτογραφημένα";
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          { type: "redacted_thinking", data: hidden },
+          { type: "text", text: "ans" },
+        ],
+      },
+    ];
+    const sent = JSON.stringify(withBoundThinking({ messages }, []).body.messages);
+    expect(sent).not.toContain(hidden);
+    expect(sent).toContain("ans");
+  });
+
+  it("leaves out a message that has nothing left once its thinking is left out", () => {
+    const messages = [
+      { role: "assistant", content: [{ type: "thinking", thinking: "σκέψη", signature: "Ζ" }] },
+    ];
+    expect(withBoundThinking({ messages }, []).body.messages).toEqual([]);
+  });
+
+  it("does not send thinking behind a message of another speaker that has the same words", () => {
+    const before = withBoundThinking({ messages: [{ role: "user", content: "x" }] }, []).stoodBefore;
+    const conversation = [
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "σκέψη", thinkingSignature: "S", stoodBefore: before },
+          { type: "text", text: "ans" },
+        ],
+      },
+    ] as unknown as Message[];
+    const asked = withBoundThinking(
+      {
+        messages: [
+          { role: "assistant", content: "x" },
+          {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "σκέψη", signature: "S" },
+              { type: "text", text: "ans" },
+            ],
+          },
+        ],
+      },
+      conversation,
+    );
+    const sent = JSON.stringify(asked.body.messages);
+    expect(sent).not.toContain("σκέψη");
+    expect(sent).toContain("ans");
   });
 });
 
