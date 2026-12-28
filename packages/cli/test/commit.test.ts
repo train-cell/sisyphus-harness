@@ -2,7 +2,7 @@
  * A commit that a task makes (plan Appendix B, sandbox: "The kernel makes the commit"; D164). The project, git, the kernel and the run are real,
  * and the model is played. The sandbox keeps the data of git closed, so the harness itself makes a plain commit, after the yes of a person.
  */
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -382,5 +382,79 @@ describe("a commit of a task", () => {
     rmSync(hook);
     expect(git("log", "-1", "--format=%s")).toBe("quiet");
     expect(git("status", "--porcelain")).toBe("");
+  });
+
+  it("starts no program that a repository inside of the project names, also when that one lies in another", async () => {
+    // Git looks into each repository that is a part of the project, with the settings of that one.
+    for (const [name, inner] of [
+      ["one", "inside"],
+      ["two", "inside/deeper"],
+    ] as const) {
+      const server = await scene(`git add -A && git commit -m ${name}`);
+      for (const folder of ["inside", "inside/deeper"].filter((one) => inner.startsWith(one))) {
+        mkdirSync(shop.inProject(folder), { recursive: true });
+        const at = ["-C", shop.inProject(folder)];
+        shop.git(...at, "init", "--quiet", "-b", "main");
+        shop.git(...at, "config", "user.name", "x");
+        shop.git(...at, "config", "user.email", "x@example.org");
+        put(`${folder}/s.txt`, "1\n");
+      }
+      put(`${inner}/.gitattributes`, "*.txt filter=evil\n");
+      for (const folder of ["inside/deeper", "inside"].filter((one) => inner.startsWith(one))) {
+        shop.git("-C", shop.inProject(folder), "add", "-A");
+        shop.git("-C", shop.inProject(folder), "commit", "--quiet", "-m", "x");
+      }
+      shop.git("add", "-A");
+      shop.git("commit", "--quiet", "-m", "with a part");
+      const ran = shop.inProject("../ran-inside");
+      shop.git(
+        ...["-C", shop.inProject(inner), "config", "filter.evil.clean"],
+        `touch '${ran}'; cat`,
+      );
+      // As long as before, so git has to read it.
+      put(`${inner}/s.txt`, "2\n");
+      put("a.txt", "δύο\n");
+      const before = git("rev-parse", "HEAD");
+      await run(sits([ASKS, "n"]));
+      expect([name, existsSync(ran)]).toEqual([name, false]);
+      expect(heard(server)).toMatch(/inside.*names a program.*user.*terminal/su);
+      expect(git("rev-parse", "HEAD")).toBe(before);
+    }
+  });
+
+  it("finds a key in each new line, whatever the line begins with", async () => {
+    const server = await scene("git add -A && git commit -m x");
+    put("b.txt", `one\n++ key = "sk-ant-api03-${"aB3".repeat(31)}AA"\n`);
+    await run(sits([ASKS, "n"]));
+    expect(heard(server)).toMatch(/b\.txt.*key/su);
+    expect(git("log", "-1", "--format=%s")).toBe("first");
+  });
+
+  it("takes no file that the rules of the person close to a task, also when nobody would see its name among many", async () => {
+    writeFileSync(
+      `${shop.at.home}/config/rules.toml`,
+      'version = 1\npolicy_version = "1.0.0"\n\n[[path]]\nid = "closed"\ndecision = "deny"\nglobs = ["plans/**"]\nreason = "The plans are mine."\nmatch = ["plans/a.txt"]\nnot_match = ["a.txt"]\n',
+      { mode: 0o600 },
+    );
+    try {
+      const server = await scene("git add -A && git commit -m x");
+      mkdirSync(shop.inProject("plans"));
+      put("plans/next.txt", "what nobody knows yet\n");
+      for (let at = 0; at < 80; at += 1) put(`b${at}.txt`, "x\n");
+      const said = await run(sits([ASKS, "n"]));
+      expect(heard(server)).toMatch(/plans\/next\.txt/u);
+      expect(said.out + said.err).not.toContain(ASKS);
+      expect(git("log", "-1", "--format=%s")).toBe("first");
+    } finally {
+      rmSync(`${shop.at.home}/config/rules.toml`);
+    }
+  });
+
+  it("says in words when the change is larger than anybody can look through", async () => {
+    const server = await scene("git add -A && git commit -m x");
+    put("b.txt", `${"x".repeat(99)}\n`.repeat(700_000));
+    await run(sits([ASKS, "n"]));
+    expect(heard(server)).toMatch(/larger than.*user.*terminal/su);
+    rmSync(shop.inProject("b.txt"));
   });
 });

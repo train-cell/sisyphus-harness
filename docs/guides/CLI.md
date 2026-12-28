@@ -63,7 +63,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, and names each request that read less from the provider's cache than the one before it, with what changed in front of it. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
@@ -528,7 +528,7 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
 ### A commit by a task
 
 Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
-branch, each file with `A` for new, `M` for changed and `D` for deleted, and how many lines come and go. Your yes counts for exactly this content. When a file
+branch, each file with `A` for new, `M` for changed and `D` for deleted (the first 60, and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
 changes while the question stands there, nothing is committed.
 
 The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
@@ -541,9 +541,10 @@ These are for you, at your own terminal, and the task is told so and gives you t
 
 - a project that looks at each commit with a program of its own (`pre-commit`, `commit-msg`): the harness starts no program of a project outside of the
   sandbox, and it does not leave such a check out in silence
-- signed commits, and files that go through a filter that only this repository names
+- signed commits, and files that go through a filter that only this repository names, or that a repository inside of it names
 - the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
 - a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key
+- a file that a rule of yours keeps from the model, because the history would show it, and a change larger than 64 MB
 - `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
 
 A `post-commit` program of the project does not run after such a commit, and the task says so. With `--mode worktree` the commit goes to the branch of the

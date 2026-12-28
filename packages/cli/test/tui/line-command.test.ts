@@ -116,6 +116,12 @@ describe("the command", () => {
     expect(lines[0]).toBe(`${home} [] [el_GR.UTF-8]`);
   });
 
+  it("begins in no project either when the shell has an empty name for the home", async () => {
+    const { lines } = begins("pwd", { env: { HOME: "" } });
+    await until(() => lines.length > 0);
+    expect(lines[0]).not.toBe(process.cwd());
+  });
+
   it("one that hangs is ended with everything that it has begun, and is told once", async () => {
     const { lines, faults } = begins(`(sleep 4; touch "$HOME/late") & sleep 60`, {
       patienceMs: 300,

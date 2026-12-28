@@ -43,6 +43,10 @@ const SAFE = [
 /** Git asks these before a commit, and one of them can say no. */
 const BEFORE = ["pre-commit", "prepare-commit-msg", "commit-msg", "reference-transaction"];
 const AFTER = ["post-commit"];
+/** The settings that name a program through which git sends a file on its way into the index. */
+const FILTER_NAMES = "^filter\\..*\\.(clean|process)$";
+/** A repository in a repository, and so on. Nobody has so many. */
+const MOST_DEEP = 10;
 /** Each of these files says that something has begun which a commit would end in its own way. */
 const BEGUN: Readonly<Record<string, string>> = {
   MERGE_HEAD: "a merge",
@@ -119,6 +123,7 @@ export class GitCommits implements CommitHands {
       };
       await mkdir(more.GIT_OBJECT_DIRECTORY);
       await copied(index, more.GIT_INDEX_FILE);
+      await this.#inside(signal, this.#root, "", 0);
       const there = this.#git(signal, more);
       const tree = await this.#staged(there, plan, folder);
       return {
@@ -137,6 +142,7 @@ export class GitCommits implements CommitHands {
     const on = (await quiet(git(["symbolic-ref", "--quiet", "--short", "HEAD"])))?.trim();
     if (on !== branch || (now ?? null) !== head)
       throw refusedCommit(`${branch} has changed since the question, so nothing was committed`);
+    await this.#inside(signal, this.#root, "", 0);
     if ((await this.#staged(git, plan, folder)) !== tree)
       throw refusedCommit(
         "the files have changed since the question, so nothing was committed. They are staged now, as git add leaves them",
@@ -198,6 +204,33 @@ export class GitCommits implements CommitHands {
     return resolve(top, named);
   }
 
+  /**
+   * `git add` looks into every repository that is a part of this one, with the settings of that one, and `gitIn` switches off the filters of the
+   * project alone. So one whose own settings name a filter is for the person.
+   */
+  async #inside(signal: AbortSignal, root: string, name: string, depth: number): Promise<void> {
+    const git = gitIn(root, { signal, timeout: PATIENCE_MS });
+    if (name !== "") {
+      const said = await quiet(
+        git(["config", "--show-scope", "--name-only", "--get-regexp", FILTER_NAMES]),
+      );
+      if ((said ?? "").split("\n").some((line) => /^(?:local|worktree)\t/u.test(line)))
+        throw byHand(
+          `the repository in ${oneLine(name, 200)} names a program that git would start`,
+        );
+    }
+    const listed = (await git(["ls-files", "--stage", "-z"])).split("\0");
+    for (const line of listed) {
+      if (!line.startsWith("160000 ")) continue;
+      const path = line.slice(line.indexOf("\t") + 1);
+      const inner = join(root, path);
+      if (!(await isThere(join(inner, ".git")))) continue;
+      const full = name === "" ? path : `${name}/${path}`;
+      if (depth === MOST_DEEP) throw byHand(`${oneLine(full, 200)} lies in too many repositories`);
+      await this.#inside(signal, inner, full, depth + 1);
+    }
+  }
+
   /** Does what the plan says to the index of `git`, and gives the digest of all of it. */
   async #staged(git: GitRunner, { adds }: CommitPlan, folder: string): Promise<string> {
     for (const one of adds) {
@@ -230,7 +263,7 @@ export class GitCommits implements CommitHands {
     git: GitRunner,
     head: string | null,
     tree: string,
-  ): Promise<Pick<CommitLook, "files" | "added" | "removed">> {
+  ): Promise<Pick<CommitLook, "files" | "reads" | "added" | "removed">> {
     const base = head ?? (await git(["hash-object", "-t", "tree", "/dev/null"])).trim();
     const diff = ["diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"];
     const parts = (await git([...diff, "--name-status", base, tree])).split("\0");
@@ -252,21 +285,23 @@ export class GitCommits implements CommitHands {
       kept.map(({ path }) => path),
     );
     const [added, removed] = sizeIn(await git([...diff, "--numstat", base, tree]));
-    const patch = await git([
-      ...diff.filter((word) => word !== "-z"),
-      "-p",
-      "-U0",
-      "--no-color",
-      base,
-      tree,
-    ]);
+    const lines = [...diff.filter((word) => word !== "-z"), "-p", "-U0", "--no-color"];
+    const patch = await git([...lines, base, tree]).catch((error: unknown) => {
+      if ((error as { code?: unknown }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
+      throw byHand("this change is larger than 64 MB, and the harness looks for keys in all of it");
+    });
     const named = keyIn(patch);
     if (named !== null)
       throw refusedCommit(
         `something in ${named} looks like a key, so the harness does not commit it`,
       );
+    // The names count from the top of the repository, and the project can be a folder in it. What else is staged there was staged by the person.
+    const prefix = (await git(["rev-parse", "--show-prefix"])).replace(/\n$/u, "");
     return {
       files: files.map(({ how, path }) => ({ how, path: oneLine(path, 300) })),
+      reads: kept.flatMap(({ path }) =>
+        path.startsWith(prefix) ? [join(this.#root, path.slice(prefix.length))] : [],
+      ),
       added,
       removed,
     };
@@ -275,13 +310,7 @@ export class GitCommits implements CommitHands {
   /** `gitIn` switches off the filters that the repository itself names. A file that needs one would be committed as it must not be. */
   async #filters(git: GitRunner, paths: readonly string[]): Promise<void> {
     const off = await quiet(
-      git([
-        "config",
-        "--show-scope",
-        "--name-only",
-        "--get-regexp",
-        "^filter\\..*\\.(clean|process)$",
-      ]),
+      git(["config", "--show-scope", "--name-only", "--get-regexp", FILTER_NAMES]),
     );
     const names = new Set(
       (off ?? "").split("\n").flatMap((line) => {
@@ -365,8 +394,11 @@ function sizeIn(numstat: string): [number, number] {
 function keyIn(patch: string): string | null {
   for (const part of patch.split(/^diff --git /mu).slice(1)) {
     const lines = part.split("\n");
-    const name = lines.find((line) => line.startsWith("+++ b/"))?.slice(6) ?? "one of the files";
-    const fresh = lines.filter((line) => line.startsWith("+") && !line.startsWith("+++ "));
+    // Before the first place stands what git says about the file, and behind it a line can begin with anything.
+    const from = lines.findIndex((line) => line.startsWith("@@ "));
+    const head = from < 0 ? lines : lines.slice(0, from);
+    const name = head.find((line) => line.startsWith("+++ b/"))?.slice(6) ?? "one of the files";
+    const fresh = from < 0 ? [] : lines.slice(from).filter((line) => line.startsWith("+"));
     const text = fresh.map((line) => line.slice(1)).join("\n");
     if (withoutCredentials(text).lines.length > 0) return oneLine(name.replace(/\t$/u, ""), 200);
   }

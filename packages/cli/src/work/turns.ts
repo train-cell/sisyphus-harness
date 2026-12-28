@@ -6,6 +6,7 @@ import type {
   MethodResults,
   RouteRecord,
 } from "@harness/protocol";
+import type { MadeFiles } from "@harness/tools";
 import { codeOf } from "../cause.ts";
 import type { Story } from "./story.ts";
 
@@ -25,6 +26,8 @@ export interface Told {
   readonly came_from?: CameFrom;
   /** Its program should be at work and is gone. Looked for by the same commands. */
   readonly is_lost?: boolean;
+  /** The files that it wrote. Looked for by the same commands. */
+  readonly made?: MadeFiles;
 }
 
 /** The same two words that each turn of its trace has. `origin_id` is null when the kernel does not list the run any more. */
