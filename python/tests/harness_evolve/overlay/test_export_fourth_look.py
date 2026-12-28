@@ -103,11 +103,25 @@ def test_a_name_is_found_wherever_a_long_line_is_cut(way: str, filler: str) -> N
     assert missed == []
 
 
+@pytest.mark.parametrize("space", [" ", ", "])
+def test_two_words_of_the_list_are_found_when_a_piece_ends_between_them(space: str) -> None:
+    """Neither of them says anything alone, and in HTML only a piece is read, never the line."""
+    first, second = ("".join(f"&#{ord(one)};" for one in word) for word in ("Γεράκι", "Θάλασσα"))
+    words = {"Γεράκι Θάλασσα": LISTED}
+    lengths = range(1995 - len(first), 2005, 3)
+    missed = [
+        length
+        for length in lengths
+        if not looked(f"{'x' * length}({first}{space}{second}) {SMALL * 8}", words)
+    ]
+    assert missed == []
+
+
 def test_a_name_over_the_long_tags_of_a_document_is_found() -> None:
     """A text program writes the look of each piece before it, also in the middle of a word."""
-    look = '</w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Times New Roman"/></w:rPr><w:t>' * 12
+    look = '</w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Times New Roman"/></w:rPr><w:t>' * 40
     line = f"<w:t>x</w:t>{'<w:p/>' * 400}<w:t>Παπαδό{look}πουλος</w:t>"
-    assert len(look) > 800
+    assert len(look) > 2_000
     assert [one.kind for one in looked(line)] == ["your full name"]
 
 
