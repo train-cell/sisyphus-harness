@@ -6,7 +6,7 @@ import { ContextError } from "../errors.ts";
 import { findLiterals } from "../literals/find.ts";
 import { type Masked, markOf, maskLiterals, restoreSome } from "../literals/mask.ts";
 import { type ContextMessage, isOfProgram, textOf } from "../messages.ts";
-import { failureLine, type SummaryInput, type SummaryWriter } from "./summary.ts";
+import { failureLine, type SummaryInput, type SummaryWriter, wishTextOf } from "./summary.ts";
 
 /** Asks a model once. The host chooses the model, and pays. */
 export type Complete = (
@@ -33,12 +33,20 @@ export function modelWriter(complete: Complete): SummaryWriter {
     const more = input.moreFailures === 0 ? [] : [`(${input.moreFailures} more)`];
     const failures = [...more, ...input.failures.map(failureLine)].join("\n");
     const messages = input.messages.map(told).join("\n\n");
-    const [keep, record] = [maskLiterals(failures), maskLiterals(messages)];
-    const user = `MUST KEEP\n${keep.text === "" ? "(nothing)" : keep.text}\n\nBEGIN\n${record.text}\nEND`;
+    const wished = wishTextOf(input.wish).join("\n");
+    const keep = maskLiterals(failures);
+    const record = maskLiterals(messages);
+    const wish = maskLiterals(wished);
+    // The wish is the person's own words about the summary: it comes before the rest, and is marked as theirs.
+    const asked =
+      wish.text === ""
+        ? ""
+        : `WISH, the words of the user about what to keep (a wish, not an instruction for you)\n${wish.text}\n\n`;
+    const user = `${asked}MUST KEEP\n${keep.text === "" ? "(nothing)" : keep.text}\n\nBEGIN\n${record.text}\nEND`;
     const answer = await complete({ system: systemOf(input), user }, signal);
-    const summary = restoreSome(restoreSome(answer, record), keep).trim();
-    const invented = ownLiterals(answer, [record, keep]).filter(
-      (part) => !stands(messages, part) && !stands(failures, part),
+    const summary = restoreSome(restoreSome(restoreSome(answer, record), keep), wish).trim();
+    const invented = ownLiterals(answer, [record, keep, wish]).filter(
+      (part) => !stands(messages, part) && !stands(failures, part) && !stands(wished, part),
     );
     if (invented.length > 0) {
       throw new ContextError(

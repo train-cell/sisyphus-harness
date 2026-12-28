@@ -5,6 +5,7 @@
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
+import { changelog } from "../commands/changelog.ts";
 import { checkChanges } from "../commands/check-changes.ts";
 import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
@@ -319,10 +320,16 @@ export const SLASH: readonly Slash[] = [
     run: (desk) => acts.contextOfTalk(desk),
   },
   {
+    name: "details",
+    takes: "[more | less]",
+    summary: "more or less of the tool calls in the lines, and the hour before each message",
+    run: (desk, words) => acts.details(desk, words),
+  },
+  {
     name: "compact",
-    takes: "",
+    takes: "[what to keep]",
     summary: "a summary in the place of the oldest messages, before the next request",
-    run: (desk) => acts.compact(desk),
+    run: (desk, _words, rest) => acts.compact(desk, rest),
   },
   {
     name: "copy",
@@ -362,6 +369,7 @@ export const SLASH: readonly Slash[] = [
   },
   page(sandbox),
   page(doctor),
+  page(changelog),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
 ];
 

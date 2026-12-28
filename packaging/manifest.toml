@@ -37,7 +37,7 @@ library = ".venv/lib/python3.12/site-packages/"
 # Libraries that the program needs beside the dependencies of pyproject.toml. It lists them in its group for development, and
 # the judges of a change and the review of the plugins read code with them (python/harness_eval/graders, stub_audit).
 library_also = ["tree-sitter", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-typescript"]
-top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "release.json", "workspaces.json", "NOTICES.txt", "sbom.cdx.json"]
+top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "release.json", "workspaces.json", "NOTICES.txt", "sbom.cdx.json"]
 # Folders that are copied whole, below the root of the checkout.
 # From `evals`: the demo, and what the program needs to try a change of itself: the two open suites, the generator that makes
 # new tasks, and the arena in which they are done, with the part of the experiments that it uses. The experiments

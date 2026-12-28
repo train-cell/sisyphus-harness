@@ -19,6 +19,7 @@ interface Drawn {
   readonly rev: number;
   readonly width: number;
   readonly opened: number;
+  readonly details: string;
   readonly lines: readonly string[];
 }
 
@@ -70,9 +71,11 @@ export class Transcript implements Component {
     const old = this.#drawn.get(block.id);
     const { rev } = block;
     const opened = block.kind === "changes" ? this.#opened : 0;
-    if (old?.rev === rev && old.width === width && old.opened === opened) return old.lines;
+    const details = this.#options.view.details;
+    if (old?.rev === rev && old.width === width && old.opened === opened && old.details === details)
+      return old.lines;
     const lines = this.#draw(block, width);
-    this.#drawn.set(block.id, { rev, width, opened, lines });
+    this.#drawn.set(block.id, { rev, width, opened, details, lines });
     return lines;
   }
 
@@ -87,7 +90,7 @@ export class Transcript implements Component {
           .split("\n")
           .flatMap((line) => below(line, width)),
       ];
-    return blockLines(block, theme, (path) => this.#open.has(path));
+    return blockLines(block, theme, (path) => this.#open.has(path), this.#options.view.details);
   }
 
   /**

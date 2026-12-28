@@ -6,10 +6,12 @@ import { benchHardware } from "./commands/bench.ts";
 import { benchLower } from "./commands/bench-lower.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
+import { changelog } from "./commands/changelog.ts";
 import { checkChanges } from "./commands/check-changes.ts";
 import { ciFile } from "./commands/ci-file.ts";
 import { commitWords } from "./commands/commit-words.ts";
 import { evalCompare } from "./commands/compare.ts";
+import { completion } from "./commands/completion.ts";
 import { context } from "./commands/context.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
@@ -91,6 +93,8 @@ export const COMMANDS: readonly Command[] = [
   approve,
   deny,
   cancel,
+  changelog,
+  completion,
   resume,
   explain,
   inspect,

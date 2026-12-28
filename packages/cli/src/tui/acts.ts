@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { type ChangeKind, changeNotice } from "@harness/context";
 import { askedChange } from "@harness/protocol";
 import type { Preference } from "@harness/router";
-import { effortFor, SessionTrees, ShortenWishes } from "@harness/runtime";
+import { effortFor, MOST_WISH_LETTERS, SessionTrees, ShortenWishes } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { context } from "../commands/context.ts";
@@ -25,6 +25,7 @@ import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
+import { DETAILS, type Details, rememberTerminal } from "./settings.ts";
 import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
 import { answer } from "./task.ts";
@@ -55,12 +56,16 @@ const ROOM = {
     nothing: "there is nothing to shorten yet",
     asked:
       "before the next request a summary takes the place of the oldest messages. All of them stay in the record",
+    kept: "your words go into the summary as what you want kept",
+    tooLong: `/compact keeps at most ${MOST_WISH_LETTERS} letters of what you want kept`,
   },
   el: {
     none: "αυτή η συνομιλία δεν έχει στείλει ακόμη αίτημα",
     nothing: "δεν υπάρχει τίποτα να συντομευτεί ακόμη",
     asked:
       "πριν από το επόμενο αίτημα μια περίληψη παίρνει τη θέση των παλιότερων μηνυμάτων. Όλα μένουν στο αρχείο",
+    kept: "τα λόγια σου μπαίνουν στην περίληψη ως αυτό που θέλεις να μείνει",
+    tooLong: `Το /compact κρατά το πολύ ${MOST_WISH_LETTERS} γράμματα για όσα θέλεις να μείνουν`,
   },
 } as const;
 
@@ -71,14 +76,45 @@ export function contextOfTalk(desk: Desk): Promise<void> | void {
   return page(desk, context, [run]);
 }
 
-/** The same wish as the button of the page. The task that works now or the next one takes it before its next request. */
-export async function compact(desk: Desk): Promise<void> {
+const DETAILS_WORDS = {
+  en: {
+    takes: "/details takes more or less: /details more",
+    now: (level: string) =>
+      `details: ${level}. /details more shows the whole of each tool call and the hour before each message; /details less shows less`,
+    set: (level: string) => `details: ${level}, and the program remembers it in terminal.json`,
+  },
+  el: {
+    takes: "Το /details παίρνει more ή less: /details more",
+    now: (level: string) =>
+      `λεπτομέρειες: ${level}. Το /details more δείχνει όλη την κλήση κάθε εργαλείου και την ώρα πριν από κάθε μήνυμα· το /details less δείχνει λιγότερα`,
+    set: (level: string) => `λεπτομέρειες: ${level}, και το πρόγραμμα το θυμάται στο terminal.json`,
+  },
+} as const;
+
+/** `/details`: how much the lines tell. It is remembered in terminal.json; `/details` alone says what it is now. */
+export async function details(desk: Desk, [typed]: Words): Promise<void> {
+  const words = DETAILS_WORDS[languageOf(desk.env)];
+  if (typed === undefined) return desk.view.note(words.now(desk.view.details));
+  if (!(DETAILS as readonly string[]).includes(typed)) throw new UsageError(words.takes);
+  const level = typed as Details;
+  await rememberTerminal(desk.kernel.appHome, "details", level);
+  desk.view.details = level;
+  desk.view.note(words.set(level));
+}
+
+/**
+ * The same wish as the button of the page. The task that works now or the next one takes it before its next request. What
+ * is typed after the name is what the person wants kept: it goes into the summary as their wish, and is bounded in length.
+ */
+export async function compact(desk: Desk, typed = ""): Promise<void> {
   const words = ROOM[languageOf(desk.env)];
+  const wish = typed.trim();
+  if ([...wish].length > MOST_WISH_LETTERS) throw new UsageError(words.tooLong);
   const { sessionId } = desk;
   if (sessionId === null || (desk.task === null && desk.view.runId === null))
     return desk.say(words.nothing);
-  await new ShortenWishes(await desk.kernel.system(), sessionId).ask(randomUUID());
-  desk.view.note(words.asked);
+  await new ShortenWishes(await desk.kernel.system(), sessionId).ask(randomUUID(), wish);
+  desk.view.note(wish === "" ? words.asked : `${words.asked}. ${words.kept}`);
 }
 
 /** Words of the record and not of the screen, which cuts what is long. */

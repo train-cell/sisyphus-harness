@@ -3,6 +3,7 @@ import { broken } from "../art/card.ts";
 import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
 import { type Receipt, usageText } from "../show/receipt.ts";
 import type { DiffLine, FileChange } from "./changes.ts";
+import type { Details } from "./settings.ts";
 import { asSigns } from "./signs.ts";
 import type { Theme } from "./theme.ts";
 import type { Block, Tone } from "./view.ts";
@@ -12,12 +13,17 @@ export function blockLines(
   block: Block,
   theme: Theme,
   isOpen: (path: string) => boolean,
+  details: Details = "less",
 ): string[] {
   switch (block.kind) {
-    case "person":
-      return personLines(block, theme);
+    case "person": {
+      const lines = personLines(block, theme);
+      return details === "more" && block.at !== undefined
+        ? [theme.quiet(hourOf(block.at)), ...lines]
+        : lines;
+    }
     case "call":
-      return callLines(block, theme);
+      return callLines(block, theme, details);
     case "note":
       return noteLines(block.text, block.tone, theme);
     case "check":
@@ -66,7 +72,18 @@ const signOf = (outcome: string, theme: Theme): string => {
   return outcome === "failed" ? theme.bad("✗") : theme.warn("?");
 };
 
-function callLines({ summary, isInside, state, code, ms }: Of<"call">, theme: Theme): string[] {
+/** The hour and the minute of a moment, as this computer has them. */
+export function hourOf(at: number): string {
+  const when = new Date(at);
+  return `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`;
+}
+
+function callLines(
+  { summary, isInside, state, code, ms }: Of<"call">,
+  theme: Theme,
+  details: Details,
+): string[] {
+  const full = details === "more";
   const sign = {
     running: theme.amber("…"),
     done: theme.good("✓"),
@@ -78,12 +95,13 @@ function callLines({ summary, isInside, state, code, ms }: Of<"call">, theme: Th
       ? " · not known how it ended"
       : state === "failed"
         ? ` · ${code}`
-        : ms === null || ms < 1_000
+        : ms === null || (ms < 1_000 && !full)
           ? ""
           : ` · ${duration(ms)}`;
   const before = isInside ? "  " : "";
   const [first = "", ...more] = summary.split("\n");
-  const words = more.length === 0 ? first : `${first} …`;
+  // With `/details more` every line of the summary is shown, and no line is cut off with "…".
+  const words = full ? [first, ...more].join(" · ") : more.length === 0 ? first : `${first} …`;
   const paint = { running: theme.quiet, done: theme.quiet, failed: theme.bad, unknown: theme.warn }[
     state
   ];

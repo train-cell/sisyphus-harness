@@ -32,6 +32,8 @@ export interface KeyMeanings {
   write(): void;
   /** Puts something that was typed before into the line. */
   earlier(): void;
+  /** Two Esc on an empty line, with nothing that works: what `/rewind` offers. Without it nothing opens. */
+  rewind?(): void;
   say(text: string | null): void;
   /** Asks the question for its answer when no other key has followed. */
   hold(question: OpenQuestion): void;
@@ -39,6 +41,12 @@ export interface KeyMeanings {
 
 /** A key that is held down comes again and again. It is meant once. */
 const SAME_PRESS_MS = 250;
+/** What the list of offers takes: the same key as Tab. */
+const KEY_TAB = "\t";
+/** Two Esc this close, and no closer, are two presses: a person taps twice in about this time. */
+const TWICE_ESC_MS = 1_000;
+/** A key that is held down repeats faster than a person taps. Its repeats are one press. */
+const REPEAT_ESC_MS = 60;
 /** So long a Ctrl-C is remembered. */
 const TWICE_MS = 5_000;
 
@@ -47,6 +55,8 @@ export class MessageLine implements Component, Focusable {
   readonly #editor: Editor;
   readonly #means: KeyMeanings;
   #lastStop: { readonly key: string; readonly at: number } | null = null;
+  /** When the last Esc counted for `/rewind`, 0 when none does. */
+  #lastEscape = 0;
   #saidLeave = 0;
   readonly #keys: Readonly<Record<Act, string>>;
 
@@ -113,10 +123,15 @@ export class MessageLine implements Component, Focusable {
       !text.trimStart().startsWith("/") &&
       !isOffered;
     if (!isForLater) {
+      // Enter takes what the list offers, as Tab does, and sends nothing by itself. Only when the line already is what
+      // stands in it, the person means to send it: then Enter is passed on.
+      if (isOffered && matchesKey(data, "enter")) {
+        this.#editor.handleInput(KEY_TAB);
+        if (this.#editor.getExpandedText().trimEnd() === text.trimEnd())
+          this.#editor.handleInput(data);
+        return;
+      }
       this.#editor.handleInput(data);
-      // Enter takes what Tab offers. When that is what stands there already, the person means to send it.
-      const isSame = text !== "" && this.#editor.getExpandedText() === text;
-      if (isOffered && isSame && matchesKey(data, "enter")) this.#editor.handleInput(data);
       return;
     }
     this.#editor.setText("");
@@ -161,8 +176,21 @@ export class MessageLine implements Component, Focusable {
 
   #escape(data: string): void {
     // The library closes its list with Esc alone, also when the person has another key for it.
-    if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput("\u001b");
-    else this.#stop(data);
+    if (this.#editor.isShowingAutocomplete()) {
+      this.#editor.handleInput("\u001b");
+      return;
+    }
+    const at = Date.now();
+    // Only an empty line with nothing that works counts: then a second Esc means `/rewind`, and one Esc cancels as before.
+    const counts = !this.#means.isWorking() && !this.hasDraft;
+    const gap = at - this.#lastEscape;
+    const isTwice = counts && gap >= REPEAT_ESC_MS && gap < TWICE_ESC_MS;
+    this.#lastEscape = counts && !isTwice ? at : 0;
+    if (isTwice) {
+      this.#means.rewind?.();
+      return;
+    }
+    this.#stop(data);
   }
 
   #interrupt(data: string): void {

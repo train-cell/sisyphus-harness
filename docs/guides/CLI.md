@@ -170,6 +170,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
+| `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
+| `completion zsh`, `completion bash`, `completion fish` | prints a script that completes the commands and their options in that shell, made from the program's own table of commands. It goes to standard output and nothing is written into your shell files. Put it where your shell reads completions: zsh: a file `_sisyphus` in a folder of `fpath` (for example `~/.zfunc`, which comes before `compinit`); bash: `~/.local/share/bash-completion/completions/sisyphus`; fish: `~/.config/fish/completions/sisyphus.fish`. Hidden commands are not in it |
 
 RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 
@@ -529,6 +531,7 @@ questions and receipts as `run`.
 | Tab | while a task works: keeps the words for after it. Else: completes a name |
 | Shift-Enter, Ctrl-J | a new line |
 | Esc, Ctrl-C | stops the task. Once more: leaves |
+| Esc twice, quickly | on an empty line, with no task that works: opens what `/rewind` offers, with its question |
 | Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
 | Ctrl-O | opens or closes what was changed |
 | Ctrl-G | your words in your own editor |
@@ -538,9 +541,12 @@ questions and receipts as `run`.
 
 `! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it printed at once. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first.
 
-`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork`, `/tree` (where this conversation forked or went back, and the `/fork` that goes on from there) and `/diff`. A command or a
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork`, `/tree` (where this conversation forked or went back, and the `/fork` that goes on from there) and `/diff`. Typing `/` opens the list of the commands that fit what you have typed so far: eight at a time, the arrow keys go on, and each has its one line of help beside it. Tab or Enter takes one into the line; the list never sends anything, and a second Enter sends. Esc closes the list. A command or a
 skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.
+
+When the interface closes, after Ctrl-D, a window that closes or a crash, its last line says how to go on with this conversation: `tui --session`
+with its name (`/name` gives one), or its ID when it has none. Nothing is said when no conversation has begun.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
@@ -633,6 +639,15 @@ takes the place of the oldest messages, and the task, its limits and your decisi
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
 the task after that begins with all of them again. The page has the same button.
 
+`/compact` with words after it says what has to stay: `/compact keep the file names of the tests` sends those words into the summary as your
+wish, at most 1,000 letters ([`shorten.ts`](../../packages/runtime/src/interaction/shorten.ts)). Longer words are refused, and no words means the same summary as before.
+
+### How much the lines tell: `/details`
+
+`/details` says which level the lines have now. `/details more` shows every line of a tool call, its time even when it was short, and the hour
+and minute before each message that you write (the first one and each steer). `/details less` goes back to the short lines. The level is kept in
+`terminal.json` as `"details"`, and the other keys of that file stay as they are. A word that is neither `more` nor `less` is refused.
+
 ### Where you are: `/status`, `/name`, `/session`
 
 `/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what
@@ -705,6 +720,10 @@ The acts are `cancel`, `suspend`, `changes`, `leave`, `editor` and `earlier`, an
 terminal does not also send for another key. Ctrl-C always stops the task, and once more leaves. `line` names the facts of the head and of the
 line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
 A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.
+
+The title of the window says the project and what the task does: `works`, `waits for you` or `done`, and nothing while no task has begun. The
+program writes it on a terminal only, takes its own title back when it ends, and writes none when the file says `"title": false`. In Greek the
+same words are `δουλεύει`, `περιμένει εσένα` and `τελείωσε`.
 
 ## Scripts and CI
 
