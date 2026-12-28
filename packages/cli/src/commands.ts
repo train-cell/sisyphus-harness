@@ -37,6 +37,7 @@ import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
+import { instructions } from "./commands/instructions.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
@@ -109,6 +110,7 @@ export const COMMANDS: readonly Command[] = [
   sessions,
   sessionsExport,
   init,
+  instructions,
   sessionsImport,
   sessionsName,
   sessionsArchive,

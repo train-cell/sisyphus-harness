@@ -14,6 +14,7 @@ import { history } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { init } from "../commands/init.ts";
 import { explain, inspect } from "../commands/inspect.ts";
+import { instructions } from "../commands/instructions.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { modelsAdd } from "../commands/models-add.ts";
@@ -233,6 +234,13 @@ export const SLASH: readonly Slash[] = [
     takes: "[--yes]",
     summary: "an AGENTS.md out of what the files of the project say: shown first",
     run: (desk, words) => acts.page(desk, init, words),
+  },
+  {
+    name: "instructions",
+    takes: "",
+    summary:
+      "what AGENTS.md, CLAUDE.md and the skills cost in every request, and what helps little",
+    run: (desk, words) => acts.page(desk, instructions, words),
   },
   {
     name: "aside",

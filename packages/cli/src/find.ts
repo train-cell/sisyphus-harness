@@ -41,6 +41,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["sessions stats", () => import("./commands/sessions-stats.ts")],
   ["sessions tree", () => import("./commands/sessions-tree.ts")],
   ["init", () => import("./commands/init.ts")],
+  ["instructions", () => import("./commands/instructions.ts")],
   ["import, import home", () => import("./commands/import.ts")],
   ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],
   ["external, external on, external off", () => import("./commands/external.ts")],
