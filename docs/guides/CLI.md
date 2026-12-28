@@ -486,6 +486,8 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
+`! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it printed at once. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first.
+
 `/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
 skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.

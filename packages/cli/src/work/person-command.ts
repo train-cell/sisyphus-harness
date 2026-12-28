@@ -42,6 +42,8 @@ export interface PersonCommandGiven {
   readonly project: TaskContract["project"];
   /** The mode of the conversation: the same rules for the command as for the model. */
   readonly mode: TaskContract["mode"];
+  /** What the conversation may change: the same places for the command as for the model. */
+  readonly scope: readonly string[];
   readonly command: string;
   readonly tell: boolean;
   /** Whoever sits at the screen and answers a question of the rules. Null: nobody does. */
@@ -85,7 +87,7 @@ export async function personCommand(given: PersonCommandGiven): Promise<PersonCo
       },
     ],
     mode,
-    editable_scope: [],
+    editable_scope: [...given.scope],
     tool_classes: ["shell"],
     privacy: { local_only: true, allowed_providers: [] },
     caps: {},

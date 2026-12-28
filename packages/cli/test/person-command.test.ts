@@ -58,6 +58,7 @@ const command = (
     owner: async () => shop.at.owner,
     appHome: shop.at.home,
     mode: "accept_edits",
+    scope: ["."],
     command: words,
     tell: true,
     sitting: null,
