@@ -25,8 +25,9 @@ export function effortsIn(words: readonly unknown[], knowsNone: boolean): TakenE
 }
 
 /**
- * The level that goes to a model which takes these ones: the one that is wanted, or else the next lower one, so that nobody pays for more than
- * they have asked for. `none` is taken only when there is nothing else. Undefined: nobody has said that the model takes any.
+ * The level that goes to a model which takes these ones: the one that is wanted, or else the next lower one, so that nobody pays for more
+ * than they have asked for. A model that takes nothing so low gets its lowest: without a word it would work with a level of its own. `none`
+ * is taken only when there is nothing else. Undefined: nobody has said that the model takes any.
  */
 export function effortFor(efforts: ModelInfo["efforts"], wanted: Effort): TakenEffort | undefined {
   if (efforts === undefined || efforts.length === 0) return undefined;

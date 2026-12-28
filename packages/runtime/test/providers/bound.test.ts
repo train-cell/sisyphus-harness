@@ -5,11 +5,11 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { SessionTrees } from "../../src/interaction/tree.ts";
 import type { ContextDoor } from "../../src/loop/ports.ts";
 import { anthropicCompatible } from "../../src/providers/adapter.ts";
-import { boundTo } from "../../src/providers/bound.ts";
+import { boundTo, withBoundThinking } from "../../src/providers/bound.ts";
 import type { Carried } from "../../src/providers/transport.ts";
 import type { ProviderAdapter } from "../../src/providers/types.ts";
 import { claudeServer, type Step, thinkingIn } from "../support/claude-server.ts";
-import { closeRawServers, type RawServer } from "../support/raw-server.ts";
+import { closeRawServers, type RawServer, rawServer } from "../support/raw-server.ts";
 import { read, request, testModel } from "../support/replay.ts";
 import { closePlaces, closeTasks, Place, payloads, sharedKernel } from "../support/task.ts";
 import { user } from "../support/worker-extras.ts";
@@ -106,9 +106,14 @@ describe("thinking of a model that binds it to its conversation", () => {
     expect(second.seen.map((seen) => thinkingIn(seen).length)).toEqual([0, 1]);
   });
 
-  it("is left out of one more request when the server refuses it all the same", async () => {
+  // The words of the page, and those with which their server refuses a signature that is not theirs and thinking that somebody has changed.
+  it.each([
+    ": this thinking block is bound to a different conversation",
+    ": Invalid `signature` in `thinking` block",
+    ": `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified.",
+  ])("is left out of one more request when the server refuses it all the same%s", async (says) => {
     const steps = [readA("c1"), readA("c2"), DONE];
-    const server = await claudeServer(steps, { changedOnTheWay: true });
+    const server = await claudeServer(steps, { changedOnTheWay: true, says });
     const at = await placeFor();
     const { receipt, events } = await at.run(throughPlayed(server), FAR);
     expect(receipt.terminal_state).toBe("succeeded");
@@ -140,6 +145,19 @@ describe("thinking of a model that binds it to its conversation", () => {
     expect(server.seen.map((seen) => thinkingIn(seen).length)).toEqual([0, 0, 1]);
   });
 
+  it("stays away when a tool was changed in a member that has the name of a mark for the cache", async () => {
+    const server = await claudeServer([{ say: "ένα" }, { say: "δύο" }, { say: "τρία" }]);
+    const talk = new Talk(server);
+    const sender = (type: string) => {
+      const parameters = { type: "object", properties: { cache_control: { type } } };
+      return [{ name: "send", description: "Sends a page", parameters }];
+    };
+    await talk.ask("α", sender("string"));
+    expect((await talk.ask("β", sender("string"))).stopReason).toBe("stop");
+    expect((await talk.ask("γ", sender("boolean"))).stopReason).toBe("stop");
+    expect(server.seen.map((seen) => thinkingIn(seen).length)).toEqual([0, 1, 0]);
+  });
+
   it("without a word about what stood before it is not sent, as in a record of an older program", async () => {
     const server = await claudeServer([DONE]);
     const adapter = throughPlayed(server);
@@ -156,9 +174,7 @@ describe("thinking of a model that binds it to its conversation", () => {
       stopReason: "stop",
       timestamp: 0,
     };
-    const messages = [user("α"), answer, user("β")] as Parameters<
-      typeof normalizeContext
-    >[0]["messages"];
+    const messages = [user("α"), answer, user("β")] as Given["messages"];
     const model = { ...testModel, id: "claude" };
     const { message } = await read(
       adapter.stream(request("x", { model, context: normalizeContext({ messages }) })),
@@ -167,12 +183,104 @@ describe("thinking of a model that binds it to its conversation", () => {
     expect(server.seen.map(thinkingIn)).toEqual([[]]);
     expect(server.seen[0]?.body).toContain("Από πριν.");
   });
+
+  // Thinking that nobody can bind is kept, hidden thinking of another conversation is not sent, and a message that has nothing left goes out.
+  it("keeps thinking that has no signature, since nobody can bind it", () => {
+    const messages = [
+      { role: "assistant", content: [{ type: "thinking", thinking: "σκέψη", signature: "" }] },
+    ];
+    expect(withBoundThinking({ messages }, []).body.messages).toEqual(messages);
+  });
+
+  it("does not send hidden thinking that this conversation did not make", () => {
+    const hidden = "δεδομένα-κρυπτογραφημένα";
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          { type: "redacted_thinking", data: hidden },
+          { type: "text", text: "ans" },
+        ],
+      },
+    ];
+    const sent = JSON.stringify(withBoundThinking({ messages }, []).body.messages);
+    expect(sent).not.toContain(hidden);
+    expect(sent).toContain("ans");
+  });
+
+  it("leaves out a message that has nothing left once its thinking is left out", () => {
+    const messages = [
+      { role: "assistant", content: [{ type: "thinking", thinking: "σκέψη", signature: "Ζ" }] },
+    ];
+    expect(withBoundThinking({ messages }, []).body.messages).toEqual([]);
+  });
+
+  it("does not send thinking behind a message of another speaker that has the same words", () => {
+    const before = withBoundThinking(
+      { messages: [{ role: "user", content: "x" }] },
+      [],
+    ).stoodBefore;
+    const conversation = [
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "σκέψη", thinkingSignature: "S", stoodBefore: before },
+          { type: "text", text: "ans" },
+        ],
+      },
+    ] as unknown as Message[];
+    const asked = withBoundThinking(
+      {
+        messages: [
+          { role: "assistant", content: "x" },
+          {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "σκέψη", signature: "S" },
+              { type: "text", text: "ans" },
+            ],
+          },
+        ],
+      },
+      conversation,
+    );
+    const sent = JSON.stringify(asked.body.messages);
+    expect(sent).not.toContain("σκέψη");
+    expect(sent).toContain("ans");
+  });
+
+  it("does not repeat a refusal of thinking that had nothing new to leave out", async () => {
+    const refusal = JSON.stringify({
+      type: "error",
+      error: { type: "invalid_request_error", message: "Invalid `signature` in `thinking` block" },
+    });
+    const server = await rawServer({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: refusal,
+    });
+    const at = await placeFor();
+    const { receipt } = await at.run(throughPlayed(server), FAR);
+    expect(receipt.terminal_state).not.toBe("succeeded");
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it("does not leave out thinking and ask again when no shared try is left", async () => {
+    const server = await claudeServer([readA("c1"), DONE], { changedOnTheWay: true });
+    const at = await placeFor();
+    const settings = { sharedRetries: 0 };
+    const { receipt } = await at.run(throughPlayed(server), { ...FAR, settings });
+    expect(receipt.terminal_state).not.toBe("succeeded");
+    expect(server.seen).toHaveLength(2);
+  });
 });
 
 const withoutThinking = (message: AssistantMessage): AssistantMessage => ({
   ...message,
   content: message.content.filter(({ type }) => type !== "thinking"),
 });
+
+type Given = Parameters<typeof normalizeContext>[0];
 
 /** A conversation as the loop leads it, one request after another, with the prefix in the cache. */
 class Talk {
@@ -183,10 +291,10 @@ class Talk {
     this.#adapter = throughPlayed(server);
   }
 
-  async ask(words: string): Promise<AssistantMessage> {
+  async ask(words: string, tools?: Given["tools"]): Promise<AssistantMessage> {
     this.messages.push(user(words));
-    const system: Message = { role: "system", content: "Σύντομα.", timestamp: 0 };
-    const context = normalizeContext({ messages: [system, ...this.messages] });
+    const given: Given = { systemPrompt: "Σύντομα.", messages: this.messages };
+    const context = normalizeContext(tools === undefined ? given : { ...given, tools });
     const model = { ...testModel, id: "claude" };
     const attempt = this.#adapter.stream(request("x", { model, context, cache: true }));
     const { message } = await read(attempt);

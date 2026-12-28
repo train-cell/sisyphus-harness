@@ -142,6 +142,8 @@ describe("the setup of the person, through the command line's own functions", ()
     if (changed.kind !== "written") return;
     expect(changed.models.providers[0]?.models[0]?.priced).toBe(true);
     const [lab] = (await readModels(app)).providers;
+    // The levels on their own first: a page that drops them is named by this line.
+    expect(lab?.models[0]?.efforts).toEqual(["low", "high"]);
     expect(lab?.models[0]).toMatchObject({
       most_tokens_per_picture: 1_600,
       efforts: ["low", "high"],

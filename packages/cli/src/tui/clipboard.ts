@@ -17,6 +17,8 @@ export interface CopyWays {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Null where nothing may write a sequence, for example for a screen reader. */
   readonly write: ((piece: string) => void) | null;
+  /** How long the program may take before it is given up on. Only a test under load gives more. */
+  readonly patienceMs?: number;
 }
 
 /** By its whole path, so that no program of a project takes its place. A test names one of its own. */
@@ -28,9 +30,12 @@ export function copyProgram(env: CopyWays["env"]): string | null {
 export const copySequence = (text: string): string =>
   `\u001b]52;c;${Buffer.from(text, "utf8").toString("base64")}\u0007`;
 
-export async function copied(text: string, { program, env, write }: CopyWays): Promise<Copied> {
+export async function copied(
+  text: string,
+  { program, env, write, patienceMs = PATIENCE_MS }: CopyWays,
+): Promise<Copied> {
   const isFarAway = Boolean(env.SSH_CONNECTION || env.SSH_TTY);
-  if (!isFarAway && program !== null && (await takes(program, text))) return "program";
+  if (!isFarAway && program !== null && (await takes(program, text, patienceMs))) return "program";
   if (write === null) return "nowhere";
   if (Buffer.byteLength(text) > MOST_COPIED) return "too_long";
   write(copySequence(text));
@@ -38,12 +43,12 @@ export async function copied(text: string, { program, env, write }: CopyWays): P
 }
 
 /** True when the program has read all of it and ended well. It gets no word of the environment but its language: without that it reads Greek wrong. */
-function takes(program: string, text: string): Promise<boolean> {
+function takes(program: string, text: string, patienceMs: number): Promise<boolean> {
   return new Promise((done) => {
     const child = spawn(program, [], {
       env: { LC_ALL: "en_US.UTF-8" },
       stdio: ["pipe", "ignore", "ignore"],
-      timeout: PATIENCE_MS,
+      timeout: patienceMs,
     });
     child.once("error", () => done(false));
     child.once("close", (code) => done(code === 0));

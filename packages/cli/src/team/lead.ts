@@ -177,13 +177,15 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
 }
 
 function setupOf(
-  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
+  { model, own, setup, reviewer, effort, allOff, staysHome }: WorkOptions,
   planner: string,
 ): JsonRecord {
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
     ...(reviewer === undefined ? {} : { reviewer }),
+    // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
+    ...(effort === undefined ? {} : { effort }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),

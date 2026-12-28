@@ -18,7 +18,7 @@ import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { answersOf, talkOf } from "../show/talk.ts";
-import { effortIn, effortNote, effortWords } from "../work/effort.ts";
+import { effortIn, effortNote } from "../work/effort.ts";
 import { taskWordsOf } from "../work/job-words.ts";
 import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
@@ -99,7 +99,8 @@ const COPY = {
   en: {
     takes: "/copy takes the number of an answer, counted from the last one: /copy 2",
     none: "there is no answer yet",
-    only: (count: number) => `this conversation has ${count} answers`,
+    only: (count: number) =>
+      `this conversation has only ${count === 1 ? "one answer" : `${count} answers`}`,
     program: "the answer is in the clipboard",
     terminal:
       "the terminal has the answer for its clipboard. If nothing comes when you paste, it does not allow that: /export FILE",
@@ -109,7 +110,8 @@ const COPY = {
   el: {
     takes: "το /copy παίρνει τον αριθμό μιας απάντησης, από την τελευταία προς τα πίσω: /copy 2",
     none: "δεν υπάρχει απάντηση ακόμη",
-    only: (count: number) => `αυτή η συνομιλία έχει ${count} απαντήσεις`,
+    only: (count: number) =>
+      `αυτή η συνομιλία έχει μόνο ${count === 1 ? "μία απάντηση" : `${count} απαντήσεις`}`,
     program: "η απάντηση είναι στο πρόχειρο",
     terminal:
       "το τερματικό πήρε την απάντηση για το πρόχειρό του. Αν δεν βγαίνει στην επικόλληση, δεν το επιτρέπει: /export FILE",
@@ -147,7 +149,7 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
   const chosen = desk.facts?.model;
   if (chosen != null)
     return desk.view.note(
-      `the next tasks here are for ${name}. For good: /models use ${name}${effortThere(desk, chosen)}${costOf(desk, "model", chosen)}`,
+      `${NEXT[languageOf(desk.env)].model(name)}${effortThere(desk, chosen)}${costOf(desk, "model", chosen)}`,
     );
   const why = desk.facts?.modelProblem ?? "it cannot be used";
   desk.choices.model = before;
@@ -156,15 +158,15 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
 }
 
 /** The effort that somebody has chosen for another model before. For one that takes none it ends, or each task would be refused. */
-function effortThere({ choices }: Desk, { info }: ChosenModel): string {
+function effortThere({ choices, env }: Desk, { info }: ChosenModel): string {
   const wanted = choices.effort;
   if (wanted === undefined) return "";
   const taken = effortFor(info.efforts, wanted);
   if (taken === wanted) return "";
-  if (taken !== undefined)
-    return `. It works with the effort ${taken}, because it does not take ${wanted}`;
+  const words = NEXT[languageOf(env)];
+  if (taken !== undefined) return words.lower(taken, wanted);
   choices.setEffort(undefined);
-  return `. It is told no effort: nobody has said that it takes ${wanted}`;
+  return words.ends(wanted);
 }
 
 /** The way from here to another model or effort is a part of its price: whatever the server has read already, it reads again (plan §7.3). */
@@ -173,32 +175,74 @@ function costOf(desk: Desk, kind: ChangeKind, { info, isLocal }: ChosenModel): s
   if (desk.view.runId === null) return "";
   const language = languageOf(desk.env);
   const { used } = desk.view.context;
-  if (used === null) return `. ${READ_AGAIN[language]}`;
+  if (used === null) return NEXT[language].again;
   return `. ${changeNotice([kind], used, info, isLocal)[language]}`;
 }
 
-const READ_AGAIN = {
-  en: "The server reads the whole conversation again.",
-  el: "Ο server διαβάζει ξανά όλη τη συνομιλία.",
+const NEXT = {
+  en: {
+    model: (name: string) => `the next tasks here are for ${name}. For good: /models use ${name}`,
+    lower: (taken: string, wanted: string) =>
+      `. It works with the effort ${taken}, because it does not take ${wanted}`,
+    ends: (wanted: string) => `. It is told no effort: nobody has said that it takes ${wanted}`,
+    again: ". The server reads the whole conversation again.",
+    none: "no model is chosen yet",
+    unknown: (name: string) => `nobody has said that ${name} takes an effort`,
+    takes: (name: string, levels: string) => `${name} takes ${levels}`,
+    now: (level: string) => `now ${level}`,
+    byKind: "its profile decides by the kind of task",
+    auto: "the next tasks here are done with the effort that the profile of the model says for the kind of task",
+    effort: (level: string) => `the next tasks here are done with the effort ${level}`,
+    already: (level: string) =>
+      `Nothing changes: the next tasks here are already done with the effort ${level}`,
+    because: (name: string, wanted: string) => `, because ${name} does not take ${wanted}`,
+  },
+  el: {
+    model: (name: string) =>
+      `οι επόμενες εργασίες εδώ είναι για το ${name}. Για πάντα: /models use ${name}`,
+    lower: (taken: string, wanted: string) =>
+      `. Δουλεύει με προσπάθεια ${taken}, γιατί δεν παίρνει ${wanted}`,
+    ends: (wanted: string) =>
+      `. Δεν του λέγεται καμία προσπάθεια: κανείς δεν έχει πει ότι παίρνει ${wanted}`,
+    again: ". Ο server διαβάζει ξανά όλη τη συνομιλία.",
+    none: "δεν έχει επιλεγεί μοντέλο ακόμη",
+    unknown: (name: string) => `κανείς δεν έχει πει ότι το ${name} παίρνει προσπάθεια`,
+    takes: (name: string, levels: string) => `το ${name} παίρνει ${levels}`,
+    now: (level: string) => `τώρα ${level}`,
+    byKind: "αποφασίζει το προφίλ του από το είδος της εργασίας",
+    auto: "οι επόμενες εργασίες εδώ γίνονται με την προσπάθεια που λέει το προφίλ του μοντέλου για το είδος της εργασίας",
+    effort: (level: string) => `οι επόμενες εργασίες εδώ γίνονται με προσπάθεια ${level}`,
+    already: (level: string) =>
+      `Τίποτα δεν αλλάζει: οι επόμενες εργασίες εδώ γίνονται ήδη με προσπάθεια ${level}`,
+    because: (name: string, wanted: string) => `, γιατί το ${name} δεν παίρνει ${wanted}`,
+  },
 } as const;
 
 export async function effort(desk: Desk, [word]: Words): Promise<void> {
+  const words = NEXT[languageOf(desk.env)];
   const model = desk.facts?.model;
-  if (model == null) return desk.say(desk.facts?.modelProblem ?? "no model is chosen yet");
-  if (word === undefined)
-    return desk.view.note(
-      effortWords(model, desk.choices.effort) ??
-        `nobody has said that ${model.name} takes an effort`,
-    );
+  if (model == null) return desk.say(desk.facts?.modelProblem ?? words.none);
+  const { efforts } = model.info;
+  if (word === undefined) {
+    const { effort: said } = desk.choices;
+    if (efforts === undefined) return desk.say(words.unknown(model.name));
+    const now = said === undefined ? words.byKind : words.now(said);
+    return desk.view.note(`${words.takes(model.name, efforts.join(", "))}: ${now}`);
+  }
   const wanted =
     word === "auto" ? undefined : effortIn(readArguments(run, ["--effort", word, "x"]));
-  const note = wanted === undefined ? null : effortNote(model, wanted);
+  // Refuses the wish for a model that takes none.
+  if (wanted !== undefined) effortNote(model, wanted);
+  // The same level said again changes nothing, so no cost is told for it.
+  const unchanged = wanted !== undefined && wanted === desk.choices.effort;
   desk.choices.setEffort(wanted);
+  const taken = wanted === undefined ? undefined : effortFor(efforts, wanted);
+  if (unchanged) return desk.view.note(words.already(taken ?? wanted));
   const how =
-    wanted === undefined
-      ? "with the effort that the profile of the model says for the kind of task"
-      : (note ?? `with the effort ${wanted}`);
-  desk.view.note(`the next tasks here are done ${how}${costOf(desk, "effort", model)}`);
+    wanted === undefined || taken === undefined
+      ? words.auto
+      : `${words.effort(taken)}${taken === wanted ? "" : words.because(model.name, wanted)}`;
+  desk.view.note(`${how}${costOf(desk, "effort", model)}`);
 }
 
 export async function prefer(desk: Desk, [word]: Words): Promise<void> {

@@ -8,7 +8,7 @@ import {
   type ProfileSettings,
   readProfiles,
 } from "@harness/router";
-import type { ModelInfo } from "@harness/runtime";
+import { DEFAULT_SETTINGS, type ModelInfo } from "@harness/runtime";
 
 export interface RunProfile {
   readonly id: string;
@@ -47,19 +47,27 @@ export async function runProfile(options: RunProfileOptions): Promise<RunProfile
 }
 
 /**
+ * The longest answer of a model that nobody has measured. The thinking of a model counts into it, so one that takes an effort gets all that
+ * its owner says. Every other one is asked for what it was asked for before anybody spoke of an effort.
+ */
+export const longestAnswerOf = ({
+  efforts,
+  maxOutputTokens,
+}: Pick<ModelInfo, "efforts" | "maxOutputTokens">): number =>
+  efforts === undefined
+    ? Math.min(DEFAULT_SETTINGS.maxOutputTokens, maxOutputTokens)
+    : maxOutputTokens;
+
+/**
  * The same profile inside of what the server gives. A profile comes from a file, also from one of the project, and nobody has compared it with
  * the window of this model. A token holds at least one byte, so a result of so many bytes fits into the window. Most servers cut the
  * beginning of a longer request without a word.
  */
-export function fitted(
-  profile: RunProfile,
-  { contextWindow, maxOutputTokens }: ModelInfo,
-): RunProfile {
+export function fitted(profile: RunProfile, model: ModelInfo): RunProfile {
   const { output_limits } = profile.settings;
-  const max_tool_output_bytes = Math.min(output_limits.max_tool_output_bytes, contextWindow);
-  // Where nobody has measured the model, its owner knows best how long an answer may be. The thinking of a model counts into it.
+  const max_tool_output_bytes = Math.min(output_limits.max_tool_output_bytes, model.contextWindow);
   const max_output_tokens =
-    profile.source === "careful" ? maxOutputTokens : output_limits.max_output_tokens;
+    profile.source === "careful" ? longestAnswerOf(model) : output_limits.max_output_tokens;
   const settings = {
     ...profile.settings,
     output_limits: { max_output_tokens, max_tool_output_bytes },

@@ -118,6 +118,9 @@ describe("the view of a run", () => {
     const guess = { ...usage(9_000, 100), usage: null };
     view.show(ev("status", { phase: "answer", turn: 4, calls: 0, use: guess }));
     expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+    // An answer of nothing counts nothing: the last fact stays, and an empty memory is not shown for it.
+    view.show(ev("status", { phase: "answer", turn: 5, calls: 0, use: usage(0, 0) }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
   });
 
   it("puts a page that the person opens above the answer that is being written, which stays in one piece", () => {

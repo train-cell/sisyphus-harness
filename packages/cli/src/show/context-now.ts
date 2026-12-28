@@ -38,7 +38,8 @@ export async function contextNow(system: KernelClient, run: Run): Promise<Contex
   const [prompt, history] = [counted.system ?? 0, counted.history ?? 0];
   const answer = counted.output_reserve ?? 0;
   const window = story.setup?.context_window ?? null;
-  const was_shortened = await wasShortened(system, session_id);
+  // It holds for the run in which it came true: the record keeps every message, and the next run of the conversation begins with all of them.
+  const was_shortened = story.turns.some((turn) => turn.was_shortened);
   return {
     ...{ run_id, session_id, window, answer, was_shortened },
     free: window === null ? 0 : Math.max(0, window - prompt - history - answer),
@@ -49,20 +50,6 @@ export async function contextNow(system: KernelClient, run: Run): Promise<Contex
         : shared(await heard(system, run), history)),
     ],
   };
-}
-
-const PAGE = 100;
-
-/** The record keeps every message, and the model has only the summary of the oldest ones. */
-async function wasShortened(system: KernelClient, session_id: string): Promise<boolean> {
-  for (let cursor: string | null = null; ; ) {
-    const page: MethodResults["ledger.session_turns"] = await system.call("ledger.session_turns", {
-      ...{ session_id, limit: PAGE, cursor },
-    });
-    if (page.items.some(({ is_compacted }) => is_compacted)) return true;
-    if (page.next_cursor === null) return false;
-    cursor = page.next_cursor;
-  }
 }
 
 /** What the model had before its last answer. */
@@ -90,16 +77,19 @@ function shared(said: readonly Said[], tokens: number): ContextNow["parts"] {
           : isOurs
             ? "program"
             : "person";
-    sizes[name] += sizeOf(message.content);
+    sizes[name] += sizeOf(message);
   }
   const all = Object.values(sizes).reduce((sum, size) => sum + size, 0);
   if (all === 0) return [{ name: "talk", tokens }];
   return WRITERS.map((name) => ({ name, tokens: Math.round((tokens * sizes[name]) / all) }));
 }
 
-/** The bytes of a picture say nothing about its tokens. */
-const sizeOf = (content: unknown): number =>
-  JSON.stringify(content, (name, value) => (name === "data" ? "" : value))?.length ?? 0;
+/** A picture stands in the record by its name only. It weighs about as much as so many letters: 2,000 tokens, with three bytes in each. */
+const PICTURE = 6_000;
+
+const sizeOf = (message: Said["message"]): number =>
+  JSON.stringify(message.content).length +
+  ((message as { readonly pictures?: readonly unknown[] }).pictures?.length ?? 0) * PICTURE;
 
 const WORDS = {
   en: {

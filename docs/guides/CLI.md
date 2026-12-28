@@ -65,7 +65,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use, and `--nights` what it has tried for itself at night |
 | `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new |
 | `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
-| `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
+| `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID, its name, or `last` for the conversation of your last task. It goes to standard output, or into a new file that only you can read; nothing is written over a file, and a write that fails halfway leaves no file behind. Stored secrets and what has the form of a key are taken out, and so is the thinking of the model. Of what the tools answered it has only the last words of a check that failed. With `--json` it is data |
 | `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
@@ -413,8 +413,11 @@ sisyphus run --effort high "Why does the login fail now and then?"
 ```
 
 In the interface `/effort high` is for the next tasks of the conversation, and `/effort auto` leaves it to the profile again. It says how much the
-server reads again because of the change, and `/model` says it too. A level that the model does not take becomes the next lower one, and the run
-says so. What a model thinks counts into its answer, so give a model that thinks a long one (`--answer`).
+server reads again because of the change, and `/model` says it too. Said again, the level that is already set changes nothing, and the
+answer says so without a cost. A level that the model does not take becomes the next lower one, or its
+lowest when there is none lower, and the run says so. What a model thinks counts into its answer, so give a model that thinks a long one
+(`--answer`). The agents of a task get the same word, each as its own model takes it. Only the automatic review of a command always works with
+the lowest level.
 
 **A second look.** With `--prefer thorough` another agent reads every change of a task that has succeeded. While `orchestration.critic`
 is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
@@ -567,8 +570,9 @@ what the tools have answered, what is kept for the next answer, and what is free
 for the newest request; the shares inside the conversation are about right.
 
 The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
-takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. The record keeps every message. The
-page has the same button.
+takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
+has the newest messages, each with its first 400 letters. It holds for the task that works or comes next: the record keeps every message, and
+the task after that begins with all of them again. The page has the same button.
 
 ### Where you are: `/status`, `/name`, `/session`
 
@@ -605,7 +609,9 @@ nothing comes as you paste, use `/export`. An answer of more than about 74,000 b
 ([source](../../packages/cli/src/tui/clipboard.ts)).
 
 `/export` shows the conversation on the screen as one text, and `/export FILE` writes it into a new file. It is the command
-`sessions export` for this conversation. In both a stored secret stands as stars.
+`sessions export` for this conversation. In both a stored secret stands as stars. What only has the form of a key is taken out of the text of
+`/export`, and `/copy` gives it as the model wrote it. The thinking of the model is in none of the three. A task without a receipt shows its state, or that the
+state is not known.
 
 ### The same words again: `/again`
 

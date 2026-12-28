@@ -1,5 +1,5 @@
 /** How the terminal writes a sign that it would obey, or that nobody would see. */
-import { written } from "@harness/tools/text";
+import { written, writtenInText } from "@harness/tools/text";
 
 const FIRST_PICTURE = 0x2400;
 const DELETE = 0x7f;
@@ -21,6 +21,10 @@ export const everySign = (text: string): string => written(text, pictured);
 /** The same for a text of several lines that is shown as it is, for example a program. */
 export const everySignInLines = (text: string): string =>
   written(text, (sign) => (sign === "\n" || sign === "\t" ? sign : pictured(sign)));
+
+/** For a text that somebody reads or takes with them: only the signs that no text needs. Pictures of several signs stay whole. */
+export const oddSignInLines = (text: string): string =>
+  writtenInText(text, (sign) => (sign === "\n" || sign === "\t" ? sign : pictured(sign)));
 
 /** For what stands in one line above a question: the end of a line is shown and ends nothing, so nobody writes a line of their own there. */
 export const everySignInALine = (text: string): string =>
