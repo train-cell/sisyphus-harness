@@ -70,6 +70,12 @@ This keeps your data and says where it is. To remove that too, delete the stored
 of the Mac, and then name the folder yourself: `--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`.
 What you have put into that folder yourself stays.
 
+## What an installed program does not change
+
+An installed program does not change its own code. `python -m harness_evolve core`, `bundle` and `prove` of a change of the program need a git
+checkout of the program. An installed program has none beside its code, so these stop at once and say so, before they ask the kernel for anything.
+Run them from a checkout; everything else works from the installed program.
+
 ## The desktop app
 
 It is a file of its own beside the archive, `sisyphus-desktop-*-macos-arm64.dmg`, and brings no program: install the archive first, into

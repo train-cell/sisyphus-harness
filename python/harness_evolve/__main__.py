@@ -77,6 +77,19 @@ from harness_evolve.suites import OPEN_SUITE, ROOT
 # These let others work in the arena.
 TRIES: Final = ("reproduce", "propose", "core", "prove", "drift", "flags")
 OF_A_CASE: Final = ("reproduce", "propose", "core")
+# The program changes its own code only in a checkout of it, so these need one. Without it, they
+# say so before the kernel is asked, and not after a whole reproduction (M8.1-R38).
+OWN_CODE: Final = ("core", "bundle")
+NO_CHECKOUT: Final = (
+    "this program has no git checkout beside its code, so it cannot change its own code: "
+    "`core`, `bundle` and `prove` of a change of the program need a checkout of it "
+    "(docs/guides/INSTALL.md says how)"
+)
+
+
+def checkout_missing(root: Path) -> bool:
+    """An installed program has no `.git` beside its code. A checkout has one, a worktree too."""
+    return not (root / ".git").exists()
 
 
 def _options(arguments: list[str] | None) -> argparse.Namespace:
@@ -166,6 +179,8 @@ def main(arguments: list[str] | None = None) -> int:
         return homeostasis_main(words[1:])
     given = _options(arguments)
     try:
+        if given.command in OWN_CODE and checkout_missing(ROOT):
+            raise EvolveFailure("ERR_NO_CHECKOUT", NO_CHECKOUT)
         with KernelClient.connect(given.app_home, "system") as system:
             found = _found(system, given)
     except (ArenaError, CoreError, EvolveFailure, KernelError) as failure:
@@ -253,6 +268,8 @@ def _proved(system: KernelClient, given: argparse.Namespace) -> object:
             raise EvolveFailure("ERR_CRITIC", "the file of the critic is no list of words")
         critic = CommandCritic(words)
     is_core = kind_of(system, given.candidate) == CORE
+    if is_core and checkout_missing(ROOT):
+        raise EvolveFailure("ERR_NO_CHECKOUT", NO_CHECKOUT)
     tried, prices = _tried(given, CoreTried if is_core else Tried)
     prover = Prover(system, given.app_home, SystemClock(), tried, critic, prices=prices)
     said = prover.prove(given.candidate)
