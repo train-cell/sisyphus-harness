@@ -55,6 +55,18 @@ export interface SiteModels {
   readonly providers: readonly SiteProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names that the person has given models, by their letters. */
+  readonly aliases: readonly SiteAlias[];
+  /** Why the file of the names cannot be read. The models are there all the same. */
+  readonly aliases_problem: string | null;
+}
+
+export interface SiteAlias {
+  readonly name: string;
+  /** `provider/model`. */
+  readonly model: string;
+  /** This model is not set up any more, and the name waits for it. */
+  readonly is_gone: boolean;
 }
 
 export interface SiteProviderWrite {

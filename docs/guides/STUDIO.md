@@ -224,6 +224,9 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Cost** (Κόστος): A measurement of a model sends real requests, so with a paid model it costs money. The page starts none: it shows the command for the terminal. — Η μέτρηση ενός μοντέλου στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Η σελίδα δεν ξεκινά καμία: δείχνει την εντολή για το τερματικό.
 - **Way back** (Πώς γυρίζει πίσω): Make the model from before the default again. After a key is removed, its provider cannot be used until you save a new one. — Κάνε ξανά προεπιλογή το προηγούμενο μοντέλο. Αν σβήσεις ένα κλειδί, ο πάροχός του δεν χρησιμοποιείται ώσπου να αποθηκεύσεις άλλο.
 
+Beside a model stand its second names, which you give it in the terminal with `models alias`. A name whose model is gone is said, and so is a file of names
+that cannot be read: neither takes a model away from the page.
+
 ### Profiles (Προφίλ) — `/settings/profiles`
 - **What it does** (Τι κάνει): Shows the profile of each model: how the harness works best with it, and which run has proved that. — Δείχνει το προφίλ κάθε μοντέλου: πώς δουλεύει καλύτερα το harness μαζί του, και ποια εκτέλεση το απέδειξε.
 - **Default** (Προεπιλογή): There is no profile until you measure a model. Until then the model works with careful settings. A profile counts as verified only when a run has proved it. — Δεν υπάρχει προφίλ ώσπου να μετρήσεις ένα μοντέλο. Ως τότε το μοντέλο δουλεύει με προσεκτικές ρυθμίσεις. Ένα προφίλ μετρά ως επαληθευμένο μόνο όταν το έχει αποδείξει μια εκτέλεση.

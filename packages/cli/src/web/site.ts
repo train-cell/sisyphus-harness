@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import type { Site, SiteModels, SiteModelsChange, SiteModelsWrite } from "@harness/bff";
 import { kernelFor } from "../kernel.ts";
-import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
+import { goneIn, type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { firstSiteOf } from "./first.ts";
 import { hooksOf } from "./hooks.ts";
@@ -41,6 +41,7 @@ class Stale extends Error {
 class Refused extends Error {}
 
 function viewOf(file: ModelsFile, revision: string | null): SiteModels {
+  const gone = new Set(goneIn(file));
   return {
     revision,
     default: file.default,
@@ -61,6 +62,10 @@ function viewOf(file: ModelsFile, revision: string | null): SiteModels {
     })),
     routing: file.routing,
     ask_ports: file.ask_ports,
+    aliases: Object.entries(file.aliases ?? {})
+      .map(([name, model]) => ({ name, model, is_gone: gone.has(name) }))
+      .sort((one, other) => (one.name < other.name ? -1 : 1)),
+    aliases_problem: file.aliases_problem ?? null,
   };
 }
 

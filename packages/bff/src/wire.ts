@@ -13,7 +13,7 @@ import type {
 import type { MadeFile } from "@harness/tools";
 import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
-import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+import type { SiteAlias, SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
 export * from "./channel-wire.ts";
 export * from "./phone-wire.ts";
@@ -499,6 +499,9 @@ export interface ModelsView {
   readonly providers: readonly ProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names of the models. They are given in the terminal. */
+  readonly aliases: readonly SiteAlias[];
+  readonly aliases_problem: string | null;
 }
 
 export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
