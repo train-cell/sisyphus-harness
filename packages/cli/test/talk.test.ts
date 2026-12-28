@@ -300,6 +300,25 @@ describe("the clipboard", () => {
     expect(sent).toHaveLength(3);
   });
 
+  it("ends a program that never takes the words, and gives them to the terminal", async () => {
+    const folder = join(shop.at.home, "copy-stuck");
+    mkdirSync(folder, { recursive: true });
+    const [program, place] = [join(folder, "waits"), join(folder, "pid")];
+    writeFileSync(program, `#!/bin/sh\ntrap '' TERM\necho $$ > '${place}'\nexec /bin/sleep 600\n`);
+    chmodSync(program, 0o700);
+    // Its first start on a busy computer takes some time, and the shell has to have written its number before the end comes.
+    await copied("Α", { program: "/bin/sh", env: {}, write: null, patienceMs: 60_000 });
+    const sent: string[] = [];
+    const write = (piece: string) => sent.push(piece);
+    expect(await copied("Απάντηση", { program, env: {}, write, patienceMs: 3_000 })).toBe(
+      "terminal",
+    );
+    expect(sent).toEqual([copySequence("Απάντηση")]);
+    const pid = Number(readFileSync(place, "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+  });
+
   it("gives the copy program none of the environment of this process, but its language", async () => {
     const folder = join(shop.at.home, "copy-env");
     mkdirSync(folder, { recursive: true });

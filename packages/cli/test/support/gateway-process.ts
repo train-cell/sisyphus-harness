@@ -10,15 +10,17 @@ import type { Workshop } from "./workshop.ts";
 
 export const PROGRAM = resolve(import.meta.dirname, "../../src/bin.ts");
 
-/** Starts `gateway` in the project of the workshop, until the test ends it with `stop`. */
+/** Starts `gateway` in the project of the workshop, until the test ends it with `stop`. `behind`: words that go before it, such as the ones of a wall. */
 export async function startGatewayProcess(
   shop: Workshop,
   env: Record<string, string>,
   program = PROGRAM,
+  behind: readonly string[] = [],
 ) {
+  const [start = "", ...rest] = [...behind, process.execPath, program];
   const child = spawn(
-    process.execPath,
-    [program, "gateway", "--json", "--port", "0", "--hooks-port", "0", "--project", shop.root],
+    start,
+    [...rest, "gateway", "--json", "--port", "0", "--hooks-port", "0", "--project", shop.root],
     // The played transport unless the test asks for another mode: a test that reaches the library mode has to say so.
     { cwd: shop.root, env: { ...process.env, APP_GATEWAY_MODE: "mock", ...shop.env, ...env } },
   );
@@ -50,5 +52,5 @@ export async function startGatewayProcess(
   onTestFinished(async () => {
     await stop();
   });
-  return { first, stop, kill, said: () => all };
+  return { first, stop, kill, said: () => all, pid: child.pid };
 }

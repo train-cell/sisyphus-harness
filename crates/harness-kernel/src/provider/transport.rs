@@ -377,6 +377,16 @@ mod tests {
     use super::*;
     use std::io::ErrorKind;
 
+    #[test]
+    fn the_key_of_a_request_is_not_printed_with_it() {
+        let (name, value) = header_of("x-api-key", b"the-key-of-a-test").unwrap();
+        let mut request = Request::new(());
+        request.headers_mut().insert(name, value);
+        let shown = format!("{request:?}");
+        assert!(shown.contains("x-api-key"), "{shown}");
+        assert!(!shown.contains("the-key"), "{shown}");
+    }
+
     /// The network can go away at any moment, and then a read says the same as a connection that never stood.
     #[test]
     fn once_an_answer_has_begun_no_error_says_that_nothing_was_sent() {

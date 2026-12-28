@@ -8,15 +8,17 @@ import {
   access,
   constants,
   copyFile,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
+  readFile,
   rm,
   stat,
   utimes,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { type GitRunner, gitIn } from "@harness/context";
 import { isPrivateFile, withoutCredentials } from "@harness/importers";
 import {
@@ -33,9 +35,10 @@ export const NAMES_AUTHOR =
   /^\s*(?:(?:co-authored|signed-off|generated|created|written|assisted)[- ](?:by|with)\b|🤖)/iu;
 
 const PATIENCE_MS = 60_000;
-/** Before every command: no hook starts, and a name with a star is a name. */
+/** Before every command: no hook starts, a name with a star is a name, and no commit is shown in the place of another one. */
 const SAFE = [
   "--literal-pathspecs",
+  "--no-replace-objects",
   "-c",
   "core.hooksPath=/dev/null",
   "-c",
@@ -44,8 +47,9 @@ const SAFE = [
 /** Git asks these before a commit, and one of them can say no. */
 const BEFORE = ["pre-commit", "prepare-commit-msg", "commit-msg", "reference-transaction"];
 const AFTER = ["post-commit"];
-/** The settings that name a program through which git sends a file on its way into the index. */
-const FILTER_NAMES = "^filter\\..*\\.(clean|process)$";
+/** The settings that name a program through which git sends a file on its way into the index, or that git-lfs starts there. */
+const FILTER_NAMES = "^(filter|lfs)\\..*\\.(clean|process)$";
+const BRANCHES = "refs/heads/";
 /** A repository in a repository, and so on. Nobody has so many. */
 const MOST_DEEP = 10;
 /** Each of these files says that something has begun which a commit would end in its own way. */
@@ -95,7 +99,7 @@ export class GitCommits implements CommitHands {
     const own = typed.message.split("\n").filter((line) => !NAMES_AUTHOR.test(line));
     const plan = { ...typed, message: own.join("\n").trim() };
     if (plan.message === "") throw refusedCommit("the words of the commit are empty");
-    const branch = (await quiet(git(["symbolic-ref", "--quiet", "--short", "HEAD"])))?.trim();
+    const branch = await branchOf(git);
     if (branch === undefined) {
       if ((await quiet(git(["rev-parse", "--git-dir"]))) === null)
         throw refusedCommit("this project has no git, so there is nothing to commit to");
@@ -107,7 +111,7 @@ export class GitCommits implements CommitHands {
     const head = (await quiet(git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])))?.trim();
     const top = await this.#top(git);
     const moved = await quiet(
-      git(["rev-list", "--count", "--walk-reflogs", `refs/heads/${branch}`]),
+      git(["rev-list", "--count", "--walk-reflogs", `${BRANCHES}${branch}`]),
     );
     const moves = Number(moved ?? 0);
     // A yes counts for the words of its question. A project that keeps no record of its moves gets a mark that no other question has.
@@ -140,8 +144,7 @@ export class GitCommits implements CommitHands {
     const { plan, folder, branch, head, tree } = look;
     const git = this.#git(signal);
     const now = (await quiet(git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])))?.trim();
-    const on = (await quiet(git(["symbolic-ref", "--quiet", "--short", "HEAD"])))?.trim();
-    if (on !== branch || (now ?? null) !== head)
+    if ((await branchOf(git)) !== branch || (now ?? null) !== head)
       throw refusedCommit(`${branch} has changed since the question, so nothing was committed`);
     if ((await this.#staged(git, plan, folder, signal)) !== tree)
       throw refusedCommit(
@@ -154,7 +157,7 @@ export class GitCommits implements CommitHands {
     const from = head ?? "0".repeat(id.length);
     const said = head === null ? "commit (initial)" : "commit";
     try {
-      await git(["update-ref", "-m", `${said}: ${title}`, `refs/heads/${branch}`, id, from]);
+      await git(["update-ref", "-m", `${said}: ${title}`, `${BRANCHES}${branch}`, id, from]);
     } catch (error) {
       throw refusedCommit(`${branch} was not moved, so nothing was committed: ${saidBy(error)}`);
     }
@@ -210,6 +213,8 @@ export class GitCommits implements CommitHands {
     const from = real === null || root === null ? ".." : relative(real, root);
     if (from === ".." || from.startsWith(`..${sep}`))
       throw byHand("the settings of git say that the files of this project lie in another folder");
+    if (!(await isOfPlace(git, top)))
+      throw byHand("the .git of this project leads into the data of another repository");
     return top;
   }
 
@@ -359,6 +364,31 @@ export class GitCommits implements CommitHands {
   }
 }
 
+/** Also when a tag has the same name: the short form that git writes is another one then. */
+async function branchOf(git: GitRunner): Promise<string | undefined> {
+  const full = (await quiet(git(["symbolic-ref", "--quiet", "HEAD"])))?.trim();
+  return full?.startsWith(BRANCHES) === true ? full.slice(BRANCHES.length) : undefined;
+}
+
+/**
+ * A `.git` that is a file or a link can lead into the data of any repository, and the commit would go there. The data of a copy and of a part of
+ * another repository say to which folder they belong.
+ */
+async function isOfPlace(git: GitRunner, top: string): Promise<boolean> {
+  const mark = await lstat(join(top, ".git")).catch(() => null); // intentionally ignored: without one the next lines decide
+  if (mark?.isDirectory() === true) return true;
+  // Git has made `top` out of this setting, and `#top` has compared it with the project.
+  if ((await quiet(git(["config", "--get", "core.worktree"]))) !== null) return true;
+  const data = (await git(["rev-parse", "--absolute-git-dir"])).replace(/\n$/u, "");
+  const back = await readFile(join(data, "gitdir"), "utf8").catch(() => null); // intentionally ignored: then the data name no folder
+  if (back === null) return false;
+  const [named, real] = await Promise.all([
+    realAt(dirname(resolve(data, back.trimEnd()))),
+    realAt(top),
+  ]);
+  return named !== null && named === real;
+}
+
 const topOf = async (git: GitRunner): Promise<string> =>
   (await git(["rev-parse", "--show-toplevel"])).replace(/\n$/u, "");
 
@@ -369,11 +399,10 @@ const byHand = (why: string) =>
     `${why}. So this commit is for the user, at their own terminal. Give them the finished command, and do not try another way`,
   );
 
-/** What the files of git say. `SAFE` sets the same names for this one command, and that does not count here. */
+/** What the person and the files of git say. `SAFE` sets the same name for this one command, always as the last one, and that does not count here. */
 async function setting(git: GitRunner, name: string, type: string): Promise<string | undefined> {
   const said = await quiet(git(["config", "--show-scope", `--type=${type}`, "--get-all", name]));
-  const lines = (said ?? "").split("\n").filter((line) => line !== "");
-  const own = lines.filter((line) => !line.startsWith("command\t")).at(-1);
+  const own = (said ?? "").trimEnd().split("\n").at(-2);
   return own?.slice(own.indexOf("\t") + 1);
 }
 
@@ -431,7 +460,8 @@ function readable(text: string): string {
 
 /** The file of a patch in whose new lines something looks like a key, or null. */
 function keyIn(patch: string): string | null {
-  for (const part of patch.split(/^diff --git /mu).slice(1)) {
+  // Only git begins a line with these words: before each line of a file stands a sign. Some signs in a file look like the end of a line.
+  for (const part of `\n${patch}`.split("\ndiff --git ").slice(1)) {
     const lines = part.split("\n");
     // Before the first place stands what git says about the file, and behind it a line can begin with anything.
     const from = lines.findIndex((line) => line.startsWith("@@ "));

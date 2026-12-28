@@ -74,6 +74,7 @@ import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { SET_HELP, setIn } from "../work/set-once.ts";
 import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
+import { keepStyle, readStyle, STYLES_FOLDER } from "../work/style.ts";
 import { readSearchFile } from "../work/web.ts";
 import { resume } from "./resume.ts";
 
@@ -95,6 +96,7 @@ export const run: Command = {
     "no-check": { type: "boolean" },
     until: { type: "string", multiple: true },
     goal: { type: "string" },
+    style: { type: "string" },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -143,6 +145,8 @@ ${SET_HELP}
 ${UNTIL_HELP}
   --goal WORDS        a goal that stands beside this task and every later one of the conversation, until you end it with goal --done or
                       goal --drop. The model says at the end of each task how far it is
+  --style NAME        the form of the answers in this conversation, now and later: short, explaining, teaching, none, or one of your own in
+                      ${STYLES_FOLDER}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
   --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 5. Not with --max-minutes
@@ -264,6 +268,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const aim = goalTyped === undefined ? null : aimOf(goalTyped);
   // A goal that cannot be read is said before anything begins. A new one takes its place.
   if (before !== null && aim === null) await readAim(kernel.appHome, before.tree.sessionId);
+  const style = textOf(given, "style");
+  if (style !== undefined) await readStyle(kernel.appHome, style);
   const isUnchecked = given.options["no-check"] === true;
   if (isUnchecked && (until !== null || given.options.check !== undefined))
     throw new UsageError("--no-check goes neither with --check nor with --until");
@@ -474,6 +480,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { grant } = begun;
   // The conversation can be a new one, so its goal is written when it has its ID, and before anybody works.
   if (aim !== null) await writeAim(kernel.appHome, grant.run.session_id, aim);
+  if (style !== undefined) await keepStyle(kernel.appHome, grant.run.session_id, style);
   const job: Job = {
     ...begun,
     model: model.name,

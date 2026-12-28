@@ -6,7 +6,6 @@ import type { Readable } from "node:stream";
 import type { AskedWords } from "@harness/tools";
 import type { Language } from "../history/language.ts";
 import { choiceOf } from "../show/asked.ts";
-import type { Look } from "../show/look.ts";
 import { spoken } from "../show/spoken.ts";
 import { blockLines, changesLines, cutText, noteLines, ownLine } from "./blocks.ts";
 import type { Front, SeenDesk } from "./desk.ts";
@@ -103,6 +102,9 @@ export class Plain implements Front {
   #wasWorking = false;
   /** The last answer to what works and what waits. */
   #now = "";
+  /** What was understood of a recording and waits for the word of the person. */
+  #heard: string | null = null;
+  #speechSaid: string | null = null;
   #isRunning = false;
   #timer: NodeJS.Timeout | null = null;
   #saidLeave = 0;
@@ -136,7 +138,7 @@ export class Plain implements Front {
     this.#lines.stop();
   }
 
-  look(): Look {
+  look(): Theme {
     return this.#theme;
   }
 
@@ -187,6 +189,13 @@ export class Plain implements Front {
     this.#line(`note: not sent: ${text.split("\n").map(asSigns).join("\n  ")}`);
   }
 
+  /** They cannot go into the line, so the person hears them and says whether they are sent. */
+  takeWords(text: string): void {
+    this.#heard = text;
+    this.#line(`heard: ${asSigns(text)}`);
+    this.#line("Type yes and Enter to send it. Anything else drops it.");
+  }
+
   toggleChanges(path: string | null): void {
     const files = this.#options.view.files.filter((file) => path === null || file.path === path);
     if (files.length === 0) return;
@@ -200,6 +209,7 @@ export class Plain implements Front {
 
   /** Ctrl-C. The terminal makes a signal of it. */
   interrupt(): void {
+    if (this.#desk?.speech?.drop() === true) return;
     const what = this.#desk?.stop() ?? "nothing";
     if (what === "stops") {
       // The task may end before the second one comes, and the word that is given here still counts then.
@@ -229,9 +239,34 @@ export class Plain implements Front {
     if (question !== null && this.#isAnswer(question, text.trim())) return;
     const desk = this.#desk;
     if (desk === null) return;
+    if (this.#isForSpeech(desk, text.trim().normalize("NFC"))) return;
     if (question === null && this.#isOwnAnswer(desk, text)) return;
     if (text.trim() === "") this.#where(desk);
     else void desk.submit(text);
+  }
+
+  /** Enter ends a recording and the word no drops it. Only the word yes sends what was understood. */
+  #isForSpeech(desk: SeenDesk, said: string): boolean {
+    if (desk.speech?.now?.phase === "listens" && (said === "" || NO.test(said))) {
+      if (said === "") void desk.speech.press();
+      else desk.speech.drop();
+      return true;
+    }
+    const heard = this.#heard;
+    this.#heard = null;
+    if (heard === null) return false;
+    if (YES.test(said)) void desk.submit(heard);
+    else if (said === "" || NO.test(said)) this.#line("It is dropped.");
+    else return false;
+    return true;
+  }
+
+  #tellSpeech(phase: string | null): void {
+    if (phase === this.#speechSaid) return;
+    this.#speechSaid = phase;
+    if (phase === "listens")
+      this.#line("It listens. Enter ends it, and the word no drops it. At most two minutes.");
+    if (phase === "understands") this.#line("It understands what you have said.");
   }
 
   /** The answer to a question of the model: a number of its list, own words, or that there is none. A command stays a command. */
@@ -297,6 +332,7 @@ export class Plain implements Front {
     this.#tellThinking(view);
     this.#tellInside();
     this.#tellEnd(view);
+    this.#tellSpeech(this.#desk?.speech?.now?.phase ?? null);
     if (view.asks !== null && view.asks !== this.#asksSaid) this.#sayAsks(view.asks);
     for (const { id, text, kind } of view.waiting) {
       if (this.#waiting.has(id)) continue;

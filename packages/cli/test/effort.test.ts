@@ -322,7 +322,7 @@ describe("what a model takes", () => {
     expect(() => of("anthropic", ["none"])).toThrow(/efforts/u);
   });
 
-  it("is written by `models add`, which keeps what it is not told", async () => {
+  it("is written by models add, which keeps what it is not told", async () => {
     await thinker();
     const set = () =>
       modelsIn(readFileSync(join(shop.at.home, "config", "models.json"), "utf8")).providers[0]
