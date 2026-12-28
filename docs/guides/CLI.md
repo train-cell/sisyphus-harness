@@ -1095,6 +1095,15 @@ that records: `ffmpeg` on macOS, `arecord`, `parec` or `ffmpeg` on Linux. What i
 ask you once whether your terminal can use the microphone. The sound stays in the memory of the program and is gone with it. Over ssh the microphone would be the one of the other computer, so it
 is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard.
 
+### An answer to one answer of before: `/reply`
+
+`/reply` says that your next message is about the last answer, and `/reply 2` about the one before it, counted as `/copy` counts them. Its beginning stands
+above the line until you send the message, and `/reply none` takes it away. With `--plain` and `--reader` the program says it once instead.
+
+The model gets your words and behind them `[About answer 1 of this conversation: “…”]`, with up to 160 letters of the answer
+([source](../../packages/cli/src/work/reply.ts)). A file with `@`, a picture or a server that only the answer names is not taken along: you have not named it.
+In another conversation the choice does not count, and Ctrl-R brings your words back without it. In the Studio the button **Answer this** beside an answer does the same.
+
 ### A picture out of the clipboard: `/paste`
 
 `/paste` puts the picture that lies in your clipboard into the line, as `[picture 1: 1200 × 800]`. It goes with the message in which this mark

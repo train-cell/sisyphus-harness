@@ -24,6 +24,7 @@ import { AsksLine } from "./asks.tsx";
 import { type Followed, useContent, wordsIn } from "./data.ts";
 import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
+import { InSession, ReplyButton } from "./replying.tsx";
 import { sayingOf } from "./saying.ts";
 import { Speak } from "./speak.tsx";
 import type { Call, Checked, Item, Remark } from "./timeline.ts";
@@ -131,29 +132,31 @@ export function Activity({
           {words.activity.earlier(start)}
         </Button>
       )}
-      <ol className="space-y-4">
-        {start === 0 && (
-          <Entry sign="person" name={words.activity.goal}>
-            <Prose text={run.contract.goal} most={12} />
-          </Entry>
-        )}
-        {shown.map((item) =>
-          item.kind === "check" && yours.has(item.name) ? (
-            <Entry key={item.id} sign="ask">
-              <p className="text-secondary">{words.checks.yours}</p>
+      <InSession value={run.session_id}>
+        <ol className="space-y-4">
+          {start === 0 && (
+            <Entry sign="person" name={words.activity.goal}>
+              <Prose text={run.contract.goal} most={12} />
             </Entry>
-          ) : (
-            <ActivityLine
-              key={item.id}
-              item={item}
-              runId={run.run_id}
-              isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
-              sessionId={run.receipt === undefined ? run.session_id : null}
-              onAgain={readAgain}
-            />
-          ),
-        )}
-      </ol>
+          )}
+          {shown.map((item) =>
+            item.kind === "check" && yours.has(item.name) ? (
+              <Entry key={item.id} sign="ask">
+                <p className="text-secondary">{words.checks.yours}</p>
+              </Entry>
+            ) : (
+              <ActivityLine
+                key={item.id}
+                item={item}
+                runId={run.run_id}
+                isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
+                sessionId={run.receipt === undefined ? run.session_id : null}
+                onAgain={readAgain}
+              />
+            ),
+          )}
+        </ol>
+      </InSession>
       {items.length === 0 && <p className="mt-4 text-secondary">{words.activity.empty}</p>}
       <div className="sticky bottom-0 mt-4 flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-t border-subtle bg-canvas py-2 text-sm">
         <p className="flex-1 basis-40 text-secondary">
@@ -324,6 +327,7 @@ function Said({ id, text }: { id: string; text: string }) {
           {isLined ? words.asText : words.byLine}
         </Button>
         <Speak text={text} />
+        <ReplyButton text={text} />
       </div>
     </>
   );
