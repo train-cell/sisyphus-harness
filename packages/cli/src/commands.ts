@@ -64,10 +64,13 @@ import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
   pluginAdd,
   pluginBundle,
+  pluginGet,
   pluginLook,
   pluginOff,
   pluginOn,
   pluginTry,
+  pluginUpdate,
+  pluginUpdates,
 } from "./commands/plugin.ts";
 import { report } from "./commands/report.ts";
 import { resume } from "./commands/resume.ts";
@@ -150,6 +153,9 @@ export const COMMANDS: readonly Command[] = [
   hooksApprove,
   hooksWithdraw,
   pluginLook,
+  pluginGet,
+  pluginUpdates,
+  pluginUpdate,
   pluginTry,
   pluginAdd,
   pluginBundle,

@@ -69,6 +69,15 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     canBeOff: true,
   },
   {
+    // It opens no connection of ours either: the git of this computer fetches one commit, only from the address that the person has just seen.
+    id: "plugin_address",
+    files: ["packages/cli/src/plugins/fetch.ts"],
+    setting: "plugin get",
+    default: "by_command",
+    reach: "repository",
+    canBeOff: true,
+  },
+  {
     // The kernel sends the steps of one run, after a yes of the person for that one run (decision D72).
     id: "trace_export",
     files: ["crates/harness-kernel/src/provider/transport.rs"],

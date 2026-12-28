@@ -40,6 +40,15 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **Setting:** `config/mcp.json`
 - **Code:** `packages/mcp/src/program.ts`
 
+## Plugins from an address
+
+- **Connects to:** Only the address of the repository that you name
+- **What it sends:** The address that you name, to its own server, after your yes. Git on this computer asks for it without your settings and passwords. With an address of ssh your agent answers for you. `plugin updates` and `plugin update` ask there again, and only when you call them.
+- **In a new profile:** Only while its command runs
+- **How to switch it off:** Do not run the command. What has come stays until you take the plugin out.
+- **Setting:** `plugin get`
+- **Code:** `packages/cli/src/plugins/fetch.ts`
+
 ## Steps of a run for your own collector (OTLP)
 
 - **Connects to:** The collector that you have set

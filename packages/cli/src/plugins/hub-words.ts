@@ -150,7 +150,7 @@ const EN = {
   addFolder: `Add it, after a question: ${run} plugin add FOLDER --license TEXT`,
   refused: (code: string, detail: string) => `${code}: ${EN.said(detail)}.`,
   needsName: `This folder has an index (hub.json), so it is a place with plugins and no plugin itself. \`${run} plugin look PLACE\` shows them, and \`${run} plugin add PLACE NAME\` adds one. Nothing is stored.`,
-  address: `This is an address, and nothing is fetched from the net here. Get the folder yourself with \`git clone ADDRESS FOLDER\`, then look at it with \`${run} plugin look FOLDER\`. Nothing is stored.`,
+  address: `This is an address, and nothing is fetched from the net here. \`${run} plugin get ADDRESS\` asks you and fetches it. Or get the folder yourself with \`git clone ADDRESS FOLDER\`, then look at it with \`${run} plugin look FOLDER\`. Nothing is stored.`,
 };
 
 const EL: typeof EN = {
@@ -203,7 +203,7 @@ const EL: typeof EN = {
   addFolder: `Πρόσθεσέ το, μετά από ερώτηση: ${run} plugin add FOLDER --license TEXT`,
   refused: (code, detail) => `${code}: ${EL.said(detail)}.`,
   needsName: `Αυτός ο φάκελος έχει κατάλογο (hub.json), άρα είναι μια θέση με πρόσθετα και όχι πρόσθετο. Το \`${run} plugin look PLACE\` τα δείχνει, και το \`${run} plugin add PLACE NAME\` προσθέτει ένα. Δεν αποθηκεύτηκε τίποτα.`,
-  address: `Αυτό είναι διεύθυνση, και εδώ δεν κατεβαίνει τίποτα από το δίκτυο. Κατέβασε τον φάκελο με \`git clone ADDRESS FOLDER\`, και δες τον με \`${run} plugin look FOLDER\`. Δεν αποθηκεύτηκε τίποτα.`,
+  address: `Αυτό είναι διεύθυνση, και εδώ δεν κατεβαίνει τίποτα από το δίκτυο. Το \`${run} plugin get ADDRESS\` σε ρωτά και το κατεβάζει. Ή κατέβασε τον φάκελο με \`git clone ADDRESS FOLDER\`, και δες τον με \`${run} plugin look FOLDER\`. Δεν αποθηκεύτηκε τίποτα.`,
 };
 
 export type HubWords = typeof EN;

@@ -13,6 +13,7 @@ CACHE = ROOT / ".cache" / "check"
 
 ROW_IDS = {
     "model_provider", "tool_servers", "tool_server_sign_in", "tool_programs", "radar_feeds",
+    "plugin_address",
     "home_network", "studio_page", "local_api", "webhooks", "local_model_probe",
     "model_facts", "memory_embedding",
     "speech_server", "trace_export", "whatsapp", "browser", "web_pages", "other_computers",

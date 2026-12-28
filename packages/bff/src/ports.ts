@@ -304,6 +304,7 @@ export interface SiteNetworkRow {
     | "feeds"
     | "allowed_hosts"
     | "stored_computers"
+    | "repository"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;

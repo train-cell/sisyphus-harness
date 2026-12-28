@@ -98,7 +98,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./plugins/commands.ts"),
   ],
   [
-    "plugin look, plugin add, plugin bundle, plugin try, plugin on, plugin off",
+    "plugin look, plugin get, plugin updates, plugin update, plugin add, plugin bundle, plugin try, plugin on, plugin off",
     () => import("./commands/plugin.ts"),
   ],
   [

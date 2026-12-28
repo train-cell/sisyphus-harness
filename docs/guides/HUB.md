@@ -1,12 +1,13 @@
 # The hub: plugins of somebody else
 
-A hub is a folder. It can be a git repository, it lies on your computer, and a file in it, `hub.json`, says which plugins it holds. There is no
-account, no server of ours and no download: whoever has a hub in the net gives you an address, and you fetch the folder yourself.
+A hub is a folder, and a file in it, `hub.json`, says which plugins it holds. It lies on your computer, or in a git repository at the address that
+somebody has given you. There is no account and no server of ours, and an address is asked only when you say so.
 
-<!-- check: reason ADDRESS, FOLDER and NAME are yours, and the first line needs the net -->
+<!-- check: reason ADDRESS, FOLDER and NAME are yours, and the first two lines need the net -->
 ```sh
-git clone ADDRESS FOLDER          # by you. The harness opens no connection for a hub
-sisyphus plugin look FOLDER       # every plugin of it, only read
+sisyphus plugin get ADDRESS       # asks you, fetches the repository, and shows every plugin of it
+sisyphus plugin get ADDRESS NAME  # the same, and then the question for this one
+sisyphus plugin look FOLDER       # a folder on this computer: every plugin of it, only read
 sisyphus plugin look FOLDER NAME  # one of them, whole
 sisyphus plugin add FOLDER NAME   # the question, and then the one way that every plugin of a stranger goes
 ```
@@ -14,10 +15,30 @@ sisyphus plugin add FOLDER NAME   # the question, and then the one way that ever
 A hub can also hold **skills** that are only text and **profiles of models**, and `sisyphus plugin bundle` makes such a folder out of your own
 setup (see "Give your setup to somebody"). How a plugin is written stands in [PLUGINS.md](PLUGINS.md).
 
+## From an address
+
+`plugin get ADDRESS [NAME]` lets the `git` of this computer fetch one commit. ADDRESS is `https://HOST/PATH`, `ssh://USER@HOST/PATH` or
+`USER@HOST:PATH`. First you see the address and are asked. No program can say this yes for you, so there is no `--yes`, and in a script the command
+ends with the exit code 3 ([the codes](../../packages/cli/src/exit.ts)). After it the files go the way that is described below, with its look, its kit and its own question.
+
+- `--at TAG` or `--at COMMIT` takes that one and not the newest. A commit is given with all its letters.
+- `--to FOLDER` leaves the files in a new folder, for you to read before the second question. Without it nothing of them stays when the command has ended.
+- **Nothing of what comes runs.** The files are written out one by one from the store of git, without a checkout: no hook, no filter, no submodule and
+  no history. A repository that names other repositories gives empty folders for them, and the command says so.
+- **git gets nothing of yours.** It works without your settings and those of the computer, so no helper for passwords, no other address in the place of
+  this one and no program out of them. It is never asked for a password. For a place that is not open to everybody take ssh: your agent has the key,
+  and a computer that ssh does not know yet is refused.
+- **Only this address.** A server that sends git to another one is refused, and you decide about that one yourself. The proxy and the certificates
+  of a company come from `config/network.json` ([PROVIDERS.md](PROVIDERS.md#behind-the-proxy-of-a-company)), and an address of ssh is refused as long as that file names a proxy.
+- At most 64 MiB, 10,000 files and two minutes ([source](../../packages/cli/src/plugins/fetch.ts)). What is more is not taken.
+
+The address and the commit are written down with the plugin in the store. A repository that is one plugin and no hub works too: its history is not in
+the files that come. You can still fetch a folder yourself with `git clone ADDRESS FOLDER`, and then use `plugin look FOLDER`.
+
 ## What you see before you say yes
 
-`plugin look` starts nothing: no program of the plugin, no script of an installation, and no `git`, because a repository can name programs that
-git starts. It writes nothing into your store. The way of a plugin has these steps, and the look says at which one it ends:
+`plugin look` starts nothing: no program of the plugin, no script of an installation, and no `git`, because a repository on this computer can name
+programs that git starts. It writes nothing into your store. The way of a plugin has these steps, and the look says at which one it ends:
 
 | Step | What happens there | What ends the way |
 | --- | --- | --- |
@@ -36,7 +57,7 @@ The last three belong to `plugin add`. The kit runs before the question, inside 
 that you should see. Until then nothing of the plugin has run. After the yes it is a candidate and **not in use**: PLUGINS.md says what follows.
 
 A folder with a `hub.json` is a place, also when an `organ.json` lies beside it: that plugin is only added when the index names it. When somebody gives
-you a repository that is one plugin and no hub, take a copy of its folder without `.git`, and look at that one.
+you a folder that is the repository of one plugin and no hub, take a copy of it without `.git`, and look at that one.
 
 A name that the harness keeps for itself (`rule.…`, `flags.…`, `context.…` and the skills that come with it) cannot be added, and the look says so. It
 also says so when `plugin add` would refuse for another reason: you use this very version, it has other rights or another owner than the one in use,
@@ -82,8 +103,26 @@ yours.
 
 ## A new version
 
-Nothing is ever renewed by itself. When a plugin of the place is in use here, the look says what the two have to do with each other, and each of
-these needs a new yes of yours:
+Nothing is ever renewed by itself, and nobody looks for something new by itself: there is no look in the background and none in the night.
+
+<!-- check: reason NAME is yours, and both lines need the net -->
+```sh
+sisyphus plugin updates       # asks the address of each plugin in use that came from one
+sisyphus plugin update NAME   # shows what is different, and asks
+```
+
+`plugin updates` shows each address before it asks there. It only looks: nothing is stored. A place whose newest commit is the one that you have is
+asked for no file. A place that does not answer is named, and the exit code is 6 then ([the codes](../../packages/cli/src/exit.ts)).
+
+`plugin update NAME` fetches the new version and shows what changes against the one in use: files with the number of lines, tools, the words that a model
+reads (what each tool says of itself), and rights. **An update brings no other tools and no other tests of its own**: when `tools.json` or `cases.json` is different, the gate takes no such version, so you
+are told that before any question, and it can only come as a new part under another name. **An update gives no new right.** When the new version asks for more, it gets only what the one in use
+has, and you read which rights it asks for and does not get. `--rights` is your own word about that, and then the rule of the table below holds. After your
+yes the new version is a candidate, and the old one works on until the new one has won its trial. It stays in the store, so `undo last` brings it back.
+
+A plugin that came from a folder has no address, so nobody looks for it: take the new folder with `plugin add`.
+
+When a plugin of a place is in use here, the look says what the two have to do with each other, and each of these needs a new yes of yours:
 
 | What is different | What happens |
 | --- | --- |
@@ -107,7 +146,7 @@ read to `skills/` or `profiles/` in the folder of the harness, as `import home` 
 - **A profile** needs no call. From then on **every** run with this version of the model works with its settings (effort, limits, tools at hand, how often
   it tries again), before what was measured here. It counts as unproven, whatever it says about itself.
 
-When the hub withdraws something that you have copied, nothing happens to your copy. The next `plugin look` of that place names it, with the reason of
+No address is written down with such a copy, so `plugin updates` does not know of it. When the hub withdraws something that you have copied, nothing happens to your copy. The next `plugin look` of that place names it, with the reason of
 the hub, and says whether it is this very text or only one with its name. You remove it yourself.
 
 Nothing that you have is ever written over, and nothing loses its use. When a skill with this name is there, also in the store or among the skills of

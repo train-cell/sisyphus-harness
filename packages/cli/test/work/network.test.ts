@@ -113,14 +113,17 @@ describe("the table of the network", () => {
     expect(callers.filter((path) => !named.has(path) && !(path in NO_ADDRESS))).toEqual([]);
   });
 
-  it("names only files that do so, and the two that begin something of somebody else", () => {
+  it("names only files that do so, and the three that begin something of somebody else", () => {
     const others = [...named].filter((path) => !callers.includes(path)).sort();
-    // The first one loads the library that the person has installed for WhatsApp, the second one starts a tool server that is a program.
-    const [library, program] = [
+    // The first one starts git for an address of a plugin, the second one loads the library that the person has installed for WhatsApp, and the
+    // third one starts a tool server that is a program.
+    const [git, library, program] = [
+      "packages/cli/src/plugins/fetch.ts",
       "packages/gateways/src/whatsapp/loader.ts",
       "packages/mcp/src/program.ts",
     ];
-    expect(others).toEqual([library, program]);
+    expect(others).toEqual([git, library, program]);
+    expect(readFileSync(join(ROOT, git), "utf8")).toMatch(/\b(?:spawn|execFile)\(/);
     expect(readFileSync(join(ROOT, library), "utf8")).toMatch(/\bawait import\(pathToFileURL\(/);
     expect(readFileSync(join(ROOT, program), "utf8")).toMatch(/\bspawn\(/);
   });
