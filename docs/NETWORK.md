@@ -11,7 +11,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the provider out of the models file, or use only a model that runs on this computer.
 - **Setting:** `config/models.json`
-- **Code:** `crates/harness-kernel/src/provider/transport.rs`, `packages/runtime/src/providers/transport.ts`, `python/harness_evolve/night/hands.py`
+- **Code:** `crates/harness-kernel/src/provider/transport.rs`, `crates/harness-kernel/src/provider/company.rs`, `packages/runtime/src/providers/transport.ts`, `python/harness_evolve/night/hands.py`
 
 ## Tool servers at a web address
 
@@ -65,7 +65,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off
 - **How to switch it off:** Turn the switch off.
 - **Setting:** `browser.enabled`
-- **Code:** `packages/browser/src/door.ts`
+- **Code:** `packages/browser/src/door.ts`, `packages/browser/src/onward.ts`
 
 ## Web pages as text, and search
 
@@ -74,7 +74,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off
 - **How to switch it off:** Turn the switch off.
 - **Setting:** `tools.web`
-- **Code:** `packages/browser/src/reader.ts`, `packages/cli/src/work/web.ts`
+- **Code:** `packages/browser/src/reader.ts`, `packages/browser/src/onward.ts`, `packages/cli/src/work/web.ts`, `packages/cli/src/work/company.ts`
 
 ## Commands on another computer
 

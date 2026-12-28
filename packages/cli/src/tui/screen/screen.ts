@@ -70,7 +70,8 @@ const TAKE_BACK_TITLE = "\u001b[23;2t";
 
 export class Screen implements Front {
   readonly #options: ScreenOptions;
-  readonly #own: Pick<TerminalSettings, "keys" | "line" | "title">;
+  #own: Pick<TerminalSettings, "keys" | "line" | "title">;
+  #preferences: Preferences;
   readonly #tui: SafeTui;
   readonly #editor: Editor;
   readonly #line: MessageLine;
@@ -109,6 +110,7 @@ export class Screen implements Front {
     const { terminal, view, preferences, own = DEFAULTS } = options;
     this.#options = options;
     this.#own = own;
+    this.#preferences = preferences;
     const more = () => this.#theme(80).amber(" more below: PageDown ");
     this.#tui = new SafeTui(terminal, options.onCrash, {
       mouse: preferences.mouse,
@@ -125,6 +127,7 @@ export class Screen implements Front {
         question: () => this.#question,
         choice: () => this.#openChoice(),
         isWorking: () => this.#desk?.task != null,
+        isVim: () => options.view.vim,
         stop: () => this.#stopTask(),
         back: () => this.#desk?.leadBack?.() ?? false,
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
@@ -164,14 +167,34 @@ export class Screen implements Front {
     this.#isRunning = true;
     this.#tui.start();
     // Once for all, also after the shell has given the terminal back: then the title is written again.
-    if (this.#own.title && !this.#isTitleAside) {
-      this.#options.terminal.write(PUT_ASIDE_TITLE);
-      this.#isTitleAside = true;
-    }
+    if (this.#own.title) this.#putTitleAside();
     this.#titleShown = null;
     // A picture that was asked for while the terminal was away is still on the library's list, and with it no other one is drawn.
     this.#tui.requestRender(true);
     this.#tui.setFocus(this.#line);
+    this.changed();
+  }
+
+  #putTitleAside(): void {
+    if (this.#isTitleAside) return;
+    this.#options.terminal.write(PUT_ASIDE_TITLE);
+    this.#isTitleAside = true;
+  }
+
+  #takeTitleBack(): void {
+    if (!this.#isTitleAside) return;
+    this.#isTitleAside = false;
+    this.#titleShown = null;
+    this.#options.terminal.write(TAKE_BACK_TITLE);
+  }
+
+  /** The mouse and the first picture were set up with the terminal, so for them only the next start counts. */
+  use(own: TerminalSettings, preferences: Preferences): void {
+    this.#own = own;
+    this.#preferences = preferences;
+    this.#line.keys = own.keys;
+    if (own.title) this.#putTitleAside();
+    else this.#takeTitleBack();
     this.changed();
   }
 
@@ -189,10 +212,7 @@ export class Screen implements Front {
     this.#editing = null;
     this.#letGo();
     this.#question?.end(null);
-    if (this.#isTitleAside) {
-      this.#isTitleAside = false;
-      this.#options.terminal.write(TAKE_BACK_TITLE);
-    }
+    this.#takeTitleBack();
   }
 
   #letGo(): void {
@@ -475,7 +495,7 @@ export class Screen implements Front {
   }
 
   #start(width: number): string[] {
-    const { view, preferences, terminal } = this.#options;
+    const { view, terminal } = this.#options;
     const facts = this.#desk?.facts ?? null;
     const isOpen = view.runId === null || this.#first === null || this.#first.kernel === "asking";
     if (isOpen) this.#first = facts;
@@ -487,7 +507,7 @@ export class Screen implements Front {
       vitals: vitalsOf(this.#first),
       answers: answersOf(this.#first, now),
       persona: this.#first.persona,
-      hasArt: preferences.hasArt,
+      hasArt: this.#preferences.hasArt,
       frame: this.#rollFrame(now),
       theme: this.#theme(width),
     });
@@ -495,7 +515,7 @@ export class Screen implements Front {
 
   #rollFrame(now: number): number {
     const last = FRAMES - 1;
-    if (this.#options.preferences.isStill) return last;
+    if (this.#preferences.isStill) return last;
     return Math.min(last, Math.floor((now - this.#startedAt) / ROLL_MS));
   }
 
@@ -521,7 +541,7 @@ export class Screen implements Front {
   #activity(theme: Theme): string[] {
     const task = this.#desk?.task ?? null;
     if (task === null) return [];
-    const { view, preferences } = this.#options;
+    const { view } = this.#options;
     const how = task.isStopping ? "stopping" : task.how === "here" ? "here" : "background";
     const elapsedMs = view.isWorking ? Date.now() - view.startedAt : 0;
     return [
@@ -530,7 +550,7 @@ export class Screen implements Front {
           activity: view.activity || (task.known === null ? "begins" : "finishes its record"),
           elapsedMs,
           frame: Math.floor(Date.now() / STEP_MS),
-          isStill: preferences.isStill,
+          isStill: this.#preferences.isStill,
           how,
           stopKey: keyName(this.#own.keys.cancel),
         },
@@ -564,7 +584,7 @@ export class Screen implements Front {
   /** Draws again while something moves: the boulder, the sign of the work, the time. Otherwise nobody is woken. */
   #tick(): void {
     if (this.#timer !== null || !this.#isRunning) return;
-    const { isStill, hasArt } = this.#options.preferences;
+    const { isStill, hasArt } = this.#preferences;
     const isWorking = this.#desk?.task != null;
     const isRolling = hasArt && !isStill && Date.now() - this.#startedAt < FRAMES * ROLL_MS;
     const isAgain = this.#desk?.again?.leftMs != null;

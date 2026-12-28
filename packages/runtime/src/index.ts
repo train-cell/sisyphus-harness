@@ -95,6 +95,7 @@ export {
   type SkillVersions,
 } from "./learning/skill-desk.ts";
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
+export type { AnswerForm } from "./loop/answer-form.ts";
 export { Cancelled } from "./loop/control.ts";
 export { type Grace, withGrace } from "./loop/grace.ts";
 export type { Observer } from "./loop/journal.ts";
@@ -107,6 +108,7 @@ export {
   TaskOver,
 } from "./loop/lead-task.ts";
 export type { LimitWait } from "./loop/model-call.ts";
+export { NEAR_LIMIT, type NearLimit } from "./loop/near-limits.ts";
 export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,

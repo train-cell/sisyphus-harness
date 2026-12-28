@@ -22,7 +22,9 @@ import { findRun, shortId } from "../runs.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { newRunId, refuseJobTalk } from "../work/begin.ts";
-import { copyFor, dropFilled } from "../work/copy.ts";
+import { fullCopy } from "../work/bring.ts";
+import { dropFilled } from "../work/copy.ts";
+import { aroundIn, getReady } from "../work/copy-command.ts";
 import { gapsOf, notKeptGap } from "../work/fork-look.ts";
 import { gapText, othersGap } from "../work/forking.ts";
 import { projectAt } from "../work/project.ts";
@@ -113,7 +115,7 @@ interface WithFiles {
  * begins only when nothing is left that can be known before. When something fails, the copy goes away again.
  */
 async function withFiles(
-  { io, kernel, output, look }: Invocation,
+  invocation: Invocation,
   {
     system,
     run,
@@ -126,6 +128,7 @@ async function withFiles(
     readonly begin: () => Promise<string>;
   },
 ): Promise<WithFiles> {
+  const { io, kernel, output, look } = invocation;
   const { run_id, session_id } = run;
   const { root } = run.contract.project;
   const project = await projectAt(root, io.env).catch(() => {
@@ -147,7 +150,12 @@ async function withFiles(
   const [first] = records;
   const changed =
     first === undefined ? [] : logOf(records, { session: session_id, run: first.runId }).paths;
-  const copy = await copyFor(project, shortId({ run_id: newRunId() }), io.env);
+  const { copy, notes } = await fullCopy(
+    { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+    project,
+    shortId({ run_id: newRunId() }),
+  );
+  for (const text of notes) output.note(look.warn(`· ${text}`));
   const { folder, branch } = copy;
   // Nothing takes a conversation back, so the person hears of one that has no files.
   let begun = "";
@@ -165,6 +173,8 @@ async function withFiles(
       project: { ...run.contract.project, root: folder },
     };
     const done = await applying(there, owner, system, kernel.appHome, plan);
+    // After the files of the turn, because it may read them. It takes the copy away itself when it fails.
+    await getReady(copy, { home: project.ref.root, from: project.ref.root }, aroundIn(invocation));
     const gaps = [
       ...(await notKeptGap(system, records)),
       ...othersGap(project.changed.filter((path) => !changed.includes(path))),

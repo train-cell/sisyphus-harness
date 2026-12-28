@@ -26,6 +26,7 @@ import {
 } from "@harness/tools";
 import { UsageError } from "../errors.ts";
 import { addressOf, readBrowserFile, targetIn } from "./browser.ts";
+import { type Company, readCompany } from "./company.ts";
 import type { RunHosts } from "./hosts.ts";
 
 const FILE = "config/search.json";
@@ -88,13 +89,15 @@ export async function webOf(
     return null;
   }
   const [allowed, service] = [await readBrowserFile(appHome), await readSearchFile(appHome)];
-  return new RunWeb({ allowed, service, hosts });
+  return new RunWeb({ allowed, service, hosts, company: await readCompany(appHome) });
 }
 
 export interface RunWebOptions {
   readonly allowed: Allowed;
   readonly service: URL | null;
   readonly hosts: RunHosts;
+  /** The way out of the network of a company. */
+  readonly company?: Company;
 }
 
 export class RunWeb implements WebDesk {
@@ -106,16 +109,16 @@ export class RunWeb implements WebDesk {
   readonly #kept = new Map<string, ReadPage>();
 
   constructor(options: RunWebOptions) {
-    const { allowed, service, hosts } = options;
+    const { allowed, service, hosts, company = {} } = options;
     this.#options = options;
     this.allow = hosts.allow;
     const target = service === null ? null : (placeOf(service)?.target ?? null);
     this.service = target;
     const name = BRAND.command;
-    this.#pages = new PageReader({ allowed, mayReach: hosts.isAllowed, name });
+    this.#pages = new PageReader({ ...company, allowed, mayReach: hosts.isAllowed, name });
     // A door of its own: a page that is read never gets to a place that is open only because the service stands there.
     this.#searches = new PageReader({
-      ...{ allowed: WHERE_THE_PERSON_SAYS, name },
+      ...{ ...company, allowed: WHERE_THE_PERSON_SAYS, name },
       mayReach: (one) => one === target && hosts.isAllowed(one),
     });
   }

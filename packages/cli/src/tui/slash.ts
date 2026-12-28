@@ -7,20 +7,34 @@ import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
 import { changelog } from "../commands/changelog.ts";
 import { checkChanges } from "../commands/check-changes.ts";
+import { config, configSet } from "../commands/config.ts";
 import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
 import { flags } from "../commands/flags.ts";
+import { goal } from "../commands/goal.ts";
 import { history } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { init } from "../commands/init.ts";
 import { explain, inspect } from "../commands/inspect.ts";
+import { instructions } from "../commands/instructions.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
+import {
+  memory,
+  memoryConfirm,
+  memoryFind,
+  memoryForget,
+  memoryRefuse,
+  memoryShow,
+} from "../commands/memory.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { modelsAdd } from "../commands/models-add.ts";
+import { report } from "../commands/report.ts";
 import { review } from "../commands/review.ts";
+import { rules, rulesCheck } from "../commands/rules.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
 import { sessionsFind } from "../commands/sessions-find.ts";
+import { skills, skillsLock, skillsUnlock } from "../commands/skills.ts";
 import { COMMANDS } from "../commands.ts";
 import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
@@ -29,9 +43,13 @@ import * as acts from "./acts.ts";
 import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { sayGoal } from "./goal.ts";
 import { helpers } from "./helpers.ts";
 import { mcp } from "./mcp.ts";
+import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
+import { reload } from "./reload.ts";
+import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
 export interface Slash {
@@ -130,6 +148,10 @@ export const SLASH: readonly Slash[] = [
     summary:
       "when the next task is done: files, commands and tests are measured, a model judges the rest. Alone: how each condition stands",
     run: (desk, _words, rest) => acts.until(desk, rest),
+  },
+  {
+    ...{ name: goal.name, takes: "[WORDS | --done | --drop]", summary: goal.summary, from: goal },
+    run: (desk, words, rest) => sayGoal(desk, words, rest),
   },
   {
     name: "keys",
@@ -242,6 +264,13 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => acts.page(desk, init, words),
   },
   {
+    name: "instructions",
+    takes: "",
+    summary:
+      "what AGENTS.md, CLAUDE.md and the skills cost in every request, and what helps little",
+    run: (desk, words) => acts.page(desk, instructions, words),
+  },
+  {
     name: "aside",
     takes: "WORDS",
     summary: "ask something beside the task: no tool, and nothing of it stays in the conversation",
@@ -327,10 +356,22 @@ export const SLASH: readonly Slash[] = [
     run: (desk) => acts.contextOfTalk(desk),
   },
   {
+    name: "reload",
+    takes: "",
+    summary: "reads the settings of the terminal, the keys, your commands and skills anew",
+    run: (desk) => reload(desk),
+  },
+  {
     name: "details",
     takes: "[more | less]",
     summary: "more or less of the tool calls in the lines, and the hour before each message",
     run: (desk, words) => acts.details(desk, words),
+  },
+  {
+    name: "vim",
+    takes: "[on | off]",
+    summary: "the keys of vim in the line for words",
+    run: (desk, words) => acts.vim(desk, words),
   },
   {
     name: "compact",
@@ -361,6 +402,13 @@ export const SLASH: readonly Slash[] = [
   page(modelsUse),
   page(hooks),
   page(flags),
+  page(rules),
+  { ...page(rulesCheck), takes: "[FILE] [--command TEXT]" },
+  page(skills),
+  { ...page(skillsLock), takes: "NAME" },
+  { ...page(skillsUnlock), takes: "NAME" },
+  { ...page(config), takes: "[WORDS]" },
+  { ...page(configSet), takes: "KEY VALUE" },
   page(grow),
   pageOfLearning(learn),
   pageOfLearning(learnOn),
@@ -374,8 +422,23 @@ export const SLASH: readonly Slash[] = [
       return decide.approveLesson(desk, words);
     },
   },
+  page(memory),
+  { ...page(memoryShow), takes: "NOTE" },
+  { ...page(memoryFind), takes: "WORDS" },
+  ...(["confirm", "refuse", "forget"] as const).map((decision) => {
+    const from = { confirm: memoryConfirm, refuse: memoryRefuse, forget: memoryForget }[decision];
+    const { name, summary } = from;
+    return {
+      ...{ name, takes: "NOTE", summary, from },
+      run: (desk: Desk, words: readonly string[]) => decideNote(desk, decision, words),
+    };
+  }),
   page(sandbox),
   page(doctor),
+  {
+    ...{ name: report.name, takes: RUN, summary: report.summary, from: report },
+    run: (desk, words) => writeReport(desk, words),
+  },
   page(changelog),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
 ];

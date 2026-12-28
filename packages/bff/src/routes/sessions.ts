@@ -24,6 +24,7 @@ const LONGEST_NAME = 200;
 export function sessionRoutes(app: App, server: Server): void {
   const projects = new ProjectNames();
   route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
+    const out = (await server.ports.archived?.()) ?? new Set<string>();
     const { shown, has_more } = await newestOf(
       {
         grant: session.grant,
@@ -43,6 +44,7 @@ export function sessionRoutes(app: App, server: Server): void {
           ({ surface, session_id }) =>
             surface !== "eval" &&
             !session_id.startsWith("aside-") &&
+            !out.has(session_id) &&
             (session.device === null || surface !== "cron"),
         );
       },

@@ -95,6 +95,10 @@ describe("a task that waited", () => {
     await shop.scene([says(text("Ένα.")), writes("b.txt", "δύο\n"), says(text("Δύο."))]);
     const at = await again();
     await at.desk.submit("Πρώτο");
+    // Git knows nothing of it, and the owner has named it for each copy.
+    mkdirSync(shop.inProject("node_modules"));
+    writeFileSync(join(shop.root, ".git", "info", "exclude"), "node_modules\n");
+    expect((await shop.cli(["copies", "node_modules"])).exit).toBe(0);
     await at.desk.submit("/mode worktree");
     await at.desk.queue("Γράψε το b.txt");
     await until(() => at.desk.task === null && at.of("receipt").length === 2);
@@ -103,6 +107,7 @@ describe("a task that waited", () => {
     const { mode, project } = await contractOf(last?.run_id);
     expect(mode).toBe("worktree");
     expect(existsSync(join(project.root, "b.txt"))).toBe(true);
+    expect(existsSync(join(project.root, "node_modules"))).toBe(true);
   });
 });
 

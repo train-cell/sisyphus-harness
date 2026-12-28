@@ -89,7 +89,7 @@ export {
 export { REVIEW_PROMPT, type ReadFile, reviewText } from "./review/words.ts";
 export { type Changes, changesIn } from "./stage/changes.ts";
 export type { JoinJournal, JoinMark } from "./stage/journal.ts";
-export { type Copy, Stage } from "./stage/stage.ts";
+export { type Copy, type Filler, Stage } from "./stage/stage.ts";
 export {
   chooseWay,
   isOn,

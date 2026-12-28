@@ -46,12 +46,14 @@ from harness_evolve.propose.rank import (
 )
 from harness_evolve.propose.runs import GONE, NOBODY, run_of, settle_search, tidy, writes_of
 from harness_evolve.propose.stage import stage
+from harness_evolve.propose.standing import locked_in
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
     BEGAN_AS_REPORT,
     BY_HAND,
     CHEAPER,
     LESSON,
+    LOCKED,
     LOST,
     REASONS,
     RISK,
@@ -233,7 +235,11 @@ class Proposer:
         self, wanted: Sequence[tuple[str, str]], left_out: list[str], language: str | None
     ) -> Iterator[tuple[Part, list[Tried]]]:
         """The parts that may change now, each with what was tried and did not stay."""
+        locked = locked_in(self._system)
         for artifact_id, kind in wanted:
+            if artifact_id in locked:
+                left_out.append(say(LOCKED, language).format(name=artifact_id))
+                continue
             tried: list[Tried] = []
             is_open = False
             for one in self.candidates_of(artifact_id):
@@ -312,6 +318,9 @@ class Proposer:
         version already. `switch`: the switch that must be on for this kind of lesson."""
         if not is_on(self._system, switch):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{switch} is off, so nothing is proposed")
+        name = draft.part.artifact_id
+        if name in locked_in(self._system):
+            return none_for(case, "locked", say(LOCKED, case.language).format(name=name))
         self.tidy()
         # A person reads the lines of a rule and decides, so nothing is compared. A skill goes
         # through the gate (`runs.is_taught`).

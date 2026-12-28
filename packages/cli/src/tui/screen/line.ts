@@ -6,11 +6,13 @@ import {
   type Focusable,
   type KeyId,
   matchesKey,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import type { Answering, Key } from "../answering.ts";
 import { type Act, DEFAULTS } from "../settings.ts";
 import type { QuestionBox } from "./box.ts";
 import type { ChoiceBox } from "./choice-box.ts";
+import { VimLine } from "./vim-line.ts";
 
 export interface OpenQuestion {
   readonly box: QuestionBox;
@@ -44,6 +46,8 @@ export interface KeyMeanings {
   write(): void;
   /** Puts something that was typed before into the line. */
   earlier(): void;
+  /** The person has the keys of vim in the line. */
+  isVim?(): boolean;
   /** Two Esc on an empty line, with nothing that works: what `/rewind` offers. Without it nothing opens. */
   rewind?(): void;
   say(text: string | null): void;
@@ -70,7 +74,8 @@ export class MessageLine implements Component, Focusable {
   /** When the last Esc counted for `/rewind`, 0 when none does. */
   #lastEscape = 0;
   #saidLeave = 0;
-  readonly #keys: Readonly<Record<Act, string>>;
+  #vimLine: VimLine | null = null;
+  #keys: Readonly<Record<Act, string>>;
 
   constructor(
     editor: Editor,
@@ -82,6 +87,9 @@ export class MessageLine implements Component, Focusable {
     this.#keys = keys;
   }
 
+  set keys(keys: Readonly<Record<Act, string>>) {
+    this.#keys = keys;
+  }
   get focused(): boolean {
     return this.#editor.focused;
   }
@@ -100,8 +108,22 @@ export class MessageLine implements Component, Focusable {
     return this.#editor.getText() !== "";
   }
 
+  /** The keys of vim in the line, or null: `/vim` can change that at any time. */
+  get #vim(): VimLine | null {
+    if (this.#means.isVim?.() !== true) this.#vimLine = null;
+    else this.#vimLine ??= new VimLine(this.#editor);
+    return this.#vimLine;
+  }
+
   render(width: number): string[] {
-    return this.#editor.render(width);
+    const lines = this.#editor.render(width);
+    const state = this.#vim?.state ?? null;
+    if (state === null) return lines;
+    // Which keys are commands now stands in the border, because the line looks the same for both.
+    const label = `─ ${state} `;
+    const rest = width - visibleWidth(label);
+    if (rest > 0) lines[0] = this.#editor.borderColor(`${label}${"─".repeat(rest)}`);
+    return lines;
   }
   invalidate(): void {
     this.#editor.invalidate();
@@ -114,6 +136,7 @@ export class MessageLine implements Component, Focusable {
     const isCancel = matchesKey(data, this.#keys.cancel as KeyId);
     // Ctrl-C always works: the keys of the file are for the other acts.
     if (matchesKey(data, "ctrl+c")) this.#interrupt(data);
+    else if (matchesKey(data, "escape") && this.#isForVim(question ?? choice)) this.#vim?.escape();
     else if (isCancel && choice !== null && !this.#editor.isShowingAutocomplete())
       this.#noAnswer(choice, data);
     else if (isCancel) this.#escape(data);
@@ -126,6 +149,18 @@ export class MessageLine implements Component, Focusable {
     else if (choice !== null) this.#atChoice(choice, data);
     else this.#words(data);
     this.lastKeyAt = Date.now();
+  }
+
+  /** Esc goes from words to commands, and drops the first part of one. It answers no question then and stops nothing. */
+  #isForVim(asked: OpenQuestion | OpenChoice | null): boolean {
+    const vim = this.#vim;
+    if (vim === null || this.#editor.isShowingAutocomplete()) return false;
+    return (asked === null || this.hasDraft) && vim.state !== "normal";
+  }
+
+  /** A key for the line itself, whoever had it first. */
+  #type(data: string): void {
+    if (this.#vim?.take(data) !== true) this.#editor.handleInput(data);
   }
 
   /** An act without a key is never meant. */
@@ -152,10 +187,11 @@ export class MessageLine implements Component, Focusable {
           this.#editor.handleInput(data);
         return;
       }
-      this.#editor.handleInput(data);
+      this.#type(data);
       return;
     }
     this.#editor.setText("");
+    this.#vim?.begin();
     this.#editor.addToHistory(text);
     this.#means.queue(text);
   }
@@ -169,7 +205,7 @@ export class MessageLine implements Component, Focusable {
       return;
     }
     const meaning = answering.take(key, this.hasDraft);
-    if (answering.released !== null) this.#editor.handleInput(answering.released);
+    if (answering.released !== null) this.#type(answering.released);
     switch (meaning) {
       case "message":
         box.isFront = false;
@@ -197,7 +233,7 @@ export class MessageLine implements Component, Focusable {
 
   #atChoice({ box, answer }: OpenChoice, data: string): void {
     const chosen = box.take(keyOf(data));
-    if (box.released !== null) this.#editor.handleInput(box.released);
+    if (box.released !== null) this.#type(box.released);
     if (chosen === "message") this.#words(data);
     else if (chosen !== "taken") answer(chosen.choice);
   }
@@ -238,6 +274,7 @@ export class MessageLine implements Component, Focusable {
     if (this.hasDraft) {
       this.#editor.addToHistory(this.#editor.getExpandedText());
       this.#editor.setText("");
+      this.#vim?.begin();
     } else if (Date.now() - this.#saidLeave < TWICE_MS) this.#means.leave();
     else {
       this.#saidLeave = Date.now();

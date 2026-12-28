@@ -195,11 +195,15 @@ export class Place {
     else writeFileSync(file, JSON.stringify(given), { mode: 0o600 });
   }
 
-  /** What a provider has used on this day, as the kernel counts it. */
-  async usedAt(provider_id: string) {
+  /** What a provider, and all of them together, have used by now, as the kernel counts it. */
+  async budgetAt(provider_id: string) {
     const nothing = { tokens_high: 0, cost_usd_high: 0 };
-    const answer = await this.#home.system.call("guards.owner_budget", { provider_id, ...nothing });
-    return answer.provider_day;
+    return this.#home.system.call("guards.owner_budget", { provider_id, ...nothing });
+  }
+
+  /** What a provider has used on this day. */
+  async usedAt(provider_id: string) {
+    return (await this.budgetAt(provider_id)).provider_day;
   }
 
   /** Somebody else ends the run: its owner, or the system. */

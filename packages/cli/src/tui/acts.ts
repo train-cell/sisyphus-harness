@@ -104,6 +104,30 @@ export async function details(desk: Desk, [typed]: Words): Promise<void> {
   desk.view.note(words.set(level));
 }
 
+const VIM_WORDS = {
+  en: {
+    takes: "/vim takes on or off, or nothing for the other one",
+    on: "the keys of vim are on: Esc goes to the commands, i back to writing. Ctrl-C stops the task. The program remembers it in terminal.json",
+    off: "the keys of vim are off, and the program remembers it in terminal.json",
+  },
+  el: {
+    takes: "Το /vim παίρνει on ή off, ή τίποτα για το άλλο από τα δύο",
+    on: "τα πλήκτρα του vim άνοιξαν: το Esc πάει στις εντολές, το i πίσω στο γράψιμο. Το Ctrl-C σταματά την εργασία. Το πρόγραμμα το θυμάται στο terminal.json",
+    off: "τα πλήκτρα του vim έκλεισαν, και το πρόγραμμα το θυμάται στο terminal.json",
+  },
+} as const;
+
+/** `/vim`: the keys of vim in the line for words. It is remembered in terminal.json. */
+export async function vim(desk: Desk, [typed, ...more]: Words): Promise<void> {
+  const words = VIM_WORDS[languageOf(desk.env)];
+  if (more.length > 0 || !["on", "off", undefined].includes(typed))
+    throw new UsageError(words.takes);
+  const isOn = typed === undefined ? !desk.view.vim : typed === "on";
+  await rememberTerminal(desk.kernel.appHome, "vim", isOn);
+  desk.view.vim = isOn;
+  desk.view.note(isOn ? words.on : words.off);
+}
+
 /**
  * The same wish as the button of the page. The task that works now or the next one takes it before its next request. What
  * is typed after the name is what the person wants kept: it goes into the summary as their wish, and is bounded in length.

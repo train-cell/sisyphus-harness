@@ -263,12 +263,15 @@ class Curator:
 
     def _twins(self, shelf: Shelf, usage: dict[str, Json]) -> list[Proposal]:
         """Skills that say nearly the same. Which one stays is a change like any other, so it goes
-        through the gate."""
+        through the gate. One that its person has pinned stays as it is."""
         words = Words(self._system)
+        accounts = self.accounts()
         read = words.of([f"{skill.description}\n{skill.body}" for skill in shelf.skills])
         found = []
         for pair in alike.pairs([alike.marks(text) for text in read], ALIKE):
             both = [shelf.skills[pair.one], shelf.skills[pair.other]]
+            if any(accounts.get(skill.id, {}).get("pinned") for skill in both):
+                continue
             used = " and ".join(str(usage.get(skill.id, {}).get("uses", 0)) for skill in both)
             found.append(
                 Proposal(
@@ -283,7 +286,8 @@ class Curator:
     # What a person decides
 
     def pin(self, skill_id: str, pinned: bool, now: datetime) -> Json:
-        """A pinned skill is always named in the prompt and never put away."""
+        """A pinned skill is always named in the prompt. The harness neither puts it away nor
+        proposes to change it (`skills lock`)."""
         if self._owner is None:
             raise MemoryFailure("ERR_APPROVAL_REQUIRED", "a person decides this, and none is here")
         if skill_id not in self.accounts():

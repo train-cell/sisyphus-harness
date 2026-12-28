@@ -3,14 +3,17 @@
  * the kernel alone, so a run that is opened again looks the same as one that was watched.
  */
 import type { JsonValue } from "@harness/protocol";
+import type { NearLimit } from "@harness/runtime";
 import type { AskedWords } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, askedIn } from "../show/asked.ts";
 import { nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
+import { lastNear, nearIn, nearText } from "../show/near.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { boardLine, helperLine } from "../show/team.ts";
@@ -61,7 +64,12 @@ export type Block = Base &
         /** The project folder, when the file names are links to it. Nothing when they are not. */
         readonly root?: string | null;
       }
-    | { readonly kind: "receipt"; readonly receipt: Receipt }
+    | {
+        readonly kind: "receipt";
+        readonly receipt: Receipt;
+        /** What was said about limits that came near, in the words of the person. */
+        readonly near?: readonly string[];
+      }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
   );
@@ -131,6 +139,7 @@ export class View {
   readonly checked = new Map<string, { readonly outcome: Outcome; readonly detail: string }>();
   #calls = new Map<string, Call>();
   #lastId = 0;
+  #near: readonly NearLimit[] = [];
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
@@ -151,6 +160,7 @@ export class View {
     this.runId = runId;
     this.startedAt = startedAt ?? this.#now();
     this.#endedAt = null;
+    this.#near = [];
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
@@ -184,7 +194,8 @@ export class View {
     this.#calls.clear();
     if (receipt !== null) {
       this.#dropLastChecks();
-      this.#add({ kind: "receipt", receipt });
+      const near = this.#near.map((one) => nearText(one, this.language));
+      this.#add({ kind: "receipt", receipt, near });
       const next = nextStep(receipt.state_reason, this.language);
       if (next !== null) this.#say("quiet", next);
     }
@@ -200,6 +211,8 @@ export class View {
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** The keys of vim in the line for words: see `/vim`. */
+  vim = false;
   /** Whether file names are links: see `linksOn` in settings.ts. */
   links = false;
 
@@ -366,6 +379,13 @@ export class View {
         if (line !== null) this.#say(line.tone, line.text);
         break;
       }
+      case "near_limit": {
+        const near = nearIn(payload);
+        if (near === null) break;
+        this.#near = lastNear([...this.#near, near]);
+        this.#say("warn", nearText(near, this.language));
+        break;
+      }
       case "no_budget":
         this.#say("bad", limitText(textOf(payload.limit)));
         break;
@@ -409,6 +429,9 @@ export class View {
         if (line !== null) this.#say(line.tone, `· ${line.text}`);
         break;
       }
+      case "answer_form":
+        this.#say("warn", formText(payload, this.language));
+        break;
       case "repair":
         this.#say(
           "warn",

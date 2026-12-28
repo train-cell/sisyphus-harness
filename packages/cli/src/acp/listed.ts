@@ -16,11 +16,13 @@ export async function listed(
   system: KernelClient,
   { project_id, root }: { readonly project_id: string; readonly root: string },
   { folder, cursor }: Parameters<AcpOptions["list"]>[0],
+  /** Those that the person has taken out of every list (`sessions archive`). */
+  out: ReadonlySet<string>,
 ): ReturnType<AcpOptions["list"]> {
   const { sessions } = await system.call("ledger.session_list", { project_id, limit: MOST });
   const own = sessions.filter(
-    ({ surface, repo_root, status }) =>
-      surface === "acp" && repo_root === root && status !== "archived",
+    ({ surface, repo_root, status, session_id }) =>
+      surface === "acp" && repo_root === root && status !== "archived" && !out.has(session_id),
   );
   const after = own.findIndex(({ session_id }) => session_id === cursor);
   if (cursor !== null && after < 0)
