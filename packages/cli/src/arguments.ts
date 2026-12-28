@@ -18,6 +18,8 @@ export interface CommandShape {
   /** What comes after the name, for example `["RUN"]`. A `?` at the end says that it may be missing, `...` that there may be more. */
   readonly places: readonly string[];
   readonly options: ParseArgsOptionsConfig;
+  /** Options whose number may be missing, with the one that they have then. Only a word that is a number is taken for it. */
+  readonly numberOr?: Readonly<Record<string, number>>;
 }
 
 export interface Given {
@@ -47,7 +49,7 @@ export function readArguments(shape: CommandShape, words: readonly string[]): Gi
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
-      args: [...words],
+      args: withNumbers(shape.numberOr ?? {}, words),
       options: { ...shape.options, ...GLOBAL },
       allowPositionals: true,
       strict: true,
@@ -70,6 +72,25 @@ export function readArguments(shape: CommandShape, words: readonly string[]): Gi
     noBanner: options["no-banner"] === true,
     help,
   };
+}
+
+/** `--wait 3 goal`, `--wait=3 goal` and `--wait goal` are all read. The parser of Node.js would take the goal for the number. */
+function withNumbers(usual: Readonly<Record<string, number>>, words: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at] ?? "";
+    if (word === "--") return [...out, ...words.slice(at)];
+    const name = word.slice(2);
+    if (!word.startsWith("--") || !Object.hasOwn(usual, name)) {
+      out.push(word);
+      continue;
+    }
+    const next = words[at + 1];
+    const isNumber = next !== undefined && /^\d+$/.test(next);
+    out.push(`${word}=${isNumber ? next : usual[name]}`);
+    if (isNumber) at += 1;
+  }
+  return out;
 }
 
 function checkPlaces(shape: CommandShape, given: readonly string[]): void {

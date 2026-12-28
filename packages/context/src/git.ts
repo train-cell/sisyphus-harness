@@ -15,6 +15,10 @@ export interface GitState {
 export type GitRunner = (args: readonly string[]) => Promise<string>;
 
 const run = promisify(execFile);
+/** How often a question is asked once more whose git somebody else has ended. */
+const MOST_AGAIN = 3;
+/** The commands here that write are begun once. */
+const WRITES: readonly string[] = ["worktree", "branch"];
 
 /** When git is ended before it has answered. */
 export interface GitLimits {
@@ -26,7 +30,11 @@ export interface GitLimits {
 
 /** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
 export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
-  const git = async (args: readonly string[], more: Readonly<Record<string, string>> = {}) => {
+  const git = async (
+    args: readonly string[],
+    more: Readonly<Record<string, string>> = {},
+    again = MOST_AGAIN,
+  ): Promise<string> => {
     try {
       const { stdout } = await run(
         "git",
@@ -43,7 +51,16 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
       );
       return stdout;
     } catch (error) {
-      const { killed, code } = error as { killed?: unknown; code?: unknown };
+      const { killed, code, signal } = error as Record<"killed" | "code" | "signal", unknown>;
+      // Ctrl-C goes to every program of the terminal, also when it was meant for the editor of the person that has the keyboard, and a task
+      // beside it would end for it. Whoever wants this one to end says so with `limits.signal`.
+      if (
+        signal === "SIGINT" &&
+        killed !== true &&
+        again > 0 &&
+        !args.some((word) => WRITES.includes(word))
+      )
+        return git(args, more, again - 1);
       // Ended by the time limit. The error itself only repeats the whole command.
       if (killed === true && code === null && limits.timeout !== undefined)
         throw new Error(`git gave no answer within ${limits.timeout / 1_000} s`);

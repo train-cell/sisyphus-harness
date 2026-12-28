@@ -16,6 +16,7 @@ import {
   MODEL_ID,
   played,
 } from "../../runtime/test/support/played-servers.ts";
+import { responsesFront } from "../../runtime/test/support/responses-front.ts";
 import { modelsIn, readModels } from "../src/models/settings.ts";
 import { throughKernel } from "../src/work/kernel-check.ts";
 import { chooseModel, meet } from "../src/work/provider.ts";
@@ -388,6 +389,36 @@ describe("models check", () => {
     expect(said.out.match(/^✓ /gm)).toHaveLength(9);
     expect(said.out).toContain(`near/${MODEL_ID} can work here`);
   });
+
+  it.each([
+    ["by itself", undefined, 9],
+    // The ninth is about a name that no model has, and such a name never leaves the kernel.
+    ["through the kernel, when it wants a key", ["sk", "front", "y3".repeat(12)].join("-"), 8],
+  ])(
+    "asks a server in the second form of OpenAI from its set-up to the end: %s",
+    async (_, key, good) => {
+      const behind = await played(ollama, key === undefined ? {} : { key });
+      const front = await responsesFront(behind.url);
+      try {
+        const at = place();
+        const add = ["models", "add", "near", MODEL_ID, "--address", front.url];
+        const named = key === undefined ? [] : ["--key", "a-key"];
+        const added = await cli([...add, "--form", "responses", ...named], at);
+        expect(added.exit, added.err).toBe(0);
+        if (key !== undefined)
+          expect((await cli(["key", "set", "a-key"], { ...at, input: key })).exit).toBe(0);
+        expect((await cli(["models", "use", `near/${MODEL_ID}`], at)).exit).toBe(0);
+        const said = await cli(["models", "check"], at);
+        expect(said.exit, `${said.out}${said.err}`).toBe(0);
+        expect(said.out.match(/^✓ /gm), said.out).toHaveLength(good);
+        expect(said.out).toContain(`near/${MODEL_ID} can work here`);
+        expect(front.bodies.length).toBeGreaterThan(6);
+        expect(front.bodies.every(({ store }) => store === false)).toBe(true);
+      } finally {
+        await front.close();
+      }
+    },
+  );
 
   it("does not say that a model can work which has called no tool", async () => {
     const { at } = await around({ calls: "never" });

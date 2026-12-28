@@ -1,6 +1,6 @@
 /**
- * A server that checks thinking as the documentation of Anthropic says its models of today do (platform.claude.com, "Prefix checks on thinking
- * blocks", read on 2026-12-28): the signature of a block remembers what stood before it, and which block of thinking came before. When a request
+ * A server that checks thinking as the documentation of Anthropic says its models of today do
+ * (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks, read on 2026-12-28): the signature of a block remembers what stood before it, and which block of thinking came before. When a request
  * brings the block back behind something else, the answer is 400. No real server of theirs was asked.
  */
 import { createHash } from "node:crypto";

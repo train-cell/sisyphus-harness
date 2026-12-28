@@ -1,7 +1,20 @@
 /** A picture of the project in a run: a model that sees gets it beside the words, and no other one does. The command line and the kernel are real. */
 import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { closeRawServers, rawServer, type Seen } from "../../runtime/test/support/raw-server.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import {
+  added,
+  begun,
+  bodyOf,
+  callOf,
+  done,
+  over,
+  type ResponseEvent,
+  responsesSse,
+  whole,
+  words,
+} from "../../runtime/test/support/responses-server.ts";
 import { writePng } from "../../tools/src/files/picture/png.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -10,6 +23,7 @@ beforeAll(async () => {
   shop = await Workshop.open();
 });
 afterEach(closeReplays);
+afterEach(closeRawServers);
 afterAll(() => shop.close());
 
 type Scene = Awaited<ReturnType<Workshop["scene"]>>;
@@ -33,14 +47,53 @@ describe("a picture of the project", () => {
     expect(said.exit, said.err).toBe(0);
     const [first = "", second = "", third = ""] = heard(server);
     expect(first).not.toContain("[image]");
-    const words =
+    const told =
       "shot.png: a picture, 1568 × 100 points, 3136 × 200 in the file. You see it beside these words.";
-    expect(second).toContain(words);
+    expect(second).toContain(told);
     expect(second.split("[image]")).toHaveLength(2);
     expect(third.split("[image]")).toHaveLength(2);
     // A run that is shown later has the words and no bytes.
     const shown = await shop.cli(["inspect", "--json"]);
     expect(shown.out).not.toContain("iVBOR");
+  });
+
+  it("goes to /v1/responses as its own kind of part: in the result of the tool, and in the words of the person", async () => {
+    await shop.scene([says(text("Κανείς δεν ρωτά."))]);
+    const step = (...events: ResponseEvent[]) => ({
+      body: responsesSse([begun, ...events, over("completed")]),
+    });
+    const name = '{"path":"shot.png"}';
+    const steps = [
+      step(added(0, callOf(1)), whole(0, name), done(0, callOf(1, name))),
+      step(...words(0, "Είναι άσπρο.")),
+      step(...words(0, "Άσπρο.")),
+    ];
+    // A run asks first who the server is, and that is no question for the model.
+    const isAsked = ({ url }: Seen) => url === "/v1/responses";
+    const server = await rawServer((seen) =>
+      isAsked(seen) ? (steps.shift() ?? { status: 500, body: "" }) : { status: 404, body: "" },
+    );
+    const seeing = { id: "m", context_window: 128_000, most_tokens_per_picture: 2_000 };
+    const provider = { id: "far", dialect: "openai-responses", base_url: `${server.url}/v1` };
+    shop.models({ default: "far/m", providers: [{ ...provider, models: [seeing] }] });
+    writeFileSync(shop.inProject("shot.png"), shot());
+    for (const goal of ["Τι δείχνει το shot.png;", "Τι δείχνει το @shot.png"]) {
+      const said = await shop.cli(["run", goal]);
+      expect(said.exit, said.err).toBe(0);
+    }
+    const [first, second, third] = server.seen.filter(isAsked).map((seen) => bodyOf(seen).input);
+    expect(JSON.stringify(first)).not.toContain("input_image");
+    const picture = {
+      type: "input_image",
+      detail: "auto",
+      image_url: expect.stringMatching(/^data:image\/png;base64,iVBOR/),
+    };
+    expect(second?.find(({ type }) => type === "function_call_output")).toMatchObject({
+      call_id: "call_1",
+      output: [{ type: "input_text", text: expect.stringContaining("40 × 30 points") }, picture],
+    });
+    const asked = third?.filter(({ role }) => role === "user").at(-1);
+    expect(asked?.content).toContainEqual(picture);
   });
 
   it("is not given to a model of which nobody has said that it sees, and the model hears why", async () => {

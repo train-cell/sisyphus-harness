@@ -252,6 +252,23 @@ describe("what cannot go back", () => {
     expect(input[2]?.id).toMatch(/^msg_said_\d+$/);
   });
 
+  it("is a piece that could go, when another one of the same answer cannot", async () => {
+    const input = await second(
+      ...thought(0, "rs_1", "gAAAA"),
+      ...words(1, "ένα", "output_text", { id: "msg_real" }),
+      ...thought(2, "rs_2", null),
+      ...words(3, "δύο", "output_text", { id: "msg_next" }),
+      over("completed"),
+    );
+    expect(input.filter(({ type }) => type === "reasoning")).toEqual([]);
+    const said = input.filter(({ role }) => role === "assistant");
+    expect(said.map(({ content }) => JSON.stringify(content))).toEqual([
+      expect.stringContaining("ένα"),
+      expect.stringContaining("δύο"),
+    ]);
+    for (const { id } of said) expect(id).toMatch(/^msg_said_\d+$/);
+  });
+
   it("is any other member of a piece", async () => {
     const item = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "gAAAA" };
     const content = [{ type: "reasoning_text", text: "μυστική σκέψη" }];

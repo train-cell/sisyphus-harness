@@ -4,6 +4,7 @@
  * named as the cause, because nobody here knows how long a provider keeps its cache.
  */
 import { createHash } from "node:crypto";
+import { THINKING_NOT_TAKEN, TOO_LARGE_REASON } from "../retry/policy.ts";
 
 /** What stood in front of one request, as hashes: the same hash means the same bytes. */
 export interface Front {
@@ -15,6 +16,22 @@ export interface Front {
   readonly tools: string;
   /** One hash per message that was sent before this request, in order. */
   readonly earlier: readonly string[];
+}
+
+/**
+ * A front as the record keeps it. A conversation grows with every request, so each one names only the messages that it has added behind the
+ * `same` first ones of the request before it. The first request of a worker has them all, and `same` is 0.
+ */
+export interface FrontWritten extends Omit<Front, "earlier"> {
+  readonly same: number;
+  readonly added: readonly string[];
+}
+
+/** `before`: the messages of the request before this one, or none for the first one that a worker sends. */
+export function frontWritten({ earlier, ...rest }: Front, before: readonly string[]): FrontWritten {
+  const other = before.findIndex((hash, at) => hash !== earlier[at]);
+  const same = other < 0 ? before.length : other;
+  return { ...rest, same, added: earlier.slice(same) };
 }
 
 export interface Asked {
@@ -100,18 +117,29 @@ export interface RecordedEvent {
   readonly payload: unknown;
 }
 
-const isFront = (value: unknown): value is Front => {
-  if (typeof value !== "object" || value === null) return false;
-  const front = value as Partial<Record<keyof Front, unknown>>;
-  return (
-    typeof front.model === "string" &&
-    (front.effort === null || typeof front.effort === "string") &&
-    typeof front.rules === "string" &&
-    typeof front.tools === "string" &&
-    Array.isArray(front.earlier) &&
-    front.earlier.every((hash) => typeof hash === "string")
-  );
-};
+const areHashes = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((hash) => typeof hash === "string");
+
+/** The whole front of a request, or null when the record does not tell all of it. `before`: the messages of the one before it. */
+function frontIn(value: unknown, before: readonly string[] | null): Front | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { model, effort, rules, tools, earlier, same, added } = value as Partial<
+    Record<keyof Front | keyof FrontWritten, unknown>
+  >;
+  if (typeof model !== "string" || typeof rules !== "string" || typeof tools !== "string")
+    return null;
+  if (effort !== null && typeof effort !== "string") return null;
+  const rest: Omit<Front, "earlier"> = { model, effort, rules, tools };
+  // A record of an earlier day has all of them with every request.
+  if (areHashes(earlier)) return { ...rest, earlier };
+  if (!areHashes(added) || typeof same !== "number") return null;
+  if (same === 0) return { ...rest, earlier: added };
+  if (before === null || before.length < same) return null;
+  return { ...rest, earlier: [...before.slice(0, same), ...added] };
+}
+
+/** These send the same turn again with other messages than the ones that the record names. */
+const SENT_OTHERWISE: readonly unknown[] = [TOO_LARGE_REASON, THINKING_NOT_TAKEN];
 
 /**
  * The answered requests of a run, in the order they were sent. The front and the time come from the request event before the answer;
@@ -119,11 +147,15 @@ const isFront = (value: unknown): value is Front => {
  */
 export function askedOf(events: readonly RecordedEvent[]): Asked[] {
   const asked: Asked[] = [];
-  let sent: { readonly front: Front | null; readonly at_ms: number } | null = null;
+  let front: Front | null = null;
+  /** When the request was sent that has no answer yet. */
+  let at_ms: number | null = null;
+  let messages: readonly string[] | null = null;
   for (const { ts_utc, payload } of events) {
     const status = payload as {
       readonly phase?: unknown;
       readonly turn?: unknown;
+      readonly reason?: unknown;
       readonly front?: unknown;
       readonly use?: {
         readonly tokens?: unknown;
@@ -131,16 +163,20 @@ export function askedOf(events: readonly RecordedEvent[]): Asked[] {
       };
     };
     if (status.phase === "request") {
-      sent = { front: isFront(status.front) ? status.front : null, at_ms: Date.parse(ts_utc) };
+      front = frontIn(status.front, messages);
+      messages = front?.earlier ?? null;
+      at_ms = Date.parse(ts_utc);
+    } else if (status.phase === "retry" && SENT_OTHERWISE.includes(status.reason)) {
+      front = null;
     } else if (status.phase === "answer" && status.use?.tokens !== 0) {
       const cached = status.use?.usage?.input_cached_tokens;
       asked.push({
         turn: typeof status.turn === "number" ? status.turn : -1,
         cached: typeof cached === "number" ? cached : null,
-        front: sent?.front ?? null,
-        at_ms: sent?.at_ms ?? null,
+        ...{ front, at_ms },
       });
-      sent = null;
+      front = null;
+      at_ms = null;
     }
   }
   return asked;

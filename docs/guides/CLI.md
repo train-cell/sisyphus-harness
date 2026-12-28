@@ -122,7 +122,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
-| `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. The names are kept in `config/aliases.json`, which the kernel does not read |
+| `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
@@ -260,6 +260,12 @@ says where it stands.
 reaches it ends as the others do, with its receipt written and the checks run. Its time was its budget, so the exit code is that of a used up
 budget ([the codes](../../packages/cli/src/exit.ts)).
 
+`--wait-for-limit [HOURS]` is for a limit at the provider: it takes nothing more, and says until when. The run then waits for that time, all in
+all at most so many hours (6 without a number, 720 at most), and goes on by itself with the same model, the same conversation and the same
+budget. Its usual time grows by these hours; a time that you name with `--timeout` or `--max-minutes` is the whole time, with the wait in it. Everybody who looks at
+the run reads until when it waits, and `Ctrl+C` or `sisyphus cancel` ends the wait at once. Without the option nothing waits by itself: at a terminal the run asks you,
+and elsewhere it ends with exit code 6 and says until when the limit holds. A limit whose end the provider does not say is never waited for. `resume` takes the option too.
+
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
 larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
@@ -326,6 +332,40 @@ network, and nothing that it starts can change what git does not have, `node_mod
 below your project. A script can still write over a file that `.gitignore` leaves out. Files that you have committed
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
+
+### Several tasks from a file: `run --batch`
+
+A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode` and `checks`.
+
+```text
+What does the script in scripts/build.sh do?
+{"goal": "Fix the date in the footer", "mode": "accept-edits", "checks": ["npm test"]}
+{"goal": "Write a test for the login form", "mode": "worktree"}
+```
+
+<!-- check: help it needs a model and a file with tasks -->
+```bash
+sisyphus run --batch tasks.txt --budget large
+sisyphus run --batch tasks.txt --mode plan --at-once 3 --json
+sisyphus run --batch tasks.txt --from-start
+```
+
+The other options of `run` count for every task that does not say something else itself. The whole file is read before anything begins, so a mistake in its last line
+is found at once. Each task is a run like every other one, with its own record. You read its answer and a line with its result as soon as it has ended, and a table of all of them at the end.
+
+**One budget for all.** `--budget` and the `--max-` options are for all tasks together. Each task may use what the ones before it have left; the tokens and the money of an
+agent that helped, and of another model that took the task over, count too. The time counts as long as the command works. When the budget is used up, nothing more begins.
+
+**It goes on where it stopped.** The same command again does nothing twice: a task that has its result, a good one or a bad one, keeps it, and a run whose program was
+killed goes on from its record. What was ended with Ctrl-C, waited for a person, or got nothing from its provider is tried again. A task is known by its words, so you can add lines to the file or change their order. What the tasks before
+have used still counts, so a file whose budget is used up needs a larger one. `--from-start` forgets all of it. Two terminals never work on one file at the same time.
+
+**Several at once.** `--at-once N` (at most 8) divides the rest of the budget among the tasks that begin together. They must not change the same folder, so each needs `--mode plan` or
+`--mode worktree`. Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.
+
+When a provider takes nothing more, no other task is begun. With `--wait-for-limit` all tasks together wait at most so long. The exit code is 0 when every task has succeeded, 5 when the budget is used up,
+6 when something was not there, 3 when only a person was missing, 130 after Ctrl-C, and 1 for any other end ([source](../../packages/cli/src/work/batch.ts)). `--json` gives one value with `tasks` and `left`, `--jsonl` a line for each task as it ends. The answer
+of a task that was done before stands in its record: `sisyphus watch RUN` shows it.
 
 ### From your own editor: `watch-files`
 
@@ -941,7 +981,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 }
 ```
 
-- `dialect` is `openai` or `anthropic`: the form in which the server speaks.
+- `dialect` is `openai`, `openai-responses` or `anthropic`: the form in which the server speaks.
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
@@ -1014,6 +1054,10 @@ have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
+
+When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
+shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
+credentials and at most 400 letters long. A page for a browser, as a server in between sends it, is left out.
 
 ### What a task costs
 

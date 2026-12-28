@@ -294,3 +294,32 @@ describe("the count of the persona for the page", () => {
     expect(counted).not.toHaveProperty("tokens");
   });
 });
+
+describe("a second name of a model, and the page", () => {
+  it("stays in its own file when the page takes its model away", async () => {
+    await nothingYet();
+    const names = join(app, "config", "aliases.json");
+    await mkdir(join(app, "config"), { recursive: true });
+    const lab = { ...provider, models: [...provider.models, { ...provider.models[0], id: "big" }] };
+    await writeFile(
+      join(app, "config", "models.json"),
+      JSON.stringify({ default: "lab/small", providers: [lab] }),
+    );
+    await writeFile(names, JSON.stringify({ strong: "lab/big" }));
+    try {
+      const site = siteOf(app);
+      const { revision } = await site.models();
+      const next = { default: "lab/small", providers: [provider] };
+      expect((await site.changeModels(revision, next)).kind).toBe("written");
+      const now = await readModels(app);
+      expect(now.providers.flatMap(({ models }) => models.map(({ id }) => id))).toEqual(["small"]);
+      expect(now.aliases).toEqual({ strong: "lab/big" });
+      // The next change of the page does not stumble over it either.
+      const again = await site.models();
+      expect((await site.changeModels(again.revision, next)).kind).toBe("written");
+    } finally {
+      await rm(names, { force: true });
+      await nothingYet();
+    }
+  });
+});
