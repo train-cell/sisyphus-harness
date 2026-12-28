@@ -31,6 +31,7 @@ import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, streamAnswer } from "./model-call.ts";
+import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
 import { kept, sentOf, withPictures } from "./pictures.ts";
 import type {
   CheckResult,
@@ -120,6 +121,8 @@ export interface RunResult {
   readonly answer: string;
   /** How often each flag changed what the run did. */
   readonly flagsFired: Readonly<Record<string, number>>;
+  /** Limits that came near while the run worked, each with the last that was said about it. */
+  readonly nearLimits: readonly NearLimit[];
 }
 
 /**
@@ -182,6 +185,7 @@ class TaskRun {
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
+  readonly #nearLimits = new NearLimits();
   /** From this moment on no request is sent any more, so that the checks still have time. */
   #checksFrom: ReturnType<typeof endOfTime> = null;
   readonly #stopped: StoppedAnswers;
@@ -272,7 +276,8 @@ class TaskRun {
   }
 
   #resultOf(receipt: ResultReceipt): RunResult {
-    return { receipt, answer: this.#answer, flagsFired: this.#flags.uses() };
+    const flagsFired = this.#flags.uses();
+    return { receipt, answer: this.#answer, flagsFired, nearLimits: this.#nearLimits.said };
   }
 
   /** The time limit of the contract and its deadline, whichever comes first. */
@@ -347,6 +352,7 @@ class TaskRun {
     }
     countAgain(recorded, this.#repeats, this.#refused);
     this.#repairs = recorded.repairs;
+    this.#nearLimits.sayAgain(recorded.nearLimits);
     this.#stopped.countAgain(recorded.stops);
     this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
     const left = await answerLeftCalls(
@@ -738,12 +744,27 @@ class TaskRun {
     const defect = this.#checked?.defect ?? null;
     this.#answer = saidIn(message);
     this.#answerHandles = await this.#journal.answer(message, turn, this.#use, defect);
+    await this.#sayNearLimits(turn);
     const hasCalls = message.content.some((part) => part.type === "toolCall");
     const refused = defect?.code ?? null;
     const { ends, advice } = this.#refused.count({ turn, refused, hasCalls });
     if (ends !== null) this.#control.end("failed", ends);
     // Without a call there is no result that could say it, so the model hears it as a message.
     if (defect !== null && !hasCalls) this.#corrections.push(`${lineOf(defect)}${advice}`);
+  }
+
+  /** A person hears of a limit before it ends the work. The model hears nothing of it. */
+  async #sayNearLimits(turn: number): Promise<void> {
+    const { store, provider } = this.#deps;
+    const { costsMoney } = this.#spent();
+    const used = await store.limitsUsed(provider.id);
+    for (const near of this.#nearLimits.of(
+      used.filter(({ what }) => what === "tokens" || costsMoney),
+    ))
+      await this.#journal.event({
+        type: "status",
+        payload: { phase: NEAR_LIMIT, turn, ...near },
+      });
   }
 
   /** New words for the model: first what the runtime has to say, then what came for it meanwhile. */

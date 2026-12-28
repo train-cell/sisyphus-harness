@@ -3,11 +3,13 @@
  * the kernel alone, so a run that is opened again looks the same as one that was watched.
  */
 import type { JsonValue } from "@harness/protocol";
+import type { NearLimit } from "@harness/runtime";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
+import { lastNear, nearIn, nearText } from "../show/near.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { boardLine } from "../show/team.ts";
@@ -52,7 +54,12 @@ export type Block = Base &
         readonly isRequired: boolean;
       }
     | { readonly kind: "changes"; readonly files: readonly FileChange[]; readonly runId: string }
-    | { readonly kind: "receipt"; readonly receipt: Receipt }
+    | {
+        readonly kind: "receipt";
+        readonly receipt: Receipt;
+        /** What was said about limits that came near, in the words of the person. */
+        readonly near?: readonly string[];
+      }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
   );
@@ -111,6 +118,7 @@ export class View {
   #activity = "";
   #calls = new Map<string, Call>();
   #lastId = 0;
+  #near: readonly NearLimit[] = [];
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
@@ -130,6 +138,7 @@ export class View {
     this.runId = runId;
     this.startedAt = startedAt ?? this.#now();
     this.#endedAt = null;
+    this.#near = [];
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
@@ -160,7 +169,8 @@ export class View {
     this.#calls.clear();
     if (receipt !== null) {
       this.#dropLastChecks();
-      this.#add({ kind: "receipt", receipt });
+      const near = this.#near.map((one) => nearText(one, this.#language));
+      this.#add({ kind: "receipt", receipt, near });
     }
     this.onChange();
   }
@@ -305,6 +315,13 @@ export class View {
       case "review": {
         const line = reviewLine(payload);
         if (line !== null) this.#say(line.tone, line.text);
+        break;
+      }
+      case "near_limit": {
+        const near = nearIn(payload);
+        if (near === null) break;
+        this.#near = lastNear([...this.#near, near]);
+        this.#say("warn", nearText(near, this.#language));
         break;
       }
       case "no_budget":

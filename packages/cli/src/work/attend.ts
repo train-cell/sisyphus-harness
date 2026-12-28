@@ -90,7 +90,8 @@ export async function attend(
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
     if (stage !== undefined) await stage.goesOver(next.notice);
     else {
-      if (output.form === "human") output.text(receiptText(result.receipt, look));
+      if (output.form === "human")
+        output.text(receiptText(result.receipt, look, result.nearLimits));
       output.note(look.warn(`→ ${next.notice}`));
     }
     await pause(next.waitMs, io.interrupted);
@@ -269,15 +270,16 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, refused, answer } = result;
+  const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
     // For a program the answer is in the same value. A person has read it while it came.
     const second_look = seen === null ? {} : { second_look: seen };
     const task = output.form === "json" ? { task: await useOfTask(system, run_id) } : {};
-    output.result({ ...receipt, answer, ...task, ...more, ...second_look }, () =>
-      receiptText(receipt, look),
+    const near = { near_limits: nearLimits };
+    output.result({ ...receipt, answer, ...near, ...task, ...more, ...second_look }, () =>
+      receiptText(receipt, look, nearLimits),
     );
   }
   if (answerTo !== undefined) await writeAnswer(answerTo, answer, { output, look });

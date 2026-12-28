@@ -154,7 +154,8 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
-  return { ...result, flagsFired, unanswered, refused: null };
+  // Each run below it says what comes near for itself.
+  return { ...result, flagsFired, nearLimits: [], unanswered, refused: null };
 }
 
 /**

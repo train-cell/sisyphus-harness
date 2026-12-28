@@ -4,6 +4,7 @@ import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
+import { nearIn, nearText } from "./near.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
 import { boardLine } from "./team.ts";
@@ -122,6 +123,10 @@ export class EventLines {
         const line = jobLine(payload, this.#look.language ?? "en");
         if (line === null) return null;
         return (line.tone === "warn" ? warn : quiet)(hung(`· ${line.text}`, width));
+      }
+      case "near_limit": {
+        const near = nearIn(payload);
+        return near && warn(hung(`! ${nearText(near, this.#look.language ?? "en")}`, width));
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));

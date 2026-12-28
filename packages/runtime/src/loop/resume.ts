@@ -8,6 +8,7 @@ import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-st
 import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
 import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
+import { NEAR_LIMIT, type NearLimit } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
@@ -52,6 +53,8 @@ export interface Recorded {
   readonly stops: number;
   /** Rounds in which a failed check was given back to the model. */
   readonly repairs: number;
+  /** What was said about limits that are near. */
+  readonly nearLimits: readonly NearLimit[];
 }
 
 const callsIn = (answer: AssistantMessage) =>
@@ -68,6 +71,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   let retries = 0;
   let stops = 0;
   let repairs = 0;
+  const nearLimits: NearLimit[] = [];
   let answer: AssistantMessage | null = null;
   let answered = new Map<number, ToolResultMessage>();
   let started = new Set<number>();
@@ -129,6 +133,9 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       messages.push(answer);
     } else if (payload.phase === "repair") {
       repairs += 1;
+    } else if (payload.phase === NEAR_LIMIT) {
+      const { phase: _phase, turn: _turn, ...said } = payload;
+      nearLimits.push(said as unknown as NearLimit);
     }
   }
   const calls = answer?.content.filter((part) => part.type === "toolCall") ?? [];
@@ -155,6 +162,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
     retries,
     stops,
     repairs,
+    nearLimits,
   };
 }
 

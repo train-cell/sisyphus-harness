@@ -990,6 +990,10 @@ the most that it can have used stays counted against your limits. It is no cost:
 how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
 than three times of what such tasks usually do, you are told, and it is written down to be looked into.
 
+Before a limit ends the work, one line says that it is near: at 70 and at 85 percent of the money or the tokens of the run, of what you
+allow one provider in a day, and of what you allow in a day and in a month. Each step is said once in a run, while it works and again in
+the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it.
+
 Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
 nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused
 request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.json` says that it was wrong.

@@ -1,14 +1,21 @@
 /** The receipt of a run in words (plan H1). What is not known is called unknown, never zero. */
 import { OPINION } from "@harness/orchestrator";
 import { BRAND, type ContractTypes } from "@harness/protocol";
+import type { NearLimit } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
 import { count, duration, fit, hung, type Look } from "./look.ts";
+import { nearText } from "./near.ts";
 
 export type Receipt = ContractTypes["ResultReceipt"];
 type Usage = ContractTypes["Usage"];
 
-export function receiptText(receipt: Receipt, look: Look): string {
+export function receiptText(
+  receipt: Receipt,
+  look: Look,
+  /** What the run has said about limits that came near. */
+  near: readonly NearLimit[] = [],
+): string {
   const { terminal_state: state, state_reason: reason } = receipt;
   const words = state.replaceAll("_", " ");
   const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
@@ -21,6 +28,9 @@ export function receiptText(receipt: Receipt, look: Look): string {
       look.warn(fit(`  ! not known: ${effect.kind} ${effect.target}`, look.width)),
     ),
     look.quiet(`  ${duration(time)} · ${usageText(receipt.usage)}`),
+    ...near.map((one) =>
+      look.warn(`  ${hung(`! ${nearText(one, look.language ?? "en")}`, look.width - 2, "    ")}`),
+    ),
   ];
   if (receipt.approvals.length > 0) {
     lines.push(look.quiet(`  ${count(receipt.approvals.length, "approval")} used`));

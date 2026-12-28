@@ -38,6 +38,10 @@ export interface Checked {
 type Remark =
   | "resumed"
   | "retry"
+  | "near_run"
+  | "near_provider"
+  | "near_day"
+  | "near_month"
   | "refused"
   | "message_refused"
   | "run_refused"
@@ -263,6 +267,12 @@ class Draft {
         this.#uses(payload.use);
         this.#say(id, "retry", textOf(payload.reason).replaceAll("_", " "));
         break;
+      case "near_limit": {
+        const { limit } = payload;
+        if (limit === "run" || limit === "provider" || limit === "day" || limit === "month")
+          this.#say(id, `near_${limit}`, howNear(payload));
+        break;
+      }
       case "input":
         // Only what a person has written. The rest are notes of the harness to the model.
         if (textOf(payload.delivers) !== "" && payload.role === "steer") {
@@ -488,3 +498,15 @@ class Draft {
 const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
 const firstHandle = (handles: unknown): string | null =>
   Array.isArray(handles) ? textOf(handles[0]) || null : null;
+
+/** A number of any language: a point in 150.000 is not a point everywhere. */
+const grouped = (value: number): string => `${value}`.replace(/\B(?=(\d{3})+$)/g, "\u00a0");
+
+/** How much of a limit is used. A phone gets only the share. */
+function howNear({ percent, what, spent, most }: Payload): string {
+  const share = `${Number(percent) || 0}%`;
+  if (typeof spent !== "number" || typeof most !== "number") return share;
+  return what === "money"
+    ? `${share} ($${spent.toFixed(2)} / $${most.toFixed(2)})`
+    : `${share} (${grouped(spent)} / ${grouped(most)} tokens)`;
+}

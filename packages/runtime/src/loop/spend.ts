@@ -125,6 +125,11 @@ export class Spend {
     return this.#caps.max_cost_usd === undefined || this.#isFree || this.#model.price !== null;
   }
 
+  /** A request to this model costs money, so the limits of money hold for it. */
+  get costsMoney(): boolean {
+    return !this.#isFree;
+  }
+
   beginTurn(): void {
     this.#turns += 1;
   }

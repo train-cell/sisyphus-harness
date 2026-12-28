@@ -106,6 +106,7 @@ export {
   leadTask,
   TaskOver,
 } from "./loop/lead-task.ts";
+export { NEAR_LIMIT, type NearLimit } from "./loop/near-limits.ts";
 export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
