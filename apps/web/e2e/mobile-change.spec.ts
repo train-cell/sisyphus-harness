@@ -11,14 +11,14 @@ import { type PageInside, pageInside } from "../../../packages/cli/test/support/
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, isAccessible, prefers, test } from "./support/pages.ts";
-import { phoneIn, smallControls } from "./support/phone.ts";
+import { phoneIn, smallControls, TRUSTING } from "./support/phone.ts";
 
 const SECRET = "kept-only-by-the-kernel-8052";
 
 test.describe("a change of the harness on a phone", () => {
   // The changes are of one part, so the next one is asked about when the one before is decided.
   test.describe.configure({ mode: "serial" });
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
   let shop: Workshop;
   let changes: Changes;

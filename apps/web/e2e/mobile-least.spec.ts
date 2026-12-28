@@ -12,7 +12,7 @@ import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
 import { contractOf } from "../../../packages/runtime/test/support/contract.ts";
 import { expect, prefers, test } from "./support/pages.ts";
-import { phoneIn } from "./support/phone.ts";
+import { phoneIn, TRUSTING } from "./support/phone.ts";
 
 const IN_TIME = { timeout: 20_000 };
 /** The name that the owner knows, and the ID that is made for the kernel. */
@@ -20,7 +20,7 @@ const NAME = "Σημειώσεις";
 const ID = "p-7f3a9c21";
 
 test.describe("the phone when something is missing", () => {
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
   let lab: Lab;
   let server: WebServer;

@@ -18,6 +18,8 @@ import {
   type SyntheticWorld,
   startReplayServer,
 } from "@harness/testkit";
+import { actsOf, keepAnswer } from "../work/folders.ts";
+import { projectAt } from "../work/project.ts";
 import { type Around, cli, type Said } from "./stage.ts";
 
 /** So small that the conversation has to be shortened before the second request of the person. */
@@ -36,6 +38,8 @@ export interface Scene {
   readonly server: ReplayServer;
   readonly system: KernelClient;
   readonly guard: EgressGuard;
+  /** Lets the tests of a project of this world run, one that was added to it. */
+  startsItsTests(folder: string): Promise<void>;
   /** Runs a command as the person of this world. */
   play(words: readonly string[], around?: Around): Promise<Said>;
   close(): Promise<void>;
@@ -95,7 +99,14 @@ export async function openScene(
       const { exit, err } = await play(words);
       if (exit !== 0) throw new Error(`the demo could not be prepared: ${err}`);
     }
-    return { env, world, server, system: kernel.system, guard, play, close };
+    /** This program has made the folder and everything in it, so it says the yes for its tests that a person says once. */
+    const startsItsTests = async (folder: string) => {
+      const { root } = (await projectAt(folder, env)).ref;
+      const acts = await actsOf(root);
+      if (acts.length > 0) await keepAnswer(appHome, { root, answer: "yes", acts });
+    };
+    for (const { root } of Object.values(world.projects)) await startsItsTests(root);
+    return { env, startsItsTests, world, server, system: kernel.system, guard, play, close };
   } catch (error) {
     await close();
     throw error;

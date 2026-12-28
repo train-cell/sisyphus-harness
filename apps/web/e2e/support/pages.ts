@@ -12,9 +12,10 @@ export { expect };
 
 /** What the browser says about an answer of the server that is no success. The page shows it in its own words. */
 // A worker is fetched over the home-network certificate of the test, which no browser trusts; ignoreHTTPSErrors does not reach a worker.
-// The page only tries to register its worker there, and the phone is tested on its own address for the worker.
+// The page only tries to register its worker there, or the test keeps it from trying (`TRUSTING` in phone.ts), and the phone is tested on its
+// own address for the worker.
 const USUAL =
-  /Failed to load resource|WebSocket connection|An SSL certificate error occurred when fetching the script/;
+  /Failed to load resource|WebSocket connection|An SSL certificate error occurred when fetching the script|Service Worker registration blocked by Playwright/;
 /** The same try, cut off by a new load of the page before the certificate was looked at. Only an https page of the tests cannot get its worker. */
 const CUT_OFF = /An unknown error occurred when fetching the script/;
 

@@ -1,7 +1,7 @@
 /**
  * The phone's page under /m, and the Devices page of the Studio that pairs it (plan Appendix C, H13, H15). The kernel is real, the home-network
- * listener is real and listens on 127.0.0.1 with a certificate that the test makes, and the browser is a real Chromium. The browser accepts
- * that certificate because the test says so (`ignoreHTTPSErrors`): a certificate that a phone trusts is not built yet.
+ * listener is real and listens on 127.0.0.1 with a certificate that the test makes, and the browser is a real Chromium. The browser takes
+ * that certificate for a trusted one because the test says so (`TRUSTING`); the phone that does not trust it is in `mobile-trust.spec.ts`.
  */
 
 import { BRAND } from "@harness/protocol";
@@ -17,7 +17,7 @@ import {
   Browser as Signed,
 } from "../../../packages/bff/test/support/web.ts";
 import { expect, fitsIn, isAccessible, prefers, signIn, test } from "./support/pages.ts";
-import { homeOf, pairPhone, smallControls, wordsFor } from "./support/phone.ts";
+import { homeOf, pairPhone, smallControls, TRUSTING, wordsFor } from "./support/phone.ts";
 
 const project = { id: "demo", name: "demo", branch: async () => "main" };
 /** Every run that the terminal was asked to begin, by its session. The tests count them. */
@@ -31,7 +31,7 @@ const continueRun = async (wish: { readonly session_id: string; readonly goal: s
 test.describe("the phone, and the Devices page that pairs it", () => {
   // The steps build on each other: the words are made, typed, and the device is listed and withdrawn.
   test.describe.configure({ mode: "serial" });
-  test.use({ ignoreHTTPSErrors: true });
+  test.use(TRUSTING);
 
   let lab: Lab;
   let server: WebServer;
@@ -507,8 +507,9 @@ test.describe("the phone, and the Devices page that pairs it", () => {
   });
 
   test("the phone can be installed: its manifest names the product, its icons are pictures of the right size, and its worker keeps no answer of the server", async ({
-    context,
+    browser,
   }) => {
+    const context = await browser.newContext({ serviceWorkers: "allow" });
     await prefers(context, { language: "en" });
     // The worker needs a secure origin that the browser trusts; the home-network certificate of the test is not one, so this page is
     // opened on this computer's own address, which is a secure origin.
@@ -553,7 +554,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     });
     expect(kept.filter((path) => path.startsWith("/api/"))).toEqual([]);
     expect(kept.some((path) => path.startsWith("/m/assets/"))).toBe(true);
-    await phone.close();
+    await context.close();
   });
 
   test("every tab is kept in both languages and both themes, fits a phone, and has no finding of accessibility", async ({
@@ -565,7 +566,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       ["el", "light"],
     ] as const) {
       const context = await browser.newContext({
-        ignoreHTTPSErrors: true,
+        ...TRUSTING,
         viewport: { width: 390, height: 844 },
         locale: language === "el" ? "el-GR" : "en-GB",
         colorScheme: theme,
@@ -988,7 +989,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       const context = await browser.newContext({
         viewport: { width: 320, height: 700 },
         locale: language === "el" ? "el-GR" : "en-US",
-        ignoreHTTPSErrors: true,
+        ...TRUSTING,
       });
       await context.addInitScript((kept: string) => {
         if (location.protocol === "http:" && self === top)
@@ -1031,7 +1032,7 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     const context = await browser.newContext({
       viewport: { width: 320, height: 640 },
       locale: "el-GR",
-      ignoreHTTPSErrors: true,
+      ...TRUSTING,
     });
     await context.addInitScript((kept: string) => {
       if (location.protocol === "http:" && self === top)

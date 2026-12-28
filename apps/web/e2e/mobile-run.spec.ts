@@ -11,7 +11,7 @@ import { type PageInside, pageInside } from "../../../packages/cli/test/support/
 import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { closeReplays, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, test } from "./support/pages.ts";
-import { phoneIn, smallControls } from "./support/phone.ts";
+import { phoneIn, smallControls, TRUSTING } from "./support/phone.ts";
 import { Stage } from "./support/stage.ts";
 
 const LONG = { timeout: 60_000 };
@@ -19,7 +19,7 @@ const LONG = { timeout: 60_000 };
 test.describe("a task on the phone", () => {
   // Each test goes on where the one before has left the conversation.
   test.describe.configure({ mode: "serial" });
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
   let shop: Workshop;
   let stage: Stage;

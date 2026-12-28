@@ -12,12 +12,12 @@ import { proposeJobOf, saveJobOf } from "../../../packages/cli/src/work/jobs.ts"
 import { batteryOf, homeWithBattery } from "../../../packages/cli/test/support/battery.ts";
 import { SystemClock } from "../../../packages/cron/src/index.ts";
 import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
-import { phoneIn, smallControls } from "./support/phone.ts";
+import { phoneIn, smallControls, TRUSTING } from "./support/phone.ts";
 
 const IN_TIME = { timeout: 20_000 };
 type Site = NonNullable<Lab["ports"]["site"]>;
 
-test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
 test.describe("the status on a phone", () => {
   let lab: Lab;
