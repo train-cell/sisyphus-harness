@@ -69,6 +69,46 @@ def test_the_greek_guide_has_the_same_numbers_as_the_english_one() -> None:
     assert greek == english
 
 
+ROW = re.compile(r"^\| `([\w.]+)` \| ([^|]+) \|", re.MULTILINE)
+
+
+def test_each_number_of_the_policy_stands_where_it_belongs() -> None:
+    """Three of its numbers are the same as another one, so a set of numbers does not tell them
+    apart: the row says which one it is."""
+    policy = json.loads(POLICY.read_text(encoding="utf-8"))
+    size, row, day = policy["small_size"], policy["in_a_row"], policy["daily"]
+    one, two = day["level_1"], day["level_2"]
+    counted = policy["counted_days"]
+    same = {
+        "suite.version": policy["suite"]["version"],
+        "min_attempts": str(policy["min_attempts"]),
+        "unreported_version_days": str(policy["unreported_version_days"]),
+        "counted_days": str(counted),
+        "small": ", ".join(policy["small"]),
+        "large": ", ".join(policy["large"]),
+    }
+    bound = str(policy["least_bound"])
+    english = same | {
+        "least_bound": bound,
+        "small_size": f"{size['files']} files, {size['lines']} lines",
+        "in_a_row": f"{row['model']} of one model, {row['all']} of all models",
+        "daily": f"{one} at level 1, {two} at level 2",
+    }
+    greek = same | {
+        "least_bound": bound.replace(".", ","),
+        "small_size": f"{size['files']} αρχεία, {size['lines']} γραμμές",
+        "in_a_row": f"{row['model']} από ένα μοντέλο, {row['all']} από όλα",
+        "daily": f"{one} στο επίπεδο 1, {two} στο επίπεδο 2",
+    }
+
+    assert dict(ROW.findall(ENGLISH.read_text(encoding="utf-8"))) == english
+    assert dict(ROW.findall(GREEK.read_text(encoding="utf-8"))) == greek
+    assert f"of the last {counted} days" in words_of(ENGLISH)
+    assert f"των τελευταίων {counted} ημερών" in words_of(GREEK)
+    assert f"{two} in all, and at most {one} by models of level 1" in words_of(ENGLISH)
+    assert f"{two} συνολικά, και το πολύ {one} από μοντέλα με επίπεδο 1" in words_of(GREEK)
+
+
 def test_every_command_line_of_the_ability_guides_is_in_the_real_help() -> None:
     """A characterization test: the runner's command check, over the two guides, on the real CLI."""
     program = ["node", str(ROOT / "packages" / "cli" / "src" / "bin.ts")]

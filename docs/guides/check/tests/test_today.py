@@ -10,6 +10,8 @@ are an error. Whoever brings a part sees this test go red, with the texts that h
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
@@ -71,6 +73,24 @@ def page_paths() -> frozenset[str]:
     )
 
 
+@cache
+def engine_commands() -> frozenset[str]:
+    """The commands of the part that improves the harness. A person starts them by hand."""
+    argv = [sys.executable, "-m", "harness_evolve", "--help"]
+    place = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(ROOT / "python"), "COLUMNS": "400"}
+    said = subprocess.run(argv, capture_output=True, text=True, check=True, env=place, cwd=ROOT)
+    found = re.search(r"\{([a-z,-]+)\}", said.stdout)
+    assert found is not None, said.stdout
+    return frozenset(found[1].split(","))
+
+
+def is_built(route: str) -> bool:
+    """Whether the page has this route. The page of its API says so, and a test holds it to that."""
+    rows = [line for line in text("docs/guides/API.md").splitlines() if f"| `{route}` |" in line]
+    assert rows, route
+    return all(row.endswith("| built |") for row in rows)
+
+
 def refuses_a_key() -> bool:
     """Whether `models check` leaves a server that wants a key alone. Nobody listens there."""
     script = (
@@ -105,13 +125,20 @@ PARTS = {
         },
     ),
     "changes of its own code": Part(
-        lambda: has_command(r"evolve core\b"),
+        lambda: has_command(r"evolve core\b") or "core" in engine_commands(),
         {
             README: "changes of the harness to its own code",
             README_EL: "αλλαγές στον δικό του κώδικα",
             USE: "Changes of its own code",
             GREEK: "Αλλαγές στον δικό του κώδικα",
             MAP: "The harness changes the code of the program",
+        },
+    ),
+    "changes of its own code that stay beside an update": Part(
+        lambda: has_command(r"overlay\b"),
+        {
+            USE: "When that is built, they stay in your own clone",
+            GREEK: "Όταν γίνει αυτό, θα μένουν σε δικό σου αντίγραφο",
         },
     ),
     "the pages for what it has learned": Part(
@@ -150,6 +177,39 @@ PARTS = {
             GREEK: "δημόσια λίστα με πρόσθετα",
             MAP: "a public list of plugins",
         },
+    ),
+    "a page that speaks": Part(
+        lambda: is_built("POST /api/v1/voice/speak"),
+        {
+            README: "which only the WhatsApp channel uses",
+            README_EL: "που τη χρησιμοποιεί μόνο το κανάλι του WhatsApp",
+            GREEK: "Καμία σελίδα δεν ακούει και δεν μιλά ακόμα",
+            MAP: "voice outside of WhatsApp: a program of its own",
+            "docs/guides/VOICE.md": "No command and no page of the program listens or speaks yet",
+        },
+    ),
+    "the page about WhatsApp": Part(
+        lambda: is_built("GET /api/v1/gateways/whatsapp/status"),
+        {STUDIO: "The page does not know WhatsApp yet"},
+    ),
+    "a command for skills that nobody uses": Part(
+        lambda: has_command(r"skills?\b"),
+        {
+            MAP: "the daily look at skills that nobody uses",
+            "docs/guides/CLI.md": "nothing in the program calls their review yet",
+        },
+    ),
+    "a command that learns from a recorded screen": Part(
+        lambda: has_command(r"(?:record|learn (?:from|record))\b"),
+        {MAP: "learning from a recorded screen"},
+    ),
+    "a command that teaches a small model": Part(
+        lambda: has_command(r"(?:distill?|teach)\b"),
+        {MAP: "the teaching of a small model by a strong one"},
+    ),
+    "plugins as a folder for somebody else": Part(
+        lambda: has_command(r"plugin bundle\b"),
+        {"docs/guides/PLUGINS.md": "bundles are not made"},
     ),
     "a night that proposes": Part(
         lambda: 'missing: "propose waits' not in one_line(text(NIGHT)),
