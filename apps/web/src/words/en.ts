@@ -395,6 +395,14 @@ export const en = {
     removed: "removed",
     failed: "The changes cannot be read",
   },
+  made: {
+    title: "Files that the run wrote",
+    failed: "The files that the run wrote cannot be read",
+    how: { made: "new", changed: "changed" } as Readonly<Record<"made" | "changed", string>>,
+    gone: "not there any more",
+    hidden: "its name says that it holds secrets, so the page does not open it",
+    more: (n: number) => (n === 1 ? "and 1 more file" : `and ${n} more files`),
+  },
   checks: {
     title: "Checks",
     about: "The harness runs them itself. What the model says about its work does not count here.",

@@ -1,5 +1,6 @@
 /** A run turn by turn, in words. */
 import type { ContractTypes } from "@harness/protocol";
+import type { MadeFiles } from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { openStateText } from "../runs.ts";
 import type { Agent, Call, Turn } from "../work/story.ts";
@@ -77,11 +78,22 @@ export function storyText(told: Told, look: Look): string {
       ? openStateText({ ...run, is_lost: told.is_lost === true })
       : receiptText(run.receipt, look, story.near_limits),
   );
+  if (told.made !== undefined && told.made.files.length > 0) parts.push(madeText(told.made, look));
   if (next_run_id !== null)
     parts.push(
       look.warn(wrapped(`→ another model went on with the task in run ${next_run_id}`, look.width)),
     );
   return parts.join("\n\n");
+}
+
+/** The files stand by name, so that a person finds them in the folder of the project. */
+function madeText({ files, more }: MadeFiles, look: Look): string {
+  const rows = files.map(({ path, how, bytes }) => {
+    const size = bytes === null ? "and not there any more" : count(bytes, "byte");
+    return [`  ${visible(path)}`, `${how === "made" ? "new" : "changed"}, ${size}`];
+  });
+  const rest = more === 0 ? [] : [look.quiet(`  and ${count(more, "more file")}`)];
+  return [look.strong("Files that it wrote"), table(rows, look.width), ...rest].join("\n");
 }
 
 function agentText({ run_id, what, outcome, why }: Agent, look: Look): string {

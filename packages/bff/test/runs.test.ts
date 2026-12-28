@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { UsageError } from "../../cli/src/errors.ts";
 import type { Ports } from "../src/ports.ts";
-import type { Begun, DiffView, HealthInside, Run, RunView, SessionView } from "../src/wire.ts";
+import type {
+  Begun,
+  DiffView,
+  HealthInside,
+  MadeView,
+  Run,
+  RunView,
+  SessionView,
+} from "../src/wire.ts";
 import { gone, Lab } from "./support/lab.ts";
 import { type Answer, Browser, codeOf, dataOf } from "./support/web.ts";
 
@@ -208,6 +216,51 @@ describe("the changes of a run", () => {
     expect(whose(after)).toEqual([["a.txt", true]]);
     expect(after.revision).not.toBe(view.revision);
     expect((await browser.get("/files/diff")).status).toBe(404);
+  });
+
+  it("name the files that the run wrote with their size, and give no size of a place outside of the project", async () => {
+    const worker = await lab.run("run-made");
+    const wrote = async (target: string, before_sha256: string | null = null) => {
+      await worker.event({
+        event_type: "tool_start",
+        payload: { turn: 1, call: 0, tool: "write" },
+        effects: [{ kind: "file_write", target, before_sha256, after_sha256: "b".repeat(64) }],
+      });
+      const { effects } = await browser.read<RunView>("/runs/run-made");
+      const effect_id = effects.find(({ state }) => state === "prepared")?.effect_id ?? "";
+      await worker.dispatch(effect_id);
+      return effect_id;
+    };
+    const browser = await Browser.signIn(await lab.serve());
+    mkdirSync(join(lab.root, "made"));
+    writeFileSync(join(lab.root, "made/αναφορά.md"), "12345");
+    writeFileSync(join(lab.root, "made/.env"), "A=1\n");
+    const outside = join(lab.root, "..", "outside-made");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "x.txt"), "not of the project\n");
+    symlinkSync(outside, join(lab.root, "made/link"));
+    for (const [target, before] of [
+      ["made/αναφορά.md"],
+      ["made/αναφορά.md", "a".repeat(64)],
+      ["made/.env", "a".repeat(64)],
+      ["made/link/x.txt"],
+      ["../outside-made/x.txt"],
+      ["made/gone.txt"],
+    ] as const)
+      await worker.settle(await wrote(target, before));
+    // Nobody has seen how this one ended.
+    await wrote("made/open.txt");
+    const { run_id, files, more } = await browser.read<MadeView>("/files/made?run=run-made");
+    expect([run_id, more]).toEqual(["run-made", 0]);
+    expect(files).toEqual([
+      { path: "made/αναφορά.md", how: "made", bytes: 5, hidden: false },
+      { path: "made/.env", how: "changed", bytes: 4, hidden: true },
+      { path: "made/link/x.txt", how: "made", bytes: null, hidden: false },
+      { path: "made/gone.txt", how: "made", bytes: null, hidden: false },
+    ]);
+    expect((await browser.get("/files/made")).status).toBe(404);
+    rmSync(join(lab.root, "made"), { recursive: true });
+    await worker.ends();
   });
 
   it("show nothing from outside of the project through a folder that has become a link", async () => {

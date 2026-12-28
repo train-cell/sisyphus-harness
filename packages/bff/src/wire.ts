@@ -10,6 +10,7 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { MadeFile } from "@harness/tools";
 import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
@@ -261,6 +262,15 @@ export interface DiffView {
   readonly revision: string;
   /** The last event of the run when the files were read. */
   readonly seq: number;
+}
+
+/** The files that a run itself wrote, as its record names them: what a command wrote is not among them. */
+export interface MadeView {
+  readonly run_id: string;
+  /** `hidden`: it holds secrets by its name, so the page does not open it. */
+  readonly files: readonly (MadeFile & { readonly hidden: boolean })[];
+  /** So many more were written, and nobody looked at them. */
+  readonly more: number;
 }
 
 /** One folder of a project. A link is named and never followed, and a file that holds secrets by its name is `hidden`: nobody reads it. */

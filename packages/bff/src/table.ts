@@ -1308,6 +1308,14 @@ export const TABLE: readonly Entry[] = [
     answer: "DiffView",
     via: ["run.review"],
   }),
+  // Outside Appendix C: the files that the run itself wrote, with their size.
+  row("GET", "/api/v1/files/made", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    answer: "MadeView",
+    via: ["run.review"],
+    inPlan: false,
+  }),
 
   // Outside Appendix C: a frame needs an address of its own, whose answer puts it into a sandbox (plan H13 "Trust in previews").
   row("POST", "/api/v1/files/preview", "files", "session", {
