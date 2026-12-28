@@ -238,7 +238,7 @@ export class RunApprover implements PersonApprover {
       if (desk === undefined || shell === null || kind === null) continue;
       try {
         const draft = await desk.draft(shell, signal);
-        const isYes = await sitting.decide?.(draft.asked, signal);
+        const isYes = await sitting.decide?.(draft.asked(look.language), signal);
         if (isYes === true) {
           await desk.keep(draft);
           note(look.good(words.kept(draft.kind, draft.id)));

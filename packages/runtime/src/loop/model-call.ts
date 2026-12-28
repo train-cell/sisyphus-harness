@@ -27,6 +27,7 @@ import {
   TOO_LARGE_REASON,
   waitBeforeRetry,
 } from "../retry/policy.ts";
+import type { Fewer } from "./pictures.ts";
 import type { StreamPiece } from "./ports.ts";
 
 /** A model on this computer may first have to be loaded, so the first sign of an answer may take long. */
@@ -106,18 +107,27 @@ export interface ModelCall {
   /** After an answer that a reader has ended, when its use is counted. */
   readonly onStopped?: () => Promise<void>;
   /**
+   * For a request that the provider says is too large, before anything else is cut: the conversation with fewer pictures, or null when none is
+   * left in it. It is asked again until then.
+   */
+  readonly fewerPictures?: (messages: readonly Message[]) => Fewer | null;
+  /**
    * For a request that the provider says is too large: the messages cut to be sent again, or null when nothing can be cut. It is asked
    * once per answer; the second refusal ends the attempts.
    */
   readonly shorter?: (messages: readonly Message[]) => Message[] | null;
   /** After every attempt, good or bad: its use counts. */
   readonly onAttempt: (done: Attempted) => Promise<void>;
-  /** Before the wait. What it writes must be written before the next attempt begins. `untilMs`: the end of a limit that the run waits for. */
+  /**
+   * Before the wait. What it writes must be written before the next attempt begins. `untilMs`: the end of a limit that the run waits for.
+   * `fewer`: the conversation from now on, without the pictures that were too much.
+   */
   readonly onRetry: (
     failure: AttemptFailure,
     made: number,
     waitMs: number,
     untilMs?: number,
+    fewer?: Fewer,
   ) => Promise<void>;
   /** When no repeat of its own is left and the limit of the provider has a known end: whether the run waits until then. */
   readonly mayWait?: (failure: AttemptFailure, untilMs: number) => Promise<boolean>;
@@ -138,7 +148,8 @@ export function streamAnswer(
   // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
   const before = [...context.messages];
   const work = async () => {
-    let messages = await call.filled(before);
+    let named: readonly Message[] = before;
+    let messages = await call.filled(named);
     let started = false;
     let shortened = false;
     for (let made = 1; ; made += 1) {
@@ -215,7 +226,17 @@ export function streamAnswer(
       if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
         if (wire.tooLarge) return finish(call, out, withoutContent(last), attempt);
         const failure = classify(attempt, last.errorMessage ?? "", stoodStill);
-        if (failure.reason === TOO_LARGE_REASON && !shortened && call.shorter !== undefined) {
+        const isTooLarge = failure.reason === TOO_LARGE_REASON;
+        const fewer = isTooLarge ? (call.fewerPictures?.(named) ?? null) : null;
+        if (fewer !== null) {
+          await call.onRetry(failure, made, 0, undefined, fewer);
+          named = fewer.messages;
+          messages = await call.filled(named);
+          // The provider is well: this attempt takes none away from a later trouble.
+          made -= 1;
+          continue;
+        }
+        if (isTooLarge && !shortened && call.shorter !== undefined) {
           const cut = call.shorter(messages);
           if (cut !== null) {
             shortened = true;

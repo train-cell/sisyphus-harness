@@ -1,13 +1,24 @@
 /** The agents that a run asks a question while it works. Each one is a run below it that reads and changes nothing. */
-import { helperStep, Room } from "@harness/orchestrator";
-import { type Beside, type RunGrant, SessionMessages } from "@harness/runtime";
-import { HELPER_MS, type Helped, type HelperDesk, helpedText, ToolError } from "@harness/tools";
+import { adviceStep, helperStep, Room, type Step } from "@harness/orchestrator";
+import { type Beside, type Effort, type RunGrant, SessionMessages } from "@harness/runtime";
+import {
+  type AdviceDesk,
+  type AdviceWanted,
+  HELPER_MS,
+  type Helped,
+  type HelperDesk,
+  helpedText,
+  MOST_ADVICE,
+  type NamedHelper,
+  ToolError,
+} from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
 import { eventsOf } from "../runs.ts";
 import { newRunId } from "../work/begin.ts";
 import type { Caps } from "../work/budget.ts";
 import { lastWords } from "../work/last-words.ts";
+import { type Described, helperMayAsk } from "./described.ts";
 import { type GuardOptions, HelperGuard } from "./guard.ts";
 import type { HandsOptions } from "./hands.ts";
 import { endOf, oneLook } from "./one-look.ts";
@@ -17,13 +28,19 @@ const MOST_AT_ONCE = 2;
 const MOST_BESIDE = 4;
 /** So much of what is left one helper may use at most. */
 const SHARE = 4;
+/** Advice is one answer, and one more try when that is cut off. */
+const ADVICE_TURNS = 2;
 /** A helper that may not even read something and then answer is of no use. */
 const FEWEST_TURNS = 3;
 /** So long nobody looks whether the person has said something, while the run waits for a helper. */
 const MOMENT_MS = 500;
 const MOST_QUESTION = 200;
+/** So much of what a described helper is for goes into the definition of the tool. */
+const MOST_LINE = 160;
 /** In the record of the run that asks: which helpers work beside it, and which have said their word. */
 export const HELPER_PHASE = "helper";
+/** In the same record: a stronger model is asked now. It is counted there, so that whoever goes on with the run does not begin at zero. */
+export const ADVICE_PHASE = "advice";
 
 /** What the run that asks has open already. */
 export interface HelpersRun extends Pick<HandsOptions, "system" | "tell"> {
@@ -36,9 +53,24 @@ export interface HelpersRun extends Pick<HandsOptions, "system" | "tell"> {
   readonly redact: (text: string) => string;
 }
 
+type At = Pick<HandsOptions, "around" | "env" | "worker"> & {
+  /** Those that somebody has described in a file. Only the ones that may work, and whose model this run may ask, can be chosen. */
+  readonly described?: readonly Described[];
+  /** `provider/model` that gives advice, when the person has named one. */
+  readonly advisor?: string | undefined;
+};
+
+/** With what somebody below the run works. */
+interface Looking extends Pick<HandsOptions, "planner" | "kinds"> {
+  readonly effort?: Effort;
+  readonly most?: Partial<Caps>;
+}
+
 export class Helpers implements HelperDesk, Beside {
+  readonly named: readonly NamedHelper[];
   readonly #run: HelpersRun;
-  readonly #at: Pick<HandsOptions, "around" | "env" | "worker">;
+  readonly #at: At;
+  readonly #described: readonly Described[];
   readonly #room = new Room(MOST_AT_ONCE);
   readonly #messages: SessionMessages;
   /** Those that work beside the run, each until its answer is written down. */
@@ -46,20 +78,35 @@ export class Helpers implements HelperDesk, Beside {
   readonly #stop = new AbortController();
   /** Answers that were written down here. One that the run did not read before its end is of no use to anybody. */
   readonly #sent: string[] = [];
+  readonly advice: AdviceDesk | null;
+  #advised: Promise<number> | null = null;
   #opening: Promise<HelperGuard> | null = null;
   #guard: HelperGuard | null = null;
 
-  constructor(run: HelpersRun, at: Pick<HandsOptions, "around" | "env" | "worker">) {
+  constructor(run: HelpersRun, at: At) {
     this.#run = run;
     this.#at = at;
+    this.#described = (at.described ?? []).filter(
+      (one) =>
+        one.state === "ready" && helperMayAsk(one, at.worker, run.grant.run.contract.privacy),
+    );
+    this.named = this.#described.map(({ name, description }) => ({
+      name,
+      line: oneLine(description, MOST_LINE),
+    }));
     this.#messages = new SessionMessages(run.system, run.grant.run.session_id, run.redact);
+    const { advisor } = at;
+    this.advice =
+      advisor === undefined
+        ? null
+        : { model: advisor, advise: (wanted, signal) => this.#advise(advisor, wanted, signal) };
   }
 
-  ask(question: string, signal: AbortSignal): Promise<Helped> {
-    return this.#answer(question, newRunId(), signal);
+  ask(question: string, signal: AbortSignal, name?: string): Promise<Helped> {
+    return this.#answer(question, newRunId(), signal, name);
   }
 
-  async begin(question: string): Promise<string> {
+  async begin(question: string, name?: string): Promise<string> {
     if (this.#beside.size >= MOST_BESIDE)
       throw new ToolError(
         "ERR_TOO_MANY_HELPERS",
@@ -78,7 +125,7 @@ export class Helpers implements HelperDesk, Beside {
     });
     const stop = AbortSignal.any([signal, this.#stop.signal]);
     const works = async () => {
-      const helped = await this.#answer(question, run_id, stop).catch(
+      const helped = await this.#answer(question, run_id, stop, name).catch(
         (error: unknown): Helped => ({ run_id: null, answer: "", why: messageOf(error) }),
       );
       // Nobody is there any more who could read it.
@@ -94,6 +141,40 @@ export class Helpers implements HelperDesk, Beside {
     this.#beside.set(run_id, work);
     await known;
     return run_id;
+  }
+
+  async #advise(
+    advisor: string,
+    wanted: AdviceWanted,
+    signal: AbortSignal,
+  ): Promise<Helped | null> {
+    const { tell, grant } = this.#run;
+    const { run_id, contract } = grant.run;
+    // Two calls of one answer come at the same time, so the place is taken before anything is waited for.
+    const taken = (this.#advised ?? this.#timesAdvised()).then((times) => times + 1);
+    this.#advised = taken;
+    const times = await taken;
+    if (times > MOST_ADVICE) return null;
+    const below = newRunId();
+    await tell({ type: "status", payload: { phase: ADVICE_PHASE, below, model: advisor } });
+    this.#at.around.note(`asks ${advisor} for advice (${times} of at most ${MOST_ADVICE})`);
+    const { system } = this.#run;
+    const { effects } = await system.call("run.review", { run_id });
+    const changed = effects.flatMap(({ kind, state, target }) =>
+      kind === "file_write" && state !== "prepared" ? [target] : [],
+    );
+    const step = adviceStep(contract, { ...wanted, changed: [...new Set(changed)] });
+    return this.#look(step, below, signal, {
+      ...{ planner: advisor, kinds: [], most: { max_turns: ADVICE_TURNS } },
+    });
+  }
+
+  async #timesAdvised(): Promise<number> {
+    let times = 0;
+    const { system, grant } = this.#run;
+    for await (const { payload } of eventsOf(system, grant.run.run_id))
+      if ((payload as { phase?: unknown }).phase === ADVICE_PHASE) times += 1;
+    return times;
   }
 
   atWork(): number {
@@ -169,9 +250,33 @@ export class Helpers implements HelperDesk, Beside {
     return this.#guard?.fired ?? 0;
   }
 
-  async #answer(question: string, run_id: string, signal: AbortSignal): Promise<Helped> {
+  async #answer(
+    question: string,
+    run_id: string,
+    signal: AbortSignal,
+    name?: string,
+  ): Promise<Helped> {
+    const by = name === undefined ? null : this.#one(name);
+    const { around, worker } = this.#at;
+    const planner = by?.model ?? worker;
+    if (by !== null && planner !== worker) around.note(`the helper ${by.name} asks ${planner}`);
+    const step = helperStep(this.#run.grant.run.contract, question, by);
+    return this.#look(step, run_id, signal, {
+      planner,
+      ...(by === null || by.effort === null ? {} : { effort: by.effort }),
+      ...(by === null || by.kinds === null ? {} : { kinds: by.kinds }),
+    });
+  }
+
+  async #look(
+    step: Step,
+    run_id: string,
+    signal: AbortSignal,
+    { planner, effort, kinds, most = {} }: Looking,
+  ): Promise<Helped> {
     const { system, tell, grant, guard } = this.#run;
     const lead = grant.run;
+    const { around, env, worker } = this.#at;
     const leave = await this.#room.enter(signal);
     try {
       this.#opening ??= HelperGuard.open(guard);
@@ -179,10 +284,13 @@ export class Helpers implements HelperDesk, Beside {
       const { caps, until } = await this.#share();
       const { outcome, why, answer, session_id } = await oneLook(
         {
-          ...{ ...this.#at, planner: this.#at.worker, system, lead, tell },
-          ...{ guard: this.#guard, caps, until },
+          around: effort === undefined ? around : { ...around, effort },
+          ...{ env, worker, planner, system, lead, tell },
+          ...{ guard: this.#guard, caps: { ...caps, ...most }, until },
+          ...(kinds === undefined ? {} : { kinds }),
         },
-        helperStep(lead.contract, question),
+        // Only whoever has another model than the run gets a choice of a model of its own.
+        { ...step, role: planner === worker ? "worker" : "planner" },
         signal,
         run_id,
       );
@@ -195,6 +303,12 @@ export class Helpers implements HelperDesk, Beside {
     } finally {
       leave();
     }
+  }
+
+  #one(name: string): Described {
+    const found = this.#described.find((one) => one.name === name);
+    if (found !== undefined) return found;
+    throw new ToolError("ERR_NO_HELPER", `helper: there is no helper ${name} in this run`, "none");
   }
 
   /** Two helpers at once never take more than half of what the run still has. */

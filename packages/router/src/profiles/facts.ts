@@ -4,6 +4,7 @@
  */
 import { basename } from "node:path";
 import { canonicalSha256, type JsonValue, parseStrict } from "@harness/protocol";
+import { isLoopback } from "@harness/runtime";
 import { type FactName, type Family, families } from "./families.ts";
 
 export interface ModelPlace {
@@ -51,11 +52,10 @@ export type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
 
 const WAIT_MS = 1_500;
 const MOST_BYTES = 4 << 20;
-const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
 export async function readFacts(place: ModelPlace, signal: AbortSignal): Promise<ModelFacts> {
   const url = new URL(place.baseUrl);
-  if (!LOOPBACK.test(url.hostname)) return factsOf(place, "remote", {});
+  if (!isLoopback(url.hostname)) return factsOf(place, "remote", {});
   const ask = asker(url.origin, signal);
   const list = await ask(`${url.pathname.replace(/\/$/, "")}/models`);
   const listed = entryOf(list?.data, place.modelId);

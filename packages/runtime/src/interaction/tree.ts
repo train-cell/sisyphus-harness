@@ -173,6 +173,11 @@ export class SessionTrees {
     return said;
   }
 
+  /** The message of one entry alone, as the model had it or gave it. */
+  async messageAt(tree: SessionTree, entryId: string): Promise<Message> {
+    return this.#message(tree.get(entryId), await this.#projectOf(tree.sessionId));
+  }
+
   async #place(tree: SessionTree, entryId: string): Promise<Placed> {
     const messages = (await this.said(tree, entryId)).map(({ message }) => message);
     return {

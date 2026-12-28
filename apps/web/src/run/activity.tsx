@@ -26,7 +26,7 @@ import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
 import { sayingOf } from "./saying.ts";
 import { Speak } from "./speak.tsx";
-import type { Call, Checked, Item } from "./timeline.ts";
+import type { Call, Checked, Item, Remark } from "./timeline.ts";
 
 /** So many entries come at once, when somebody asks for more of them. */
 const PART = 300;
@@ -274,17 +274,33 @@ export const ActivityLine = memo(function ActivityLine({
         </Entry>
       );
     case "remark":
-      return (
-        <Entry
-          sign={item.remark === "error" ? "cross" : "warn"}
-          tone={item.remark === "error" ? "bad" : item.remark === "resumed" ? "quiet" : "warn"}
-        >
-          <p>{words.remarks[item.remark]}</p>
-          {item.detail !== "" && <p className="text-sm text-secondary">{item.detail}</p>}
-        </Entry>
-      );
+      return <RemarkLine item={item} />;
   }
 });
+
+const REMARKS: Partial<Record<Remark, readonly [Sign, Tone]>> = {
+  error: ["cross", "bad"],
+  resumed: ["warn", "quiet"],
+  attached: ["files", "quiet"],
+  waits: ["clock", "warn"],
+};
+
+function RemarkLine({ item }: { item: Extract<Item, { kind: "remark" }> }) {
+  const words = useWords();
+  const format = useFormat();
+  const [sign, tone] = REMARKS[item.remark] ?? ["warn", "warn"];
+  return (
+    <Entry sign={sign} tone={tone}>
+      <p>{words.remarks[item.remark]}</p>
+      {item.detail !== "" && <p className="text-sm wrap-anywhere text-secondary">{item.detail}</p>}
+      {item.until !== undefined && (
+        <p className="text-sm text-secondary">
+          <time dateTime={item.until}>{format.time(item.until)}</time>
+        </p>
+      )}
+    </Entry>
+  );
+}
 
 /** What the agent has said, for example its plan. A person can comment on any line of it, as on a line of a file, and hear it. */
 function Said({ id, text }: { id: string; text: string }) {

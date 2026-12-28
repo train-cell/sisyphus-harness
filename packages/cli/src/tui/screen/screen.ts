@@ -395,6 +395,10 @@ export class Screen implements Front {
     this.changed();
   }
 
+  takePicture(mark: string): void {
+    this.takeWords(mark);
+  }
+
   takeWords(text: string): void {
     const before = this.#editor.getExpandedText();
     this.#editor.insertTextAtCursor(before === "" || /\s$/u.test(before) ? text : ` ${text}`);

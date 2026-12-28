@@ -64,12 +64,13 @@ async function filesIn(folder: string): Promise<string[]> {
 }
 
 /**
- * The addresses that the page itself has: the start, a run, the areas of the Studio and the interface plugins, with what stands below them.
+ * The addresses that the page itself has: the start, a run, the areas of the Studio and the interface plugins, with what stands below them, and
+ * `/s/ID`, the link to a conversation. Of such a link the page says itself when it is damaged, so whatever stands in it gets the page.
  * All of them are the same file, and the page looks at the address. It says itself when it knows no page for one.
  */
 const NAME = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const VIEWS = new RegExp(
-  `^/(?:runs/${NAME}|(?:work|review|history|learn|settings|organs)(?:/${NAME}){0,3})?$`,
+  `^/(?:runs/${NAME}|s(?:/.{0,500})?|(?:work|review|history|learn|settings|organs)(?:/${NAME}){0,3})?$`,
 );
 
 /** The phone's page is a bundle of its own, under `/m`, with its own start. Its files are served by their exact names, as the Studio's are. */

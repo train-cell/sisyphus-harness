@@ -167,6 +167,8 @@ export class Journal {
     use: AttemptUse,
     /** The end of a limit of the provider that the run waits for. */
     untilMs?: number,
+    /** How many pictures have left the conversation, because the request was too large. */
+    picturesLeft?: number,
   ): Promise<void> {
     await this.event({
       type: "status",
@@ -177,6 +179,7 @@ export class Journal {
         ...(failure.status === null ? {} : { status: failure.status }),
         wait_ms: waitMs,
         ...(untilMs === undefined ? {} : { until: new Date(untilMs).toISOString() }),
+        ...(picturesLeft === undefined ? {} : { pictures_left: picturesLeft }),
         // Whoever shows the text of this turn takes it away: the next attempt says everything again.
         drop_text: true,
         use,

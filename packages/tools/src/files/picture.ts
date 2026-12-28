@@ -29,6 +29,10 @@ export const isPicture = (path: string): boolean => {
   return READ.has(ending) || OTHERS.has(ending);
 };
 
+/** By its first bytes, for content that has no name. The decoders are loaded only in their thread. */
+export const looksLikePicture = (bytes: Buffer): boolean =>
+  /^(?:89504e470d0a1a0a|ffd8ff)/u.test(bytes.subarray(0, 8).toString("hex"));
+
 /** As the loop takes it. */
 export const shownOf = ({ bytes, mimeType, width, height }: Prepared): ShownPicture => ({
   ...{ content: bytes, mimeType, width, height },

@@ -37,6 +37,16 @@ afterEach(async () => {
 });
 afterAll(() => shop.close());
 
+const pidsIn = (log: string) =>
+  [...log.matchAll(/^started (\d+)$/gmu)].map(([, pid]) => Number(pid));
+const isThere = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    // intentionally ignored: that is how the system says that there is no such program
+    return false;
+  }
+};
 const hears = (value: boolean) =>
   shop.at.owner.call("flags.set", {
     ...{ flag_id: "voice.hear", model_id: "*", value: { kind: "switch", value } },
@@ -138,6 +148,15 @@ describe("speaking in the terminal", () => {
     expect(written(0)).not.toContain("hear");
   });
 
+  it("closes the microphone when the person leaves while it listens", async () => {
+    const one = await fresh(voices("κάτι", ["tone:2"]));
+    await one.desk.submit("/speak");
+    const [recorder = 0] = pidsIn(written(1));
+    expect(isThere(recorder)).toBe(true);
+    await one.desk.close(5_000);
+    await until(() => !isThere(recorder));
+  });
+
   it("gives a heard text no way to be a command", async () => {
     const one = await fresh(voices("  !rm -rf /\u001b[31m x\nδύο", ["tone:1", "end"]));
     await one.desk.submit("/speak");
@@ -161,6 +180,33 @@ describe("speaking in the terminal", () => {
     },
   );
 
+  it.each([
+    ["a fault", ["tone:1", "end"], "fail", 1],
+    ["its words", ["tone:1", "end"], "hear", 0],
+    ["Esc", ["tone:2"], "hear", 1],
+  ])(
+    "begins anew right after %s, while the program of the last one is still leaving",
+    async (what, parts, mode, said) => {
+      const more = { STAND_IN_MODE: mode, STAND_IN_STAYS: "1" };
+      const one = await fresh(voices("κάτι", parts, more));
+      const { speech } = one.desk;
+      await one.desk.submit("/speak");
+      if (what === "Esc") speech.drop();
+      await until(() => speech.now === null);
+      expect(one.lines.filter((line) => /failed|dropped/u.test(line))).toHaveLength(said);
+      const [first = 0] = pidsIn(written(0));
+      expect(isThere(first)).toBe(true);
+      // No key of a person is lost because something of the harness is not tidy yet.
+      await one.desk.submit("/speak");
+      expect(pidsIn(written(1))).toHaveLength(2);
+      if (what !== "Esc") return;
+      // The end of the first one takes nothing from the second.
+      await until(() => !isThere(first));
+      expect(speech.now?.phase).toBe("listens");
+      expect(one.givenBack).toEqual([]);
+    },
+  );
+
   it("goes with --plain and --reader: Enter ends it, and only the word yes sends what was heard", async () => {
     const server = await shop.scene([says(text("Ορίστε."))]);
     const on = start({ words: ["--reader"], env: voices("Τι έχει το a.txt;", ["tone:2"]) });
@@ -170,6 +216,7 @@ describe("speaking in the terminal", () => {
     on.type("\n");
     await on.hears("heard: Τι έχει το a.txt;");
     on.type("\n");
+    await on.hears("It is dropped.");
     await pause(300);
     expect(server.player.requests).toHaveLength(0);
     const times = (words: string) => on.screen.raw.split(words).length - 1;

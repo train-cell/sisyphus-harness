@@ -17,6 +17,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { forksOf } from "./forks.ts";
 import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
+import { alwaysPort } from "./permissions.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
@@ -90,6 +91,7 @@ export function portsOf(
         return outOfLists(kernel.appHome, () => kernel.system());
       }),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
+    always: alwaysPort(io),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.
     openSystem: () => new KernelDoor(io.env).system(),
     // A paired phone speaks for itself: the kernel knows it by the token that it gave this phone once, and by nothing else.

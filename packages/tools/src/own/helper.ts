@@ -24,16 +24,30 @@ export interface Helped {
   readonly why: string | null;
 }
 
+/** One that somebody has described in a file, and that this run may ask. */
+export interface NamedHelper {
+  readonly name: string;
+  /** When it fits. */
+  readonly line: string;
+}
+
 export interface HelperDesk {
-  ask(question: string, signal: AbortSignal): Promise<Helped>;
+  /** Those that can be asked by their name. Without any the tool says nothing about names. */
+  readonly named?: readonly NamedHelper[];
+  /** `name` is one of `named`, or absent for a helper without a description. */
+  ask(question: string, signal: AbortSignal, name?: string): Promise<Helped>;
   /**
    * Begins a helper that works beside the run, and gives the run of it at once. Its answer comes to the run that asks as a message. It is
    * refused with a `ToolError` when enough of them are at work.
    */
-  begin(question: string): Promise<string>;
+  begin(question: string, name?: string): Promise<string>;
 }
 
+/** So many of them a model gets to read about. */
+const MOST_NAMED = 20;
+
 export function helperTool(desk: HelperDesk): Tool {
+  const named = (desk.named ?? []).slice(0, MOST_NAMED);
   return {
     name: "helper",
     source: HARNESS,
@@ -50,6 +64,15 @@ export function helperTool(desk: HelperDesk): Tool {
           type: "boolean",
           description: "true: do not wait for the answer. Without it you wait",
         },
+        ...(named.length === 0
+          ? {}
+          : {
+              name: {
+                type: "string",
+                enum: named.map(({ name }) => name),
+                description: `Asks one that was made for such a question. Without it a plain one answers. ${named.map(({ name, line }) => `${name}: ${line}`).join(" | ")}`,
+              },
+            }),
       },
       required: ["question"],
       additionalProperties: false,
@@ -58,14 +81,16 @@ export function helperTool(desk: HelperDesk): Tool {
     asks: async () => [{ permission: "model_call", tool_class: "agent" }],
     async prepare(values) {
       const question = String(values.question).trim();
+      const name = typeof values.name === "string" ? values.name : undefined;
+      const whom = name === undefined ? "a helper" : `the helper ${name}`;
       if (question === "")
         throw new ToolError("ERR_TOOL_ARGUMENTS", "helper: the question is empty", "none");
       if (values.beside === true)
         return {
-          summary: `ask a helper beside the work: ${question}`,
+          summary: `ask ${whom} beside the work: ${question}`,
           effects: [],
           async run() {
-            const run = await desk.begin(question);
+            const run = await desk.begin(question, name);
             return {
               ok: true,
               text: `The helper ${run} works on it. Go on with your own work and do not ask the same again: its answer comes to you by itself between your calls. When you have nothing else to do, end your answer, and you hear it then.`,
@@ -74,10 +99,10 @@ export function helperTool(desk: HelperDesk): Tool {
           },
         };
       return {
-        summary: `ask a helper: ${question}`,
+        summary: `ask ${whom}: ${question}`,
         effects: [],
         async run({ signal }) {
-          const helped = await desk.ask(question, signal);
+          const helped = await desk.ask(question, signal, name);
           const text = helpedText(helped);
           return helped.why === null
             ? { ok: true, text, value: pieceOf(helped) }

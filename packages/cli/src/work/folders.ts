@@ -153,3 +153,19 @@ const write = (appHome: string, folders: readonly Answered[]): Promise<void> =>
     join(appHome, FOLDERS_FILE),
     `${JSON.stringify({ version: VERSION, folders }, null, 2)}\n`,
   );
+
+/** What a person reads of one act. The digest says nothing to them. */
+export const plainAct = ({ kind, name, file, what }: Act) => ({ kind, name, file, what });
+
+/** An answer as it stands now. */
+export interface Stand extends Omit<Answered, "acts"> {
+  /** What the answer was for. `is_same` is false when it is another one now, or is not there any more. */
+  readonly starts: readonly (ReturnType<typeof plainAct> & { readonly is_same: boolean })[];
+}
+
+export async function standOf({ acts, ...answered }: Answered): Promise<Stand> {
+  // intentionally ignored: a folder that has gone starts nothing
+  const now = await actsOf(answered.root).catch((): readonly Act[] => []);
+  const isSame = ({ sha256 }: Act) => now.some((one) => one.sha256 === sha256);
+  return { ...answered, starts: acts.map((act) => ({ ...plainAct(act), is_same: isSame(act) })) };
+}

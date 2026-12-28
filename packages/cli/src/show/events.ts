@@ -1,9 +1,10 @@
 /** The events of a run as lines for a person, one after the other. The same events go out as JSON with `--jsonl`. */
 import type { ContractTypes, JsonValue } from "@harness/protocol";
+import type { StepOfRun } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { ASKS, askedIn, askedText } from "./asked.ts";
-import { refusalLine, waitLine } from "./ended.ts";
+import { leftLine, refusalLine, waitLine } from "./ended.ts";
 import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
@@ -11,6 +12,7 @@ import { nearIn, nearText } from "./near.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
 import { exact } from "./spoken.ts";
+import { changedSteps, STEPS, stepLine, stepsIn } from "./steps.ts";
 import { boardLine, helperLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
@@ -40,6 +42,9 @@ export class EventLines {
     this.#look = look;
     this.#isElsewhere = isElsewhere;
   }
+
+  /** The list of steps as it was shown last. */
+  #steps: readonly StepOfRun[] = [];
 
   show(event: RunEvent): void {
     this.#output.event(event);
@@ -118,6 +123,8 @@ export class EventLines {
           return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
         if (typeof payload.until === "string")
           return warn(hung(`· ${waitLine(payload, this.#look.language)}`, width));
+        const left = leftLine(payload, this.#look.language);
+        if (left !== null) return warn(hung(`· ${left}`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
         const why = textOf(payload.reason).replaceAll("_", " ");
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
@@ -156,6 +163,16 @@ export class EventLines {
       case "near_limit": {
         const near = nearIn(payload);
         return near && warn(hung(`! ${nearText(near, this.#look.language ?? "en")}`, width));
+      }
+      case STEPS: {
+        const steps = stepsIn(payload);
+        if (steps === null) return null;
+        const lines = changedSteps(this.#steps, steps).map((one) => {
+          const line = `  ${fit(stepLine(one), width - 2)}`;
+          return one.state === "done" ? good(line) : quiet(line);
+        });
+        this.#steps = steps;
+        return lines.length === 0 ? null : lines.join("\n");
       }
       case ASKS: {
         // Whoever sits at the run reads the question there.

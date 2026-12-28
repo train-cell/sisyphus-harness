@@ -26,6 +26,7 @@ import { shareOf, type Used, usedBy } from "./batch-budget.ts";
 import { type BatchTask, tasksIn } from "./batch-file.ts";
 import { newRunId } from "./begin.ts";
 import type { Caps } from "./budget.ts";
+import { Caught } from "./caught.ts";
 import { modeOf } from "./contract.ts";
 import { WORKING_OPTIONS } from "./go-on.ts";
 import type { LimitWaits } from "./limit-wait.ts";
@@ -477,25 +478,6 @@ const goingOn = (given: Given, run_id: string): Given => ({
     ),
   ),
 });
-
-/** The one JSON value of a run. */
-class Caught extends Writable {
-  #text = "";
-
-  constructor() {
-    super({ decodeStrings: false });
-  }
-
-  get value(): unknown {
-    const text = this.#text.trim();
-    return text === "" ? null : JSON.parse(text);
-  }
-
-  override _write(piece: string | Buffer, _encoding: string, done: () => void): void {
-    this.#text += piece.toString();
-    done();
-  }
-}
 
 /** Hands on whole lines. */
 class Lines extends Writable {

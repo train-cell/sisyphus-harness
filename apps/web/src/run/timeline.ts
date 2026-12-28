@@ -35,9 +35,13 @@ export interface Checked {
 }
 
 /** What the page says itself about the course of a run. */
-type Remark =
+export type Remark =
   | "resumed"
   | "retry"
+  | "waits"
+  | "pictures_left"
+  | "attached"
+  | "not_attached"
   | "near_run"
   | "near_provider"
   | "near_day"
@@ -87,11 +91,23 @@ export type Item =
       readonly id: string;
       readonly remark: Remark;
       readonly detail: string;
+      /** A time that belongs to it, for the clock and the language of the page. */
+      readonly until?: string;
     }
   | { readonly kind: "gap"; readonly id: string; readonly why: ResetReason; readonly to: number };
 
 export type Doing =
-  | { readonly what: "nothing" | "begins" | "thinks" | "writes" | "works" | "checks" | "asks" }
+  | {
+      readonly what:
+        | "nothing"
+        | "begins"
+        | "thinks"
+        | "waits"
+        | "writes"
+        | "works"
+        | "checks"
+        | "asks";
+    }
   | { readonly what: "calls"; readonly summary: string };
 
 export interface Spent {
@@ -116,6 +132,12 @@ export interface Model {
   readonly isCounted: boolean;
 }
 
+const STEP_STATES = ["open", "now", "done", "dropped"] as const;
+export interface StepOfRun {
+  readonly text: string;
+  readonly state: (typeof STEP_STATES)[number];
+}
+
 export interface Timeline {
   readonly items: readonly Item[];
   /** Where the calls stand that have not ended. */
@@ -126,6 +148,8 @@ export interface Timeline {
   readonly model: Model;
   /** The last outcome of each check of this round. */
   readonly checks: readonly Checked[];
+  /** The list that the model keeps of its task, as it stands. Empty when it keeps none. */
+  readonly steps: readonly StepOfRun[];
   /** The run has ended with this. */
   readonly end: string | null;
   /** The number of the last event after which the files, or the record of the run, may be different. */
@@ -141,6 +165,7 @@ export const NOTHING: Timeline = {
   spent: { turns: 0, tokens: 0, cost: 0, isCounted: true, isCostKnown: true },
   model: { name: null, isLocal: false, window: null, used: null, isCounted: true },
   checks: [],
+  steps: [],
   end: null,
   files: 0,
   record: 0,
@@ -256,6 +281,9 @@ class Draft {
       case "asks":
         this.#asks(id, payload);
         break;
+      case "steps":
+        this.#to.steps = stepsIn(payload.steps);
+        break;
       case "asks_over":
         this.#closeAsks();
         this.#to.doing = { what: "works" };
@@ -282,8 +310,15 @@ class Draft {
       case "retry":
         if (payload.drop_text === true) this.#dropText();
         this.#uses(payload.use);
-        this.#say(id, "retry", textOf(payload.reason).replaceAll("_", " "));
+        this.#again(id, payload);
         break;
+      case "attached": {
+        const went = wordsOf(payload.went);
+        if (went.length > 0) this.#say(id, "attached", went.join(", "));
+        for (const [nth, why] of wordsOf(payload.stayed).entries())
+          this.#say(`${id}/${nth}`, "not_attached", why);
+        break;
+      }
       case "near_limit": {
         const { limit } = payload;
         if (limit === "run" || limit === "provider" || limit === "day" || limit === "month")
@@ -340,15 +375,26 @@ class Draft {
       this.#say(id, state);
   }
 
+  /** The request goes out once more: later, when a limit is over, with fewer pictures, or as it was. */
+  #again(id: string, { until, pictures_left, reason }: Payload): void {
+    if (typeof until === "string" && !Number.isNaN(Date.parse(until))) {
+      this.#closeText();
+      this.#items.push({ kind: "remark", id, remark: "waits", detail: "", until });
+      this.#to.doing = { what: "waits" };
+    } else if (typeof pictures_left === "number" && pictures_left > 0)
+      this.#say(id, "pictures_left", `${pictures_left}`);
+    else this.#say(id, "retry", textOf(reason).replaceAll("_", " "));
+  }
+
   #asks(id: string, { question, choices }: Payload): void {
     this.#closeText();
     this.#closeAsks();
-    const words = Array.isArray(choices) ? choices.map((one) => plain(textOf(one))) : [];
+    const words = wordsOf(choices);
     this.#items.push({
       kind: "asks",
       id,
       question: plain(textOf(question)),
-      choices: words.filter((one) => one !== ""),
+      choices: words,
       isOpen: true,
     });
     this.#to.doing = { what: "asks" };
@@ -542,6 +588,10 @@ const firstHandle = (handles: unknown): string | null =>
 /** A number of any language: a point in 150.000 is not a point everywhere. */
 const grouped = (value: number): string => `${value}`.replace(/\B(?=(\d{3})+$)/g, "\u00a0");
 
+/** A list of words of somebody else. */
+const wordsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map((one) => plain(textOf(one))).filter((one) => one !== "") : [];
+
 /** How much of a limit is used. A phone gets only the share. */
 function howNear({ percent, what, spent, most }: Payload): string {
   const share = `${Number(percent) || 0}%`;
@@ -549,4 +599,14 @@ function howNear({ percent, what, spent, most }: Payload): string {
   return what === "money"
     ? `${share} ($${spent.toFixed(2)} / $${most.toFixed(2)})`
     : `${share} (${grouped(spent)} / ${grouped(most)} tokens)`;
+}
+
+/** The record can come from another program, so only what is a step counts. The harness keeps at most 20. */
+function stepsIn(given: unknown): StepOfRun[] {
+  if (!Array.isArray(given)) return [];
+  return given.slice(0, 20).flatMap((one: Payload | null) => {
+    const text = plain(textOf(one?.text)).trim();
+    const state = STEP_STATES.find((name) => name === one?.state);
+    return text === "" || state === undefined ? [] : [{ text, state }];
+  });
 }

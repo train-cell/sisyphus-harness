@@ -36,6 +36,10 @@ export const OWN_TOOL_FLAGS = {
     flag_id: "tools.ask",
     what: "Gives the model the tool `ask`: it asks you a question with choices and waits for your answer, at most three times in a run. Only a run that you can answer has it",
   },
+  steps: {
+    flag_id: "tools.steps",
+    what: "Gives the model the tool `steps`: it keeps the list of the steps of a longer task, at most 20, and you see how far each one is",
+  },
   recall: {
     flag_id: "tools.recall",
     what: "Gives the model the tool `recall`: it searches the notes of the project, and never a private one or one that waits for your yes",

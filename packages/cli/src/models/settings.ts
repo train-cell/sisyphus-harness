@@ -6,7 +6,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND, parseStrict } from "@harness/protocol";
 import { PREFERENCES, type Preference } from "@harness/router";
-import { EFFORT_LEVELS, effortsIn, type TakenEffort } from "@harness/runtime";
+import {
+  EFFORT_LEVELS,
+  effortsIn,
+  isLoopback as isLoopbackHost,
+  type TakenEffort,
+  thisComputer,
+  WRITE_IT_SO,
+} from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 
 /**
@@ -56,6 +63,8 @@ export interface RoutingSettings {
   readonly planner: string | null;
   /** `provider/model` that answers for you about commands, and judges a goal where no test does. Null: the model of the task itself. */
   readonly reviewer: string | null;
+  /** `provider/model` that a run may ask for advice in the middle of its work. Null: none has the tool `advice`. */
+  readonly advisor: string | null;
 }
 
 export interface ModelsFile {
@@ -88,7 +97,6 @@ const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** Twenty signs without a break, and digits among them: nobody calls a key so, and many keys look so. */
 const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
 export const isProviderId = (text: string): boolean => ID.test(text) && !looksLikeKey(text);
 export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
@@ -98,7 +106,8 @@ export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text.toLo
 export const quoted = (text: string): string =>
   looksLikeKey(text) ? "something that looks like a key" : `"${text}"`;
 
-export const isLoopback = (url: URL): boolean => LOOPBACK.test(url.hostname);
+/** Whether what goes to an address stays on this computer. */
+export const isLoopback = (url: URL): boolean => isLoopbackHost(url.hostname);
 
 export async function readModels(appHome: string): Promise<ModelsFile> {
   let text: string;
@@ -226,8 +235,10 @@ function routingIn(
     "prefer",
     "planner",
     "reviewer",
+    "advisor",
   ]);
-  const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
+  const { local_only = true, prefer = "balanced" } = given;
+  const { planner = null, reviewer = null, advisor = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
     throw wrong(`routing: models has ${quoted(String(name))}, which is not in the file`);
@@ -247,6 +258,7 @@ function routingIn(
   return {
     ...{ models, local_only, prefer: prefer as Preference },
     ...{ planner: oneIn("planner", planner), reviewer: oneIn("reviewer", reviewer) },
+    advisor: oneIn("advisor", advisor),
   };
 }
 
@@ -291,7 +303,7 @@ function providerIn(value: unknown): ProviderSettings {
  */
 function mustReadTheSame(written: string, host: string, id: string): void {
   const [, name] = /^https?:\/\/(\[[^\]]*\]|[^:/]*)/u.exec(written.toLowerCase()) ?? [];
-  if (LOOPBACK.test(host) && name !== host)
+  if (isLoopbackHost(host) && name !== host)
     throw wrong(`${id}: base_url: write ${host} for this computer`);
 }
 
@@ -302,6 +314,7 @@ export function addressIn(value: unknown, name: string): string {
     throw new UsageError(`${name} has no address like https://models.example/v1`);
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
     throw new UsageError(`${name} has more than host and path. A key does not belong there`);
+  if (thisComputer(url.hostname) === "other") throw new UsageError(`${name}: ${WRITE_IT_SO}`);
   // Only on this computer nobody can listen to it on the way.
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url)))
     throw new UsageError(`${name} needs https`);

@@ -134,6 +134,14 @@ how = "Counted by the second reader, who took the rules of the sign-in and of th
 stored = "no stored file"
 
 [[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["15"]
+kind = "measured"
+how = "Counted by the reader of the password of a proxy and of the key of a collector, who took the rules out by hand. Only the two that no test had missed left something in the repository: a test each (15d97d5df)."
+stored = "no stored file"
+
+[[entry]]
 guide = "SKILLS.md"
 heading = "Which skill fits"
 numbers = ["1", "10", "15", "16", "22", "3", "30", "32", "5", "95"]

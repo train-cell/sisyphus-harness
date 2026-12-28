@@ -66,6 +66,8 @@ export interface Job {
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person. Absent when it is the one that does the work. */
   readonly reviewer?: string;
+  /** `provider/model` that the run may ask for advice. Absent: it has no tool for that. */
+  readonly advisor?: string;
   /** How the tests stood before the task, when its end condition is measured by them. */
   readonly testsBefore?: TestsBefore;
   /** Several agents do it. `null` when they have begun already, and then the record says how. */
@@ -90,6 +92,10 @@ export interface Job {
   readonly asksNobody?: true;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
+  /** The helper of a file that does this task (`@NAME`), for the record. */
+  readonly asHelper?: string;
+  /** With which model the conversation goes on, when that helper has worked with its own. Null: nobody has chosen one for it. */
+  readonly talkModel?: string | null;
 }
 
 export interface Relayed {
@@ -119,7 +125,12 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly origin?: ContractTypes["OriginId"];
   /** The ID that a new conversation has already, because an editor knew it before its first run. */
   readonly newSessionId?: string;
+  /** The model of a new conversation, when it is not the one of its first run. Null: none is chosen. */
+  readonly talkModel?: string | null;
 }
+
+/** What a conversation says that names no model. */
+const NO_MODEL = "default";
 
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
@@ -152,12 +163,12 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
 }
 
 async function newSession(system: KernelClient, given: NewRun): Promise<string> {
-  const { project, chosen, mode, copy, surface = "tui", newSessionId } = given;
+  const { project, chosen, mode, copy, surface = "tui", newSessionId, talkModel } = given;
   const made = system.call("ledger.session_create", {
     ...(newSessionId === undefined ? {} : { session_id: newSessionId }),
     surface,
     mode,
-    model_profile: chosen.model.name,
+    model_profile: talkModel === undefined ? chosen.model.name : (talkModel ?? NO_MODEL),
     project_id: project.ref.project_id,
     repo_root: copy?.original ?? project.ref.root,
     worktree_path: copy?.folder ?? null,

@@ -20,6 +20,7 @@ import { Made } from "./made.tsx";
 import { endOf, yoursOf } from "./proof.ts";
 import { Questions } from "./question.tsx";
 import { goneRunOf } from "./states.ts";
+import { Steps } from "./steps.tsx";
 import { useTold } from "./told.ts";
 import { Trouble } from "./trouble.tsx";
 import { Unread } from "./unread.tsx";
@@ -64,9 +65,10 @@ export function useRunParts(given: Given) {
         isAsked={(approval) => open.some(({ question }) => question.approval_id === approval)}
       />
     ),
-    /** What a person has written and nobody has read: words that came too late, and comments on any line of the run. It stands beside every tab. */
+    /** How far the work is, and what a person has written and nobody has read: words that came too late, and comments on any line of the run. It stands beside every tab. */
     pending: (
       <>
+        <Steps steps={timeline.steps} />
         <Unread run={run} onBegun={onBegun} />
         <PendingForRun
           sessionId={run.session_id}
@@ -84,6 +86,7 @@ export function useRunParts(given: Given) {
           checks={checks}
           files={diff.data?.files.length ?? null}
           now={approvals.now}
+          always={approvals.always}
           onSeeChanges={() => {
             // Drawn at once, because only the tab that is chosen takes the focus.
             flushSync(() => onPanel("changes"));

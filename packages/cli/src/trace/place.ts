@@ -6,6 +6,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
+import { thisComputer } from "@harness/runtime";
 import { FILE } from "./words.ts";
 
 /** `none`: no address is set. `broken`: something stands there that does not count, so nothing can go. */
@@ -14,7 +15,6 @@ export type Collector = { readonly host: string; readonly isHere: boolean } | "n
 const MOST_BYTES = 64 << 10;
 /** A number of this computer. A name like `localhost` can lead anywhere. */
 const HERE = "127\\.0\\.0\\.1|\\[::1\\]";
-const HERE_ALONE = new RegExp(`^(?:${HERE})(?::|$)`);
 const PORT = "(?::([1-9][0-9]{0,4}))?";
 const PART = "/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._:-]+";
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
@@ -39,7 +39,8 @@ const NO_KEY_HERE = new Set(
 );
 
 /** Whether a host is this computer itself. `127.0.0.1.example` only looks like it. */
-export const isHere = (host: string): boolean => HERE_ALONE.test(host);
+export const isHere = (host: string): boolean =>
+  thisComputer(new URL(`http://${host}`).hostname) === "number";
 
 export async function collectorIn(appHome: string): Promise<Collector> {
   const place = join(appHome, FILE);

@@ -84,6 +84,7 @@ there within five minutes. For that time the program listens on `127.0.0.1`, on 
 - A run asks you before it connects, and the question says that it is with your sign-in: its tools can do there what you can. `/mcp again NAME` connects
   anew after a sign-in in the middle of a task, and then you are asked once more.
 - An address with `localhost` is written `127.0.0.1`: a name can lead anywhere.
+- A server on another computer may name no address of this one for its sign-in: the message would reach a program that listens only here.
 - Some places do not know this program and take no new one. Register it there by hand, and use `--client-id ID` and `--port N`, with
   `http://127.0.0.1:N/callback` as the address to which the page comes back. `--scope "WORDS"` asks for other rights than the server names.
   All three can stand in the file of the server too: `"oauth": { "clientId": "ID", "callbackPort": 8123, "scope": "WORDS" }`. A secret cannot.
