@@ -121,8 +121,8 @@ export interface PromotionMethods {
 
 /** The gate reads every attempt of a trial and draws from them some thousand times. */
 const GATE_MS = 630_000;
-/** The kit has ten minutes, and then some time to end what it has started. */
-const KIT_MS = 840_000;
+/** The kit for plugins has ten minutes. The judge of the core runs every test and has three hours. Then each has some time to end what it has started. */
+const KIT_MS = 3 * 3_600_000 + 240_000;
 
 const author = object<ChangeAuthor>({
   provider_id: str,

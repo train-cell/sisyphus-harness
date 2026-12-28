@@ -46,8 +46,18 @@ impl Place {
     /// One in the folder for temporary files. The kit for plugins starts a kernel there, and the address of a kernel has to be short. No
     /// right answer lies in it: a run that reads it finds the plugin and its own cases, and no run can write there.
     pub fn with_a_short_name(home: &Home) -> io::Result<Self> {
+        Self::below(home, &std::env::temp_dir().canonicalize()?)
+    }
+
+    /// One for the judge of the code itself. The tests of the code start kernels too, some folders deeper, so also the way to it has to be
+    /// short. No right answer lies in it, and no run may open the folder in which it stands.
+    pub fn for_the_code(home: &Home) -> io::Result<Self> {
+        Self::below(home, &shortest_folder()?)
+    }
+
+    fn below(home: &Home, folder: &Path) -> io::Result<Self> {
         let name = format!("{}{:06x}", short_prefix(home), random::<u32>() >> 8);
-        let path = std::env::temp_dir().canonicalize()?.join(name);
+        let path = folder.join(name);
         DirBuilder::new().mode(PRIVATE).create(&path)?;
         Ok(Self {
             home: home.clone(),
@@ -83,6 +93,12 @@ impl Drop for Place {
     }
 }
 
+/// macOS gives each user a folder for temporary files whose name alone takes half of what an address may have.
+fn shortest_folder() -> io::Result<PathBuf> {
+    let shared = Path::new("/tmp").canonicalize();
+    shared.or_else(|_| std::env::temp_dir().canonicalize())
+}
+
 /// The folders with a short name that belong to this home begin like this. Only the kernel of this home takes them away.
 fn short_prefix(home: &Home) -> String {
     // The same home can be named in two ways, and the folders of both are its own.
@@ -113,6 +129,8 @@ pub fn sweep(home: &Home) {
     let places = [
         (Some(home.run_dir()), PREFIX.to_owned()),
         (short.ok(), short_prefix(home)),
+        // On some systems it is the same folder. Then nothing is left in it now.
+        (shortest_folder().ok(), short_prefix(home)),
     ];
     for (folder, prefix) in places {
         let Some(entries) = folder.and_then(|folder| fs::read_dir(folder).ok()) else {
@@ -205,6 +223,26 @@ mod tests {
         drop(held);
         sweep(&home);
         assert!(!path.exists());
+    }
+
+    /// The tests of the code start kernels behind the wall of the judge, some folders deeper than the kit does. In a folder for temporary
+    /// files as macOS names it for each user, none of their addresses had room.
+    #[test]
+    fn the_judge_of_the_code_has_room_for_the_kernels_of_its_tests() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = Home::prepare(folder.path()).unwrap();
+        let place = Place::for_the_code(&home).unwrap();
+        let path = place.path().to_owned();
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, PRIVATE);
+        assert_eq!(path, path.canonicalize().unwrap());
+        // The names that the judge and the tests add (`python/harness_eval/core/room.py`).
+        let deepest = path
+            .join("room/candidate/tmp/hk-abcdefgh/home")
+            .join("run/kernel.sock");
+        assert!(deepest.as_os_str().len() <= 103, "{}", deepest.display());
+        place.leave();
+        sweep(&home);
+        assert!(!path.exists(), "the next start finds it");
     }
 
     #[test]

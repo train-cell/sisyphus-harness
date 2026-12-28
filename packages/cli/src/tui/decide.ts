@@ -65,7 +65,7 @@ export async function reject(desk: Desk, [typed]: Typed): Promise<void> {
   const words = wordsOf(desk);
   if (typed === undefined) return desk.say(words.nameOne("evolve reject"));
   const owner = await desk.kernel.owner();
-  const change = await waiting(owner, typed, words);
+  const change = await waiting(owner, typed, words, { isNo: true });
   if (!(await agrees(desk, change, words.askNo, null))) return;
   await sayNo(owner, change, undefined, words);
   desk.view.note(words.refusedNow(whatOf(change, words)), "good");

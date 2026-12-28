@@ -43,6 +43,35 @@ describe("run", () => {
     expect(readFileSync(shop.inProject("b.txt"), "utf8")).toBe("δύο\n");
   });
 
+  it("leaves the tests of the project alone when the person says so", async () => {
+    const task = ["Γράψε το b.txt", "-m", "accept-edits"];
+    const project = async () => {
+      await shop.scene([writes("b.txt", "δύο\n"), ...Array(4).fill(says(text("Έγινε.")))]);
+      writeFileSync(shop.inProject("Makefile"), "test:\n\ttouch ran.txt; false\n");
+    };
+    await project();
+    const yes = Array(5).fill(["Allow this once?", "y"] as const);
+    const measured = await run(task, { isTerminal: true, replies: yes });
+    expect(measured.exit).not.toBe(0);
+    expect(existsSync(shop.inProject("ran.txt"))).toBe(true);
+    await project();
+    const done = await run([...task, "--no-check", "--json"]);
+    expect(done.exit).toBe(0);
+    expect(existsSync(shop.inProject("ran.txt"))).toBe(false);
+    const { checks } = done.json() as Receipt;
+    expect(checks.map(({ check_id }) => check_id)).toEqual(["person"]);
+  });
+
+  it.each([
+    ["--check", "true"],
+    ["--until", "όλα είναι έτοιμα"],
+  ])("refuses to measure nothing and something (%s)", async (...more) => {
+    await shop.scene([says(text("nobody asks"))]);
+    const done = await run(["Γράψε το b.txt", "-m", "accept-edits", "--no-check", ...more]);
+    expect(done.exit).toBe(2);
+    expect(done.err).toContain("--no-check goes neither with --check nor with --until");
+  });
+
   it("gives the model the words of the project and the state of git, and no path of the person", async () => {
     const server = await shop.scene([says(text("Ναι."))]);
     expect((await run(["Τι κάνει;"])).exit).toBe(0);

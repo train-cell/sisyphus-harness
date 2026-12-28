@@ -62,6 +62,7 @@ export const run: Command = {
     kind: { type: "string" },
     "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
+    "no-check": { type: "boolean" },
     until: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -85,6 +86,7 @@ ${MODE_HELP}
   --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
   --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
+  --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
@@ -148,6 +150,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const scope = wordsOf(given.options.scope);
   const kinds = kindsOf(given);
   const until = untilIn(given, mode);
+  const isUnchecked = given.options["no-check"] === true;
+  if (isUnchecked && (until !== null || given.options.check !== undefined))
+    throw new UsageError("--no-check goes neither with --check nor with --until");
   const goal = goalUntil(words, until);
   if (mode === "plan" && scope.length > 0) {
     throw new UsageError(
@@ -223,6 +228,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const named = wordsOf(given.options.check);
   const wider = EFFORTS[preference].widerChecks;
   const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
+    if (isUnchecked) return checksFor(mode, [], null);
     const tests = await testCommandOf(root);
     if (until !== null) return untilChecks(named, until, tests);
     if (before !== null && named.length === 0 && mode === modeIn(before))

@@ -43,6 +43,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// So long the warden looks without a pause.
 const HURRY: Duration = Duration::from_secs(10);
+/// From then on the pauses grow up to this. Where the processes cannot be seen at all, for example inside of another sandbox, the end is never
+/// proven, and hundreds of wardens that look without a rest take the whole computer.
+const LONGEST_PAUSE: Duration = Duration::from_secs(1);
 
 /// The program that is started as the warden: it calls `warden::watch` with the folder after the word.
 #[derive(Debug, Clone)]
@@ -273,6 +276,7 @@ fn end_run(folder: &PrivateFolder, mut look: impl FnMut() -> Result<Look>) -> Re
     // intentionally ignored: only a program of the run can have closed the folder, so the command is not late.
     let _ = fs::remove_file(folder.go());
     let start = Instant::now();
+    let mut pause = Duration::from_millis(50);
     // As long as it can tell who belongs to the run it never gives up: nobody comes after it.
     loop {
         match look() {
@@ -285,7 +289,8 @@ fn end_run(folder: &PrivateFolder, mut look: impl FnMut() -> Result<Look>) -> Re
         // A program that changes its process all the time is caught only without a pause. What is still there after that time
         // does not end for another reason, and is looked at now and then.
         if start.elapsed() > HURRY {
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(pause);
+            pause = (pause * 2).min(LONGEST_PAUSE);
         }
         thread::yield_now();
     }
@@ -315,6 +320,29 @@ mod tests {
         })
         .unwrap();
         assert_eq!(answers.count(), 0);
+    }
+
+    /// It never gives up, and it does not keep the computer busy either.
+    #[test]
+    fn who_cannot_see_the_processes_looks_less_and_less_often() {
+        let folder = PrivateFolder::new().unwrap();
+        let start = Instant::now();
+        let mut late = 0;
+        end_run(&folder, || {
+            if start.elapsed() < HURRY {
+                return Ok(Look::Unsure);
+            }
+            late += 1;
+            let is_enough = start.elapsed() > HURRY + Duration::from_secs(3);
+            Ok(if is_enough {
+                Look::Nobody
+            } else {
+                Look::Unsure
+            })
+        })
+        .unwrap();
+        // 0.05, 0.1, 0.2, 0.4, 0.8 and then each second. Always the same pause would be sixty looks.
+        assert!((3..=9).contains(&late), "{late} looks");
     }
 
     /// Without the folder of the run nobody can be judged. It ends, and does not ask again.

@@ -240,7 +240,7 @@
     },
     "ConformanceReceipt": {
       "type": "object",
-      "description": "What the kit for plugins has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the kit of its own installation.",
+      "description": "What the kit for plugins, or the judge of the core, has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the judge of its own installation.",
       "properties": {
         "receipt_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
@@ -253,7 +253,7 @@
           "$ref": "rpc.schema.json#/$defs/Sha256"
         },
         "kit_sha256": {
-          "description": "The files of the kit. A receipt of another kit does not count any more.",
+          "description": "The files with the rules of the judge. A receipt of other rules does not count any more.",
           "$ref": "rpc.schema.json#/$defs/Sha256"
         },
         "organ_id": {
@@ -292,6 +292,12 @@
           "description": "How many of them it has refused with the code that it promised.",
           "minimum": 0,
           "maximum": 10000
+        },
+        "not_judged": {
+          "type": "integer",
+          "description": "Only for a change of the core: tests of the base that cannot run in a check, because it has no network at all. Only a check by a person says how they go.",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "passed": {
           "type": "boolean",

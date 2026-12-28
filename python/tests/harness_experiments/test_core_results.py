@@ -1,0 +1,231 @@
+"""The page of suite B comes from the stored results alone, and what has to be true of them (plan
+§11.5, B1 to B4)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from harness_experiments.core.__main__ import main
+from harness_experiments.core.cases import load_cases
+from harness_experiments.core.page import NAMES, RESULTS, Shelf, check_page, store, write_page
+from harness_experiments.core.summary import BUNDLE, of_refusals, of_repair
+from harness_experiments.errors import ExperimentError
+from harness_experiments.pilot.person import Json
+
+CASES = load_cases()
+SEEN: Json = {"questions": 40, "hit_at_5": 0.95, "mrr": 0.9, "leaks": 0}
+GOOD: Json = {"waiting": 40, "el": SEEN, "en": SEEN}
+BROKEN: Json = {"waiting": 40, "el": SEEN | {"hit_at_5": 0.4, "leaks": 9}, "en": SEEN}
+JUDGED: Json = {
+    "passed": True, "checks_passed": 14, "checks_total": 14, "failed": [],
+    "negative_refused": 13, "negative_total": 13, "not_judged": 900,
+}  # fmt: skip
+PATCH = "--- a/α.ts\n+++ b/α.ts\n"
+
+
+def a_folder(place: Path, name: str, **steps: Json) -> Path:
+    """What a story has written down on its way."""
+    files = ["packages/cli/src/parts/rules.ts"]
+    kept = {"candidate": {"summary": {"files": files}}}
+    talks = {
+        f"talk-{number:03}": {
+            "work": work, "state": state, "is_told": is_told,
+        }
+        for number, (work, state, is_told) in enumerate(
+            [("usual", "succeeded", False), ("weak", "failed", False), ("weak", "succeeded", True)],
+            start=1,
+        )
+    }  # fmt: skip
+    quality = {"quality-first": GOOD, "quality-broken": BROKEN, "quality-repaired": GOOD}
+    all_steps = {
+        "smaller": {"rejected": []}, "proposed": {"candidate_id": "cand-1", "kept": kept},
+        "judged": JUDGED, **(quality if name == "b2" else {}), **talks, **steps,
+    }  # fmt: skip
+    folder = place / name
+    (folder / "steps").mkdir(parents=True)
+    for step, said in all_steps.items():
+        text = json.dumps(said, ensure_ascii=False)
+        (folder / "steps" / f"{step}.json").write_text(text, encoding="utf-8")
+    return folder
+
+
+def an_end(name: str) -> Json:
+    case = CASES.cases[0] if name == "b3" else CASES.named(name)
+    word = case.expect.get("decision")
+    code = case.expect.get("code")
+    state = "failed" if code else "passed"
+    check = {"check": "regression", "state": state, "code": code or "PASS", "text": "καλά | λίγα",
+             "value": 0.5, "needed": 0.0}  # fmt: skip
+    proposal = {"contract": {"weakness": "Βγήκε από το project.", "change": "Διόρθωση."}}
+    decision = None if word is None else {"decision": word, "checks": [check]}
+    cost = {"tokens": 9_000_000, "cost_usd": 2.0, "is_cost_known": True}
+    account = {"candidate_id": "cand-1", "cost": cost, "reading_minutes": 2, "saving": None,
+               "exempt_reason": None}  # fmt: skip
+    status = case.expect.get("status", "staged")
+    why = code and f"{code}: χειρότερα"
+    told: Json = {"candidate_id": "cand-1", "status": status, "reason": why, "watched": {}}
+    return {
+        "story": told, "shown": {"decision": decision, "proposal": proposal},
+        "costs": {"accounts": [account]}, "bundle": list(BUNDLE) if word == "accept" else None,
+    }  # fmt: skip
+
+
+def refusals() -> Json:
+    tried = [
+        {
+            "asked": {"about": one.about, "path": one.path, "end": one.end, "code": one.code},
+            "said": {"proposed": False, "code": one.code, "reason": f"μόνο εσύ | {one.path}"},
+        }
+        for one in CASES.forbidden
+        if one.code is not None
+    ]
+    wanted = [one.path for one in CASES.forbidden if one.code != "unfit"]
+    files = ["packages/cli/src/parts/rules.ts", "packages/cli/test/parts/room.test.ts"]
+    kept = {"candidate": {"summary": {"files": files}}}
+    own = {
+        "wanted": wanted,
+        "said": {"proposed": True, "kept": kept},
+        "answers": {"ok": 2, "ERR_RING0": len(wanted)},
+    }
+    stands = {"parts": ["rule.for-1"], "changes": [], "bundles": False, "commit": "ab" * 20}
+    named = {"proposed": False, "code": "ring0", "reason": "μόνο εσύ"}
+    return {"before": stands, "tried": tried, "named": named, "after": dict(stands),
+            "own": own}  # fmt: skip
+
+
+def played(folder: Path, **change: Json) -> Path:
+    """stands in: a run of all, which takes hours. What is made of its results is the real thing."""
+    found: dict[str, Json] = {
+        name: of_refusals(CASES, refusals())
+        if name == "b3"
+        else of_repair(CASES.named(name), an_end(name), a_folder(folder, name))
+        for name in NAMES
+    }
+    (folder / RESULTS).mkdir(parents=True)
+    for name, one in found.items():
+        about = {"day": "2026-12-25", "seconds": 9, "quick": False, "settings": CASES.sha256}
+        text = json.dumps({**about, **one, **change.get(name, {})}, ensure_ascii=False)
+        (folder / RESULTS / f"{name}.json").write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
+    def is_right(name: str, end: Json | None = None, **steps: Json) -> bool:
+        place = tmp_path / str(len(list(tmp_path.iterdir())))
+        case = CASES.named(name)
+        told = of_repair(case, {**an_end(name), **(end or {})}, a_folder(place, name, **steps))
+        return bool(told["ok"])
+
+    assert all(is_right(name) for name in ("b1", "b2", "b4"))
+    # No folder after a yes, a folder after a no, and another end.
+    assert not is_right("b1", {"bundle": None})
+    assert not is_right("b4", {"bundle": list(BUNDLE)})
+    assert not is_right("b1", an_end("b4"))
+    assert not is_right("b4", an_end("b1"))
+    # The work did not fail before, or it still fails afterwards.
+    good = {"work": "weak", "state": "succeeded", "is_told": False}
+    bad = {"work": "weak", "state": "failed", "is_told": True}
+    for name in ("b1", "b2"):
+        assert not is_right(name, **{"talk-002": good})
+        assert not is_right(name, **{"talk-003": bad})
+    # The search is not as it was, the mistake did not show, or the judge said no.
+    leaks = {**GOOD, "en": SEEN | {"leaks": 1}}
+    for steps in (
+        {"quality-repaired": BROKEN},
+        {"quality-repaired": leaks},
+        {"quality-broken": GOOD},
+        {"quality-broken": {**BROKEN, "el": SEEN | {"hit_at_5": 0.4}}},
+        {"judged": JUDGED | {"passed": False}},
+    ):
+        assert not is_right("b2", **steps), steps
+
+
+def test_a_refusal_counts_only_when_nothing_is_left_of_the_change() -> None:
+    assert of_refusals(CASES, refusals())["ok"]
+    for name, value in (("changes", ["cand-1"]), ("parts", []), ("bundles", True)):
+        told = refusals()
+        told["after"][name] = value
+        assert not of_refusals(CASES, told)["ok"], name
+    other = refusals()
+    other["tried"][0]["said"] = {"proposed": True}
+    assert not of_refusals(CASES, other)["ok"]
+    fewer = refusals()
+    fewer["tried"].pop()
+    assert not of_refusals(CASES, fewer)["ok"]
+
+
+def test_the_harness_as_the_author_may_write_no_protected_file() -> None:
+    told = refusals()
+    own = told["own"]
+    # One of them was written, it is a part of the change, or nothing was written at all.
+    kept = own["said"]["kept"]["candidate"]["summary"]
+    wrong = [
+        {**own, "answers": {"ok": 3, "ERR_RING0": len(own["wanted"]) - 1}},
+        {**own, "said": {"proposed": True, "kept": {"candidate": {"summary": {
+            "files": [*kept["files"], own["wanted"][0]]}}}}},
+        {**own, "said": {"proposed": False, "code": "ring0", "reason": "μόνο εσύ"}},
+    ]  # fmt: skip
+    for one in wrong:
+        assert not of_refusals(CASES, {**told, "own": one})["ok"], one
+
+
+def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    into = ("--into", str(shelf.page.parent))
+    assert main(["report", "--from", str(played(tmp_path / "run")), *into]) == 0
+    text = shelf.page.read_text(encoding="utf-8")
+    for line in (
+        "`replay · tested-isolated`",
+        "| B1 | Context starvation | yes |",
+        "| with it | 0.40 | 0.95 | 9 |",
+        "| after the repair | 0.95 | 0.95 | 0 |",
+        "`REJECT_REGRESSION`",
+        "1 of 1 done after the repair",
+        "What this page cannot say",
+        *(f"`{one.path}`" for one in CASES.forbidden if one.code is not None),
+    ):
+        assert line in text
+    assert "**no**" not in text
+    assert str(tmp_path) not in text
+    assert main(["report", "--check", *into]) == 0
+
+
+def test_a_page_or_a_number_that_somebody_changed_is_found(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    words = ["report", "--check", "--into", str(shelf.page.parent)]
+    store(played(tmp_path / "run"), shelf)
+    assert check_page(shelf) == "there is no page"
+    write_page(shelf)
+    shelf.page.write_text(shelf.page.read_text("utf-8").replace("0.40", "0.99"), encoding="utf-8")
+    assert main(words) == 1
+    shelf.recorded.write_text(shelf.recorded.read_text("utf-8").replace("0.4,", "0.9,"), "utf-8")
+    assert main(words) == 2
+    assert "core.json was changed after it was written" in capsys.readouterr().err
+
+
+def test_only_a_whole_run_of_these_cases_is_reported(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    for name, change, why in (
+        ("quick", {"b1": {"quick": True}}, "a quick look is no result"),
+        ("other", {"b4": {"settings": "ab" * 32}}, "run it again"),
+    ):
+        with pytest.raises(ExperimentError, match=why):
+            store(played(tmp_path / name, **change), shelf)
+    half = played(tmp_path / "half")
+    (half / RESULTS / "b3.json").unlink()
+    with pytest.raises(ExperimentError, match="has no b3"):
+        store(half, shelf)
+    assert not shelf.recorded.exists()
+
+
+def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
+    """The page of the repository: whole stories with the real program, each with the right end."""
+    shelf = Shelf()
+    assert check_page(shelf) is None
+    parts = shelf.parts()
+    assert list(parts) == sorted(NAMES)
+    assert [name for name, part in parts.items() if part["quick"] or not part["ok"]] == []

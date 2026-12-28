@@ -184,7 +184,7 @@ fn places(folder: &Path, word: &Word) -> Vec<PathBuf> {
         .collect()
 }
 
-fn digest(mut content: impl Read) -> Option<String> {
+pub(crate) fn digest(mut content: impl Read) -> Option<String> {
     let mut hasher = Sha256::new();
     let mut piece = vec![0; 1 << 16];
     loop {

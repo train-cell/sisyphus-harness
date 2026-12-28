@@ -57,7 +57,7 @@ const PLANTED: Record<string, string> = {
     import { installEgressGuard } from ${JSON.stringify(GUARD)};
     it("talks to its own server", async () => {
       const server = createServer((_request, response) => response.end("ναι"));
-      await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(null)));
+      await new Promise((resolve, fail) => { server.once("error", fail); server.listen(0, "127.0.0.1", () => resolve(null)); });
       const port = (server.address() as { port: number }).port;
       expect(await (await fetch("http://127.0.0.1:" + port)).text()).toBe("ναι");
       await new Promise((resolve) => server.close(() => resolve(null)));

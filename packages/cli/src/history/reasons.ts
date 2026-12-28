@@ -122,6 +122,8 @@ export const CODES: Readonly<Record<string, Both>> = {
 /** What the kernel writes in whole sentences. */
 export const SENTENCES: Readonly<Record<string, string>> = {
   "another version has become the live one meanwhile": "στο μεταξύ μπήκε σε χρήση άλλη έκδοση",
+  "the code that this change starts from is another one now":
+    "στο μεταξύ άλλαξε ο κώδικας από τον οποίο ξεκινά",
   "the new version could not choose where the old one could":
     "η νέα έκδοση δεν μπορούσε να διαλέξει εκεί όπου διάλεγε η παλιά",
   "the rules of the gate are others now": "άλλαξαν οι κανόνες του ελέγχου",

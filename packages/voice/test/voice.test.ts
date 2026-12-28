@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -57,6 +57,26 @@ const tone = (): Uint8Array => {
     "import sys; sys.path.insert(0, 'python'); from tests.harness_voice.voice_support import tone; sys.stdout.buffer.write(tone())";
   return new Uint8Array(execFileSync(join(root, ".venv/bin/python"), ["-c", code], { cwd: root }));
 };
+
+describe("the program", () => {
+  it("leaves nothing beside its own code", async () => {
+    const own = mkdtempSync(join(tmpdir(), "voice-code-"));
+    folders.push(own);
+    cpSync(join(root, "python/harness_voice"), join(own, "harness_voice"), {
+      recursive: true,
+      filter: (path) => !path.endsWith("__pycache__"),
+    });
+    const python = join(root, ".venv/bin/python");
+    const paths = [own, join(root, "python")].join(delimiter);
+    const command = [python, "-m", "harness_voice", "--app-home", own] as const;
+    const voice = new Voice({
+      program: start(command, 20_000, { PYTHONPATH: paths }),
+      flags: flags("hear"),
+    });
+    expect(await voice.hear(tone(), true)).toMatchObject({ kind: "write", code: "ERR_VOICE_NONE" });
+    expect(readdirSync(join(own, "harness_voice"))).not.toContain("__pycache__");
+  });
+});
 
 describe("a voice note", () => {
   it("is asked for in writing while the flag is off, and no program starts", async () => {

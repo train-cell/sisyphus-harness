@@ -3,13 +3,16 @@
 const { join }: typeof import("node:path") = require("node:path");
 const { defineConfig }: typeof import("vitest/config") = require("vitest/config");
 
+// Only a net under tests that hang. A test waits for its event, and on a busy machine that takes long. Behind the wall of the judge
+// (`python/harness_eval/core/wall.py`) many tests cannot work at all, and there they should not wait for so long.
+const LIMIT_MS = Number(process.env["HARNESS_TEST_LIMIT_MS"] ?? 180_000);
+
 module.exports = defineConfig({
   test: {
     include: ["packages/*/test/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/.worktrees/**", "**/.cache/**"],
-    // Only a net under tests that hang. A test waits for its event, and on a busy machine that takes long.
-    testTimeout: 180_000,
-    hookTimeout: 180_000,
+    testTimeout: LIMIT_MS,
+    hookTimeout: LIMIT_MS,
     // The same for a test that asks again and again until something has happened. One second is too short beside a full check.
     expect: { poll: { timeout: 60_000 } },
     pool: "forks",

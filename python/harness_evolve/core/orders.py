@@ -1,0 +1,65 @@
+"""What the author of a change is asked for, in two steps: tests first, then the change (plan §10.8
+steps 4 and 5). It holds what the kernel has counted and the names of files. No word of a person and
+of no model gets in, so nothing in it can be an instruction of somebody else.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import replace
+from typing import Final
+
+from harness_evolve.core.slice import Slice
+from harness_evolve.observe.cases import Case
+from harness_evolve.propose.words import weakness
+
+TESTS, PATCH = "tests", "patch"
+_ABOUT: Final = """\
+You work on the program in this folder. It is a copy without a history of its own.
+
+What goes wrong: {weakness} Code of the cause: {cause}. Seen in {count} tasks.
+The code that this is about:
+{files}
+It is used by:
+{callers}
+Tests that know it:
+{tests}{gap}
+"""
+_TESTS: Final = """
+Write tests, and change nothing else in this step.
+- They stand in new files below `{proofs}`, in the form of the tests that are there.
+- They fail now, in an assertion, because of what goes wrong. A test that passes already proves
+  nothing.
+- At least {negative} of them are about something that the code has to refuse or must never do.
+  Their names begin with "refuses" or "never" (in Python with `test_refuses_` or `test_never_`), and
+  each one can tell the right code from code without that limit. Inputs in Greek belong to them.
+- Each function of ours that they need is the real one.
+"""
+_PATCH: Final = """
+The new tests are there:
+{proofs}
+Make them pass with the smallest change of the code that this is about.
+- You may change the files that are named above, and add a file beside them.
+- Every test that passes now still passes. No test is changed.
+- A file that is made out of others, a dependency, a rule, a limit and a check are not yours to
+  change.
+"""
+
+
+def order_for(step: str, case: Case, about: Slice, negative: int, proofs: Iterable[str]) -> str:
+    text = _ABOUT.format(
+        weakness=weakness(replace(case, language="en")),
+        cause=case.cause,
+        count=len(case.occasions),
+        files=_listed(about.files),
+        callers=_listed(about.callers),
+        tests=_listed(about.tests),
+        gap="" if about.is_complete else "\nThe index does not see every use. Look for more.",
+    )
+    if step == TESTS:
+        return text + _TESTS.format(proofs=about.proofs, negative=negative)
+    return text + _PATCH.format(proofs=_listed(proofs))
+
+
+def _listed(paths: Iterable[str]) -> str:
+    return "\n".join(f"- {path}" for path in paths) or "- nothing that the index knows"
