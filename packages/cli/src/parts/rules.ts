@@ -5,8 +5,7 @@
 import { createHash } from "node:crypto";
 import { type ContractTypes, decode, parseStrict } from "@harness/protocol";
 import { type Files, RULE_FILE, RULE_PREFIX, textFor } from "@harness/runtime";
-import { codeOf } from "../cause.ts";
-import type { PartShelf, UsedPart } from "./in-use.ts";
+import { goWithout, type PartShelf, type UsedPart } from "./in-use.ts";
 
 export type Policy = ContractTypes["CompactionPolicy"];
 
@@ -75,7 +74,7 @@ export async function learnedFor(given: {
       }
       used.push(use);
     } catch (error) {
-      note(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
+      goWithout(shelf, id, { error, note });
     }
   }
   return { policy, rules, used };

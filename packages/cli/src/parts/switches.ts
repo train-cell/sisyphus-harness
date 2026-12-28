@@ -9,7 +9,7 @@ import { RECIPES_FLAG } from "@harness/router";
 import { type Files, RUNTIME_FLAGS } from "@harness/runtime";
 import { TOOL_FLAGS } from "@harness/tools";
 import { codeOf } from "../cause.ts";
-import type { PartShelf, UsedPart } from "./in-use.ts";
+import { goWithout, type PartShelf, type UsedPart } from "./in-use.ts";
 import { shortName } from "./rules.ts";
 import { SKILLS_FLAG } from "./skill.ts";
 
@@ -120,7 +120,7 @@ export async function everyMeasured(
 
 /** The rows that count in a run. A file that cannot be read changes nothing, and the person hears it. */
 export async function measuredFor(given: {
-  readonly shelf: Pick<PartShelf, "read">;
+  readonly shelf: Pick<PartShelf, "read" | "folder">;
   readonly modelId: string;
   readonly rows: readonly FeatureFlag[];
   readonly note: (text: string) => void;
@@ -141,7 +141,7 @@ export async function measuredFor(given: {
       note(`${id} says something about ${others.join(", ")}, and only you decide about that`);
     return { rows: withSwitches(rows, modelId, found), used };
   } catch (error) {
-    note(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
+    goWithout(shelf, id, { error, note });
     return { rows, used: null };
   }
 }

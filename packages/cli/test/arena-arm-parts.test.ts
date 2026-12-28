@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { MODEL, RULE, ruleOf } from "./support/changes.ts";
+import { partsIn } from "../src/parts/in-use.ts";
+import { fittingSkill, SKILLS_FLAG } from "../src/parts/skill.ts";
+import { MODEL, RULE, ruleOf, SETTING, SWITCHES } from "./support/changes.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const ARM = resolve(import.meta.dirname, "../../../evals/arena/ours.ts");
@@ -34,7 +36,8 @@ function settings(): string {
   const place = join(folder, "settings");
   mkdirSync(place);
   copyFileSync(join(shop.at.home, "config/models.json"), join(place, "models.json"));
-  writeFileSync(join(place, "flags.json"), JSON.stringify({ "context.compaction": true }));
+  const flags = { "context.compaction": true, [SKILLS_FLAG.flag_id]: true };
+  writeFileSync(join(place, "flags.json"), JSON.stringify(flags));
   return place;
 }
 
@@ -98,6 +101,42 @@ it("a model that does not answer is no answer of the arm", async () => {
   expect(done.exit, done.err).not.toBe(0);
   expect(done.lines).toEqual([]);
 }, 120_000);
+
+it.each([
+  [SETTING, "compaction.json"],
+  [SWITCHES, "flags.json"],
+  ["skill.counting-lines", "SKILL.md"],
+])(
+  "a version of %s that cannot be read is an error of the arm, and never a task that was done without it",
+  async (part, file) => {
+    const server = await shop.modelSays([says(text("Done without the version."))]);
+    const parts = version("Διάβασε πρώτα το σφάλμα");
+    mkdirSync(join(parts, part));
+    // The settings are damaged. Of a skill nobody may read the file.
+    writeFileSync(join(parts, part, file), "{", { mode: part.startsWith("skill.") ? 0 : 0o600 });
+    const done = await attempt(["--settings", settings(), "--parts", parts]);
+    expect(done.exit, JSON.stringify(done)).not.toBe(0);
+    expect(done.err).toContain(`${part} of this trial cannot be read`);
+    expect([done.lines, server.player.requests]).toEqual([[], []]);
+  },
+  120_000,
+);
+
+it("when nobody can look for a skill, a task of a person goes on without it, and a trial has an error", async () => {
+  // stands in: the program that looks for skills, broken.
+  const broken = () => Promise.reject(new Error("the program for skills has ended"));
+  const heard: string[] = [];
+  const asked = {
+    desk: { choose: broken, open: broken, close: async () => {} },
+    ...{ goal: TASK, projectId: "p", projectRoot: folder },
+    note: (one: string) => heard.push(one),
+  };
+  const { folder: _, ...stored } = await partsIn(version("Μετράει γραμμές"));
+  expect(await fittingSkill({ ...asked, shelf: stored })).toBeNull();
+  expect(heard).toEqual(["no skill was looked for: the program for skills has ended"]);
+  const shelf = await partsIn(join(folder, "part"));
+  await expect(fittingSkill({ ...asked, shelf })).rejects.toThrow("has ended");
+});
 
 it("without its settings, or as the baseline without anything learned, it takes no version", async () => {
   await shop.modelSays([says(text("Nobody asks."))]);

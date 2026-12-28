@@ -15,7 +15,7 @@ import {
   textFor,
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
-import type { FoundPart, PartShelf, UsedPart } from "./in-use.ts";
+import { type FoundPart, goWithout, type PartShelf, type UsedPart } from "./in-use.ts";
 
 export const SKILLS_FLAG = {
   flag_id: "skills.fitting",
@@ -69,6 +69,8 @@ export async function fittingSkill(question: SkillQuestion): Promise<FittingSkil
     if (text === null || text === "") return null;
     return { id, text: skillWords(id, text), used: hasVersion(part) ? usedOf(part) : null };
   } catch (error) {
+    // In a trial it would be an answer about another version than the one that is judged.
+    if (shelf.folder !== undefined) throw error;
     note(`no skill was looked for: ${error instanceof Error ? error.message : codeOf(error)}`);
     return null;
   }
@@ -95,7 +97,7 @@ export async function otherVersions(
       const part = await shelf.read(id);
       if (part !== null && part.arm !== "live") found[id] = part.sha256 ?? "";
     } catch (error) {
-      note?.(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
+      goWithout(shelf, id, { error, note });
     }
   }
   return found;
