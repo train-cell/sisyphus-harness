@@ -200,6 +200,26 @@ def test_a_save_right_before_a_file_goes_back_keeps_its_place(
     assert Switch(repo.root, state).recover() is None
 
 
+def test_a_link_in_the_place_of_a_folder_stays_and_nothing_is_written_behind_it(
+    at: Made, tmp_path: Path
+) -> None:
+    repo, state, old, new = at
+    mine, elsewhere = repo.root / "was-folder", tmp_path / "elsewhere"
+    (elsewhere / "d").mkdir(parents=True)
+
+    def tells(now: str) -> None:
+        if now == "file was-folder/d/x.txt":
+            mine.symlink_to(elsewhere)
+
+    with pytest.raises(Disturbed) as said:
+        Switch(repo.root, state, tells).go(to_overlay(old, new))
+    assert said.value.kept == ("was-folder", "was-folder/d/x.txt", "was-folder/x.txt")
+    assert mine.is_symlink()
+    assert [str(one.relative_to(elsewhere)) for one in elsewhere.rglob("*")] == ["d"]
+    assert (look(repo.root).branch, look(repo.root).commit) == ("main", old)
+    assert Switch(repo.root, state).recover() is None
+
+
 def test_a_full_disk_in_a_folder_that_was_a_file_gives_the_file_back(
     at: Made, monkeypatch: pytest.MonkeyPatch
 ) -> None:
