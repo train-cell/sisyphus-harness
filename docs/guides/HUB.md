@@ -112,7 +112,9 @@ the hub, and says whether it is this very text or only one with its name. You re
 
 Nothing that you have is ever written over, and nothing loses its use. When a skill with this name is there, also in the store or among the skills of
 the harness, or a profile for the same version of the same model, the command says so and ends. A name counts as the same when only capitals, accents
-or the signs between its words differ: with `my-notes` and `my_notes` side by side neither could be called.
+or the signs between its words differ: with `my-notes` and `my_notes` side by side neither could be called. A skill with the name of a command of
+yours does not come either: `/own:NAME` calls the command. And a profile that says of itself that it is retired is not copied, because no run
+follows one.
 
 ## Give your setup to somebody
 

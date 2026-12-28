@@ -29,7 +29,7 @@ let place: string;
 
 const pageOf = (name: string, body = "Γράφε σύντομα.") =>
   `---\nname: ${name}\ndescription: Γράφει σημειώσεις\n---\n\n${body}\n`;
-const NAMES = ["my_notes", "Review_Diff", "fresh", "σημειώσεις"];
+const NAMES = ["my_notes", "Review_Diff", "fresh", "σημειώσεις", "plan"];
 
 beforeAll(async () => {
   shop = await Workshop.open({ keepsSecrets: true });
@@ -41,10 +41,15 @@ beforeAll(async () => {
     writeFile(place, `${name}/SKILL.md`, pageOf(name));
     writeFile(place, `${name}/LICENSE`, LICENSE_TEXT);
   }
+  writeFile(shop.at.home, "commands/plan.md", "Γράψε ένα πλάνο για $ARGUMENTS.");
   writeFile(place, "my-qwen.json", JSON.stringify(PROFILE));
+  writeFile(place, "old.json", JSON.stringify({ ...PROFILE, status: "retired" }));
   writeIndex(place, [], [{ id: "skill.fresh-2", version: null, pin: null, why: "x" }], {
     skills: NAMES.map((name) => skillEntry(place, `skill.${name}`, name)),
-    profiles: [profileEntry(place, "profile.my-qwen", "my-qwen.json")],
+    profiles: [
+      profileEntry(place, "profile.old", "old.json"),
+      profileEntry(place, "profile.my-qwen", "my-qwen.json"),
+    ],
   });
 }, LONG);
 afterAll(async () => {
@@ -149,7 +154,56 @@ describe("a skill of a place", () => {
   );
 });
 
+describe("a skill of a place with the name of a command of the person", () => {
+  it(
+    "does not come, because the name would always call the command",
+    async () => {
+      const seen = await look(place, "skill.plan");
+      expect(seen.exit, seen.out).toBe(1);
+      expect(inOne(seen.out)).toContain("/own:plan calls your commands/plan.md");
+      const done = await take("skill.plan");
+      expect(done.exit, done.out + done.err).toBe(2);
+      expect(done.err).not.toContain(COPY);
+      expect(inOne(done.out)).toContain("Nothing was copied");
+      expect(existsSync(join(shop.at.home, "skills/plan"))).toBe(false);
+      expect(inOne((await take("skill.plan", GREEK_COPY, GREEK)).out)).toContain(
+        "το /own:plan καλεί το δικό σου commands/plan.md",
+      );
+    },
+    LONG,
+  );
+});
+
 describe("a profile of a place", () => {
+  it(
+    "does not come when it says of itself that it is retired: no run would follow it",
+    async () => {
+      const seen = await look(place, "profile.old");
+      expect(seen.exit, seen.out).toBe(1);
+      expect(inOne(seen.out)).toContain("it is retired");
+      const done = await take("profile.old");
+      expect(done.exit, done.out + done.err).toBe(2);
+      expect(done.err).not.toContain(COPY);
+      expect(existsSync(join(shop.at.home, "profiles/old.json"))).toBe(false);
+    },
+    LONG,
+  );
+
+  it(
+    "comes beside a retired one of the person for the same model, which no run follows",
+    async () => {
+      writeFile(
+        shop.at.home,
+        "profiles/mine.json",
+        JSON.stringify({ ...PROFILE, status: "retired" }),
+      );
+      const seen = await look(place, "profile.my-qwen");
+      expect(seen.exit, seen.out).toBe(0);
+      expect(inOne(seen.out)).not.toContain("for this model already");
+    },
+    LONG,
+  );
+
   it(
     "is asked for with what it does: every run with that model works with it",
     async () => {

@@ -21,7 +21,11 @@ const EN = {
     stored: (id: string) => `it cannot come: ${id} is a part in your store, and has this name`,
     own: (path: string) =>
       `it cannot come: the name of your ${path} counts as the same name, and with two of them neither could be called`,
+    command: (path: string, name: string) =>
+      `it cannot come: /own:${name} calls your ${path}, and would never call this skill`,
     model: (path: string) => `you have a profile for this model already: ${path}`,
+    retired: (id: string) =>
+      `it cannot come: ${id} says of itself that it is retired, and no run follows such a profile`,
   },
   /** A copy among the person's own files that a hub has taken back, or one of their own with that name. */
   withdrawnCopy: (path: string, isThisOne: boolean) =>
@@ -69,7 +73,11 @@ const EL: typeof EN = {
     stored: (id) => `δεν μπορεί να μπει: το ${id} είναι στην αποθήκη σου και έχει αυτό το όνομα`,
     own: (path) =>
       `δεν μπορεί να μπει: το όνομα του δικού σου ${path} μετράει ως το ίδιο, και με δύο τέτοια δεν θα καλούσες κανένα`,
+    command: (path, name) =>
+      `δεν μπορεί να μπει: το /own:${name} καλεί το δικό σου ${path}, και δεν θα καλούσε ποτέ αυτή τη δεξιότητα`,
     model: (path) => `έχεις ήδη προφίλ για αυτό το μοντέλο: ${path}`,
+    retired: (id) =>
+      `δεν μπορεί να μπει: το ${id} λέει για τον εαυτό του ότι έχει αποσυρθεί, και καμία εκτέλεση δεν ακολουθεί τέτοιο προφίλ`,
   },
   withdrawnCopy: (path, isThisOne) =>
     `! Το ${path}, στα δικά σου αρχεία, ${isThisOne ? "είναι κάτι που" : "έχει το όνομα ενός που"} αυτή η συλλογή απέσυρε. Μένει ώσπου να σβήσεις το ${path} από τον φάκελο του προγράμματος.`,

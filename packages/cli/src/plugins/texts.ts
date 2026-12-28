@@ -55,9 +55,12 @@ export interface FoundText {
   readonly other: Other | null;
 }
 
-/** A skill of the harness, a part in the store, a skill of the person, or a profile of theirs for the same version of the same model. */
+/**
+ * A skill of the harness, a part in the store, a skill of the person, a command of theirs that the name would call instead, or a profile of theirs
+ * for the same version of the same model. `retired`: nothing is in its place, and a profile that says this of itself is followed by no run.
+ */
 interface Other {
-  readonly is: "kept" | "stored" | "own" | "model";
+  readonly is: "kept" | "stored" | "own" | "command" | "model" | "retired";
   /** Its ID, or its place in the home. */
   readonly what: string;
 }
@@ -69,7 +72,7 @@ export async function textIn(
   known: readonly string[],
   appHome: string,
 ): Promise<FoundText | null> {
-  const own = await ownSkills(appHome);
+  const own = await readOwn(appHome);
   const seen = lookAtText(place, id, andOwn(known, own));
   return seen === null ? null : foundOf(seen, { known, own, appHome });
 }
@@ -81,31 +84,33 @@ export async function textsIn(
   appHome: string,
 ): Promise<FoundText[]> {
   const found: FoundText[] = [];
-  const own = await ownSkills(appHome);
+  const own = await readOwn(appHome);
   for (const seen of lookThroughTexts(place, andOwn(known, own), room))
     found.push(await foundOf(seen, { known, own, appHome }));
   return found;
 }
 
-type OwnSkills = Awaited<ReturnType<typeof readOwn>>["skills"];
-const ownSkills = async (appHome: string): Promise<OwnSkills> => (await readOwn(appHome)).skills;
+type Own = Awaited<ReturnType<typeof readOwn>>;
 
 /** The person's own skills are in no store, and a name can look like one of them too. */
-const andOwn = (known: readonly string[], own: OwnSkills): readonly string[] => [
+const andOwn = (known: readonly string[], { skills }: Own): readonly string[] => [
   ...known,
-  ...own.map(({ name }) => `skill.${name}`),
+  ...skills.map(({ name }) => `skill.${name}`),
 ];
 
 interface Here {
   /** The skills of the harness, and what is in the store. */
   readonly known: readonly string[];
-  readonly own: OwnSkills;
+  readonly own: Own;
   readonly appHome: string;
 }
 
+/** The ID without its kind: `notes` for `skill.notes`. */
+const nameOf = (id: string): string => /^[a-z]+\.(.+)$/su.exec(id)?.[1] ?? "";
+
 async function foundOf(seen: SeenText, here: Here): Promise<FoundText> {
   const { appHome } = here;
-  const [, name = ""] = /^[a-z]+\.(.+)$/su.exec(seen.listed.id) ?? [];
+  const name = nameOf(seen.listed.id);
   const none = { description: "", asksFor: "", isOnlyByName: false, other: null };
   const ends = (stopped: Stopped): FoundText => ({ ...{ seen, item: null, stopped }, ...none });
   if (seen.stopped !== null) return ends(seen.stopped);
@@ -114,9 +119,16 @@ async function foundOf(seen: SeenText, here: Here): Promise<FoundText> {
     const files = [{ path: posix.basename(listed.file), bytes: Buffer.from(text ?? "") }];
     const item = await itemOf({ kind: "profile", name, from: listed.file, files }, appHome);
     const { profiles } = await readProfiles("owner", appHome);
+    if (seen.profile?.status === "retired")
+      return {
+        ...{ seen, item, stopped: null },
+        ...none,
+        other: { is: "retired", what: listed.id },
+      };
     const twin = profiles.find(
       ({ path, profile }) =>
         path !== item.to &&
+        profile.status !== "retired" &&
         profile.model_id === listed.model_id &&
         profile.model_version === listed.model_version,
     );
@@ -141,12 +153,15 @@ async function foundOf(seen: SeenText, here: Here): Promise<FoundText> {
  * Two skills whose names count as the same are both refused by that name (`onlyClear` of the importers): a copy would take the use of the other one
  * away. So `my_notes` never comes beside `my-notes`.
  */
-function sameNamed(name: string, { to }: Item, { known, own }: Here): Other | null {
+function sameNamed(name: string, { to, state }: Item, { known, own }: Here): Other | null {
   const isSame = (other: string) => sameName(other) === sameName(name);
   const id = known.find((one) => one.startsWith("skill.") && isSame(one.slice("skill.".length)));
   if (id !== undefined) return { is: isKeptName(id) ? "kept" : "stored", what: id };
-  const twin = own.find((one) => isSame(one.name) && one.folder !== to);
-  return twin === undefined ? null : { is: "own", what: twin.folder };
+  const twin = own.skills.find((one) => isSame(one.name) && one.folder !== to);
+  if (twin !== undefined) return { is: "own", what: twin.folder };
+  // A call by name takes a command before a skill (`oneOf` in work/named.ts), and only one with exactly this name.
+  const command = own.commands.find((one) => one.name === name);
+  return command === undefined || state === "same" ? null : { is: "command", what: command.path };
 }
 
 /** Something of the person that this hub has taken back. `is_this_one`: its files are the withdrawn ones. Otherwise only its name is known. */
@@ -259,7 +274,9 @@ const aboutIt = (hub: HubWords, own: TextWords, found: FoundText, width: number)
     found.asksFor === "" ? "" : own.asksFor(hub.said(found.asksFor)),
     found.isOnlyByName ? own.onlyByName : "",
     found.item === null || found.other !== null ? "" : own.state[found.item.state],
-    found.other === null ? "" : own.other[found.other.is](found.other.what),
+    found.other === null
+      ? ""
+      : own.other[found.other.is](found.other.what, nameOf(found.seen.listed.id)),
   ]
     .filter((text) => text !== "")
     .map((text) => aFact(text, width));
@@ -304,6 +321,15 @@ export function lookAtOne({ io, output, look }: Invocation, found: FoundText): E
   return canCome ? EXIT.success : EXIT.failedCheck;
 }
 
+const REFUSED: Readonly<Record<Other["is"], string>> = {
+  kept: "ERR_PART_NAME",
+  stored: "ERR_PART_NAME",
+  command: "ERR_PART_NAME",
+  own: "ERR_ALREADY_THERE",
+  model: "ERR_SAME_MODEL",
+  retired: "ERR_RETIRED",
+};
+
 /** `plugin add PLACE NAME` for a text: it is shown with its words, a person says yes, and exactly the bytes that were shown are copied. */
 export async function takeText(
   invocation: Invocation,
@@ -330,9 +356,8 @@ export async function takeText(
   if (item.state === "different" && other === null)
     return refuse("ERR_ALREADY_THERE", own.different(item.to));
   if (other !== null) {
-    const code = { kept: "ERR_PART_NAME", stored: "ERR_PART_NAME", own: "ERR_ALREADY_THERE" };
-    const why = `${own.other[other.is](other.what)}. ${own.unchanged}`;
-    return refuse(other.is === "model" ? "ERR_SAME_MODEL" : code[other.is], why);
+    const why = `${own.other[other.is](other.what, nameOf(id))}. ${own.unchanged}`;
+    return refuse(REFUSED[other.is], why);
   }
 
   // Only for eyes: without a person the reader can be a model, and these are the words of a stranger.
