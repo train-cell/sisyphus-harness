@@ -79,7 +79,9 @@ def window_outputs(root: Path, values: dict[str, str]) -> dict[str, str]:
         return {}
     text = (root / WINDOW).read_text(encoding="utf-8")
     for key, value in (("productName", values["name"]), ("identifier", values["bundle_id"])):
-        text, found = re.subn(rf'(?m)^(  "{key}": )"[^"]*"', rf"\g<1>{quote(value)}", text)
+        # A backslash in a name is one of the name, and not a sign for `re`.
+        line = f'  "{key}": {quote(value)}'.replace("\\", "\\\\")
+        text, found = re.subn(rf'(?m)^  "{key}": "(?:[^"\\]|\\.)*"', line, text)
         if found != 1:
             raise ValueError(f"{WINDOW} has {found} lines for {key}")
     return {WINDOW: text}
