@@ -1229,6 +1229,8 @@ sisyphus history --json
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
+  `rollback_available` is `true` when [`rewind`](#bring-back-what-the-harness-changed) could bring something back at the moment when the run ended, and `corrections` has what
+  you said to the run while it worked. The receipt is written once, so what you say or change later is not in it.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output. A question is asked only when standard input and standard error are terminals and the variable `CI` is not set (`packages/cli/src/io.ts`).
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
@@ -1372,6 +1374,9 @@ asked about although they can lose a file: a question before each of them would 
 mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files
 ([source](../../packages/runtime/src/interaction/work-tree.ts)) only those come back that a command or a tool has named, and `rewind` says that the rest is
 not known. With `--no-snapshots` nothing comes back.
+
+The receipt of a task says whether there was something to bring back when it ended, and names the command: `to take back what it changed: sisyphus rewind …`.
+Without that line the task has changed nothing, or nothing that can come back ([source](../../packages/runtime/src/interaction/rewind.ts)).
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
