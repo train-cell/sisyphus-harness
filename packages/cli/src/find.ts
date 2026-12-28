@@ -45,6 +45,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["instructions", () => import("./commands/instructions.ts")],
   ["import, import home", () => import("./commands/import.ts")],
   ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],
+  ["folders, folders withdraw", () => import("./commands/folders.ts")],
   ["external, external on, external off", () => import("./commands/external.ts")],
   ["gateway", () => import("./commands/gateway.ts")],
   ["gateway whatsapp", () => import("./commands/gateway-whatsapp.ts")],

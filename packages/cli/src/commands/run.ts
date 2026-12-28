@@ -53,7 +53,7 @@ import {
   timeoutIn,
   withTimeLimit,
 } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { dropCopy, dropFilled, leftOut } from "../work/copy.ts";
@@ -61,6 +61,7 @@ import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
+import { askFolder, testCommandAllowed } from "../work/folders.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -212,6 +213,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `there is no MCP server named ${unknown} here. See: ${BRAND.command} servers`,
     );
+  // A folder whose MCP servers or test command act is asked once here, at a terminal. Nothing below asks again.
+  await askFolder(kernel.appHome, found.ref.root, setup, io, (text) =>
+    output.note(look.quiet(`· ${text}`)),
+  );
   const { goal: words, from } = await spelledOut(
     image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`,
     { name: "project", root: found.ref.root, setup },
@@ -349,7 +354,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const wider = EFFORTS[preference].widerChecks;
   const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
     if (isUnchecked) return checksFor(mode, [], null);
-    const tests = await testCommandOf(root);
+    const tests = await testCommandAllowed(kernel.appHome, root);
     if (until !== null) return untilChecks(named, until, tests);
     if (before !== null && named.length === 0 && mode === modeIn(before))
       return before.contract.acceptance_checks;

@@ -29,6 +29,7 @@ import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
+import { folders, foldersWithdraw } from "./commands/folders.ts";
 import { fork } from "./commands/fork.ts";
 import { gateway } from "./commands/gateway.ts";
 import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hooks.ts";
@@ -142,6 +143,8 @@ export const COMMANDS: readonly Command[] = [
   hooks,
   hooksApprove,
   hooksWithdraw,
+  folders,
+  foldersWithdraw,
   pluginLook,
   pluginTry,
   pluginAdd,

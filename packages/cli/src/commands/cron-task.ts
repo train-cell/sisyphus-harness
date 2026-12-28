@@ -20,9 +20,10 @@ import { calendarOf } from "../gateway/calendar.ts";
 import { type Language, languageOf } from "../history/language.ts";
 import { readModels } from "../models/settings.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { classesFor, goalIn, kindsOf, TOOLS_HELP } from "../work/contract.ts";
+import { testCommandAllowed } from "../work/folders.ts";
 import { profileOf } from "../work/job-model.ts";
 import { type TaskWords, taskWordsOf } from "../work/job-words.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
@@ -123,7 +124,8 @@ async function blueprintFor(
   const deadline = numberOf(given, "deadline") ?? DEADLINE_MINUTES;
   if (deadline < 1 || deadline > MOST_MINUTES)
     throw new UsageError(`--deadline is 1 to ${MOST_MINUTES} minutes`);
-  const checks = checksFor(mode, wordsOf(given.options.check), await testCommandOf(found.ref.root));
+  const tests = await testCommandAllowed(invocation.kernel.appHome, found.ref.root);
+  const checks = checksFor(mode, wordsOf(given.options.check), tests);
   return {
     format: BLUEPRINT_FORMAT,
     kind: "task",

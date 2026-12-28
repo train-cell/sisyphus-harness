@@ -22,6 +22,7 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
+import { decisionIn } from "./folders.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
@@ -222,8 +223,12 @@ export async function oneRun(
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
   if (model.hint !== null && job.after === null) note(model.hint);
   for (const text of model.notes) note(text);
-  const setup = await readProject(contract.project.root);
+  const found = await readProject(contract.project.root);
   const { own } = around;
+  // What the person has said about the things of this folder that act. It is read here and never asked for (`run` asks).
+  const folder = await decisionIn(appHome, contract.project.root, found, hasPerson(io));
+  for (const text of folder.notes) note(text);
+  const setup = folder.setup;
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
   const history = await historyOf(system, job.grant.run, job);
 
