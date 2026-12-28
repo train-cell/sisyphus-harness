@@ -28,3 +28,13 @@ export function effortNote(
   if (taken === wanted) return null;
   return `${name} takes ${info.efforts?.join(", ")}, so it works with ${taken}`;
 }
+
+/** The levels of a model and which one counts now. Null: nobody has said that it takes any. */
+export function effortWords(
+  { name, info }: Pick<ChosenModel, "name" | "info">,
+  said: Effort | undefined,
+): string | null {
+  if (info.efforts === undefined) return null;
+  const now = said === undefined ? "its profile decides by the kind of task" : `now ${said}`;
+  return `${name} takes ${info.efforts.join(", ")}: ${now}`;
+}

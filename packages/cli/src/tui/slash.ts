@@ -209,6 +209,24 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => acts.forkOf(desk, words),
   },
   {
+    name: "status",
+    takes: "",
+    summary: "where you are, what the next task may do, what is left and what waits",
+    run: acts.status,
+  },
+  {
+    name: "session",
+    takes: "NAME | ID",
+    summary: "go on with another conversation: /sessions shows them",
+    run: (desk, _words, rest) => acts.goTo(desk, rest),
+  },
+  {
+    name: "name",
+    takes: "[NAME | --remove]",
+    summary: "what you call this conversation",
+    run: (desk, _words, rest) => acts.name(desk, rest),
+  },
+  {
     name: "new",
     takes: "",
     summary: "begin another conversation",

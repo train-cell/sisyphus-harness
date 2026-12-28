@@ -6,6 +6,7 @@ import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { idIn } from "../names.ts";
 import { plainLook } from "../show/look.ts";
 import { sessionNamed, talkOf, talkText } from "../show/talk.ts";
 import { empty } from "./history.ts";
@@ -18,7 +19,7 @@ export const sessionsExport: Command = {
   places: ["SESSION", "FILE?"],
   options: {},
   summary: "a conversation as a text to read: what was said, the calls and how each task ended",
-  help: `SESSION is the beginning of an ID, as "sessions" shows it, or "last". Without FILE the text goes to standard output.
+  help: `SESSION is the beginning of an ID, as "sessions" shows it, its name, or "last". Without FILE the text goes to standard output.
 FILE must not be there yet, and only you can read it. The text is Markdown, and with --json it is data.
 Stored secrets and what has the form of a key are taken out. What the tools have answered is not in it: inspect RUN shows that.`,
   async run(invocation) {
@@ -27,7 +28,11 @@ Stored secrets and what has the form of a key are taken out. What the tools have
     if (!kernel.hasHome) return empty(invocation, { sessions: [] });
     const target = file === undefined ? null : freePlace(io.cwd, file);
     const system = await kernel.system();
-    const talk = await talkOf(system, await sessionNamed(system, typed), byForm);
+    const talk = await talkOf(
+      system,
+      await sessionNamed(system, await idIn(kernel.appHome, typed)),
+      byForm,
+    );
     const language = languageOf(io.env);
     const text = talkText(talk, language, plainLook(WIDTH, language));
     if (target === null) {

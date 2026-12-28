@@ -1,5 +1,6 @@
 /** How each conversation stands: whether it waits for the person, works, has lost its program, or has ended. Three lists tell it. */
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
+import type { Names } from "../names.ts";
 import { hasEnded, isRewind } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
 
@@ -23,7 +24,11 @@ export interface Standing {
 }
 
 export interface Conversations {
-  readonly sessions: readonly (Session & { readonly now: Standing })[];
+  /** `name`: what the person calls it, or null. */
+  readonly sessions: readonly (Session & {
+    readonly now: Standing;
+    readonly name: string | null;
+  })[];
   /** Questions that belong to no conversation of the list, for example one about a change of the harness. */
   readonly questions: readonly OpenQuestion[];
 }
@@ -33,6 +38,7 @@ export async function conversations(
   system: Pick<KernelClient, "call">,
   project_id: string | undefined,
   nowMs: number,
+  names: Names = new Map(),
 ): Promise<Conversations> {
   const of = project_id === undefined ? {} : { project_id };
   const [{ sessions }, open, recent, asked] = await Promise.all([
@@ -68,7 +74,7 @@ export async function conversations(
     .map((session) => {
       const { session_id } = session;
       const now = standingOf(tasks.get(session_id) ?? [], waiting.get(session_id) ?? [], nowMs);
-      return { ...session, now };
+      return { ...session, now, name: names.get(session_id) ?? null };
     });
   return { sessions: listed.toSorted((a, b) => rank(a.now) - rank(b.now)), questions: loose };
 }

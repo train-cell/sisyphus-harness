@@ -18,12 +18,13 @@ import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { answersOf, talkOf } from "../show/talk.ts";
-import { effortIn, effortNote } from "../work/effort.ts";
+import { effortIn, effortNote, effortWords } from "../work/effort.ts";
 import { taskWordsOf } from "../work/job-words.ts";
 import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
+import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
 import { answer } from "./task.ts";
 
@@ -183,16 +184,11 @@ const READ_AGAIN = {
 export async function effort(desk: Desk, [word]: Words): Promise<void> {
   const model = desk.facts?.model;
   if (model == null) return desk.say(desk.facts?.modelProblem ?? "no model is chosen yet");
-  const { efforts } = model.info;
-  if (word === undefined) {
-    const { effort: said } = desk.choices;
-    const takes =
-      efforts === undefined
-        ? `nobody has said that ${model.name} takes an effort`
-        : `${model.name} takes ${efforts.join(", ")}`;
-    const now = said === undefined ? "its profile decides by the kind of task" : `now ${said}`;
-    return desk.say(efforts === undefined ? takes : `${takes}: ${now}`);
-  }
+  if (word === undefined)
+    return desk.say(
+      effortWords(model, desk.choices.effort) ??
+        `nobody has said that ${model.name} takes an effort`,
+    );
   const wanted =
     word === "auto" ? undefined : effortIn(readArguments(run, ["--effort", word, "x"]));
   const note = wanted === undefined ? null : effortNote(model, wanted);
@@ -331,6 +327,22 @@ export async function forkOf(desk: Desk, words: Words): Promise<void> {
   const from = `turn ${turn} of ${shortId(made.parent)}`;
   desk.view.note(`a conversation of its own, from ${from}. No approval came along`, "good");
   for (const gap of made.gaps) desk.say(gap);
+}
+
+export async function status(desk: Desk): Promise<void> {
+  desk.view.page("status", await statusOf(desk));
+}
+
+export async function goTo(desk: Desk, typed: string): Promise<void> {
+  if (typed === "") throw new UsageError("which one? /sessions shows them with their names");
+  mustBeFree(desk);
+  await desk.goTo(typed);
+}
+
+export async function name(desk: Desk, typed: string): Promise<void> {
+  if (typed !== "") await desk.setName(typed === "--remove" ? null : typed);
+  const now = desk.place?.name ?? null;
+  desk.say(now === null ? "this conversation has no name" : `this conversation is called ${now}`);
 }
 
 export async function newConversation(desk: Desk): Promise<void> {

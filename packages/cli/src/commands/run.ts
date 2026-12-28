@@ -11,6 +11,7 @@ import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
+import { idIn } from "../names.ts";
 import { needsJudge, withReviewer } from "../review/reviewer.ts";
 import { type Held, heldTests, lookAtTests, looksAtTests } from "../review/tests-held.ts";
 import {
@@ -96,7 +97,7 @@ ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
   -c, --continue      go on with the last conversation of the project, within the same limits
-  --session ID        go on with this one
+  --session ID        go on with this one, by the beginning of its ID or by its name
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
@@ -132,7 +133,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const file = await readModels(kernel.appHome);
   const preference = preferenceIn(given, file.routing?.prefer);
   const effort = effortIn(given);
-  const session = textOf(given, "session") ?? null;
+  const wantedSession = textOf(given, "session");
+  const session = wantedSession === undefined ? null : await idIn(kernel.appHome, wantedSession);
   const goesOn = session !== null || given.options.continue === true;
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
   if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));

@@ -59,6 +59,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new |
 | `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
+| `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
 | `hooks` | the hooks that are here, and which of them run |
@@ -529,6 +530,18 @@ for the newest request; the shares inside the conversation are about right.
 The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. The record keeps every message. The
 page has the same button.
+
+### Where you are: `/status`, `/name`, `/session`
+
+`/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what
+waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts and the version.
+
+`/name Holiday plan` gives the conversation a name of at most 60 letters. It stands at the beginning of the first line and in `sessions`, and a
+conversation is found by it also in other case and without accents. No model reads it. `/name --remove` takes it away. A name belongs to one conversation, and it is
+kept in `config/names` of the app folder, in a file that only you can read.
+
+`/session holiday plan` goes on with another conversation, by its name or by the beginning of its ID (`/sessions` shows both). While a task works
+here, stop it first with `/stop`, or let it work on in the background.
 
 ### An answer or the whole talk outside of the screen: `/copy`, `/export`
 

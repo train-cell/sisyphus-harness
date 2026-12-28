@@ -13,6 +13,7 @@ import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, shortId } from "../runs.ts";
 import type { Look } from "../show/look.ts";
@@ -97,6 +98,7 @@ export class Desk {
   readonly #outlook: Outlook;
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #sessionId: string | null = null;
+  #name: string | null = null;
   #task: Task | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
@@ -173,6 +175,7 @@ export class Desk {
     const known = this.#task?.known ?? null;
     const mode = known?.contract.mode ?? this.choices.mode;
     return {
+      name: this.#name,
       project: known?.contract.project.display_name ?? facts.project?.ref.display_name ?? "–",
       branch: facts.project?.branch ?? null,
       mode: mode === "sandbox_eval" ? "ask" : mode,
@@ -189,6 +192,12 @@ export class Desk {
     );
     await this.#opening;
     this.#opening = null;
+    await this.#outlook.askKernel();
+  }
+
+  /** Reads the files again and asks the kernel again. */
+  async askAgain(): Promise<void> {
+    await this.look();
     await this.#outlook.askKernel();
   }
 
@@ -542,6 +551,7 @@ export class Desk {
   async leaveConversation(): Promise<void> {
     this.#aftermath.stop();
     this.#sessionId = null;
+    this.#name = null;
     this.choices.last = null;
     this.view.wait([]);
     this.view.clear();
@@ -566,14 +576,25 @@ export class Desk {
     return ref;
   }
 
+  /** What the person calls this conversation from now on. Null takes the name away. */
+  async setName(words: string | null): Promise<void> {
+    const { appHome } = this.kernel;
+    if (this.#sessionId === null)
+      throw new UsageError("this conversation begins with its first task");
+    if (words === null) await takeName(appHome, this.#sessionId);
+    this.#name = words === null ? null : await giveName(appHome, this.#sessionId, words);
+  }
+
   /** Shows a conversation of before and goes on with it. */
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
-    const { sessionId, runs, before, waiting } = await findConversation(system, typed);
+    const id = await idIn(this.kernel.appHome, typed);
+    const { sessionId, runs, before, waiting } = await findConversation(system, id);
     this.#aftermath.stop();
     this.view.clear();
     this.#leaveAgain();
     this.#sessionId = sessionId;
+    this.#name = (await readNames(this.kernel.appHome)).get(sessionId) ?? null;
     this.choices.last = before;
     for (const { run_id } of runs.toReversed()) await this.#readAgain(run_id);
     this.view.wait(waiting);
