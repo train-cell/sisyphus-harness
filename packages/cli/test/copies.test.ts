@@ -2,6 +2,8 @@
  * What a copy of a project gets although git does not know it (f-more-2 §2). Git, the kernel, the sandbox and the files are the real ones; only
  * the model is played.
  */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +17,8 @@ import { dirname, join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { fullCopy } from "../src/work/bring.ts";
+import { projectAt } from "../src/work/project.ts";
 import { flat, partOf, switchOn } from "./support/team.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -169,6 +173,54 @@ describe("a task in a copy", () => {
     }
     expect(worktrees()).toBe(1);
     expect(shop.git("branch", "--list", `${BRAND.command}/*`)).toBe("");
+  });
+});
+
+describe("making the copy", () => {
+  const made = async (signal?: AbortSignal) => {
+    const project = await projectAt(shop.root, process.env);
+    const at = {
+      appHome: shop.at.home,
+      env: process.env,
+      ...(signal === undefined ? {} : { signal }),
+    };
+    return fullCopy(at, project, "0123abcd");
+  };
+
+  it("ends with the person who does not wait for it, and leaves nothing behind", async () => {
+    put("node_modules/dep/index.js", "1\n");
+    expect((await copies("node_modules")).exit).toBe(0);
+    await expect(made(AbortSignal.abort())).rejects.toThrow("nothing was begun");
+    expect(worktrees()).toBe(1);
+    expect(shop.git("branch", "--list", `${BRAND.command}/*`)).toBe("");
+    expect(existsSync(`${shop.root}-${BRAND.command}`)).toBe(false);
+  });
+
+  it("leaves out the socket of a program that works, and brings everything beside it", async () => {
+    put("node_modules/dep/index.js", "1\n");
+    // The name of a socket may only be short, so it is made from inside of the folder.
+    const script = `process.chdir(${JSON.stringify(shop.inProject("node_modules"))}); require("node:net").createServer().listen("s", () => console.log("on"))`;
+    const program = spawn(process.execPath, ["-e", script], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    try {
+      await once(program.stdout, "data");
+      expect((await copies("node_modules")).exit).toBe(0);
+      const { copy, notes } = await made();
+      expect(notes).toEqual([]);
+      expect(readdirSync(join(copy.folder, "node_modules"))).toEqual(["dep"]);
+    } finally {
+      program.kill();
+      await once(program, "exit");
+    }
+  });
+
+  it("knows at most fifty names for a project", async () => {
+    const names = Array.from({ length: 51 }, (_, at) => `cache/${at}`);
+    for (const name of names) put(name, "1\n");
+    const said = await copies(...names);
+    expect([said.exit, said.err]).toEqual([2, expect.stringContaining("at most 50")]);
+    expect((await copies(...names.slice(1))).exit).toBe(0);
   });
 });
 
