@@ -131,8 +131,9 @@ function judge(kind: Kind, label: string, allowed: Allowed): Decision {
   return refuse(`${kind} address ${label} ${when}`);
 }
 
-/** A host as the address has it, without brackets and without the dot at the end that changes nothing. */
-export const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+/** A host as the address has it, without brackets and without the dots at its end that change nothing: `localhost..` is `localhost`. */
+export const hostOf = (url: URL): string =>
+  url.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
 
 /** The decision for one address that a page or a request names. A name still has to be judged by what it stands for. */
 export function decide(text: string, allowed: Allowed): Decision {

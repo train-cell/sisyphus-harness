@@ -48,7 +48,7 @@ Nobody gets there, whoever says yes, until you write it into `config/browser.jso
 ```
 
 A project cannot write that file. What is never opened: link-local addresses with the metadata of a cloud, addresses that are nobody's, and addresses
-that carry one of these inside (NAT64, 6to4, Teredo, IPv4 in IPv6).
+that carry one of these inside (NAT64, 6to4, Teredo, IPv4 in IPv6). A name with dots at its end (`localhost.`, `localhost..`) is the same name, so it counts as `localhost` and stays closed with it.
 
 ## No Chromium on this computer
 
