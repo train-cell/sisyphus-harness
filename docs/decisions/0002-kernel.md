@@ -664,7 +664,7 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 
 | Method | What it does |
 |---|---|
-| `run.list` | The runs of this computer, the newest first, by project, session, origin, and whether they have ended (50, at most 500). Each one in short: IDs, the first 200 letters of its goal, mode, origin, state and times. The contract and the receipt come with `run.get` |
+| `run.list` | The runs of this computer, the newest first, by project, session, origin, and whether they have ended (50, at most 500). Each one in short: IDs, the first 200 letters of its goal, mode, origin, state, times, and whether its program is gone (`is_lost`, as in `run.review`). The contract and the receipt come with `run.get` |
 | `trust.approval_list` | Every question that waits for a person now, of all runs, as `run.review` shows it for one run. An answer still goes through `trust.approval_resolve` with the revision that the person has seen. A row that was changed is only named |
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.

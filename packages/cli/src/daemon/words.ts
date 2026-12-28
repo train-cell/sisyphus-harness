@@ -105,7 +105,7 @@ export const ENGLISH: DaemonWords = {
   lastSleep: "after the last sleep:",
   channel: (on, running, lastEnd, next) =>
     `WhatsApp: ${on ? "on" : "off"}, ${running ? "running" : "not running"}, last end ${lastEnd ?? "never"}, next ${next}`,
-  noPhone: `  no phone is paired, so it brings nobody anything: ${BRAND.command} gateway whatsapp pair`,
+  noPhone: `  no phone is paired, so it brings nobody anything: ${BRAND.command} gateway whatsapp setup`,
   nightly: (on, lastEnd, next, failed, unfinished) =>
     `nightly work: ${on ? "on" : "off"}, last end ${lastEnd ?? "never"}, next ${next ?? "none"}${named(", failed: ", failed)}${named(", goes on in the next night: ", unfinished)}`,
   whenItEnds: "when it ends",
@@ -149,7 +149,7 @@ export const GREEK: DaemonWords = {
   lastSleep: "μετά τον τελευταίο ύπνο:",
   channel: (on, running, lastEnd, next) =>
     `WhatsApp: ${on ? "ανοιχτό" : "κλειστό"}, ${running ? "τρέχει" : "δεν τρέχει"}, τελευταίο τέλος ${lastEnd ?? "ποτέ"}, επόμενο ${next}`,
-  noPhone: `  δεν έχει συνδεθεί τηλέφωνο, άρα δεν φέρνει τίποτα σε κανέναν: ${BRAND.command} gateway whatsapp pair`,
+  noPhone: `  δεν έχει συνδεθεί τηλέφωνο, άρα δεν φέρνει τίποτα σε κανέναν: ${BRAND.command} gateway whatsapp setup`,
   nightly: (on, lastEnd, next, failed, unfinished) =>
     `νυχτερινή δουλειά: ${on ? "ανοιχτή" : "κλειστή"}, τελευταίο τέλος ${lastEnd ?? "ποτέ"}, επόμενο ${next ?? "τίποτα"}${named(", απέτυχαν: ", failed)}${named(", συνεχίζει την επόμενη νύχτα: ", unfinished)}`,
   whenItEnds: "όταν τελειώσει",

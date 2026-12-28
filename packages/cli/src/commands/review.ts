@@ -2,7 +2,7 @@
 import type { MethodResults } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { EXIT, exitOfRun } from "../exit.ts";
-import { findRun, openStateText } from "../runs.ts";
+import { findRun, openStateText, withoutLostAccounts } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { fit, type Look, localTime, table } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
@@ -19,7 +19,11 @@ export const review: Command = {
   async run({ given, output, kernel, look }) {
     const owner = await kernel.owner();
     const run_id = await findRun(owner, given.places[0] ?? "");
-    const found = await owner.call("run.review", { run_id });
+    const asked = await owner.call("run.review", { run_id });
+    const { is_lost, run } = asked;
+    const system = await kernel.system();
+    const [told] = await withoutLostAccounts(system, [{ is_lost, session_id: run.session_id }]);
+    const found = { ...asked, is_lost: told?.is_lost === true };
     output.result(found, () => reviewText(found, look));
     return found.approvals.questions.length > 0 ? EXIT.personNeeded : exitOfRun(found.run);
   },

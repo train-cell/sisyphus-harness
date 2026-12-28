@@ -2,7 +2,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { says, text } from "../../../runtime/test/support/replay.ts";
-import type { Workshop } from "./workshop.ts";
+import { bash, type Workshop } from "./workshop.ts";
 
 const PROGRAM = join(import.meta.dirname, "../../src/bin.ts");
 /** The kernel gives a run away five seconds after its worker is gone. */
@@ -82,4 +82,35 @@ export async function killedAtWork(
     await gone;
     await new Promise((done) => setTimeout(done, LOST_MS));
   }
+}
+
+/**
+ * A run whose program is killed while a command of it works. Another program takes it over, sees that nobody knows how the command has ended,
+ * and is gone too. In the record it is `reconciling`, and nobody works on it.
+ */
+export async function killedInCommand(shop: Workshop, goal: string): Promise<string> {
+  await shop.modelSays([bash("touch begun; sleep 120"), says(text("Έγινε."))]);
+  const { child, gone } = startRun(shop, goal);
+  let run_id = "";
+  try {
+    const code = await shop.questionCode();
+    const { runs } = await shop.at.system.call("run.list", { open: true, limit: 500 });
+    run_id = runs.find((one) => one.goal === goal)?.run_id ?? "";
+    const yes = await shop.cli(["approve", code, "--yes"]);
+    if (yes.exit !== 0) throw new Error(yes.screen);
+    for (const until = Date.now() + 60_000; ; ) {
+      const { effects } = await shop.at.system.call("run.review", { run_id });
+      if (effects.some(({ state }) => state === "dispatched")) break;
+      if (Date.now() > until) throw new Error("the command has not begun");
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  } finally {
+    child.kill("SIGKILL");
+    await gone;
+    await new Promise((done) => setTimeout(done, LOST_MS));
+  }
+  const { run } = await shop.at.system.call("run.take_over", { run_id });
+  if (run.state !== "reconciling") throw new Error(`the run is ${run.state}`);
+  await new Promise((done) => setTimeout(done, LOST_MS));
+  return run_id;
 }

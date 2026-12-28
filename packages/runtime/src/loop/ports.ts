@@ -94,9 +94,15 @@ export interface ToolGate {
   check(call: PlannedCall, signal: AbortSignal): Promise<GateDecision>;
 }
 
+/**
+ * What a runner says of a check. A result names one thing that was kept. When a command has written on both of its outputs, that is what it has
+ * said, and `errors` names what it has written as errors. It stands in the record of the run and not in the receipt.
+ */
+export type CheckAnswer = CheckResult & { readonly errors?: string };
+
 /** Decides one acceptance check. A check that it cannot decide is `missing`, never `passed`. */
 export interface CheckRunner {
-  run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult>;
+  run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckAnswer>;
 }
 
 /** What the program has to say since the last question, oldest first. Each text is given out once. The words of a person come with the inbox. */

@@ -5,7 +5,7 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
-import type { AcceptanceCheck, CheckResult, CheckRunner, TaskContract } from "@harness/runtime";
+import type { AcceptanceCheck, CheckAnswer, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
 import { fileCheck, type GoalChecks } from "../review/goal.ts";
 import type { Triage } from "./triage.ts";
@@ -159,7 +159,7 @@ export class CommandChecks implements CheckRunner {
     this.#options = options;
   }
 
-  async run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+  async run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckAnswer> {
     const { check_id } = check;
     if (check_id === this.#options.contract.acceptance_checks[0]?.check_id) this.#passed.clear();
     this.#passed.delete(check_id);
@@ -168,7 +168,7 @@ export class CommandChecks implements CheckRunner {
     return result;
   }
 
-  async #decide(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+  async #decide(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckAnswer> {
     const { contract, goal, hasChanged } = this.#options;
     const { check_id, kind, target, required } = check;
     if (kind === "person")
@@ -206,7 +206,7 @@ export class CommandChecks implements CheckRunner {
     return before.every((one) => !one.required || this.#passed.has(one.check_id));
   }
 
-  async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckResult> {
+  async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckAnswer> {
     const { contract, kernel, approver } = this.#options;
     const request = {
       permission: "process_exec",
@@ -239,12 +239,14 @@ export class CommandChecks implements CheckRunner {
       { request, wallMs: WALL_MS, ...(approvalId === undefined ? {} : { approvalId }) },
       signal,
     );
-    const evidence = end.stdout.bytes > 0 ? end.stdout.sha256 : end.stderr.sha256;
+    const { stdout, stderr } = end;
+    const [first, second] = [stdout, stderr].filter(({ bytes }) => bytes > 0).map(handleOf);
     return {
       check_id,
       outcome: end.end === "exited" && end.code === 0 ? "passed" : "failed",
       detail: await this.#detail(end, signal),
-      ...(end.stdout.bytes + end.stderr.bytes === 0 ? {} : { evidence: `evidence://${evidence}` }),
+      ...(first === undefined ? {} : { evidence: first }),
+      ...(second === undefined ? {} : { errors: second }),
     };
   }
 
@@ -269,3 +271,5 @@ export class CommandChecks implements CheckRunner {
     return `${first}: ${[...text].slice(-440).join("")}`;
   }
 }
+
+const handleOf = ({ sha256 }: CommandEnd["stdout"]): string => `evidence://${sha256}`;

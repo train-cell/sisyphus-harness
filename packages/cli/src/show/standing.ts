@@ -1,6 +1,6 @@
 /** How each conversation stands: whether it waits for the person, works, has lost its program, or has ended. Three lists tell it. */
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
-import { hasEnded, isRewind } from "../runs.ts";
+import { hasEnded, isRewind, NO_MODEL } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
 
 type Session = MethodResults["ledger.session_list"]["sessions"][number];
@@ -65,6 +65,10 @@ export async function conversations(
     // Nobody has talked in the conversation of a trial, nor in that of an agent that helps another one.
     .filter(({ surface }) => surface !== TRIAL_SURFACE)
     .filter(({ session_id }) => tasks.has(session_id) || !helped.has(session_id))
+    // No program was ever at work there, so none is gone, and there is nothing to go on with. A question would still be one.
+    .filter(
+      ({ model_profile, session_id }) => model_profile !== NO_MODEL || waiting.has(session_id),
+    )
     .map((session) => {
       const { session_id } = session;
       const now = standingOf(tasks.get(session_id) ?? [], waiting.get(session_id) ?? [], nowMs);

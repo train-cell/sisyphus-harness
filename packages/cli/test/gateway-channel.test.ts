@@ -108,6 +108,8 @@ describe("the WhatsApp channel of the owner, from the command", () => {
       version: null,
       paired: false,
       connected: false,
+      answers_for_owner: false,
+      waiting: 0,
     });
   });
 

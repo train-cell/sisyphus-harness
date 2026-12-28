@@ -2,7 +2,8 @@
  * The pairing that the owner begins on the page (plan Appendix C, H14 P4): the real pairing program in its own process, with the stand-in library
  * of the tests and a server on this computer. No phone is paired with WhatsApp, and nothing reaches it.
  */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
@@ -75,3 +76,48 @@ it("a library that is not there is a pairing that has failed", async () => {
   await expect.poll(() => pairing.shown?.state, SLOWLY).toBe("failed");
   expect(await pairing.stop()).toMatchObject({ state: "failed", code: null });
 }, 60_000);
+
+/** A program of its own with a pairing, as the page's server is one. It says when the pairing has begun and then only waits. */
+const OWNER = `
+const { PagePairing } = await import(process.argv[1]);
+new PagePairing({ appHome: process.argv[2], env: { PATH: process.env.PATH } }).begin();
+console.log("begun");
+setInterval(() => undefined, 1_000);
+`;
+const INDEX = new URL("../../src/whatsapp/index.ts", import.meta.url).href;
+
+it("a pairing ends with the server that began it, also when that one is killed, and leaves nothing that somebody could pair with", async () => {
+  const { server } = await pairingWith();
+  const owner = spawn(process.execPath, ["--input-type=module", "-e", OWNER, INDEX, home], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  onTestFinished(() => void owner.kill("SIGKILL"));
+  await expect.poll(() => server.connections, SLOWLY).toBe(1);
+  server.showQr("2@seen,by,a,camera");
+  const [program] = below(owner.pid);
+  expect(program).toBeGreaterThan(0);
+  onTestFinished(() => {
+    if (isThere(program)) process.kill(program ?? 0, "SIGKILL");
+  });
+  owner.kill("SIGKILL");
+  // No code comes any more that it could fail to write: whoever has a picture of the last one has no pairing to take part in.
+  await expect.poll(() => isThere(program), { timeout: 10_000 }).toBe(false);
+  expect(readdirSync(folder)).toEqual([]);
+}, 60_000);
+
+/** The programs that a program has started. */
+function below(pid: number | undefined): number[] {
+  const rows = execFileSync("/bin/ps", ["-axo", "pid=,ppid="], { encoding: "utf8" }).split("\n");
+  return rows
+    .map((row) => row.trim().split(/ +/u).map(Number))
+    .flatMap(([one, above]) => (above === pid && one ? [one] : []));
+}
+
+function isThere(pid: number | undefined): boolean {
+  try {
+    return process.kill(pid ?? 0, 0);
+  } catch {
+    // intentionally ignored: no such program is the answer
+    return false;
+  }
+}

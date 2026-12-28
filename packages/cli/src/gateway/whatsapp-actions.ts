@@ -50,7 +50,7 @@ export async function allow({ output, kernel, look }: Invocation): Promise<ExitC
         ? []
         : [
             look.warn(
-              `No phone is paired yet, so nobody can answer there. First: ${BRAND.command} gateway whatsapp pair`,
+              `No phone is paired yet, so nobody can answer there. First: ${BRAND.command} gateway whatsapp setup`,
             ),
           ]),
       `If the phone is lost: ${BRAND.command} gateway whatsapp deny-approvals`,

@@ -109,6 +109,7 @@ export {
 export type {
   AcceptanceCheck,
   AnswerWatcher,
+  CheckAnswer,
   CheckResult,
   CheckRunner,
   ContextDoor,

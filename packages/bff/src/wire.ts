@@ -159,9 +159,17 @@ export interface UnreadWords {
   readonly text: string;
 }
 
+/**
+ * A run in a list. An account of the harness holds the money of a trial. No program was ever at work there, so none is gone (`is_lost`), and nobody
+ * waits for it.
+ */
+export type ListedRun = MethodResults["run.list"]["runs"][number] & {
+  readonly is_account: boolean;
+};
+
 /** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
 export interface RunList {
-  readonly runs: readonly MethodResults["run.list"]["runs"][number][];
+  readonly runs: readonly ListedRun[];
   /** The names of the projects of these runs, by their IDs. */
   readonly projects: Readonly<Record<string, string>>;
   readonly has_more: boolean;

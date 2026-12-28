@@ -8,7 +8,7 @@ import { changesText } from "../history/changes.ts";
 import { newest } from "../history/commands.ts";
 import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
-import { shortId, stateWords } from "../runs.ts";
+import { shortId, stateWords, withoutLostAccounts } from "../runs.ts";
 import { type Look, localTime, table } from "../show/look.ts";
 
 export const USUAL = 20;
@@ -67,7 +67,7 @@ Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANG
     };
     const { runs } = await system.call("run.list", asked);
     const own = given.options.all === true ? runs : runs.filter((run) => run.origin_id === "user");
-    const shown = own.slice(0, limit);
+    const shown = await withoutLostAccounts(system, own.slice(0, limit));
     // Whoever asks for some of the runs hears only of them.
     const changes = isAboutRuns ? null : await newest(system, limit, (status) => SEEN.has(status));
     const value = { runs: shown, ...(changes === null ? {} : { changes }) };

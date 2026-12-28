@@ -1,6 +1,6 @@
 /** `sessions` says which conversation needs the person (extras §2). The program, the kernel and the runs are real, and the model is played. */
 
-import { BRAND, ensureKernel } from "@harness/protocol";
+import { BRAND, ensureKernel, type RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   kernelBinary,
@@ -11,7 +11,8 @@ import {
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { shortId } from "../src/runs.ts";
 import { type Conversations, conversations } from "../src/show/standing.ts";
-import { killedAtWork } from "./support/cut-off.ts";
+import { ACCOUNT_SESSION, openAccount } from "./support/account.ts";
+import { killedAtWork, killedInCommand } from "./support/cut-off.ts";
 import { cli } from "./support/terminal.ts";
 import { down, many, Thinking, twoModels } from "./support/two-models.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -169,6 +170,39 @@ describe("sessions", () => {
       ...{ state: "ended", run: { state: "succeeded", is_lost: false } },
     });
     expect(await word("inspect", id)).not.toContain("its program has ended");
+  });
+
+  it("says of a run with an action whose end nobody knows just that, also when nobody works on it", async () => {
+    await shop.scene([says(text("Κανείς δεν ρώτησε."))]);
+    const id = await killedInCommand(shop, "Τρέξε κάτι μεγάλο");
+    expect((await shop.at.system.call("run.review", { run_id: id })).is_lost).toBe(true);
+    const word = async (...words: readonly string[]) => (await shop.cli(words)).out;
+    expect(await word("history", "--limit", "1")).toContain("? reconciling");
+    expect(await word("sessions", "--limit", "1")).toContain("nobody knows how one of its actions");
+    const wayOn = `To go on with it: ${BRAND.command} resume ${shortId({ run_id: id })}`;
+    for (const command of ["inspect", "review"])
+      expect(await word(command, id)).toContain(
+        `State: nobody knows how one of its actions has ended. ${wayOn}`,
+      );
+    expect((await shop.cli(["cancel", id])).exit).toBe(0);
+  });
+
+  it("says of the account of a part of the harness, in which nobody speaks, nowhere that its program is gone", async () => {
+    const run_id = "evolve-one-0";
+    await openAccount(shop.at.system, run_id, "Try one change.");
+    const word = async (...words: readonly string[]) => (await shop.cli(words)).out;
+    expect((await listed()).sessions.map((one) => one.session_id)).not.toContain(ACCOUNT_SESSION);
+    expect(await word("history", "--all", "--limit", "1")).toMatch(/· accepted +Try one change\./);
+    const { runs } = (await shop.cli(["history", "--all", "--json"])).json() as {
+      runs: RunSummary[];
+    };
+    expect(runs.find((run) => run.run_id === run_id)).toMatchObject({ is_lost: false });
+    for (const command of ["inspect", "review"]) {
+      const said = await word(command, run_id);
+      expect(said).toContain("State: accepted");
+      expect(said).not.toContain(`${BRAND.command} resume`);
+    }
+    expect((await shop.cli(["cancel", run_id])).exit).toBe(0);
   });
 
   it("keeps the list new with --watch, one line for each change, until Ctrl-C", async () => {

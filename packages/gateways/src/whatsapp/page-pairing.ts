@@ -1,7 +1,8 @@
 /**
  * The pairing that the owner begins on the page of this computer (plan Appendix C, H14 P4): the same program as at the terminal, in a process of
  * its own with the same clean environment. It gives each code that the phone's camera reads, and the newest one stands here until the pairing
- * ends. One pairing at a time. A stop is the Ctrl-C of the terminal: nothing that counts as paired is left.
+ * ends. One pairing at a time. A stop is the Ctrl-C of the terminal: nothing that counts as paired is left. The end of this process is a stop
+ * too, however it comes: the program holds the other end of a pipe and hears it close.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -58,11 +59,13 @@ export class PagePairing {
       [PAIR_PROGRAM, "--page", "--wait", String(this.#seconds)],
       {
         env: pairingEnvOf(this.#env, { APP_HOME: this.#appHome }),
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "ignore"],
       },
     );
     this.#child = child;
     this.#shown = waiting;
+    // intentionally ignored: nothing is written there, and the end of the program is heard below
+    child.stdin.on("error", () => undefined);
     createInterface({ input: child.stdout }).on("line", (line) => {
       const code = codeIn(line);
       if (code !== null && this.#child === child) this.#shown = { ...waiting, code };

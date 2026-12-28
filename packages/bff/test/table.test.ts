@@ -146,6 +146,14 @@ describe("Appendix C", () => {
     }
   });
 
+  it("whoever reads the code of the messenger's pairing owns the account: only the whole person at this computer gets it or begins one", () => {
+    const rows = TABLE.filter(({ path }) => path.startsWith(`${PREFIX}/gateways/whatsapp/`));
+    expect(rows.map(({ method, who, scope, mobile }) => [method, who, scope, mobile])).toEqual([
+      ["GET", "local", "person", false],
+      ["POST", "local", "person", false],
+    ]);
+  });
+
   it("docs/guides/API.md is the text that the table makes", () => {
     expect(readFileSync(GUIDE, "utf8")).toBe(renderApiGuide());
   });

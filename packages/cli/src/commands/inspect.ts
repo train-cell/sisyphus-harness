@@ -4,7 +4,7 @@ import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { findRun, followerOf } from "../runs.ts";
+import { findRun, followerOf, NO_MODEL } from "../runs.ts";
 import { checkOutputOf, checkOutputText } from "../show/check-output.ts";
 import { contextText, storyText, turnText } from "../show/story.ts";
 import { whyText } from "../show/why.ts";
@@ -77,7 +77,8 @@ async function read({ given, kernel }: Invocation): Promise<{ told: Told; system
   const forked_from = parent === null ? null : { session_id: parent, turn: turn ?? 0 };
   const listed = await inList(system, run);
   const came_from = { origin_id: listed?.origin_id ?? null, surface: session.surface };
-  const is_lost = listed?.is_lost === true;
+  // In an account of the harness no program was ever at work, so none is gone.
+  const is_lost = listed?.is_lost === true && session.model_profile !== NO_MODEL;
   const routes = items.toReversed();
   return { told: { run, is_lost, story, routes, next_run_id, forked_from, came_from }, system };
 }

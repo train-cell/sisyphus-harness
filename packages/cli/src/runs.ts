@@ -32,15 +32,46 @@ const HAS_ENDED: ReadonlySet<string> = new Set([
 
 export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
 
+/**
+ * Its program is gone, and that is what a person has to hear. Of a run that reconciles something else counts more: nobody knows what became of a
+ * change. The program that saw this has told it and left, so nobody works on that run either.
+ */
+const isGone = ({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): boolean =>
+  is_lost && state !== "reconciling";
+
 /** The state in words. In the record a run whose program is gone still works, so the kernel says it beside the state. */
-export const stateWords = ({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): string =>
-  is_lost ? "program gone" : state.replaceAll("_", " ");
+export const stateWords = (run: Pick<RunSummary, "state" | "is_lost">): string =>
+  isGone(run) ? "program gone" : run.state.replaceAll("_", " ");
 
 /** The state of a run that has not ended, for a person who looks at this one run, with the way on when nobody works on it. */
-export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string =>
-  run.is_lost
-    ? `State: its program has ended without a word. To go on with it: ${BRAND.command} resume ${shortId(run)}`
-    : `State: ${run.state.replaceAll("_", " ")}`;
+export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string => {
+  if (!run.is_lost) return `State: ${run.state.replaceAll("_", " ")}`;
+  const what = isGone(run)
+    ? "its program has ended without a word"
+    : "nobody knows how one of its actions has ended";
+  return `State: ${what}. To go on with it: ${BRAND.command} resume ${shortId(run)}`;
+};
+
+/** The harness gives the conversations of its accounts this word for a model: they hold the money of a trial, and nobody speaks in them. */
+export const NO_MODEL = "none";
+
+/**
+ * Runs as a person has to hear of them. The kernel tells an account of the harness as lost, because it would give that run to whoever asks. But no
+ * program was ever at work there, so none is gone, and there is nothing to go on with.
+ */
+export async function withoutLostAccounts<One extends Pick<RunSummary, "session_id" | "is_lost">>(
+  system: Pick<KernelClient, "call">,
+  runs: readonly One[],
+): Promise<readonly One[]> {
+  const accounts = new Set<string>();
+  for (const session_id of new Set(
+    runs.filter((run) => run.is_lost).map((run) => run.session_id),
+  )) {
+    const { model_profile } = await system.call("ledger.session_get", { session_id });
+    if (model_profile === NO_MODEL) accounts.add(session_id);
+  }
+  return runs.map((run) => (accounts.has(run.session_id) ? { ...run, is_lost: false } : run));
+}
 
 /** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
 export async function findRun(

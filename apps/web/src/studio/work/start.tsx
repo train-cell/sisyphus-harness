@@ -71,7 +71,8 @@ export default function Start() {
 function Now({ list }: { list: RunList }) {
   const words = useWords();
   const format = useFormat();
-  const open = list.runs.filter((run) => isOwn(run) && !ENDED.has(run.state));
+  // In an account of the harness nobody works, and it waits for nobody.
+  const open = list.runs.filter((run) => isOwn(run) && !run.is_account && !ENDED.has(run.state));
   if (open.length === 0) return <p className="text-secondary">{words.start.nothing}</p>;
   return (
     <ul className="divide-y divide-subtle rounded-md border border-strong bg-surface">

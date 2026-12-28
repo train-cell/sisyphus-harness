@@ -3,13 +3,14 @@
  * every package. A connection that leaves the machine is stopped, and it fails the test that tried it,
  * also when the test hid the error. Loopback stays open, because tests start their own servers.
  *
- * Node programs that inherit the environment of the test are guarded too, and report here.
+ * Node programs that inherit the environment of the test are guarded too, and report here. The home of the person is guarded beside it.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach } from "vitest";
 import { egressChildEnv, installEgressGuard, recordedError } from "./guard.ts";
+import { guardHome } from "./home.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "egress-suite-"));
 const options = {
@@ -19,6 +20,7 @@ const options = {
 } as const;
 const guard = installEgressGuard(options);
 Object.assign(process.env, egressChildEnv(options));
+guardHome();
 
 function failOnAttempts(): void {
   const found = guard.takeAttempts();

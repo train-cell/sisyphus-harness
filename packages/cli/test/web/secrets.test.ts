@@ -674,7 +674,9 @@ describe("the terminal", () => {
     const later = "terpsichore_7714_erato_05";
     await othersEnd();
     await shop.modelSays([says(text("Έτοιμο."))]);
-    writeFileSync(shop.inProject("written.txt"), `before ${later} after\n`);
+    // The kernel gives a mebibyte at a time, and here the word lies across the end of the first one.
+    const before = `${".".repeat(2 ** 20 - 20)} before`;
+    writeFileSync(shop.inProject("written.txt"), `${before} ${later} after\n`);
     const ran = await shop.cli(["run", "Κοίτα το", "--check", "cat written.txt missing.txt"]);
     expect(ran.exit, ran.screen).toBe(1);
     const look = () => shop.cli(["inspect", "last", "--check", "named-1"]);

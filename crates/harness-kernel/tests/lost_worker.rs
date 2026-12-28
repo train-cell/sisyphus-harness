@@ -556,3 +556,77 @@ fn a_run_is_given_away_or_closed_by_one_call_at_a_time() {
         });
     }
 }
+
+/// Whoever only looks waits as well, but only when a run looks lost: otherwise the list says of a run that begins in this moment that its
+/// program has ended.
+#[test]
+fn a_run_that_is_being_given_to_somebody_is_not_told_as_lost() {
+    let world = World::new();
+    let looks = [
+        ("run.list", json!({"limit": 5}), "/result/runs/0/is_lost"),
+        (
+            "run.review",
+            json!({"run_id": "run-begins"}),
+            "/result/is_lost",
+        ),
+    ];
+    let giving = world.app.workers.giving();
+    abandoned(&world, "run-begins");
+    std::thread::scope(|scope| {
+        let looking = looks.clone().map(|(method, params, place)| {
+            let world = &world;
+            let ask = move || asks(world, method, params).pointer(place).cloned();
+            (method, scope.spawn(ask))
+        });
+        // The lease stands in the ledger, and its sign of life comes now.
+        std::thread::sleep(Duration::from_millis(300));
+        world.app.workers.expect("run-begins", 0, Instant::now());
+        drop(giving);
+        for (method, look) in looking {
+            assert_eq!(look.join().unwrap(), Some(json!(false)), "{method}");
+        }
+    });
+
+    // With nothing that looks lost there is nothing to wait for.
+    for (method, params, place) in looks {
+        std::thread::scope(|scope| {
+            let giving = world.app.workers.giving();
+            let look = scope.spawn(|| asks(&world, method, params));
+            let until = Instant::now() + Duration::from_secs(3);
+            while !look.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let waited = !look.is_finished();
+            drop(giving);
+            let answer = look.join().unwrap();
+            assert!(!waited, "{method} waits for somebody else");
+            assert_eq!(answer.pointer(place), Some(&json!(false)), "{answer}");
+        });
+    }
+}
+
+/// After a new start of the kernel no worker of before can go on: its token is worth nothing. So its runs are told as lost at once, and the
+/// kernel gives them away.
+#[test]
+fn a_new_start_of_the_kernel_tells_the_open_runs_as_lost_and_gives_them_away() {
+    let home = Home::new();
+    let first = start(&home);
+    let mut before = system(&home);
+    let mut old = worker(&home, &submitted(&mut before, "run-open"));
+    ok(old.call("run.append_event", moves("run-open", "running")));
+    let mut waits = worker(&home, &submitted(&mut before, "run-waits"));
+    ok(waits.call("run.append_event", moves("run-waits", "running")));
+    ok(waits.call("run.append_event", moves("run-waits", "waiting_input")));
+    assert!(!is_told_as_lost(&mut before, "run-open"));
+    drop(first);
+
+    let _again = start(&home);
+    let mut after = system(&home);
+    assert!(is_told_as_lost(&mut after, "run-open"));
+    assert!(
+        !is_told_as_lost(&mut after, "run-waits"),
+        "it waits for its person and needs no program"
+    );
+    ok(take_over(&mut after, "take", "run-open"));
+    assert!(!is_told_as_lost(&mut after, "run-open"));
+}
