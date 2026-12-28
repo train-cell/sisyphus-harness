@@ -21,6 +21,8 @@ sisyphus overlay drop CHANGE     # takes it back with a new commit
 
 - `begin` names what is not committed yet and stops. `--with-edits` puts it into a first commit, "Manual changes", also new files. What your git leaves
   out, here or in every repository, stays out of it. When you have commits of your own already, `--release COMMIT` says where you come from.
+  Without it the commit of now counts as the release. When no tag and no branch from elsewhere has that one, the command says so before your yes: it is
+  most likely yours, and whoever does not have it cannot use what you export.
 - `take` wants three things: the gate has accepted the change, you have said yes to it (`evolve approve`), and the program is still the one that it was
   measured with. Afterwards the record of the harness says that the change is in use.
 - `drop` leaves alone what came later. When later changes are in the same lines, nothing happens and the files are named.
@@ -158,12 +160,20 @@ A name of two or three words that ends like a Greek family name is taken for a p
 
 ### A finding in an old commit
 
-"From before your changes" stands there when the overlay has begun on a commit of your own (`overlay begin` without `--release`), and no tag and no branch from
-elsewhere has that commit. A patch takes the lines along that it removes and the ones beside a change, so these are looked at too. The public project does
-not have such a commit and cannot use the folder: bring a real release under your overlay first (`overlay update`).
+A line that a later commit has removed still leaves with the earlier one. Make that commit anew, or export only the changes without it. The command prints this
+with the number of your commit:
 
-A line that a later commit has removed still leaves with the earlier one. Make that commit anew with your own git, or export only the changes without it.
-A change that needs another one says so.
+```sh
+git rebase --interactive --rebase-merges --empty=drop 1a2b3c4d5e^   # a list opens: write `edit` in the place of `pick` before 1a2b3c4d5e
+git commit --all --amend                                            # after you have taken it out of the file. Its message opens too
+git rebase --continue
+```
+
+With more than one such commit write `edit` before each, and do the last two for each. A change that needs another one says so.
+
+"From before your changes" stands there when the overlay has begun on a commit that no tag and no branch from elsewhere has. A patch takes the lines along that
+it removes, the ones beside a change and sometimes one from above it, so these are looked at too, and nothing in that commit counts as public. The project does
+not have such a commit and cannot use the folder: bring a real release under your overlay first (`overlay update`).
 
 ## What does not work yet
 
