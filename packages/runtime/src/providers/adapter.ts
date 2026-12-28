@@ -40,7 +40,7 @@ import type {
   ProviderAdapter,
 } from "./types.ts";
 import type { UsageDialect } from "./usage.ts";
-import { type Body, weightOf, withAnswerOf } from "./weight.ts";
+import { type Body, LEAST_ANSWER_RESPONSES, weightOf, withAnswerOf } from "./weight.ts";
 import { AnthropicWire, fields, OpenAiWire, type WireReader } from "./wire.ts";
 
 /** One response is far smaller. More than this is a broken or a hostile server. */
@@ -87,6 +87,8 @@ interface DialectParts {
   readonly dialect: Dialect;
   readonly usageDialect: UsageDialect;
   readonly toolCallSignal: string;
+  /** The shortest answer that the form takes. A budget that leaves less is no budget for this request. */
+  readonly least: number;
   readonly modelsPath: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly reader: () => WireReader;
@@ -132,6 +134,7 @@ const OPENAI: DialectParts = {
   dialect: "openai-completions",
   usageDialect: "openai",
   toolCallSignal: OpenAiWire.signal,
+  least: 1,
   modelsPath: "models",
   headers: {},
   reader: () => new OpenAiWire(),
@@ -171,6 +174,7 @@ const RESPONSES: DialectParts = {
   dialect: "openai-responses",
   usageDialect: "openai-responses",
   toolCallSignal: ResponsesWire.signal,
+  least: LEAST_ANSWER_RESPONSES,
   modelsPath: "models",
   headers: {},
   reader: () => new ResponsesWire(),
@@ -197,6 +201,7 @@ const ANTHROPIC: DialectParts = {
   dialect: "anthropic-messages",
   usageDialect: "anthropic",
   toolCallSignal: AnthropicWire.signal,
+  least: 1,
   modelsPath: "v1/models",
   headers: { "anthropic-version": "2023-06-01" },
   reader: () => new AnthropicWire(),
@@ -206,7 +211,7 @@ const ANTHROPIC: DialectParts = {
       {
         ...modelOf("anthropic-messages", model, provider, baseUrl),
         // A thread keeps the conversation on the server, so the request would no longer show what the model reads.
-        // Its models that take an effort choose by themselves when they think (platform.claude.com, "Effort", read on 2026-12-28).
+        // Its models that take an effort choose by themselves when they think (platform.claude.com, "Effort").
         compat: { supportsMessageThreads: false, forceAdaptiveThinking: true },
       },
       context,
@@ -219,7 +224,7 @@ export function openAiCompatible(options: AdapterOptions): ProviderAdapter {
   return adapter(OPENAI, options);
 }
 
-/** OpenAI at `/v1/responses`, the only form in which its models from GPT-5.4 on take tools and think, and other servers that have it. */
+/** OpenAI at `/v1/responses`, the form that GPT-6 Astra and GPT-6.1 Sol need for tools (OpenAI's guide), and other servers that have it. */
 export function openAiResponses(options: AdapterOptions): ProviderAdapter {
   return adapter(RESPONSES, options);
 }
@@ -268,6 +273,12 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       const picture = request.model.mostTokensPerPicture ?? null;
       admitted = await request.admit(weightOf(body, picture));
       if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
+      // The budget counts the least answer of the form (`room` in the runtime), so less than that is not a budget for this request.
+      if (admitted.maxOutputTokens < parts.least)
+        throw new RuntimeError(
+          "ERR_NOT_RESERVED",
+          `no budget is left for the least answer of this form, which is ${parts.least} tokens`,
+        );
       return withAnswerOf(body, admitted.maxOutputTokens);
     };
     const watched: FetchFunction = async (input, init) => {

@@ -20,7 +20,7 @@ import { FlagSet } from "../flags/registry.ts";
 import { jobEventOf } from "../jobs/report.ts";
 import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
-import { estimateTokens, type Weight } from "../providers/weight.ts";
+import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
@@ -524,7 +524,11 @@ class TaskRun {
     const { mostTokensPerPicture: forPicture = null } = model;
     const pictures = forPicture === null ? 0 : sentOf(messages).size * forPicture;
     const least = estimateTokens(this.#sizes.of(messages)) + pictures;
-    const wanted = spend.room({ tokens: least, mostInputTokens: least }, this.#most(model));
+    const wanted = spend.room(
+      { tokens: least, mostInputTokens: least },
+      this.#most(model),
+      leastAnswerOf(this.#deps.provider.dialects),
+    );
     if (typeof wanted !== "number") {
       this.#control.end("budget_exhausted", wanted);
       throw new Left();
@@ -607,7 +611,7 @@ class TaskRun {
     wanted: number,
   ): Promise<Paid | null> {
     const spend = this.#spent();
-    const room = spend.room(weight, wanted);
+    const room = spend.room(weight, wanted, leastAnswerOf(this.#deps.provider.dialects));
     if (typeof room !== "number") {
       this.#control.end("budget_exhausted", room);
       return null;

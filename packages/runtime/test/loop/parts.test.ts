@@ -158,6 +158,18 @@ describe("what a run has used", () => {
     ]);
   });
 
+  // The form of /v1/responses asks for at least 16 tokens of an answer, so the budget counts those 16 too, or ends the run.
+  it("leaves room for the least answer of a form that needs one, or ends for lack of room", () => {
+    const spend = new Spend({ max_tokens: 1_000 }, testModel, true);
+    expect([
+      spend.room(weighing(100), 5, 16),
+      spend.room(weighing(100), 50, 16),
+      spend.room(weighing(985), 5, 16),
+      spend.room(weighing(984), 5, 16),
+    ]).toEqual([16, 50, "token_limit", 16]);
+    expect(spend.room(weighing(985), 5)).toBe(5);
+  });
+
   it("limits the cost of a model on this computer only when its owner has written down a price", () => {
     const paid = new Spend({ max_cost_usd: 0.01 }, { ...testModel, price }, true);
     expect(paid.room(weighing(0), 5_000)).toBe(100);

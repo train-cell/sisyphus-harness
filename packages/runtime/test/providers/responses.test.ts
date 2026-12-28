@@ -127,6 +127,30 @@ describe("a request at /v1/responses", () => {
     expect(JSON.stringify(await sentTo(OPENAI, {}, {}, talk))).not.toContain("QUJD");
   });
 
+  // OpenAI rejects an answer of less than 16 tokens here, and the vendor client raises the limit to that
+  // (node_modules: @earendil-works/pi-ai, dist/api/openai-responses.js, `OPENAI_RESPONSES_MIN_OUTPUT_TOKENS`, pi issue 6265).
+  it("asks for no answer of less than 16 tokens: the budget for it is the least that is sent", async () => {
+    const body = await sentTo(
+      OPENAI,
+      {},
+      { maxOutputTokens: 5, admit: async () => ({ chargeId: "c", maxOutputTokens: 40 }) },
+    );
+    expect(body.max_output_tokens).toBe(16);
+  });
+
+  it("sends nothing when the budget leaves less than 16 tokens for the answer", async () => {
+    const server = await rawServer({
+      body: responsesSse([begun, ...words(0, "ναι"), over("completed")]),
+    });
+    const attempt = adapterFor("openai-responses", server.url).stream(
+      request("x", { admit: async () => ({ chargeId: "c", maxOutputTokens: 5 }) }),
+    );
+    const { message } = await read(attempt);
+    expect(message.stopReason).toBe("error");
+    expect(attempt.http()).toBeNull();
+    expect(server.seen).toHaveLength(0);
+  });
+
   it("is another form than the one that shares its address, and no thinking goes from one to the other", () => {
     const options = { id: "x", baseUrl: OPENAI, models: [] };
     expect(openAiResponses(options).dialects).toEqual(["openai-responses"]);

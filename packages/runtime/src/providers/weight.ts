@@ -129,6 +129,16 @@ export function outputFor(price: Price, usd: number, mostInput: number): number 
   return output === 0 ? Number.POSITIVE_INFINITY : Math.floor(left / output);
 }
 
+/**
+ * The least answer that `/v1/responses` takes. OpenAI rejects less, and the vendor client raises the limit to this
+ * (node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js, `OPENAI_RESPONSES_MIN_OUTPUT_TOKENS`; pi issue 6265).
+ */
+export const LEAST_ANSWER_RESPONSES = 16;
+
+/** The least answer that a provider takes: 16 where one of its forms is `/v1/responses`, and one token in the chat forms. */
+export const leastAnswerOf = (dialects: readonly string[]): number =>
+  dialects.includes("openai-responses") ? LEAST_ANSWER_RESPONSES : 1;
+
 /** The same body with a shorter answer. */
 export function withAnswerOf(body: Body, outputTokens: number): Body {
   const limits = OUTPUT_LIMITS.filter((name) => typeof body[name] === "number");
