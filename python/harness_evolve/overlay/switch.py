@@ -87,12 +87,22 @@ class _Written(Exception):
 
 @contextmanager
 def _undisturbed() -> Iterator[None]:
-    """A stop comes when this is over. It takes seconds."""
+    """A stop comes when this is over. It takes seconds. The mask is for this thread and for every
+    git that it starts, because a terminal tells those too. The client of the kernel has a thread
+    of its own, and what comes to that one is only written down until then."""
+    came: list[int] = []
     before = signal.pthread_sigmask(signal.SIG_BLOCK, _STOPS)
+    handlers = {number: signal.getsignal(number) for number in _STOPS}
     try:
+        for number in _STOPS:
+            signal.signal(number, lambda given, _: came.append(given))
         yield
     finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        if came:
+            signal.raise_signal(came[0])
 
 
 # intentionally empty: not everybody wants to hear how far it is

@@ -1,0 +1,75 @@
+"""What a person does with their own git between a kill of the switch and the next command, and a
+stop that comes while the client of the kernel is there (plan §0 rule 12, §16.2). The kills and the
+next command alone are in `test_switch.py`."""
+
+from __future__ import annotations
+
+import signal
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from harness_evolve.overlay.journal import Move, Ref
+from harness_evolve.overlay.names import BRANCH, TIP
+from tests.harness_evolve.overlay.overlay_support import (
+    Repo,
+    What,
+    killed_at,
+)
+from tests.harness_evolve.overlay.test_switch import CHANGES, OLD, copied, folder, tree
+from tests.harness_protocol.client_support import (
+    kill_kernel,
+    make_home,
+    prepare_tokens,
+    remove_homes,
+    start_kernel,
+)
+
+# What the person has made on the overlay, in a file that the release changes too.
+MINE: dict[str, What] = {"a.txt": "άλφα\nκαι κάτι δικό μου\n", "δικό-μου.md": "δικό μου\n"}
+BOTH: dict[str, What] = {"a.txt": "άλφα, δεύτερη έκδοση\nκαι κάτι δικό μου\n"}
+
+
+@pytest.fixture(scope="module")
+def standing(tmp_path_factory: pytest.TempPathFactory) -> tuple[Repo, str, str, str]:
+    """On the overlay, while `main` has the release already: the person has fetched it with the own
+    git. Gives the release, the overlay of before and the one that comes."""
+    repo = Repo.made(tmp_path_factory.mktemp("between") / "repo", OLD)
+    repo.git.ask("switch", "-q", "-c", BRANCH)
+    old = repo.commit(MINE, "δικά μου")
+    repo.git.ask("switch", "-q", "main")
+    release = repo.commit(CHANGES, "η έκδοση")
+    repo.git.ask("switch", "-q", BRANCH)
+    new = repo.beside({**CHANGES, **BOTH}, "Update")
+    return repo, release, old, new
+
+
+def an_update(old: str, new: str) -> Move:
+    return Move("update", old, new, (Ref(TIP, old, new),), BRANCH)
+
+
+@pytest.fixture
+def kernel_home() -> Iterator[Path]:
+    home = make_home()
+    prepare_tokens(home)
+    child = start_kernel(home)
+    try:
+        yield home
+    finally:
+        kill_kernel(child)
+        remove_homes()
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+def test_a_stop_waits_also_when_a_kernel_is_connected(
+    standing: tuple[Repo, str, str, str], tmp_path: Path, kernel_home: Path, number: signal.Signals
+) -> None:
+    """The client has a thread that reads, and the system gives a stop to whichever thread takes it.
+    Every command of the overlay has such a client while it changes the files."""
+    repo, _, old, new = standing
+    for step in (1, 2, 5, 9):
+        own, state = copied(repo, tmp_path / f"own-{step}"), folder(tmp_path / f"state-{step}")
+        wanted = an_update(old, new)
+        assert killed_at(step, own, state, wanted, number, kernel=kernel_home)
+        own.is_whole(new, BRANCH, state)
+        assert own.on_disk() == tree(repo, new)

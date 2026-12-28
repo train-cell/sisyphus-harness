@@ -6,12 +6,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from harness_evolve.overlay.cli import says
 from harness_evolve.overlay.journal import Move, Ref
 from harness_evolve.overlay.switch import Disturbed, Switch
-from tests.harness_evolve.overlay.overlay_support import REFUSED, WRITES
+from harness_protocol.client import KernelClient
+from tests.harness_evolve.overlay.overlay_support import KERNEL, REFUSED, WRITES
 
 
 def main(step: str, number: str, checkout: str, state: str, wanted: str = "") -> None:
@@ -26,7 +28,13 @@ def main(step: str, number: str, checkout: str, state: str, wanted: str = "") ->
         if left == 0:
             os.kill(os.getpid(), int(number))
 
-    switch = Switch(Path(checkout), Path(state), tells)
+    home = os.environ.get(KERNEL)
+    # The client has a thread of its own, and a stop can come to that one.
+    with nullcontext() if home is None else KernelClient.connect(Path(home), "system"):
+        works(Switch(Path(checkout), Path(state), tells), wanted)
+
+
+def works(switch: Switch, wanted: str) -> None:
     if wanted:
         told = json.loads(wanted)
         told["refs"] = tuple(Ref(**one) for one in told["refs"])
