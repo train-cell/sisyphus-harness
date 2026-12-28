@@ -181,7 +181,9 @@ sisyphus grow --writer FILE count the lines    # for what you need, in your own 
 (`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
 shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
 
-The local API has two routes of this that answer unavailable, and only these two: `POST /api/v1/evolve/grow`, because the kernel has no method for growth, and `GET /api/v1/evolve/candidates/:id/bundle`, because no bundle is served by the page yet: `.venv/bin/python -m harness_evolve bundle` writes it. The table in [API.md](API.md) says so for each route.
+The local API has one route of this that answers unavailable, `POST /api/v1/evolve/grow`: a growth needs the program of the model that writes the
+tool, and a page may not name a program for this computer to start. `GET /api/v1/evolve/candidates/:id/bundle` gives what the engine has found
+out about an accepted change of the program (its `REPORT.md`), and whether that still holds. The table in [API.md](API.md) says so for each route.
 
 1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
    work three times by hand and no tool is missing, a skill is enough for that, and the command says so.

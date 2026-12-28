@@ -51,8 +51,9 @@ export interface ReaderOptions {
   readonly name: string;
   readonly resolve?: DoorOptions["resolve"];
   readonly limits?: DoorOptions["limits"];
-  /** The certificates that count in the place of those of the program, for a server of the person. */
-  readonly ca?: string;
+  /** The certificates that count in the place of those of the program, for a server or a network of the person. */
+  readonly ca?: string | readonly string[];
+  readonly proxy?: DoorOptions["proxy"];
   readonly longestMs?: number;
   readonly mostBytes?: number;
 }
@@ -121,11 +122,12 @@ export class PageReader {
   }
 
   #opened(): Promise<Door> {
-    const { allowed, mayReach, resolve, limits } = this.#options;
+    const { allowed, mayReach, resolve, limits, proxy } = this.#options;
     this.#door ??= Door.open({
       ...{ allowed, mayReach },
       ...(resolve === undefined ? {} : { resolve }),
       ...(limits === undefined ? {} : { limits }),
+      ...(proxy === undefined ? {} : { proxy }),
       refused: (refusal) => this.#refused.push(refusal),
     });
     return this.#door;
@@ -170,7 +172,7 @@ export class PageReader {
       // The certificate has to be for this host. Without a word about it Node takes the other end of `socket`, and that is the door.
       ...{ socket, host: hostOf(url) },
       ...(/^[\d.]+$|:/.test(url.hostname) ? {} : { servername: url.hostname.replace(/\.$/, "") }),
-      ...(ca === undefined ? {} : { ca }),
+      ...(ca === undefined ? {} : { ca: typeof ca === "string" ? ca : [...ca] }),
       ALPNProtocols: ["http/1.1"],
     });
     const headers = about;

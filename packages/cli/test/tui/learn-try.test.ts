@@ -2,8 +2,11 @@
  * A lesson that is tried while the person sits before the screen (plan §9.2, §14): the finished task is told first, the try says what it does,
  * and whatever the person does next ends it at once. The real program in a pseudo terminal, with a real kernel and a played model.
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { TERMINAL_FILE } from "../../src/tui/settings.ts";
 import {
   copiesOf,
   IN_ENGLISH,
@@ -22,6 +25,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 const MOST = 40_000;
 let shop: Workshop;
 let at: Terminal;
+let asked: () => number;
 beforeEach(async () => {
   shop = await Workshop.open();
 });
@@ -45,9 +49,13 @@ const TOLD = {
 } as const;
 
 /** The person corrects the first task on the screen, and the first try of the lesson hangs in its model. */
-async function tries({ correction, name, env }: typeof IN_GREEK | typeof IN_ENGLISH) {
+async function tries(
+  { correction, name, env }: typeof IN_GREEK | typeof IN_ENGLISH,
+  next = "Εδώ είμαι.",
+) {
   await wentWrong(shop, { sleep: new Thinking().sleep });
-  const { player } = await shop.modelSays([YES, THINKS, says(text("Εδώ είμαι."))]);
+  const { player } = await shop.modelSays([YES, THINKS, says(text(next))]);
+  asked = () => player.requests.length;
   const { sessions } = await shop.at.system.call("ledger.session_list", { limit: 10 });
   at = new Terminal(shop, { words: ["tui", "--session", sessions[0]?.session_id ?? ""], env });
   await at.sees("Έγινε.", MOST);
@@ -82,6 +90,19 @@ describe("a lesson that is tried while the person sits there", () => {
     expect(inGit(shop)).toEqual([]);
     at.type("Είσαι εδώ;", KEY.enter);
     await at.sees("Εδώ είμαι.", MOST);
+  });
+
+  it("a guess of the next words waits for the try, and does not end it", async () => {
+    writeFileSync(join(shop.at.home, TERMINAL_FILE), '{"guess":true}');
+    await tries(IN_GREEK, "Τρέξε τα τεστ");
+    await new Promise((done) => setTimeout(done, 500));
+    expect(asked()).toBe(2);
+    await at.seesNot(TOLD["in Greek"].stopped);
+    at.type(KEY.esc);
+    await at.sees(TOLD["in Greek"].stopped, MOST);
+    // Whoever presses a key has gone on, so no guess is asked for any more.
+    await new Promise((done) => setTimeout(done, 500));
+    expect(asked()).toBe(2);
   });
 
   it("whoever leaves in the middle of a try leaves, and nothing of it stays", async () => {

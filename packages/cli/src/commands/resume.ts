@@ -105,6 +105,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const effort = story.setup?.effort;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
+    ...(story.follows !== null && after === null ? { isAnew: true } : {}),
     ...(waitForLimitMs === undefined ? {} : { waitForLimitMs }),
     hasServers: run.contract.tool_classes.includes("mcp"),
     ...(preference === undefined ? {} : { preference }),
@@ -117,6 +118,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(story.setup?.without_servers === undefined
       ? {}
       : { withoutServers: story.setup.without_servers }),
+    ...(story.setup?.set_once === undefined ? {} : { setOnce: story.setup.set_once }),
+    ...(story.setup?.answer_schema === undefined
+      ? {}
+      : { answerSchema: story.setup.answer_schema }),
     ...(keepsHome(run.contract, story, model) ? { staysHome: true as const } : {}),
     ...(story.way === null ? {} : { team: null }),
   };

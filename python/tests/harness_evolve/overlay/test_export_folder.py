@@ -132,3 +132,26 @@ def test_a_link_and_a_folder_that_is_not_there_are_refused(desk: Desk) -> None:
     assert (code, [one["rule"] for one in told["more"]["found"]]) == (1, ["outside-link"])
     code, told = desk.looks({}, "none")
     assert (code, told["code"]) == (1, "ERR_NOT_FOUND_PLACE")
+
+
+def test_the_name_of_an_empty_folder_is_read(desk: Desk) -> None:
+    (desk.folder / "empty/notes/giannis-papadopoulos").mkdir(parents=True)
+    code, told = desk.looks(CLEAN, "empty")
+    kinds = {one["kind"] for one in told["more"]["found"]}
+    assert (code, "in the name of the file: your full name" in kinds) == (1, True)
+
+
+def test_the_site_behind_the_own_address_is_found(
+    desk: Desk, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The address was found, and the server of the company below the same name was not."""
+    settings, site = tmp_path / "gitconfig", "karatz" + "-foods.gr"
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    files = {**CLEAN, "a.toml": f'url = "https://git.{site}/x"\n'.encode()}
+    settings.write_text(f'[user]\nemail = "eleni@{site}"\n', encoding="utf-8")
+    code, told = desk.looks(files, "with a site")
+    [hit] = told["more"]["found"]
+    assert (code, hit["path"], hit["kind"]) == (1, "a.toml", "your mail domain")
+    # Millions have an address there, and it is in many a text.
+    settings.write_text('[user]\nemail = "eleni@g' + 'mail.com"\n', encoding="utf-8")
+    assert desk.looks({**files, "b.md": b"see g" + b"mail.com\n"}, "of everybody")[0] == 0

@@ -4,6 +4,7 @@
  */
 import type { Message } from "@earendil-works/pi-ai";
 import { FlagSet, RUNTIME_FLAGS } from "../../src/flags/registry.ts";
+import type { AnswerForm } from "../../src/loop/answer-form.ts";
 import type { AnswerWatcher, ContextDoor, StreamPiece, StreamWatch } from "../../src/loop/ports.ts";
 import { switchRow } from "./flag-row.ts";
 import type { Place, TaskDeps } from "./task.ts";
@@ -78,12 +79,18 @@ export function repairsOf(value: number): FlagSet {
   return new FlagSet("*", [{ ...row, value: { kind: "number", value } }]);
 }
 
+/** The last answer has to be a number and nothing else. stands in: the schema of a file, which the command line reads. */
+export const aNumber: AnswerForm = {
+  problemIn: (answer) => (/^\d+$/.test(answer) ? null : "the answer: is no number"),
+};
+
 export const EXTRAS = {
   nothing: () => ({}),
   compact: () => ({ context: compact }),
   watching: () => ({ watch: new Watch("δουλεύουν") }),
   steered,
   reversed,
+  number: () => ({ answerForm: aNumber }),
 } satisfies Record<string, (at: Place) => TaskDeps>;
 
 export type Extra = keyof typeof EXTRAS;

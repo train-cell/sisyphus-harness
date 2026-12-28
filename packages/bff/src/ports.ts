@@ -547,6 +547,20 @@ export type SiteChangeLines =
   | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
   | { readonly kind: "damaged"; readonly reason: string };
 
+/** The folder that the engine has written about a change of the program: what was found out about it, and whether that still holds. */
+export type SiteBundle =
+  | {
+      readonly kind: "answered";
+      /** Below the home of the harness. */
+      readonly folder: string;
+      /** Its `REPORT.md`, for a person to read. */
+      readonly report: string;
+      readonly state: "current" | "outdated";
+      /** Why it is outdated, in the words of the engine. */
+      readonly why: readonly string[];
+    }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
 /** What a person has changed by hand in the files of a part that is in use, against the version that the harness has written. */
 export interface SitePartEdits {
   readonly artifact_id: string;
@@ -694,6 +708,11 @@ export interface Site {
     candidate_id: string,
     onlyNumbers?: boolean,
   ) => Promise<SiteChangeLines | null>;
+  /**
+   * The bundle of a change of the program (`store/prs/ID`). Reading only: `null` when the engine has written none. `unavailable`: the
+   * engine cannot say whether it still holds, for example in an installed program, which has no checkout to compare it with.
+   */
+  readonly bundleOfChange?: (candidate_id: string) => Promise<SiteBundle | null>;
   /** The edits of a person in the files of one part, in both versions. Reading only. */
   readonly editsOfPart?: (artifact_id: string) => Promise<SitePartEdits>;
   /** The level of every model that is set up. The servers of this computer are asked for the version of their models, and nobody else is. */
@@ -925,6 +944,8 @@ export interface Ports {
     ) => Promise<{ readonly name: string } | { readonly refused: string }>;
     readonly take: (session_id: string) => Promise<void>;
   };
+  /** The conversations that the person has taken out of the lists (`sessions archive`), as the terminal leaves them out. Without it none is. */
+  readonly archived?: () => Promise<ReadonlySet<string>>;
   /** The look of a fork, and the fork with the files of its turn. Without it a fork has the words only, and nobody says what it lacks. */
   readonly forks?: Forks;
   /** The way to a session that goes on. Without it those routes answer unavailable. */

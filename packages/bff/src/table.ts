@@ -115,8 +115,6 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
   };
 };
 
-const KERNEL_NO = (what: string): string => `the kernel has no method for ${what}`;
-
 /** Why a port that a route needs is not there. The command that starts the server gives it. */
 export const NEEDS: Readonly<Record<Need, string>> = {
   system:
@@ -461,7 +459,7 @@ export const TABLE: readonly Entry[] = [
     query: ["project_id", "limit"],
     scope: "project",
     answer:
-      "SessionList: the last changed first; has_more says that there are others. A phone gets PhoneSessions: no folder and no model",
+      "SessionList: the last changed first; has_more says that there are others. What `sessions archive` has taken out of the lists is not in it. A phone gets PhoneSessions: no folder and no model",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
@@ -655,7 +653,8 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "capability"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("growth; a person starts it with the command `grow`"),
+    missing:
+      "a growth needs the program of the model that writes the tool, and a page may not name a program for this computer to start: a person does it with the command `grow --writer FILE`",
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
@@ -1239,10 +1238,10 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/evolve/candidates/:id/bundle", "evolution", "session", {
     scope: "person",
     inPlan: false,
-    answer: "The REPORT.md of the bundle as text, and its state (current or outdated, with why)",
-    missing:
-      "no bundle is served yet: the engine writes it with `python -m harness_evolve bundle`, which says where the folder is and whether it is still current. This server does not call that code (python/harness_evolve/core/bundle.py:351), so the route answers ERR_UNAVAILABLE.",
-    via: ["store.get_manifest"],
+    answer:
+      "What the engine has written about a change of the program: the REPORT.md of the bundle as text, its folder below the home, and its state (current or outdated, with why). 404 when there is none, and 503 ERR_UNAVAILABLE when the engine cannot compare it, as in an installed program without a checkout",
+    needs: ["site"],
+    via: ["promotion.candidates", "promotion.decision", "promotion.check_part"],
   }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     query: PAGE,

@@ -1,9 +1,9 @@
 /**
  * The conversations that the person has taken out of the lists (`sessions archive`). One small file per conversation in `config/archived` of
- * the app folder, called like its ID, as the names of conversations are. Nothing is deleted: the conversation and its runs stay where they
- * are, and `--back` takes the file away again. No model reads it.
+ * the app folder, called like its ID, as the names of conversations are, and in it the time at which it was taken out. Nothing is deleted:
+ * the conversation and its runs stay where they are, and `--back` takes the file away again. No model reads it.
  */
-import { readdir, rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivate } from "./private-file.ts";
 
@@ -17,12 +17,26 @@ function placeOf(appHome: string, id: string): string {
   return join(folderOf(appHome), id);
 }
 
-/** The IDs of the conversations that are out of the lists. Whatever else lies in the folder is no conversation. */
-export async function readArchived(appHome: string): Promise<ReadonlySet<string>> {
+/** From the ID of a conversation to the moment at which it was taken out, in milliseconds. */
+export type TakenOut = ReadonlyMap<string, number>;
+
+/**
+ * Whatever else lies in the folder is no conversation. A file that names no time takes nothing out: rather a conversation too many in the list
+ * than one that nobody finds.
+ */
+export async function readTakenOut(appHome: string): Promise<TakenOut> {
+  const folder = folderOf(appHome);
   // intentionally ignored: without the folder nothing has been taken out yet
-  const files = await readdir(folderOf(appHome)).catch(() => []);
-  return new Set(files.filter((id) => ID.test(id)));
+  const files = (await readdir(folder).catch(() => [])).filter((id) => ID.test(id));
+  const found = await Promise.all(files.map(async (id) => [id, await timeAt(folder, id)] as const));
+  return new Map(found.filter((one): one is readonly [string, number] => !Number.isNaN(one[1])));
 }
+
+const timeAt = async (folder: string, id: string): Promise<number> => {
+  // intentionally ignored: it can have been put back a moment ago, and then it is in the lists
+  const text = await readFile(join(folder, id), "utf8").catch(() => "");
+  return Date.parse(text.trim());
+};
 
 /** Takes a conversation out of the lists. A conversation that is out already stays out. */
 export const archiveConversation = (appHome: string, id: string): Promise<void> =>

@@ -5,8 +5,7 @@ use super::Context;
 use crate::errors::KernelError;
 use crate::growth::{Answer, Call};
 use crate::provider::grants::{self, Granted};
-use crate::provider::transport::Http;
-use crate::provider::{Flights, Piece};
+use crate::provider::{Flights, Piece, company};
 use crate::session::Principal;
 use crate::tokens::RunClaims;
 use base64::Engine;
@@ -96,11 +95,7 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let broker = Broker::new(store, vec![granted.grant.clone()])?;
     // The name that every request gives itself, also in a list of the provider.
     let name = brand::COMMAND;
-    let http = if granted.is_encrypted() {
-        Http::of_the_system(name)?
-    } else {
-        Http::with_roots(name, &[])
-    };
+    let http = company::way_to(name, &granted.grant.origin, context.app.home.root())?;
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let model_id = ask
         .body

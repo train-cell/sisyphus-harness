@@ -37,6 +37,7 @@ function opened() {
     stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
     completions: async () => [],
     typed: async () => [],
+    dropGuess: () => undefined,
   };
   const plain = new Plain({
     stdin,

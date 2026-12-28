@@ -496,3 +496,6 @@ def test_skills_that_say_nearly_the_same_are_proposed_and_not_touched(
     assert "used 1 and 0 times" in review.proposals[0].reason
     assert everything_in(tmp_path) == before
     assert {account.state for account in review.accounts} == {"active"}
+    # One of the two stays as it is, so nobody proposes to make one of them.
+    bench.curator.pin("skill.two", True, START)
+    assert bench.after(1).proposals == []

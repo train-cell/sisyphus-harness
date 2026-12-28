@@ -12,7 +12,6 @@ import type {
   SiteNetwork,
   SitePolicies,
   SitePolicy,
-  SiteSkills,
   SiteToolServer,
   SiteToolServers,
 } from "@harness/bff";
@@ -47,7 +46,8 @@ import { networkNow } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
-import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
+import { bundleOf } from "./bundle.ts";
+import { asked, memoryProgramOf, NOT_SET_UP, skillsIn } from "./memory.ts";
 import { moveOrganOf, organsViewOf } from "./organs.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -75,6 +75,7 @@ type SetupSite = Pick<
   | "dropToolServer"
   | "contextPolicies"
   | "linesOfChange"
+  | "bundleOfChange"
   | "organsView"
   | "moveOrgan"
   | "costsView"
@@ -205,9 +206,11 @@ export function setupSiteOf(given: {
       if (counted.size > MOST_COUNTED && oldest !== undefined) counted.delete(oldest);
       return { kind: "answered", files };
     },
+    bundleOfChange: (candidate_id) =>
+      withKernel((door) => bundleOf(env, appHome, door, candidate_id)),
     skills: () =>
       asked(program, async (client) =>
-        skillsOf(await client.ask("skills", { project_root: root ?? "" })),
+        skillsIn(await client.ask("skills", { project_root: root ?? "" })),
       ),
     changeSkill: async (skill, change) => {
       const person = memoryProgramOf(appHome, { asOwner: true });
@@ -252,25 +255,6 @@ export function setupSiteOf(given: {
     contextPolicies: () => withKernel((kernel) => policiesOf(kernel, root)),
   };
 }
-
-/** The skills as the program lists them. Another shape is refused with its reason, and never shown. */
-function skillsOf(value: unknown): SiteSkills {
-  if (isSkills(value)) return value;
-  throw new RuntimeError("ERR_MEMORY_PROGRAM", "the memory answered skills in another form");
-}
-
-const isSkills = (value: unknown): value is SiteSkills =>
-  typeof value === "object" &&
-  value !== null &&
-  "listing" in value &&
-  typeof value.listing === "object" &&
-  value.listing !== null &&
-  "skills" in value &&
-  Array.isArray(value.skills) &&
-  "away" in value &&
-  Array.isArray(value.away) &&
-  "problems" in value &&
-  Array.isArray(value.problems);
 
 /** The owner's connection, as the cron package calls the kernel. */
 async function ownerCall(kernel: KernelDoor): Promise<Call> {

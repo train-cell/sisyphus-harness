@@ -51,6 +51,7 @@ export type Around = Pick<
   | "parts"
   | "allOff"
   | "staysHome"
+  | "setOnce"
   | "waits"
   | "servers"
 >;
@@ -316,9 +317,10 @@ export class KernelHands implements Hands {
       allOff,
       staysHome,
       servers,
+      setOnce,
     } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
-    const history = await historyOf(system, grant.run.session_id, after);
+    const history = await historyOf(system, grant.run, { after });
     const stop = new AbortController();
     const cancel = () => stop.abort(new Cancelled(LEAD_STOPPED));
     if (signal.aborted) cancel();
@@ -333,6 +335,7 @@ export class KernelHands implements Hands {
         ...(allOff === undefined ? {} : { allOff }),
         ...(staysHome === undefined ? {} : { staysHome }),
         ...(servers === undefined ? {} : { servers }),
+        ...(setOnce === undefined ? {} : { setOnce }),
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },

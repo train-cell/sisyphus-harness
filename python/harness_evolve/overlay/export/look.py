@@ -20,6 +20,7 @@ from harness_evolve.overlay.export.forms import (
     GLUED,
     TWO_LINES,
     Form,
+    Room,
     alike,
     base64_in,
     forms_of,
@@ -27,7 +28,7 @@ from harness_evolve.overlay.export.forms import (
     readable,
 )
 from harness_evolve.overlay.export.parts import OLD, Part, must_be_opened, parts_of, texts_of
-from harness_evolve.overlay.export.person import Allowed, Person
+from harness_evolve.overlay.export.person import LISTED, SHORT, Allowed, Person
 
 UNREADABLE, OWNER, STORED = "unreadable", "owner-data", "stored-secret"
 PLACE, PRIVATE_NAME, OUTSIDE = "place-of-a-picture", "private-file", "outside-link"
@@ -44,6 +45,8 @@ _IN_32_BITS: Final = (
     ("utf-32-le", re.compile(rb"(?:[^\x00][\x00-\x05\x1e\x1f]\x00\x00){5,}")),
     ("utf-32-be", re.compile(rb"(?:\x00\x00[\x00-\x05\x1e\x1f][^\x00]){5,}")),
 )
+_LETTERS: Final = re.compile(rf"[^\W\d_]{{{SHORT},}}")
+_ONLY_GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]+")
 _OTHER_LETTER: Final = re.compile(r"[^\W\d_a-zA-Z]")
 _16_BITS: Final = tuple((name, start) for name in ("utf-16-le", "utf-16-be") for start in (0, 1))
 # In a file that is no text the rules for addresses and phones would find some by chance.
@@ -54,7 +57,7 @@ _SURE_PHONE: Final = re.compile(r"(?<![+/])\+[1-9](?:[ ().-]{0,2}\d){9,13}(?![\w
 # Ways to write a Greek number that the rules of the project do not have.
 _PHONE: Final = re.compile(
     r"(?<![\w.+/-])(?:69\d\d\.\d{3}\.\d{3}|69\d\.\d{3}\.\d{4}|2[1-8]\d[. ]\d{3}\.\d{4}"
-    r"|2[1-8]\d[ -]\d{7}|2[1-8]\d\d[ -]\d{6}|2[1-8]\d\d[ -]\d{3}[ -]\d{3}"
+    r"|2[1-8]\d[ -]\d{7}|2[1-8]\d\d[ -]\d{6}|2[1-8]\d\d[ .-]\d{3}[ .-]\d{3}"
     r"|\(2[1-8]\d{1,2}\) ?\d{3}[ .-]?\d{3,4}|69\d\d(?:[ .-]\d\d){3}(?![ .-]\d))(?![\w-]|\.\d)"
 )
 # Ten digits without a gap are mostly something else, but not behind one of these words.
@@ -64,6 +67,10 @@ _SAID_PHONE: Final = re.compile(
     re.IGNORECASE,
 )
 _SEALED: Final = re.compile(r"-{5}BEGIN PGP MESSAGE-{5}|^\s*\$ANSIBLE_VAULT;")
+# What a patch says before the packed bytes of a file that is no text.
+_PACKED: Final = re.compile(r"^\s*GIT binary patch\s*$")
+# `\\server\Users\name` and `\\wsl$\Ubuntu\home\name`, also in JSON.
+_ANOTHER_HOME: Final = re.compile(r"(?i)\\{1,4}(?:Users|home)\\{1,4}([\w.-]+)")
 # So many bytes in base64 are looked at like a file: the certificate of a person has their name.
 _LIKE_A_FILE, _LARGE = 24, 2048
 _MOST_AT_ONCE: Final = 200_000
@@ -180,6 +187,8 @@ class Reader:
                 yield from self._files_in(path, lines.text, inside, lines.first)
                 if _SEALED.search(lines.text):
                     found[(lines.first, UNREADABLE, "it is an encrypted file")] = ()
+                if _PACKED.search(lines.text):
+                    found[(lines.first, UNREADABLE, "it is something packed or encrypted")] = ()
             # What a public line says for itself is not said by the new line beside it.
             for line in out_there if lines.is_guess else ():
                 if line not in open_ones:
@@ -259,21 +268,26 @@ class Reader:
     ) -> Iterator[Found]:
         """The readable pieces, in every encoding that a name can have in it."""
         sure = [piece for piece in _pieces(data) if piece not in known]
+        forms = list(_forms_in(sure))
         found: dict[tuple[str, str], tuple[str, ...]] = {}
         for piece in sure:
             # Some rules want a value to be everything that stands on its line.
             if ":" in piece or "=" in piece:
                 for rule, kind in findings_in(piece, self.policy, _NOBODY, binary=True):
                     found.setdefault((rule, kind), ())
+        for rule, kind, how in self._of(forms, is_binary=True):
+            found.setdefault((rule, kind), how)
         for text in _together(sure):
-            for rule, kind, how in self._of(forms_of(text), is_binary=True):
-                found.setdefault((rule, kind), how)
             for kind in self.person.in_data(text):
                 found.setdefault((OWNER, _whose(kind)), (GLUED,))
         for text in _together(piece for piece in _old_pieces(data) if piece not in known):
             for kind in self.person.is_in(text):
                 found.setdefault((OWNER, _whose(kind)), ())
-        if any(self._stored([(0, text) for text in _together(sure)])):
+        if self.person.has_short and any(
+            LISTED in self.person.written_in(text) for text in _together(_short_ones(data))
+        ):
+            found.setdefault((OWNER, _whose(LISTED)), ())
+        if self._has_stored(form.text for form in forms):
             found[(STORED, "a secret that you have stored")] = ()
         for (rule, kind), how in found.items():
             yield from self._let(path, Found(shown, 0, rule, kind, how))
@@ -291,8 +305,9 @@ class Reader:
         yield from dict.fromkeys(found)
 
     def _any(self, text: str) -> Iterator[tuple[str, str, tuple[str, ...]]]:
-        yield from self._of(forms_of(text), is_binary=False)
-        if any(self._stored([(0, text)])):
+        forms = list(forms_of(text))
+        yield from self._of(forms, is_binary=False)
+        if self._has_stored(form.text for form in forms):
             yield STORED, "a secret that you have stored", ()
 
     def _of(
@@ -313,6 +328,11 @@ class Reader:
 
     def _more_in(self, text: str, *, is_binary: bool) -> Iterator[tuple[str, str]]:
         """What the rules of the project leave out, because they look at every commit."""
+        if any(
+            name.lower().rstrip(".") not in self.policy.placeholder_users
+            for name in _ANOTHER_HOME.findall(text)
+        ):
+            yield "home-path", "path inside a person's home folder"
         if is_binary:
             for mail in _SURE_MAIL.findall(text):
                 if not self.policy.mail_allowed(mail.partition("@")[2].lower()):
@@ -321,6 +341,10 @@ class Reader:
         for phone in phones if is_binary else [*phones, *_SAID_PHONE.findall(text)]:
             if not FICTIONAL_PHONE.fullmatch(re.sub(r"\D", "", phone)):
                 yield "phone", "phone number that could be real"
+
+    def _has_stored(self, texts: Iterable[str]) -> bool:
+        """For what has no lines. The number of the first one is no zero, or it would say no."""
+        return any(self._stored(list(enumerate(texts, start=1))))
 
     def _stored(self, asked: list[tuple[int, str]]) -> Iterator[int]:
         """The lines with a stored secret. One question for many of them."""
@@ -371,7 +395,7 @@ class Reader:
 
 
 def _whose(kind: str) -> str:
-    return f"a {kind}" if kind == "word of your list" else f"your {kind}"
+    return f"a {kind}" if kind == LISTED else f"your {kind}"
 
 
 def _all_pieces(data: bytes) -> Iterator[str]:
@@ -379,14 +403,25 @@ def _all_pieces(data: bytes) -> Iterator[str]:
     yield from _old_pieces(data)
 
 
-def _pieces(data: bytes) -> list[str]:
-    found = dict.fromkeys(_READABLE.findall(data.decode("utf-8", "replace")))
+def _pieces(data: bytes, least: int = 5) -> list[str]:
+    plain, in_16_bits = (
+        re.compile(one.pattern.replace("{5,}", f"{{{least},}}")) for one in (_READABLE, _IN_16_BITS)
+    )
+    found = dict.fromkeys(plain.findall(data.decode("utf-8", "replace")))
     for name, start in _16_BITS:
         text = data[start:].decode(name, "replace")
-        found |= dict.fromkeys(_IN_16_BITS.findall(text))
+        found |= dict.fromkeys(in_16_bits.findall(text))
     for name, runs in _IN_32_BITS:
         found |= dict.fromkeys(run.decode(name, "replace") for run in runs.findall(data))
     return list(found)
+
+
+def _short_ones(data: bytes) -> Iterator[str]:
+    """Words of one alphabet alone. Out of all letters of the world chance makes every short one."""
+    for piece in _pieces(data, SHORT):
+        for word in _LETTERS.findall(piece):
+            if word.isascii() or _ONLY_GREEK.fullmatch(word):
+                yield word
 
 
 def _old_pieces(data: bytes) -> list[str]:
@@ -399,6 +434,23 @@ def _old_pieces(data: bytes) -> list[str]:
             if _OTHER_LETTER.search(piece)
         )
     )
+
+
+def _forms_in(pieces: list[str]) -> Iterator[Form]:
+    """Of a binary file. By chance a piece has a sign in it that means something in one of the ways,
+    and in a long text there is every one of them. So each piece is read in the forms that it has
+    itself, and all that were found in the same way are looked at together."""
+    yield from map(Form, _together(pieces))
+    room = Room(sum(map(len, pieces)))
+    changed: dict[tuple[str, ...], list[str]] = {}
+    for piece in pieces:
+        for form in forms_of(piece, room):
+            if form.is_cut:
+                yield form
+            elif form.how:
+                changed.setdefault(form.how, []).append(form.text)
+    for how, texts in changed.items():
+        yield from (Form(text, how) for text in _together(texts))
 
 
 def _together(pieces: Iterable[str]) -> Iterator[str]:

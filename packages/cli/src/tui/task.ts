@@ -64,6 +64,8 @@ export interface TaskOptions {
   readonly onAfterwards?: (work: Afterwards) => void;
   /** The model asks the person something, now. */
   readonly onAsks?: () => void;
+  /** The run whose words the person has got back. */
+  readonly takenBack?: string | null;
 }
 
 /** A question that is older stands in a record that is read again, and nobody is called for it. */
@@ -83,6 +85,10 @@ export class Task {
   readonly #ended = Promise.withResolvers<void>();
   #known: Begun | null = null;
   #isStopping = false;
+  /** What has still to be shown, in its order. Null: everything is. */
+  #late: Promise<void> | null = null;
+  /** Something of a model has come. */
+  #hasHeard = false;
   #before: Before | null = null;
   /** The project folder of the task: the file names of its changes link to it. */
   #root: string | null = null;
@@ -110,6 +116,10 @@ export class Task {
   get isStopping(): boolean {
     return this.#isStopping;
   }
+  /** The person has stopped it, and until then no model had said or done anything. */
+  get isTakenBack(): boolean {
+    return this.#isStopping && !this.#hasHeard;
+  }
 
   /** The servers of a task that works in this program. Null for one that works in another program, and before it works. */
   get servers(): TaskServers | null {
@@ -123,6 +133,7 @@ export class Task {
     };
     return {
       sitting,
+      takenBack: this.#options.takenBack ?? null,
       begins: async ({ grant: { run }, model }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
         const system = await this.#options.kernel.system();
@@ -140,7 +151,7 @@ export class Task {
         this.#servers = servers;
       },
       afterwards: (work) => this.#options.onAfterwards?.(work),
-      show: (event) => this.#show(event),
+      show: (event) => this.#inOrder(event),
       endText: () => undefined,
     };
   }
@@ -181,11 +192,41 @@ export class Task {
     return this.#keep;
   }
 
+  /** Words from another terminal are read from the record first, and what comes after them waits for that. */
+  #inOrder(event: RunEvent): void {
+    if (this.#late === null && !this.#isFromElsewhere(event)) {
+      this.#show(event);
+      return;
+    }
+    const before = this.#late ?? Promise.resolve();
+    const late = before.then(async () => {
+      const told = await this.#options.kernel
+        .system()
+        .then((system) => this.#withWords(system, event))
+        // intentionally ignored: the record has the words, and the run has read them
+        .catch(() => event);
+      this.#show(told);
+      if (this.#late === late) this.#late = null;
+    });
+    this.#late = late;
+  }
+
+  #isFromElsewhere({ payload }: RunEvent): boolean {
+    const { role, delivers } = payload as { readonly role?: string; readonly delivers?: string };
+    return role === "steer" && !this.#options.view.waiting.some(({ id }) => id === delivers);
+  }
+
   #show(event: RunEvent): void {
     this.#answer.take(event);
     this.#options.view.show(event);
     if (event.event_type === "tool_result") this.#changesSoon();
     const { phase } = event.payload as { readonly phase?: unknown };
+    if (
+      event.event_type === "token_delta" ||
+      event.event_type === "tool_start" ||
+      phase === "answer"
+    )
+      this.#hasHeard = true;
     if (phase === ASKS && Date.now() - Date.parse(event.ts_utc) < JUST_NOW_MS)
       this.#options.onAsks?.();
   }
@@ -349,6 +390,7 @@ export class Task {
 
   /** The last look at the files of a run, and its receipt. */
   async #finish(): Promise<void> {
+    await this.#late;
     if (this.#known === null) return;
     const { view, kernel } = this.#options;
     const owner = await kernel.owner();

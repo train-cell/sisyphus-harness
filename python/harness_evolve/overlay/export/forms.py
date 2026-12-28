@@ -106,6 +106,8 @@ _SOUNDS: Final = tuple(
     (re.compile(old), new)
     for old, new in (
         ("ph", "f"),
+        # In a passport of an older kind: `Dhimitriou`.
+        ("dh", "d"),
         # `ευ` and `αυ`: a passport has `Eftychia` and `Evangelia`, and people type `eu` and `ey`.
         # Before a vowel `ay` is `αγι`: `Karayannis`.
         ("(e)[vfuy]|(a)(?:[vfu]|y(?![aeiouy]))", r"\1\2v"),
@@ -193,27 +195,78 @@ def _cut_ones(lines: list[str]) -> Iterator[Lines]:
         pieces = []
 
 
-def forms_of(text: str) -> Iterator[Form]:
+class Room:
+    """How much may be read of a text in all its forms together. `letters`: so many it has."""
+
+    def __init__(self, letters: int) -> None:
+        self._left = _MOST_TIMES * letters + _MOST_LETTERS
+
+    def has(self, letters: int) -> bool:
+        self._left -= letters + _EACH
+        return self._left >= 0
+
+
+def forms_of(text: str, room: Room | None = None) -> Iterator[Form]:
     """The text itself first, and then what every way to write it differently leads to. Each way
-    makes a text shorter or leaves it as it is, so this ends."""
-    first = Form(text)
-    yield first
-    seen, waiting = {text}, deque([first])
-    left = _MOST_TIMES * len(text) + _MOST_LETTERS
+    makes a text shorter or leaves it as it is, so this ends. The ways are as many as the sets of
+    those that find something, so a long text is not read as a whole in each of them: only a piece
+    of it is, and that has few. `room`: for whoever asks for many texts that belong together."""
+    yield Form(text)
+    left = Room(len(text)) if room is None else room
+    seen = {text}
+    # What a person reads of a page is the one way that joins what stands far apart.
+    wholes = [Form(text), *(_changed(Form(text), seen, _tags, TAGS) if len(text) > _LONG else ())]
+    yield from wholes[1:]
+    for whole in wholes:
+        for piece in _pieces_of(whole.text):
+            for form in _all_from(Form(piece, whole.how), seen, left):
+                yield form
+                if form.is_cut:
+                    return
+
+
+def _all_from(first: Form, seen: set[str], room: Room) -> Iterator[Form]:
+    waiting = deque([first])
     while waiting:
         form = waiting.popleft()
         for how, reads in _WAYS:
-            for other in reads(form.text):
-                if other in seen or not other.strip():
-                    continue
-                left -= len(other) + _EACH
-                if left < 0:
-                    yield Form("", (*form.how, how), is_cut=True)
+            for found in _changed(form, seen, reads, how):
+                if not room.has(len(found.text)):
+                    yield Form("", found.how, is_cut=True)
                     return
-                seen.add(other)
-                found = Form(other, (*form.how, how))
                 yield found
                 waiting.append(found)
+
+
+def _changed(
+    form: Form, seen: set[str], reads: Callable[[str], Iterable[str]], how: str
+) -> Iterator[Form]:
+    for other in reads(form.text):
+        if other not in seen and other.strip():
+            seen.add(other)
+            yield Form(other, (*form.how, how))
+
+
+# A longer text is read in pieces of about this size, and each has so much of the one before it: a
+# name with ten letters for each of its own has room in that.
+_LONG: Final = 2_000
+_SHARED: Final = 600
+# Where a piece can end. No way to write a letter differently has one of these in it, and neither
+# has base64, so a file in the middle of a line stays whole.
+_BORDER: Final = re.compile(r"[\s,(){}\[\]\"'`<>|!?]")
+
+
+def _pieces_of(text: str) -> Iterator[str]:
+    start = 0
+    while len(text) - start > _LONG:
+        border = _BORDER.search(text, start + _LONG)
+        if border is None:
+            break
+        end = border.end()
+        yield text[start:end]
+        before = [one.end() for one in _BORDER.finditer(text, start + 1, end - _SHARED)]
+        start = before[-1] if before else end - _SHARED
+    yield text[start:]
 
 
 def alike(text: str) -> Iterator[str]:

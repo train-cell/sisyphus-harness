@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,19 @@ def test_a_look_leaves_what_a_red_check_has_said(tmp_path: Path) -> None:
     assert (red.folder.exists(), report.folder.exists()) == (True, False)
     clear(tmp_path)
     assert left_by_updates(tmp_path) == []
+
+
+def test_a_program_that_is_just_ending_is_no_reason_to_refuse(tmp_path: Path) -> None:
+    """The child of a check that was ended a moment ago. On a busy computer the next update still
+    saw it, and told the person to end a program that was gone when they looked."""
+    left = Trial.new(tmp_path)
+    ends = subprocess.Popen(["/bin/sleep", "1"], cwd=left.folder)
+    try:
+        clear(tmp_path)
+        assert left_by_updates(tmp_path) == []
+    finally:
+        ends.kill()
+        ends.wait()
 
 
 @pytest.mark.parametrize(

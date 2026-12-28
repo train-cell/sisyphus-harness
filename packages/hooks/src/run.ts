@@ -180,6 +180,7 @@ class HookedRun {
       reconcile: (effectId) => store.reconcile(effectId),
       reserve: (wish) => store.reserve(wish),
       settleCharge: (chargeId, end) => store.settleCharge(chargeId, end),
+      limitsUsed: (providerId) => store.limitsUsed(providerId),
       account: () => store.account(),
       keep: (content) => store.keep(content),
       read: (handles) => store.read(handles),

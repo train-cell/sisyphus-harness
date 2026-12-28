@@ -147,6 +147,31 @@ is all that stands before `/chat/completions`, or before `/v1/messages` with `--
 sisyphus models add office MODEL --address https://models.example/v1 --key office-key --price 1,1,4
 ```
 
+## Behind the proxy of a company
+
+Some networks let nothing out but through a proxy, and sign what comes back with a certificate of their own. Write both, or one of them, into
+`config/network.json` of the app folder:
+
+<!-- check: parse -->
+```json
+{ "proxy": "http://proxy.company.example:3128", "certificates": "company.pem" }
+```
+
+`certificates` is a file with certificates (PEM): a whole path, or a name in `config/`. They count beside those of the system. Only you may be able to
+change the two files.
+
+- **What goes through it:** every request to a provider on another computer, an [export of a trace](TRACES.md), the pages and searches of the tool
+  [`web`](WEB.md) and the pages of the [browser](BROWSER.md). A way is asked for with `CONNECT`, so the proxy hears where a request goes and, with
+  https, nothing of what is said. Chromium asks the system which certificates count, and not this file.
+- **What never does:** an address on this computer. A command of the model does not hear of the proxy either.
+- **Nobody goes around it.** When the proxy says no, is not there, or when the file does not count, the request fails and says so.
+- **The rules for pages stay.** The name of a page is looked up here, every address behind it is judged as always, and the proxy is asked for exactly that
+  address. In a network that cannot look up names of the outside no page opens; providers work there, because their address is one that you have
+  written yourself, and the proxy gets it by name.
+- **Not there yet:** a proxy that wants a password, and one for tool servers over HTTP (`config/mcp.json`) and for the radar. These two go out directly.
+
+`HTTPS_PROXY` and its relatives in your environment are not used. `sisyphus doctor` says when one of them is set, or what your file does.
+
 ## What differs between them
 
 All but Anthropic speak the form of OpenAI, and each of them in its own way. What the program does about it stands in one file,

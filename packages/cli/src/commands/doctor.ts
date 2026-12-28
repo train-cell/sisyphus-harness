@@ -1,15 +1,15 @@
 /** `doctor`: what works here, what is missing, and the next step for each (plan H12). */
-import { lstatSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { type Bundle, bundleOf } from "../doctor/bundle.ts";
+import { bundleOf } from "../doctor/bundle.ts";
 import { factsOf } from "../doctor/bundle-facts.ts";
 import { type Finding, findingsOf, type State } from "../doctor/checks.ts";
 import { cleaned, personalOf } from "../doctor/clean.ts";
-import { PersonNeeded, UsageError } from "../errors.ts";
+import { mustBeNew, previewOf, writeNew } from "../doctor/write.ts";
+import { PersonNeeded } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { cells, type Look, wrapped } from "../show/look.ts";
@@ -59,61 +59,22 @@ async function bundleTo(
   asksServers: boolean,
 ): Promise<ExitCode> {
   const target = resolve(io.cwd, file);
-  if (exists(target))
-    throw new UsageError(`${file} is there already: the bundle is never written over a file`);
-  if (!isFolder(dirname(target))) throw new UsageError(`the folder of ${file} is not there`);
+  mustBeNew(target, file);
   const bundle = bundleOf(
     await factsOf({ env: io.env, kernel, signal: io.interrupted, asksServers }),
   );
-  output.note(previewOf(target, bundle));
+  output.note(previewOf(target, bundle, "The support bundle"));
   if (given.options.yes !== true) {
     if (!hasPerson(io)) throw new PersonNeeded(WORDS.addYes);
     if (!(await askYes(io, `Write the bundle to ${target}?`, WORDS.unchanged)))
       throw new PersonNeeded(WORDS.unchanged);
   }
-  try {
-    writeFileSync(target, bundle.text, { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST")
-      throw new UsageError(`${file} came there meanwhile: nothing was written`);
-    throw error;
-  }
-  const bytes = Buffer.byteLength(bundle.text);
+  const bytes = writeNew(target, file, bundle.text);
   output.result(
     { written: target, bytes, redactions: bundle.redactions },
     () => `Written: ${target} (${bytes} bytes)`,
   );
   return EXIT.success;
-}
-
-function previewOf(target: string, bundle: Bundle): string {
-  const left = bundle.redactions.map(({ what, count, why }) => `  ${count} ${what}: ${why}`);
-  return [
-    `The support bundle, as it would be written to ${target}:`,
-    bundle.text.trimEnd(),
-    "",
-    "Taken out or left out before it is written:",
-    ...(left.length === 0 ? ["  nothing"] : left),
-  ].join("\n");
-}
-
-function exists(path: string): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch {
-    // intentionally ignored: that nothing can be looked at there is the answer
-    return false;
-  }
-}
-
-function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    // intentionally ignored: what cannot be looked at is no folder to write in
-    return false;
-  }
 }
 
 const SIGN: Readonly<Record<State, string>> = { ok: "✓", limited: "!", missing: "✗" };

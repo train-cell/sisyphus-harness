@@ -32,7 +32,7 @@ export interface Shelved {
   readonly waiting: Version | null;
   /** The highest number that the store has, also of a version that the person did not want. The next one comes after it. */
   readonly highest?: string;
-  /** The text that is in place, when a person has written over it by hand. Then it is theirs, like a file of their own. */
+  /** The text that is in place, when a person has written over it by hand or has locked it. Then it is theirs, like a file of their own. */
   readonly edited?: OwnFile;
 }
 
@@ -80,10 +80,11 @@ export class StoreShelf implements Shelf {
 
   async learned(): Promise<Shelved[]> {
     const found: Shelved[] = [];
+    const locked = await this.#locked();
     for (const { artifact_id, current_sha256 } of await this.#listed()) {
       if (!artifact_id.startsWith(RULE_PREFIX) && !artifact_id.startsWith(SKILL_PREFIX)) continue;
       const shelved = await this.#shelved(artifact_id, current_sha256);
-      if (shelved !== null) found.push(shelved);
+      if (shelved !== null) found.push(this.#kept(shelved, locked));
     }
     return found;
   }
@@ -94,8 +95,8 @@ export class StoreShelf implements Shelf {
     if (desk === null || skill === null) return null;
     const opened = await desk.open(skill, this.#projectRoot);
     if (opened.source === "project") return "project";
-    const stored = await this.named(skill);
-    if (stored?.live != null) return stored;
+    const [stored, locked] = [await this.named(skill), await this.#locked()];
+    if (stored?.live != null) return this.#kept(stored, locked);
     const files = await filesBelow(opened.folder, [SKILL_FILE, ...opened.files]);
     const lessons = readLessons(files.get(LESSONS_FILE));
     // It comes with the harness, so what is in use has no version of its own.
@@ -107,7 +108,31 @@ export class StoreShelf implements Shelf {
       files,
       lessons,
     };
-    return { live, waiting: stored?.waiting ?? null };
+    return this.#kept({ live, waiting: stored?.waiting ?? null }, locked, opened.folder);
+  }
+
+  /** The parts that a person has locked (`skills lock`, or a pin on the page). */
+  async #locked(): Promise<Set<string>> {
+    const locked = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const page: MethodResults["ledger.organ_accounts"] = await this.#system.call(
+        "ledger.organ_accounts",
+        { limit: 200, cursor },
+      );
+      for (const { organ_id, pinned } of page.items) if (pinned) locked.add(organ_id);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return locked;
+  }
+
+  /** One that is locked is read like a file of the person, and no lesson goes into it. */
+  #kept(shelved: Shelved, locked: ReadonlySet<string>, folder?: string): Shelved {
+    const { live, edited } = shelved;
+    if (live === null || edited !== undefined || !locked.has(live.artifact_id)) return shelved;
+    const name = live.kind === "skill" ? SKILL_FILE : RULE_FILE;
+    const path = join(folder ?? join(this.#artifacts, live.artifact_id, "live"), name);
+    return { ...shelved, edited: { path, text: live.files.get(name)?.toString("utf8") ?? "" } };
   }
 
   async #listed(): Promise<{ artifact_id: string; current_sha256: string | null }[]> {
