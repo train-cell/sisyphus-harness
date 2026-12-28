@@ -115,7 +115,9 @@ describe("a commit of a task", () => {
         /words.*key/u,
       ],
       ["git commit --no-verify -am x", () => put("a.txt", "2\n"), /--no-verify/u],
-      ["git add ../x && git commit -m x", () => put("a.txt", "2\n"), /outside/u],
+      ["git add ../x && git commit -m x", () => put("a.txt", "2\n"), /outside of the project/u],
+      // A name with a star is a name. The person never sees which files a pattern would take.
+      ["git add 'a*' && git commit -m x", () => put("a.txt", "2\n"), /a\*/u],
       ["git add none.txt && git commit -m x", () => put("a.txt", "2\n"), /none\.txt/u],
       ["git add .env && git commit -m x", () => put(".env", "A=1\n"), /\.env.*keys/su],
       [
@@ -158,6 +160,24 @@ describe("a commit of a task", () => {
         },
         /pre-commit.*user.*terminal/su,
       ],
+      [
+        "git add -A && git commit -m x",
+        () => {
+          put("a.txt", "2\n");
+          shop.git("config", "hook.look.command", "touch ran");
+          shop.git("config", "hook.look.event", "pre-commit");
+        },
+        /settings of git.*user.*terminal/su,
+      ],
+      [
+        "git add -A && git commit -m x",
+        () => {
+          put("a.txt", "2\n");
+          const hook = shop.inProject(".git/hooks/reference-transaction");
+          writeFileSync(hook, "#!/bin/sh\ntouch ran\n", { mode: 0o755 });
+        },
+        /reference-transaction.*terminal/su,
+      ],
     ];
     for (const [command, prepare, told] of cases) {
       const server = await scene(command);
@@ -180,7 +200,16 @@ describe("a commit of a task", () => {
     };
     await run(sits([ASKS, changed]));
     expect(git("rev-parse", "HEAD")).toBe(before);
-    expect(heard(server)).toMatch(/changed since/u);
+    expect(heard(server)).toMatch(/files have changed since/u);
+    const other = await scene("git add -A && git commit -m x");
+    put("a.txt", "δύο\n");
+    const committed = () => {
+      shop.git("commit", "--quiet", "--allow-empty", "-m", "by the person");
+      return "y";
+    };
+    await run(sits([ASKS, committed]));
+    expect(git("log", "-1", "--format=%s")).toBe("by the person");
+    expect(heard(other)).toMatch(/main has changed since/u);
   });
 
   it("asks nobody when a rule of the person allows it, and a rule that forbids it holds", async () => {
@@ -241,11 +270,25 @@ describe("a commit of a task", () => {
     expect(git("rev-parse", "HEAD")).toBe(before);
   });
 
+  it("takes a file with keys out of git, which is no reason to refuse", async () => {
+    await scene("git add -A && git commit -m 'without the keys'");
+    put(".env", "A=1\n");
+    shop.git("add", "-f", ".env");
+    shop.git("commit", "--quiet", "-m", "by mistake");
+    rmSync(shop.inProject(".env"));
+    await run();
+    expect(git("show", "--format=%s", "--name-status")).toBe("without the keys\n\nD\t.env");
+  });
+
   it("counts the names from the folder of the command", async () => {
     await shop.scene([
       calls(
         call("c1", "bash"),
-        args({ command: "git add x.txt ../y.txt && git commit -m part", folder: "lib/inner" }),
+        args({
+          command: "git add x.txt ../y.txt && git commit -m part",
+          folder: "lib/inner",
+          background: true,
+        }),
       ),
       says(text("Τέλος.")),
     ]);
@@ -301,5 +344,14 @@ describe("a commit of a task", () => {
     await run(sits());
     expect(heard(server)).toMatch(/filter/u);
     expect(git("status", "--porcelain", "ran")).toBe("");
+    // This one says no to nothing, and git would start it at each `add`.
+    await scene("git add -A && git commit -m quiet");
+    put("a.txt", "δύο\n");
+    const hook = shop.inProject(".git/hooks/post-index-change");
+    writeFileSync(hook, "#!/bin/sh\ntouch ran\n", { mode: 0o755 });
+    await run();
+    rmSync(hook);
+    expect(git("log", "-1", "--format=%s")).toBe("quiet");
+    expect(git("status", "--porcelain")).toBe("");
   });
 });

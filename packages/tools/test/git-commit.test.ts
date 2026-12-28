@@ -1,6 +1,6 @@
 /** Which command is a commit that the harness makes itself, and which one is not. Nothing is run here. */
 import { describe, expect, it } from "vitest";
-import { plainCommit } from "../src/core/git-commit.ts";
+import { askedCommit, plainCommit } from "../src/core/git-commit.ts";
 
 const plan = (command: string) => {
   const found = plainCommit(command);
@@ -69,5 +69,18 @@ describe("a command that commits", () => {
       "./commit.sh",
     ])
       expect([other, plainCommit(other)]).toEqual([other, null]);
+  });
+
+  it("is asked about with every name, and beyond sixty with their number, as one word that a shell reads", () => {
+    const look = {
+      plan: { adds: [], message: "It's one" },
+      ...{ folder: null, branch: "main", head: null, moves: 0, notStarted: [] },
+      ...{ tree: "1a2b3c4d5e6f7a8b", added: 62, removed: 0 },
+    };
+    const files = Array.from({ length: 62 }, (_none, at) => ({ how: "A", path: `f${at}.txt` }));
+    const few = askedCommit({ ...look, files: files.slice(0, 60) });
+    expect(few).toMatch(/^git commit -m 'It'\\''s one' # on main, the first commit, move 1, /u);
+    expect(few).toMatch(/tree 1a2b3c4d5e6f: A f0\.txt, .*A f59\.txt$/u);
+    expect(askedCommit({ ...look, files })).toMatch(/A f59\.txt, and 2 more$/u);
   });
 });

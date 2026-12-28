@@ -229,7 +229,8 @@ export function commitsThrough(bash: Tool, hands: CommitHands): Tool {
   return {
     ...bash,
     async asks(values: Values, context: CallContext) {
-      const found = values.background === true ? null : plainCommit(String(values.command));
+      // Also when it was asked for in the background: it takes a moment, and nobody has to look for its end.
+      const found = plainCommit(String(values.command));
       if (found === null) return bash.asks(values, context);
       if ("why" in found) throw refusedCommit(found.why);
       const folder = typeof values.folder === "string" ? values.folder : null;

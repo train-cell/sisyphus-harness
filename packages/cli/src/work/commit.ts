@@ -125,7 +125,11 @@ export class GitCommits implements CommitHands {
     // Only when the branch still is where it was: whoever has committed meanwhile loses nothing.
     const from = head ?? "0".repeat(id.length);
     const said = head === null ? "commit (initial)" : "commit";
-    await git(["update-ref", "-m", `${said}: ${title}`, `refs/heads/${branch}`, id, from]);
+    try {
+      await git(["update-ref", "-m", `${said}: ${title}`, `refs/heads/${branch}`, id, from]);
+    } catch (error) {
+      throw refusedCommit(`${branch} was not moved, so nothing was committed: ${saidBy(error)}`);
+    }
     return id;
   }
 
