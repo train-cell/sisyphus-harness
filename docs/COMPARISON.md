@@ -15,7 +15,7 @@ change every week. No program was measured against another one here, so nothing 
   work with a model on your own computer or in Greek, and when a program that improves itself should have to prove it first.
 
 **In numbers.** The features of the others, as their pages and release notes tell them, fill 584 rows, and one feature can stand in the rows of several programs. On 2026-12-28 Sisyphus had
-436 of them and 74 in part; 24 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
+447 of them and 73 in part; 14 were missing, and 50 are left out on purpose ([how they were counted](#how-this-page-was-made)). That says how much of the others is here. It says nothing about how
 good it is, and for how long the others have had it.
 
 ## What the others do better
@@ -97,6 +97,9 @@ good it is, and for how long the others have had it.
 | Memory | notes in files that you can edit. A run reads them once you switch that on, and what a model wants to remember waits for your yes ([MEMORY](guides/MEMORY.md)) | [Claude Code](https://code.claude.com/docs/en/memory.md), [Hermes](https://hermesagent.com/docs/user-guide/features/memory) |
 | Skills | the open `SKILL.md` format ([SKILLS](guides/SKILLS.md)) | [Claude Code](https://code.claude.com/docs/en/skills.md), [Codex](https://learn.chatgpt.com/docs/build-skills.md), [Hermes](https://hermesagent.com/docs/user-guide/features/skills) |
 | Servers of tools (MCP) | as a client and as a server, with a sign-in in the browser ([MCP](guides/MCP.md)). It speaks the revision of 2025-11-25 | [Claude Code](https://code.claude.com/docs/en/mcp.md), [OpenCode](https://opencode.ai/docs/mcp-servers). Pi already speaks [the one of 2026-07-28](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/CHANGELOG.md) |
+| Helpers that a file describes | `config/agents/NAME.md`, and `@NAME` in a task. One of a project works after your yes to its text | [Claude Code](https://code.claude.com/docs/en/sub-agents.md) |
+| A list of steps that the model keeps | `tools.steps`, off until you switch it on | [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/todos.md) |
+| How far a long call to a server is | on the screen, in the output and on the page | [Codex](https://github.com/openai/codex/releases/tag/rust-v0.180.0) |
 | Several calls in one script | `tools.code_mode`, off until you switch it on | [Claude Code](https://code.claude.com/docs/en/code-mode.md), as an experiment |
 | Definitions, references, errors after an edit | an index of its own, and language servers that you have | [Claude Code](https://code.claude.com/docs/en/plugins/code-intelligence.md), [Hermes](https://hermesagent.com/docs/user-guide/features/lsp) |
 | A map of the whole project in each request | not here: the index answers when it is asked | [Aider](https://aider.chat/docs/repomap.html) |
@@ -106,6 +109,8 @@ good it is, and for how long the others have had it.
 | What | Here | Others, for example |
 | --- | --- | --- |
 | Screen reader | `--reader`, with the interface and every command. Nobody has tried it with a real one | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) |
+| A picture from the clipboard | `/paste`, for a model that sees | [Claude Code](https://code.claude.com/docs/en/interactive-mode.md) |
+| A link that opens a conversation | `/s/ID` in the Studio, and a link for the desktop app. It shows and does nothing else | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) |
 | Page in the browser | the Studio, on this computer only ([STUDIO](guides/STUDIO.md)) | [OpenCode](https://opencode.ai/docs/cli/web) |
 | Desktop app | for macOS, built by you and not signed ([DESKTOP](guides/DESKTOP.md)) | [Claude Code](https://code.claude.com/docs/en/desktop.md), [Codex](https://learn.chatgpt.com/docs/app.md), [Hermes](https://hermesagent.com/docs/user-guide/desktop) |
 | Inside an editor | over the Agent Client Protocol, with the open file, also when it is not saved | [OpenCode](https://opencode.ai/docs/cli/acp), [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.2.0) |
@@ -137,16 +142,12 @@ These were looked at and left out, because each breaks a rule of this project ([
 Nothing in this list is against a rule of this project. It is not built.
 
 - **Bedrock, Vertex and Foundry**, acting on a page in the browser, a rule about one value of a server's tool, and the newest revision of MCP: all of them stand above.
-- **Helpers that a file describes**, as Claude Code [has them](https://code.claude.com/docs/en/sub-agents.md), **a link that opens a conversation**, and **a short list of steps** that the model
-  keeps for itself, as in [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/todos.md).
 - **Several keys for one provider**, so that the next one takes over when one is at its limit. Hermes has [pools of keys](https://hermesagent.com/docs/user-guide/features/credential-pools).
 - **A job that only runs a command**, without a model. Hermes has [such jobs](https://hermesagent.com/docs/guides/cron-script-only). Here a job is a task or a reminder.
-- **How far a long call to a server of tools is.** Codex [shows it](https://github.com/openai/codex/releases/tag/rust-v0.180.0).
 - **Pictures in the terminal.** Crush [draws them](https://github.com/charmbracelet/crush/releases/tag/v1.1.0). Here you see a line with the name, and the page shows the picture.
 - **Diagrams in the terminal.** Pi [draws them](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/CHANGELOG.md). Here only the page does.
 - **An image for Docker** with the program in it. Hermes [has one](https://hermesagent.com/docs/user-guide/docker).
 - **An answer to one chosen message** of before. `/fork --turn N` goes on from there instead.
-- **A picture from the clipboard.** Claude Code [takes it into the message](https://code.claude.com/docs/en/interactive-mode.md). Here you name the file with `@`.
 - **Sound and video as something to read.** OpenCode [reads them](https://github.com/anomalyco/opencode/releases/tag/v2.4.6) with the models of Google.
 
 ## What nobody has tried here
