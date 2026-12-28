@@ -19,6 +19,9 @@ drift      compares all live parts together with the last good state, when the k
 radar      reads the public release feeds that are due today, and keeps idea cards of their news
 ideas      shows the idea cards. They are text of strangers, and nothing in them is ever run
 no-idea    closes a card with your reason, so that the idea does not come again
+skills     one look of the curator at the skills that nobody uses
+notes      proposes to the person what the notes say twice. Both write what came of it down, below
+           the night that `--night` names
 homeostasis  the 30-day account of each plugin, and what the rules decide (`accounts`, `review`)
 overlay      the local branch with the person's own changes (`status`, `begin`, `take`, `drop`)
 
@@ -55,6 +58,7 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.homeostasis.cli import main as homeostasis_main
 from harness_evolve.night import NO_HANDS, Night, hands_in
+from harness_evolve.night.curate import NOTES, SKILLS, look_at_skills, tidy_notes
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -81,6 +85,9 @@ from harness_evolve.suites import OPEN_SUITE, ROOT
 # These let others work in the arena.
 TRIES: Final = ("reproduce", "propose", "core", "prove", "drift", "flags")
 NIGHT: Final = "night"
+# What the curator does in a night. Each writes what came of it below the name of the night.
+OF_THE_CURATOR: Final = {SKILLS: look_at_skills, NOTES: tidy_notes}
+OF_WHICH_NIGHT: Final = "the day it belongs to, as 2026-12-27"
 OF_A_CASE: Final = ("reproduce", "propose", "core")
 # The program changes its own code only in a checkout of it, so these need one. Without it, they
 # say so before the kernel is asked, and not after a whole reproduction (M8.1-R38).
@@ -105,7 +112,7 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
     commands = options.add_subparsers(dest="command", required=True)
     others = ("observe", "cases", "rank", "learned", "rollout", "bundle")
     of_the_radar = ("radar", "ideas", "no-idea")
-    for name in (*others, *of_the_radar, *TRIES):
+    for name in (*others, *of_the_radar, *OF_THE_CURATOR, *TRIES):
         command = commands.add_parser(name)
         command.add_argument("--app-home", type=Path, required=True)
         if name == "prove":
@@ -118,6 +125,8 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
             )
         elif name == "bundle":
             command.add_argument("--candidate", required=True)
+        elif name in OF_THE_CURATOR:
+            command.add_argument("--night", required=True, help=OF_WHICH_NIGHT)
         elif name in OF_A_CASE:
             command.add_argument("--case", required=True)
         elif name == "ideas":
@@ -172,7 +181,7 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
 
 def _of_the_night(command: argparse.ArgumentParser) -> None:
     command.add_argument("--app-home", type=Path, required=True)
-    command.add_argument("--night", required=True, help="the day it belongs to, as 2026-12-27")
+    command.add_argument("--night", required=True, help=OF_WHICH_NIGHT)
     command.add_argument(
         "--hands",
         type=Path,
@@ -248,6 +257,8 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
         return {"place": str(place), **state_of(system, given.app_home, given.candidate)}
     if given.command == NIGHT:
         return _night(system, given)
+    if given.command in OF_THE_CURATOR:
+        return OF_THE_CURATOR[given.command](system, given.app_home, clock, given.night)
     if given.command == "rollout":
         return [asdict(step) for step in Way(system, given.app_home, clock).go()]
     if given.command == "drift":

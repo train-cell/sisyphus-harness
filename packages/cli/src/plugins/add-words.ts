@@ -10,6 +10,7 @@ import type { Language } from "../history/language.ts";
 import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { repeatIn } from "./repeat.ts";
+import type { From } from "./standing.ts";
 
 const run = BRAND.command;
 
@@ -45,6 +46,9 @@ const WHOLE: Readonly<Record<string, readonly [string, string]>> = {
 const withRights = (rights: unknown): string =>
   typeof rights === "string" ? ` --rights ${rights === "" ? '""' : everySignInALine(rights)}` : "";
 
+const copyOf = ({ address, commit }: From): string =>
+  `${run} plugin get ${address} --at ${commit} --to FOLDER`;
+
 const EN = {
   said: repeatIn("en"),
   noFolder: (folder: string) => `there is no folder ${folder}`,
@@ -75,7 +79,12 @@ const EN = {
   gone: (right: string) => `- it does not name this any more: ${right}`,
   other: (what: "owner" | "kind" | "ring", was: string, is: string) =>
     `* its ${what} is ${is}, and it was ${was}`,
-  wayOut: (id: string) =>
+  otherFiles: (id: string, names: string) =>
+    [
+      `The gate takes a new version of ${id} only with the same tools and the same tests, and this one has others: ${names}. Another tool, or other words about one, are something that you allow anew.`,
+      EN.wayOut(id),
+    ].join("\n"),
+  wayOut: (id: string): string =>
     `You can add it as a new part, and then you are asked about all of its rights: put the old one away with \`${run} plugin off ${id}\`, give the new one another ID (organ_id in its organ.json), and add it again. Nothing is stored.`,
   fewer: (rights: string) =>
     `Or allow only the rights that the old one has: --rights ${rights === "" ? '""' : rights}`,
@@ -102,9 +111,13 @@ const EN = {
   unchanged: "nothing was added. Nothing is stored",
   nobody:
     "nobody can be asked here: only you can say yes to a plugin of somebody else, at a terminal. Nothing is stored",
-  stored: (id: string, change: string, rights: unknown) =>
+  from: "from",
+  fromCommit: ({ address, commit }: From) => `${address}, commit ${commit}`,
+  /** `from`: its files are gone again, so whoever wants to try it takes a copy that stays. */
+  stored: (id: string, change: string, rights: unknown, from: From | null) =>
     [
       `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use. It comes into use only when it has won a trial and you have said yes to it, and nothing begins that trial yet, so for now it only waits.`,
+      ...(from === null ? [] : [`  get a copy:   ${copyOf(from)}`]),
       `  try it:       ${run} plugin try FOLDER "goal"${withRights(rights)}`,
       `  look at it:   ${run} evolve show ${change}`,
       `  take it back: ${run} undo ${change}`,
@@ -144,6 +157,11 @@ const EL: typeof EN = {
   gone: (right) => `- δεν ζητά πια αυτό: ${right}`,
   other: (what, was, is) =>
     `* ${{ owner: "ο κάτοχος", kind: "το είδος", ring: "το επίπεδο" }[what]} είναι ${is}, και ήταν ${was}`,
+  otherFiles: (id, names) =>
+    [
+      `Μια νέα έκδοση του ${id} περνά τον έλεγχο μόνο με τα ίδια εργαλεία και τις ίδιες δοκιμές, και αυτή έχει άλλα: ${names}. Ένα άλλο εργαλείο, ή άλλα λόγια για ένα, τα επιτρέπεις εσύ από την αρχή.`,
+      EL.wayOut(id),
+    ].join("\n"),
   wayOut: (id) =>
     `Μπορείς να το βάλεις σαν νέο πρόσθετο, και τότε θα ερωτηθείς για όλα τα δικαιώματά του: κλείσε το παλιό με \`${run} plugin off ${id}\`, δώσε στο νέο άλλο όνομα (organ_id στο organ.json του) και πρόσθεσέ το ξανά. Δεν αποθηκεύτηκε τίποτα.`,
   fewer: (rights) =>
@@ -170,9 +188,12 @@ const EL: typeof EN = {
   unchanged: "δεν μπήκε τίποτα και δεν αποθηκεύτηκε τίποτα",
   nobody:
     "εδώ δεν μπορεί να ρωτηθεί κανείς. Σε ένα ξένο πρόσθετο λες ναι μόνο εσύ, σε τερματικό. Δεν αποθηκεύτηκε τίποτα",
-  stored: (id, change, rights) =>
+  from: "από",
+  fromCommit: ({ address, commit }) => `${address}, commit ${commit}`,
+  stored: (id, change, rights, from) =>
     [
       `✓ Το ${id} πέρασε τον έλεγχο και αποθηκεύτηκε. ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα, οπότε προς το παρόν το πρόσθετο μόνο περιμένει.`,
+      ...(from === null ? [] : [`  ένα αντίγραφο: ${copyOf(from)}`]),
       `  δοκίμασέ το:  ${run} plugin try FOLDER "στόχος"${withRights(rights)}`,
       `  δες το:       ${run} evolve show ${change}`,
       `  πάρ' το πίσω: ${run} undo ${change}`,
@@ -195,6 +216,8 @@ export interface Shown {
   readonly license: string;
   /** The names of the rights that the owner allows. */
   readonly allowed: readonly string[];
+  /** The address that it was fetched from. */
+  readonly from?: From | null;
   /** The version that is in use, or null when none is. */
   readonly live: OrganManifest | null;
   /** The columns of the terminal. */
@@ -218,12 +241,13 @@ export function shownText(words: AddWords, fact: Shown): string {
 /** What the plugin says of itself, each fact in a line of its own. */
 export function factLines(
   words: AddWords,
-  { manifest, pin, license, live, width }: Omit<Shown, "allowed">,
+  { manifest, pin, license, live, width, from = null }: Omit<Shown, "allowed">,
 ): string[] {
   const version =
     live === null ? manifest.version : `${manifest.version}, ${words.inPlaceOf(live.version)}`;
   return (
     [
+      ...(from === null ? [] : [[words.from, words.fromCommit(from)] as const]),
       [words.owner, manifest.owner],
       [words.purpose, words.said(manifest.purpose)],
       [words.kind, manifest.kind],

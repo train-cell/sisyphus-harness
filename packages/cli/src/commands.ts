@@ -64,10 +64,13 @@ import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
   pluginAdd,
   pluginBundle,
+  pluginGet,
   pluginLook,
   pluginOff,
   pluginOn,
   pluginTry,
+  pluginUpdate,
+  pluginUpdates,
 } from "./commands/plugin.ts";
 import { report } from "./commands/report.ts";
 import { resume } from "./commands/resume.ts";
@@ -88,7 +91,14 @@ import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
-import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.ts";
+import {
+  skills,
+  skillsArchive,
+  skillsList,
+  skillsLock,
+  skillsRestore,
+  skillsUnlock,
+} from "./commands/skills.ts";
 import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -144,6 +154,9 @@ export const COMMANDS: readonly Command[] = [
   hooksApprove,
   hooksWithdraw,
   pluginLook,
+  pluginGet,
+  pluginUpdates,
+  pluginUpdate,
   pluginTry,
   pluginAdd,
   pluginBundle,
@@ -240,6 +253,8 @@ export const COMMANDS: readonly Command[] = [
   skillsList,
   skillsLock,
   skillsUnlock,
+  skillsArchive,
+  skillsRestore,
   config,
   configSet,
   configExport,

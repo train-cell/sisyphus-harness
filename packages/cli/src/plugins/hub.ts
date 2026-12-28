@@ -5,7 +5,7 @@
  */
 import { lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { OrganError } from "@harness/organ-sdk";
+import { OrganError, type Plugin } from "@harness/organ-sdk";
 import {
   isAddress,
   type Listed,
@@ -28,7 +28,7 @@ import { ROOT } from "../trials/python.ts";
 import { type AddWords, addWords, aFact, factLines, grantText, rightLines } from "./add-words.ts";
 import { concernLines, concernText, type HubWords, hubWords } from "./hub-words.ts";
 import { withoutOrders } from "./repeat.ts";
-import { type InTheStore, inTheStore, type Standing, standingIn } from "./standing.ts";
+import { type From, type InTheStore, inTheStore, type Standing, standingIn } from "./standing.ts";
 import { textWords } from "./text-words.ts";
 import {
   copiesWithdrawn,
@@ -44,15 +44,34 @@ import { isFolder, isKeptName } from "./version.ts";
 type System = Pick<KernelClient, "call">;
 
 export async function lookInto(invocation: Invocation): Promise<ExitCode> {
-  const { given, io, output, kernel, look } = invocation;
-  const [words, adding] = [hubWords(languageOf(io.env)), addWords(languageOf(io.env))];
-  const own = textWords(languageOf(io.env));
+  const { given, io } = invocation;
   const [typed = "", said] = given.places;
   // A keyboard, or a name copied from a folder, can write the letters of a Greek name in two pieces.
   const name = said?.normalize("NFC");
-  const folder = resolve(io.cwd, typed);
+  return lookIntoPlace(invocation, { typed, name, folder: resolve(io.cwd, typed) });
+}
+
+export interface PlaceToLook {
+  /** As the person has written it. */
+  readonly typed: string;
+  readonly folder: string;
+  readonly name: string | undefined;
+  /** What to do next, when it is another thing than usual. */
+  readonly next?: string;
+  /** The address that the folder was fetched from. The folder itself is gone afterwards. */
+  readonly from?: From;
+}
+
+export async function lookIntoPlace(
+  invocation: Invocation,
+  { typed, folder, name, next, from }: PlaceToLook,
+): Promise<ExitCode> {
+  const { io, output, kernel, look } = invocation;
+  const [words, adding] = [hubWords(languageOf(io.env)), addWords(languageOf(io.env))];
+  const own = textWords(languageOf(io.env));
+  const where = from === undefined ? { place: folder } : { place: from.address, from };
   const refuse = (code: string, text: string): ExitCode => {
-    output.result({ refused: code, place: folder }, () => look.warn(text));
+    output.result({ refused: code, ...where }, () => look.warn(text));
     return EXIT.invalidRequest;
   };
   const no = await whyNoPlace(words, adding, typed, folder, kernel.appHome);
@@ -86,7 +105,7 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
 
   output.result(
     {
-      place: folder,
+      ...where,
       has_index: place.index !== null,
       ...withoutOrders({
         ...{ concerns: place.concerns, plugins: found.map(factsOf), withdrawn_in_use: used },
@@ -116,7 +135,7 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
           look.warn(everySignInALine(own.withdrawnCopy(at, is_this_one))),
           aFact(words.whyWithdrawn(why), look.width),
         ]),
-        ...(isOne ? [] : ["", words.noProof, words.lookNext]),
+        ...(isOne ? [] : ["", words.noProof, next ?? words.lookNext]),
       ].join("\n"),
   );
   return isOne && !found.every((one) => canCome(adding, one)) ? EXIT.failedCheck : EXIT.success;
@@ -339,15 +358,28 @@ export function chosenIn(
   folder: string,
   name: string,
   store: InTheStore,
-): Seen & { readonly listed: Listed; readonly plugin: NonNullable<Seen["plugin"]> } {
+): Seen & { readonly listed: Listed; readonly plugin: Plugin } {
   const place = openPlace(folder);
   const seen = lookAt(place, name, namesLike(place.index?.plugins ?? [], store));
-  const { listed, plugin, stopped, withdrawn } = seen;
+  const plugin = whatCame(words, seen);
+  if (seen.listed === null) throw new TypeError("a plugin with a name was not listed");
+  return { ...seen, listed: seen.listed, plugin };
+}
+
+/** The same for whoever knows the ID and not whether the place has an index: without one it is the plugin itself. */
+export function pluginIn(words: HubWords, folder: string, id: string, store: InTheStore): Plugin {
+  const place = openPlace(folder);
+  if (place.index !== null) return chosenIn(words, folder, id, store).plugin;
+  const [seen] = lookThrough(place, namesLike([], store));
+  if (seen === undefined) throw new TypeError("a place without an index was not looked at");
+  return whatCame(words, seen);
+}
+
+function whatCame(words: HubWords, { plugin, stopped, withdrawn }: Seen): Plugin {
   if (stopped !== null) {
     const why = withdrawn === null ? "" : `; ${words.whyWithdrawn(withdrawn.why)}`;
     throw new OrganError(stopped.code, `${words.step(stopped.step)}: ${stopped.detail}${why}`);
   }
-  if (listed === null || plugin === null)
-    throw new TypeError("a plugin that did not end was not read");
-  return { ...seen, listed, plugin };
+  if (plugin === null) throw new TypeError("a plugin that did not end was not read");
+  return plugin;
 }

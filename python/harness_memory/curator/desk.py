@@ -141,7 +141,7 @@ class Desk:
     # What a schedule starts
 
     def review_skills(self) -> Json:
-        return self._changed(asdict(self._curator.review(datetime.now(UTC))))
+        return self._changed(asdict(self._curator.look(datetime.now(UTC))))
 
     def consolidate(self, project: str) -> Json:
         return asdict(self._consolidator.run(project))

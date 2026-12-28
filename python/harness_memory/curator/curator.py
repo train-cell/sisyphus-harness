@@ -7,7 +7,8 @@
 A stale skill is no longer named in the prompt. An archived one cannot be used until it is restored,
 with the same bytes. Nothing is ever deleted. What the person pinned and what a scheduled job uses
 stays as it is. A review never takes two steps at once, so a clock that jumps, or a machine that was
-off for two months, puts nothing away in one go.
+off for two months, puts nothing away in one go. As long as nobody has counted for all these days
+what tasks use, no skill is called unused (`counted.py`).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from harness_protocol.client import KernelError
 from harness_memory.curator import alike
 from harness_memory.curator.catalog import Catalog
 from harness_memory.curator.choose import Chooser
+from harness_memory.curator.counted import ACCOUNT, Uncounted, why_uncounted
 from harness_memory.curator.jobs import Jobs, of_jobs
 from harness_memory.curator.shelf import INSTALLED, Problem, Shelf, Sources, pages
 from harness_memory.curator.skill import Skill
@@ -32,7 +34,6 @@ from harness_memory.vault.times import text_of
 
 STALE_AFTER: Final = timedelta(days=14)
 AWAY_AFTER: Final = timedelta(days=30)
-ACCOUNT: Final = timedelta(days=30)
 # A job may run once a year, and what it used then it needs again.
 OF_A_JOB: Final = timedelta(days=400)
 # Two clocks may differ by a little. More than this is a clock that jumped.
@@ -52,6 +53,8 @@ class Step:
     before: str
     now: str
     reason: str
+    # The curator did it by itself, because nobody has used the skill.
+    is_unused: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +100,8 @@ class Review:
     steps: list[Step] = field(default_factory=list)
     proposals: list[Proposal] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    # Why no skill was called unused in this look, or None.
+    uncounted: Uncounted | None = None
 
 
 class Curator:
@@ -127,7 +132,11 @@ class Curator:
 
     # The review
 
-    def review(self, now: datetime) -> Review:
+    def look(self, now: datetime) -> Review:
+        """The review for whoever does not know whether the use of skills is counted."""
+        return self.review(now, why_uncounted(self._system, now))
+
+    def review(self, now: datetime, uncounted: Uncounted | None = None) -> Review:
         """One look at every skill. Called again at once it changes nothing."""
         shelf = self._sources.read()
         accounts, away = self.accounts(), self.put_away()
@@ -138,7 +147,7 @@ class Curator:
         }
         jobs = of_jobs(self._system)
         for_jobs = self._for_jobs(jobs, Catalog(shelf, accounts, away), now)
-        done = Review(problems=list(shelf.problems))
+        done = Review(problems=list(shelf.problems), uncounted=uncounted)
         if jobs.problem:
             done.problems.append(
                 Problem("scheduled jobs", "ERR_SKILL_JOBS", f"nothing is put away: {jobs.problem}")
@@ -153,7 +162,9 @@ class Curator:
             by_job = (
                 bool(use.get("last_used_by_cron_utc")) or jobs.use(skill) or skill.id in for_jobs
             )
-            state, reason = _next(old, use, facts.version, now, is_kept=by_job)
+            state, reason = _next(
+                old, use, facts.version, now, is_kept=by_job, is_counted=uncounted is None
+            )
             if state == "archived" and old is not None and old["state"] != "archived":
                 wall = jobs.problem or self._put_away(skill, facts, may_put_away)
                 if wall:
@@ -162,11 +173,12 @@ class Curator:
                         done.proposals.append(Proposal("archive", [skill.id], f"{reason}; {wall}"))
             stored = self._write(skill, facts, old, use, state, now)
             if old is not None and old["state"] != stored["state"]:
-                done.steps.append(Step(skill.id, old["state"], stored["state"], reason))
+                is_unused = stored["state"] in ("stale", "archived")
+                done.steps.append(Step(skill.id, old["state"], stored["state"], reason, is_unused))
             done.accounts.append(_shown(skill, stored, use))
         for skill_id in sorted(away):
             self._note_away(accounts.get(skill_id), away[skill_id], now, done)
-        done.proposals += self._twins(shelf, usage)
+        done.proposals += self._twins(shelf, None if uncounted else usage)
         return done
 
     def _for_jobs(self, jobs: Jobs, catalog: Catalog, now: datetime) -> set[str]:
@@ -261,9 +273,10 @@ class Curator:
         stored: Json = self._system.call("ledger.record_organ", report)
         return stored
 
-    def _twins(self, shelf: Shelf, usage: dict[str, Json]) -> list[Proposal]:
+    def _twins(self, shelf: Shelf, usage: dict[str, Json] | None) -> list[Proposal]:
         """Skills that say nearly the same. Which one stays is a change like any other, so it goes
-        through the gate. One that its person has pinned stays as it is."""
+        through the gate. One that its person has pinned stays as it is. `usage` is None when nobody
+        knows it."""
         words = Words(self._system)
         accounts = self.accounts()
         read = words.of([f"{skill.description}\n{skill.body}" for skill in shelf.skills])
@@ -272,15 +285,11 @@ class Curator:
             both = [shelf.skills[pair.one], shelf.skills[pair.other]]
             if any(accounts.get(skill.id, {}).get("pinned") for skill in both):
                 continue
-            used = " and ".join(str(usage.get(skill.id, {}).get("uses", 0)) for skill in both)
-            found.append(
-                Proposal(
-                    "merge",
-                    [skill.id for skill in both],
-                    f"{pair.likeness:.0%} of what they say is the same; used {used} times in 30"
-                    " days",
-                )
-            )
+            reason = f"{pair.likeness:.0%} of what they say is the same"
+            if usage is not None:
+                used = " and ".join(str(usage.get(skill.id, {}).get("uses", 0)) for skill in both)
+                reason += f"; used {used} times in 30 days"
+            found.append(Proposal("merge", [skill.id for skill in both], reason))
         return found
 
     # What a person decides
@@ -291,7 +300,7 @@ class Curator:
         if self._owner is None:
             raise MemoryFailure("ERR_APPROVAL_REQUIRED", "a person decides this, and none is here")
         if skill_id not in self.accounts():
-            self.review(now)
+            self.look(now)
         account: Json = self._owner.call(
             "ledger.pin_organ", {"organ_id": skill_id, "pinned": pinned}
         )
@@ -304,7 +313,7 @@ class Curator:
         if self._owner is None:
             raise MemoryFailure("ERR_APPROVAL_REQUIRED", "a person decides this, and none is here")
         if skill_id not in self.accounts():
-            self.review(now)
+            self.look(now)
         old = self._account(skill_id)
         if old["pinned"]:
             raise MemoryFailure("ERR_SKILL_PINNED", f"{skill_id} is pinned; let it go first")
@@ -342,9 +351,9 @@ def _is_away(account: Json) -> bool:
 
 
 def _next(
-    old: Json | None, use: Json, version: str, now: datetime, *, is_kept: bool
+    old: Json | None, use: Json, version: str, now: datetime, *, is_kept: bool, is_counted: bool
 ) -> tuple[str, str]:
-    """The state that follows from the account, and why."""
+    """The state that follows from the account, and why. Without a count nobody is idle."""
     if old is None:
         return "active", "it is new here"
     state = str(old["state"])
@@ -364,6 +373,8 @@ def _next(
     last = use.get("last_used_utc") or ""
     if state == "stale" and last > since:
         return "active", "it was used again"
+    if not is_counted:
+        return state, ""
     idle = now - _moment(max(since, last or since, old["last_used_utc"] or since))
     if state == "active" and idle >= STALE_AFTER:
         return "stale", f"nobody used it for {idle.days} days"
