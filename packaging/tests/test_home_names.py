@@ -5,6 +5,7 @@ new part cannot leave its folder behind and call it one of the person."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -12,18 +13,19 @@ from contents import ROOT, manifest
 
 ASKS = """
 import { STORAGE_ROWS } from "./packages/cli/src/work/storage.ts";
-import { pluginFolder } from "./packages/gateways/src/whatsapp/paths.ts";
 import { OWN } from "./packages/importers/src/home.ts";
 const top = (path) => path.split("/")[0];
 console.log(JSON.stringify({
   storage: STORAGE_ROWS.map(({ path }) => top(path)),
-  gateways: top(pluginFolder("/").slice(1)),
   own: Object.values(OWN).map(top),
 }));
 """
+# How the code of each language names something at the top of the home.
+IN_TYPESCRIPT = re.compile(r'\b(?:join|resolve)\(\s*(?:\w+\.)*appHome,\s*"([^"/]+)')
+IN_PYTHON = re.compile(r'\b_?app_home\s*/\s*"([^"/]+)')
 
 
-def test_the_removal_knows_every_folder_that_the_program_makes() -> None:
+def test_the_removal_knows_what_the_page_of_the_files_names() -> None:
     node = shutil.which("node")
     assert node is not None
     done = subprocess.run(
@@ -40,5 +42,19 @@ def test_the_removal_knows_every_folder_that_the_program_makes() -> None:
     assert persons == {"instructions", "skills", "commands", "profiles"}
     ours = set(manifest()["home"]["names"])
     assert len(said["storage"]) > 20
-    assert {*said["storage"], said["gateways"]} - persons - ours == set()
+    assert set(said["storage"]) - persons - ours == set()
     assert ours & persons == set()
+
+
+def test_the_removal_knows_every_folder_that_the_code_names() -> None:
+    named: dict[str, str] = {}
+    for pattern, says in (("packages/*/src/**/*.ts", IN_TYPESCRIPT), ("python/**/*.py", IN_PYTHON)):
+        for path in ROOT.glob(pattern):
+            inside = path.relative_to(ROOT).as_posix()
+            if inside.startswith("python/tests/"):
+                continue
+            for name in says.findall(path.read_text(encoding="utf-8")):
+                named.setdefault(name, inside)
+    assert {"config", "state", "evals"} <= named.keys() and len(named) > 12
+    ours = set(manifest()["home"]["names"])
+    assert {name: path for name, path in named.items() if name not in ours} == {}
