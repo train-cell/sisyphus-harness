@@ -94,8 +94,8 @@ function writeIn(fields: Fields): SiteModelsWrite {
     (entry): SiteProviderWrite => {
       const provider = objectOf(entry, "a provider");
       const dialect = provider.dialect;
-      if (dialect !== "openai" && dialect !== "anthropic")
-        throw badRequest("dialect has to be openai or anthropic");
+      if (dialect !== "openai" && dialect !== "openai-responses" && dialect !== "anthropic")
+        throw badRequest('dialect has to be "openai", "openai-responses" or "anthropic"');
       const models = listOf(provider.models, "models", MOST_MODELS).map((model) => {
         const row = objectOf(model, "a model");
         return {

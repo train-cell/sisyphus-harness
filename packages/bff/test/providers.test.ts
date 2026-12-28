@@ -134,6 +134,31 @@ describe("the setup of the person through the site port", () => {
     expect([stale.status, codeOf(stale)]).toEqual([409, "ERR_STALE_BASE"]);
   });
 
+  // The second form of OpenAI is a form of its own, so the
+  // page can set it up and read it back, and nothing else is a form.
+  it("sets up the second form of OpenAI, reads it back, and refuses another name for a form", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, site: homeStandIn() } });
+    const browser = await Browser.signIn(server, ALL);
+    const responses = { ...labProvider, id: "lab-responses", dialect: "openai-responses" };
+    const put = await browser.change("PUT", "/providers", {
+      command_id: "providers-form-0001",
+      expected_revision: null,
+      default: null,
+      providers: [responses],
+    });
+    expect(put.status).toBe(200);
+    const read = await browser.read<{ providers: { dialect: string }[] }>("/providers");
+    expect(read.providers.map(({ dialect }) => dialect)).toEqual(["openai-responses"]);
+    const other = await browser.change("PUT", "/providers", {
+      command_id: "providers-form-0002",
+      expected_revision: null,
+      default: null,
+      providers: [{ ...labProvider, dialect: "openai-response" }],
+    });
+    expect(other.status).toBe(400);
+    expect(other.text).toContain("openai-responses");
+  });
+
   it("refuses a default that is not in the file, and a field that is not known", async () => {
     const server = await lab.serve({ ports: { ...lab.ports, site: homeStandIn() } });
     const browser = await Browser.signIn(server, ALL);

@@ -41,7 +41,7 @@ export interface SiteModelView {
 /** One provider, as the page reads it. `secret` is the NAME of its key, never the value. */
 export interface SiteProviderView {
   readonly id: string;
-  readonly dialect: "openai" | "anthropic";
+  readonly dialect: "openai" | "openai-responses" | "anthropic";
   readonly base_url: string;
   readonly secret: string | null;
   readonly models: readonly SiteModelView[];
@@ -58,7 +58,7 @@ export interface SiteModels {
 
 export interface SiteProviderWrite {
   readonly id: string;
-  readonly dialect: "openai" | "anthropic";
+  readonly dialect: "openai" | "openai-responses" | "anthropic";
   readonly base_url: string;
   readonly secret: string | null;
   readonly models: readonly {
