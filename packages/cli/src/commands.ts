@@ -9,6 +9,7 @@ import { cancel } from "./commands/cancel.ts";
 import { changelog } from "./commands/changelog.ts";
 import { checkChanges } from "./commands/check-changes.ts";
 import { evalCompare } from "./commands/compare.ts";
+import { completion } from "./commands/completion.ts";
 import { context } from "./commands/context.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
@@ -83,6 +84,7 @@ export const COMMANDS: readonly Command[] = [
   deny,
   cancel,
   changelog,
+  completion,
   resume,
   explain,
   inspect,

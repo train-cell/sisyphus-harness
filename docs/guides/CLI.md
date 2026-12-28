@@ -153,6 +153,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
+| `completion zsh`, `completion bash`, `completion fish` | prints a script that completes the commands and their options in that shell, made from the program's own table of commands. It goes to standard output and nothing is written into your shell files. Put it where your shell reads completions: zsh: a file `_sisyphus` in a folder of `fpath` (for example `~/.zfunc`, which comes before `compinit`); bash: `~/.local/share/bash-completion/completions/sisyphus`; fish: `~/.config/fish/completions/sisyphus.fish`. Hidden commands are not in it |
 
 RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 
