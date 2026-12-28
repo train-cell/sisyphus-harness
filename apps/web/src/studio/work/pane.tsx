@@ -10,6 +10,7 @@ import { Scroller } from "../../run/activity.tsx";
 import { type Followed, useFollowed, useRunView } from "../../run/data.ts";
 import { Connection, RunTabs, useRunParts } from "../../run/run-parts.tsx";
 import { Say } from "../../run/say.tsx";
+import { goneRunOf } from "../../run/states.ts";
 import { Now, Part, Stop } from "../../run/strip.tsx";
 import type { Model } from "../../run/timeline.ts";
 import { linkTo, runPath } from "../../ui/address.ts";
@@ -112,7 +113,15 @@ function Shown({ view, followed, refetch, runs, isBox, onRun, onClose }: ShownPr
             </dl>
           </>
         }
-        foot={<Say isShort sessionId={run.session_id} isAtWork={!isOver} onBegun={onRun} />}
+        foot={
+          <Say
+            isShort
+            sessionId={run.session_id}
+            isAtWork={!isOver}
+            goneRun={goneRunOf(view)}
+            onBegun={onRun}
+          />
+        }
       >
         <p role="status" className="sr-only">
           {told !== "" && `${oneLine(title, 60)}: ${told}`}
