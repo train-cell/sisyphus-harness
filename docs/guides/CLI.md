@@ -1866,6 +1866,8 @@ process.stdout.write(JSON.stringify(answer));
 - A hook of `PreToolUse` or `SubagentStart` that crashes, answers late or answers something else counts as `deny`.
 - `SubagentStart` comes before an agent of a task begins. Its `arguments` are `run_id`, `role`, `title`, `goal`, `scope` (the places that it may change)
   and `done` (the commands that have to pass). A hook can take places away, add a command and write another goal. `SubagentStop` tells it how the agent has ended.
+- `PostToolUse` comes after a call. Its input has `result` too: `ok`, the `code` of the error, and `text`, which is the beginning and the end of what the
+  model reads. So it can count red tests, for example. Its answer changes nothing of the call, and what it says stands in `inspect RUN --turn N`.
 - `PreCompact` comes before a long conversation is shortened, and `PostCompact` after it. When the first one says `deny`, the conversation stays
   whole, the run goes on, and you see the reason. A hook that says it each time fills the window: you are told, and the model may refuse the next request.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.

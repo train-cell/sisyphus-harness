@@ -97,7 +97,8 @@ with the old one has the hook blocked, and a security hook refuses each call. Th
 - A run whose contract has no class of tools that may start a program (`shell`, `test`, `code`, `search`, `mcp`) cannot run hooks, so its
   security hooks refuse.
 - When somebody ends a run in the kernel from outside, its last hooks do not run: the kernel starts nothing for a run that has ended.
-- `PostToolUse` gets the arguments of the call and not its result, because `HookInput` has no place for it.
+- `PostToolUse` gets the arguments of the call and how it ended (`result`): whether it went well, the code of the error, and the first and the
+  last 2,000 letters of what the model reads. Its answer changes nothing of that.
 - One hook costs one start of the sandbox. Tested on macOS only.
 
 To see a run with hooks (first `cargo build -p harness-kernel`): `node packages/hooks/test/show-hooks.ts`
