@@ -1,7 +1,7 @@
 """What stands around the reader of a document. The bytes come in at one end and text goes out at
-the other. Whatever is not named here is closed: the network, every file but those of Python itself,
-writing, other programs, and the services of the system, by which a program would reach the
-clipboard, the keychain or an open window. Without such a wall no document is opened."""
+the other. Closed are the network, every file but those of Python and of the system, writing, all
+other programs and what is known of them, and the services of the system, by which a program would
+reach the clipboard, the keychain or an open window. Without such a wall no document is opened."""
 
 from __future__ import annotations
 
