@@ -777,7 +777,8 @@ sisyphus run "@reviewer look at what changed since yesterday"
 - **A helper never has more than the run.** `tools` can only take tools away (`read`, `search`, `edit`, `write`, `bash`). The mode, the limits, the
   rules and the questions are those of the run, and a helper that a model asks is paid from what the run has left.
 - `model` and `effort` count when you type no other ones. When a conversation has stayed on this computer, a helper with a model on another
-  one does not take it there: name that model with `--model` when you want that.
+  one does not take it there, also when a helper or an advisor there could be asked a question before: name that model with `--model` when you
+  want that. Before a task begins you read which helpers on other computers the model may ask, and which of them cost money.
 - `name`, `tools`, `model` and `effort` can be left out. The names of tools of other programs, such as `Read` and `Grep`, are understood. A tool that nobody
   here knows is named in the list and not given.
 

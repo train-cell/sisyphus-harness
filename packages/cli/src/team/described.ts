@@ -6,10 +6,11 @@
 import { type FoundHelper, helpersOf, Source, sameName } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { type Effort, isEffort, type TaskContract } from "@harness/runtime";
-import { UsageError } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import type { ModelsFile } from "../models/settings.ts";
+import type { Caps } from "../work/budget.ts";
 import { TOOL_KINDS } from "../work/contract.ts";
-import { chooseModel } from "../work/provider.ts";
+import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
 import type { Chosen } from "../work/route.ts";
 import { type HelperYes, readHelperYes } from "./described-yes.ts";
 
@@ -187,30 +188,66 @@ export const helperMayAsk = (
   (allowed_providers.includes(providerOf(model)) && !(isAway && local_only));
 
 /**
- * The run may send its words to the models of its helpers too. What a model of this computer reads goes to another one only when the person has
- * written that tasks may leave (`routing.local_only: false`).
+ * Who a run may ask a question of, beside its own model: the models of its helpers and the one that gives advice. Each of them is met before the
+ * run begins, because its server says whether it hands the words on to another computer. Text: why it cannot be asked.
  */
-export function withHelpers(
-  chosen: Chosen,
+export async function askable(
+  file: ModelsFile,
+  name: string,
+  signal: AbortSignal,
+): Promise<KnownModel | string> {
+  try {
+    const model = await meet(chooseModel(file, name), signal);
+    mustBeUsable(model);
+    return model;
+  } catch (error) {
+    // Whoever is asked is something more, so nobody who cannot be asked stops the task.
+    if (error instanceof NotAvailable || error instanceof UsageError) return error.message;
+    throw error;
+  }
+}
+
+export interface HelpersWanted {
+  readonly chosen: Chosen;
+  readonly file: ModelsFile;
+  /** Nothing of the task may leave this computer. */
+  readonly localOnly: boolean;
+  readonly caps: Caps;
+  readonly note: (text: string) => void;
+  readonly signal: AbortSignal;
+}
+
+/**
+ * The run may send its words to the models of its helpers too. What a model of this computer reads goes to another one only when the person has
+ * written that tasks may leave (`routing.local_only: false`). They hear before the run who that is, where it works and what it can cost.
+ */
+export async function withHelpers(
   all: readonly Described[],
-  { localOnly, routing }: { readonly localOnly: boolean } & Pick<ModelsFile, "routing">,
-): Chosen {
-  const mayLeave = !localOnly && (!chosen.model.isLocal || routing?.local_only === false);
-  const others = all.filter(
-    ({ state, model, isAway }) =>
-      state === "ready" && model !== null && model !== chosen.model.name && (mayLeave || !isAway),
-  );
-  if (others.length === 0) return chosen;
-  const { local_only, allowed_providers } = chosen.privacy;
-  return {
-    ...chosen,
-    privacy: {
-      local_only: local_only && !others.some(({ isAway }) => isAway),
-      allowed_providers: [
-        ...new Set([...allowed_providers, ...others.map(({ model }) => providerOf(model ?? ""))]),
-      ],
-    },
-  };
+  { chosen, file, localOnly, caps, note, signal }: HelpersWanted,
+): Promise<Chosen> {
+  const mayLeave = !localOnly && (!chosen.model.isLocal || file.routing?.local_only === false);
+  const others = all.filter(({ state, model }) => state === "ready" && model !== chosen.model.name);
+  let { privacy } = chosen;
+  for (const [name, helpers] of Map.groupBy(others, ({ model }) => model)) {
+    if (name === null) continue;
+    const model = await askable(file, name, signal);
+    if (typeof model === "string" || !(mayLeave || model.isLocal)) continue;
+    const { local_only, allowed_providers } = privacy;
+    privacy = {
+      local_only: local_only && model.isLocal,
+      allowed_providers: [...new Set([...allowed_providers, model.provider.id])],
+    };
+    const isPaid = model.info.price !== null && caps.max_cost_usd !== undefined;
+    if (model.isLocal && !isPaid) continue;
+    const names = helpers.map((one) => `@${one.name}`);
+    note(
+      `the model may ask ${names.join(" and ")}, who ${names.length === 1 ? "works" : "work"} with ${name}`,
+    );
+    for (const text of model.notes) note(text);
+    if (isPaid)
+      note(`${name} costs money: the whole task takes at most $${caps.max_cost_usd?.toFixed(2)}`);
+  }
+  return { ...chosen, privacy };
 }
 
 const CALLED = /^@([\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*)(?:[ \t\n]+([\s\S]*))?$/u;
@@ -243,8 +280,14 @@ export function notReady({ name, state, problem }: Described): string {
  * What a conversation holds stays on this computer until the person names another place for it. The name of a helper is no such word, because
  * nobody sees in it where its model works.
  */
-export function mustNotLeave({ name, model, isAway }: Described, isKeptHere: boolean): void {
-  if (isAway && isKeptHere)
+export async function mustNotLeave(
+  { name, model }: Described,
+  isKeptHere: boolean,
+  { file, signal }: Pick<HelpersWanted, "file" | "signal">,
+): Promise<void> {
+  if (model === null || !isKeptHere) return;
+  // Only its server knows whether a model of this computer hands the words on.
+  if (!(await meet(chooseModel(file, model), signal)).isLocal)
     throw new UsageError(
       `@${name} works with ${model}, which is on another computer, and this conversation has stayed on this one. Name the model yourself, and everything said here goes there too: --model ${model} (/model ${model} in the interface). Or give the task in a new conversation`,
     );

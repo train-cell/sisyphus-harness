@@ -129,7 +129,7 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { message, contract, grant } = found;
   const run = { messageId: message.id, text: message.text, runId: contract.run_id };
   if (grant === null || cast === null) return { ...run, job: null };
-  const { chosen, way, planner, reviewer, advisor, staysHome }: Judged = cast;
+  const { chosen, way, planner, reviewer, advisor, staysHome, asksAway }: Judged = cast;
   const helper: Described | null = by;
   await system.call("route.record", recordOfChoice(chosen, contract.run_id, 0));
   const { nodes } = await new SessionTrees(system).read(sessionId);
@@ -150,6 +150,7 @@ export async function startNext(given: Given): Promise<Next | null> {
       ...(reviewer === null ? {} : { reviewer }),
       ...(advisor === null ? {} : { advisor }),
       ...(staysHome ? { staysHome } : {}),
+      ...(asksAway ? { asksAway } : {}),
       ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
     },
   };
@@ -177,6 +178,8 @@ interface Judged extends Cast {
   readonly hasBrowser: boolean;
   /** An earlier message said `--local-only`. */
   readonly staysHome: boolean;
+  /** Only a helper or the advisor may be asked on another computer. */
+  readonly asksAway: boolean;
 }
 
 /** The same choices that `run` makes for a conversation that goes on: who does it, and who plans, reviews and judges when a flag says so. */
@@ -187,14 +190,15 @@ async function castIn(given: Given, goal: string, helper: Described | null): Pro
   const { root } = last.contract.project;
   const story = await storyOf(system, last.contract.run_id);
   const [setup, own] = [await readProject(root), await readOwn(appHome)];
-  if (helper !== null && choices.named === undefined)
-    mustNotLeave(helper, staysHere(last.contract, story));
   const file = await readModels(appHome);
-  const changes = mode !== "plan";
-  // What a conversation holds stays on this computer until the person names another place for it.
-  const staysByModel = named === undefined && staysHere(last.contract, story);
+  const isKeptHere = staysHere(last.contract, story);
   // Each server has its own time to answer.
   const { signal } = new AbortController();
+  if (helper !== null && choices.named === undefined)
+    await mustNotLeave(helper, isKeptHere, { file, signal });
+  const changes = mode !== "plan";
+  // What a conversation holds stays on this computer until the person names another place for it.
+  const staysByModel = named === undefined && isKeptHere;
   const chosen = await chooseForRun({
     ...{ system, appHome, file, root, goal, caps, preference, note, changes, signal },
     localOnly: staysByModel,
@@ -217,11 +221,8 @@ async function castIn(given: Given, goal: string, helper: Described | null): Pro
   if (noKey !== null) tell(noKey);
   const { contract, scope } = last;
   const rows = await storedFlags(system);
-  const canAsk = isOn(OWN_TOOL_FLAGS.helper.flag_id, chosen.model.info.id, rows);
-  const described = canAsk ? await describedIn({ appHome, project: contract.project, file }) : [];
   const cast = await castFor({
-    chosen: withHelpers(chosen, described, { localOnly, routing: file.routing }),
-    ...{ file, goal, caps, preference, localOnly, note, signal, changes, cwd: root },
+    ...{ chosen, file, goal, caps, preference, localOnly, note, signal, changes, cwd: root },
     // A helper does its task alone.
     given: { options: helper === null ? {} : { single: true } },
     ...{ goesOn: true, isCommitted: false },
@@ -239,9 +240,21 @@ async function castIn(given: Given, goal: string, helper: Described | null): Pro
   const judged = needsJudge({ mode, acceptance_checks }, rows)
     ? { ...cast, ...(await withReviewer({ ...cast, file, localOnly, caps, note, signal })) }
     : { ...cast, reviewer: null };
-  const isAlone = cast.way.plan === null && (helper === null || helper.kinds === null);
-  const advised = isAlone
-    ? await withAdvisor({ ...judged, file, localOnly, caps, note, signal })
-    : { advisor: null };
-  return { ...judged, ...advised, ...tools };
+  // Whoever has only the tools of a file asks nobody. A question to somebody else opens the way for that question and for nothing else.
+  const mayAsk = helper === null || helper.kinds === null;
+  const about = {
+    ...{ file, caps, note, signal },
+    localOnly: staysHome || (staysByModel && story.setup?.asks_away !== true),
+  };
+  const hasHelpers = mayAsk && isOn(OWN_TOOL_FLAGS.helper.flag_id, chosen.model.info.id, rows);
+  const described = hasHelpers
+    ? await describedIn({ appHome, project: contract.project, file })
+    : [];
+  const helped = await withHelpers(described, { ...judged, ...about });
+  const advised =
+    mayAsk && cast.way.plan === null
+      ? await withAdvisor({ ...about, chosen: helped })
+      : { chosen: helped, advisor: null };
+  const asksAway = judged.chosen.privacy.local_only && !advised.chosen.privacy.local_only;
+  return { ...judged, ...advised, ...tools, asksAway };
 }

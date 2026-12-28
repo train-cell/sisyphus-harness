@@ -114,6 +114,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
     ...(story.setup?.advisor === undefined ? {} : { advisor: story.setup.advisor }),
     ...(story.setup?.as_helper === undefined ? {} : { asHelper: story.setup.as_helper }),
+    ...(story.setup?.asks_away === true ? { asksAway: true as const } : {}),
     ...(story.setup?.all_off === true ? { allOff: true as const } : {}),
     ...(story.setup?.web_now === true ? { webNow: true as const } : {}),
     ...(story.setup?.no_attachments === true ? { attachments: false } : {}),

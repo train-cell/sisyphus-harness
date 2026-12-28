@@ -70,6 +70,8 @@ export interface Setup {
   readonly web_now?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
+  /** A helper or the advisor on another computer could be asked a question. The conversation itself has not left this one by that. */
+  readonly asks_away?: true;
   /** The helper of a file that did the task (`@NAME`). */
   readonly as_helper?: string;
   /** The parts of the harness itself that the run worked with, each with its version. */
@@ -188,14 +190,16 @@ export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string
 
 /**
  * Whether what a conversation holds stays on this computer until the person names another place for it. A part that went to a program of
- * somebody else opened the way for that program only, and where the model of the task works says what was true for the rest.
+ * somebody else opened the way for that program only, and a question to a helper or to the advisor only for that question. Where the model of the
+ * task works says then what was true for the rest.
  */
 export function staysHere(
   { privacy }: Pick<ContractTypes["TaskContract"], "privacy">,
   { setup }: Pick<Story, "setup">,
 ): boolean {
   const { local_only, allowed_providers } = privacy;
-  return local_only || (allowed_providers.some(isOutside) && setup?.is_local === true);
+  const wasOpenedForOthers = allowed_providers.some(isOutside) || setup?.asks_away === true;
+  return local_only || (wasOpenedForOthers && setup?.is_local === true);
 }
 
 /** Why a run with `--local-only` has less than another one. */

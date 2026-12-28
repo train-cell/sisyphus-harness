@@ -216,6 +216,8 @@ export interface WorkOptions {
   readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
+  /** Only a helper or the advisor may be asked on another computer, for the record. */
+  readonly asksAway?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
   readonly origin?: "test";
   /** The helper of a file that does the task (`@NAME`), for the record. */
@@ -834,6 +836,7 @@ function setupOf(
     webNow,
     asHelper,
     advisor,
+    asksAway,
   }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
@@ -862,6 +865,7 @@ function setupOf(
     ...(webNow === undefined ? {} : { web_now: webNow }),
     ...(asHelper === undefined ? {} : { as_helper: asHelper }),
     ...(advisor === undefined ? {} : { advisor }),
+    ...(asksAway === undefined ? {} : { asks_away: asksAway }),
     ...(attachments === false ? { no_attachments: true } : {}),
     ...(snapshots === false ? { no_snapshots: true } : {}),
     ...withoutServers(servers),
