@@ -3,12 +3,14 @@
 //! through the redactor, and the record of it has no content.
 
 mod body;
+mod collector;
 mod grant;
 mod parts;
 mod responses;
 mod server;
 
 pub use body::BodyClass;
+pub use collector::collector_key;
 pub use grant::{AuthHeader, Endpoint, ModelGrant, ProviderGrant, is_plain_address};
 pub use server::{NewSignIn, ServerDoor, ServerReceipt, ServerRequest, SignedIn, Way, secrets_of};
 
@@ -93,8 +95,8 @@ impl Sealed<'_> {
         self.patience
     }
 
-    /// Hands over every header, one of them with the key. Beside the password of a proxy (`proxy_password`) this is the one place where a
-    /// secret leaves the crate: it goes to the program that writes it into the connection, and it must not be kept or logged there.
+    /// Hands over every header, one of them with the key. Beside the password of a proxy (`proxy_password`) and the key of a collector
+    /// (`collector_key`) this is the one place where a secret leaves the crate: it goes to the program that writes it into the connection, and it must not be kept or logged there.
     pub fn for_each_header(&self, take: &mut dyn FnMut(&str, &[u8])) {
         for (name, value) in &self.headers {
             take(name, value);
@@ -291,14 +293,14 @@ fn auth_header<'a>(auth: &'a AuthHeader, secret: &Secret) -> Result<(&'a str, Ze
             "the stored key has a character that a header cannot have",
         ));
     }
-    let (name, start) = match auth {
-        AuthHeader::Bearer => ("authorization", "Bearer "),
-        AuthHeader::Named(name) => (name.as_str(), ""),
+    let start = match auth {
+        AuthHeader::Bearer => "Bearer ",
+        AuthHeader::Named(_) => "",
     };
     let mut value = Zeroizing::new(Vec::with_capacity(start.len() + secret.expose().len()));
     value.extend_from_slice(start.as_bytes());
     value.extend_from_slice(secret.expose());
-    Ok((name, value))
+    Ok((auth.name(), value))
 }
 
 /// An answer on its way to the caller.

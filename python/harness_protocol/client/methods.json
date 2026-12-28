@@ -15003,6 +15003,18 @@
           "path": {
             "t": "str"
           },
+          "key_name": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "key_header": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
           "spans": {
             "t": "int"
           },
