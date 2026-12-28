@@ -178,6 +178,21 @@ describe("what was typed before", () => {
     });
   });
 
+  it("does not come back to the screen with a credential in it", async () => {
+    await shop.scene([says(text("Ένα.")), says(text("Δύο."))]);
+    const key = ["sk", "ant", "api03", "A1b2C3d4".repeat(6)].join("-");
+    const one = new Opened(shop);
+    try {
+      await one.desk.open();
+      await one.desk.submit(`Γιατί δεν ισχύει το ${key};`);
+      await one.desk.submit("Και τώρα;");
+      expect(await one.desk.typed()).toEqual(["Και τώρα;"]);
+    } finally {
+      await one.desk.close(5_000);
+      await one.kernel.close();
+    }
+  });
+
   it("comes out of the record of this project: the words of the person, newest first, and of nobody else", async () => {
     await shop.scene([
       ...[says(text("Ένα.")), writes("b.txt", "β\n"), says(text("Δύο."))],
