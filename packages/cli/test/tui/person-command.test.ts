@@ -70,6 +70,19 @@ describe("a command of the person in the terminal", () => {
     expect(shop.git("status", "--porcelain")).toBe("?? wait.pl\n");
   });
 
+  it("may leave this computer as far as its conversation may", async () => {
+    const at = await conversation();
+    const { last } = at.desk.choices;
+    if (last === null) throw new Error("the conversation has no task");
+    const privacy = { local_only: false, allowed_providers: ["elsewhere"] };
+    at.desk.choices.last = { ...last, contract: { ...last.contract, privacy } };
+    await at.desk.submit("! perl say.pl");
+    const session_id = at.desk.sessionId ?? "";
+    const [run] = (await shop.at.system.call("run.list", { session_id, limit: 1 })).runs;
+    const { contract } = await shop.at.system.call("run.get", { run_id: run?.run_id ?? "" });
+    expect(contract).toMatchObject({ goal: "! perl say.pl", privacy });
+  });
+
   it("two bangs run it, and say that the model does not hear of it", async () => {
     const at = await conversation();
     await at.desk.submit("!! perl say.pl");
@@ -96,6 +109,40 @@ describe("a command of the person in the terminal", () => {
     await running;
     expect(at.lines.at(-1)).not.toContain("hallo");
     expect(goals(at)).toHaveLength(1);
+  });
+
+  it("what it prints is there while it works, and how it ended when it has", async () => {
+    const at = await conversation();
+    writeFileSync(
+      shop.inProject("slow.pl"),
+      "$| = 1;\nprint qq(\\e[31mπρώτη\\e[0m\\n);\nprint STDERR qq(oh\\n);\nsleep 1 until -e 'go.txt';\nprint 'last';\nexit 3;\n",
+    );
+    new OwnerRules(shop.at.home).command("allow", ["perl", "slow.pl"]);
+    const running = at.desk.submit("! perl slow.pl");
+    await until(() => at.lines.at(-1)?.includes("oh") === true);
+    expect(at.lines.at(-1)).toBe("output: …\nπρώτη\noh\n");
+    writeFileSync(shop.inProject("go.txt"), "");
+    await running;
+    expect(at.lines.at(-1)).toMatch(/^output: \[exit 3, \d+\.\d s\]\nπρώτη\noh\nlast$/);
+    expect(at.of("output")).toMatchObject([{ tone: "bad" }]);
+  }, 60_000);
+
+  it("is there again when the conversation is opened again, with what it printed and between the tasks", async () => {
+    const at = await conversation();
+    await at.desk.submit("! perl say.pl");
+    await at.desk.submit("!! perl say.pl");
+    new OwnerRules(shop.at.home).command("deny", ["perl", "wait.pl"]);
+    await at.desk.submit("! perl wait.pl");
+    const before = at.lines.filter((line) => /^(goal|output|note)/.test(line));
+    const again = new Opened(shop);
+    open.push(again);
+    await again.desk.open(at.desk.sessionId ?? "");
+    const after = again.lines.filter((line) => /^(goal|output|note)/.test(line));
+    // The reason of a refusal stands in no record, and its code does.
+    expect(after.slice(0, -1)).toEqual(before.slice(-after.length, -1));
+    expect(after.filter((line) => /^output: \[exit 0, .*\nhallo\n$/.test(line))).toHaveLength(2);
+    expect(after.at(-1)).toBe("output: it did not run: ERR_DENIED\n");
+    expect(after.join("\n")).toContain("the model does not hear of this command");
   });
 
   it("Esc stops a command that runs, and the screen says that it was stopped", async () => {

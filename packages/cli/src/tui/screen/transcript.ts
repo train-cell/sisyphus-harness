@@ -126,6 +126,6 @@ function below(line: string, width: number): string[] {
 }
 
 /** Steps of one kind stand together, and everything else has a line of its own before it. */
-const STEPS: ReadonlySet<Block["kind"]> = new Set(["call", "note", "check"]);
+const STEPS: ReadonlySet<Block["kind"]> = new Set(["call", "note", "check", "output"]);
 const isApart = (before: Block | null, block: Block): boolean =>
   before === null || !STEPS.has(before.kind) || !STEPS.has(block.kind);

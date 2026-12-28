@@ -6,7 +6,7 @@ import type { Readable } from "node:stream";
 import type { AskedWords } from "@harness/tools";
 import { choiceOf } from "../show/asked.ts";
 import type { Look } from "../show/look.ts";
-import { blockLines, changesLines } from "./blocks.ts";
+import { blockLines, changesLines, cutText, noteLines, ownLine } from "./blocks.ts";
 import type { Front, SeenDesk } from "./desk.ts";
 import { answersOf, vitalsOf } from "./first.ts";
 import { LinesIn } from "./lines-in.ts";
@@ -48,6 +48,7 @@ const WORDS: Partial<Record<Block["kind"], Readonly<Record<string, string>>>> = 
   check: { "✓": "passed: ", "✗": "failed: ", "?": "not known: " },
   receipt: { "✓": "passed: ", "✗": "failed: ", "?": "not known: ", "!": "look at this: " },
   note: { "·": "", "✓": "", "✗": "error: ", "!": "note: " },
+  output: { "✓": "done: ", "✗": "failed: " },
   changes: { "±": "changed: ", "▸": "", "▾": "", "·": "" },
 };
 
@@ -71,6 +72,8 @@ export class Plain implements Front {
   #asked: Promise<unknown> = Promise.resolve();
   /** How much of each block was said: letters of a text, or the change that was said last. */
   readonly #said = new WeakMap<Block, number>();
+  /** The commands of the person whose end was said. */
+  readonly #ended = new WeakSet<Block>();
   /** The name before the lines of the helper into which the person looks. Empty for the task itself. */
   #whose = "";
   readonly #waiting = new Set<string>();
@@ -310,6 +313,10 @@ export class Plain implements Front {
       this.#tellText(block);
       return;
     }
+    if (block.kind === "output") {
+      this.#tellOutput(block);
+      return;
+    }
     // What was changed is said once, when the task is over.
     if (block.kind === "changes" && view.isWorking) return;
     if (this.#said.get(block) === block.rev) return;
@@ -325,6 +332,25 @@ export class Plain implements Front {
           ? line.replace(/^[✓✗] /u, "result: ")
           : inWords(line, block.kind),
       );
+  }
+
+  /** The lines of a command as they come, and at the end how it ended. */
+  #tellOutput(block: Extract<Block, { kind: "output" }>): void {
+    const { text, cut, head, tone } = block;
+    const said = this.#said.get(block) ?? 0;
+    const end = cut + text.length;
+    if (cut > said) this.#line(`  ⋯ ${cutText(cut)}`);
+    if (end > said) {
+      const lines = text
+        .slice(Math.max(0, said - cut))
+        .replace(/\n$/, "")
+        .split("\n");
+      for (const line of lines) this.#line(`  ${ownLine(line)}`.trimEnd());
+      this.#said.set(block, end);
+    }
+    if (head === null || this.#ended.has(block)) return;
+    this.#ended.add(block);
+    for (const line of noteLines(head, tone, this.#theme)) this.#line(inWords(line, "output"));
   }
 
   /** Whole lines, as they come. */

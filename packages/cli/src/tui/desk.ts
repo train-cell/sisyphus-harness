@@ -16,7 +16,7 @@ import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
-import { findRun, hasEnded, shortId } from "../runs.ts";
+import { findRun, hasEnded, isCommandOfPerson, shortId } from "../runs.ts";
 import { NO_ANSWER } from "../show/asked.ts";
 import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
@@ -25,7 +25,13 @@ import type { Caps } from "../work/budget.ts";
 import type { Copy } from "../work/copy.ts";
 import { getReady, type Places } from "../work/copy-command.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
-import { type Bang, bangOf, personCommand } from "../work/person-command.ts";
+import {
+  type Bang,
+  bangOf,
+  type CommandBefore,
+  commandsBefore,
+  personCommand,
+} from "../work/person-command.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { Aftermath } from "./aftermath.ts";
 import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts";
@@ -331,9 +337,13 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (sessionId === null || last === null)
       return this.say("a command of yours goes into a conversation: send a task first");
-    this.view.note(`${bang.tell ? "!" : "!!"} ${visible(bang.command)}`, "quiet");
-    if (!bang.tell) this.view.note(NOT_TOLD, "quiet");
+    this.#sayBang(bang);
     await this.command((stop) => this.#runBang(bang, { sessionId, last }, stop));
+  }
+
+  #sayBang({ command, tell }: Bang): void {
+    this.view.note(`${tell ? "!" : "!!"} ${visible(command)}`, "quiet");
+    if (!tell) this.view.note(NOT_TOLD, "quiet");
   }
 
   async #runBang(
@@ -341,6 +351,7 @@ export class Desk {
     { sessionId, last }: { readonly sessionId: string; readonly last: Last },
     stop: AbortSignal,
   ): Promise<void> {
+    const printed = this.view.printing();
     const done = await personCommand({
       system: await this.kernel.system(),
       owner: () => this.kernel.owner(),
@@ -349,6 +360,7 @@ export class Desk {
       project: last.contract.project,
       mode: last.contract.mode,
       scope: last.scope,
+      privacy: last.contract.privacy,
       command,
       tell,
       // The rules ask the person here, as they ask for a task. A question is shown with the scope of the conversation.
@@ -357,8 +369,9 @@ export class Desk {
       note: (text) => this.say(text),
       patienceMs: 0,
       signal: stop,
+      says: (lines) => printed.lines(lines),
     });
-    this.view.note(done.text, done.ok ? "good" : "bad");
+    printed.ends(done.head, done.ok ? "good" : "bad");
   }
 
   /** The command of the person for a new copy. Esc stops it like every command. */
@@ -788,7 +801,8 @@ export class Desk {
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
     const id = await idIn(this.kernel.appHome, typed);
-    const { sessionId, runs, before, waiting } = await findConversation(system, id);
+    const { sessionId, runs, shown, before, waiting } = await findConversation(system, id);
+    const commands = await commandsBefore(system, sessionId, shown.filter(isCommandOfPerson));
     this.#aftermath.stop();
     this.dropGuess();
     this.view.clear();
@@ -796,7 +810,11 @@ export class Desk {
     this.#sessionId = sessionId;
     this.#name = (await readNames(this.kernel.appHome)).get(sessionId) ?? null;
     this.choices.last = before;
-    for (const { run_id } of runs.toReversed()) await this.#readAgain(run_id);
+    for (const { run_id } of shown.toReversed()) {
+      const command = commands.get(run_id);
+      if (command === undefined) await this.#readAgain(run_id);
+      else this.#commandAgain(command);
+    }
     this.view.wait(waiting);
     if (waiting.length > 0) this.say(STILL_WAITS);
     const [last] = runs;
@@ -807,6 +825,13 @@ export class Desk {
       );
     }
     await this.look();
+  }
+
+  #commandAgain({ text, cut, head, ok, ...bang }: CommandBefore): void {
+    this.#sayBang(bang);
+    const printed = this.view.printing();
+    if (text !== "") printed.lines(text, cut);
+    printed.ends(head, ok ? "good" : "bad");
   }
 
   async #readAgain(runId: string): Promise<void> {
