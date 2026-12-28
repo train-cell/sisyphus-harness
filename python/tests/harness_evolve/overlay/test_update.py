@@ -3,6 +3,7 @@ merges or rolls back cleanly")."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -224,6 +225,37 @@ def test_a_red_check_changes_nothing_and_says_what_failed(place: Place) -> None:
         looks.kill()
         looks.wait()
     place.is_whole(place.updates()["commit"])
+
+
+def leaves_one(pid_file: Path) -> str:
+    """What a check runs: a program in a session of its own, with its output closed, that goes on
+    after the check has ended. Its number is written down for the test."""
+    return (
+        f"{sys.executable} -c 'import subprocess, sys; "
+        'p = subprocess.Popen(["/bin/sleep", "300"], start_new_session=True, '
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        'open(sys.argv[1], "w").write(str(p.pid))\' '
+        f"{pid_file}\n"
+    )
+
+
+def test_a_program_that_a_green_check_leaves_running_is_named_and_left_alone(
+    place: Place, tmp_path: Path
+) -> None:
+    pid_file = tmp_path / "left.pid"
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")}, leaves_one(pid_file))
+    left = None
+    try:
+        told = place.updates()
+        left = int(pid_file.read_text(encoding="utf-8"))
+        # Nobody can read its environment, so nothing proves that it is ours: it stays, and the
+        # answer names its number for the person.
+        assert str(left) in json.dumps(told["notes"], ensure_ascii=False)
+        os.kill(left, 0)
+    finally:
+        if left is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(left, signal.SIGKILL)
 
 
 def test_a_kill_in_the_middle_leaves_nothing_behind(place: Place) -> None:

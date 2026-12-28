@@ -12,6 +12,7 @@ import { OVERLAY } from "../src/overlay/commands.ts";
 import { OverlayRefused } from "../src/overlay/engine.ts";
 import { exportWords } from "../src/overlay/export-words.ts";
 import { overlayWords } from "../src/overlay/words.ts";
+import { cells } from "../src/show/look.ts";
 
 const FOLDER = join(import.meta.dirname, "../../../python/harness_evolve/overlay");
 const EL = overlayWords("el");
@@ -43,6 +44,38 @@ function failureOf(error: Error): unknown {
   new Output("json", out, err, "/home/example").failure(error, 1);
   return JSON.parse(said.join(""));
 }
+
+/** What a person reads on the screen when a command fails: the note on stderr, line by line. */
+function noteOf(error: Error): string[] {
+  const said: string[] = [];
+  const out = new Writable({
+    write(_, __, done) {
+      done();
+    },
+  });
+  const err = new Writable({
+    write(piece, _, done) {
+      said.push(String(piece));
+      done();
+    },
+  });
+  new Output("human", out, err, "/home/example").failure(error, 1);
+  return said
+    .join("")
+    .split("\n")
+    .filter((line) => line !== "");
+}
+
+describe("what a failure says on the screen", () => {
+  it("wraps every line at 80 columns, also the last one with the code", () => {
+    // Fifteen words on the last line, which with the code would be 85 columns: the code must wrap too.
+    const long = "word ".repeat(47).trim();
+    const lines = noteOf(new Refused("ERR_BUSY", long));
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(80);
+    expect(lines.at(-1)).toMatch(/\(ERR_BUSY\)$/);
+  });
+});
 
 describe("a refusal for a program", () => {
   it("has every place that was found, and the commands that go on", () => {

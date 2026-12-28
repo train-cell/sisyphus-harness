@@ -75,6 +75,13 @@ def test_a_name_is_found_as_a_passport_writes_it(name: str, text: str) -> None:
         ("Νίκος Παπαγιαννόπουλος", "Papayannopoulos"),
         ("Nikos Papayannopoulos", "ο Παπαγιαννόπουλος"),
         ("Πέτρος Ραγιάς", "by Rayas"),
+        ("Νίκος Παπαϊωάννου", "by Papayoannou"),
+        ("Στέλιος Νικολαΐδης", "by Nikolaydis"),
+        ("Γιώργος Ζαΐμης", "by Zaymis"),
+        ("Νίκος Μπαϊρακτάρης", "by Bayraktaris"),
+        ("Ελένη Αϊβαλιώτη", "by Ayvalioti"),
+        ("Ελένη Μιχαηλίδου", "Michaylidou"),
+        ("Ελένη Μιχαηλίδου", "Michaelidou"),
     ],
 )
 def test_a_y_before_a_vowel_is_no_upsilon(name: str, text: str) -> None:
@@ -165,6 +172,27 @@ def test_the_values_of_a_database_are_read_one_by_one(
 def test_a_database_without_the_person_is_left_alone(tmp_path: Path) -> None:
     rows = [("somebody", "βόλος"), (7, None), (b"\0\1\2", 1.5)]
     assert looked(database(tmp_path, *rows)) == []
+
+
+def test_a_build_of_python_without_deserialize_counts_a_database_as_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Some builds of Python leave out `Connection.deserialize`. Then the database cannot be read,
+    and that is one more unreadable file, not a crash of the export."""
+    data = database(tmp_path, ("somebody", "βόλος"))
+    real = sqlite3.connect
+
+    class Without:
+        def __init__(self, held: sqlite3.Connection) -> None:
+            self._held = held
+
+        def __getattr__(self, name: str) -> object:
+            if name == "deserialize":
+                raise AttributeError("'sqlite3.Connection' object has no attribute 'deserialize'")
+            return getattr(self._held, name)
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *args, **kwargs: Without(real(*args, **kwargs)))
+    assert "unreadable" in {one.rule for one in looked(data, path="assets/a.db")}
 
 
 def array(text: str) -> bytes:

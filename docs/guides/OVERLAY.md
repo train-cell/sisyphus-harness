@@ -8,6 +8,7 @@ program does today, and what does not work yet stands at the end.
 **The harness never writes to a branch by itself, and it sends nothing.** Each step here is a command that you type. It first shows what would happen
 and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3
 ([the codes](../../packages/cli/src/exit.ts)).
+The last line of a refusal, with its code, is wrapped at 80 columns like the others. A command in that line can therefore wrap too. `--json` gives the message of a refusal unwrapped.
 
 ## The overlay
 
@@ -51,7 +52,7 @@ is never taken for a release.
    them stop the update. `--keep-own-ring0` keeps them, and a person has to say yes to that at a terminal: `--yes` is not enough.
 3. **Tried in a folder of its own**, `$APP_HOME/updates/…`: `scripts/setup.sh`, then `scripts/check.sh --full`, then a whole task with the `demo`.
    This fetches the libraries of the release, needs some gigabytes and can take hours. When a check fails, nothing here changes, the exit code is 1,
-   and you read which tests it was. What it said stays in that folder until you say yes to an update again.
+   and you read which tests it was. What it said stays in that folder until you say yes to an update again. When the checks are green and a program that they started still runs, the answer names its number and the program is left alone: nobody can read the environment of some programs of macOS, so nothing proves that it is yours.
    Ctrl-C ends what was started, and so does closing the window. When the command itself was killed, a check can go on alone until the next `overlay update` ends it.
    **These programs of the release run as you, and nothing holds them back.** Your keys are not in their environment, and the harness inside of the trial
    has a home of its own. But they can read and write every file that you can, also `$APP_HOME`, and they can use the network. So say yes only to a
@@ -99,7 +100,7 @@ A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would
 
 **What stops it.** Everything that would leave is read: every file as it would be after each single commit, names of files, links, messages, reports,
 and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1 ([the codes](../../packages/cli/src/exit.ts)), and you read the file, the line and
-the kind. For something in a message you read the commit too. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
+the kind. For something in a message you read the commit too. A database that this Python cannot open in memory counts as unreadable, which is named like a damaged file. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
 
 | It looks for | From where it knows it |
 | --- | --- |
@@ -109,6 +110,8 @@ the kind. For something in a message you read the commit too. The word itself is
 | the secrets that you have stored | the kernel. This program never sees them |
 | your own words | `$APP_HOME/config/private-words.toml` |
 | keys, tokens, mail addresses, phone numbers, folders of people | the rules of the project itself, `policy/private-scan.toml` |
+
+A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. Not yet found: a `x` for `χ` and a `h` for `η` in one name (`Mixahlidou`), and a `ye` for `γε` (`Karayeorgou`).
 
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
