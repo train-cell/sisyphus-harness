@@ -68,4 +68,12 @@ describe("gateway whatsapp allow-approvals and deny-approvals", () => {
     expect(again.exit).toBe(EXIT.success);
     expect(existsSync(deviceFile())).toBe(false);
   });
+
+  it("names the way to a phone while none is paired, and that is a command that there is", async () => {
+    const { out } = await shop.cli(["gateway", "whatsapp", "allow-approvals"]);
+    const way = /No phone is paired yet.*: \S+ (gateway whatsapp \w+)$/m.exec(out)?.[1];
+    const tried = await shop.cli((way ?? "nothing").split(" "));
+    expect(tried.exit, tried.screen).toBe(EXIT.success);
+    expect((await shop.cli(["gateway", "whatsapp", "deny-approvals"])).exit).toBe(EXIT.success);
+  });
 });

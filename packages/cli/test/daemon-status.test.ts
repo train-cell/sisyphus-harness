@@ -108,9 +108,14 @@ describe("the status of each part of the lasting program", () => {
     // On and kept, and still of no use to anybody: no phone is paired, and the next line says it with the way to do it.
     expect(status.channels[0]?.paired).toBe(false);
     const english = both(await run(["daemon", "status"]));
-    expect(english).toMatch(/WhatsApp: on.*\n {2}no phone is paired.*gateway whatsapp pair/);
+    const way = /WhatsApp: on.*\n {2}no phone is paired.*: \S+ (gateway whatsapp \w+)\n/.exec(
+      english,
+    );
+    // The command that it names is one that there is.
+    const tried = await run((way?.[1] ?? "nothing").split(" "));
+    expect(tried.exit, tried.screen).toBe(0);
     expect(both(await run(["daemon", "status"], { env: greek }))).toMatch(
-      /WhatsApp: ανοιχτό.*\n {2}δεν έχει συνδεθεί τηλέφωνο.*gateway whatsapp pair/,
+      new RegExp(`WhatsApp: ανοιχτό.*\\n {2}δεν έχει συνδεθεί τηλέφωνο.*${way?.[1]}\\n`),
     );
     // stands in: what the messenger's own library writes once a phone has scanned the picture.
     const session = join(at.home, "gateways", "whatsapp", "session");
