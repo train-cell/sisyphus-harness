@@ -384,7 +384,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const tree = before?.tree ?? brought?.tree;
   const made = needsCopy
     ? await fullCopy(
-        { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+        { appHome: kernel.appHome, env: io.env, signal: io.interrupted, tell: note },
         kept,
         shortId({ run_id }),
         home,

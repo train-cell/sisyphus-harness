@@ -4,7 +4,8 @@ import { textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
-import { COPIES_FILE, missingIn, nameIn, placesOf, readCopies, setCopies } from "../work/bring.ts";
+import { missingIn, placesOf } from "../work/bring.ts";
+import { COPIES_FILE, nameIn, readCopies, setCopies } from "../work/copy-names.ts";
 import { projectAt } from "../work/project.ts";
 
 export const copies: Command = {
@@ -22,7 +23,7 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
   -C, --project DIR   the project (the folder you are in)`,
   async run({ given, io, output, kernel }) {
     const { root } = (await projectAt(textOf(given, "project") ?? io.cwd, io.env)).ref;
-    const before = (await readCopies(kernel.appHome))[root] ?? [];
+    const { names: before } = await readCopies(kernel.appHome, root, io.env);
     const named = [...new Set(given.places.map(nameIn))];
     let names = before;
     if (given.options.remove === true) {
@@ -37,7 +38,7 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
         throw new UsageError(`${first[0]} cannot go into a copy: ${first[1]}`);
       names = [...new Set([...before, ...named])];
     }
-    if (named.length > 0) await setCopies(kernel.appHome, root, names);
+    if (named.length > 0) await setCopies(kernel.appHome, root, names, io.env);
     const missing = await missingIn(root, names);
     output.result({ project: root, names, missing }, () =>
       [

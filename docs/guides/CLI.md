@@ -397,8 +397,15 @@ sisyphus copies --remove node_modules
 
 A name without a slash is meant in every folder of the project, as in `.gitignore`. What a run changes in its copy changes nothing in your project. On a
 disk that can do that, as that of a Mac, the bytes are shared until somebody changes them. What a commit has of such a folder stays as the commit has it.
-Files with the names of keys, such as `.env`, never go into a copy. The names stand in `config/copies.json` in the folder of the program and never in the
-project, because that one can be written by a stranger.
+The names stand in `config/copies.json` in the folder of the program and never in the project, because that one can be written by a stranger.
+
+Files with the names of keys, such as `.env`, never go into a copy, also when they lie inside of a folder that you have named. You read which ones stayed
+out. Only what lies in `node_modules`, `site-packages` or `vendor` belongs to a package and comes along. What git keeps of another repository in there
+(`.git`) stays out too. A folder that the commit of the copy does not leave out is not brought: put the `.gitignore` that does into a commit first.
+
+A virtual environment knows its own place, and a package of your project that is installed for editing knows the place of your project. Both name the copy
+after they were brought, so a test there runs the files of the copy. Other tools can keep whole paths as well, for example in `target` or `build`: such a
+folder is better made anew in the copy, with the command in `config/worktrees.json`.
 
 ### Several tasks from a file: `run --batch`
 

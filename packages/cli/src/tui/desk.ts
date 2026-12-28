@@ -485,6 +485,7 @@ export class Desk {
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),
       tell: (text) => this.view.note(asTyped(text)),
+      stoppable: (act) => this.command(act),
       ready: (copy, places) => this.command((stop) => this.#getReady(copy, places, last, stop)),
     });
     if (found === null) return;
