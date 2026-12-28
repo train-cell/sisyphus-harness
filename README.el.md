@@ -303,7 +303,7 @@ flowchart LR
 | Μάθεις τι του επιτρέπεται | [ABILITY](docs/guides/ABILITY.el.md), στα ελληνικά · [NETWORK](docs/NETWORK.md) · [SECURITY](SECURITY.md) |
 | Καταλάβεις πώς μαθαίνει | [EVOLVE](docs/guides/EVOLVE.md) · [PROMOTION](docs/guides/PROMOTION.md) · [ARENA](docs/guides/ARENA.md) · [PILOT](docs/PILOT.md) · [DISTILLATION](docs/guides/DISTILLATION.md) · [BENCHMARKS](docs/BENCHMARKS.md) |
 | Δουλέψεις πάνω του | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [CORE-CHANGES](docs/guides/CORE-CHANGES.md), αλλαγή του δικού του κώδικα · [OVERLAY](docs/guides/OVERLAY.md), η δική σου εκδοχή δίπλα σε νέες εκδόσεις · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), οι κανόνες · [TRIAL](docs/guides/TRIAL.el.md), δοκιμή με έναν άνθρωπο, στα ελληνικά · [GOVERNANCE](GOVERNANCE.md), ποιος αποφασίζει · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [PAGE](docs/guides/PAGE.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [WINDOWS](docs/guides/WINDOWS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
-| Το ελέγξεις πριν το εμπιστευτείς | [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [βιβλίο αποδείξεων](docs/EVIDENCE-LEDGER.md) · [πειράματα](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
+| Το ελέγξεις πριν το εμπιστευτείς | [COMPARISON](docs/COMPARISON.md), δίπλα σε άλλα προγράμματα και τι κάνουν εκείνα καλύτερα · [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [βιβλίο αποδείξεων](docs/EVIDENCE-LEDGER.md) · [πειράματα](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Μάθεις γιατί είναι έτσι | [PLAN](docs/PLAN.md), με σύνοψη στα ελληνικά · [DECISIONS](docs/DECISIONS.md) · [commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 
 ## Άδεια, και κλειστό προς το παρόν
