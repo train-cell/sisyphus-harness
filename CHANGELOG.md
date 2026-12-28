@@ -40,12 +40,27 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Windows:** the rules for paths, rights and the sandbox are written and tested as plain code. Nothing of it has run on Windows yet.
 - **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
 - **Traces:** every run keeps its steps with their times, and `trace export` sends the numbers of one run to a collector of your own
-  (OTLP over HTTP), after a yes each time. It is off until you set an address.
+  (OTLP over HTTP), after a yes each time. It is off until you set an address, and it can take a stored key along.
 - **New tools:** `grow` looks for something that answers a wish, and otherwise lets a measured model write a tool that waits for its trial.
 - **Your own version of the harness:** `overlay` keeps your changes of the program on a branch of your checkout, puts a new release under them and
   goes back, and writes a folder for the public project when nothing private is in it.
 - **Release files:** an archive for a Mac with Apple silicon, with an installer that needs no `sudo` and no network, an upgrade that tries itself on a
   copy of your data first, one step back, and an uninstaller that keeps your data. None is published, and nothing is signed.
+- **Commits:** a task makes a plain commit itself after one question that names every file. It starts no program of the project for it, and what needs
+  a hook or a signature stays with you. `commit-words` proposes the words, `check-changes` lets a second model read what you have changed, and
+  `ci-file` writes a file for a check at your code host.
+- **Conversations:** a name, an archive, search, a tree, numbers over days, `sessions export` and `sessions import`, a goal beside every task, words from
+  another terminal with `tell`, and `/rewind`, `/retry` and `/copy` in the interface. The model can ask you a question with choices while it works.
+- **Files and pictures in a task:** `@FILE` with lines, a folder, `@diff` or a picture, and documents such as PDF where a program that reads them is there.
+- **Many tasks from a file:** `run --batch`, each with its own project and model, and `run --schema` for an answer in a form that a program reads.
+- **The person at the keys:** `! COMMAND`, a command of your own for one line at the bottom, a proposal for your next words, the keys of vim, completion for
+  the shell, and `watch-files`, which starts a task from a comment in your code.
+- **Copies of a project:** what git does not know can be named for each copy, a command of yours gets it ready, and `copies NAME` does one task with several
+  models beside each other.
+- **Settings:** `config` finds and sets them by words, `config export` and `config import` take them to another computer without keys and rights, `rules check`
+  tries a file of rules, `skills lock` keeps a skill as it is, and `servers` lists, adds and removes servers of tools.
+- **Providers:** the form of `/v1/responses`, levels of effort, a second name for a model, prices out of a list that you have fetched, and a proxy.
+- **For a report of a problem:** `report` writes one file, shows it first and sends it nowhere.
 - **Not reached by a command yet:** the voice program, which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`, and the teaching of a small model. The README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.

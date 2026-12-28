@@ -7,6 +7,8 @@ import { canonicalSha256, type JsonValue } from "@harness/protocol";
 import {
   type HeldFolder,
   holdInside,
+  isInside,
+  madeFiles,
   type Place,
   placeOf,
   readFileBytes,
@@ -17,7 +19,7 @@ import {
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
-import type { BlobPart, DiffView, FileText, FileTree, Run } from "../wire.ts";
+import type { BlobPart, DiffView, FileText, FileTree, MadeView, Run } from "../wire.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
@@ -362,6 +364,21 @@ export function fileRoutes(app: App, server: Server): void {
     return { run_id: run.run_id, base_revision, files, revision, seq: run.last_seq };
   }
 
+  // The diff says what is different now, whoever has done it. This names every file that the run itself wrote, also one that has gone since.
+  route(app, server, "GET", "/api/v1/files/made", async (c, session) => {
+    const run = await runFor(session, c.req.query("run") ?? "");
+    const { effects } = await read(session.kernel, (kernel) =>
+      kernel.call("run.review", { run_id: run.run_id }),
+    );
+    const { files, more } = await reading(() => madeFiles(run.contract.project.root, effects));
+    const made: MadeView = {
+      run_id: run.run_id,
+      files: files.map((file) => ({ ...file, hidden: holdsSecrets(file.path) })),
+      more,
+    };
+    return answer(c, made);
+  });
+
   route(app, server, "GET", "/api/v1/blobs/:sha256", async (c, session) => {
     const sha256 = c.req.param("sha256") ?? "";
     if (!DIGEST.test(sha256)) throw notFound();
@@ -392,10 +409,6 @@ export function fileRoutes(app: App, server: Server): void {
     return answer(c, blob, 200, null, { asIs: ["data_base64"] });
   });
 }
-
-/** Only files of the project are looked at, whatever a record says. */
-const isInside = (path: string): boolean =>
-  !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
 
 function refuseBinary(): never {
   throw new ApiError(400, "ERR_FILE_BINARY", "the file is not text, so the page does not show it");

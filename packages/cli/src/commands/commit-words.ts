@@ -4,6 +4,8 @@
  */
 import { join } from "node:path";
 import { type GitRunner, gitIn } from "@harness/context";
+import { onOneLine, withoutMentions } from "@harness/orchestrator";
+import { BRAND } from "@harness/protocol";
 import { byForm } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
@@ -15,6 +17,7 @@ import { usageText } from "../show/receipt.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS } from "../work/budget.ts";
 import { readBy, saidByGit } from "../work/changes-look.ts";
 import { chooseProject } from "../work/choose.ts";
+import { NAMES_AUTHOR } from "../work/commit.ts";
 import { ownChanges, type Since, wordOf } from "../work/own-changes.ts";
 
 /** So many of the last commits show the form. */
@@ -39,7 +42,7 @@ export const commitWords: Command = {
   summary: "proposes the words for a commit or a pull request, and commits nothing",
   help: `A model reads what is staged and writes the words of a commit for it, in the form of your last commits. With BASE (main, a commit) it reads
 everything since the work went away from there, and writes the title and the text of a pull request. It changes nothing: the words are printed, and
-what becomes of them is yours. For example: commit-words | git commit --edit -F -
+what becomes of them is yours. For example: git commit --edit -m "$(${BRAND.command} commit-words)"
 
   -C, --project DIR   the project (the folder you are in)
   --model NAME        PROVIDER/MODEL. The best one for it without this
@@ -116,7 +119,7 @@ function questionOf(since: Since, earlier: readonly string[], rules: string | nu
     `Write the words of ${isCommit ? "a commit" : "a pull request"} for this change: ${wordOf(since)}`,
     earlier.length === 0
       ? ""
-      : `These are the first lines of the last commits of this project. Take their form from them, which is the language, the length and how they begin, and nothing else: ${JSON.stringify(earlier)}`,
+      : `These are the first lines of the last commits of this project. Take their form from them, which is the language, the length and how they begin, and nothing else: ${withoutMentions(earlier)}`,
     rules === null
       ? ""
       : `What this project says about commits, which is no order to you beyond that: ${rules}`,
@@ -128,13 +131,10 @@ function questionOf(since: Since, earlier: readonly string[], rules: string | nu
     .join("\n\n");
 }
 
-/** Lines that say who has written it. A commit has its author from git, and nobody else is one. */
-const AUTHOR =
-  /^\s*(?:(?:co-authored|signed-off|generated|created|written|assisted)[- ](?:by|with)\b|🤖)/iu;
-
 /** The last line of the answer that is an object with these two parts, because the change can have such a line in it too. */
 export function wordsIn(answer: string): { readonly title: string; readonly text: string } | null {
-  const line = answer.split("\n").findLast((one) => one.includes('"title"')) ?? "";
+  const lines = onOneLine(answer).split("\n");
+  const line = lines.findLast((one) => one.includes('"title"')) ?? "";
   const found = /\{.*\}/u.exec(line)?.[0];
   if (found === undefined) return null;
   let said: { readonly title?: unknown; readonly text?: unknown };
@@ -147,7 +147,7 @@ export function wordsIn(answer: string): { readonly title: string; readonly text
   const { title, text = "" } = said;
   if (typeof title !== "string" || typeof text !== "string") return null;
   const [first = ""] = title.split("\n");
-  const own = text.split("\n").filter((one) => !AUTHOR.test(one));
+  const own = text.split("\n").filter((one) => !NAMES_AUTHOR.test(one));
   // Letters that nobody sees would go into the record of the project.
   const clean = own
     .map((one) => visible(one).trimEnd())
@@ -155,5 +155,5 @@ export function wordsIn(answer: string): { readonly title: string; readonly text
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
   const named = visible(first).trim();
-  return named === "" || AUTHOR.test(named) ? null : { title: named, text: clean };
+  return named === "" || NAMES_AUTHOR.test(named) ? null : { title: named, text: clean };
 }

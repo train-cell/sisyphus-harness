@@ -111,11 +111,16 @@ impl Desk {
 
     /// The person runs a command by themselves (`!`). The run of that has only the shell, and its one check is the end of the command.
     pub fn commanded(&self, run: &str, session: &str, line: &str) {
+        self.with_the_shell_alone(run, session, line, "command");
+    }
+
+    /// The same run with another check of a person is a task for a model that has only the shell.
+    pub fn with_the_shell_alone(&self, run: &str, session: &str, line: &str, target: &str) {
         let mut contract = contract(run, session, &format!("! {line}"), &[("tests", true)]);
         contract.tool_classes = vec![ToolClass::Shell];
         let end = &mut contract.acceptance_checks[0];
         end.kind = CheckKind::Person;
-        end.target = "command".into();
+        end.target = target.into();
         self.submit(contract, None, None);
         self.end(run, "succeeded", None);
     }

@@ -41,6 +41,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
 | `devices remove ID` | withdraws a phone. It is out at once, at every page |
+| `mcp serve` | takes tasks from another agent, as an MCP server over its pipes. That agent starts it. Off until you switch it on ([MCP.md](MCP.md#give-tasks-to-this-program-from-another-agent)) |
 | `acp` | works inside an editor that speaks the Agent Client Protocol. The editor starts it. Off until you switch it on ([ACP.md](ACP.md)) |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
 | `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
@@ -62,7 +63,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, and names each request that read less from the provider's cache than the one before it, with what changed in front of it. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
@@ -96,7 +97,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags` | the features that can be switched on and off |
 | `flags WORDS` | only the switches that have every one of these words in their name or in what they do, and where each stands: stored, or default |
 | `flags set FLAG VALUE` | switches one |
-| `servers` | the MCP servers that a run of this project would start, and where each one is set up. It starts nothing, and shows an address by its origin only |
+| `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
+| `mcp signout NAME` | forgets that sign-in |
+| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, and shows an address by its origin only |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
@@ -128,6 +131,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
+| `key command NAME -- PROGRAM WORDS` | a program of yours prints the key when it is needed, such as a password manager |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped. So they are when its program is gone and you go on with `resume`: the model hears of that end, with the last lines. The model can watch a job for words (`job` with action `watch`): the new lines with one of them come to it between its calls, at most 20 at once and 5 times a minute, and the rest are counted; the watch ends with the run |
@@ -236,7 +240,7 @@ answer ([source](../../packages/cli/src/exit.ts)). The harness's own trials of a
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 `write` over a file of which this run has shown the model only a part is refused: the text written back would lose the rest. It goes through after `read` has shown every line, in one page or in pages that together reach the end. The digest that `write` needs stands on every page, so a digest alone does not say that all of it was read; `edit` changes only the lines it names.
 
-A server's resources and prompts are never offered to a model as tools. A person names a resource with `@server:address` in a goal, or in a message to a run that works, and gets its text beside the words, marked as text from outside, cut to the output limit and without credentials. The text counts against the room of the words, as a file of `@` does, and a name that no server has stays a word. `/server:prompt key=value` as the whole goal starts a prompt the same way, and the goal stays as written. A server starts for a run only with the yes of a person, as before. `servers` lists them without starting them. A run leaves one out with `--without-server NAME`, which can be given more than once. In the terminal, `/mcp` lists them and `/mcp off NAME` or `/mcp on NAME` switches one for the next tasks of this conversation. What a server offers and `/mcp again` need the servers of a task that works, which the terminal does not reach yet.
+A server's resources and prompts are never offered to a model as tools. You name a resource with `@server:address`, and start a prompt or a skill of a server with `/server:name words`. How that works, `/mcp`, and what a server may do stands in [MCP.md](MCP.md).
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
 project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
@@ -249,7 +253,7 @@ a success.
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
 as a whole, so nobody reads half of it. When it cannot be written, because a file came there meanwhile or the folder is gone, you read why, and a run that
-succeeded ends with exit code 6. A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
+succeeded ends with exit code 6 ([source](../../packages/cli/src/exit.ts)). A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
@@ -373,7 +377,8 @@ These always come to you, whatever the model would say:
 - changing, moving or deleting a file whose content git does not have. Commit or `git add` your work, and a formatter runs without a question again
 - changing a file by its name that `.gitignore` leaves out, such as `config.local.json`. What lies in a folder that a build makes (`dist`, `build`,
   `coverage`) is no such file: it can go away without a question, so keep nothing of your own there. `tmp` and `temp` are yours
-- `git add` and `git commit`. No command of a task can write in `.git`, also not after your yes, so do these two at your own terminal
+- `git add` and `git commit`. After your yes the harness makes a plain commit itself, see [A commit by a task](#a-commit-by-a-task). Any other command cannot write in `.git`,
+  also not after your yes
 - everything, when the project has no git, when git is older than 2.41, or when `.git/info/attributes` names a filter. Name the results of your builds
   in `.gitignore` and commit that file: until then the second build cannot write over the first one
 - a script that does one of these, however deep it is
@@ -396,9 +401,11 @@ read and can change after the yes.
 ### What a copy of the project has
 
 With `--mode worktree`, in the parts of a task, in a fork with `--files` and when a lesson is tried, the work is done in a copy of the project that begins
-with a commit. What git leaves out is not in it, and a run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and
-you read a line about it. Name such a folder once, and each new copy gets its own:
+with a commit. Git answers there whatever it only reads (`status`, `log`, `diff`, `blame`), as in the project. What git leaves out is not in it, and a
+run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and you read a line about it. Name such a folder once, and
+each new copy gets its own:
 
+<!-- check: help it changes what the copies of a project get -->
 ```bash
 sisyphus copies node_modules
 sisyphus copies                          # what the copies of this project get
@@ -537,6 +544,31 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
   said where it was made. Without BASE it is the main branch. Each branch costs a look of its own, with the limits that you name, and more than ten do
   not go at once ([source](../../packages/cli/src/work/stack.ts)). What is not committed belongs to no branch: read it with plain `check-changes`. A
   model that reads a low branch finds in the files what the higher ones have added too, and it is told so.
+
+### A commit by a task
+
+Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
+branch, each file with `A` for new, `M` for changed and `D` for deleted (the first 60, and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
+changes while the question stands there, nothing is committed.
+
+The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
+author is you, as git knows you. A line that would name somebody else as an author is taken out of the words. After your no nothing is staged and nothing stays.
+A rule of yours in `config/rules.toml` with `prefix = ["git", "commit"]` allows commits for good, or forbids them. A rule that allows them asks you for none,
+so nobody looks at the files then.
+
+These are for you, at your own terminal, and the task is told so and gives you the finished command
+([source](../../packages/cli/src/work/commit.ts)):
+
+- a project that looks at each commit with a program of its own (`pre-commit`, `commit-msg`): the harness starts no program of a project outside of the
+  sandbox, and it does not leave such a check out in silence
+- signed commits, and files that go through a filter that only this repository names, or that a repository inside of it names
+- the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
+- a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key
+- a file that a rule of yours keeps from the model, because the history would show it, and a change larger than 64 MB
+- `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
+
+A `post-commit` program of the project does not run after such a commit, and the task says so. With `--mode worktree` the commit goes to the branch of the
+copy. With `--mode plan` and in a run where nobody can answer there is none. You can type it too: `! git add notes.md && git commit -m "Notes"`.
 
 ### The words of a commit
 
@@ -721,7 +753,7 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
-`! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it prints while it works; `--plain` says it line by line. When you open the conversation again, the command is there with the end of its output. It may take 30 minutes, and `jobs` lists it too. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first. In Studio, on the phone and with `run`, words that begin with `!` go to the model as they are.
+`! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it prints while it works; `--plain` says it line by line. When you open the conversation again, the command is there with the end of its output. It may take 30 minutes ([source](../../packages/tools/src/core/bash-tool.ts)), and `jobs` lists it too. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first. In Studio, on the phone and with `run`, words that begin with `!` go to the model as they are.
 
 `/reload` reads the settings of the terminal (`config/terminal.json`), the keys and the commands and skills of the project and your own anew, without leaving,
 and says what is another one now. The mouse and the first picture count from the next start. A task that works keeps what it began with, and a file that
@@ -811,8 +843,8 @@ file that is not there is refused before anything begins, and the file is looked
 
 `run --schema FILE` is for a program that reads the answer: the last one is a single JSON value that fits the JSON Schema in this file. When it does not
 fit, the model hears which place is wrong and is asked again, twice at most. Then the run has failed with `answer_misfit`, and the exit code is 1.
-The file has at most 16 KiB and describes an object. `pattern`, `format` and a few other words are not measured, and the run names those that stand in
-your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
+The file has at most 16 KiB and describes an object. A `pattern` is measured too, and all patterns of an answer have a second together: one that needs
+longer fits nothing. `format` and a few other words are not measured, and the run names those that stand in your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
 ([source](../../packages/cli/src/work/answer-schema.ts)).
 
 `run --set KEY=VALUE` sets one thing for this run only: `width` (columns of what is written), `prefer` (as `--prefer`), `manner` (`economy`, `balanced` or
@@ -1500,6 +1532,7 @@ off  orchestration.external …
 
 | Flag | What it does |
 |---|---|
+| `mcp.serve` | lets another agent give tasks to this program, through the command `mcp serve` ([MCP.md](MCP.md#give-tasks-to-this-program-from-another-agent)) |
 | `acp.enabled` | lets an editor work with this program, through the command `acp` ([ACP.md](ACP.md)). A no can be said in the editor, a yes only in a terminal |
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
@@ -1612,8 +1645,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   (`docs/guides/PROMOTION.md`). A skill from a hard task needs `evolve.propose` already for the proposal, and a model that `bench model` has found good
   enough to write it.
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
-  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command cannot be shown to help, because
-  git does not work in a copy yet: the sandbox does not open what a copy shares with the project.
+  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command that writes, such as
+  `git commit`, cannot be shown to help, because no command of a run can write in `.git`.
 
 ## What the harness changes in itself
 

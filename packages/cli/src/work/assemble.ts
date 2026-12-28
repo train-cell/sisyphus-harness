@@ -108,6 +108,7 @@ import {
 import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
+import { GitCommits } from "./commit.ts";
 import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
@@ -130,7 +131,9 @@ import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
+import { wayOfRun } from "./signed-in.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
+import type { TaskServers } from "./task-servers.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
 import { webOf } from "./web.ts";
@@ -141,8 +144,8 @@ export interface WorkOptions {
   readonly snapshots?: boolean;
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
-  /** Servers that do not start for this run, by their names (`--without-server`). */
-  readonly withoutServers?: readonly string[];
+  /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
+  readonly servers?: TaskServers;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -448,7 +451,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   if (hooks !== null) opened.add(hooks, close);
 
-  const servers = await startServers(options, contract, { kernel, approver, registry }, opened);
+  const servers = await startServers(
+    options,
+    contract,
+    { kernel, approver, registry, system },
+    opened,
+  );
   const filters = outputFilters({
     system,
     runId: run.run_id,
@@ -486,6 +494,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(formatters === null ? {} : { formatters }),
     ...(reader === undefined ? {} : { documents: reader }),
     ...(sees ? { pictures: preparePicture } : {}),
+    // In a trial nobody says yes. In a plan the kernel refuses a commit as every other change.
+    ...(isTrial ? {} : { commits: new GitCommits(root) }),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -788,6 +798,7 @@ function setupOf(
     staysHome,
     attachments,
     snapshots,
+    servers,
     parts: folder,
     answerSchema,
     setOnce,
@@ -820,12 +831,17 @@ function setupOf(
     ...(webNow === undefined ? {} : { web_now: webNow }),
     ...(attachments === false ? { no_attachments: true } : {}),
     ...(snapshots === false ? { no_snapshots: true } : {}),
+    ...withoutServers(servers),
     ...(folder === undefined ? {} : { parts_trial: true }),
     ...(answerSchema === undefined ? {} : { answer_schema: answerSchema }),
     ...(setOnce === undefined ? {} : { set_once: setOnce }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
+
+/** For whoever goes on with the run: what the person has switched off stays off. */
+export const withoutServers = (servers?: TaskServers): Pick<Setup, "without_servers"> =>
+  servers === undefined || servers.off.length === 0 ? {} : { without_servers: servers.off };
 
 /** Files that speak to agents, first the ones of the person. They belong to the prefix, so they stay the same for the whole run. */
 function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[] {
@@ -844,9 +860,9 @@ function misfitOf(tool: Tool | undefined, values: unknown): string | null {
 
 /** Starts the servers of the run and returns them, so that the words of the person can name their resources and prompts. Null without MCP tools. */
 async function startServers(
-  { setup, own, appHome, asking, staysHome, note, signal, withoutServers }: WorkOptions,
+  { setup, own, appHome, grant, asking, staysHome, note, signal, servers: ofTask }: WorkOptions,
   contract: TaskContract,
-  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
+  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry; system: KernelClient },
   opened: Opened,
 ): Promise<McpServers | null> {
   if (!contract.tool_classes.includes("mcp")) return null;
@@ -855,33 +871,39 @@ async function startServers(
     ...own.servers,
     ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
   ];
-  // A server that the person has switched off for this run is not started, and its tools are not offered.
-  const off = new Set(withoutServers ?? []);
-  for (const { settings } of found.filter(({ settings }) => off.has(settings.name)))
-    note(`the server ${settings.name} is off for this run, as --without-server says`);
   // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
   const isAway = ({ settings }: (typeof found)[number]) =>
     staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
   for (const { settings } of found.filter(isAway))
     note(`the server ${settings.name} is not there, ${AT_HOME}`);
-  const servers = found
-    .filter((one) => !isAway(one) && !off.has(one.settings.name))
-    .map(({ settings }) => settings);
+  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
   const hasPerson = mayAllow(asking.sitting);
-  if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))
+  const off = ofTask?.off ?? [];
+  if (!hasPerson && servers.some(({ kind, name }) => kind === "stdio" && !off.includes(name)))
     note("servers that are programs do not start, because nobody is here to allow it");
   const all = new McpServers({
     contract,
     kernel: judges.kernel,
     approver: judges.approver,
     registry: judges.registry,
-    servers: servers.filter(({ kind }) => kind !== "stdio" || hasPerson),
+    // One that is off starts nothing, and its name says why it is not there.
+    servers: servers.filter(
+      ({ kind, name }) => kind !== "stdio" || hasPerson || off.includes(name),
+    ),
     homes: join(appHome, "run", "servers"),
+    wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
+    off,
   });
-  opened.add(all, (one) => one.close());
+  const isGone = ofTask?.add(all);
+  opened.add(all, (one) => {
+    isGone?.();
+    return one.close();
+  });
   for (const { name, state, problem, refused } of await all.start(signal)) {
-    if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
+    // It is there without its tools, so that the person can switch it on while the run works.
+    if (state === "off") note(`the server ${name} is off for this run, as you have said`);
+    else if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
   return all;

@@ -7737,6 +7737,317 @@
         }
       }
     },
+    "mcp.open_request": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "ServerMessage",
+        "result": "ProviderAsked"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "server": {
+            "t": "str"
+          },
+          "resource": {
+            "t": "str"
+          },
+          "way": {
+            "t": "str"
+          },
+          "headers": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "value": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "body": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "request_id": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "mcp.read_answer": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "ProviderRead",
+        "result": "ServerPiece"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "request_id": {
+            "t": "str"
+          },
+          "wait_ms": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "stop": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "status": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "headers": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "name": {
+                  "t": "str"
+                },
+                "value": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "data_base64": {
+            "t": "str"
+          },
+          "has_ended": {
+            "t": "bool"
+          },
+          "failed": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "mcp.sign_in": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "NewSignIn",
+        "result": "SignedIn"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "server": {
+            "t": "str"
+          },
+          "resource": {
+            "t": "str"
+          },
+          "issuer": {
+            "t": "str"
+          },
+          "token_endpoint": {
+            "t": "str"
+          },
+          "client_id": {
+            "t": "str"
+          },
+          "client_secret": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "secret_in_header": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          },
+          "access_token": {
+            "t": "str"
+          },
+          "refresh_token": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "expires_in": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "scope": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "audience": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "server": {
+            "t": "str"
+          },
+          "resource": {
+            "t": "str"
+          },
+          "issuer": {
+            "t": "str"
+          },
+          "scope": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "mcp.sign_ins": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "SignIns"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "servers": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "server": {
+                  "t": "str"
+                },
+                "resource": {
+                  "t": "str"
+                },
+                "issuer": {
+                  "t": "str"
+                },
+                "scope": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "mcp.sign_out": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "SignOut",
+        "result": "SignedOut"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "server": {
+              "t": "str"
+            },
+            "resource": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "server": {
+            "t": "str"
+          },
+          "was_signed_in": {
+            "t": "bool"
+          }
+        }
+      }
+    },
     "memory.approve_probation": {
       "principals": [
         "owner",
@@ -14692,6 +15003,18 @@
           "path": {
             "t": "str"
           },
+          "key_name": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "key_header": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
           "spans": {
             "t": "int"
           },
@@ -16191,6 +16514,53 @@
         }
       }
     },
+    "trust.secret_command": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 45000,
+      "types": {
+        "params": "SecretCommand",
+        "result": "SecretState"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "name": {
+              "t": "str"
+            },
+            "command": {
+              "t": "list",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "is_set": {
+            "t": "bool"
+          },
+          "from_command": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      }
+    },
     "trust.secret_delete": {
       "principals": [
         "owner",
@@ -16255,6 +16625,12 @@
           },
           "is_set": {
             "t": "bool"
+          },
+          "from_command": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }
@@ -16286,6 +16662,12 @@
           },
           "is_set": {
             "t": "bool"
+          },
+          "from_command": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }

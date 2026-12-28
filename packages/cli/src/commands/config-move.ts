@@ -14,18 +14,19 @@ import {
   filesIn,
   givesRight,
   type LeftOut,
+  MOST_FILE_BYTES,
   type Packed,
   pack,
   sorted,
   unpack,
 } from "../settings/moving.ts";
 import { count, type Look } from "../show/look.ts";
+import { everySign } from "../show/signs.ts";
 
-const MOST_BYTES = 64 << 20;
 const MOST_NAMED = 40;
 
 const lines = (what: readonly LeftOut[], look: Look): string[] =>
-  what.map(({ path, why }) => look.warn(`! ${path} stays here: ${why}`));
+  what.map(({ path, why }) => look.warn(`! ${everySign(path)} stays here: ${why}`));
 
 /** Names for a person, and the number of the rest. */
 const named = (paths: readonly string[]): string[] => [
@@ -173,8 +174,8 @@ async function textOfFile(place: string, typed: string): Promise<string> {
   try {
     const seen = await stat(place);
     if (!seen.isFile()) throw new UsageError(`${typed} is no file`);
-    if (seen.size > MOST_BYTES)
-      throw new UsageError(`${typed} is longer than ${MOST_BYTES >> 20} MiB`);
+    if (seen.size > MOST_FILE_BYTES)
+      throw new UsageError(`${typed} is longer than ${MOST_FILE_BYTES >> 20} MiB`);
     return await readFile(place, "utf8");
   } catch (error) {
     if (codeOf(error) === "ENOENT") throw new UsageError(`${typed} is not there`);

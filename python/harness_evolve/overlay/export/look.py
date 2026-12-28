@@ -20,14 +20,23 @@ from harness_evolve.overlay.export.forms import (
     GLUED,
     TWO_LINES,
     Form,
+    Lines,
     Room,
     alike,
     base64_in,
     forms_of,
+    hex_in,
     lines_of,
     readable,
 )
-from harness_evolve.overlay.export.parts import OLD, Part, must_be_opened, parts_of, texts_of
+from harness_evolve.overlay.export.parts import (
+    DAMAGED,
+    OLD,
+    Part,
+    must_be_opened,
+    parts_of,
+    texts_of,
+)
 from harness_evolve.overlay.export.person import LISTED, SHORT, Allowed, Person
 
 UNREADABLE, OWNER, STORED = "unreadable", "owner-data", "stored-secret"
@@ -58,12 +67,15 @@ _SURE_PHONE: Final = re.compile(r"(?<![+/])\+[1-9](?:[ ().-]{0,2}\d){9,13}(?![\w
 _PHONE: Final = re.compile(
     r"(?<![\w.+/-])(?:69\d\d\.\d{3}\.\d{3}|69\d\.\d{3}\.\d{4}|2[1-8]\d[. ]\d{3}\.\d{4}"
     r"|2[1-8]\d[ -]\d{7}|2[1-8]\d\d[ -]\d{6}|2[1-8]\d\d[ .-]\d{3}[ .-]\d{3}"
-    r"|\(2[1-8]\d{1,2}\) ?\d{3}[ .-]?\d{3,4}|69\d\d(?:[ .-]\d\d){3}(?![ .-]\d))(?![\w-]|\.\d)"
+    r"|\(2[1-8]\d{1,2}\) ?\d{3}[ .-]?\d{3,4}|69\d\d(?:[ .-]\d\d){3}(?![ .-]\d)"
+    r"|2[1-8]\d/\d{7}|2[1-8]\d\d/\d{6})(?![\w/-]|\.\d)"
 )
-# Ten digits without a gap are mostly something else, but not behind one of these words.
+# Ten digits without a gap are mostly something else, but not behind one of these words. A day and
+# an hour can have ten too.
 _SAID_PHONE: Final = re.compile(
     r"(?:\btel|phone|mobile|\bfax|τηλ|\bκιν|viber|whatsapp|\bwa\.me)[^\d\n]{0,20}"
-    r"((?:(?:00)?30[ ().-]{0,2})?(?:2[1-8]|69)(?:[ ().-]{0,2}\d){8})(?![\w-]|\.\d)",
+    r"(?!\d\d[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d(?!\d))"
+    r"((?:(?:00)?30[ ()./-]{0,2})?(?:2[1-8]|69)(?:[ ()./-]{0,2}\d){8})(?![\w-]|\.\d)",
     re.IGNORECASE,
 )
 _SEALED: Final = re.compile(r"-{5}BEGIN PGP MESSAGE-{5}|^\s*\$ANSIBLE_VAULT;")
@@ -73,6 +85,8 @@ _PACKED: Final = re.compile(r"^\s*GIT binary patch\s*$")
 _ANOTHER_HOME: Final = re.compile(r"(?i)\\{1,4}(?:Users|home)\\{1,4}([\w.-]+)")
 # So many bytes in base64 are looked at like a file: the certificate of a person has their name.
 _LIKE_A_FILE, _LARGE = 24, 2048
+# In hexadecimal up to 64 of them are a checksum.
+_NO_CHECKSUM: Final = 65
 _MOST_AT_ONCE: Final = 200_000
 _MOST_ASKED: Final = 500_000
 # The kernel keeps no longer one. So much of two pieces is the same.
@@ -175,6 +189,7 @@ class Reader:
         pairs: list[tuple[int, str, str, tuple[str, ...]]] = []
         asked: list[tuple[int, str]] = []
         open_ones: dict[str, set[tuple[str, str]]] = {}
+        blocks: dict[int, list[tuple[list[Found], bool]]] = {}
         for lines in lines_of(text):
             here = every[lines.first - 1 : lines.last]
             out_there = [line for line in here if line in public]
@@ -184,7 +199,8 @@ class Reader:
             is_one = not lines.is_guess
             if is_one:
                 asked += [(lines.first, form.text) for form in forms]
-                yield from self._files_in(path, lines.text, inside, lines.first)
+                ways = blocks.setdefault(lines.block or -lines.first, [])
+                ways.append(self._files_in(path, lines, inside))
                 if _SEALED.search(lines.text):
                     found[(lines.first, UNREADABLE, "it is an encrypted file")] = ()
                 if _PACKED.search(lines.text):
@@ -201,6 +217,8 @@ class Reader:
                     found.setdefault((lines.first, rule, kind), how)
                 elif rule not in _ONLY_ONE_LINE or _GOES_ON.search(every[lines.first - 1]):
                     pairs.append((lines.first, rule, kind, (TWO_LINES, *how)))
+        for ways in blocks.values():
+            yield from _of_the_whole(ways)
         for number, rule, kind, how in pairs:
             if not any((at, rule, kind) in found for at in (number, number + 1)):
                 found[(number, rule, kind)] = how
@@ -292,17 +310,33 @@ class Reader:
         for (rule, kind), how in found.items():
             yield from self._let(path, Found(shown, 0, rule, kind, how))
 
-    def _files_in(self, path: str, line: str, inside: str, number: int) -> Iterator[Found]:
-        """A picture in a page or a notebook stands there as base64, and so does a certificate."""
-        way = f"{inside}:{number} › (base64)"
+    def _files_in(self, path: str, lines: Lines, inside: str) -> tuple[list[Found], bool]:
+        """A picture in a page or a notebook stands there as base64, and so does a certificate. In a
+        copy of a database and in RTF it is hexadecimal. And whether one of them goes over many
+        lines and is whole."""
+        is_one, is_whole = lines.first == lines.last, False
         found: list[Found] = []
-        for data in base64_in(line):
-            if must_be_opened(data) or (len(data) >= _LARGE and readable(data) is None):
-                for part in parts_of(data):
-                    found += self._part(path, part, way)
-            elif len(data) >= _LIKE_A_FILE and readable(data) is None:
-                found += self._binary(path, self.shown(path) + way, data)
-        yield from dict.fromkeys(found)
+        for name, least, every in (
+            ("base64", _LIKE_A_FILE, base64_in),
+            ("hex", _NO_CHECKSUM, hex_in),
+        ):
+            way, before = f"{inside}:{lines.first} › ({name})", b""
+            for data in every(lines.text):
+                # No file is so short, and the beginning of what was looked at just now is no other.
+                if len(data) < _LIKE_A_FILE or before.startswith(data):
+                    continue
+                before, is_known = data, must_be_opened(data)
+                is_text = readable(data) is not None
+                # Many lines of checksums are nothing but chance too.
+                is_large = len(data) >= _LARGE and not is_text and (is_one or name == "base64")
+                if is_known or is_large:
+                    parts = list(parts_of(data))
+                    is_whole |= is_known and not is_one and not any(map(_is_damaged, parts))
+                    for part in parts:
+                        found += self._part(path, part, way)
+                elif len(data) >= least and not is_text:
+                    found += self._binary(path, self.shown(path) + way, data)
+        return found, is_whole
 
     def _any(self, text: str) -> Iterator[tuple[str, str, tuple[str, ...]]]:
         forms = list(forms_of(text))
@@ -392,6 +426,18 @@ class Reader:
                 yield replace(found, allowed=one.reason.strip())
                 return
         yield replace(found, fits=self._fits(path))
+
+
+def _is_damaged(part: Part) -> bool:
+    return part.closed is not None and part.closed.startswith(DAMAGED)
+
+
+def _of_the_whole(ways: list[tuple[list[Found], bool]]) -> Iterator[Found]:
+    """Nobody can see which lines belong to a file in base64. One of them alone is a damaged file,
+    and that says nothing when all of them together are a whole one."""
+    is_there = any(is_whole for _, is_whole in ways)
+    every = dict.fromkeys(one for found, _ in ways for one in found)
+    yield from (one for one in every if not (is_there and one.kind.startswith(DAMAGED)))
 
 
 def _whose(kind: str) -> str:

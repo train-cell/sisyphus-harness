@@ -3,10 +3,13 @@ them or beside every wall."""
 
 from __future__ import annotations
 
+import tomllib
+
 import pytest
 from harness_eval.core.place import misplaced
 from harness_eval.core.room import File
 from tests.harness_eval.core.core_support import text
+from tests.harness_protocol.client_support import REPO_ROOT
 
 BASE = {
     "README.md": 0,
@@ -14,8 +17,11 @@ BASE = {
     "conftest.py": 0,
     "tsconfig.json": 0,
     "docs/PLAN.md": 0,
+    "docs/guides/check/doc_check/__init__.py": 0,
+    "docs/guides/check/run.py": 0,
     "evals/frozen/FROZEN.sha256": 0,
     "packages/context/src/share.ts": 0,
+    "packaging/tests/test_archive.py": 0,
     "python/harness_memory/__init__.py": 0,
     "python/tests/harness_memory/test_a.py": 0,
     "scripts/harness_dev/check.py": 0,
@@ -39,6 +45,7 @@ def why(path: str, file: File | None = None) -> list[str]:
         "crates/harness-edit/src/half.rs",
         "crates/harness-edit/tests/half.rs",
         "docs/guides/HALF.md",
+        "docs/guides/check/doc_check/halves.py",
         # Those that are there already may change, and other rules say who may do it.
         ".gitignore",
         "tsconfig.json",
@@ -62,9 +69,18 @@ def test_what_a_right_change_brings_has_its_place(path: str) -> None:
         ("packages/context/vitest.config.mts", "settings of a tool"),
         ("python/harness_memory/pyproject.toml", "settings of a tool"),
         ("packages/context/src/most.test.ts", "no program of the tests looks there"),
+        # Only the full check runs these. A change could weaken one, and nobody here would say it.
+        ("packaging/tests/test_archive.py", "is among tests that only the full check runs"),
+        ("packaging/tests/conftest_archive.py", "is among tests that only the full check runs"),
+        ("Packaging/Tests/test_new.py", "is among tests that only the full check runs"),
+        ("docs/guides/check/tests/test_words.py", "is among tests that only the full check runs"),
+        ("apps/desktop/core/tests/lock.rs", "is among tests that only the full check runs"),
         ("python/sitecustomize.py", "is a new name in python/"),
         ("python/json/__init__.py", "is a new name in python/"),
         ("json.py", "is a new name in the top folder"),
+        ("docs/guides/check/yaml.py", "is a new name in docs/guides/check/"),
+        ("docs/guides/check/pydantic/__init__.py", "is a new name in docs/guides/check/"),
+        ("docs/Guides/Check/yaml.py", "is a new name in docs/guides/check/"),
         ("crates/harness-edit/build.rs", "would run while the programs are built"),
         # This disk takes a small letter for its capital, and `ſ` for an s. So do the tools here.
         ("crates/harness-edit/Build.rs", "would run while the programs are built"),
@@ -85,9 +101,21 @@ def test_never_a_file_that_a_tool_loads_by_its_place(path: str, words: str) -> N
     said = why(path)
     assert all(one.startswith(path) for one in said)
     assert any(words in one for one in said)
-    # A change may take such a file away.
+    # A change may take such a file away, but no test that nobody here asks.
     if path.startswith("crates/"):
         assert misplaced({path: None}, BASE) == []
+    if "only the full check" in words:
+        assert misplaced({path: None}, BASE) == said
+
+
+def test_never_a_new_name_where_the_tests_or_the_types_look_first() -> None:
+    """A library of that name would come out of the change, in every old test too. The settings say
+    where that is, and a folder more in them is one more here."""
+    told = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    folders = {*told["pytest"]["ini_options"]["pythonpath"], *told["mypy"]["mypy_path"]}
+    assert "python" in folders
+    for folder in folders:
+        assert why(f"{folder}/yaml.py") == [f"{folder}/yaml.py is a new name in {folder}/"]
 
 
 PACKAGE = '[package]\nname = "harness-edit"\n'

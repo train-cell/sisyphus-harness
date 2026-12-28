@@ -116,6 +116,12 @@ describe("the command", () => {
     expect(lines[0]).toBe(`${home} [] [el_GR.UTF-8]`);
   });
 
+  it("begins in no project either when the shell has an empty name for the home", async () => {
+    const { lines } = begins("pwd", { env: { HOME: "" } });
+    await until(() => lines.length > 0);
+    expect(lines[0]).not.toBe(process.cwd());
+  });
+
   it("one that hangs is ended with everything that it has begun, and is told once", async () => {
     const { lines, faults } = begins(`(sleep 4; touch "$HOME/late") & sleep 60`, {
       patienceMs: 300,
@@ -135,6 +141,25 @@ describe("the command", () => {
     const endless = begins("yes", { patienceMs: 60_000 });
     await until(() => endless.lines.length > 0);
     expect(endless.lines[0]).toBe("y");
+  });
+
+  it("what it leaves in the background holds nobody up, and ends with it", async () => {
+    const { one, lines, faults } = begins(`(sleep 3; touch "$HOME/late") & echo quick`, {
+      seconds: 60,
+    });
+    await until(() => lines.length > 0, 2_500);
+    expect([lines[0], faults]).toEqual(["quick", []]);
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(existsSync(join(home, "late"))).toBe(false);
+    await one.stop();
+  });
+
+  it("the next one begins only after the seconds that the person has named", async () => {
+    const { lines } = begins(`echo x >> "$HOME/count"; echo y`, { seconds: 2 });
+    await until(() => lines.length === 1);
+    const first = Date.now();
+    await until(() => lines.length === 2);
+    expect(Date.now() - first).toBeGreaterThan(1_800);
   });
 
   it("after the end nothing begins, and what was at work has ended", async () => {
@@ -160,6 +185,8 @@ describe("the line on the screen", () => {
     expect(
       [...(at.terminal.screen.text.trimEnd().split("\n").at(-1) ?? "").trim()].length,
     ).toBeLessThanOrEqual(40);
+    // It says itself that there is more of it.
+    expect(at.terminal.screen.text.trimEnd()).toMatch(/ω…$/u);
     at.screen.ownLine(null);
     await settle();
     expect(at.terminal.screen.text).not.toContain("ω");

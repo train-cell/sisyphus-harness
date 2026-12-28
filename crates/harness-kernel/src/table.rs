@@ -356,6 +356,11 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it stores the value again; a command would leave a digest of the value in the log",
         )),
+    // Added to Appendix B by M2.1: the owner names a program that prints the key, and the kernel runs it when a request needs the key.
+    row("trust.secret_command", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SecretCommand"))
+        .answers(Answer::Shape("SecretState"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.secret_delete",
         OWNER_SYSTEM,
@@ -922,6 +927,32 @@ pub const METHODS: &[Spec] = &[
     row("provider.read_answer", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderRead"))
         .answers(Answer::Shape("ProviderPiece"))
+        .repeats(Repeat::NotSafe(
+            "the part of the answer that was taken once is gone",
+        )),
+    // Added to Appendix B by M8.2: the owner signs in at a server of tools, and a run speaks with it through the kernel, which has the token.
+    row("mcp.sign_in", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewSignIn"))
+        .answers(Answer::Shape("SignedIn"))
+        .repeats(Repeat::NotSafe(
+            "it stores the tokens again; a command would leave a digest of them in the log",
+        )),
+    row("mcp.sign_out", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SignOut"))
+        .answers(Answer::Shape("SignedOut"))
+        .repeats(Repeat::CommandId),
+    row("mcp.sign_ins", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("SignIns")),
+    row("mcp.open_request", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ServerMessage"))
+        .answers(Answer::Shape("ProviderAsked"))
+        .repeats(Repeat::NotSafe(
+            "it gives the server the same message a second time, and the server can do the same thing twice",
+        )),
+    row("mcp.read_answer", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ProviderRead"))
+        .answers(Answer::Shape("ServerPiece"))
         .repeats(Repeat::NotSafe(
             "the part of the answer that was taken once is gone",
         )),
@@ -1903,6 +1934,8 @@ pub const SHAPES: &[Shape] = &[
             ("run_id", "string"),
             ("host", "string"),
             ("path", "string"),
+            ("key_name", "string|null"),
+            ("key_header", "string|null"),
             ("spans", "integer"),
             ("attributes", "[string]"),
             ("spans_left_out", "integer"),
@@ -3532,6 +3565,69 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NewSignIn",
+        fields: &[
+            ("server", "string"),
+            ("resource", "string"),
+            ("issuer", "string"),
+            ("token_endpoint", "string"),
+            ("client_id", "string"),
+            ("client_secret", "?string"),
+            ("secret_in_header", "?boolean"),
+            ("access_token", "string"),
+            ("refresh_token", "?string"),
+            ("expires_in", "?integer"),
+            ("scope", "?string"),
+            ("audience", "?string"),
+        ],
+    },
+    Shape {
+        name: "SignedIn",
+        fields: &[
+            ("server", "string"),
+            ("resource", "string"),
+            ("issuer", "string"),
+            ("scope", "string|null"),
+        ],
+    },
+    Shape {
+        name: "SignIns",
+        fields: &[("servers", "[SignedIn]")],
+    },
+    Shape {
+        name: "SignOut",
+        fields: &[
+            ("command_id", "?string"),
+            ("server", "string"),
+            ("resource", "string"),
+        ],
+    },
+    Shape {
+        name: "SignedOut",
+        fields: &[("server", "string"), ("was_signed_in", "boolean")],
+    },
+    Shape {
+        name: "ServerMessage",
+        fields: &[
+            ("run_id", "string"),
+            ("server", "string"),
+            ("resource", "string"),
+            ("way", "string"),
+            ("headers", "?[ProviderHeader]"),
+            ("body", "?string"),
+        ],
+    },
+    Shape {
+        name: "ServerPiece",
+        fields: &[
+            ("status", "integer|null"),
+            ("headers", "[ProviderHeader]"),
+            ("data_base64", "string"),
+            ("has_ended", "boolean"),
+            ("failed", "ProviderFailed|null"),
+        ],
+    },
+    Shape {
         name: "PruneReport",
         fields: &[("frames_pruned", "integer"), ("spans", "RollUpReport")],
     },
@@ -3894,6 +3990,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("saved", "boolean")],
     },
     Shape {
+        name: "SecretCommand",
+        fields: &[
+            ("command_id", "?string"),
+            ("name", "string"),
+            ("command", "[string]"),
+        ],
+    },
+    Shape {
         name: "SecretDrop",
         fields: &[("command_id", "?string"), ("name", "string")],
     },
@@ -3907,7 +4011,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "SecretState",
-        fields: &[("name", "string"), ("is_set", "boolean")],
+        fields: &[
+            ("name", "string"),
+            ("is_set", "boolean"),
+            ("from_command", "?boolean"),
+        ],
     },
     Shape {
         name: "SecretValue",

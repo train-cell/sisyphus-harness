@@ -23,6 +23,7 @@ from harness_eval.core.tests import (
     RUST,
     SCRIPT,
     Results,
+    elsewhere,
     file_of,
     language_of,
     names_in,
@@ -57,12 +58,16 @@ class NothingLost:
 
     def find(self) -> list[str]:
         """What worked before and does not work now."""
-        files = {path for path in self._base.files if language_of(path) is not None}
         touched = self._languages()
-        asked = {path for path in files if language_of(path) in touched}
-        for path in files - asked:
-            language = str(language_of(path))
-            self.not_run[language] = self.not_run.get(language, 0) + 1
+        asked, apart = set[str](), set[str]()
+        for path in self._base.files:
+            language, other = language_of(path), elsewhere(path)
+            if (known := language or other) is None:
+                continue
+            if known not in touched:
+                self.not_run[known] = self.not_run.get(known, 0) + 1
+            else:
+                (asked if language is not None else apart).add(path)
         now = self._judged(self._kept, asked)
         # Some take their cases out of a table of the code, and whoever takes a line out of it
         # takes the test with it.
@@ -70,7 +75,7 @@ class NothingLost:
         # One that is left out has not passed. The code can decide that, so the base is asked too.
         open_files = {file_of(name) for name in gone | _not_passed(now)}
         before = self._on_the_base(open_files)
-        self.not_judged = _not_passed(before) | self._of_a_page()
+        self.not_judged = _not_passed(before) | self._of_a_page() | apart
         lost = lost_ones(before, now)
         # What works on the base says something, also when it says no.
         self.judged = {name for name, how in now.items() if how == PASSED} - self.not_judged
@@ -116,7 +121,12 @@ class NothingLost:
         """They need a server on the loopback network, which is closed here."""
         if not any(path.startswith(PAGES) for path in self._code):
             return set()
-        return {path for path in self._kept.files if _BROWSER.fullmatch(path)}
+        return {path for path in self._kept.files if is_page(path)}
+
+
+def is_page(path: str) -> bool:
+    """A test that opens a page in a browser."""
+    return _BROWSER.fullmatch(path) is not None
 
 
 def _not_passed(found: Results) -> set[str]:

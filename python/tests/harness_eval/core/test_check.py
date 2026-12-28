@@ -3,15 +3,25 @@ repository. Every step is the real one: the check script, the types, the tests, 
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
 from harness_eval.core.finding import MOST_NOT_JUDGED, MOST_NOT_NOTICED, Finding
 from harness_eval.core.lost import lost_ones
-from harness_eval.core.objects import PROGRAM
+from harness_eval.core.objects import PROGRAM, Git
 from harness_eval.core.room import Change, File
-from harness_eval.core.tests import BROKEN, LEFT_OUT, LOOSE, NOT_LOADED, PASSED, SAYS_NO
+from harness_eval.core.tests import (
+    BROKEN,
+    LEFT_OUT,
+    LOOSE,
+    NOT_LOADED,
+    PASSED,
+    RUST,
+    SAYS_NO,
+    language_of,
+)
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, TEST, repair
@@ -224,6 +234,49 @@ it("knows how many suites are sealed", () => {
     # In Rust each file with a program or a library in it can have tests.
     assert counts.keys() == {"python", "rust"}
     assert counts["python"] == 1
+
+
+def test_the_answer_names_the_tests_that_only_the_full_check_runs(tmp_path: Path) -> None:
+    """Those of the release, of the guides and of the desktop app. Nobody here starts them, so a
+    person has to hear that they have said nothing."""
+    code, old_test = "python/harness_memory/halves.py", "python/tests/harness_memory/test_halves.py"
+    new_test = "python/tests/harness_memory/test_halves_more.py"
+    before = '"""Halves."""\n\n\ndef half(total: int) -> int:\n    return total // 2\n'
+    after = before.replace(
+        "    return", '    if total < 0:\n        raise ValueError("no half")\n    return'
+    )
+    asks = '"""Halves."""\n\nfrom harness_memory.halves import half\n\n\n'
+    with_pytest = asks.replace("from", "import pytest\nfrom")
+    new = f"""{with_pytest}@pytest.mark.parametrize("total", [-1, -9])
+def test_refuses_less_than_nothing(total: int) -> None:
+    with pytest.raises(ValueError, match="no half"):
+        half(total)
+
+
+def test_nothing_has_a_half() -> None:
+    assert (half(0), half(1), half(2)) == (0, 0, 1)
+"""
+    apart = "def test_is_good() -> None:\n    assert True\n"
+    files = {
+        code: before,
+        old_test: f"{asks}def test_a_half() -> None:\n    assert half(8) == 4\n",
+        "packaging/tests/test_archive.py": apart,
+        "docs/guides/check/tests/test_words.py": apart,
+        "apps/desktop/core/tests/lock.rs": "#[test]\nfn is_good() {}\n",
+    }
+    checkout = Checkout(tmp_path / "installation", files=files)
+    found = checkout.judge(
+        tmp_path / "room", {code: text(before)}, {code: text(after), new_test: text(new)}
+    )
+    assert wrong_in(found) == {}
+    said = found.answer(lambda words: words)
+    assert said["not_judged_tests"] == [
+        "docs/guides/check/tests/test_words.py",
+        "packaging/tests/test_archive.py",
+    ]
+    held = Git(checkout.root).ask("ls-files", "-z").split(b"\0")
+    asked = sum(language_of(os.fsdecode(path)) == RUST for path in held)
+    assert said["not_run"] == [{"language": RUST, "files": asked + 1}]
 
 
 def test_the_answer_names_no_more_than_a_person_reads() -> None:

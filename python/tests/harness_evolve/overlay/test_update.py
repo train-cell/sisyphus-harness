@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.overlay import Overlay
+from harness_evolve.overlay.checks import Trial
 from harness_evolve.overlay.names import BASE, BRANCH, KEPT, LEFT
 from harness_evolve.overlay.source import Source
 from harness_evolve.overlay.update import Wish, back, update
@@ -511,6 +512,25 @@ def test_a_public_history_that_was_written_anew_is_no_obstacle(place: Place) -> 
     assert (repo.root / TEXT).read_text("utf-8") == text(_2="δική μου δεύτερη", _11="νέα ενδέκατη")
     said = place.overlay().stands()
     assert (said["base"], [one["title"] for one in said["own"]]) == (release, ["Δικό μου"])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
+def test_a_list_of_programs_that_nobody_may_read_is_a_refusal_and_no_crash(place: Place) -> None:
+    """Whoever types the command inside of a sandbox. An earlier update has left its folder, and
+    nobody can say then whether a program still works in it."""
+    left = Trial.new(place.home).folder
+    profile = '(version 1)(allow default)(deny sysctl-read (sysctl-name-prefix "kern.proc"))'
+    where = ["--app-home", str(place.home), "--checkout", str(place.repo.root)]
+    done = subprocess.run(
+        [
+            *("/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-m", "harness_evolve"),
+            *("overlay", "update", "--from", str(place.public.root), *where),
+        ],
+        cwd=PROJECT, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert (done.returncode, "Traceback" in done.stderr) == (1, False), done.stderr
+    assert json.loads(done.stdout)["code"] == "ERR_PROCESS_TABLE"
+    assert left.is_dir()
 
 
 def test_the_last_three_states_stay(place: Place) -> None:

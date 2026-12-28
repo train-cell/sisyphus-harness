@@ -481,7 +481,7 @@ export const TABLE: readonly Entry[] = [
   // The name that the person gives a conversation at the computer, as `sessions name` gives it in the terminal. A phone is refused.
   row("PUT", "/api/v1/sessions/:id/name", "sessions", "session", {
     scope: "project",
-    body: ["name"],
+    body: ["command_id", "name"],
     answer: "the name as it is kept, or null when it is taken away",
     needs: ["names"],
     inPlan: false,
@@ -1307,6 +1307,14 @@ export const TABLE: readonly Entry[] = [
     mobile: true,
     answer: "DiffView",
     via: ["run.review"],
+  }),
+  // Outside Appendix C: the files that the run itself wrote, with their size.
+  row("GET", "/api/v1/files/made", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    answer: "MadeView",
+    via: ["run.review"],
+    inPlan: false,
   }),
 
   // Outside Appendix C: a frame needs an address of its own, whose answer puts it into a sandbox (plan H13 "Trust in previews").

@@ -337,7 +337,12 @@ async function gitFiles(
   const env = { ...Object.fromEntries(own), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
   const args = ["-C", root, "-c", "core.fsmonitor=false", ...LIST];
   try {
-    const { stdout } = await run("git", args, { env, maxBuffer: 64 << 20, timeout });
+    const { stdout } = await run("git", args, {
+      env,
+      maxBuffer: 64 << 20,
+      timeout,
+      killSignal: "SIGKILL",
+    });
     return stdout.split("\0").filter((path) => path !== "");
   } catch (error) {
     if (systemCode(error) === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;

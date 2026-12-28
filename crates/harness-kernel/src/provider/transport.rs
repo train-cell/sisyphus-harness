@@ -12,7 +12,7 @@ use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use ureq::http::{HeaderValue, Request, Response};
+use ureq::http::{HeaderName, HeaderValue, Request, Response};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
 use ureq::{Agent, Proxy, SendBody};
 
@@ -35,6 +35,14 @@ const TO_TAKE: Duration = Duration::from_secs(20);
 /// The answer of a collector says two short things.
 const MOST_ANSWER: usize = 64 << 10;
 const UNPROVEN: &str = "its certificate or its encryption is not in order";
+
+/// A header as the library wants it. It is marked, so no log and no error of the library prints its value.
+fn header_of(name: &str, value: &[u8]) -> Option<(HeaderName, HeaderValue)> {
+    let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
+    let mut value = HeaderValue::from_bytes(value).ok()?;
+    value.set_sensitive(true);
+    Some((name, value))
+}
 
 /// Stops one request, from any thread.
 #[derive(Debug, Clone)]
@@ -140,9 +148,15 @@ impl Http {
         self.cord.clone()
     }
 
-    /// Sends one JSON body to an address of the owner and reads its short answer, all of it in `left` at most. No secret goes along and no
-    /// grant is needed: the caller has checked the address, and the owner has seen the body (decision D72). It tries once.
-    pub fn post(&self, url: &str, body: &str, left: Duration) -> Posted {
+    /// Sends one JSON body to an address of the owner and reads its short answer, all of it in `left` at most. No grant is needed: the caller
+    /// has checked the address, and the owner has seen the body and the name of the key that goes along (decisions D72 and D177). It tries once.
+    pub fn post(
+        &self,
+        url: &str,
+        key: Option<(&str, &[u8])>,
+        body: &str,
+        left: Duration,
+    ) -> Posted {
         let has_begun = Cell::new(false);
         let mut leaving = Leaving {
             rest: body.as_bytes(),
@@ -152,9 +166,15 @@ impl Http {
             .header("content-type", "application/json")
             .header("content-length", body.len())
             .body(SendBody::from_reader(&mut leaving));
-        let Ok(request) = request else {
+        let Ok(mut request) = request else {
             return Posted::NotSent("address");
         };
+        if let Some((name, value)) = key {
+            let Some((name, value)) = header_of(name, value) else {
+                return Posted::NotSent("key");
+            };
+            request.headers_mut().insert(name, value);
+        }
         let request = self
             .cord
             .agent
@@ -210,6 +230,10 @@ impl Http {
             Error::Timeout(_) => "it took too long",
             Error::HostNotFound => "nobody knows its host",
             _ if is_unproven(error) => UNPROVEN,
+            // The reason is the status of its answer and nothing else of it.
+            Error::ConnectProxyFailed(said) if said.contains(" 407/") => {
+                "the proxy of config/network.json does not know who asks: it wants a user and a password_key that it takes"
+            }
             Error::ConnectProxyFailed(_) => "the proxy of config/network.json opens no way there",
             Error::Http(_) | Error::BadUri(_) => {
                 return TrustError::new(Code::Denied, "the request cannot be written");
@@ -224,22 +248,31 @@ impl Http {
             .method(request.method())
             .uri(request.url());
         request.for_each_header(&mut |name, value| {
-            if let (Some(headers), Ok(name), Ok(mut value)) = (
-                builder.headers_mut(),
-                ureq::http::HeaderName::from_bytes(name.as_bytes()),
-                HeaderValue::from_bytes(value),
-            ) {
-                // So no log and no error of the library prints it.
-                value.set_sensitive(true);
+            if let (Some(headers), Some((name, value))) =
+                (builder.headers_mut(), header_of(name, value))
+            {
                 headers.insert(name, value);
             }
         });
         let unwritten = |_| TrustError::new(Code::Denied, "the request cannot be written");
+        let agent = &self.cord.agent;
+        let longest = Some(request.patience().unwrap_or(LONGEST));
         let answer = if request.body().is_empty() {
-            self.cord.agent.run(builder.body(()).map_err(unwritten)?)
+            let bare = builder.body(()).map_err(unwritten)?;
+            agent.run(
+                agent
+                    .configure_request(bare)
+                    .timeout_global(longest)
+                    .build(),
+            )
         } else {
-            let body = builder.body(request.body()).map_err(unwritten)?;
-            self.cord.agent.run(body)
+            let full = builder.body(request.body()).map_err(unwritten)?;
+            agent.run(
+                agent
+                    .configure_request(full)
+                    .timeout_global(longest)
+                    .build(),
+            )
         };
         answer.map_err(|error| self.failed(&error))
     }
@@ -369,7 +402,7 @@ mod tests {
     fn to_a_host_that_nobody_knows_nothing_was_sent() {
         let http = Http::with_roots("a-test", &[]);
         let url = format!("https://{}.example/v1/traces", "a".repeat(64));
-        let posted = http.post(&url, "{}", Duration::from_secs(5));
+        let posted = http.post(&url, None, "{}", Duration::from_secs(5));
         assert_eq!(posted, Posted::NotSent("no_connection"));
     }
 
@@ -377,7 +410,12 @@ mod tests {
     fn a_request_that_is_stopped_before_it_has_a_connection_was_not_sent() {
         let http = Http::with_roots("a-test", &[]);
         http.cord().pull();
-        let posted = http.post("http://127.0.0.1:9/v1/traces", "{}", Duration::from_secs(5));
+        let posted = http.post(
+            "http://127.0.0.1:9/v1/traces",
+            None,
+            "{}",
+            Duration::from_secs(5),
+        );
         assert_eq!(posted, Posted::NotSent("stopped"));
     }
 }

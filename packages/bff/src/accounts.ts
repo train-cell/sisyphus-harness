@@ -39,7 +39,7 @@ export class Accounts {
   }
 
   /** The kernel would give an account to whoever asks, and so it tells it as lost. For a person nothing is lost there. */
-  mark(runs: readonly Told[]): Promise<readonly ListedRun[]> {
+  mark(runs: readonly Told[]): Promise<readonly Omit<ListedRun, "conversation">[]> {
     return Promise.all(
       runs.map(async (run) => {
         const is_account = !ENDED.has(run.state) && (await this.holds(run.session_id));

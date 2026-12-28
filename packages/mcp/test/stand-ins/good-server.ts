@@ -29,22 +29,32 @@ export function goodServer(behavior: Behavior): Server {
   if (offers.includes("resources")) {
     server.setRequestHandler(ListResourcesRequestSchema, async () => {
       log(behavior, { method: "resources/list" });
-      return { resources: [...RESOURCES] } as never;
+      const more = Object.keys(behavior.more ?? {}).map((uri) => ({ uri, name: uri }));
+      return { resources: [...RESOURCES, ...more] } as never;
     });
     server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
       log(behavior, { method: "resources/read", params: { uri: params.uri } });
-      const text = RESOURCE_TEXTS[params.uri];
+      const text = behavior.more?.[params.uri] ?? RESOURCE_TEXTS[params.uri];
       if (text === undefined) throw new McpError(-32002, "Resource not found", { uri: params.uri });
       return { contents: [{ uri: params.uri, mimeType: "text/plain", text }] };
     });
   }
   if (offers.includes("prompts")) {
-    server.setRequestHandler(ListPromptsRequestSchema, async () => {
+    server.setRequestHandler(ListPromptsRequestSchema, async ({ params }) => {
       log(behavior, { method: "prompts/list" });
-      return { prompts: [...PROMPTS] } as never;
+      const { promptPages: pages = [PROMPTS], endless = false, results = {} } = behavior;
+      if ("prompts/list" in results) return results["prompts/list"] as never;
+      const at = Number(params?.cursor ?? 0);
+      const next = endless ? (at + 1) % pages.length : at + 1;
+      return {
+        prompts: pages[at],
+        ...(next < pages.length ? { nextCursor: String(next) } : {}),
+      } as never;
     });
     server.setRequestHandler(GetPromptRequestSchema, async ({ params }) => {
       log(behavior, { method: "prompts/get", params: { name: params.name } });
+      const { results = {} } = behavior;
+      if ("prompts/get" in results) return results["prompts/get"] as never;
       const code = params.arguments?.code;
       if (params.name !== "review" || code === undefined)
         throw new McpError(-32602, "Missing required argument: code");

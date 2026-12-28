@@ -44,14 +44,15 @@ app folder:
 A project cannot write that file. The service may stand on this computer or in your network; that opens no page there. SearXNG answers a program only when
 `json` stands under `search.formats` in its settings. The words of a search are sent as a form, so they stand in no address.
 
-For a service that wants a key, connect its MCP server (`config/mcp.json`, [CLI.md](CLI.md)): the key stays with the kernel, and you are asked about its tools.
+For a service that wants a key, look whether it has an MCP server ([MCP.md](MCP.md)): you are asked about each of its tools. One that wants a key in its settings is refused. Where you can sign in instead, use `mcp signin`.
 
 ## What a page cannot do
 
 - **It is reached through the door of the browser** (`packages/browser/src/door.ts`): the name is asked for once, every address behind it is judged, and the
   connection goes to exactly that one. Pages on this computer and in your network stay closed until you open them in
   [`config/browser.json`](BROWSER.md#pages-on-this-computer-or-in-your-network). Behind the
-  [proxy of a company](PROVIDERS.md#behind-the-proxy-of-a-company) the same address is asked for there.
+  [proxy of a company](PROVIDERS.md#behind-the-proxy-of-a-company) the same address is asked for there, or the name of an
+  https page that is unknown here, when you have written that the proxy looks names up.
 - **It learns nothing about you.** The request has the address, the name of this program and the kinds of answer that it takes. No cookie, no page
   before, no language.
 - **It cannot fill the memory or the time.** 4 MB of a page are read, also when it comes packed and unpacks to more, and 40 seconds are waited for ([source](../../packages/browser/src/reader.ts)). A page

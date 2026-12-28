@@ -13,7 +13,14 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Stand
-from harness_eval.core.steps import GENERATED, LOGS, last_lines, open_for_builds, run_steps
+from harness_eval.core.steps import (
+    CHECK,
+    GENERATED,
+    LOGS,
+    last_lines,
+    open_for_builds,
+    run_steps,
+)
 from harness_eval.core.wall import BUILT
 from tests.harness_eval.core.core_support import Checkout, text
 from tests.harness_protocol.client_support import REPO_ROOT
@@ -128,6 +135,21 @@ def test_a_step_that_nobody_knows_is_no_report(stand: Stand) -> None:
     with pytest.raises(CoreError) as caught:
         run_steps(stand, ["format", "nothing"], 300)
     assert caught.value.code == "ERR_STEPS"
+
+
+def test_a_script_that_ends_otherwise_than_its_words_say_is_no_report(stand: Stand) -> None:
+    """Each word is "passed", and then something goes wrong at the end of the script itself."""
+    kept = (stand.tree / CHECK).read_text(encoding="utf-8")
+    ends = kept.replace("sys.exit(main())", "sys.exit(main() or 3)")
+    assert ends != kept
+    try:
+        stand.write({CHECK: text(ends)})
+        with pytest.raises(CoreError) as caught:
+            run_steps(stand, ["stub-audit"], 300)
+        assert caught.value.code == "ERR_STEPS"
+    finally:
+        stand.write({CHECK: text(kept)})
+    assert run_steps(stand, ["stub-audit"], 300)["stub-audit"].status == "passed"
 
 
 def loaded(folder: Path) -> set[str]:

@@ -36,9 +36,12 @@ describe("the words", () => {
   it("has a sentence in both languages for each fault of the file", () => {
     const faults = kernel("harness-guards/src/file.rs");
     const known = [...faults.matchAll(/Self::\w+ => "(\w+)"/g)].map(([, fault]) => fault);
+    const own = [...kernel("harness-kernel/src/methods/trace.rs").matchAll(/invalid\(\s*"(\w+)"/g)];
+    const ownFaults = [...new Set(own.map(([, fault]) => fault))];
+    expect(ownFaults.length).toBeGreaterThanOrEqual(5);
     for (const words of [exportWords("en"), exportWords("el")])
       expect(Object.keys(words.faults).toSorted()).toEqual(
-        ["address", ...known.filter((fault) => fault !== "missing")].toSorted(),
+        [...ownFaults, ...known.filter((fault) => fault !== "missing")].toSorted(),
       );
   });
 });

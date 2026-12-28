@@ -6,6 +6,12 @@ export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
 export type { FormatName } from "./code-intel/formats.ts";
 export { CODE_SOURCE } from "./code-intel/tools.ts";
 export { type AsJob, headline, type ShortenOutput } from "./core/bash-tool.ts";
+export {
+  type CommitHands,
+  type CommitLook,
+  type CommitPlan,
+  refusedCommit,
+} from "./core/git-commit.ts";
 export { CORE, CORE_TOOLS } from "./core/names.ts";
 export {
   type CodemodeResult as ScriptResult,
@@ -33,6 +39,7 @@ export type { Change, EditWatch } from "./files/edit-watch.ts";
 export type { Formatters } from "./files/formatter.ts";
 export { readHeadInside } from "./files/head.ts";
 export { type HeldFolder, holdInside } from "./files/held-folder.ts";
+export { isInside, type MadeFile, type MadeFiles, madeFiles } from "./files/made.ts";
 export { type PictureMaker, preparePicture, shownOf } from "./files/picture.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";

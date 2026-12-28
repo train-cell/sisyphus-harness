@@ -54,7 +54,7 @@ import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { Tone, View } from "./view.ts";
-import { spelledIn, textsOf } from "./words.ts";
+import { NO_SERVERS, spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
 export interface Front {
@@ -456,7 +456,10 @@ export class Desk {
       const isForRun = kind === "steer" && known !== null;
       // A waiting task is spelled out when it begins. These words are read at once.
       const words = isForRun
-        ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
+        ? await spelledIn(text, known.contract.project.root, this.kernel.appHome, {
+            none: known.contract.tool_classes.includes("mcp") ? null : NO_SERVERS,
+            off: this.#task?.servers?.off ?? [],
+          })
         : null;
       const said = words === null || words.from === null ? text : words.goal.slice(text.length);
       const messages = new SessionMessages(await this.kernel.system(), sessionId);
@@ -530,11 +533,11 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
-    const { mode, caps, named, preference, effort } = this.choices;
+    const { mode, caps, named, preference, effort, offServers } = this.choices;
     const found = await startNext({
       system: await this.kernel.system(),
       sessionId,
-      choices: { mode, caps, named, preference, effort, last },
+      choices: { mode, caps, named, preference, effort, offServers, last },
       env: this.#io.env,
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),

@@ -35,11 +35,31 @@ export interface SaidFindings {
 const EMPTY = /^\s*(?:```\w*)?\s*$/u;
 
 /**
+ * The answer with its last JSON on one line. The form asks for one line, and some models write it over several, as for a person: `{` and `}` stand
+ * alone at the edge of the page then, and only what is JSON as a whole is put together.
+ */
+export function onOneLine(answer: string): string {
+  const lines = answer.split("\n");
+  const from = lines.lastIndexOf("{");
+  const to = lines.indexOf("}", from);
+  if (from === -1 || to === -1) return answer;
+  try {
+    const one = JSON.stringify(JSON.parse(lines.slice(from, to + 1).join("\n")));
+    return [...lines.slice(0, from), one, ...lines.slice(to + 1)].join("\n");
+  } catch {
+    // intentionally ignored: it is a piece of code, or half an answer, and stays what it was
+    return answer;
+  }
+}
+
+/**
  * Null when the answer has none in this form. The last line that speaks of findings counts and no earlier one, because the change can have such a
  * line in it, and whoever reads the change repeats it.
  */
 export function findingsIn(answer: string): SaidFindings | null {
-  const lines = answer.split("\n").filter((line) => !EMPTY.test(line));
+  const lines = onOneLine(answer)
+    .split("\n")
+    .filter((line) => !EMPTY.test(line));
   const at = lines.findLastIndex((line) => line.includes('"findings"'));
   const line = lines[at]?.replace(/^[\s`]+|[\s`]+$/gu, "") ?? "";
   const all = listIn(/\{.*\}/u.exec(line)?.[0] ?? "");

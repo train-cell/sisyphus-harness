@@ -19,6 +19,7 @@ import type {
 import { type AsJob, bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, formattedTool, readTool, writeTool } from "../core/file-tools.ts";
+import { type CommitHands, commitsThrough } from "../core/git-commit.ts";
 import { type JobWatching, jobTool } from "../core/job-tool.ts";
 import { BASH, CODE, CORE, FORMATTED, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
@@ -55,6 +56,8 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly pictures?: PictureMaker;
   /** Makes the output of a command short by what it is. Without it the middle is cut out. */
   readonly shorten?: ShortenOutput;
+  /** Makes a plain commit, which no command in the sandbox can. Without it `git commit` is a command like every other one. */
+  readonly commits?: CommitHands;
   readonly insideLimits?: Partial<InsideLimits>;
   readonly scriptLimits?: Partial<ScriptLimits>;
   /** Watches a background job for words, for the lines that come to the model between its calls. Without it the job cannot be watched. */
@@ -103,17 +106,18 @@ export class RunTools implements ToolHost, ToolGate {
     this.#afterEdit =
       formatters === undefined ? null : new AfterEdit(formatters, options.formatSeconds);
     this.#formatted = formattedTool(format, options.watch, reads);
+    const bash = bashTool(
+      kernel,
+      settings.outputBytes,
+      options.shorten,
+      options.commandsAsJobs ?? (settings.longCommands ? "may go on" : undefined),
+    );
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes, options, reads),
       editTool(format, options.watch, options.documents !== undefined, reads),
       writeTool(options.watch, reads),
       {
-        ...bashTool(
-          kernel,
-          settings.outputBytes,
-          options.shorten,
-          options.commandsAsJobs ?? (settings.longCommands ? "may go on" : undefined),
-        ),
+        ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits, kernel)),
         changes,
       },
       runStatusTool(kernel),

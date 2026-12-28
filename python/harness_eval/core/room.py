@@ -34,6 +34,9 @@ PROOF: Final = re.compile(
     r"(?:packages|vendor)/[^/]+/test/.*|(?:python|scripts)/tests/.*|crates/[^/]+/tests/.*"
     r"|apps/[^/]+/(?:tests?|e2e)/.*"
 )
+# Tests too, and only the full check runs them (`harness_dev.steps`): those of the release, of the
+# guides and of the desktop app, with everything beside them. No program of the judge asks one.
+ELSEWHERE: Final = re.compile(r"(?:packaging|docs/guides/check|apps/desktop/[^/]+)/tests/.*")
 CALLED_A_TEST: Final = re.compile(r"(?:.*/)?[^/]+\.(?:test|spec)\.tsx?")
 # What a change is measured with, and what is known about its right answers. Whoever writes a change
 # does not see it (`harness_evolve.core.workplace`), and no code of a change works beside it.
@@ -53,6 +56,10 @@ Change = Mapping[str, File | None]
 def is_proof(path: str) -> bool:
     """A test, or something that only tests use."""
     return any(form.fullmatch(path) for form in (PROOF, CALLED_A_TEST))
+
+
+def is_elsewhere(path: str) -> bool:
+    return ELSEWHERE.fullmatch(path) is not None
 
 
 def split(change: Change) -> tuple[Change, Change]:
