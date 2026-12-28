@@ -164,7 +164,7 @@ cost.
 There are two kinds of undo.
 
 **What a task did to your files.** `sisyphus rewind last` brings back the files that the last task changed. It names them first and asks. A
-change that somebody else made afterwards stays, and is named. Files that git ignores are not kept, so they cannot come back.
+change that somebody else made afterwards stays, and is named. A file that git ignores comes back when a tool or a command has named it, and not when a test or a script wrote it by itself ([the table](CLI.md#bring-back-what-the-harness-changed)).
 
 **What the harness changed in itself**, such as a rule that it has learned. `sisyphus undo last` takes back the newest of these changes. Later
 changes that stand on it go with it, and you see them first. `sisyphus restore --last-good` goes back to the last state that was good. Files that

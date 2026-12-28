@@ -37,6 +37,10 @@
 /scripts/                        @owner
 /python/tests/harness_eval/      @owner
 /python/tests/harness_protocol/  @owner
+/python/harness_documents/__init__.py @owner
+/python/harness_documents/__main__.py @owner
+/python/harness_documents/errors.py @owner
+/python/harness_documents/wall.py @owner
 /.venv/                          @owner
 /.cache/target/*/harness-kernel  @owner
 /.cache/cargo/                   @owner

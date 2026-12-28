@@ -516,6 +516,73 @@ describe("a rewind", () => {
     ]);
   });
 
+  it("keeps a file that a command names also in a project with more files than the snapshots keep, and says that the rest is not known", async () => {
+    const h = await setup(3);
+    const { root } = h;
+    for (let index = 0; index < 6; index += 1) await writeFile(join(root, `f${index}.txt`), "mine");
+    const work = async () => {
+      await writeFile(join(root, "f0.txt"), "changed");
+      await writeFile(join(root, "f1.txt"), "by a script");
+    };
+    await change(h, 1, "c1", work, [], ["f0.txt"]);
+    const plan = await planOf(h);
+    expect(plan.unknown.map(({ path }) => path)).toEqual(["."]);
+    await applyOf(h, plan);
+    expect(await textOf(join(root, "f0.txt"))).toBe("mine");
+    expect(await textOf(join(root, "f1.txt"))).toBe("by a script");
+  });
+
+  it("takes no file of a person away because there were too many files before a command and fewer after it", async () => {
+    const h = await setup(4);
+    const { root } = h;
+    for (let index = 0; index < 6; index += 1) await writeFile(join(root, `f${index}.txt`), "mine");
+    const fewer = async () => {
+      for (const name of ["f3.txt", "f4.txt", "f5.txt"]) await unlink(join(root, name));
+    };
+    await change(h, 1, "c1", fewer, [], ["f3.txt"]);
+    await back(h);
+    const there = await Promise.all([0, 1, 2, 3].map((at) => exists(join(root, `f${at}.txt`))));
+    expect(there).toEqual([true, true, true, true]);
+  });
+
+  it("takes no file of a repository inside of the project away, which had too many files before a command and fewer after it", async () => {
+    const h = await setup(4);
+    const inside = join(h.root, "inside");
+    await mkdir(inside);
+    for (const folder of [h.root, inside])
+      await promisify(execFile)("git", ["init", "-q"], { cwd: folder });
+    await writeFile(join(h.root, "a.txt"), "mine");
+    const names = [0, 1, 2, 3, 4, 5].map((at) => join(inside, `f${at}.txt`));
+    for (const name of names) await writeFile(name, "mine");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(h.root, "a.txt"), "changed");
+      for (const name of names.slice(2)) await unlink(name);
+    });
+    const plan = await planOf(h);
+    expect(plan.actions.map(({ path }) => path)).toEqual(["a.txt"]);
+    expect(plan.unknown.map(({ path }) => path)).toEqual(["."]);
+    await applyOf(h, plan);
+    expect(await textOf(join(h.root, "a.txt"))).toBe("mine");
+    expect(await Promise.all(names.slice(0, 2).map(exists))).toEqual([true, true]);
+  });
+
+  it("names what a command has changed in a repository inside that has too many files only after it, and touches nothing there", async () => {
+    const h = await setup(4);
+    const inside = join(h.root, "inside");
+    await mkdir(inside);
+    for (const folder of [h.root, inside])
+      await promisify(execFile)("git", ["init", "-q"], { cwd: folder });
+    await writeFile(join(inside, "mine.txt"), "mine");
+    await writeFile(join(inside, "same.txt"), "mine");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(inside, "mine.txt"), "changed");
+      for (const at of [0, 1, 2, 3, 4]) await writeFile(join(inside, `made${at}.txt`), "x");
+    });
+    const plan = await planOf(h);
+    expect(plan.actions).toEqual([]);
+    expect(plan.kept.map(({ path }) => path)).toEqual(["inside/mine.txt"]);
+  });
+
   it("names a save that a person makes after the plan, and leaves that file as it is", async () => {
     const h = await setup();
     const { root } = h;

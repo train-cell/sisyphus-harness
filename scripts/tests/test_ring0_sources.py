@@ -456,3 +456,43 @@ def test_the_tasks_that_the_gate_counts_are_ring0() -> None:
     tasks = {below(path) for suite in OPEN_SUITES for path in (suite / "tasks").rglob("*")}
     assert len(tasks) > 100
     assert free(tasks) == []
+
+
+def test_what_works_before_the_wall_of_a_document_stands_is_ring0() -> None:
+    """The reader of documents puts itself behind its wall. Whatever it has loaded until then works
+    without one, and could leave the wall out. The readers of the formats are not among it."""
+    ask = """import sys
+import harness_documents.__main__
+for name, one in sorted(sys.modules.items()):
+    if name.partition(".")[0] == "harness_documents":
+        print(one.__file__)
+"""
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", ask], capture_output=True, text=True, check=True, cwd="/"
+    )
+    ours = {below(Path(line)) for line in done.stdout.splitlines()}
+    assert "python/harness_documents/wall.py" in ours
+    assert not {"python/harness_documents/pdf.py", "python/harness_documents/reader.py"} & ours
+    assert free(ours) == []
+
+
+def test_a_receipt_about_the_core_ends_with_every_package_of_ours_that_its_judge_loads() -> None:
+    """The kernel counts a receipt only while the files in its list are the same (`kit.rs`). The
+    judge loads its parts before any wall stands, so each of them can change its answer."""
+    kit = (REPO / "crates/harness-kernel/src/kit.rs").read_text(encoding="utf-8")
+    rules = re.search(r"const OF_THE_CORE: .*?rules: &\[(.*?)\]", kit, re.DOTALL)
+    assert rules is not None
+    listed = re.findall(r'"([^"]+)"', rules[1])
+    ask = """import sys
+import harness_eval.core.__main__
+for name, one in sorted(sys.modules.items()):
+    if name.startswith("harness_") and one.__file__:
+        print(one.__file__)
+"""
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", ask], capture_output=True, text=True, check=True, cwd="/"
+    )
+    ours = {below(Path(line)) for line in done.stdout.splitlines()}
+    assert "python/harness_eval/core/check.py" in ours
+    held = {name for name in ours for one in listed if name.startswith(f"{one}/")}
+    assert sorted(ours - held) == []

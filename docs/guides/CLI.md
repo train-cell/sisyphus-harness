@@ -802,7 +802,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 130 | interrupted |
 
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
-On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger that the system does not let it write is refused as `ERR_INTERNAL`, and ends with 6 as well.
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
 
@@ -842,6 +842,25 @@ Bring these files back? [y/N] y
 At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing ([source](../../packages/cli/src/commands/rewind.ts)).
 
 A file that git ignores comes back when a tool, or a command that can change files, has named it (`echo x > config.local.json`). A command that only reads (`tail server.log`) keeps nothing of it, so what a server writes there meanwhile stays; what somebody writes there while a command that can change files runs counts as done by the command, as with every file. What it does not cover: other files that git ignores (one that a script writes by itself, a command within a script of the model, a folder, a link or a pattern such as `rm -rf out`, one that an earlier task took away and a later one wrote again) and new ones (and `node_modules` where there is no git), the content of a file of more than 16 MiB ([source](../../packages/cli/src/commands/rewind.ts)), and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+
+Under `accept-edits` nobody asks you about a change of a file in the project, because a rewind brings it back. What each kind of command does, for
+a file that git has, one that it does not have yet, and one that it ignores (the rows are the ones of
+[the test](../../packages/cli/test/accept-edits.test.ts)):
+
+| What changes FILE | asks you | git has it | new to git | git ignores it |
+|---|---|---|---|---|
+| the tools `write` and `edit` | no | comes back | comes back | comes back |
+| `echo x > FILE`, `>>` | no | comes back | comes back | comes back |
+| `sed -i …`, `rm`, `mv`, `cp`, and every command that is not on the list | yes | comes back | comes back | comes back |
+| a test or a build of the list, such as `python3 -m unittest`, that writes FILE by itself | no | comes back | comes back | is lost |
+| a script that writes FILE by itself: `sh write.sh` | yes | comes back | comes back | is lost |
+| `echo x > FILE`, when FILE has more than 16 MiB | yes | is lost | is lost | is lost |
+| `echo x > FILE` as a job in the background | no | is lost | is lost | is lost |
+
+"Is lost" is about `rewind`: a file that git has as you committed it comes back with git. A test, a build and a job in the background are not
+asked about although they can lose a file: a question before each of them would be answered without a look. When you do not want that, take the
+mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files only those come back that a command or a tool has
+named, and `rewind` says that the rest is not known. With `--no-snapshots` nothing comes back.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 

@@ -161,6 +161,56 @@ fn reading_and_writing_follow_the_mode() {
     }
 }
 
+/// The runtime keeps the first 16 MiB before a change (`MAX_KEPT_BYTES`), so an undo brings no larger file back, and git has nothing of what
+/// it ignores. In a copy of the project and in an evaluation the file of the person stays as it is.
+#[test]
+fn a_file_that_no_undo_brings_back_is_not_written_over_without_a_person() {
+    let place = place();
+    let large = |name: &str, bytes: u64| {
+        let file = fs::File::create(place.root.join("src").join(name)).unwrap();
+        file.set_len(bytes).unwrap();
+    };
+    large("kept.bin", 16 << 20);
+    large("large.bin", (16 << 20) + 1);
+    let engine_of = |mode| engine(&place, mode);
+    let edits = engine_of(RunMode::AcceptEdits);
+    for text in [
+        "echo x > src/large.bin",
+        "echo x >> src/large.bin",
+        "cat docs/a.md > src/large.bin",
+        "echo x > src/main.rs; echo x > src/large.bin",
+    ] {
+        let asked = shell(&edits, text);
+        assert_eq!(
+            (asked.verdict, asked.rule_id.as_str(), asked.answered_by),
+            (Verdict::Ask, "core:not-kept", Some(Answerer::Person)),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        path(&edits, "fs_write", "src/large.bin").rule_id,
+        "core:not-kept"
+    );
+    assert_eq!(
+        path(&edits, "fs_read", "src/large.bin").verdict,
+        Verdict::Allow
+    );
+    for text in [
+        "echo x > src/kept.bin",
+        "echo x > src/new.bin",
+        "cat src/large.bin > src/new.bin",
+        "wc -c src/large.bin",
+    ] {
+        assert_eq!(shell(&edits, text).verdict, Verdict::Allow, "{text}");
+    }
+    for mode in [RunMode::Worktree, RunMode::SandboxEval] {
+        let found = shell(&engine_of(mode), "echo x > src/large.bin");
+        assert_eq!(found.verdict, Verdict::Allow, "{mode:?}");
+    }
+    let plan = shell(&engine_of(RunMode::Plan), "echo x > src/large.bin");
+    assert_eq!(plan.verdict, Verdict::Deny);
+}
+
 #[test]
 fn one_bad_path_among_good_ones_decides() {
     let place = place();

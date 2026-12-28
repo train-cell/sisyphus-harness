@@ -89,6 +89,30 @@ fn takes_out(lab: &Lab) {
     fs::remove_file(lab.checkout.root.join(TEST)).unwrap();
 }
 
+/// A person merges a change because of this receipt. Whoever can write into the ledger can write that the gate has accepted one, and only the
+/// kernel has the key for the mark of its word.
+#[test]
+fn the_receipt_of_an_accepted_change_is_shown_only_behind_a_word_of_the_kernel() {
+    const RECEIPT: &str = "promotion.check_part";
+    let mut lab = Lab::new();
+    waits_for_its_person(&mut lab, "cand-1");
+    let ask = json!({"candidate_id": "cand-1"});
+    let receipt = ok(&mut lab.owner, RECEIPT, ask.clone());
+    assert_eq!(receipt["receipt_id"], "conf-cand-1");
+    let mark = lab.word("SELECT decision_mark FROM gate_decisions");
+    for wrong in ["NULL", "'x'"] {
+        lab.raw(&format!(
+            "UPDATE gate_decisions SET decision_mark = {wrong}"
+        ));
+        let said = lab.owner_refused(RECEIPT, ask.clone());
+        assert_eq!(said, "ERR_APPROVAL_TAMPERED", "{wrong}");
+    }
+    lab.raw(&format!(
+        "UPDATE gate_decisions SET decision_mark = '{mark}'"
+    ));
+    assert_eq!(ok(&mut lab.owner, RECEIPT, ask), receipt);
+}
+
 #[test]
 fn a_merged_change_is_in_use_and_one_that_is_taken_out_again_is_not() {
     let mut lab = Lab::new();
