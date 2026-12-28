@@ -38,6 +38,7 @@ const SHAPES = {
     </>
   ),
   files: <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3M6 8.5h4M6 11h4" />,
+  picture: <path d="M2.5 3.5h11v9h-11zM2.5 10.8l3-3 2.6 2.6 1.9-1.9 3.5 3.3M10.6 6.2v.1" />,
   copy: <path d="M5.5 5.5h7.5v7.5H5.5zM10.5 5.5V3H3v7.5h2.5" />,
   again: <path d="M12.8 6.3A5.2 5.2 0 1 0 13 9.5M13 3v3.5H9.5" />,
   sun: (

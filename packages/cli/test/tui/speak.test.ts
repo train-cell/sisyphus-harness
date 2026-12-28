@@ -137,14 +137,25 @@ describe("speaking in the terminal", () => {
   });
 
   it("drops the recording with Esc and stops no task with it", async () => {
-    await shop.scene([says(text("Έτοιμο."))]);
+    let go: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      go = done;
+    });
+    // The answer has no end until then, so the task works all the time.
+    await shop.scene([says(text("Αρχή."), text(" Τέλος.", 1))], { sleep: () => held });
     const on = start({ env: voices("κάτι", ["tone:2"]) });
     await on.sees("nothing works and nothing waits");
+    on.type("Κάνε κάτι\r");
+    await on.sees("Αρχή.");
     on.type("\u0014");
     await on.sees("it listens");
     on.type(KEY.esc);
     await on.sees("dropped");
     await on.seesNot("it listens");
+    expect(on.text).toContain("Esc stops");
+    expect(on.text).not.toContain("stopping");
+    go();
+    await on.sees("Τέλος.");
     expect(written(0)).not.toContain("hear");
   });
 
@@ -155,6 +166,24 @@ describe("speaking in the terminal", () => {
     expect(isThere(recorder)).toBe(true);
     await one.desk.close(5_000);
     await until(() => !isThere(recorder));
+  });
+
+  it.each([
+    ["the program is put to sleep", "\u001a"],
+    ["the person writes in their own editor", "\u0007"],
+  ])("closes the microphone when %s while it listens", async (_when, key) => {
+    const env = { ...voices("κάτι", ["tone:2"]), VISUAL: "", EDITOR: "/usr/bin/true" };
+    const on = start({ env });
+    // The tests before this one have left runs in the project.
+    await on.sees("nothing works and nothing waits");
+    on.type("\u0014");
+    await on.sees("it listens");
+    const [recorder = 0] = pidsIn(written(1));
+    expect(isThere(recorder)).toBe(true);
+    on.type(key);
+    await until(() => !isThere(recorder));
+    await on.seesNot("it listens");
+    expect(written(0)).not.toContain("hear");
   });
 
   it("gives a heard text no way to be a command", async () => {

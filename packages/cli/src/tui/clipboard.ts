@@ -127,7 +127,10 @@ export async function pictureFrom(
   const [, place] = /^file (\/.+\.(?:png|jpe?g))$/iu.exec(letters) ?? [];
   if (place === undefined) return NONE;
   try {
-    const { size } = await stat(place);
+    const found = await stat(place);
+    // A pipe with such a name would never end.
+    if (!found.isFile()) return NONE;
+    const { size } = found;
     if (size > MOST_PICTURE) return { kind: "failed", why: "the file has more than 32 MB" };
     return { kind: "picture", bytes: await readFile(place) };
   } catch (error) {

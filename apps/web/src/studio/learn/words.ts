@@ -3,6 +3,7 @@
  * they come from the terminal (`change-words.ts`), so nothing has two names.
  */
 import { wordsOf } from "../../words/index.ts";
+import { whyInGreek } from "./report-why.ts";
 
 export const useLearnWords = wordsOf(
   {
@@ -230,6 +231,21 @@ export const useLearnWords = wordsOf(
     },
 
     /** /learn/change */
+    /** The report about a change of the program itself (`report.tsx`). */
+    report: {
+      title: "What was found out about it",
+      about:
+        "This change is a change of the program itself. The engine has tried it and written this report. Only you can merge it, and this page merges nothing.",
+      none: "There is no report. The engine writes one when the gate has let the change in.",
+      unknown: "Nobody can say now whether the report still fits",
+      file: "The report, REPORT.md",
+      current: "It fits the program as it is now.",
+      outdated: "It is out of date",
+      reason: (said: string): string => said,
+      again: "Do not merge the change because of this report. It has to be tried again first.",
+      folder: "All of it, with the change itself, lies in the folder of the harness, in",
+    },
+
     change: {
       about: "What a change does, and what the tests say with it and without it.",
       choose: "Choose a change",
@@ -831,6 +847,20 @@ export const useLearnWords = wordsOf(
       notCounted: "Η απάντησή σου δεν μέτρησε",
       movedSince: "Προχώρησε μετά το ναι σου",
       standsNow: (state) => `Η αλλαγή τώρα: ${state}.`,
+    },
+
+    report: {
+      title: "Τι βρέθηκε για αυτήν",
+      about:
+        "Αυτή η αλλαγή είναι αλλαγή του ίδιου του προγράμματος. Η μηχανή τη δοκίμασε και έγραψε αυτή την αναφορά. Μόνο εσύ την ενώνεις με τον κώδικα, και αυτή η σελίδα δεν ενώνει τίποτα.",
+      none: "Δεν υπάρχει αναφορά. Η μηχανή γράφει μία όταν ο έλεγχος δεχτεί την αλλαγή.",
+      unknown: "Κανείς δεν μπορεί να πει τώρα αν η αναφορά ισχύει ακόμη",
+      file: "Η αναφορά, REPORT.md",
+      current: "Ταιριάζει με το πρόγραμμα όπως είναι τώρα.",
+      outdated: "Δεν ισχύει πια",
+      reason: whyInGreek,
+      again: "Μην ενώσεις την αλλαγή με βάση αυτή την αναφορά. Πρέπει πρώτα να δοκιμαστεί ξανά.",
+      folder: "Όλα, μαζί με την ίδια την αλλαγή, βρίσκονται στον φάκελο του harness, στο",
     },
 
     change: {

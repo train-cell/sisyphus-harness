@@ -129,8 +129,26 @@ export const en = {
   chatSent: "Your message was sent. The run starts on the computer.",
   chatUnknown:
     "The message may or may not have reached the server. Look at the session before you send it again.",
-  chatRefused:
-    "The server did not take the message, and nothing was begun. While a run works in this conversation, wait until it has ended.",
+  chatSteered: "Your message was sent. The run reads it after the step that it does now.",
+  chatRefused: "The server did not take the message, and nothing was begun.",
+  pictureAdd: "Add a picture",
+  pictureGoing: "Pictures that go along",
+  pictureOne: (nth: number, width: number, height: number) =>
+    `Picture ${nth}, ${width} × ${height}`,
+  pictureOut: (nth: number) => `Take picture ${nth} out`,
+  pictureMaking: "The picture is being made ready",
+  pictureGone:
+    "A picture is not kept any more, and nothing was sent. Take it out, and put it in again.",
+  pictureFaults: {
+    kind: () => "Only a PNG or JPEG picture can go along.",
+    large: () => "This picture is larger than 8 MB.",
+    many: (most: number) => `${most} pictures go along with one message at most.`,
+    unseen: () =>
+      "The model gets no pictures, so this one was not added. The computer says how this is switched on for a model that sees.",
+    unread: () => "This picture cannot be read. It is damaged, or it has too many points.",
+    later: () => "Another picture is being made ready. Try again in a moment.",
+    failed: () => "The picture did not arrive. Try again.",
+  },
   answerRefused: "The server did not take the answer. Nothing was changed.",
   voiceTitle: "Voice",
   kinds: {
@@ -505,8 +523,25 @@ export const el: Words = {
   chatSent: "Το μήνυμά σου στάλθηκε. Η εκτέλεση ξεκινά στον υπολογιστή.",
   chatUnknown:
     "Το μήνυμα μπορεί να έφτασε ή να μην έφτασε. Κοίταξε τη συνεδρία πριν το στείλεις ξανά.",
-  chatRefused:
-    "Ο διακομιστής δεν πήρε το μήνυμα και δεν ξεκίνησε τίποτα. Όσο δουλεύει μια εκτέλεση σε αυτή τη συζήτηση, περίμενε να τελειώσει.",
+  chatSteered: "Το μήνυμά σου στάλθηκε. Η εκτέλεση το διαβάζει μετά το βήμα που κάνει τώρα.",
+  chatRefused: "Ο διακομιστής δεν πήρε το μήνυμα και δεν ξεκίνησε τίποτα.",
+  pictureAdd: "Βάλε εικόνα",
+  pictureGoing: "Εικόνες που πάνε μαζί",
+  pictureOne: (nth, width, height) => `Εικόνα ${nth}, ${width} × ${height}`,
+  pictureOut: (nth) => `Βγάλε την εικόνα ${nth}`,
+  pictureMaking: "Η εικόνα ετοιμάζεται",
+  pictureGone:
+    "Μια εικόνα δεν φυλάγεται πια, και δεν στάλθηκε τίποτα. Βγάλ' την και βάλ' την ξανά.",
+  pictureFaults: {
+    kind: () => "Μαζί πάει μόνο εικόνα PNG ή JPEG.",
+    large: () => "Αυτή η εικόνα είναι μεγαλύτερη από 8 MB.",
+    many: (most) => `Με ένα μήνυμα πάνε το πολύ ${most} εικόνες.`,
+    unseen: () =>
+      "Το μοντέλο δεν παίρνει εικόνες, γι' αυτό δεν μπήκε. Ο υπολογιστής λέει πώς ανοίγει για ένα μοντέλο που βλέπει.",
+    unread: () => "Αυτή η εικόνα δεν διαβάζεται. Έχει χαλάσει, ή έχει πάρα πολλά σημεία.",
+    later: () => "Ετοιμάζεται μια άλλη εικόνα. Δοκίμασε ξανά σε λίγο.",
+    failed: () => "Η εικόνα δεν έφτασε. Δοκίμασε ξανά.",
+  },
   answerRefused: "Ο διακομιστής δεν πήρε την απάντηση. Δεν άλλαξε τίποτα.",
   voiceTitle: "Φωνή",
   kinds: {

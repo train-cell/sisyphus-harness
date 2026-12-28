@@ -18,12 +18,41 @@ const AFTER = new Set(" \t\r\"'`+,;)\\");
 /** `Proc-Type: 4,ENCRYPTED` and others that can stand between the first line and the key. */
 const HEAD = /^[A-Za-z][A-Za-z0-9-]*: /;
 
+/** `git diff --color` and others write such orders around a line. */
+const COLOR = String.raw`(?:\u001b\[[0-9;]*[mK])*`;
+/** What `cat -n`, `grep -n` and `grep` in several files write before a line: its number, its file, or both. */
+const PLACE = String.raw`(?:[ \t]*\d+[ \t]*[:|\t-][ \t]?|[^\s:]{1,120}(?::\d+:|-\d+-)[ \t]*|[^\s:]{1,120}:(?=[A-Za-z0-9+/]))`;
+/** Of the width that every line of a key has but the last: 64 letters in PEM and PGP, 70 in OpenSSH. */
+const LETTERS = "(?:[A-Za-z0-9+/]{70}|[A-Za-z0-9+/]{64})(?![A-Za-z0-9+/])";
+/** One line of this width, with the signs around it. `cat -e` ends it with `$` or `^M$`. */
+const WIDE = new RegExp(
+  `^${COLOR}${PLACE}?${COLOR}${String.raw`[\s"'\x60#>|*+\-,;(/…]*?`}(${LETTERS})${String.raw`(?:\\[nr]|\^M|[\s"'\x60+,;)\\…$])*`}${COLOR}$`,
+);
+/** The end of a line as a text in quotes has it, also in a text inside of another one. */
+const WRITTEN_END = String.raw`(?:\\{1,4}r)?\\{1,4}n`;
+/** The lines of a key in one line, as in a value of JSON. The last one is shorter. */
+const JOINED = new RegExp(
+  `(?:${WRITTEN_END}${LETTERS}){2,}(?:${WRITTEN_END}[A-Za-z0-9+/]+={0,2})?`,
+  "g",
+);
 /**
- * One line of the width that every line of a key has but the last: 64 letters in PEM and PGP, 70 in OpenSSH, with the signs around it and a
- * number before it, as `cat -n` and `grep -n` write one.
+ * How the bytes of a private key begin, in letters: RSA, a curve or Ed25519 in both of their forms, OpenSSH, and a whole file with such a first
+ * line that somebody has written in letters once more, as Kubernetes does. A certificate and a public key begin in another way.
  */
-const WIDE =
-  /^(?:[ \t]*\d+[ \t]*[:|\t-][ \t]?)?[\s"'`#>|*+\-,;(/…]*?([A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{70})(?:\\[nr]|[\s"'`+,;)\\…])*$/;
+const STARTS = new RegExp(
+  `(?:${[
+    "MII[A-Za-z0-9+/]{2}[AQgw]IBA(?:AK[BC]|DANBgkqhkiG9w0BAQEF)",
+    "MII[A-Za-z0-9+/]{5}BgkqhkiG9w0BBQ0",
+    "MI[GH][A-Za-z0-9+/]AgE(?:AMB[A-Z]GByqGSM49|BBD|BBE)",
+    "MHcCAQEE",
+    "M(?:C4CAQA|FECAQE)wBQYDK2V",
+    "b3BlbnNzaC1rZXktdjEA",
+    "LS0tLS1CRUdJTiB(?:QUklWQVRF|SU0EgUFJJVkFUR|FQyBQUklWQVRF|EU0EgUFJJVkFUR|PUEVOU1NIIFBSSVZBVE|FTkNSWVBURUQgUFJJVkFUR|QR1AgUFJJVkFUR)",
+  ].join("|")})[A-Za-z0-9+/]*={0,2}(?:${WRITTEN_END}[A-Za-z0-9+/]+={0,2})*`,
+  "g",
+);
+/** A shorter one is a word about such a beginning. */
+const SHORTEST_KEY = 40;
 const MOST_AROUND = 200;
 const CUT_BEFORE = /^…[A-Za-z0-9+/]+$/;
 const CUT_AFTER = /^[A-Za-z0-9+/]+…$/;
@@ -32,7 +61,7 @@ const [FEWEST_LINES, MOST_LINES] = [2, 130];
 /** So many different letters two lines of chance have. A list of digests has 16. */
 const FEWEST_LETTERS = 30;
 /** The first and the last line of everything that has the same form: certificates, public keys, signatures. */
-const ENDS = /-----(BEGIN|END) (?:[A-Z0-9]+ )*[A-Z0-9]+-----/g;
+const ENDS = /-----(BEGIN|END) ((?:[A-Z0-9]+ )*[A-Z0-9]+)-----/g;
 
 interface Span {
   readonly from: number;
@@ -57,21 +86,49 @@ export function partWithoutKeys(text: string, begin: number, end: number): strin
 }
 
 function keysIn(text: string): Span[] {
-  const found = withEnds(text);
-  const middles = withoutEnds(text, [...found, ...blocksIn(text)]);
-  return middles.length === 0
-    ? found
-    : [...found, ...middles].sort((one, other) => one.from - other.from);
+  const found = [...withEnds(text), ...byTheirStart(text)];
+  const known = [...found, ...blocksIn(text)];
+  const middles = [...withoutEnds(text, known), ...inOneLine(text, known)];
+  return [...found, ...middles].sort((one, other) => one.from - other.from);
 }
 
-/** Every block with a name, also of what is no key, and from the beginning or to the end of the text when one of its lines is not there. */
+/** Keys whose first bytes say what they are, in one line or in lines of any width. */
+function byTheirStart(text: string): Span[] {
+  return [...text.matchAll(STARTS)].flatMap(({ 0: whole, index: from }) => {
+    if (whole.length < SHORTEST_KEY) return [];
+    const to = from + whole.length;
+    const isWholeLine = /^\r?(?:\n|$)/.test(text.slice(to, to + 2));
+    // Behind a value that stands in one line another one begins, and behind a line of a key the next line of it.
+    const isWrapped = isWholeLine && whole.length <= MOST_AROUND && !whole.includes("\\");
+    return [{ from, to: isWrapped ? endOfOpen(text, to, text.length) : to }];
+  });
+}
+
+/** Two lines of a key or more in one line of the text, with `\n` between them. */
+function inOneLine(text: string, known: readonly Span[]): Span[] {
+  return [...text.matchAll(JOINED)].flatMap(({ 0: whole, index }) => {
+    const to = index + whole.length;
+    const pieces = whole.match(/[A-Za-z0-9+/]{64,}/g) ?? [];
+    if (pieces.length > MOST_LINES || !isChance(pieces.join(""))) return [];
+    let from = index;
+    while (index - from < MOST_AROUND && /[A-Za-z0-9+/]/.test(text[from - 1] ?? "")) from -= 1;
+    return known.some((one) => one.from <= from && to <= one.to) ? [] : [{ from, to }];
+  });
+}
+
+/**
+ * Every block with a name that is no private key, and from the beginning or to the end of the text when one of its lines is not there. What
+ * stands between the ends of a private key is looked at like any other text.
+ */
 function blocksIn(text: string): Span[] {
   const found: Span[] = [];
   /** Before the first end nobody knows whether a block is open. */
   let from: number | null | undefined;
-  for (const { 1: which, index } of text.matchAll(ENDS)) {
-    if (which === "END" && from !== null) found.push({ from: from ?? 0, to: index });
-    from = which === "END" ? null : index;
+  for (const { 1: which, 2: what = "", index } of text.matchAll(ENDS)) {
+    const isKeyOfSomebody = /PRIVATE KEY(?: BLOCK)?$/.test(what);
+    if (which === "END" && from !== null && !isKeyOfSomebody)
+      found.push({ from: from ?? 0, to: index });
+    from = which === "END" || isKeyOfSomebody ? null : index;
   }
   if (typeof from === "number") found.push({ from, to: text.length });
   return found;

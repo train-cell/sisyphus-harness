@@ -213,7 +213,7 @@ export function countAgain(
 ): void {
   for (const answer of recorded.answers) refused.answers.count(answer);
   for (const result of recorded.results) {
-    refused.calls.count(result.code);
+    refused.calls.count(result.code, result.turn);
     if (result.failureKey === null) repeats.worked(result.callKey);
     else repeats.failed(result.callKey, result.failureKey, result.turn);
   }

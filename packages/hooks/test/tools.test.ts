@@ -288,6 +288,12 @@ describe("the port for a host that asks by itself", () => {
       ok: false,
       text: `αρχή🦉${half}\n[9 letters are left out here]\n${half}τέλος`,
     });
+    await toolHooks(hooks).after(
+      inputOf({ event: "PostToolUse" }),
+      { ok: true, code: "ERR_OF_BEFORE", text: "" },
+      never,
+    );
+    expect(runner.asked[1]?.input.result).toEqual({ ok: true, text: "" });
     expect(problems).toEqual([]);
   });
 

@@ -71,6 +71,8 @@ fn the_window_signs_in_by_itself_refuses_every_call_and_leaves_nothing_behind() 
     );
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(found["was_seen"], false);
+    // A link to a conversation, which any page can call, does not load the page again: what somebody has typed in it stays.
+    assert_eq!(found["link_keeps_the_page"], true);
     assert_eq!(found["calls_refused"], found["calls_tried"]);
     // A link to outside asks, one address at a time; every other place is refused without a question.
     assert_eq!(

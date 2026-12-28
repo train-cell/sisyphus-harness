@@ -1,7 +1,7 @@
 //! A link of the system. Anybody can write one, so everything that is not exactly the address of a conversation opens nothing.
 use desktop_core::address::{Navigation, child_origin, navigation};
 use desktop_core::language::Language;
-use desktop_core::link::{address_of, conversation, damaged};
+use desktop_core::link::{address_of, conversation, damaged, words_to_go};
 use harness_protocol::brand::COMMAND;
 
 fn link(rest: &str) -> String {
@@ -68,6 +68,31 @@ fn a_link_never_leads_away_from_the_page_of_this_computer() {
         let address = address_of(&origin, id);
         assert_eq!(address, format!("http://127.0.0.1:8123/s/{id}"));
         assert_eq!(navigation(&origin, &address), Navigation::Stay);
+    }
+}
+
+/// The page that is there goes to the conversation without being loaded again (`apps/web/e2e/link.spec.ts` has the same words in a real page).
+#[test]
+fn the_page_that_is_there_is_told_a_place_and_nothing_else() {
+    let words = words_to_go("a.b_c:d-e").expect("an ID");
+    assert!(
+        words.starts_with(r#"history.pushState(null, "", "/s/a.b_c:d-e");"#),
+        "{words}"
+    );
+    assert!(!words.contains("PATH"), "{words}");
+    assert!(!words.contains("location"), "{words}");
+    for hostile in [
+        "",
+        ".a",
+        "a\"",
+        "a\\",
+        "a\n",
+        "a/b",
+        "a\");alert(1);(\"",
+        "ά",
+        &"a".repeat(129),
+    ] {
+        assert_eq!(words_to_go(hostile), None, "{hostile:?}");
     }
 }
 

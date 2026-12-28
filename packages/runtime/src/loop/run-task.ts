@@ -354,8 +354,8 @@ class TaskRun {
       gate: this.#deps.gate,
       control: this.#control,
       repeats: this.#repeats,
-      counts: (code) => {
-        if (this.#refusedCalls.count(code)) this.#control.end("failed", "calls_refused");
+      counts: (code, turn) => {
+        if (this.#refusedCalls.count(code, turn)) this.#control.end("failed", "calls_refused");
       },
       maxOutputBytes: this.#settings.maxToolOutputBytes,
       width: this.#settings.parallelism,

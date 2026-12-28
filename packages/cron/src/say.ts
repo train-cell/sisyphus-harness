@@ -21,6 +21,7 @@ export type FailureReason =
   | "cancelled"
   | "budget"
   | "run_failed"
+  | "command"
   | "record"
   | WorkerProblem;
 
@@ -39,6 +40,10 @@ const REASONS: Record<FailureReason, Record<Language, string>> = {
   cancelled: { el: "ακυρώθηκε", en: "it was cancelled" },
   budget: { el: "τελείωσε το όριο δαπάνης της", en: "it used up its budget" },
   run_failed: { el: "δεν πέρασαν οι έλεγχοί της", en: "its checks did not pass" },
+  command: {
+    el: "η εντολή της δεν τελείωσε σωστά",
+    en: "its command ended with an error",
+  },
   record: {
     el: "τελείωσε, και ο πυρήνας δεν δέχτηκε να γράψει το αποτέλεσμά της",
     en: "it ended, and the kernel refused to write its result down",
@@ -89,6 +94,8 @@ export function resultText(note: ResultNote, language: Language): string {
         ? `Η εργασία «${note.name}» δεν ολοκληρώθηκε${why}.`
         : `The job "${note.name}" did not finish${why}.`,
     );
+    // The first line of it is how it ended, and the rest is what it printed.
+    if (note.reason === "command" && note.answer !== undefined) lines.push(note.answer);
   }
   if (note.files !== undefined && note.files > 0) {
     lines.push(

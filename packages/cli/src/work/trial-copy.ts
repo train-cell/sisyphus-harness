@@ -4,7 +4,7 @@
  */
 import { readdir, rm, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { gitIn } from "@harness/context";
+import { gitIn, NO_HOOKS } from "@harness/context";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { newRunId } from "./begin.ts";
 import { GIT_LIMIT_MS } from "./copy.ts";
@@ -34,10 +34,10 @@ export async function dropTrial(
   const folder = join(besideOf(root), name);
   const steps = [
     // Twice: a try that was killed while git made its copy has left it locked.
-    () => git(["worktree", "remove", "--force", "--force", "--", folder]),
+    () => git([...NO_HOOKS, "worktree", "remove", "--force", "--force", "--", folder]),
     () => rm(folder, { recursive: true, force: true }),
     () => rm(partsOf(root, name), { recursive: true, force: true }),
-    () => git(["branch", "-D", "--", `${BRAND.command}/${name}`]),
+    () => git([...NO_HOOKS, "branch", "-D", "--", `${BRAND.command}/${name}`]),
     () => rmdir(dirname(folder)),
   ];
   // intentionally ignored: what is not there needs no taking away, and what cannot be taken away now goes with the next look

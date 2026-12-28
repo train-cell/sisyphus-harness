@@ -15,6 +15,7 @@ import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import type { NamedSession, PhoneSessions, SessionList } from "../wire.ts";
 import { actsNow } from "./acting.ts";
+import { wordsIn } from "./message-words.ts";
 import { idIn, messageModeIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
@@ -149,7 +150,7 @@ export function sessionRoutes(app: App, server: Server): void {
         "ERR_NO_PROJECT",
         "this session has no project, so a message has nowhere to run",
       );
-    const goal = textIn(input.fields, "text", LONGEST_TEXT);
+    const goal = await wordsIn(server, input.fields, "text", LONGEST_TEXT);
     // A phone goes on as the conversation does. What a run may do without a question is chosen at the computer, whoever holds the phone.
     if (session.device !== null && input.fields.mode !== undefined)
       throw new ApiError(
@@ -168,13 +169,17 @@ export function sessionRoutes(app: App, server: Server): void {
       { act: "message", session_id, goal, ...(mode === undefined ? {} : { mode }) },
       "stays",
       async () => {
-        const made = await continueRun({
-          session_id,
-          goal,
-          ...(mode === undefined ? {} : { mode }),
-        });
-        server.metrics.run();
-        return made;
+        try {
+          const made = await continueRun({
+            session_id,
+            goal,
+            ...(mode === undefined ? {} : { mode }),
+          });
+          server.metrics.run();
+          return made;
+        } catch (error) {
+          throw await whyNotBegun(session, session_id, error);
+        }
       },
     );
     return answer(c, begun, 201);
@@ -189,7 +194,7 @@ export function sessionRoutes(app: App, server: Server): void {
         "ERR_DENIED",
         "this phone only reads. Only a phone that answers for you may tell a run something",
       );
-    const text = textIn(input.fields, "text", LONGEST_TEXT);
+    const text = await wordsIn(server, input.fields, "text", LONGEST_TEXT);
     const talk = talkOf(server);
     const done = await server.commands.once(
       session,
@@ -268,6 +273,21 @@ async function openRunOf(session: Session, session_id: string): Promise<string> 
       "this session has more than one open run; name one of them by its run ID",
     );
   return only.run_id;
+}
+
+/** What was refused because a run of the conversation is still open gets a code of its own: whoever has the words can tell them to that run. */
+async function whyNotBegun(session: Session, session_id: string, error: unknown): Promise<unknown> {
+  if ((error as { code?: unknown } | null)?.code !== "ERR_USAGE") return error;
+  const { runs } = await read(session.kernel, (kernel) =>
+    kernel.call("run.list", { session_id, open: true }),
+  );
+  return runs.length === 0
+    ? error
+    : new ApiError(
+        409,
+        "ERR_RUN_OPEN",
+        "a run of this conversation has not ended, so no other one begins. Say it to that run",
+      );
 }
 
 /**

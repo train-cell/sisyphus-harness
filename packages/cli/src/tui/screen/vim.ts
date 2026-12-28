@@ -46,8 +46,12 @@ const GREEK = new Map(
   }),
 );
 
-/** What was pasted stands in the line as such a mark. It is one sign. */
-const MARK = /\[paste #\d+(?: (?:\+\d+ lines|\d+ chars))?\]/gu;
+/** A picture, as `/paste` writes it, and as it stands in words that came back (`work/pasted.ts`). */
+export const PICTURE = /\[picture \d+: \d+ × \d+(?: · [0-9a-f]{12})?\]/u;
+/** The editor alone knows the text behind such a mark. */
+const TEXT = /\[paste #\d+(?: (?:\+\d+ lines|\d+ chars))?\]/u;
+/** What was pasted stands in the line as a mark. It is one sign. */
+const MARK = new RegExp(`${TEXT.source}|${PICTURE.source}`, "gu");
 const signs = new Intl.Segmenter();
 
 /** Every place at which a sign begins, and the end. */
@@ -493,7 +497,7 @@ export class Vim {
   }
 
   #hold(piece: string, isLines: boolean): void {
-    this.#held = piece.search(MARK) < 0 ? { text: piece, isLines } : null;
+    this.#held = TEXT.test(piece) ? null : { text: piece, isLines };
   }
 
   #put(isAfter: boolean, text: Text, at: number, times: number): Taken {

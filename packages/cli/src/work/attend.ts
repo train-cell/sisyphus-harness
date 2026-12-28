@@ -311,6 +311,7 @@ export async function oneRun(
         }),
       ...(job.advisor === undefined ? {} : { advisor: job.advisor }),
       ...(job.asHelper === undefined ? {} : { asHelper: job.asHelper }),
+      ...(job.asksAway === undefined ? {} : { asksAway: job.asksAway }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),

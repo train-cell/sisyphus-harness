@@ -228,9 +228,11 @@ describe("a lesson counts from its yes on", () => {
       kernel: { appHome: shop.at.home, owner: async () => shop.at.owner },
       output: { note: (text: string) => notes.push(text) },
     } as unknown as Invocation;
-    await expect(proposalOf(invocation, artifact, digest, 300)).rejects.toThrow(
-      "No room now: the battery is low. The lesson waits: say the same later.",
-    );
+    // The words of the person were right, so it is no wrong use of the command.
+    await expect(proposalOf(invocation, artifact, digest, 300)).rejects.toMatchObject({
+      message: "No room now: the battery is low. The lesson waits: say the same later.",
+      code: "ERR_UNAVAILABLE",
+    });
     expect(notes).toEqual(["Waiting: the battery is low. Ctrl-C stops only the waiting."]);
     await batteryOf(shop.at, 90);
     expect((await proposalOf(invocation, artifact, digest, 300)).candidate.candidate_sha256).toBe(

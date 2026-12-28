@@ -3,6 +3,7 @@
 export type { HeldPrograms } from "./held.ts";
 export type { Fetch } from "./http.ts";
 export { type Names, namesIn, type ResourceName, type Start } from "./mentions.ts";
+export { NOT_THE_PROJECT, npxSentence, npxWord } from "./npx.ts";
 export type { ProgramEnd } from "./program.ts";
 export {
   MOST_MESSAGE_BYTES,

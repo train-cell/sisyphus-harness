@@ -38,6 +38,7 @@ import {
 import { Checks, Critic, checkOf, type Decision, TOO_FEW, useNumbers } from "./evidence.tsx";
 import { LearnPage } from "./head.tsx";
 import { FileLines } from "./lines.tsx";
+import { Report } from "./report.tsx";
 import { TakeBack } from "./take-back.tsx";
 import { useLearnWords } from "./words.ts";
 
@@ -138,6 +139,7 @@ function Whole({
           </Part>
         </>
       )}
+      {story.artifact_type === "core_code" && decision !== null && <Report id={idOf(one)} />}
       <Part title={words.lines}>
         <Loaded found={lines}>{({ files }) => <FileLines files={files} />}</Loaded>
       </Part>

@@ -13,6 +13,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["watch", () => import("./commands/watch.ts")],
   ["watch-files", () => import("./commands/watch-files.ts")],
   ["web", () => import("./commands/web.ts")],
+  ["app", () => import("./commands/app.ts")],
   [
     "devices, devices allow, devices disallow, devices remove",
     () => import("./commands/devices.ts"),
@@ -83,6 +84,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./commands/cron.ts"),
   ],
   ["cron task", () => import("./commands/cron-task.ts")],
+  ["cron command", () => import("./commands/cron-command.ts")],
   [
     "daemon, daemon start, daemon stop, daemon status, daemon serve",
     () => import("./commands/daemon.ts"),

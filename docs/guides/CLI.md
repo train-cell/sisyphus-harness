@@ -37,6 +37,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `app [SESSION]` | opens the [desktop app](DESKTOP.md#open-it-from-the-terminal), and in it the conversation when you name one: the beginning of its ID, its name, or `last`. When the app is not built, it says how |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
@@ -106,7 +107,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags set FLAG VALUE` | switches one |
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
-| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, and shows an address by its origin only |
+| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
@@ -148,6 +149,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes |
 | `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
 | `cron resume JOB` | lets it run again from now on |
@@ -358,8 +360,8 @@ code is 3 when the task needed it. The run then shows the whole command, once, a
 such a command from now on, and with `--wait-minutes N` a run waits so long for an answer from another terminal. A detached run waits
 60 minutes when you name no number ([source](../../packages/cli/src/work/go-on.ts)). A yes that you gave while a run was cut off counts when it goes
 on with `resume`, once and for that command. A run that nobody watches and in which ten calls in a row were not allowed, with nothing else in between, ends by
-itself: its receipt says `calls_refused`, and the exit code is 3 when questions had no answer and 4 when a rule said no. `flags set run.refused_calls N` sets
-another number, from 3 to 200 ([source](../../packages/cli/src/work/refused-calls.ts)):
+itself, once the model has heard of a refusal and asks again: its receipt says `calls_refused`, and the exit code is 3 when questions had no answer and 4
+when a rule said no. `flags set run.refused_calls N` sets another number, from 3 to 200 ([source](../../packages/cli/src/work/refused-calls.ts)):
 
 <!-- check: help it needs a model, and a question of a run that waits -->
 ```bash
@@ -778,9 +780,11 @@ sisyphus run "@reviewer look at what changed since yesterday"
 - **A helper never has more than the run.** `tools` can only take tools away (`read`, `search`, `edit`, `write`, `bash`). The mode, the limits, the
   rules and the questions are those of the run, and a helper that a model asks is paid from what the run has left.
 - `model` and `effort` count when you type no other ones. When a conversation has stayed on this computer, a helper with a model on another
-  one does not take it there: name that model with `--model` when you want that.
+  one does not take it there, also when a helper or an advisor there could be asked a question before: name that model with `--model` when you
+  want that. Before a task begins you read which helpers on other computers the model may ask, and which of them cost money.
 - `name`, `tools`, `model` and `effort` can be left out. The names of tools of other programs, such as `Read` and `Grep`, are understood. A tool that nobody
-  here knows is named in the list and not given.
+  here knows is named in the list and not given. A line about tools that is written in another way (`Tools:`, `disallowedTools:`) makes the helper unusable, and the
+  list says so: without that line it would have every tool of the run.
 
 ### A question to a stronger model
 
@@ -788,7 +792,8 @@ A model of this computer can do the work, and ask a stronger one when it does no
 `routing` ([below](#which-model-does-a-task)). Then each run has the tool `advice`: one short question, at most three times in a run
 ([source](../../packages/tools/src/own/advice.ts)). Without that line there is no such tool.
 
-The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It has no
+The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It gets
+nothing else: not your instructions or those of the project, no notes, no skills and no state of git. It has no
 tools and changes nothing: its answer is words, and the run decides. You read each time that it is asked. What it costs counts in the limits of the run, and it stands
 below the run in `inspect`. An advisor on another computer is asked only when `"local_only"` is `false`, and you are told before the run begins
 that something is sent there.
@@ -848,7 +853,8 @@ sisyphus external off claude
 **Looking into one.** In the interface `/helpers` lists everybody who works for the task on the screen: the helpers of `tools.helper`, whoever
 does a part, and whoever plans or reviews, each with what it does now. `/helpers 2` shows the lines of the second one while the task goes on.
 Esc leads back and stops nothing, and so do words for the task. With `--plain` its lines come between those of the task, with its name before
-them, and `/helpers off` ends that. You can only look: whoever works for the task hears nothing of you there.
+them, and `/helpers off` ends that. You can only look: whoever works for the task hears nothing of you there. The page of the run has the same list, with
+the cost of each.
 
 `inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
 way.
@@ -1081,7 +1087,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 ### Speaking: `/speak` and Ctrl-T
 
 Ctrl-T begins to record what you say, and Ctrl-T again ends it. The voice program of this computer writes it down, and the words land in the line where the cursor stands: you read them, change them
-and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording. It ends by itself after 15 seconds of silence and after two minutes
+and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording, and so do Ctrl-Z and Ctrl-G, because the screen that shows it goes away. It ends by itself after 15 seconds of silence and after two minutes
 ([source](../../packages/cli/src/work/recording.ts)). While the microphone is open, a line says so with its time.
 
 It is off until you turn it on with `sisyphus flags set voice.hear on`, and it needs two things that you install yourself: a voice program with its model ([VOICE.md](VOICE.md)), and a program
@@ -1101,7 +1107,9 @@ away.
   Over ssh the clipboard is the one of the other computer, so it is not read.
 - **What is kept.** The picture is made anew from its points first, as every one. That copy lies in `pasted/` in the folder of the app, where only
   you can read it, for 14 days and at most 200 of them ([source](../../packages/cli/src/work/pasted.ts)). The mark that is sent has the first letters of its digest at its end, so a message that waits, is taken back or
-  is sent once more still finds it. A run that has read it keeps it in its record.
+  is sent once more still finds it. Each run takes away what is older. A run that has read it keeps it in its record.
+- **Whose words count.** Only a mark in your own words brings a picture along. One in a command, a skill or a helper that you send by its name brings none,
+  because a file of a project can come from anybody.
 
 ### Your own keys and your own line
 
@@ -1303,7 +1311,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/folders.json` | what you have said about the folders of your projects. `folders` writes it |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
-| `pasted/` | the pictures of `/paste`, for 14 days |
+| `pasted/` | the pictures of `/paste`, of the Studio and of a phone, for 14 days |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### To another computer

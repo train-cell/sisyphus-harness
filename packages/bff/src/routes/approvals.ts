@@ -41,7 +41,8 @@ export function approvalRoutes(app: App, server: Server): void {
     answer(c, await cardFor(session, idIn(c))),
   );
   route(app, server, "GET", "/api/v1/approvals/:id/always", async (c, session) => {
-    const { approval, run } = await openQuestion(session, idIn(c));
+    const { approval, short_code, run } = await openQuestion(session, idIn(c));
+    await withoutSecret(approval, short_code);
     return answer(c, await told(() => ruleOf(run).draft(approval, runOf(run))));
   });
   route(app, server, "POST", "/api/v1/approvals/:id/always", (c, session, input) =>
@@ -121,6 +122,7 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `a phone cannot show the whole change here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
           );
+        if (rule !== null) await withoutSecret(approval, short_code);
         // The rule goes first: when it cannot be written, the question still stands there. Whoever works on the run looks at the rules again
         // after the answer, and needs no approval then.
         if (
@@ -152,6 +154,19 @@ export function approvalRoutes(app: App, server: Server): void {
       },
     );
     return answer(c, decided, 200, decided.decision_revision);
+  }
+
+  /** A rule has words of the command, and its file is no place for a secret. The person could not read it here either. */
+  async function withoutSecret(
+    approval: ApprovalQuestion["approval"],
+    short_code: string,
+  ): Promise<void> {
+    if ((await server.cleaner.value(shown(approval, short_code))).isChanged)
+      throw new ApiError(
+        409,
+        "ERR_DENIED",
+        "a stored secret stands in this command, so there can be no rule for it",
+      );
   }
 
   /** A phone never comes here (`local` in the table), and neither does a question of no run. */

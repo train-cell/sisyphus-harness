@@ -244,6 +244,33 @@ details[open] > summary .icon,
   background: var(--accent-amber-soft);
 }
 
+/* The pictures that go along with a message: each with its look, its size and a way to take it out. */
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pictures > li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding-left: 0.4rem;
+}
+.pictures canvas {
+  height: 44px;
+  max-width: 6rem;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.card.is-over {
+  border-color: var(--accent-amber);
+}
+
 .plain > li + li {
   margin-top: 0.4rem;
 }
@@ -437,6 +464,19 @@ fieldset.card {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+}
+/* The button for a picture stands beside the label, because a row below the field can lie under the tabs of a short screen. The keys come to the
+   field first. */
+.with-choice {
+  flex-flow: row wrap;
+  align-items: center;
+}
+.with-choice > label {
+  flex: 1 1 auto;
+}
+.with-choice > textarea {
+  order: 1;
+  flex: 1 1 100%;
 }
 
 .help {

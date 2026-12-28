@@ -265,6 +265,12 @@ describe("rules allow and rules withdraw", () => {
       expect(said.exit, shell).not.toBe(0);
       expect(inOne(said.err), shell).toContain(EN.noKind);
     }
+    // It has a kind, and the kernel would ask all the same: the place is outside of the project.
+    const outside = await shop.cli(
+      ["rules", "allow", "eslint /etc/hosts"],
+      person([EN.question, "y"]),
+    );
+    expect([outside.exit === 0, inOne(outside.err).includes(EN.stillAsks)]).toEqual([false, true]);
     expect(rules()).toBe("");
   });
 

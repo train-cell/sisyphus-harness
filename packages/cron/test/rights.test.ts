@@ -1,6 +1,6 @@
 /** The rights of a job: what its description needs, as the row that the kernel holds its runs to, and as words for a person. */
 import { describe, expect, it } from "vitest";
-import type { TaskBlueprint } from "../src/blueprint.ts";
+import type { CommandBlueprint, TaskBlueprint } from "../src/blueprint.ts";
 import { rightsOf } from "../src/rights.ts";
 import { rightsText } from "../src/say.ts";
 import { remind, taskText } from "./support/lab.ts";
@@ -47,6 +47,21 @@ describe("the rights of a job", () => {
     const editable_scope = Array.from({ length: 33 }, (_, index) => `part-${index}`);
     const many = rightsOf(task({ mode: "worktree", editable_scope, tool_classes: every }));
     expect(many).toContainEqual({ permission: "fs_write", scopes: ["."] });
+  });
+
+  it("that runs a command are to read and to run it, and in a copy to change its places", () => {
+    const command: CommandBlueprint = {
+      ...{ format: "cron_blueprint/1", kind: "person_command", command: "git status" },
+      project: { project_id: "proj-alpha", root: "/work/alpha", display_name: "Άλφα" },
+      ...{ mode: "plan", editable_scope: [], deadline_minutes: 5 },
+    };
+    const runs = { permission: "process_exec", scopes: ["*"] };
+    expect(rightsOf(command)).toEqual([{ permission: "fs_read", scopes: ["."] }, runs]);
+    expect(rightsOf({ ...command, mode: "worktree", editable_scope: ["docs"] })).toEqual([
+      { permission: "fs_read", scopes: ["."] },
+      { permission: "fs_write", scopes: ["docs"] },
+      runs,
+    ]);
   });
 
   it("are no more than its kinds of tools need, and the network is never among them by itself", () => {

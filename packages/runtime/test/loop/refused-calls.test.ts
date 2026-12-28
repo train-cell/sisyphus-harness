@@ -50,6 +50,19 @@ describe("calls that are refused in a row", () => {
     expect(receipt.terminal_state).toBe("succeeded");
   });
 
+  it("end no run whose model has not heard of a refusal yet, however many calls one answer has", async () => {
+    const many = ["Y", "m", "d", "H", "M", "S"].flatMap((part) => asks(part).chunks);
+    const { adapter, server } = await replay("openai", [calls(...many), DONE]);
+    const { receipt } = await run(adapter, { settings });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(server.player.requests).toHaveLength(2);
+    // Whoever has heard of them and asks once more has no further try.
+    const again = await replay("openai", [calls(...many), asks("y"), DONE]);
+    const { receipt: ended } = await run(again.adapter, { settings });
+    expect(ended.state_reason).toBe("calls_refused");
+    expect(again.server.player.requests).toHaveLength(2);
+  });
+
   it("are counted on by the next worker from what the record says", async () => {
     const work = { turns: () => ["Y", "m", "d"].map(asks), settings };
     const { at } = await dieAfter(work, { phase: "request", turn: 4 });

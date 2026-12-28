@@ -3,7 +3,7 @@
  * wants to know. Here it becomes the settings of one server. It is a text of strangers, so it brings a program of the two places where such
  * programs lie, by its exact version, and nothing that would lead to another one. Nothing is fetched and nothing is started.
  */
-import { isSecretName } from "@harness/mcp";
+import { isSecretName, NOT_THE_PROJECT } from "@harness/mcp";
 import { oneLine } from "@harness/tools";
 import { serverOf } from "./servers.ts";
 
@@ -103,12 +103,7 @@ interface Runner {
   readonly options: { readonly [name: string]: RegExp };
 }
 const ALONE = /^$/;
-/**
- * A server starts in the project, and npx looks there first: a `.npmrc` can name another registry, another shell or a file for node, and
- * `package.json` and `node_modules` a program of the project with the name of this one. So its place for all of these is the root of the disk, where only
- * the administrator writes. The program itself still starts in the project. uvx reads nothing of the project.
- */
-const NOT_THE_PROJECT = "--prefix=/";
+/** npx does not look into the project (`NOT_THE_PROJECT`). uvx reads nothing of it. */
 const RUNNERS: { readonly [registry: string]: Runner } = {
   npm: {
     ...{ command: "npx", first: [NOT_THE_PROJECT, "-y"], base: "https://registry.npmjs.org" },

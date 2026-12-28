@@ -266,6 +266,8 @@ export class Screen implements Front {
       this.changed();
       return;
     }
+    // Nobody sees here any more that the microphone is open.
+    this.#desk?.speech?.drop();
     this.#letGo();
     this.#isAsleep = true;
     this.#options.suspend(() => {
@@ -287,6 +289,7 @@ export class Screen implements Front {
       return;
     }
     const draft = this.#editor.getExpandedText();
+    this.#desk?.speech?.drop();
     this.#letGo();
     const stop = new AbortController();
     const over = this.#options.edit(draft, stop.signal).then((end) => {
@@ -315,7 +318,8 @@ export class Screen implements Front {
   async offer(root: string): Promise<void> {
     const known = (await this.#desk?.completions()) ?? [];
     const changed = () => this.#options.view.files.map(({ path }) => path);
-    this.#editor.setAutocompleteProvider(completionFor(known, root, changed));
+    const columns = () => this.#options.terminal.columns;
+    this.#editor.setAutocompleteProvider(completionFor(known, root, changed, columns));
   }
 
   // What the desk asks for.

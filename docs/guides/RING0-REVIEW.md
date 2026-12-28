@@ -509,6 +509,12 @@ them. All three are in order. The library that speaks with the proxy prints the 
 either, and `a_proxy_that_wants_a_password_gets_the_stored_one_and_nobody_else_sees_it` holds that. The password goes to the proxy itself without
 encryption, because the address of a proxy is `http`. 15 rules were taken out by hand. Two that no test had missed have one now (`15d97d5df`).
 
+**How a call ended, for a hook, and two tests about the key of a collector.** `76f950f36` and `15d97d5df` have a reader of their own, who wrote neither.
+Both are in order. The first adds one optional member to what a hook gets, the same in the three languages, and the kernel does nothing with it. It
+gives no right: the answer of a hook after a call changes nothing. What fills it (`93344398f`, not on the list) cleans the result of credentials
+before a hook hears it. No test held that, and one does now (`863009ead`). The second is two tests and no code. Four rules were taken out by hand (the
+mark of the header, the refusal and its reason when the key cannot be read, and the look at the signs of a key), and each time one of the two turned red.
+
 **The scan of a stranger's plugin.** `b11a5f294` (it reads the names too, and the list of tools as a model gets it) and `72a056b86` (it goes to the ground
 without calls inside of calls) have a second reader, who wrote neither of them. Both are in order, with one repair. Both only make it refuse more. Tried
 with 19 values: names, `__proto__`, a sign as a number, half of a pair, 300,000 values inside of each other, texts of 8 MB. All but two end as they should.
@@ -516,4 +522,5 @@ Those two were texts with 200,000 findings: they ended the program, so one plugi
 hand, and a test noticed each. Two things pass, as before these commits: a key in a list below the name `api_key`, when it has no known form of its own, and
 the signs U+FE00 to U+FE0F, which choose the form of a letter and could hide a message for a model.
 
-**Nobody yet:** `15d97d5df`, tests alone, and the repair `8e85d2a60`, which has only its writer.
+The repair `8e85d2a60` was read by the orchestrator, who has not written it: the same texts are looked at in the same order, and only the way in which
+the findings are gathered is another one.

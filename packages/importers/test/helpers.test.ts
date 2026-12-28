@@ -80,4 +80,32 @@ describe("a file that is no helper yet", () => {
     ]);
     expect(helperIn(head("description: Reads."), "a.md").tools).toBeNull();
   });
+
+  it("gives not every tool because a line that takes some away is written in another way", () => {
+    for (const line of [
+      "Tools: read",
+      "tools : read",
+      "tools:read",
+      "  tools: read",
+      "disallowedTools: Bash",
+      "disallowed-tools: Bash",
+      "allowed-tools: Read",
+      '"tools": read',
+      "tools: read\ntools: bash",
+    ])
+      expect(problemOf(head(`description: Reads.\n${line}`)) ?? "none", line).toContain(
+        "does not count here",
+      );
+    // What stands in the instructions, or in the words of another line, is no line of the head.
+    expect(problemOf(head("description: Reads.\ntools: read", "Tools: all"))).toBeNull();
+    expect(problemOf(head("description: |\n  Reads.\n  Tools: none.\ntools: read"))).toBeNull();
+    expect(problemOf(head("description: No tools: it only answers."))).toBeNull();
+  });
+
+  it("takes no name with a letter that nobody sees", () => {
+    for (const sign of ["\u3164", "\u115f", "\uffa0"])
+      expect(problemOf(head(`name: review${sign}\ndescription: Reads.`)) ?? "none").toContain(
+        "usable name",
+      );
+  });
 });

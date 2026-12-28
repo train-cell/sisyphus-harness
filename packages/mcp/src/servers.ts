@@ -19,6 +19,7 @@ import { wordsOf } from "./errors.ts";
 import type { HeldPrograms } from "./held.ts";
 import type { Fetch } from "./http.ts";
 import { argumentsOf } from "./mentions.ts";
+import { npxSentence, npxWord } from "./npx.ts";
 import type { ProgramEnd } from "./program.ts";
 import {
   allPrompts,
@@ -465,17 +466,20 @@ async function skillsOf(
 
 /** Everything that a person has to know before a program runs with their own rights. */
 function startOf(
-  { name, command, args = [], env = {} }: ProgramSettings,
+  settings: ProgramSettings,
   folder: string,
   isAgain: boolean,
   isAllowed: boolean,
 ): string {
+  const { name, command, args = [], env = {} } = settings;
+  const npx = npxWord(settings, folder);
   const added = Object.entries(env).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
   return [
     `Start the MCP server ${name}${isAgain ? " again," : ""} outside the sandbox:`,
     `${JSON.stringify([command, ...args])} in ${folder}${added.length > 0 ? `, with ${added.join(" ")}` : ""}.`,
     "It can read, change, send and start whatever you can.",
     "This run may have changed files that it uses.",
+    ...(npx === null ? [] : [npxSentence(npx)]),
     isAllowed
       ? "The rules allow the calls of its tools without another question."
       : "Each call of its tools is asked about by itself.",

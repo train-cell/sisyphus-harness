@@ -11,6 +11,7 @@ import { Notice, Wrong } from "../ui/parts.tsx";
 import { firstLines, plain } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
 import { Activity } from "./activity.tsx";
+import { Agents } from "./agents.tsx";
 import { Changes } from "./changes.tsx";
 import { Checks } from "./checks.tsx";
 import { type Followed, useDiff } from "./data.ts";
@@ -65,10 +66,11 @@ export function useRunParts(given: Given) {
         isAsked={(approval) => open.some(({ question }) => question.approval_id === approval)}
       />
     ),
-    /** How far the work is, and what a person has written and nobody has read: words that came too late, and comments on any line of the run. It stands beside every tab. */
+    /** How far the work is and who helps with it, and what a person has written and nobody has read: words that came too late, and comments on any line of the run. It stands beside every tab. */
     pending: (
       <>
         <Steps steps={timeline.steps} />
+        <Agents run={run} />
         <Unread run={run} onBegun={onBegun} />
         <PendingForRun
           sessionId={run.session_id}

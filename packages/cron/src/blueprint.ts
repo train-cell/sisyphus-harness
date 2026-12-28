@@ -16,14 +16,16 @@ const text = z.string().min(1).max(MAX_TEXT);
 
 const isPlainRoot = (root: string): boolean => isAbsolute(root) && normalize(root) === root;
 
+const projectOfJob = contractSchemas.ProjectRef.refine((project) => isPlainRoot(project.root), {
+  path: ["root"],
+  error: "the project folder is a full path without . or ..",
+});
+
 const taskShape = z.strictObject({
   format: z.literal(BLUEPRINT_FORMAT),
   kind: z.literal("task"),
   goal: text,
-  project: contractSchemas.ProjectRef.refine((project) => isPlainRoot(project.root), {
-    path: ["root"],
-    error: "the project folder is a full path without . or ..",
-  }),
+  project: projectOfJob,
   /** Nobody is there to answer, so a job reads and plans, or it works in a worktree of its own. */
   mode: z.enum(["plan", "worktree"]),
   /** The job keeps its model, whatever else is chosen elsewhere. */
@@ -63,13 +65,46 @@ const remind = z.strictObject({
   text,
 });
 
+/**
+ * One command of the person, as it stood before their yes. No model runs, and none may ask for such a job: `parseBlueprint`, which reads what a
+ * model proposes and what a part of the store offers, does not know it, and neither does the kernel in a proposal.
+ */
+const personCommand = z
+  .strictObject({
+    format: z.literal(BLUEPRINT_FORMAT),
+    kind: z.literal("person_command"),
+    /** One line for the shell. */
+    command: text,
+    project: projectOfJob,
+    mode: z.enum(["plan", "worktree"]),
+    editable_scope: z.array(contractSchemas.ScopePath).max(4096),
+    deadline_minutes: z.int().min(1).max(DAY_MINUTES),
+  })
+  .check(({ value, issues }) => {
+    if (value.mode !== "plan" || value.editable_scope.length === 0) return;
+    const message = "a job in plan mode changes nothing";
+    issues.push({ code: "custom", input: value, path: ["editable_scope"], message });
+  });
+
 const shape = z.discriminatedUnion("kind", [task, remind]);
+const jobShape = z.discriminatedUnion("kind", [task, remind, personCommand]);
 
 export type Blueprint = z.infer<typeof shape>;
 export type TaskBlueprint = Extract<Blueprint, { kind: "task" }>;
+export type CommandBlueprint = z.infer<typeof personCommand>;
+/** What a job that a person has made can do. A `Blueprint` is what anybody else may propose or offer. */
+export type JobBlueprint = Blueprint | CommandBlueprint;
+/** What a worker does in a run of its own. */
+export type WorkBlueprint = TaskBlueprint | CommandBlueprint;
 
-export function parseBlueprint(value: unknown): Blueprint {
-  const parsed = shape.safeParse(value);
+/** The model of a run that asks none: a command of the person. No profile of a model has this name. */
+export const NO_MODEL = "none";
+
+export const parseBlueprint = (value: unknown): Blueprint => read(shape, value);
+export const parseJobBlueprint = (value: unknown): JobBlueprint => read(jobShape, value);
+
+function read<T>(by: z.ZodType<T>, value: unknown): T {
+  const parsed = by.safeParse(value);
   if (parsed.success) return parsed.data;
   const [first] = parsed.error.issues;
   const path = (first?.path ?? []).map((part) => `/${String(part)}`).join("");
@@ -81,7 +116,7 @@ export function parseBlueprint(value: unknown): Blueprint {
 }
 
 /** The text that is stored. Its SHA-256 is the `blueprint_sha256` of the job. */
-export const blueprintText = (blueprint: Blueprint): string => canonicalJson(blueprint);
+export const blueprintText = (blueprint: JobBlueprint): string => canonicalJson(blueprint);
 
 export interface Occasion {
   readonly exec_id: string;
@@ -97,7 +132,7 @@ export const runIdOf = (execId: string): string => `run-${execId}`;
 export const sessionIdOf = (execId: string): string => `sess-${execId}`;
 
 export function contractFor(
-  blueprint: TaskBlueprint,
+  blueprint: WorkBlueprint,
   occasion: Occasion,
 ): ContractTypes["TaskContract"] {
   const limit = blueprint.deadline_minutes * MINUTE_MS;
@@ -107,16 +142,34 @@ export function contractFor(
     project: { ...blueprint.project, root: occasion.root },
     base_revision: occasion.baseRevision,
     contract_revision: 1,
-    goal: blueprint.goal,
-    acceptance_checks: blueprint.acceptance_checks,
+    ...(blueprint.kind === "task" ? taskPart(blueprint, limit) : commandPart(blueprint, limit)),
     mode: blueprint.mode,
     editable_scope: blueprint.editable_scope,
-    tool_classes: blueprint.tool_classes,
-    privacy: blueprint.privacy,
-    caps: {
-      ...blueprint.caps,
-      max_wall_ms: Math.min(limit, blueprint.caps.max_wall_ms ?? limit),
-    },
     deadline_utc: new Date(occasion.startedAt.getTime() + limit).toISOString(),
   });
 }
+
+const taskPart = (task: TaskBlueprint, limit: number) => ({
+  goal: task.goal,
+  acceptance_checks: task.acceptance_checks,
+  tool_classes: task.tool_classes,
+  privacy: task.privacy,
+  caps: { ...task.caps, max_wall_ms: Math.min(limit, task.caps.max_wall_ms ?? limit) },
+});
+
+/**
+ * The form of a command that the person types with `!` (`commandContract` and `isCommandRun` of the runtime, `commandGoal` of the CLI), so that
+ * whoever counts the work of a model passes it over. packages/cli/test/cron-command.test.ts holds both to one form.
+ */
+const commandPart = ({ command }: CommandBlueprint, limit: number) => ({
+  goal: `! ${command}`,
+  acceptance_checks: [
+    {
+      ...{ check_id: "person", kind: "person", target: "command", required: true },
+      description: "the person has this command run at its times",
+    },
+  ],
+  tool_classes: ["shell"],
+  privacy: { local_only: true, allowed_providers: [] },
+  caps: { max_wall_ms: limit },
+});

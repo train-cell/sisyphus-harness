@@ -6,17 +6,19 @@
 export interface Headed {
   readonly head: ReadonlyMap<string, string | readonly string[]>;
   readonly body: string;
+  /** The lines between the two of `---` as they are written, for whoever has to say that one of them does not count. */
+  readonly lines: readonly string[];
 }
 
 export function headed(text: string): Headed {
   const found = /^\ufeff?---[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
-  if (found === null) return { head: new Map(), body: text };
-  return { head: membersOf(found[1] ?? ""), body: text.slice(found[0].length) };
+  if (found === null) return { head: new Map(), body: text, lines: [] };
+  const lines = (found[1] ?? "").split(/\r?\n/);
+  return { head: membersOf(lines), body: text.slice(found[0].length), lines };
 }
 
-function membersOf(raw: string): Map<string, string | string[]> {
+function membersOf(lines: readonly string[]): Map<string, string | string[]> {
   const members = new Map<string, string | string[]>();
-  const lines = raw.split(/\r?\n/);
   for (let at = 0; at < lines.length; at += 1) {
     const [, name, rest = ""] = /^([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/.exec(lines[at] ?? "") ?? [];
     if (name === undefined) continue;

@@ -2,6 +2,7 @@
 import type { Command } from "./command.ts";
 import { acp } from "./commands/acp.ts";
 import { agents, agentsApprove, agentsWithdraw } from "./commands/agents.ts";
+import { app } from "./commands/app.ts";
 import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchLower } from "./commands/bench-lower.ts";
@@ -20,6 +21,7 @@ import { copies } from "./commands/copies.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
+import { cronCommand } from "./commands/cron-command.ts";
 import { cronTask } from "./commands/cron-task.ts";
 import { daemon, daemonServe, daemonStart, daemonStatus, daemonStop } from "./commands/daemon.ts";
 import { daemonWorker } from "./commands/daemon-worker.ts";
@@ -119,6 +121,7 @@ export const COMMANDS: readonly Command[] = [
   watch,
   watchFiles,
   web,
+  app,
   devices,
   devicesAllow,
   devicesDisallow,
@@ -231,6 +234,7 @@ export const COMMANDS: readonly Command[] = [
   cron,
   cronAdd,
   cronTask,
+  cronCommand,
   cronRun,
   cronPause,
   cronResume,

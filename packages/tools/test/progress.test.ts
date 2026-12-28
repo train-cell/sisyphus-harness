@@ -50,4 +50,17 @@ describe("how far a call is", () => {
     expect(told.length).toBeGreaterThan(40);
     expect(told.length).toBeLessThan(100);
   });
+
+  it("has arrived when the call is over, so nothing of it comes behind the answer", async () => {
+    const clock = new TestClock();
+    const arrived: Progress[] = [];
+    const pace = new Pace(clock, async (now) => {
+      await new Promise((done) => setTimeout(done, 20));
+      arrived.push(now);
+    });
+    pace.hear({ done: 1 });
+    clock.pass(2_000);
+    await pace.end();
+    expect(arrived).toEqual([{ done: 1 }]);
+  });
 });
