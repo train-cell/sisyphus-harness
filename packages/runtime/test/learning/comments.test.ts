@@ -143,6 +143,14 @@ describe("the comments of a text", () => {
     ["README.md", "# A title\n", []],
     ["a.unknown", "# what is this", []],
     ["Makefile", "all: # everything\n", ["everything"]],
+    ["c.py", 'def f():\n    r"""What it does."""\n    return 1\n', ["What it does."]],
+    ["d.py", 'db.execute(\n    """\n    select name from users\n    """\n)\n', []],
+    ["e.py", 'HELP = [\n    "a",\n    """shows all the files""",\n]\n', []],
+    ["f.py", 'class A:  # one\n\n    """What it is."""\n', ["one", "What it is."]],
+    ["b.ts", "const isGlob = /[/*]/.test(path);\nstart(all, files);\n// the end\n", ["the end"]],
+    ["c.ts", "const isGlob = /[^a/*]/.test(path);\nstart();\n", []],
+    ["a.tsx", "return <p>{/* the menu */}</p>;\n", ["the menu"]],
+    ["d.ts", "f(/* the name */ a);\n", ["the name"]],
   ])("of %s are found", (path, text, found) => {
     expect(commentsIn(path, text)).toEqual(found);
   });
