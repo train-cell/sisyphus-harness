@@ -84,7 +84,12 @@ test("the search and the reading of a note work with the keyboard alone", async 
 }) => {
   await prefers(context, { language: "en" });
   await signIn(page, `${new URL(web.url).origin}/learn/memory`, await web.anotherCode());
-  // Tab reaches the field and Enter sends the search; Tab then reaches the read button of the hit.
+  // The first stop of every page leads past the menu, which has more places than anybody wants to walk through. Then Tab reaches the field and
+  // Enter sends the search; Tab then reaches the read button of the hit.
+  await expect(page.getByRole("textbox", { name: "What to look for" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Go to the content" })).toBeFocused();
+  await page.keyboard.press("Enter");
   for (let at = 0; at < 20; at++) {
     if (
       await page
