@@ -7,6 +7,7 @@ export const FILE = "config/telemetry.json";
 
 const EXAMPLE = `{"otlp": {"url": "http://127.0.0.1:4318/v1/traces"}}`;
 const history = `${BRAND.command} history`;
+const storeKey = `${BRAND.command} key set NAME`;
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 const EN = {
@@ -17,6 +18,11 @@ const EN = {
   staysHere:
     "This run was held to this computer, and the collector is on another one. Nothing was sent.",
   faults: {
+    key_name: `"key" is the NAME of a stored key, and never the key itself. Store it with: ${storeKey}`,
+    key_missing: `"key" names one that is not stored. Store it with: ${storeKey}`,
+    key_of_a_program: `"key" names one that a program prints, and the key of a collector has to be stored: ${storeKey}`,
+    key_header:
+      '"header" is the name of one header for the key, in small letters such as x-api-key, and it stands beside "key"',
     address:
       "its address must be https with a plain host name, or http with 127.0.0.1 or [::1], with a path such as /v1/traces and no user name, key or question mark",
     link: "it or its folder is a link",
@@ -33,6 +39,8 @@ const EN = {
   to: "To",
   here: "this computer",
   elsewhere: "another computer",
+  key: "Key",
+  keyIn: (name: string, header: string) => `${name}, in the header ${header}`,
   steps: "Steps",
   inRequests: (steps: number, requests: number) =>
     `${steps}, in ${many(requests, "request", "requests")}, each with its kind, its times and a hash in the place of its ID`,
@@ -53,6 +61,7 @@ const EN = {
     `${host} took ${many(taken, "step", "steps")} and says that it did not take ${rejected}. Nothing sends them again by itself.`,
   refused: {
     address: () => "The address cannot be used.",
+    key: () => "The key of the collector could not be read from the store of keys.",
     redirect: (host, status) =>
       `${host} answered ${status}: it sends us to another address. That was not followed. Write the right address into ${FILE}.`,
     status: (host, status) => `${host} did not take it: it answered ${status}.`,
@@ -87,6 +96,11 @@ const EL: typeof EN = {
   staysHere:
     "Αυτή η εργασία κρατήθηκε σε αυτόν τον υπολογιστή και ο συλλέκτης είναι σε άλλον. Δεν στάλθηκε τίποτα.",
   faults: {
+    key_name: `το "key" είναι το ΟΝΟΜΑ ενός αποθηκευμένου κλειδιού και ποτέ το ίδιο το κλειδί. Αποθηκεύεται με: ${storeKey}`,
+    key_missing: `το "key" λέει ένα που δεν είναι αποθηκευμένο. Αποθηκεύεται με: ${storeKey}`,
+    key_of_a_program: `το "key" λέει ένα που το τυπώνει πρόγραμμα, και το κλειδί ενός συλλέκτη πρέπει να είναι αποθηκευμένο: ${storeKey}`,
+    key_header:
+      'το "header" είναι το όνομα μιας κεφαλίδας για το κλειδί, με μικρά γράμματα όπως x-api-key, και στέκεται δίπλα στο "key"',
     address:
       "η διεύθυνση πρέπει να είναι https με απλό όνομα, ή http με 127.0.0.1 ή [::1], με διαδρομή όπως /v1/traces και χωρίς όνομα χρήστη, κλειδί ή ερωτηματικό",
     link: "αυτό ή ο φάκελός του είναι σύνδεσμος",
@@ -103,6 +117,8 @@ const EL: typeof EN = {
   to: "Προς",
   here: "αυτός ο υπολογιστής",
   elsewhere: "άλλος υπολογιστής",
+  key: "Κλειδί",
+  keyIn: (name, header) => `${name}, στην κεφαλίδα ${header}`,
   steps: "Βήματα",
   inRequests: (steps, requests) =>
     `${steps}, σε ${many(requests, "αίτημα", "αιτήματα")}, το καθένα με το είδος του, τους χρόνους του και ένα αποτύπωμα στη θέση του ID του`,
@@ -124,6 +140,7 @@ const EL: typeof EN = {
     `Ο ${host} πήρε ${many(taken, "βήμα", "βήματα")} και λέει ότι δεν πήρε ${rejected}. Τίποτα δεν τα ξαναστέλνει μόνο του.`,
   refused: {
     address: () => "Η διεύθυνση δεν μπορεί να χρησιμοποιηθεί.",
+    key: () => "Το κλειδί του συλλέκτη δεν διαβάστηκε από τα αποθηκευμένα κλειδιά.",
     redirect: (host, status) =>
       `Ο ${host} απάντησε ${status}: μας στέλνει σε άλλη διεύθυνση. Δεν την ακολουθήσαμε. Γράψε τη σωστή στο ${FILE}.`,
     status: (host, status) => `Ο ${host} δεν το πήρε: απάντησε ${status}.`,

@@ -58,8 +58,8 @@ sisyphus run --mode ask "What is in this folder?"
 - **A password manager can keep it instead.** Name its program, and the kernel runs it when a request needs the key:
   `sisyphus key command local-8000-key -- /opt/homebrew/bin/op read op://Private/local/key`. The program is named with its whole path, and no shell reads
   the words behind it. It is a file that only you or the system can change, in
-  folders into which not everybody can write. It gets `HOME`, `USER`, `LOGNAME` and a plain `PATH`, has 30 seconds and prints
-  one line. The key stands in no file: it stays in the memory of the kernel for an hour, and then the program is asked again. A job at a set time never
+  folders into which not everybody can write. It gets `HOME`, `USER`, `LOGNAME` and a plain `PATH`, has 30 seconds
+  ([source](../../crates/harness-trust/src/secrets/command.rs)) and prints one line. The key stands in no file: it stays in the memory of the kernel for an hour, and then the program is asked again. A job at a set time never
   starts it, because nobody is there whom it could ask: such a run uses what was printed before, or ends with the reason. `key status` says where a key
   is from, `key set` puts a typed one in its place, and `key delete` forgets both.
 - **`models check` asks through the kernel**, because only the kernel has the key. It does that in a small run of its own, which has no tools. The nine checks are the

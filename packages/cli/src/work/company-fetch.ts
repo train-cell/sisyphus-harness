@@ -1,6 +1,6 @@
 /**
  * How a message to a server of tools, or a step of a sign-in there, leaves this program: through the proxy of a company and with its
- * certificates, when `config/network.json` names them (decision D178). The proxy gets the name of the host, because the person has written that
+ * certificates, when `config/network.json` names them (decision D184). The proxy gets the name of the host, because the person has written that
  * address or has said yes to it. The file is read for each message, as the kernel does, and nobody goes around it.
  *
  * The `fetch` of Node takes neither a proxy nor certificates of ours, so this one is made of `node:https`. It follows no redirect.

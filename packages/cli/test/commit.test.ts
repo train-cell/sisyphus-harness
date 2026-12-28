@@ -244,12 +244,14 @@ describe("a commit of a task", () => {
     expect(git("log", "-1", "--format=%s")).toBe("first");
     const server = await scene("git commit -am x");
     put("a.txt", "δύο\n");
+    // `-a` is about the files that git knows. What the person has only just written stays out.
+    put("new.txt", "mine\n");
     writeFileSync(shop.inProject(".git/hooks/post-commit"), "#!/bin/sh\ntouch ran\n", {
       mode: 0o755,
     });
     await run();
     expect(heard(server)).toMatch(/committed.*post-commit of this project did not run/su);
-    expect(git("status", "--porcelain")).toBe("");
+    expect(git("status", "--porcelain")).toBe("?? new.txt");
   });
 
   it("is asked about again when the person has taken it back: a yes counts for one commit", async () => {
@@ -278,6 +280,31 @@ describe("a commit of a task", () => {
     rmSync(shop.inProject(".env"));
     await run();
     expect(git("show", "--format=%s", "--name-status")).toBe("without the keys\n\nD\t.env");
+  });
+
+  it("is made with what models write around it: the way into the project, and a look afterwards", async () => {
+    await scene("true");
+    mkdirSync(shop.inProject("lib"), { recursive: true });
+    put("lib/y.txt", "y\n");
+    const into = `cd "${shop.root}/lib" && git add y.txt && git commit -m into && git status --short && git log -1`;
+    const server = await shop.modelSays([bash(into), says(text("Τέλος."))]);
+    const said = await run();
+    expect(said.exit).toBe(0);
+    expect(git("show", "--format=%s", "--name-only")).toBe("into\n\nlib/y.txt");
+    expect(heard(server)).toMatch(/committed.*did not run: git status --short; git log -1/su);
+  });
+
+  it("of another repository stays a command of the sandbox, wherever it lies", async () => {
+    for (const place of ["other", "/private/tmp"]) {
+      const server = await scene(`cd ${place} && git add -A && git commit -m x`);
+      mkdirSync(shop.inProject("other"));
+      shop.git("-C", "other", "init", "--quiet");
+      put("other/z.txt", "z\n");
+      const said = await run(sits([ASKS, "n"]));
+      expect(said.out + said.err).toContain(`cd ${place} && git add -A`);
+      expect([place, heard(server)]).toEqual([place, expect.stringMatching(/not allowed/u)]);
+      expect(git("log", "-1", "--format=%s")).toBe("first");
+    }
   });
 
   it("counts the names from the folder of the command", async () => {
@@ -332,7 +359,9 @@ describe("a commit of a task", () => {
     expect(git("log", "--all", "--format=%s").split("\n")).toContain("in the copy");
     await scene("git add -A && git commit -m x");
     put("a.txt", "δύο\n");
-    await shop.cli(["run", "--mode", "plan", "Κάνε commit"], sits());
+    // Also when somebody would say yes.
+    const plan = await shop.cli(["run", "--mode", "plan", "Κάνε commit"], sits([ASKS, "y"]));
+    expect(plan.out + plan.err).not.toContain(ASKS);
     expect(git("log", "--format=%s")).toBe("first");
   });
 

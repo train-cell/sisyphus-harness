@@ -135,7 +135,7 @@ fn way(url: &str, folder: &Path) -> Result<Http, KernelError> {
 
 fn post(http: &Http, host: &str) -> Posted {
     let url = format!("https://{host}/v1/traces");
-    http.post(&url, "{}", Duration::from_secs(20))
+    http.post(&url, None, "{}", Duration::from_secs(20))
 }
 
 #[test]

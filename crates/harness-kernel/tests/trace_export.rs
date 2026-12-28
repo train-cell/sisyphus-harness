@@ -732,3 +732,171 @@ fn the_record_has_one_entry_with_the_run_the_host_the_number_and_the_outcome() {
     std::fs::remove_file(home.path().join("config/telemetry.json")).unwrap();
     assert!(!stands_in_a_file(&home.path(), "private-corner"));
 }
+
+/// A home whose owner has set this address, and with it a key by its name.
+fn home_with_a_key(collector: &Provider, more: Value) -> Home {
+    let home = Home::new();
+    set_key(&home, collector, more);
+    home
+}
+
+fn set_key(home: &Home, collector: &Provider, more: Value) {
+    let mut otlp = json!({"url": format!("{}{PATH}", collector.address())});
+    otlp.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    home.config("telemetry.json", &json!({"otlp": otlp}).to_string());
+}
+
+fn key_of_the_collector() -> String {
+    ["otel", "K7".repeat(9).as_str()].join("-")
+}
+
+#[test]
+fn a_collector_that_wants_a_key_gets_the_stored_one_in_its_header_and_the_look_names_both() {
+    let key = key_of_the_collector();
+    for (more, header, sent) in [
+        (
+            json!({"key": "my-collector"}),
+            "authorization",
+            format!("Bearer {key}"),
+        ),
+        (
+            json!({"key": "my-collector", "header": "x-honeycomb-team"}),
+            "x-honeycomb-team",
+            key.clone(),
+        ),
+    ] {
+        let collector = collector();
+        let home = home_with_a_key(&collector, more);
+        let mut kernel = start(&home);
+        with_a_turn(&home);
+        let mut owner = owner(&home);
+        ok(owner.call(
+            "trust.secret_set",
+            json!({"name": "my-collector", "value": key}),
+        ));
+        let seen = preview(&mut owner);
+        assert_eq!(seen["key_name"], json!("my-collector"));
+        assert_eq!(seen["key_header"], json!(header));
+        let done = ok(owner.call(EXPORT, yes_to(&seen, "export-1")));
+        assert_eq!(done["outcome"], json!("taken"), "{done}");
+        let [got] = collector.got().try_into().unwrap();
+        assert_eq!(got.header(header), Some(sent.as_str()));
+        assert_eq!(
+            got.headers
+                .iter()
+                .filter(|(_, value)| value.contains(&key))
+                .count(),
+            1
+        );
+        assert!(!String::from_utf8(got.body).unwrap().contains(&key));
+        assert!(!format!("{seen}{done}").contains(&key));
+        kernel.stop();
+        assert!(!stands_in_a_file(&home.path(), &key), "the key was kept");
+    }
+}
+
+#[test]
+fn without_a_key_in_the_file_none_goes_and_the_look_says_so() {
+    let collector = collector();
+    let home = home_of(&collector);
+    let _kernel = start(&home);
+    with_a_turn(&home);
+    let mut owner = owner(&home);
+    ok(owner.call(
+        "trust.secret_set",
+        json!({"name": "my-collector", "value": key_of_the_collector()}),
+    ));
+    let seen = preview(&mut owner);
+    for name in ["key_name", "key_header"] {
+        assert_eq!(seen.get(name), Some(&Value::Null), "{seen}");
+    }
+    ok(owner.call(EXPORT, yes_to(&seen, "export-1")));
+    let [got] = collector.got().try_into().unwrap();
+    assert_eq!(got.header("authorization"), None);
+}
+
+/// A key that was not on the screen does not go, and neither does the same one in another header.
+#[test]
+fn a_yes_counts_for_the_key_and_the_header_that_were_shown() {
+    let collector = collector();
+    let home = home_with_a_key(&collector, json!({"key": "first"}));
+    let _kernel = start(&home);
+    with_a_turn(&home);
+    let mut owner = owner(&home);
+    for name in ["first", "second"] {
+        let wish = json!({"name": name, "value": format!("{name}-{}", key_of_the_collector())});
+        ok(owner.call("trust.secret_set", wish));
+    }
+    let seen = preview(&mut owner);
+    for (at, more) in [
+        json!({"key": "second"}),
+        json!({"key": "first", "header": "x-api-key"}),
+        json!({}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        set_key(&home, &collector, more);
+        let refused = owner.call(EXPORT, yes_to(&seen, &format!("export-{at}")));
+        assert_eq!(code_of(&refused), "ERR_STALE_EXPORT", "{refused}");
+    }
+    assert_eq!(collector.got().len(), 0);
+}
+
+#[test]
+fn a_key_that_cannot_go_stops_the_export_before_the_question_and_its_name_is_not_repeated() {
+    let collector = collector();
+    // Somebody can write the key itself in the place of its name.
+    let key = key_of_the_collector().to_lowercase();
+    let home = home_with_a_key(&collector, json!({"key": key}));
+    let mut kernel = start(&home);
+    with_a_turn(&home);
+    let mut owner = owner(&home);
+    ok(owner.call(
+        "trust.secret_set",
+        json!({"name": "stored", "value": "any-key-of-a-test"}),
+    ));
+    ok(owner.call(
+        "trust.secret_command",
+        json!({"name": "printed", "command": ["/bin/echo", "from-a-program"]}),
+    ));
+    for (more, fault) in [
+        (json!({"key": key}), "key_missing"),
+        (json!({"key": "No Name!"}), "key_name"),
+        (json!({"key": "printed"}), "key_of_a_program"),
+        (json!({"key": "stored", "header": "host"}), "key_header"),
+        (
+            json!({"key": "stored", "header": "content-length"}),
+            "key_header",
+        ),
+        (
+            json!({"key": "stored", "header": "X-Api-Key"}),
+            "key_header",
+        ),
+        (json!({"key": "stored", "header": "x\r\ny"}), "key_header"),
+        (
+            json!({"key": "stored", "header": "content-type"}),
+            "key_header",
+        ),
+        (json!({"header": "x-api-key"}), "key_header"),
+    ] {
+        set_key(&home, &collector, more.clone());
+        for method in [PREVIEW, EXPORT] {
+            let refused = owner.call(method, asked(method));
+            assert_eq!(
+                code_of(&refused),
+                "ERR_SETTINGS_INVALID",
+                "{more}: {refused}"
+            );
+            let said = &refused["error"]["data"]["details"]["fault"];
+            assert_eq!(said, &json!(fault), "{more}: {refused}");
+            assert!(!refused.to_string().contains(&key), "{refused}");
+        }
+    }
+    assert_eq!(collector.got().len(), 0);
+    kernel.stop();
+    std::fs::remove_file(home.path().join("config/telemetry.json")).unwrap();
+    assert!(!stands_in_a_file(&home.path(), &key), "it was kept");
+}

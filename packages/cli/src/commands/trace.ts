@@ -28,7 +28,8 @@ export const traceExport: Command = {
   --dry-run       write what would go to standard output, byte for byte, and send nothing
 It is off until the address of a collector stands in ${FILE} of the app folder:
   {"otlp": {"url": "http://127.0.0.1:4318/v1/traces"}}
-https goes to any host, and http only to this computer. What goes are numbers, times and hashes, and never a word of yours.
+https goes to any host, and http only to this computer. For a collector that wants a key, "key" beside "url" is the name of a stored
+one, and "header" the header for it (without it: authorization, with Bearer). What goes are numbers, times and hashes, and never a word of yours.
 Nothing else sends traces, and there is no --yes. What goes and what stays: docs/guides/TRACES.md. Your run: ${BRAND.command} explain RUN`,
   async run(invocation) {
     const { given, io, kernel, output, look } = invocation;
@@ -129,9 +130,12 @@ async function send(
 }
 
 function shown(parcel: Parcel, words: ExportWords): readonly (readonly [string, string])[] {
-  const { attributes, bodies, host, path, spans } = parcel;
+  const { attributes, bodies, host, key_header, key_name, path, spans } = parcel;
   return [
     [words.to, `${host}${path} (${isHere(host) ? words.here : words.elsewhere})`],
+    ...(key_name === null || key_header === null
+      ? []
+      : [[words.key, words.keyIn(key_name, key_header)] as const]),
     [words.steps, words.inRequests(spans, bodies.length)],
     [words.goes, attributes.length === 0 ? words.noAttributes : attributes.join(", ")],
     [

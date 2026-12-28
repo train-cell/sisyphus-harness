@@ -12,6 +12,9 @@ export interface TraceParcel {
   readonly host: string;
   /** The path of that address. Of a part that can be a key only the beginning. */
   readonly path: string;
+  /** The stored key that goes along, by its name, and the header in which it goes (decision D177). Null when none does. */
+  readonly key_name: string | null;
+  readonly key_header: string | null;
   readonly spans: number;
   /** The names of the attributes that go. */
   readonly attributes: string[];
@@ -60,6 +63,8 @@ export const traceSpecs: Specs<TraceMethods> = {
       run_id: str,
       host: str,
       path: str,
+      key_name: nullable(str),
+      key_header: nullable(str),
       spans: int,
       attributes: list(str),
       spans_left_out: int,

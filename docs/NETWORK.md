@@ -43,7 +43,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 ## Steps of a run for your own collector (OTLP)
 
 - **Connects to:** The collector that you have set
-- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.
+- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the address out of the telemetry file.
 - **Setting:** `config/telemetry.json`

@@ -278,7 +278,7 @@ export const useSettingsWords = wordsOf(
           trace_export: {
             title: "Steps of a run for your own collector (OTLP)",
             sends:
-              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.",
+              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.",
             off: "Take the address out of the telemetry file.",
           },
           whatsapp: {
@@ -1369,7 +1369,7 @@ export const useSettingsWords = wordsOf(
           trace_export: {
             title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)",
             sends:
-              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου, κανένα όνομα αρχείου και κανένα κλειδί.",
+              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου και κανένα όνομα αρχείου. Κλειδί πάει μαζί μόνο αν έχεις ορίσει ένα για αυτόν τον συλλέκτη.",
             off: "Βγάλε τη διεύθυνση από το αρχείο telemetry.",
           },
           whatsapp: {
