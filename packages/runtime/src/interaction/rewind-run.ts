@@ -8,9 +8,12 @@ import type { TaskContract } from "../loop/ports.ts";
 
 const TARGET = "rewind";
 
-/** The one check is the person's yes. The run has no tool and writes no file of its own. */
+/**
+ * The one check is the person's yes. The run has no tool and writes no file of its own. Its privacy is that of the run that it takes back: a
+ * conversation with one run that may not leave this computer stays here whole.
+ */
 export const rewindContract = (
-  of: Pick<TaskContract, "run_id" | "session_id" | "project" | "goal">,
+  of: Pick<TaskContract, "run_id" | "session_id" | "project" | "goal" | "privacy">,
 ): TaskContract => ({
   ...of,
   base_revision: null,
@@ -27,7 +30,6 @@ export const rewindContract = (
   mode: "ask",
   editable_scope: [],
   tool_classes: [],
-  privacy: { local_only: true, allowed_providers: [] },
   caps: {},
 });
 

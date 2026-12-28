@@ -8,6 +8,7 @@ use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use common::provider::{Got, home_with, keep_key, question, read_request, reserve};
 use common::tls::{Signer, provider};
+use common::traces::{home_to, owner, preview, send, submitted_free, yes_to};
 use common::work::{code_of, contract, ok, system, token_of, worker};
 use common::{Client, start};
 use harness_kernel::errors::KernelError;
@@ -422,6 +423,35 @@ fn the_question_of_a_run_goes_through_the_proxy_and_with_a_wrong_file_it_goes_no
     // It is read again for each request, and nobody goes around a proxy because its line is wrong.
     home.config("network.json", "{\"proxy\":\"proxy.example\"}");
     let refused = ask();
+    assert_eq!(code_of(&refused), "ERR_SETTINGS_INVALID", "{refused}");
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
+
+/// The export of a trace has a call of its own to the way out.
+#[test]
+fn the_trace_of_a_run_goes_through_the_proxy_too_and_with_a_wrong_file_it_goes_nowhere() {
+    let (port, asked) = proxy(9, CLOSED);
+    let home = home_to(&format!("https://{SITE}/v1/traces"));
+    home.config(
+        "network.json",
+        &json!({"proxy": format!("http://127.0.0.1:{port}")}).to_string(),
+    );
+    let _kernel = start(&home);
+    submitted_free(&home);
+    let mut owner = owner(&home);
+    let said = ok(send(&mut owner, "export-1"));
+    assert_eq!(
+        (&said["outcome"], &said["reason"], &said["taken"]),
+        (&json!("refused"), &json!("proxy"), &json!(0))
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [format!("CONNECT {SITE}:443 HTTP/1.1")]
+    );
+
+    home.config("network.json", "{\"proxy\":\"proxy.example\"}");
+    let seen = preview(&mut owner);
+    let refused = owner.call("trace.export_run", yes_to(&seen, "export-2"));
     assert_eq!(code_of(&refused), "ERR_SETTINGS_INVALID", "{refused}");
     assert_eq!(asked.lock().unwrap().len(), 1);
 }

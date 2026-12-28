@@ -201,8 +201,8 @@ PARTS = {
         lambda: is_built("GET /api/v1/gateways/whatsapp/status"),
         {STUDIO: "The page does not know WhatsApp yet"},
     ),
-    "a command for skills that nobody uses": Part(
-        lambda: has_command(r"skills?\b"),
+    "a look of the night at skills that nobody uses": Part(
+        lambda: 'name: "skills"' in text(NIGHT),
         {
             MAP: "the daily look at skills that nobody uses",
             "docs/guides/CLI.md": "nothing in the program calls their review yet",

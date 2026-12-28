@@ -405,6 +405,10 @@ fn the_new_words_allow_only_what_they_say() {
     for text in [
         "sed -n '1,5p;w out' notes.txt",
         "sed -n '1w out' notes.txt",
+        // They end like a command that prints lines, and one writes a file.
+        "sed -n '1,5w stop' notes.txt",
+        "sed -n '1w stop' notes.txt",
+        "sed -n '1,p;w stop' notes.txt",
         "sed -n '1e ls' notes.txt",
         "sed -n 'p;s/a/b/w out' notes.txt",
         "sed -n 1,5p -e 'w out' notes.txt",

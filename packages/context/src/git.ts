@@ -18,7 +18,9 @@ const run = promisify(execFile);
 /** How often a question is asked once more whose git somebody else has ended. */
 const MOST_AGAIN = 3;
 /** The commands here that write are begun once. */
-const WRITES: readonly string[] = ["worktree", "branch"];
+const WRITES: readonly string[] = [
+  ...["worktree", "branch", "add", "write-tree", "commit-tree", "update-ref"],
+];
 
 /** When git is ended before it has answered. */
 export interface GitLimits {
@@ -26,6 +28,8 @@ export interface GitLimits {
   readonly signal?: AbortSignal;
   /** Milliseconds for each command. Without them a question has a minute, and a change as long as it takes. */
   readonly timeout?: number;
+  /** Another index or another place for new objects, for whoever only wants to see what a change would be. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** A disk that is far away, or a settings file that nobody writes, can hold git for ever, and the task with it. */
@@ -36,16 +40,24 @@ const QUESTIONS: ReadonlySet<string> = new Set([
   ...["rev-parse", "rev-list", "merge-base", "for-each-ref", "check-ignore", "check-attr"],
 ]);
 
-/** The limits of this command: those that were given, and else those of its kind. */
-export function limitsOf(args: readonly string[], given: GitLimits): GitLimits {
+/**
+ * The limits of this command: those that were given, and else those of its kind. A question is ended at once, as nobody can say that git hears a
+ * friendly word. A change is asked to stop, so that git takes its locks away.
+ */
+export function limitsOf(
+  args: readonly string[],
+  given: GitLimits,
+): GitLimits & { readonly killSignal?: "SIGKILL" } {
   let at = 0;
   // What stands before the command: `-c` with its setting, and options that are whole in themselves.
   while (args[at]?.startsWith("-") === true) at += args[at] === "-c" ? 2 : 1;
-  return QUESTIONS.has(args[at] ?? "") ? { timeout: QUESTION_MS, ...given } : given;
+  return QUESTIONS.has(args[at] ?? "")
+    ? { timeout: QUESTION_MS, killSignal: "SIGKILL", ...given }
+    : given;
 }
 
 /** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
-export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
+export function gitIn(folder: string, { env = {}, ...limits }: GitLimits = {}): GitRunner {
   const git = async (
     args: readonly string[],
     more: Readonly<Record<string, string>> = {},
@@ -60,7 +72,7 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
           // A repository can say that a part of it lies elsewhere, and name the program that gets it.
           env: {
             ...outside(),
-            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...more },
+            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...env, ...more },
           },
           maxBuffer: 64 << 20,
           ...own,

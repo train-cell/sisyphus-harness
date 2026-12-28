@@ -127,11 +127,13 @@ export async function applying(
   plan: Plan,
 ): Promise<Done> {
   const runId = newRunId();
+  const { privacy } = (await system.call("run.get", { run_id: where.run })).contract;
   const contract = rewindContract({
     run_id: runId,
     session_id: where.session,
     project: where.project,
     goal: rewindGoal({ run_id: where.run }),
+    privacy,
   });
   const grant = await system.call("run.submit", { contract, command_id: runId });
   // Two rewinds that start together both see each other here, and both refuse: a run that sees another open run gives way.
