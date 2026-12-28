@@ -9,7 +9,13 @@ import { ApiError, badRequest } from "../errors.ts";
 import { change, read } from "../kernel.ts";
 import type { ModelsNow } from "../models-now.ts";
 import type { Session } from "../sessions.ts";
-import { type Heard, MOST_SPOKEN_LETTERS, type PhoneAway, type PhoneStatus, type Spoken } from "../wire.ts";
+import {
+  type Heard,
+  MOST_SPOKEN_LETTERS,
+  type PhoneAway,
+  type PhoneStatus,
+  type Spoken,
+} from "../wire.ts";
 import { actsNow } from "./acting.ts";
 import { of } from "./setup.ts";
 import { type App, answer, route, type Server } from "./web.ts";
