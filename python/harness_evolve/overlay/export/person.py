@@ -152,6 +152,11 @@ class _Words:
         # On a Latin keyboard there are no Greek letters, so these stay in the text.
         said, typed = sound_of(plain), text.casefold()
         found = self._heard.hits(said) | self._inside[1].hits(said)
+        # `ay` and `ae` are `αι` as well (`Ayvalioti`, `Michaelidou`), and `ay` is `αυ` too: each
+        # reading is looked for.
+        for reading in _as_ai(plain):
+            heard = sound_of(reading)
+            found |= self._heard.hits(heard) | self._inside[1].hits(heard)
         return found | self._typed.hits(typed) | self._inside[2].hits(typed)
 
     def loose_in(self, plain: str) -> set[str]:
@@ -198,6 +203,13 @@ class Person:
         """In a file that is no text. A letter beside a name can be its length there, or the
         beginning of the next value."""
         return self._all.loose_in(plain_of(text))
+
+
+def _as_ai(plain: str) -> Iterator[str]:
+    """The text with `ay` or `ae` read as `ai`, one reading for each of them."""
+    for old in ("ay", "ae"):
+        if old in plain:
+            yield plain.replace(old, "ai")
 
 
 def _as_written(words: Mapping[str, str]) -> _Forms:

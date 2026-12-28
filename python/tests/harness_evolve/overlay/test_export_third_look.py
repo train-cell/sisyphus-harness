@@ -75,6 +75,13 @@ def test_a_name_is_found_as_a_passport_writes_it(name: str, text: str) -> None:
         ("Νίκος Παπαγιαννόπουλος", "Papayannopoulos"),
         ("Nikos Papayannopoulos", "ο Παπαγιαννόπουλος"),
         ("Πέτρος Ραγιάς", "by Rayas"),
+        ("Νίκος Παπαϊωάννου", "by Papayoannou"),
+        ("Στέλιος Νικολαΐδης", "by Nikolaydis"),
+        ("Γιώργος Ζαΐμης", "by Zaymis"),
+        ("Νίκος Μπαϊρακτάρης", "by Bayraktaris"),
+        ("Ελένη Αϊβαλιώτη", "by Ayvalioti"),
+        ("Ελένη Μιχαηλίδου", "Michaylidou"),
+        ("Ελένη Μιχαηλίδου", "Michaelidou"),
     ],
 )
 def test_a_y_before_a_vowel_is_no_upsilon(name: str, text: str) -> None:

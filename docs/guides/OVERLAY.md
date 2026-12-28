@@ -108,6 +108,8 @@ the kind. For something in a message you read the commit too. The word itself is
 | your own words | `$APP_HOME/config/private-words.toml` |
 | keys, tokens, mail addresses, phone numbers, folders of people | the rules of the project itself, `policy/private-scan.toml` |
 
+A Greek name is also looked for as a passport writes it in Latin letters. `ay` and `ae` are read both as `αι` and as `αυ`, so `Ayvalioti` and `Michaelidou` are found. Not yet found: a `x` for `χ` and a `h` for `η` in one name (`Mixahlidou`), and a `ye` for `γε` (`Karayeorgou`).
+
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
 same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, also when somebody has saved them with the wrong one
