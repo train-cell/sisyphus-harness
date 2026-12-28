@@ -63,6 +63,8 @@ export async function measure(
     kernel: NO_KERNEL,
     record: { append: noKernel, dispatch: noKernel, settle: noKernel },
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
+    // With it `read` has more words about itself.
+    documents: noKernel,
   });
   const counts: TokenCount[] = [];
   const tokens = async (text: string): Promise<number> => {

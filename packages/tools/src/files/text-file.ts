@@ -55,8 +55,10 @@ export function bytesOf(file: Pick<TextFile, "hasMark">, text: string): Buffer {
 }
 
 /** The bytes of a file that is no text, for example of a picture. */
-export const readFileBytes = async (place: Place): Promise<Buffer | null> =>
-  (await readBytes(place))?.bytes ?? null;
+export const readFileBytes = async (
+  place: Place,
+  most: number = MAX_FILE_BYTES,
+): Promise<Buffer | null> => (await readBytes(place, most))?.bytes ?? null;
 
 export async function digestOf(place: Place): Promise<string | null> {
   const found = await readBytes(place);
@@ -84,7 +86,10 @@ async function openIn(place: Place): Promise<FileHandle | null> {
   }
 }
 
-async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } | null> {
+async function readBytes(
+  place: Place,
+  most: number = MAX_FILE_BYTES,
+): Promise<{ bytes: Buffer; mode: number } | null> {
   const handle = await openIn(place);
   if (handle === null) return null;
   try {
@@ -99,8 +104,8 @@ async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } 
     if (!status.isFile()) {
       throw new ToolError("ERR_PATH_KIND", `${place.relative} is no ordinary file`, "none");
     }
-    if (status.size > MAX_FILE_BYTES) {
-      const text = `${place.relative} has ${status.size} bytes, more than ${MAX_FILE_BYTES}. Look at a part of it with bash.`;
+    if (status.size > most) {
+      const text = `${place.relative} has ${status.size} bytes, more than ${most}. Look at a part of it with bash.`;
       throw new ToolError("ERR_FILE_TOO_LARGE", text, "none");
     }
     const bytes = await handle.readFile();

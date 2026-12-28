@@ -464,6 +464,21 @@ At most eight go along, and together a fifth of what the model can read at once:
 line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
 With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
 
+### PDF and office documents
+
+`read`, and `@` with it, gives the text of these files too: PDF, Word (`.docx`, `.docm`), Excel (`.xlsx`, `.xlsm`), PowerPoint (`.pptx`,
+`.pptm`), OpenDocument (`.odt`, `.ods`, `.odp`) and notebooks (`.ipynb`). Pages, sheets, slides and cells have their numbers, and a table is told
+row by row.
+
+- **What the eye does not see is named.** Hidden, white and tiny letters in Word and OpenDocument stand in brackets as `[hidden: …]`, so nobody
+  can give the model an order there that you do not see. In a PDF nobody looks for them.
+- **What is not in the text is said**: macros and programs (none is run), other files inside, and pages that are only a picture. Nothing reads the
+  letters of a picture.
+- **The file is opened behind a wall**: by a program of its own without a network, that can write nothing, start nothing and read nothing else in
+  your home folder. On Linux that needs `bwrap`. Without a wall no document is opened.
+- A file may have 32 MB, and its text 4 MB. A PDF or notebook that wants a password, or is damaged, is refused in words.
+- `edit` does not change such a file, because its lines are not those of the text. A command can.
+
 ### When it is your turn
 
 When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,

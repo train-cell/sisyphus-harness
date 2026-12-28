@@ -1,6 +1,7 @@
 /** The direct tools for files (plan §7.2, §7.5): `read`, `edit` and `write`. */
 import type { EffectRef, TaskContract, Values } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
+import { type DocumentReader, isDocument, MAX_DOCUMENT_BYTES } from "../files/document.ts";
 import {
   type EditFormat,
   isDigestOf,
@@ -16,6 +17,7 @@ import {
   bytesOf,
   digestOf,
   linesOf,
+  readFileBytes,
   readTextFile,
   sha256Of,
   type TextFile,
@@ -44,14 +46,23 @@ const FRAME_BYTES = 400;
 
 const path = { type: "string", minLength: 1 };
 
-/** `outputBytes`: what the model reads of one result. `read` ends its page at a whole line before that. */
-export function readTool(kernel: KernelAccess, format: EditFormat, outputBytes: number): Tool {
+/**
+ * `outputBytes`: what the model reads of one result. `read` ends its page at a whole line before that. Without `documents` a document is a
+ * file that is no text.
+ */
+export function readTool(
+  kernel: KernelAccess,
+  format: EditFormat,
+  outputBytes: number,
+  documents?: DocumentReader,
+): Tool {
+  const office = documents === undefined ? "" : "the text of a PDF or office document, ";
   return {
     name: READ,
     source: CORE,
     toolClass: "read",
     changes: false,
-    description: `Shows a text file with ${format.shows} and its digest, or stored output behind an evidence:// handle. A long one comes in pages.`,
+    description: `Shows a text file with ${format.shows} and its digest, ${office}or stored output behind an evidence:// handle. A long one comes in pages.`,
     parameters: {
       type: "object",
       properties: {
@@ -75,6 +86,10 @@ export function readTool(kernel: KernelAccess, format: EditFormat, outputBytes: 
         digest === undefined
           ? async ({ signal }: CallContext) => {
               const place = await judged(context.contract, asks);
+              if (documents !== undefined && isDocument(place.relative)) {
+                const text = await textOfDocument(place, documents, signal);
+                return page(text, values, context, outputBytes);
+              }
               const file = await readTextFile(place);
               if (file === null) throw missing(place);
               const shown: Shown = {
@@ -100,12 +115,33 @@ export function readTool(kernel: KernelAccess, format: EditFormat, outputBytes: 
   };
 }
 
+/** The text of a document. It is not what stands in the file, so it has no digest and nobody can edit it. */
+async function textOfDocument(
+  place: Place,
+  documents: DocumentReader,
+  signal: AbortSignal,
+): Promise<Shown> {
+  const bytes = await readFileBytes(place, MAX_DOCUMENT_BYTES);
+  if (bytes === null) throw missing(place);
+  const { text, notes } = await documents(bytes, signal);
+  return {
+    name: place.relative,
+    text,
+    digest: null,
+    about: ["the text of a document: only a command can change the file", ...notes],
+    hasOwnMarks: false,
+    lines: (range) => lineNumbers.lines({ text }, range),
+  };
+}
+
 /** A text that `read` shows. */
 interface Shown {
   readonly name: string;
   readonly text: string;
-  /** Null for stored output, which nobody can edit. */
+  /** Null for stored output and for a document, which nobody can edit. */
   readonly digest: string | null;
+  /** What the model has to know about it, on lines of their own at the head of each page. */
+  readonly about?: readonly string[];
   readonly hasOwnMarks: boolean;
   lines(range: LineRange): readonly ShownLine[] | Promise<readonly ShownLine[]>;
 }
@@ -142,12 +178,17 @@ async function page(
       ...{ text, from, to, total },
       ...(digest === null ? {} : { digest }),
       ...(marks === null ? {} : { marks }),
+      ...(shown.about === undefined ? {} : { about: [...shown.about] }),
     };
     return { ok: true, text, value };
   }
-  const head = digest === null ? [] : [`digest ${digest}`];
+  const head = [
+    ...(digest === null ? [] : [`digest ${digest}`]),
+    ...(shown.about ?? []).map((one) => `[${one}]`),
+  ];
   if (total === 0) return { ok: true, text: [`${name}: empty`, ...head].join("\n") };
-  const room = outputBytes - FRAME_BYTES - Buffer.byteLength(name);
+  const about = shown.about === undefined ? 0 : Buffer.byteLength(head.join("\n"));
+  const room = outputBytes - FRAME_BYTES - Buffer.byteLength(name) - about;
   const most = fitting(lines.slice(from - 1, to), room);
   const marked = (await shown.lines({ from, to: from + most - 1 })).map(asRead);
   const body = marked.slice(0, fitting(marked, room));

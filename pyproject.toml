@@ -5,7 +5,7 @@ description = "Evaluation, evolution, memory and voice workers of the self-impro
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
-dependencies = ["pydantic==2.14.4", "PyYAML==6.0.5"]
+dependencies = ["pydantic==2.14.4", "pypdf==7.4.2", "PyYAML==6.0.5"]
 
 [dependency-groups]
 dev = [
@@ -24,7 +24,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["python/harness_protocol", "python/harness_eval", "python/harness_evolve", "python/harness_experiments", "python/harness_memory", "python/harness_voice"]
+packages = ["python/harness_protocol", "python/harness_documents", "python/harness_eval", "python/harness_evolve", "python/harness_experiments", "python/harness_memory", "python/harness_voice"]
 
 [tool.uv]
 required-version = ">=0.13"
