@@ -5,6 +5,8 @@ import type { Io } from "./io.ts";
 import type { KernelDoor } from "./kernel.ts";
 import type { Output } from "./output.ts";
 import type { Look } from "./show/look.ts";
+import type { Caps } from "./work/budget.ts";
+import type { LimitWaits } from "./work/limit-wait.ts";
 
 export interface Invocation {
   readonly given: Given;
@@ -21,6 +23,9 @@ export interface Invocation {
 export interface Assigned {
   readonly run_id?: string;
   readonly session_id?: string;
+  /** Of a batch, whose tasks share one budget and one time to wait: what this one may use. */
+  readonly caps?: Caps;
+  readonly waits?: LimitWaits;
 }
 
 export interface Command extends CommandShape {

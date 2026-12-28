@@ -332,6 +332,40 @@ below your project. A script can still write over a file that `.gitignore` leave
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
 
+### Several tasks from a file: `run --batch`
+
+A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode` and `checks`.
+
+```text
+What does the script in scripts/build.sh do?
+{"goal": "Fix the date in the footer", "mode": "accept-edits", "checks": ["npm test"]}
+{"goal": "Write a test for the login form", "mode": "worktree"}
+```
+
+<!-- check: help it needs a model and a file with tasks -->
+```bash
+sisyphus run --batch tasks.txt --budget large
+sisyphus run --batch tasks.txt --mode plan --at-once 3 --json
+sisyphus run --batch tasks.txt --from-start
+```
+
+The other options of `run` count for every task that does not say something else itself. The whole file is read before anything begins, so a mistake in its last line
+is found at once. Each task is a run like every other one, with its own record. You read its answer and a line with its result as soon as it has ended, and a table of all of them at the end.
+
+**One budget for all.** `--budget` and the `--max-` options are for all tasks together. Each task may use what the ones before it have left; the tokens and the money of an
+agent that helped, and of another model that took the task over, count too. The time counts as long as the command works. When the budget is used up, nothing more begins.
+
+**It goes on where it stopped.** The same command again does nothing twice: a task that has its result, a good one or a bad one, keeps it, and a run whose program was
+killed goes on from its record. What was ended with Ctrl-C, waited for a person, or got nothing from its provider is tried again. A task is known by its words, so you can add lines to the file or change their order. What the tasks before
+have used still counts, so a file whose budget is used up needs a larger one. `--from-start` forgets all of it. Two terminals never work on one file at the same time.
+
+**Several at once.** `--at-once N` (at most 8) divides the rest of the budget among the tasks that begin together. They must not change the same folder, so each needs `--mode plan` or
+`--mode worktree`. Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.
+
+When a provider takes nothing more, no other task is begun. With `--wait-for-limit` all tasks together wait at most so long. The exit code is 0 when every task has succeeded, 5 when the budget is used up,
+6 when something was not there, 3 when only a person was missing, 130 after Ctrl-C, and 1 for any other end ([source](../../packages/cli/src/work/batch.ts)). `--json` gives one value with `tasks` and `left`, `--jsonl` a line for each task as it ends. The answer
+of a task that was done before stands in its record: `sisyphus watch RUN` shows it.
+
 ### A second look at your own changes
 
 ```bash

@@ -47,7 +47,7 @@ export interface Stage extends Lines {
 export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
 /** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
-type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
+type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look" | "assigned"> & {
   readonly stage?: Stage;
   /** What a program gets beside the receipt. */
   readonly more?: object;
@@ -65,7 +65,7 @@ export async function attend(
   const system = await kernel.system();
   const word = new PersonsWord();
   // What the task may wait is counted once, whoever goes on with it.
-  const waits = new LimitWaits(first.waitForLimitMs);
+  const waits = surface.assigned?.waits ?? new LimitWaits(first.waitForLimitMs);
   for (let job = first; ; ) {
     const { result, model } = await oneRun(surface, job, word, waits);
     await tellOfRise(system, job, output, look);
