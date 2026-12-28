@@ -13,6 +13,8 @@ model server on this computer.
 
 All tests ran on macOS on Apple silicon. Linux is prepared, and nobody has run it there yet. Windows does not work yet.
 
+Fetch the repository with `git clone` and its address, and go into its folder with `cd`. The next lines belong there.
+
 <!-- check: reason the first command downloads the pinned packages, and the build takes minutes; docs/guides/check/fresh_clone.py does it in a new clone -->
 ```bash
 scripts/setup.sh
@@ -46,7 +48,7 @@ sisyphus 0.1.0
 You need none of these for the first run. Add each one when you want it.
 
 - **A model on this computer.** `sisyphus models find` looks for a model server that runs here, for example Ollama. Start that server yourself:
-  the harness does not start it.
+  the harness does not start it. Then choose one of the models that you see, with `sisyphus models use PROVIDER/NAME`.
 - **A model of a provider.** `sisyphus models add` sets it up, and `sisyphus key set` keeps your key. The file of the models has only the
   name of the key, never the key itself. [PROVIDERS.md](PROVIDERS.md) goes through it step by step.
 - **The page in the browser.** `sisyphus web` opens it at `http://127.0.0.1:7420`, for this computer only ([STUDIO.md](STUDIO.md)).
@@ -64,9 +66,10 @@ You need none of these for the first run. Add each one when you want it.
   by their words ([MEMORY.md](MEMORY.md)).
 - **Trials of the harness** compare two ways of working ([ARENA.md](ARENA.md)).
 
-<!-- check: help the first asks the model servers of this computer, and the second serves a page until you stop it -->
+<!-- check: help the first asks the model servers of this computer, the second needs one of them, and the last serves a page until you stop it -->
 ```bash
 sisyphus models find
+sisyphus models use ollama/NAME
 sisyphus web
 ```
 
@@ -119,8 +122,9 @@ Network  nothing tried to leave this computer
 
 ## 5. Your first task
 
-Your own task needs a model. Set one up first ("Extras" above). Then go into the folder of a project, and say the task in your own words.
-For a first look use the mode `plan`, which changes nothing.
+Your own task needs a model. Choose one first ("Extras" above). Then go into the folder of your project with `cd`, in the same terminal, and say
+the task in your own words. For a first look use the mode `plan`, which changes nothing. When `doctor` has said that the commands of a run do
+not find Node or another program, open its folder for them with `sisyphus sandbox open`.
 
 <!-- check: help both need a model -->
 ```bash

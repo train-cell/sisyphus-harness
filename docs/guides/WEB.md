@@ -61,5 +61,5 @@ table, then write the page again.
 ## What the page keeps
 
 The runs, the sessions and the approvals are answered by the kernel. The page server has no store of its own: it asks
-the kernel. A change names a `command_id`. The same command key that is finished returns its first answer, and the same
-key with other content is refused with `ERR_COMMAND_CONFLICT` (`crates/harness-ledger/src/commands.rs`).
+the kernel. A change names a `command_id`. When the same change comes again with the same name, it gets its first answer and is not
+done twice. The same name with other content is refused with `ERR_COMMAND_CONFLICT` (`crates/harness-ledger/src/commands.rs`).

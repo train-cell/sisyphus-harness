@@ -129,7 +129,8 @@ The judge
 
 ## Start from a clone
 
-You need Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. There is no installer yet.
+You need Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. There is no installer yet. Fetch this repository with `git clone`
+and the address where you read this, and go into its folder with `cd`. These lines belong there:
 
 <!-- check: reason the first command downloads the pinned packages, and the build takes minutes; docs/guides/check/fresh_clone.py does all of it in a new clone -->
 ```bash
@@ -153,7 +154,8 @@ sisyphus demo --offline             # the demo from above
 ✓ The demo passed
 ```
 
-A task of your own needs a model. With a model server on your computer, for example Ollama, go on like this:
+A task of your own needs a model. With a model server on your computer, for example Ollama, go into the folder of your own project with `cd`,
+in the same terminal, and go on like this:
 
 <!-- check: help each of these needs a model server or a person who answers -->
 ```bash
@@ -181,7 +183,7 @@ out, and each asks you: [a browser](docs/guides/BROWSER.md), about every host, a
   your yes, the local door for other programs, the look at public lists of releases, and everything that learns. Sending something to a public
   list of plugins does not exist.
 - **Your keys** go to the kernel, which keeps them in the keychain of the system and gives them back to nobody. A subscription is used only through the
-  program of its own provider, and only after you have switched it on with `sisyphus external on`.
+  program of its own provider, and only after you have switched it on with `sisyphus external on NAME`.
 - **Your data** is in `~/.sisyphus` on your computer, and nothing of it is in this folder.
 
 Each connection that the program can make, what it sends and how to close it: [NETWORK](docs/NETWORK.md).
