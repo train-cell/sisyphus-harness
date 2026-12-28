@@ -152,6 +152,8 @@ export interface RunView {
      * run may be among them.
      */
     readonly hasHidden: boolean;
+    /** The kinds of commands that the person at this computer can allow for good, in words, by the IDs of the questions. */
+    readonly always: Readonly<Record<string, string>>;
   };
 }
 
@@ -227,6 +229,11 @@ export interface DecisionBody {
   /** The `decision_revision` and the digest of the question that the person saw. */
   readonly expected_revision: number;
   readonly payload_sha256: string;
+}
+
+/** The same with the digest of the rule that the person has read. */
+export interface AlwaysBody extends DecisionBody {
+  readonly rule_sha256: string;
 }
 
 export interface Decided {
@@ -508,11 +515,13 @@ export interface ModelsView {
 export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
 export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
+  AlwaysRule,
   SiteChangeFile,
   SiteDaemon,
   SiteDaemonJob,
   SiteDoctor,
   SiteFinding,
+  SiteFolder,
   SiteHook,
   SiteHooks,
   SiteJob,
@@ -528,8 +537,10 @@ export type {
   SiteNight,
   SiteNightStep,
   SitePartEdits,
+  SitePermissions,
   SitePolicies,
   SitePolicy,
+  SiteRule,
   SiteSkill,
   SiteSkills,
   SiteSoul,

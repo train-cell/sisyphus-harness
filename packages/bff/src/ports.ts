@@ -2,7 +2,7 @@
  * What the server gets from the command line (plan Appendix C: the shared command layer). The server knows neither how a kernel is
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
-import type { KernelClient, ModelLevel } from "@harness/protocol";
+import type { ApprovalQuestion, KernelClient, ModelLevel } from "@harness/protocol";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
@@ -405,6 +405,38 @@ export interface SiteHooks {
   readonly hooks: readonly SiteHook[];
 }
 
+/** One permission rule that the person has, in their file. The kernel reads it, and nobody else decides by it. */
+export interface SiteRule {
+  readonly id: string;
+  readonly decision: string;
+  readonly about: "command" | "path";
+  readonly reason: string;
+  /** It came from a yes to all commands of one kind, so `rules withdraw` takes it back. The others are in the hand of the person alone. */
+  readonly is_always: boolean;
+  /** The day of that yes, when the rule still says it. */
+  readonly said_on: string | null;
+}
+
+/** What a project folder may start by itself, as the person has said, and which of it is another one since. */
+export interface SiteFolder {
+  readonly root: string;
+  readonly answer: "yes" | "no";
+  readonly decided_at: string;
+  readonly starts: readonly {
+    readonly kind: "server" | "tests";
+    readonly name: string;
+    readonly file: string;
+    readonly what: string;
+    readonly is_same: boolean;
+  }[];
+}
+
+/** Every yes and no of the person that counts from one task to the next. */
+export interface SitePermissions {
+  readonly rules: readonly SiteRule[];
+  readonly folders: readonly SiteFolder[];
+}
+
 /** One thing that the doctor looked at: what it says, and the next step when something is missing. */
 export interface SiteFinding {
   readonly id: string;
@@ -757,6 +789,8 @@ export interface Site {
   }) => Promise<SiteMemory<{ readonly mode: string; readonly hits: readonly unknown[] }>>;
   /** The hooks of the product and of the person, as the `hooks` command lists them. Reading only. */
   readonly hooks?: () => Promise<SiteHooks>;
+  /** Reading only: whoever takes something back does it in the terminal. */
+  readonly permissions?: () => Promise<SitePermissions>;
   /** What the `doctor` command finds. It changes nothing, sends no key and starts no model. */
   readonly doctor?: () => Promise<SiteDoctor>;
   /** The skills with their descriptions, as the curator lists them. */
@@ -900,7 +934,33 @@ export interface SiteMemoryProblem {
   readonly reason: string;
 }
 
+type Both<T> = { readonly en: T; readonly el: T };
+
+/** The rule that a yes to all commands like one would be. The kernel has judged it, and nothing is written yet. */
+export interface AlwaysRule {
+  /** Of the lines of the rule. */
+  readonly sha256: string;
+  readonly title: Both<string>;
+  readonly rows: Both<readonly (readonly [name: string, text: string])[]>;
+}
+
+/** A yes to all commands like the one of a question (plan §6.2). It is a rule of the person, and only the person at this computer gives it. */
+export interface AlwaysPort {
+  /** The kind of the command of a question, in words, or null when a yes can be for one time only. */
+  readonly kindOf: (approval: ApprovalQuestion["approval"], run: Run) => string | null;
+  /** Throws an error whose words are for the person when there can be no such rule. */
+  readonly draft: (approval: ApprovalQuestion["approval"], run: Run) => Promise<AlwaysRule>;
+  /** From here on it counts. Null when the rule would be another one than the one with this digest, and then nothing is written. */
+  readonly keep: (
+    approval: ApprovalQuestion["approval"],
+    run: Run,
+    sha256: string,
+  ) => Promise<AlwaysRule | null>;
+}
+
 export interface Ports {
+  /** Without it a yes in the page is always for one time. */
+  readonly always?: AlwaysPort;
   /** A new connection that speaks for the person. It finds the kernel of this computer, or starts it. */
   readonly openKernel: () => Promise<KernelClient>;
   /** Begins a run in the project of this server, and lets it work on its own. Null when the server stands in no project. */

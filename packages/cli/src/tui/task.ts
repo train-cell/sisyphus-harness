@@ -52,6 +52,8 @@ export interface Begun {
   readonly model: string;
   /** What the conversation may change, also when this run is a plan. */
   readonly scope: readonly string[];
+  /** Set when a helper of a file does this one task (`@NAME`): the model with which the conversation goes on. */
+  readonly byHelper?: { readonly talkModel: string | null };
 }
 
 export interface TaskOptions {
@@ -138,11 +140,13 @@ export class Task {
     return {
       sitting,
       takenBack: this.#options.takenBack ?? null,
-      begins: async ({ grant: { run }, model }) => {
+      begins: async ({ grant: { run }, model, asHelper, talkModel }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
         const system = await this.#options.kernel.system();
         const scope = await scopeOf(system, sessionId, contract);
-        await this.#begins({ contract, runId, sessionId, model, scope }, run, true);
+        const byHelper = { talkModel: talkModel === undefined ? model : talkModel };
+        const begun = { contract, runId, sessionId, model, scope };
+        await this.#begins(asHelper === undefined ? begun : { ...begun, byHelper }, run, true);
         // It can have worked before, in a program that is gone.
         for await (const event of eventsOf(system, runId, run.last_seq))
           this.#options.view.hasUsed(event);

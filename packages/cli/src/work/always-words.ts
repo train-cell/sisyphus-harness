@@ -9,7 +9,8 @@ export interface AlwaysWords {
   readonly question: string;
   readonly kind: string;
   readonly exactly: (kind: string) => string;
-  readonly andMore: (kind: string) => string;
+  /** `except`: the options with which it asks again. */
+  readonly andMore: (kind: string, except: string) => string;
   readonly where: string;
   readonly everywhere: string;
   readonly how: string;
@@ -38,10 +39,11 @@ const ENGLISH: AlwaysWords = {
   question: "Allow this kind of command from now on?",
   kind: "allows",
   exactly: (kind) => `${kind}, with nothing before or after it`,
-  andMore: (kind) =>
-    `${kind}, and whatever follows on that line, except options that lead to other settings or folders`,
+  andMore: (kind, except) =>
+    `${kind}, and whatever follows on that line. With one of these you are asked again: ${except}`,
   where: "where",
-  everywhere: "in every project of yours, in tasks that may change files, until you take it back",
+  everywhere:
+    "in every project, also one of somebody else that you open later, in tasks that may change files, until you take it back. What a project has behind these words, such as a script, can change, and you are not asked about that",
   how: "how",
   asBefore:
     "in the sandbox, as before. What only you may allow each time, such as a push, still asks you",
@@ -69,11 +71,11 @@ const GREEK: AlwaysWords = {
   question: "Να επιτρέπεται αυτό το είδος εντολής από εδώ και πέρα;",
   kind: "επιτρέπει",
   exactly: (kind) => `${kind}, χωρίς τίποτα πριν ή μετά`,
-  andMore: (kind) =>
-    `${kind}, και ό,τι ακολουθεί στην ίδια γραμμή, εκτός από επιλογές που οδηγούν σε άλλες ρυθμίσεις ή φακέλους`,
+  andMore: (kind, except) =>
+    `${kind}, και ό,τι ακολουθεί στην ίδια γραμμή. Με μία από αυτές σε ρωτά ξανά: ${except}`,
   where: "πού",
   everywhere:
-    "σε κάθε project σου, σε εργασίες που μπορούν να αλλάζουν αρχεία, μέχρι να το πάρεις πίσω",
+    "σε κάθε project, και σε ξένο που θα ανοίξεις αργότερα, σε εργασίες που μπορούν να αλλάζουν αρχεία, μέχρι να το πάρεις πίσω. Ό,τι έχει ένα project πίσω από αυτές τις λέξεις, όπως ένα script, μπορεί να αλλάξει, και γι' αυτό δεν σε ρωτά",
   how: "πώς",
   asBefore:
     "στο sandbox, όπως πριν. Για όσα επιτρέπεις μόνο εσύ κάθε φορά, όπως ένα push, σε ρωτά ακόμα",

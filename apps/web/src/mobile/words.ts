@@ -353,6 +353,12 @@ export const en = {
   remarks: {
     resumed: "The run goes on from its record.",
     retry: "The answer of the model did not come through, so it is asked again.",
+    waits:
+      "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
+    pictures_left:
+      "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
+    attached: "This went to the model along with your words:",
+    not_attached: "This did not go along with your words:",
     near_run: "This run has used most of its budget.",
     near_provider: "Most of what you allow this provider for a day is used.",
     near_day: "Most of what you allow for a day is used.",
@@ -725,6 +731,12 @@ export const el: Words = {
   remarks: {
     resumed: "Η εκτέλεση συνεχίζει από το αρχείο της.",
     retry: "Η απάντηση του μοντέλου δεν έφτασε, οπότε το ρωτά ξανά.",
+    waits:
+      "Το όριο του παρόχου εξαντλήθηκε. Η εκτέλεση περιμένει, και συνεχίζει μόνη της αυτή την ώρα:",
+    pictures_left:
+      "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
+    attached: "Αυτά πήγαν στο μοντέλο μαζί με τα λόγια σου:",
+    not_attached: "Αυτό δεν πήγε μαζί με τα λόγια σου:",
     near_run: "Η εκτέλεση έχει χρησιμοποιήσει το μεγαλύτερο μέρος του ορίου της.",
     near_provider:
       "Έχει χρησιμοποιηθεί το μεγαλύτερο μέρος όσων επιτρέπεις σε αυτόν τον πάροχο για μια μέρα.",

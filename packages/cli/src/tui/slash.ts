@@ -4,6 +4,7 @@
  */
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
+import { agents } from "../commands/agents.ts";
 import { cancel } from "../commands/cancel.ts";
 import { changelog } from "../commands/changelog.ts";
 import { checkChanges } from "../commands/check-changes.ts";
@@ -55,6 +56,7 @@ import { helpers } from "./helpers.ts";
 import { mcp } from "./mcp.ts";
 import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
+import { paste } from "./paste.ts";
 import { reload } from "./reload.ts";
 import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
@@ -393,6 +395,13 @@ export const SLASH: readonly Slash[] = [
     run: (desk) => desk.speech.press(),
   },
   {
+    name: "paste",
+    takes: "[none]",
+    summary:
+      "the picture in the clipboard goes with the next message, for a model that sees. Deleting its mark takes it away",
+    run: (desk, words) => paste(desk, words),
+  },
+  {
     name: "style",
     takes: "[NAME] [--standard]",
     summary:
@@ -439,6 +448,7 @@ export const SLASH: readonly Slash[] = [
   page(modelsAdd),
   page(modelsUse),
   page(hooks),
+  page(agents),
   page(flags),
   page(rules),
   { ...page(rulesCheck), takes: "[FILE] [--command TEXT]" },

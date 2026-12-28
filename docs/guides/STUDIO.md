@@ -29,6 +29,7 @@ keyboard alone.
 |---|---|
 | Overview (`/`) | The project and its branch, what a run may do, what works or waits, the proof of the last result, and a new task |
 | A run (`/runs/ID`) | Its activity, changes, checks and details, the questions it asks, and a word to it while it works |
+| A link to a conversation (`/s/ID`) | Goes to its newest run. It only shows, and says so when there is no such conversation. The desktop app has `sisyphus://session/ID` for it |
 | Side by side (`/work/split`) | One to four runs in panes |
 | Files (`/work/files`) | The files of the project, or of the folder in which a run works (`/work/files/ID`). Only reading |
 | Review (`/review`) | Everything that waits for your decision, the larger consequence first, then what ends first |
@@ -114,6 +115,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Allow or refuse a command. The page shows the whole command, the folder in which it runs, the rights, the end of the question and how
   things stand. Nothing is shown as decided before the kernel has said so. The yes begins to work one second after a question has come, and
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
+- Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
+  `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
 - Stop a run, after a second question.
 - Give back what came too late. Words that a person sent to a run, and that the run had no time to read, stand on its page when it has ended.
   A new run in the same session can begin with them, or they are left. Nothing is lost silently, and nothing begins by itself. Words in which
@@ -278,6 +281,11 @@ that cannot be read: neither takes a model away from the page.
 - **What it does** (Τι κάνει): Shows the programs and addresses that give the harness more tools: those of your own file and those of the project. It adds one to your own file, and removes one from it. — Δείχνει τα προγράμματα και τις διευθύνσεις που δίνουν στο harness περισσότερα εργαλεία: όσα είναι στο δικό σου αρχείο και όσα είναι στο έργο. Προσθέτει έναν διακομιστή στο δικό σου αρχείο, ή τον σβήνει από εκεί.
 - **Default** (Προεπιλογή): There is none, and the harness has its own tools. None starts by itself: a run asks you first. — Δεν υπάρχει κανένας, και το harness έχει τα δικά του εργαλεία. Κανένας δεν ξεκινά μόνος του: μια εκτέλεση σε ρωτά πρώτα.
 - **Way back** (Πώς γυρίζει πίσω): Remove it here. It goes out of your own file, for every project. A server of the project's file stays. — Σβήσε τον από εδώ. Φεύγει από το δικό σου αρχείο, για κάθε έργο. Ό,τι είναι σε αρχείο του έργου μένει.
+
+### Rules and folders (Κανόνες και φάκελοι) — `/settings/permissions`
+- **What it does** (Τι κάνει): Shows your own permission rules, also those from a yes to all commands like one, and what you have said about the tests and servers of each project folder. It says when a folder has changed since. — Δείχνει τους δικούς σου κανόνες, και όσους έγιναν από ένα ναι σε κάθε τέτοια εντολή, και τι είπες για τα τεστ και τους servers κάθε φακέλου. Λέει και πότε ένας φάκελος άλλαξε από τότε.
+- **Default** (Προεπιλογή): Empty. The rules of the program count, and no folder starts its tests without your yes. — Άδεια. Ισχύουν οι κανόνες του προγράμματος, και κανένας φάκελος δεν ξεκινά τα τεστ του χωρίς το ναι σου.
+- **Way back** (Πώς γυρίζει πίσω): The page changes nothing. Each entry has the line for the terminal that takes it back: `sisyphus rules withdraw ID` or `sisyphus folders withdraw FOLDER`. — Η σελίδα δεν αλλάζει τίποτα. Κάθε εγγραφή έχει τη γραμμή για το τερματικό που την παίρνει πίσω: `sisyphus rules withdraw ID` ή `sisyphus folders withdraw FOLDER`.
 
 ### Scheduled jobs (Προγραμματισμένες δουλειές) — `/settings/jobs`
 - **What it does** (Τι κάνει): Shows the jobs with their state and their next moments. You pause a job, resume it, ask for one run now, or make a new job. A new job is saved only after you have seen its next moments and said yes. Below them stand the commands that a run has left at work in the background, and how each ended. — Δείχνει τις δουλειές, την κατάστασή τους και τις επόμενες φορές τους. Σταματάς μια δουλειά για λίγο, τη συνεχίζεις, ζητάς μία εκτέλεση τώρα, ή φτιάχνεις νέα. Μια νέα αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι. Από κάτω φαίνονται οι εντολές που άφησε μια εκτέλεση να δουλεύουν στο παρασκήνιο, και πώς τελείωσε η καθεμία.

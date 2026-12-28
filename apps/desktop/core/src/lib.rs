@@ -3,6 +3,7 @@ pub mod address;
 pub mod bridge;
 pub mod child;
 pub mod language;
+pub mod link;
 pub mod lock;
 pub mod notify;
 pub mod pages;

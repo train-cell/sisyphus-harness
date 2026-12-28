@@ -37,6 +37,7 @@ async function ask(): Promise<boolean | null> {
     return true;
   } catch {
     if (location.protocol !== "https:") return null;
+    // intentionally ignored: without a line nobody knows, and null says so.
     const same = await fetch(WORKER, { cache: "no-store" }).catch(() => null);
     return same?.ok === true ? false : null;
   }

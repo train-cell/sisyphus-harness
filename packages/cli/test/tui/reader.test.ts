@@ -2,7 +2,7 @@
  * The mode for screen readers (plan §14, H13): the real program in a pseudo terminal. What it writes is read as bytes, because a screen reader
  * hears each of them: no movement of the cursor, no sign that is read aloud as noise, and a word for each change of what goes on.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
@@ -140,6 +140,13 @@ describe("the mode for screen readers", () => {
     expect(shown.out).not.toMatch(NOISE);
     const plain = await shop.cli(["inspect", "last", "--json"]);
     expect((await shop.cli(["inspect", "last", "--json", "--reader"])).out).toBe(plain.out);
+    // The file says how lines on a terminal look. What goes into a pipe is the same with and without it.
+    const piped = (await shop.cli(["inspect", "last"])).out;
+    writeFileSync(join(shop.at.home, "config/terminal.json"), '{"reader": "on"}', { mode: 0o600 });
+    expect((await shop.cli(["inspect", "last"])).out).toBe(piped);
+    const seen = await shop.cli(["inspect", "last"], { isTerminal: true });
+    expect(seen.screen).not.toMatch(NOISE);
+    rmSync(join(shop.at.home, "config/terminal.json"));
   });
 });
 

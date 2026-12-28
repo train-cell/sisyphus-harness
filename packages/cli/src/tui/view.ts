@@ -4,12 +4,13 @@
  */
 import type { JsonValue } from "@harness/protocol";
 import type { NearLimit } from "@harness/runtime";
-import type { AskedWords } from "@harness/tools";
+import { type AskedWords, CALL_PROGRESS, type StepOfRun } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
-import { nextStep, refusalLine, waitLine } from "../show/ended.ts";
+import { leftLine, nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { farText } from "../show/far.ts";
 import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
@@ -17,6 +18,7 @@ import { lastNear, nearIn, nearText } from "../show/near.ts";
 import { DARK, type Palette } from "../show/palette.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
+import { changedSteps, STEPS, stepLine, stepsIn } from "../show/steps.ts";
 import { boardLine, helperLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
 import type { Details } from "./settings.ts";
@@ -157,6 +159,8 @@ export class View {
   #calls = new Map<string, Call>();
   #lastId = 0;
   #near: readonly NearLimit[] = [];
+  /** The list of steps of this run as it stands. */
+  steps: readonly StepOfRun[] = [];
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
@@ -178,6 +182,7 @@ export class View {
     this.startedAt = startedAt ?? this.#now();
     this.#endedAt = null;
     this.#near = [];
+    this.steps = [];
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
@@ -385,6 +390,13 @@ export class View {
         this.asks = askedIn(payload);
         this.#activity = "waits for your answer";
         break;
+      case STEPS: {
+        const steps = stepsIn(payload);
+        if (steps === null) break;
+        for (const one of changedSteps(this.steps, steps)) this.#say("quiet", stepLine(one));
+        this.steps = steps;
+        break;
+      }
       case ASKS_OVER:
         this.asks = null;
         this.#activity = "works";
@@ -412,9 +424,10 @@ export class View {
         }
         this.#say(
           "warn",
-          `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
-            typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
-          }`,
+          leftLine(payload, this.language) ??
+            `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
+              typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
+            }`,
         );
         break;
       case "takeover":
@@ -460,6 +473,14 @@ export class View {
         this.#read(payload);
         this.#say("bad", `a hook has refused this message: ${textOf(payload.reason)}`);
         break;
+      case CALL_PROGRESS: {
+        const far = farText(payload, this.language);
+        const key = payload.inside === undefined ? keyOf(payload) : insideKey(payload);
+        const call = this.#calls.get(key)?.summary ?? textOf(payload.tool);
+        // How far it is stands first: the end of a long line is cut.
+        if (far !== null) this.#activity = `${far} · ${oneLine(call, 200)}`;
+        break;
+      }
       case "inside_call":
         this.#starts(insideKey(payload), payload, true, at);
         break;

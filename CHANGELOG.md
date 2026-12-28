@@ -55,6 +55,9 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Many tasks from a file:** `run --batch`, each with its own project and model, and `run --schema` for an answer in a form that a program reads.
 - **The person at the keys:** `! COMMAND`, a command of your own for one line at the bottom, a proposal for your next words, the keys of vim, completion for
   the shell, and `watch-files`, which starts a task from a comment in your code.
+- **What you allow for longer:** a folder that somebody else wrote is asked about once, before its tests start by themselves (`folders`). A question about a
+  command can take a yes for all commands like it: it is a rule in your own file, shown before it counts, and `rules withdraw` takes it back.
+- **Links to a conversation:** `sisyphus://session/ID` in the desktop app and `/s/ID` in the Studio. A link only shows, it starts and answers nothing.
 - **Copies of a project:** what git does not know can be named for each copy, a command of yours gets it ready, and `copies NAME` does one task with several
   models beside each other.
 - **Settings:** `config` finds and sets them by words, `config export` and `config import` take them to another computer without keys and rights, `rules check`

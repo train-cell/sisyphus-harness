@@ -344,6 +344,12 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, await site.hooks());
   });
 
+  route(app, server, "GET", "/api/v1/permissions", async (c) => {
+    const site = server.ports.site;
+    if (site?.permissions === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.site);
+    return answer(c, await site.permissions());
+  });
+
   route(app, server, "GET", "/api/v1/tokenizer/status", async (c) => {
     const list = await read(systemOf(server), (kernel) =>
       kernel.call("tokenizer.list_profiles", {}),

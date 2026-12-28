@@ -32,6 +32,8 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
   ([source](../../packages/importers/src/registry.ts)). For another kind you read why not, and what to do.
 - Such a file is the text of a stranger. One that names no exact version, another place for packages, an option or a variable that could bring another
   program, or a place in its address that leads elsewhere, is refused.
+- A server starts in the project, and `npx` would take its registry, its shell and even the program from files there. So the command has `--prefix=/`: a project of
+  somebody else does not decide which program it is. Write it too when you add a server with `npx` yourself.
 - What is missing is named all at once, with the words `--set NAME=` for each. A value that its people have fixed cannot be changed.
 - A server that needs a key is refused, and the key is not repeated.
 
@@ -61,6 +63,10 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
 
 `run --without-server NAME` leaves one out of a single run, and can be given more than once. A server that is off is off for the whole task: for every
 agent of it, for another model that takes it over, and for `resume`.
+
+**A long call says how far it is**, when its server tells it: on the screen, in the output of `run` and on the page of the run you read a share, or a count when
+nobody has said the end, and the words of the server. A short call says nothing, and the longer one takes, the more rarely it speaks. The model gets none of
+these words, a phone gets only the numbers, and a server gets no more time by them than its limit.
 
 ## Sign in at a server
 

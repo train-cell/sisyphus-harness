@@ -65,7 +65,7 @@ describe("a style of the answers", () => {
   });
 
   it("holds for its conversation, and the standard for every other one", async () => {
-    const server = await shop.scene([1, 2, 3, 4, 5].map(() => says(text("Ναι."))));
+    const server = await shop.scene([1, 2, 3].map(() => says(text("Ναι."))));
     await run("--style", "teaching", "ένα");
     await run("--continue", "δύο");
     expect(systemOf(server, -1)).toContain('the style "teaching"');
@@ -128,7 +128,11 @@ describe("a style of the answers", () => {
     const server = await shop.scene([says(text("Ναι."))]);
     const one = await fresh();
     await one.desk.submit("/style short --standard");
-    await shop.cli(["run", "--no-check", "Τι κάνει;"], { env: { HARNESS_ORIGIN: "cron" } });
+    const said = await shop.cli(["run", "--no-check", "Τι κάνει;"], {
+      env: { ...shop.env, HARNESS_ORIGIN: "cron_run" },
+    });
+    expect(said.exit, said.err).toBe(0);
+    expect(server.player.requests).toHaveLength(1);
     expect(systemOf(server, -1)).not.toContain("<persona>");
   });
 });
@@ -137,7 +141,7 @@ describe("/style", () => {
   it("lists them, is chosen before the first task, stands in /status, and goes along when the conversation forks", async () => {
     put("config/styles/ποίημα.md", "Γράψε σε στίχους.\nΔεύτερη γραμμή.");
     put("config/styles/empty.md", "\n");
-    const server = await shop.scene([1, 2, 3].map(() => says(text("Ναι."))));
+    const server = await shop.scene([1, 2, 3, 4, 5].map(() => says(text("Ναι."))));
     const one = await fresh();
     await one.desk.submit("/style");
     const list = one.of("page").at(-1)?.text ?? "";
@@ -151,10 +155,25 @@ describe("/style", () => {
     await until(() => one.desk.task === null && one.of("receipt").length === 1);
     expect(systemOf(server, -1)).toContain('the style "short"');
     const first = one.desk.sessionId;
-    await one.desk.submit("/style ποίημα");
+    // The same words once more from before the first task: another conversation, and the choice goes along.
     await one.desk.submit("/retry --keep");
     await until(() => one.desk.task === null && server.player.requests.length === 2);
     expect(one.desk.sessionId).not.toBe(first);
+    expect(systemOf(server, -1)).toContain('the style "short"');
+    await one.desk.submit("δύο");
+    await until(() => one.desk.task === null && server.player.requests.length === 3);
+    // From before the second task: a copy of the conversation.
+    const second = one.desk.sessionId;
+    await one.desk.submit("/style ποίημα");
+    await one.desk.submit("/retry --keep");
+    await until(() => one.desk.task === null && server.player.requests.length === 4);
+    expect(one.desk.sessionId).not.toBe(second);
+    expect(systemOf(server, -1)).toContain("Γράψε σε στίχους.");
+    // And with the command.
+    const forked = await shop.cli(["fork", "last", "--turn", "1", "--json"]);
+    const { session_id } = forked.json() as { session_id: string };
+    const third = await run("--session", session_id, "τρία");
+    expect(third.exit, third.err).toBe(0);
     expect(systemOf(server, -1)).toContain("Γράψε σε στίχους.");
   });
 
@@ -167,6 +186,21 @@ describe("/style", () => {
     expect(one.givenBack).toEqual(["ένα"]);
     await one.desk.submit("/status");
     expect(one.of("page").at(-1)?.text).toMatch(/style +short/u);
+  });
+
+  it("waits also when the command of the task was refused", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    shop.limits({ day: { max_tokens: 10 } });
+    try {
+      const one = await fresh();
+      await one.desk.submit("/style short");
+      await one.desk.submit("ένα");
+      await until(() => one.givenBack.length === 1);
+      await one.desk.submit("/status");
+      expect(one.of("page").at(-1)?.text).toMatch(/style +short/u);
+    } finally {
+      shop.limits({});
+    }
   });
 
   it("speaks Greek, and says what it takes", async () => {
