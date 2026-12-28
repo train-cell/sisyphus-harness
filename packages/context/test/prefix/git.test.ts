@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type GitRunner, gitIn, readGit, SharedLook } from "../../src/git.ts";
+import { type GitRunner, gitIn, limitsOf, readGit, SharedLook } from "../../src/git.ts";
 
 let folder = "";
 const git = (...args: string[]) =>
@@ -36,6 +36,20 @@ describe("git that goes on for ever", () => {
     await expect(asked).rejects.toThrow("git gave no answer within 0.3 s");
     await expect.poll(() => isThere("late")).toBe(false);
   });
+
+  it.each([
+    [["status", "--porcelain=v2"], 60_000],
+    [["-c", "core.hooksPath=/dev/null", "ls-files", "-z"], 60_000],
+    // Nobody knows how long a copy of a large project takes, and one that is ended in the middle leaves half of it.
+    [["-c", "core.hooksPath=/dev/null", "worktree", "add", "--", "status"], undefined],
+    [["cherry-pick", "status"], undefined],
+  ])(
+    "has a limit for a question also when nobody has given one, and none for a change: %j",
+    (args, limit) => {
+      expect(limitsOf(args, {}).timeout).toBe(limit);
+      expect(limitsOf(args, { timeout: 5 }).timeout).toBe(5);
+    },
+  );
 
   // Ctrl-C in the person's own editor goes to every program of the terminal, also to a git that reads for a task beside it.
   it("is asked once more when somebody else ends it with Ctrl-C, and answers", async () => {
