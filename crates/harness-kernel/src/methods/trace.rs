@@ -182,7 +182,8 @@ pub fn export_run(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         let text = "what would go is not what was shown any more. Look at it again";
         return Err(KernelError::new(-32002, "ERR_STALE_EXPORT", text));
     }
-    let http = company::way_to(brand::COMMAND, &place.url, app.home.root())?;
+    let secrets = &app.trust.secrets;
+    let http = company::way_to(brand::COMMAND, &place.url, app.home.root(), secrets)?;
     let decision = json!({"run_id": ask.run_id, "host": place.host, "spans": parcel.spans});
     if let Begun::Replayed(answer) =
         app.ledger

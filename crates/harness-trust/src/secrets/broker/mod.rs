@@ -93,8 +93,8 @@ impl Sealed<'_> {
         self.patience
     }
 
-    /// Hands over every header, one of them with the key. This is the one place where a secret leaves the crate: it goes to
-    /// the program that writes it into the connection, and it must not be kept or logged there.
+    /// Hands over every header, one of them with the key. Beside the password of a proxy (`proxy_password`) this is the one place where a
+    /// secret leaves the crate: it goes to the program that writes it into the connection, and it must not be kept or logged there.
     pub fn for_each_header(&self, take: &mut dyn FnMut(&str, &[u8])) {
         for (name, value) in &self.headers {
             take(name, value);
