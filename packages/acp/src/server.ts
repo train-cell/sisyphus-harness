@@ -4,6 +4,8 @@
  * so an editor gets no way of its own.
  */
 import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   agent,
@@ -21,14 +23,26 @@ import type { ModeName, Words } from "./words.ts";
 
 /** The most text that one prompt may carry, in bytes. A larger prompt is refused, not cut. */
 export const MAX_PROMPT_BYTES = 64 * 1024;
-/** What an editor may send at once. Nothing that this server takes is larger than a prompt. */
-export const MAX_MESSAGE_BYTES = 1024 * 1024;
+/** What an editor may send at once. It sends the whole text of each open file that the person has named. */
+export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+
+/** A text that the editor has sent along with the words: a file that is open there, or the part of it that the person has chosen. */
+export interface Brought {
+  /** As it stands in the words: the place in the project with the lines, or the address. */
+  readonly name: string;
+  /** The absolute place of the file, or null when the text is of none. */
+  readonly file: string | null;
+  readonly lines: { readonly from: number; readonly to: number } | null;
+  /** As it stands in the window. The file on the disk can be another one. */
+  readonly text: string;
+}
 
 export interface Prompt {
   readonly sessionId: string;
   /** The real path of the folder of the conversation. */
   readonly folder: string;
   readonly text: string;
+  readonly brought: readonly Brought[];
   readonly mode: ModeName;
   readonly signal: AbortSignal;
   readonly editor: EditorView;
@@ -52,7 +66,7 @@ export interface AcpOptions {
   /** Works a prompt to its end. When the signal ends, so does the work, and what it says then does not count. */
   readonly work: (prompt: Prompt) => Promise<StopReason>;
   /** Shows a conversation of before, until the signal ends. It refuses one that is not of an editor or not of this folder. */
-  readonly load: (place: Omit<Prompt, "text" | "mode">) => Promise<void>;
+  readonly load: (place: Omit<Prompt, "text" | "brought" | "mode">) => Promise<void>;
   /** The conversations of editors in this project, or in one folder of it, the one begun last first. `next` goes on after them. */
   readonly list: (wanted: {
     readonly folder: string | null;
@@ -87,20 +101,59 @@ function placeIn(uri: string): string {
   }
 }
 
-function textIn(blocks: readonly ContentBlock[]): string {
+/** The lines that an editor names behind the address of a file: `#L3`, `#L3:9` or `#L3-L9`. Another ending names none. */
+const LINES = /^#L(\d+)(?:[:-]L?(\d+))?$/u;
+const MOST_NAME = 300;
+
+/** The place of a file in the project, or null when it lies elsewhere. A folder above the project can have a second name, through a link. */
+function placeBelow(root: string, file: string): string | null {
+  const folder = dirname(file);
+  const real = existsSync(folder) ? join(realpathSync(folder), basename(file)) : file;
+  for (const one of [file, real]) {
+    const below = relative(root, one.normalize("NFC"));
+    if (below !== "" && below !== ".." && !below.startsWith(`..${sep}`) && !isAbsolute(below))
+      return below;
+  }
+  return null;
+}
+
+/** What the editor brings along, by its address and its text. Its name in the words is short, and says where it is in the project. */
+function broughtBy(uri: string, text: string, root: string): Brought {
+  if (!uri.startsWith("file:"))
+    return { name: oneLine(uri, MOST_NAME), file: null, lines: null, text };
+  const at = uri.indexOf("#");
+  const file = placeIn(at < 0 ? uri : uri.slice(0, at));
+  const found = at < 0 ? null : LINES.exec(uri.slice(at));
+  const from = Number(found?.[1] ?? 0);
+  const lines = from < 1 ? null : { from, to: Math.max(from, Number(found?.[2] ?? from)) };
+  const place = oneLine(placeBelow(root, file) ?? file, MOST_NAME);
+  if (lines === null) return { name: place, file, lines, text };
+  const range = lines.to === lines.from ? `${lines.from}` : `${lines.from}-${lines.to}`;
+  return { name: `${place}:${range}`, file, lines, text };
+}
+
+function wordsIn(blocks: readonly ContentBlock[], root: string): Pick<Prompt, "text" | "brought"> {
   let text = "";
   let isAfterText = false;
+  const brought: Brought[] = [];
   for (const block of blocks) {
     if (block.type === "text") text += `${isAfterText ? "\n" : ""}${block.text}`;
     // An editor cuts the text where the person has named a file, so what follows belongs to the same line.
     else if (block.type === "resource_link") text += `\`${placeIn(block.uri)}\``;
-    else throw refused(`this server takes text and links in a prompt, not ${block.type}`);
+    else if (block.type === "resource") {
+      const { resource } = block;
+      if (!("text" in resource))
+        throw refused("this server takes a file of a prompt as text only. Name it with a link");
+      const one = broughtBy(resource.uri, resource.text, root);
+      brought.push(one);
+      text += `\`${one.name}\``;
+    } else throw refused(`this server takes text, files and links in a prompt, not ${block.type}`);
     isAfterText = block.type === "text";
   }
   if (text.trim() === "") throw refused("a prompt needs some text");
   if (Buffer.byteLength(text) > MAX_PROMPT_BYTES)
     throw refused("the prompt is too large for one turn. Put the text into a file and name it");
-  return text;
+  return { text, brought };
 }
 
 /** The MCP servers of the settings of an editor. They would run outside of every sandbox, and no person has allowed them. */
@@ -109,7 +162,8 @@ const namesOf = (servers: readonly { readonly name: string }[]): readonly string
 
 export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
   const { info, words, work, load, list, modes, why } = options;
-  const sessions = new Sessions(folderAt(options.root));
+  const root = folderAt(options.root);
+  const sessions = new Sessions(root);
   const working = new Set<Promise<unknown>>();
   /** Conversations of before that are being shown now. */
   const loading = new Set<string>();
@@ -129,7 +183,7 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
     agentCapabilities: {
       loadSession: true,
       sessionCapabilities: { list: {} },
-      promptCapabilities: { image: false, audio: false, embeddedContext: false },
+      promptCapabilities: { image: false, audio: false, embeddedContext: true },
     },
     authMethods: [],
   }));
@@ -206,7 +260,7 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
   app.onRequest(methods.agent.session.prompt, async ({ params, client }) => {
     const session = sessions.get(params.sessionId);
     mustRest(session.sessionId);
-    const text = textIn(params.prompt);
+    const said = wordsIn(params.prompt, root);
     // Runs change the project, also this one, and by now a link to any other place can stand there.
     if (sessions.folderOf(session.folder) !== session.folder)
       throw refused("the folder of this session leads to another place now");
@@ -214,7 +268,7 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
     if (session.leftOut.length > 0) editor.note(words.leftOut(session.leftOut.join(", ")));
     session.leftOut = [];
     const { sessionId, folder, mode } = session;
-    const prompt = { sessionId, folder, text, mode, editor };
+    const prompt = { sessionId, folder, ...said, mode, editor };
     return { stopReason: await counted(turn(session, prompt)) };
   });
 

@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
@@ -144,6 +145,8 @@ export interface WorkOptions {
   readonly snapshots?: boolean;
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
+  /** What the editor of the person has sent along with their words. */
+  readonly brought?: readonly Brought[];
   /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
   readonly servers?: TaskServers;
   readonly grant: RunGrant;
@@ -511,9 +514,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       : options.from?.kind === "escalation"
         ? await wishOf(system, run.run_id)
         : "";
+  const brought = words === "" ? [] : (options.brought ?? []);
   const isAsked =
     options.attachments !== false &&
-    namesAnything(words, servers ?? undefined) &&
+    (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
@@ -674,7 +678,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           tools.steering(
             withSteering(
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
-              attachedSteering(isAsked ? words : null, {
+              attachedSteering(isAsked ? words : null, brought, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
                 ...(servers === null ? {} : { servers }),
                 shows: (values, stop) => tools.shows(values, stop),
