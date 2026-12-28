@@ -370,14 +370,30 @@ export class Desk {
 
   /**
    * The answer to a question of the model: a message for the run, and never the name of a command, whatever the choice says. Null: the person gives
-   * none, and the run hears that.
+   * none, and the run hears that. False: it did not arrive, so the question still stands. Without its question an answer says nothing, so one that
+   * comes after the end of the task begins no other one.
    */
-  answerAsked(words: string | null): Promise<void> {
-    return this.#send(words ?? NO_ANSWER[this.view.language], "steer", true);
+  async answerAsked(words: string | null): Promise<boolean> {
+    const text = words ?? NO_ANSWER[this.view.language];
+    try {
+      const known = (await this.#task?.begun) ?? null;
+      if (known !== null) {
+        const messages = new SessionMessages(await this.kernel.system(), known.sessionId);
+        const sent = await messages.steer(known.runId, text);
+        if (sent.kind === "steer" || !(await messages.withdraw(sent.id))) {
+          this.view.waits(sent.id, text, "steer");
+          return true;
+        }
+      }
+      this.view.note("the task had ended before it could read your answer");
+      return true;
+    } catch (error) {
+      this.tell(error);
+      return false;
+    }
   }
 
-  /** `isAsIs`: the words are no command and name no file, such as a choice that the model has written. */
-  async #send(text: string, kind: "steer" | "queue", isAsIs = false): Promise<void> {
+  async #send(text: string, kind: "steer" | "queue"): Promise<void> {
     try {
       // A task that has just been asked for has no place yet to which the words could go.
       const known = (await this.#task?.begun) ?? null;
@@ -385,10 +401,9 @@ export class Desk {
       if (sessionId === null) return this.front.putBack(text);
       const isForRun = kind === "steer" && known !== null;
       // A waiting task is spelled out when it begins. These words are read at once.
-      const words =
-        isForRun && !isAsIs
-          ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
-          : null;
+      const words = isForRun
+        ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
+        : null;
       const said = words === null || words.from === null ? text : words.goal.slice(text.length);
       const messages = new SessionMessages(await this.kernel.system(), sessionId);
       const sent = isForRun

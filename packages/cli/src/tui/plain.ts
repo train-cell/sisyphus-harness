@@ -212,7 +212,9 @@ export class Plain implements Front {
     if (asks === null || asks !== this.#asksSaid || asks === this.#answered) return false;
     if (said === "" || /^[/!]/u.test(said)) return false;
     this.#answered = asks;
-    void desk.answerAsked(NONE.test(said) ? null : choiceOf(asks, said));
+    void desk.answerAsked(NONE.test(said) ? null : choiceOf(asks, said)).then((hasArrived) => {
+      if (!hasArrived && this.#answered === asks) this.#answered = null;
+    });
     return true;
   }
 

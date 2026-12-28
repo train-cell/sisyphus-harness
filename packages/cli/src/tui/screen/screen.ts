@@ -336,7 +336,10 @@ export class Screen implements Front {
       });
       const answer = (words: string | null) => {
         this.#answered = asks;
-        void this.#desk?.answerAsked(words).finally(() => this.changed());
+        void this.#desk?.answerAsked(words).then((hasArrived) => {
+          if (!hasArrived && this.#answered === asks) this.#answered = null;
+          this.changed();
+        });
         this.changed();
       };
       this.#choice = { box, answer };

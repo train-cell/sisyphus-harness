@@ -4,6 +4,7 @@
  */
 import type { Values } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
+import { ASK_MS } from "../own/ask.ts";
 import { withoutRights } from "../run/pipeline.ts";
 import type { Shelf } from "../run/shelf.ts";
 import { firstSentence, visible } from "../text.ts";
@@ -14,8 +15,8 @@ const MAX_HITS = 8;
 const MAX_LOADS = 8;
 export const MAX_LINE = 100;
 
-/** Longer than any tool that it can call. */
-const TIMEOUT_MS = 1_200_000;
+/** Longer than any tool that it can call, and each of these has its own limit: `ask` waits longest, for a person. */
+const TIMEOUT_MS = ASK_MS + 60_000;
 
 /** Room for what stands around the definitions. */
 const FRAME_BYTES = 600;

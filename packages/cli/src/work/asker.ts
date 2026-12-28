@@ -5,8 +5,8 @@
  */
 import { setTimeout as pause } from "node:timers/promises";
 import type { NewEvent, SessionMessages } from "@harness/runtime";
-import type { AskDesk, AskedWords } from "@harness/tools";
-import { ASKS } from "../show/asked.ts";
+import type { AskDesk, AskEnd, AskedWords } from "@harness/tools";
+import { ASKS, ASKS_OVER } from "../show/asked.ts";
 import { mayAllow, type Sitting } from "./approver.ts";
 
 const LOOK_EVERY_MS = 400;
@@ -28,34 +28,53 @@ class RunAsker implements AskDesk {
   readonly #options: RunAskerOptions;
   /** A model can ask twice in one answer. A person hears one question after the other. */
   #last: Promise<unknown> = Promise.resolve();
+  /** Messages that have answered a question of the same answer of the model. They wait until all its calls have ended. */
+  readonly #taken = new Set<string>();
 
   constructor(options: RunAskerOptions) {
     this.#options = options;
   }
 
-  ask(words: AskedWords, signal: AbortSignal): Promise<"answered" | "nobody"> {
+  ask(words: AskedWords, signal: AbortSignal): Promise<AskEnd> {
     const mine = this.#last.then(() => this.#ask(words, signal));
     this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
     return mine;
   }
 
-  async #ask(words: AskedWords, signal: AbortSignal): Promise<"answered" | "nobody"> {
+  async #ask(words: AskedWords, signal: AbortSignal): Promise<AskEnd> {
     signal.throwIfAborted();
-    const { sitting, patienceMs, tell } = this.#options;
+    const { tell } = this.#options;
+    // Words that the model has not read yet may say what it wants to ask, or that something else is wanted.
+    if ((await this.#new()).length > 0) return "earlier";
     await tell({
       type: "status",
       payload: { phase: ASKS, question: words.question, choices: [...words.choices] },
     });
+    let answer: AskEnd = "nobody";
+    try {
+      if (await this.#isAnswered(words, signal)) answer = "answered";
+      for (const id of answer === "answered" ? await this.#new() : []) this.#taken.add(id);
+    } finally {
+      const told = tell({ type: "status", payload: { phase: ASKS_OVER, answer } });
+      // intentionally ignored: the record of a run that was stopped can be closed already, and its end says that the question is over
+      await (signal.aborted ? told.catch(() => undefined) : told);
+    }
+    signal.throwIfAborted();
+    return answer;
+  }
+
+  /** Whichever comes first: words from anywhere, whoever sits here, or the end of the time. */
+  async #isAnswered(words: AskedWords, signal: AbortSignal): Promise<boolean> {
+    const { sitting, patienceMs } = this.#options;
     const over = new AbortController();
     const either = AbortSignal.any([signal, over.signal]);
     try {
       const ways = [this.#message(either)];
       if (!mayAllow(sitting)) ways.push(late(patienceMs, either));
       else if (sitting.words !== undefined) ways.push(this.#here(sitting.words, words, either));
-      return (await Promise.race(ways)) ? "answered" : "nobody";
+      return await Promise.race(ways);
     } finally {
       over.abort();
-      signal.throwIfAborted();
     }
   }
 
@@ -73,13 +92,19 @@ class RunAsker implements AskDesk {
 
   /** A message for this run is there. It stays in the line: the loop brings it into the conversation after this call. */
   async #message(signal: AbortSignal): Promise<boolean> {
-    const { messages, runId } = this.#options;
     while (!signal.aborted) {
-      const waiting = await messages.waiting();
-      if (waiting.some((one) => one.kind === "steer" && one.runId === runId)) return true;
+      if ((await this.#new()).length > 0) return true;
       await pause(LOOK_EVERY_MS, null, { signal }).catch(() => null); // intentionally ignored: the loop looks at the signal
     }
     return false;
+  }
+
+  /** The words for this run that wait and have answered no question. */
+  async #new(): Promise<readonly string[]> {
+    const { messages, runId } = this.#options;
+    return (await messages.waiting()).flatMap((one) =>
+      one.kind === "steer" && one.runId === runId && !this.#taken.has(one.id) ? [one.id] : [],
+    );
   }
 }
 

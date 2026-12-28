@@ -3,8 +3,13 @@ import type { AskedWords } from "@harness/tools";
 import { type Look, wrapped } from "./look.ts";
 import { everySign } from "./signs.ts";
 
-/** The name of the event under which a question stands in the record of a run. It is over with the result of its call. */
+/** The name of the event under which a question stands in the record of a run. */
 export const ASKS = "asks";
+/**
+ * The question is over, with an answer or without. One is open at a time, and the next one begins after this. The result of its call says nothing
+ * about that: it can come after the next question has begun, and that of a call that was refused is about no question at all.
+ */
+export const ASKS_OVER = "asks_over";
 
 /** What a run hears from a person who gives no answer. It is a message of theirs, so it is in their language. */
 export const NO_ANSWER = {

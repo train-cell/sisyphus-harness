@@ -45,7 +45,7 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
-export { type AskDesk, type AskedWords, askTool } from "./own/ask.ts";
+export { type AskDesk, type AskEnd, type AskedWords, askTool } from "./own/ask.ts";
 export {
   type BrowserDesk,
   browserTool,

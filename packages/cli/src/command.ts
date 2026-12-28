@@ -26,6 +26,8 @@ export interface Assigned {
   /** Of a batch, whose tasks share one budget and one time to wait: what this one may use. */
   readonly caps?: Caps;
   readonly waits?: LimitWaits;
+  /** Whoever begins the run shows no question of its model to anybody. */
+  readonly asksNobody?: true;
 }
 
 export interface Command extends CommandShape {

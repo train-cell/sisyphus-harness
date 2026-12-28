@@ -490,6 +490,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
+    ...(invocation.assigned?.asksNobody === true ? { asksNobody: true } : {}),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
