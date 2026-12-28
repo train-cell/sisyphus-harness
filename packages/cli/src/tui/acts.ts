@@ -191,6 +191,8 @@ const NEXT = {
     byKind: "its profile decides by the kind of task",
     auto: "the next tasks here are done with the effort that the profile of the model says for the kind of task",
     effort: (level: string) => `the next tasks here are done with the effort ${level}`,
+    already: (level: string) =>
+      `Nothing changes: the next tasks here are already done with the effort ${level}`,
     because: (name: string, wanted: string) => `, because ${name} does not take ${wanted}`,
   },
   el: {
@@ -208,6 +210,8 @@ const NEXT = {
     byKind: "αποφασίζει το προφίλ του από το είδος της εργασίας",
     auto: "οι επόμενες εργασίες εδώ γίνονται με την προσπάθεια που λέει το προφίλ του μοντέλου για το είδος της εργασίας",
     effort: (level: string) => `οι επόμενες εργασίες εδώ γίνονται με προσπάθεια ${level}`,
+    already: (level: string) =>
+      `Τίποτα δεν αλλάζει: οι επόμενες εργασίες εδώ γίνονται ήδη με προσπάθεια ${level}`,
     because: (name: string, wanted: string) => `, γιατί το ${name} δεν παίρνει ${wanted}`,
   },
 } as const;
@@ -227,8 +231,11 @@ export async function effort(desk: Desk, [word]: Words): Promise<void> {
     word === "auto" ? undefined : effortIn(readArguments(run, ["--effort", word, "x"]));
   // Refuses the wish for a model that takes none.
   if (wanted !== undefined) effortNote(model, wanted);
+  // The same level said again changes nothing, so no cost is told for it.
+  const unchanged = wanted !== undefined && wanted === desk.choices.effort;
   desk.choices.setEffort(wanted);
   const taken = wanted === undefined ? undefined : effortFor(efforts, wanted);
+  if (unchanged) return desk.say(words.already(taken ?? wanted));
   const how =
     wanted === undefined || taken === undefined
       ? words.auto

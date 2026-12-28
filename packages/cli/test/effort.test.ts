@@ -360,6 +360,10 @@ describe("/effort and /model in the interface", () => {
     expect(one.lines.at(-1)).toMatch(
       /This changes the effort\. Up to 5020 tokens are read again\. That costs time and no money\./u,
     );
+    // The same level said again changes nothing, so it says no cost either.
+    await one.desk.submit("/effort high");
+    expect(one.lines.at(-1)).toContain("Nothing changes");
+    expect(one.lines.at(-1)).not.toContain("read again");
     await one.desk.submit("Και τώρα;");
     await ended(one, 2);
     expect(efforts(server)).toEqual(["medium", "high"]);
