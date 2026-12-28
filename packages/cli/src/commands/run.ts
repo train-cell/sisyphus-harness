@@ -42,6 +42,7 @@ import {
   type Job,
   newRunId,
 } from "../work/begin.ts";
+import { fullCopy } from "../work/bring.ts";
 import { broughtIn } from "../work/brought.ts";
 import { outsideTools } from "../work/browser.ts";
 import {
@@ -55,7 +56,7 @@ import {
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
-import { copyFor, dropCopy, dropFilled, leftOut } from "../work/copy.ts";
+import { dropCopy, dropFilled, leftOut } from "../work/copy.ts";
 import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
@@ -381,10 +382,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       (before === null || before.isFork || modeIn(before) !== "worktree"));
   const home = before?.home ?? found.ref.root;
   const tree = before?.tree ?? brought?.tree;
-  const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
+  const made = needsCopy
+    ? await fullCopy(
+        { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+        kept,
+        shortId({ run_id }),
+        home,
+      )
+    : null;
+  const copy = made?.copy ?? null;
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
+  for (const text of made?.notes ?? []) output.note(look.warn(`· ${text}`));
   // Its files are in no commit, so they stay out of the way when the copy has to go again.
   const isReady =
     copy !== null && (await getReady(copy, { home, from: kept.ref.root }, aroundIn(invocation)));

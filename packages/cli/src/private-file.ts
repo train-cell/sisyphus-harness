@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseStrict } from "@harness/protocol";
+import { messageOf } from "./cause.ts";
 import { UsageError } from "./errors.ts";
 import { lookAt } from "./look-at.ts";
 
@@ -39,7 +40,13 @@ export async function ownSettings(
     throw error;
   }
   await mustBeOwn(place, `${file} cannot be read: others can change it`);
-  const found = parseStrict(text, mostBytes);
+  let found: unknown;
+  try {
+    found = parseStrict(text, mostBytes);
+  } catch (error) {
+    // Which of the many files it is, the person has to read as well.
+    throw new UsageError(`${file} cannot be read: ${messageOf(error)}`);
+  }
   if (typeof found !== "object" || found === null || Array.isArray(found))
     throw new UsageError(`${file} cannot be read: it is one object, as { "name": … }`);
   return found as Readonly<Record<string, unknown>>;

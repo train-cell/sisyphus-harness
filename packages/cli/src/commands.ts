@@ -14,6 +14,7 @@ import { evalCompare } from "./commands/compare.ts";
 import { completion } from "./commands/completion.ts";
 import { config, configSet } from "./commands/config.ts";
 import { context } from "./commands/context.ts";
+import { copies } from "./commands/copies.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
@@ -109,6 +110,7 @@ export const COMMANDS: readonly Command[] = [
   checkChanges,
   commitWords,
   ciFile,
+  copies,
   approve,
   deny,
   cancel,

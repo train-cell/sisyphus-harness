@@ -20,15 +20,7 @@ import {
 import { boardTool } from "../board/tool.ts";
 import type { Look } from "../external/look.ts";
 import type { JoinJournal } from "../stage/journal.ts";
-import {
-  type Copy,
-  carryOver,
-  ignoredIn,
-  keep,
-  type Stage,
-  unlock,
-  type Work,
-} from "../stage/stage.ts";
+import { type Copy, carryOver, keep, type Stage, unlock, type Work } from "../stage/stage.ts";
 import type { Ended, Errand, Hands, Judge } from "./hands.ts";
 import { errandText } from "./words.ts";
 
@@ -130,7 +122,7 @@ export class Crew {
     const answered = Promise.withResolvers<void>();
     const work = async () => {
       const copy = { ...place, base };
-      await stage.copy(copy);
+      await stage.copy(copy, stop);
       const now = cardOn(board.state, card.id);
       const earlier =
         now.commit === null ? "none" : (await carryOver(copy, now.commit)) ? "there" : "gone";
@@ -338,7 +330,8 @@ export class Crew {
     const copy = copyOf(now);
     const { id, scope } = now.card;
     try {
-      const ignored = (await ignoredIn(copy)).filter((name) => sharedPlace([name], scope) !== null);
+      const all = await stage.ignoredWork(copy);
+      const ignored = all.filter((name) => sharedPlace([name], scope) !== null);
       // A whole folder inside of its places is what programs build. Everything else can be work.
       const isBuilt = (name: string) => name.endsWith("/") && outside([name], scope).length === 0;
       const isNamed = (name: string) => outside(scope, [name]).length < scope.length;

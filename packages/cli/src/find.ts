@@ -21,6 +21,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["check-changes", () => import("./commands/check-changes.ts")],
   ["commit-words", () => import("./commands/commit-words.ts")],
   ["ci-file", () => import("./commands/ci-file.ts")],
+  ["copies", () => import("./commands/copies.ts")],
   ["approve, deny", () => import("./commands/decide.ts")],
   ["cancel", () => import("./commands/cancel.ts")],
   ["resume", () => import("./commands/resume.ts")],

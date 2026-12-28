@@ -55,6 +55,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
 | `commit-words [BASE]` | proposes the words of a commit from what is staged, or with BASE those of a pull request. It commits nothing |
+| `copies NAME` | what each new copy of the project gets although git does not know it, such as `node_modules`. See [What a copy of the project has](#what-a-copy-of-the-project-has) |
 | `ci-file PLACE` | prints a file with which a model reads each pull request. PLACE is `github` or `gitlab`. See [CI](CI.md) |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
@@ -213,17 +214,19 @@ project without a question. `worktree` does the same in a copy of its own, on a 
 not on the list of known harmless ones is asked about, and key files stay closed. On that list are commands that only look, such as `ls`,
 `cat README*`, `sed -n 1,80p FILE`, `rg`, `git status` and `node --version` ([the whole list](../../defaults/permissions/default.toml)).
 
-**A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing. Name a command for
-your project in `config/worktrees.json` of the app folder, and it runs in every new copy before the run begins, also for `fork --files`:
+**A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing.
+[`copies node_modules`](#what-a-copy-of-the-project-has) brings such a folder into each new copy, and that is enough for most projects. When something has to
+be done there too, name a command for your project in `config/worktrees.json` of the app folder. It runs in every new copy before the run begins, after the
+folders have come, also for `fork --files`:
 
 <!-- check: parse -->
 ```json config/worktrees.json
-{ "~/code/shop": "ln -s ~/code/shop/node_modules node_modules" }
+{ "~/code/shop": "npm run generate" }
 ```
 
 Only you write this file: a project cannot name such a command, and a file that others can change is refused. The command runs in the copy, in the sandbox
 and without network, for at most ten minutes, and the rules ask about it as about every command: a rule of yours in `config/rules.toml` allows it for
-good, and where nobody can answer it is not allowed. A link that leads into your home folder is read only after `sandbox open FOLDER`. When the command
+good, and where nobody can answer it is not allowed. When the command
 fails, you see what it printed, the copy goes away again and the run does not begin; the exit code is 6, 4 after your no and 3 when nobody was there to
 answer. The harness's own trials of a lesson do not run it.
 
@@ -380,6 +383,23 @@ below your project. A script can still write over a file that `.gitignore` leave
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
 
+### What a copy of the project has
+
+With `--mode worktree`, in the parts of a task, in a fork with `--files` and when a lesson is tried, the work is done in a copy of the project that begins
+with a commit. What git leaves out is not in it, and a run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and
+you read a line about it. Name such a folder once, and each new copy gets its own:
+
+```bash
+sisyphus copies node_modules
+sisyphus copies                          # what the copies of this project get
+sisyphus copies --remove node_modules
+```
+
+A name without a slash is meant in every folder of the project, as in `.gitignore`. What a run changes in its copy changes nothing in your project. On a
+disk that can do that, as that of a Mac, the bytes are shared until somebody changes them. What a commit has of such a folder stays as the commit has it.
+Files with the names of keys, such as `.env`, never go into a copy. The names stand in `config/copies.json` in the folder of the program and never in the
+project, because that one can be written by a stranger.
+
 ### Several tasks from a file: `run --batch`
 
 A file has one task in each line: your words as they are, or a JSON object with `goal` and, when you want, `mode`, `checks`, `project` (a folder, counted from the
@@ -527,8 +547,7 @@ Add the option --quick:
 
 **Where they work.** Parts and scripts work in copies of the project, which begin with your last commit. A part that was tested joins the
 others on one branch, `sisyphus/` with a short name, and your own files stay as they are. When the task has ended, look at the branch and take it over
-with git as usual. A copy has nothing that git does not know, so also no `node_modules`: a test that needs them has to install them first,
-and a run has no network. With `--plan-first` everybody works in your project, one after the other.
+with git as usual. A copy has nothing that git does not know, so also no `node_modules`, unless [you have named it](#what-a-copy-of-the-project-has). With `--plan-first` everybody works in your project, one after the other.
 
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
@@ -867,6 +886,23 @@ Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
 ([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
+### The keys of vim: `/vim`
+
+`/vim` turns the keys of vim in the line on, and the same word turns them off again. The program remembers it in `config/terminal.json` as `"vim": true`. You
+begin with writing. Esc goes to the commands, and the border above the line then says `normal` and what you have typed of a command.
+
+| Keys | What they do |
+|---|---|
+| `h` `l` `j` `k`, `w` `b` `e`, `W` `B` `E`, `0` `^` `$`, `gg` `G`, `f` `F` `t` `T` with a sign, `;` `,` | move. A number before it says how often |
+| `d` `c` `y` with a move, `dd` `cc` `yy`, `D` `C` `Y`, `x` `X` `s` `S` | take away, take away and write, keep for later |
+| `iw` `aw`, `i"` `a"`, `i(` `a(` and the other brackets, after `d` `c` `y` | the word, or what stands between two signs |
+| `p` `P`, `J`, `r` with a sign, `~`, `u` | put back, join two lines, one other sign, large and small letters, take the last change back |
+| `i` `a` `I` `A` `o` `O` | write again |
+
+Esc goes from writing to the commands and stops no task then: the next Esc does, and Ctrl-C always does. In the first line `k` brings what you have sent
+before. Enter sends from both. On an empty line `/`, `!` and `@` begin at once. With a Greek keyboard you change nothing: each letter counts for the key on
+which it lies. What you have pasted is one sign, and `u` brings it back when a command has taken it. There is no visual mode, no `.` and no register with a name.
+
 ## Scripts and CI
 
 <!-- check: run -->
@@ -949,8 +985,9 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim`, true or false |
 | `config/sandbox.json` | the folders that commands may use |
+| `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |
 | `config/network.json` | the proxy and the certificates of a company |
 | `config/worktrees.json` | the command of a project that gets each new copy of it ready |

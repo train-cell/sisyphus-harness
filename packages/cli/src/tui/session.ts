@@ -54,6 +54,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View(undefined, languageOf(io.env));
   view.details = terminal.details;
+  view.vim = terminal.vim;
   view.links = linksOn(terminal.links, io.env);
   const isPlain = given.plain || io.env.TERM === "dumb";
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
@@ -67,10 +68,11 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     keys: terminal.keys,
     reload: async () => {
       const now = await readTerminalSettings(kernel.appHome);
-      // `/details` counts at once and stands in the file too.
-      const settings = changesOf({ ...terminal, details: view.details }, now);
+      // `/details` and `/vim` count at once and stand in the file too.
+      const settings = changesOf({ ...terminal, details: view.details, vim: view.vim }, now);
       terminal = now;
       view.details = now.details;
+      view.vim = now.vim;
       view.links = linksOn(now.links, io.env);
       front.use?.(now, preferencesOf(given, io.env, now));
       return { settings, keys: now.keys };

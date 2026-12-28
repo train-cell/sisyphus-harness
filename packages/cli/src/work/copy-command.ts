@@ -18,7 +18,7 @@ import { sittingIn } from "./attend.ts";
 import { type Copy, dropFilled } from "./copy.ts";
 import { personCommand } from "./person-command.ts";
 
-export const COPIES_FILE = "config/worktrees.json";
+export const READY_FILE = "config/worktrees.json";
 const MOST_BYTES = 64 << 10;
 /** The most that a command may take (`bash`). Whoever installs packages needs more than a question of a model. */
 const SECONDS = 600;
@@ -59,17 +59,17 @@ export async function copyCommand(
   root: string,
   env: Around["env"],
 ): Promise<string | null> {
-  const found = await ownSettings(appHome, COPIES_FILE, MOST_BYTES);
+  const found = await ownSettings(appHome, READY_FILE, MOST_BYTES);
   const here = await realAt(root);
   for (const [folder, command] of Object.entries(found ?? {})) {
     const whole = folder.replace(/^~(?=\/|$)/, () => env.HOME ?? homedir());
     if (!isAbsolute(whole))
       throw new UsageError(
-        `${COPIES_FILE} cannot be read: "${oneLine(folder, 200)}" is no whole path of a project`,
+        `${READY_FILE} cannot be read: "${oneLine(folder, 200)}" is no whole path of a project`,
       );
     if (typeof command !== "string" || command.trim() === "")
       throw new UsageError(
-        `${COPIES_FILE} cannot be read: beside ${oneLine(folder, 200)} stands no command`,
+        `${READY_FILE} cannot be read: beside ${oneLine(folder, 200)} stands no command`,
       );
     if (resolve(whole) === resolve(root) || (await realAt(whole)) === here) return command.trim();
   }
@@ -101,7 +101,7 @@ async function run(
   home: string,
   { kernel, look, sitting, note, signal }: Around,
 ): Promise<void> {
-  note(`the copy gets ready (${COPIES_FILE}): ${oneLine(command, 300)}`);
+  note(`the copy gets ready (${READY_FILE}): ${oneLine(command, 300)}`);
   const system = await kernel.system();
   // A conversation of its own that no list shows: the one of the person is about their task.
   const { session_id } = await system.call("ledger.session_create", {
@@ -116,7 +116,7 @@ async function run(
   });
   if (done.ok) return;
   note(visible(done.text).trim().slice(-MOST_SHOWN));
-  const text = `the command for a new copy did not come to its end (${COPIES_FILE}), so the run did not begin`;
+  const text = `the command for a new copy did not come to its end (${READY_FILE}), so the run did not begin`;
   if (signal.aborted) throw new Interrupted(text);
   if (done.isUnanswered) throw new PersonNeeded(text);
   // The code says whether somebody said no or the command itself failed, and the exit codes know both.

@@ -25,6 +25,7 @@ import { usesBelow } from "../runs.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
+import { fillerFor } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
@@ -127,7 +128,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         },
         stop,
       ),
-    stage: await stageOf(system, run, given?.choice.way ?? null),
+    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, note }),
     hands: ({ until }) => {
       hands = new KernelHands({
         around: {
@@ -162,14 +163,20 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
  * The copy in which the parts come together. It is cleaned again and again, so it has to be a copy that this program has made for this
  * conversation, and never the folder of a person.
  */
-async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
+async function stageOf(
+  system: System,
+  run: Run,
+  way: WayChoice["way"] | null,
+  { appHome, note }: Pick<WorkOptions, "appHome" | "note">,
+) {
   const { session_id, contract } = run;
   const { root } = contract.project;
   const session = await system.call("ledger.session_get", { session_id });
   const { worktree_path, git_branch, repo_root } = session;
   const isOurs =
     worktree_path === root && repo_root !== root && git_branch?.startsWith(`${BRAND.command}/`);
-  if (isOurs === true && git_branch !== null) return new Stage(root, git_branch);
+  if (isOurs === true && git_branch !== null && repo_root !== null)
+    return new Stage(root, git_branch, fillerFor(appHome, repo_root, note));
   if (way !== null && needsParts(way))
     throw new NotAvailable(
       "parts of a task come together in a copy of the project, and there is none",

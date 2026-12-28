@@ -67,6 +67,8 @@ export interface TerminalSettings {
   readonly details: Details;
   /** Clickable file names in our own lines (the changes of a run): `auto` asks the terminal. */
   readonly links: LinkSetting;
+  /** The keys of vim in the line for words: `/vim` sets it and remembers it here. */
+  readonly vim: boolean;
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -82,6 +84,7 @@ export const DEFAULTS: TerminalSettings = {
   title: true,
   details: "less",
   links: "auto",
+  vim: false,
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
@@ -96,10 +99,10 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
 }
 
 /** Sets one thing that a command of the interface remembers. The other keys of the file stay as they are. */
-export async function rememberTerminal(
+export async function rememberTerminal<Name extends "details" | "vim">(
   appHome: string,
-  name: "details",
-  value: Details,
+  name: Name,
+  value: TerminalSettings[Name],
 ): Promise<void> {
   const path = join(appHome, TERMINAL_FILE);
   let text: string | null = null;
