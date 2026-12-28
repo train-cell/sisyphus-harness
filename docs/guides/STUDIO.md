@@ -38,7 +38,7 @@ keyboard alone.
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
 | What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
 | To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
-| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
+| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step. Of a change of the program itself also the report of the engine, and whether it still fits |
 | Refused (`/learn/refused`) | The changes that were refused, and why |
 | What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often. Your model makes a tool for it when you ask, and the tool waits for its trial and your yes |
 | Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
