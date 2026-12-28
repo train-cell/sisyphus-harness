@@ -141,3 +141,20 @@ describe("a file of a gigabyte", () => {
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
   });
 });
+
+describe("a run that changes what git ignores", () => {
+  it("loses no file of the person when it is taken back: that file was there before", async () => {
+    await shop.scene([bash("printf 'other\\n' > .gitignore"), says(text("Έγινε."))]);
+    writeFileSync(shop.inProject(".gitignore"), "mine.env\n");
+    shop.git("add", "-A");
+    shop.git("commit", "--quiet", "-m", "ignore");
+    writeFileSync(shop.inProject("mine.env"), "του ανθρώπου\n");
+    const ran = await shop.cli(["run", "Άλλαξε τι αγνοεί το git", ...EDITS]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(readFileSync(shop.inProject(".gitignore"), "utf8")).toBe("other\n");
+    const back = await shop.cli(["rewind", "last", "--yes"]);
+    expect(flat(back)).toContain("brought back 1 file, took away 0 files");
+    expect(readFileSync(shop.inProject(".gitignore"), "utf8")).toBe("mine.env\n");
+    expect(readFileSync(shop.inProject("mine.env"), "utf8")).toBe("του ανθρώπου\n");
+  });
+});

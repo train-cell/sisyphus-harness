@@ -45,6 +45,8 @@ worker that takes the run over goes on in the same trace. Each span also says `t
   (the part that the model got), `evidence_handle` when the model did not get all of it, and `failure_code`.
   `sandboxed` is true for a command and for a script. `exit_code` is there when a command ended by itself. Both are
   null for every other tool.
+  When one call of an answer is wrong, none of them runs and none has a span. In the record the wrong one has its code, and the others have
+  `ERR_ANSWER_REFUSED`.
 - `harness.hook.exec`: one run of a hook. A hook around a tool call names the span of that call as its parent. A hook
   of a turn names the turn. The hooks before the first request name the turn that comes, which begins with them. It
   has `hook_id`, the `event`, `security` (true for a hook whose failure stops the call), `hook_status` (how the
@@ -95,7 +97,6 @@ of the receipt.
 - Useful work: every request that is in no other row.
 - Planning: the requests of a run in `plan` mode, and of an agent that plans or splits the task.
 - Retries: a request that failed, one whose answer was refused, and what comes after a failed check.
-- A refused answer: when one of its calls is wrong, none runs. The wrong one has its code, and the others have `ERR_ANSWER_REFUSED`.
 - Checks: the requests of an agent that reviews. The commands that check a task run without a model. They are counted
   beside the rows, with their time.
 - Learning: a run that the harness makes for its own learning.
