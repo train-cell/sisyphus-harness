@@ -164,6 +164,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
     shows("/files/content?path=by-hand.txt", `/files/content?path=${encodeURIComponent("β.txt")}`),
   "/files/preview/:id": () => "an address is good for one look: the previews below",
   "/files/diff": () => shows(`/files/diff?run=${placed.run_id}`),
+  "/files/order": () => shows(`/files/order?run=${placed.run_id}`),
   "/files/made": () => shows(`/files/made?run=${placed.run_id}`),
   "/capabilities": () => never("the rows of the table", "/capabilities"),
 };

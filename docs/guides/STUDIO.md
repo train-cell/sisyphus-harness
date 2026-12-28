@@ -53,6 +53,10 @@ each one is told in both languages.
 comes out of the record of the run and never out of the words of the model. A file that a command wrote is not in it, because a command does not say what it
 writes: the changes below show it. A helper has a run and a list of its own.
 
+**The order of the changes.** The changes stand in the order of their names. "First what others use" puts the files first that other files of the project
+use, the most used first, because a mistake there reaches the furthest, and last what a program writes, such as a lock file: the same order as
+`check-changes --files` in the terminal. The first time it makes the index of the project, which can take half a minute. The browser keeps the choice.
+
 **Names.** The bar of a run has the name of its conversation, and a button that gives it one, changes it or takes it away. The same name stands in the
 history, in the list of the first page, in the palette, on the phone and in `sessions` of the terminal ([source](../../apps/web/src/run/conversation.tsx)).
 

@@ -15,6 +15,7 @@ import type {
   FileChange,
   MessageMode,
   NewRun,
+  OrderView,
   Run,
   UnreadWords,
 } from "./wire.ts";
@@ -896,6 +897,12 @@ export interface Ports {
     written: readonly string[],
     signal: AbortSignal,
   ) => Promise<readonly FileChange[]>;
+  /** In which order a person reads these changes. The first question makes the index of the project, so it can take a while. */
+  readonly order?: (
+    run: Run,
+    files: readonly FileChange[],
+    signal: AbortSignal,
+  ) => Promise<OrderView>;
   /** Only a person at a terminal may allow what this run asks for. A script can sign in here, because it can read a code. */
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */

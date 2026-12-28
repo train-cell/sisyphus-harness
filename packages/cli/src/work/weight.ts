@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { GitRunner } from "@harness/context";
 import type { KernelClient } from "@harness/protocol";
 import { KernelCode } from "@harness/tools";
-import { messageOf } from "../cause.ts";
+import { codeOf, messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { endRun, NO_WORK, ownSession } from "./account.ts";
 import type { OwnChanges } from "./own-changes.ts";
@@ -33,6 +33,8 @@ export interface WeighOptions {
   readonly git: GitRunner;
   readonly changes: Pick<OwnChanges, "known" | "fresh" | "before">;
   readonly signal: AbortSignal;
+  /** After this time the order is shown without the rest. Without it a minute. */
+  readonly patience?: number;
 }
 
 /**
@@ -42,10 +44,13 @@ export interface WeighOptions {
 const nameOf = (root: string): string =>
   `changes-order-${createHash("sha256").update(root).digest("hex").slice(0, 16)}`;
 const WAIT_MS = 10_000;
-/** The first question makes the index of a large project. After this time the order is shown without the rest. */
+/** The first question makes the index of a large project. */
 const PATIENCE_MS = 60_000;
 /** Of a change with more files than this only the first ones are asked about. */
 const MOST_ASKED = 100;
+
+/** The index reads no such file, or it knows nothing of this name. The others can be asked about all the same. */
+const NOT_READ: ReadonlySet<string> = new Set(["ERR_CODE_LANGUAGE", "ERR_CODE_UNKNOWN"]);
 
 /** What a tool writes and nobody reads line by line. */
 const MADE =
@@ -54,7 +59,7 @@ const MADE =
 export async function weighed(options: WeighOptions): Promise<Weights> {
   const { root, changes } = options;
   const all = [...changes.known, ...changes.fresh];
-  const made = await madeOf(options.git, all);
+  const made = await madeOf(options.git, all, options.signal);
   const open = all.filter((file) => !made.has(file));
   const { users, unknown } = await usersOf(options, open);
   const files = await Promise.all(
@@ -73,9 +78,17 @@ export async function weighed(options: WeighOptions): Promise<Weights> {
 }
 
 /** Made by a program: known by its name, or because the project says so to git (`linguist-generated`). */
-async function madeOf(git: GitRunner, files: readonly string[]): Promise<ReadonlySet<string>> {
+async function madeOf(
+  git: GitRunner,
+  files: readonly string[],
+  signal: AbortSignal,
+): Promise<ReadonlySet<string>> {
   const made = new Set(files.filter((file) => MADE.test(file)));
-  const said = await git(["check-attr", "-z", "linguist-generated", "--", ...files]);
+  const said = await git(["check-attr", "-z", "linguist-generated", "--", ...files]).catch(() => {
+    signal.throwIfAborted();
+    // intentionally ignored: a folder without git has told nobody more than the names say
+    return "";
+  });
   const parts = said.split("\0");
   for (let at = 0; at + 2 < parts.length; at += 3)
     if (["set", "true"].includes(parts[at + 2] ?? "")) made.add(parts[at] ?? "");
@@ -83,12 +96,12 @@ async function madeOf(git: GitRunner, files: readonly string[]): Promise<Readonl
 }
 
 async function usersOf(
-  { appHome, system, root, changes, signal }: WeighOptions,
+  { appHome, system, root, changes, signal, patience = PATIENCE_MS }: WeighOptions,
   files: readonly string[],
 ): Promise<{ readonly users: ReadonlyMap<string, number>; readonly unknown: string | null }> {
   const users = new Map<string, number>();
   if (files.length === 0) return { users, unknown: null };
-  const enough = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE_MS)]);
+  const enough = AbortSignal.any([signal, AbortSignal.timeout(patience)]);
   const own = `changes-${randomUUID().slice(0, 12)}`;
   // One look at a time: whoever holds this lock knows that a run which is open in the session belongs to nobody any more.
   const alone = { locks: [{ kind: "project" as const, name: nameOf(root) }], owner: own };
@@ -104,7 +117,13 @@ async function usersOf(
             paths: [file],
             ...(text === null ? {} : { before: [{ path: file, text }] }),
           };
-          const { callers, tests, more_test_files } = await code.impact(about, 1, enough);
+          const impact = await code.impact(about, 1, enough).catch((error: unknown) => {
+            // intentionally ignored: of this file the index knows nothing, for example of a table, and it stands in the list as such
+            if (NOT_READ.has(codeOf(error))) return null;
+            throw error;
+          });
+          if (impact === null) continue;
+          const { callers, tests, more_test_files } = impact;
           const found = new Set([
             ...[...callers, ...tests].map(({ path }) => path),
             ...more_test_files,
@@ -122,7 +141,7 @@ async function usersOf(
   } catch (error) {
     signal.throwIfAborted();
     // The order without it is still better than none, and the person hears what is missing.
-    const why = enough.aborted ? `it took more than ${PATIENCE_MS / 1_000} s` : messageOf(error);
+    const why = enough.aborted ? `it took more than ${patience / 1_000} s` : messageOf(error);
     return { users, unknown: why };
   }
   const left = files.length - MOST_ASKED;

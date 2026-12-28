@@ -264,6 +264,18 @@ export interface DiffView {
   readonly seq: number;
 }
 
+/** In which order a person reads the changes of a run: what other files use comes first, and what a program has written comes last. */
+export interface OrderView {
+  readonly files: readonly {
+    readonly path: string;
+    readonly place: "used" | "alone" | "made";
+    /** So many other files use it, or used it before the change. Null when nobody could say. */
+    readonly users: number | null;
+  }[];
+  /** Why the index of the code did not say it of all of them, or null. */
+  readonly unknown: string | null;
+}
+
 /** The files that a run itself wrote, as its record names them: what a command wrote is not among them. */
 export interface MadeView {
   readonly run_id: string;
