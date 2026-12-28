@@ -37,6 +37,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `app [SESSION]` | opens the [desktop app](DESKTOP.md#open-it-from-the-terminal), and in it the conversation when you name one: the beginning of its ID, its name, or `last`. When the app is not built, it says how |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |

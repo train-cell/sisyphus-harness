@@ -85,6 +85,8 @@ export class Workshop {
       HARNESS_COPY_PROGRAM: "",
       // None opens their microphone either.
       HARNESS_RECORD_PROGRAM: "",
+      // None opens a program with a window.
+      HARNESS_OPEN_PROGRAM: "",
       // And none reads what lies in their clipboard.
       HARNESS_PASTE_PROGRAM: "",
       HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),

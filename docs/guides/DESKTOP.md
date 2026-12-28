@@ -13,6 +13,22 @@ apps/desktop/build.sh             # the app and a disk image in .cache/desktop/
 apps/desktop/build.sh --measure   # the same, and the numbers in docs/desktop.measured.json
 ```
 
+### Open it from the terminal
+
+<!-- check: help it opens a window -->
+```bash
+sisyphus app          # the app, or the front window when it is open already
+sisyphus app last     # the same, at the conversation of your last task
+```
+
+It looks for the app in `.cache/desktop/` of the checkout, in `/Applications` and in the `Applications` of your home folder, and takes only one that
+has the name of this program in its description. macOS opens it (`/usr/bin/open`), and the conversation goes along as the link that is described
+[below](#how-it-is-closed). The app is told which home and which program it works with, so from a checkout nothing has to be set up: the small file
+that starts the checkout is written to `run/desktop-program` of the app folder. No other variable of your terminal goes to it, and so no key. An app
+that is open already keeps its home and its program. Over ssh nothing opens, because the window would be on the other screen.
+
+### Where it finds its program
+
 Nothing is signed or installed. The app holds no Node and no kernel, so it is small, and it needs a harness that is there. It looks for the
 program in this order, and a place that names a program that cannot be used is an error, never a reason to take the next one:
 
@@ -20,7 +36,7 @@ program in this order, and a place that names a program that cannot be used is a
 2. `Contents/Resources/program.json` in the app, `{"program": "/an/absolute/path"}`, for a package that knows its place,
 3. `$APP_HOME/program/current/bin/sisyphus`, the place of an installed harness ([how it gets there](INSTALL.md)).
 
-From a checkout, with a small file that starts it:
+`sisyphus app` does this for you. By hand, from a checkout, with a small file that starts it:
 
 <!-- check: reason it opens the app in a window on the screen -->
 ```bash
@@ -100,7 +116,8 @@ and ends after about a minute at the latest. A window that is open in the same h
 
 ## What nobody has seen yet
 
-- The window, the menu bar, the questions and a notification on a real screen: `pending-live`, for you to look at once.
+- The window, the menu bar, the questions and a notification on a real screen: `pending-live`, for you to look at once. The same for `sisyphus app`:
+  the tests see what it asks the system to open, and nobody has seen the window come.
 - The app on another Mac. It is not signed, so another computer refuses to open it until you allow it there.
 - Linux and Windows. The program is built on macOS only.
 - The app finds a harness that was installed with Homebrew only through `HARNESS_PROGRAM`: that one lies in a folder of Homebrew.

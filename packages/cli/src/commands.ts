@@ -2,6 +2,7 @@
 import type { Command } from "./command.ts";
 import { acp } from "./commands/acp.ts";
 import { agents, agentsApprove, agentsWithdraw } from "./commands/agents.ts";
+import { app } from "./commands/app.ts";
 import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchLower } from "./commands/bench-lower.ts";
@@ -119,6 +120,7 @@ export const COMMANDS: readonly Command[] = [
   watch,
   watchFiles,
   web,
+  app,
   devices,
   devicesAllow,
   devicesDisallow,
