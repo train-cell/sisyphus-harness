@@ -1,12 +1,14 @@
 /**
  * A day of the whole program with its gateway, its lasting program and its kernel, and not one packet leaves this computer (plan §18 G:M6#1, §13,
  * H14 P4). All of them stand behind a wall of the system that kills whoever tries (`killing-wall.ts`), so a try would show as a program that is
- * gone. The first test shows that the wall sees a real one.
+ * gone. The same end comes to whoever opens the memory of another assistant of this person. The first two tests show that the wall sees a real one.
  * stands in: the servers of WhatsApp, by the played transport and the fake channel; the replay server, for a real model; and the speech program,
  * because the real one needs a model that the owner downloads.
  */
 import { spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CronService, parseBlueprint, SystemClock, type Trigger } from "@harness/cron";
 import { VOICE_FLAGS } from "@harness/gateways";
@@ -17,7 +19,7 @@ import { readState } from "../../src/daemon/state.ts";
 import { ALERTS } from "../../src/work/job-wish.ts";
 import { DaemonPhone } from "../support/daemon-phone.ts";
 import { startGatewayProcess } from "../support/gateway-process.ts";
-import { BEHIND_THE_WALL, walled } from "../support/killing-wall.ts";
+import { BEHIND_THE_WALL, wallAround, walled } from "../support/killing-wall.ts";
 import { OWNER_ID } from "../support/owner-chat.ts";
 import { needsYes } from "../support/workshop.ts";
 
@@ -29,8 +31,8 @@ const SPEECH_STAND_IN = resolve(
 );
 
 /** Runs a few lines of Node behind the wall: 0 when they came to their end, or the signal that ended them. */
-function behindTheWall(lines: string): number | NodeJS.Signals | null {
-  const [start = "", ...words] = [...BEHIND_THE_WALL, process.execPath, "-e", lines];
+function behindTheWall(lines: string, wall = BEHIND_THE_WALL): number | NodeJS.Signals | null {
+  const [start = "", ...words] = [...wall, process.execPath, "-e", lines];
   // Without the guard of these tests, which the programs of a test get with its environment: it would stop the try before the wall sees it.
   const env = { PATH: process.env.PATH ?? "" };
   const { status, signal } = spawnSync(start, words, { env, timeout: 60_000, stdio: "ignore" });
@@ -48,6 +50,22 @@ it("the wall sees whoever tries to leave: a connection, a packet and the questio
   expect(behindTheWall(child)).toBe(1);
   const here = `require("node:net").createServer().listen(0, "127.0.0.1", function () { this.close(); })`;
   expect(behindTheWall(here)).toBe(0);
+});
+
+it("the wall sees whoever opens the memory of another assistant or asks at the port of a gateway that runs already", () => {
+  // stands in: the folder of another assistant. The real ones stand in the same rule and are opened by nobody here.
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "of-another-")));
+  onTestFinished(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, "memory.md"), "x");
+  const reads = `require("node:fs").readFileSync(${JSON.stringify(join(folder, "memory.md"))})`;
+  const lists = `require("node:fs").readdirSync(${JSON.stringify(folder)})`;
+  const writes = `require("node:fs").writeFileSync(${JSON.stringify(join(folder, "new"))}, "")`;
+  for (const lines of [reads, lists, writes]) {
+    expect(behindTheWall(lines), lines).toBe(0);
+    expect(behindTheWall(lines, wallAround([folder])), lines).toBe("SIGKILL");
+  }
+  const asks = `require("node:net").connect(7421, "127.0.0.1").on("error", () => {})`;
+  expect(behindTheWall(asks)).toBe("SIGKILL");
 });
 
 let phone: DaemonPhone;
