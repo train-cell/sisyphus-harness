@@ -1,6 +1,7 @@
 /**
  * The `mcp.*` methods: the owner signs in at a server of tools, and a run speaks with it through the kernel, which has the token
  * (methods/tool_servers.rs, decision 0002 "A server of tools with a sign-in"). A token goes in with `mcp.sign_in` and no method gives one out.
+ * A server can want a key instead: then the owner has named a stored one in `config/mcp.json`, and the kernel adds it in the same way.
  */
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
 import {
@@ -85,6 +86,14 @@ export interface SignedOut {
 
 const signedOut = object<SignedOut>({ server: str, was_signed_in: bool });
 
+/** The name of a stored key and its header, as they stand in the file of the owner. Without a header: `Authorization: Bearer`. */
+export interface NamedKey {
+  readonly name: string;
+  readonly header?: string;
+}
+
+const namedKey = object<NamedKey>({ name: str, header: optional(str) });
+
 export interface ServerMessage {
   readonly run_id: string;
   readonly server: string;
@@ -95,6 +104,8 @@ export interface ServerMessage {
   readonly headers?: readonly ProviderHeader[];
   /** JSON for `POST`, and else nothing. */
   readonly body?: string;
+  /** The key about which the person was asked. The kernel sends nothing when their file says anything else. Without it: the sign-in. */
+  readonly key?: NamedKey;
 }
 
 const serverMessage = object<ServerMessage>({
@@ -104,6 +115,7 @@ const serverMessage = object<ServerMessage>({
   way: str,
   headers: optional(list(providerHeader)),
   body: optional(str),
+  key: optional(namedKey),
 });
 
 export interface ServerPiece {

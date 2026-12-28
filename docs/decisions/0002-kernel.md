@@ -705,6 +705,12 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
   does not hear it. A key that is not stored, or that a program would have to print, stops the request before anybody is asked.
 - **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
   no place from the model.
+- **A key instead of a sign-in** (D212). Many servers want a key. The owner names a stored one and its header for one server in `config/mcp.json`
+  (`"key": {"name", "header"}`), and the kernel reads that file itself, again for each message. The run says about which key its person was asked
+  (`key` of `mcp.open_request`). When the name of the server, its whole address, the key and the header are not what stands in the file now, the answer
+  is `ERR_DENIED`, and it does not say what stands there. No key with this name: `ERR_SECRET_MISSING`. Both come before anything is sent, and a server
+  of a project can name no key, because its file is not looked at. The header is any plain one that has no other meaning, and without one it is
+  `Authorization: Bearer`. Everything else is as for a token. A key that a program prints goes along too, but none starts where nobody sits.
 - `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
   tokens are in the store of the keys. They are taken out of every text like a stored key. The store of the system is one for all homes of a person, and
   a sign-in counts only in the home whose list has it.

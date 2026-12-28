@@ -1,22 +1,27 @@
 //! `mcp.*`: the sign-in of the owner at a server of tools, and the messages of a run to such a server (plan M8.2, Appendix B "Brokered use").
-//! The tokens go in and never come out: a run names the server and its address, and the kernel sends the message with the token.
+//! The tokens go in and never come out: a run names the server and its address, and the kernel sends the message with the token. In the same way
+//! it adds a stored key that the owner has named for a server in `config/mcp.json`.
 
-use super::provider::{lease, read_flight};
+use super::provider::{lease, read_flight, store_with};
 use super::trust::{Judge, open_run};
 use super::{Context, decode, guarded::once};
 use crate::errors::KernelError;
 use crate::provider::transport::Http;
 use crate::provider::{Flights, company};
 use crate::secret_place::SecretPlace;
+use crate::server_file::{AddressKey, NamedKey, key_for};
 use harness_protocol::brand;
 use harness_trust::rules::Verdict;
 use harness_trust::secrets::broker::{
     Event, NewSignIn, Sealed, ServerRequest, SignedIn, Transport, Way, is_server_name,
+    send_with_key,
 };
+use harness_trust::secrets::{SecretStatus, SecretStore};
 use harness_trust::{Code, TrustError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::Arc;
 
 /// Only an address on this computer begins like this. The door takes no other one without encryption.
 const OPEN: &str = "http://";
@@ -77,6 +82,9 @@ struct Message {
     headers: Vec<Header>,
     #[serde(default)]
     body: String,
+    /// The key about which the person was asked. Without it the message goes with a sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<NamedKey>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,7 +128,27 @@ fn target_of(address: &str) -> String {
     format!("{host}:80")
 }
 
-/// `mcp.open_request`: one message of a run to a server at which the owner has signed in. The answer waits for `mcp.read_answer`.
+/// The key that goes with the messages of this run to a server, and the store that has it. Nothing was sent yet when there is none.
+fn keyed(
+    context: &Context<'_>,
+    judge: &Judge,
+    at: (&str, &str),
+    asked: &NamedKey,
+) -> Result<(AddressKey, Arc<dyn SecretStore>), KernelError> {
+    let key = key_for(context.app.home.root(), at, asked)?;
+    let secrets = &context.app.trust.secrets;
+    let is_there = secrets.open_for(&key.name)?.status(&key.name)? == SecretStatus::Present
+        || secrets.has_command(&key.name)?;
+    if !is_there {
+        let why = format!("the key {} is not stored", key.name.as_str());
+        return Err(TrustError::new(Code::SecretMissing, why).into());
+    }
+    let store = store_with(context, &judge.run, &key.name)?;
+    Ok((key, store))
+}
+
+/// `mcp.open_request`: one message of a run to a server at which the owner has signed in, or for which they have named a key. The answer waits
+/// for `mcp.read_answer`.
 pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let lease = lease(context)?;
     let wish: Message = decode(params)?;
@@ -154,6 +182,15 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "DELETE" => Way::Delete,
         _ => return Err(denied("a message goes with GET, POST or DELETE")),
     };
+    let key = match &wish.key {
+        None => None,
+        Some(asked) => Some(keyed(
+            context,
+            &judge,
+            (&wish.server, &wish.resource),
+            asked,
+        )?),
+    };
     let request = ServerRequest {
         server: wish.server,
         resource: wish.resource,
@@ -171,8 +208,11 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let http = company::way_to(brand::COMMAND, &request.resource, app.home.root(), secrets)?;
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let label = request.server.clone();
-    let own = std::sync::Arc::clone(app);
+    let own = Arc::clone(app);
     let id = Flights::begin_message(app, whose, &label, http, move |http, show| {
+        if let Some((AddressKey { name, header }, store)) = &key {
+            return send_with_key(store.as_ref(), &request, (name, header), http, show);
+        }
         let now_ms = own.ledger.now_ms();
         let ways = Ways {
             server: http,
