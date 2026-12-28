@@ -31,13 +31,14 @@ import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/wa
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { outsideTools } from "../work/browser.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
+import { askFolder, testCommandAllowed } from "../work/folders.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -124,6 +125,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
+  // A folder whose MCP servers or test command act is asked once here, at a terminal. Nothing below asks again.
+  await askFolder(kernel.appHome, found.ref.root, setup, io, (text) =>
+    output.note(look.quiet(`· ${text}`)),
+  );
   const { goal: words, from } = await spelledOut(
     typed,
     { name: "project", root: found.ref.root, setup },
@@ -240,7 +245,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const wider = EFFORTS[preference].widerChecks;
   const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
     if (isUnchecked) return checksFor(mode, [], null);
-    const tests = await testCommandOf(root);
+    const tests = await testCommandAllowed(kernel.appHome, root);
     if (until !== null) return untilChecks(named, until, tests);
     if (before !== null && named.length === 0 && mode === modeIn(before))
       return before.contract.acceptance_checks;

@@ -73,6 +73,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks` | the hooks that are here, and which of them run |
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
+| `folders` | the folders whose MCP servers or test command act, and the answer that you gave for their exact files |
+| `folders withdraw FOLDER` | takes that answer back, so that the next run there asks again |
 | `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
 | `plugin add FOLDER --license TEXT` | shows what a plugin of somebody else may do, asks, and puts it into the store as a candidate. It is not in use then |
 | `plugin look PLACE [NAME]` | shows what a folder with plugins of somebody else holds, only read ([HUB.md](HUB.md)): what each may do, and what you should know first |
@@ -259,6 +261,8 @@ sisyphus deny 8F3A-01BC
 Only what you type after a question answers it. What was typed before is thrown away.
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+**A folder that brings things that act.** A project can name MCP servers (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`) and a test command of its own: the `test` script of `package.json`, a `test:` target of a Makefile, `pytest`, `cargo test` or `go test`. Such a folder is asked about once, at a terminal, when you run a task in it. The question lists what runs, and you answer `yes, for these exact files` or `no, work without them`. A yes counts while those files stay as they were; a change of one of them asks again. Without a terminal and without an answer, the servers and the test command of that folder are not used, and the run says so. A yes does not replace the question that a server asks when it starts. `folders` lists the answers, and `folders withdraw FOLDER` takes one back. The answer covers the files, not the code they start: `cargo test` and `go test` run the project's own code, which a digest of `Cargo.toml` or `go.mod` does not cover.
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
