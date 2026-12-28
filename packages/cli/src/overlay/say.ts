@@ -1,10 +1,11 @@
 /** What every command of the overlay does with the answers of the engine: it says them in the language of the person. */
 import { visible } from "@harness/tools/text";
 import type { Invocation } from "../command.ts";
-import { Interrupted } from "../errors.ts";
+import { Interrupted, NotAvailable } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
 import { type Words, wordsIn } from "../history/words.ts";
 import { type Look, wrapped } from "../show/look.ts";
+import { hasCheckout } from "../trials/checkout.ts";
 import { type Note, OverlayRefused, overlaySays } from "./engine.ts";
 import { type OverlayWords, overlayWords } from "./words.ts";
 
@@ -14,6 +15,11 @@ export const wordsFor = ({ io }: Invocation): OverlayWords => overlayWords(langu
 /** What a person hears who does not answer a question with yes. */
 export const answersFor = ({ io }: Invocation): Words => wordsIn(languageOf(io.env));
 
+/** The branches and the scan of an export are in a git checkout of the harness, and an installed program is none. */
+export function needsCheckout(words: OverlayWords, root?: string): void {
+  if (!hasCheckout(root)) throw new NotAvailable(words.noCheckout);
+}
+
 /** What the engine refuses is said in the language of the person, with the names that it is about. */
 export async function asked<T>(
   invocation: Invocation,
@@ -21,6 +27,7 @@ export async function asked<T>(
   command: string,
   ...wish: readonly string[]
 ): Promise<T> {
+  needsCheckout(words);
   const { output, look } = invocation;
   const tells = (step: string) => {
     const said = words.steps[step];

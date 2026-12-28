@@ -62,7 +62,9 @@ def test_the_studio_opens_from_the_installed_program(computer: Computer) -> None
         assert len(assets) >= 2, page
         for asset in assets:
             with urllib.request.urlopen(f"{address}{asset}", timeout=30) as answer:
-                assert answer.status == 200 and len(answer.read()) > 1000
+                sent = answer.read()
+            built = (computer.version / "apps" / "web" / "dist" / asset.lstrip("/")).read_bytes()
+            assert answer.status == 200 and sent and sent == built, asset
     finally:
         server.send_signal(signal.SIGINT)
         out, err = server.communicate(timeout=60)
@@ -97,13 +99,16 @@ def test_the_voice_program_of_the_installation_answers_a_status_request(
     status starts no model, so it answers on a home without any: the sidecar of the installation
     works, and says what is missing (M8.1 row 10)."""
     request = json.dumps({"id": "1", "op": "status"}) + "\n"
+    # The kernel has made the home before anybody asks for the voice.
+    home = tmp_path / "voice"
+    home.mkdir(mode=0o700)
     done = subprocess.run(
         [
             str(computer.version / ".venv" / "bin" / "python"),
             "-m",
             "harness_voice",
             "--app-home",
-            str(tmp_path / "voice"),
+            str(home),
         ],
         input=request,
         capture_output=True,
@@ -122,8 +127,9 @@ def test_the_voice_program_of_the_installation_answers_a_status_request(
 def test_an_installed_program_says_it_has_no_checkout_before_it_asks_the_kernel(
     computer: Computer, tmp_path: Path
 ) -> None:
-    """`core` and `bundle` need the git checkout of the program. Without one they stop at once with
-    the reason, and the kernel is not asked: its home here has no kernel at all (M8.1-R38)."""
+    """`core`, `bundle` and `overlay` need the git checkout of the program. Without one they stop at
+    once with the reason, and the kernel is not asked: its home here has no kernel at all
+    (M8.1-R38)."""
     home = tmp_path / "home"
     asked = {
         "core": [
@@ -138,6 +144,7 @@ def test_an_installed_program_says_it_has_no_checkout_before_it_asks_the_kernel(
             "w.json",
         ],
         "bundle": ["bundle", "--candidate", "c"],
+        "overlay": ["overlay", "status", "--checkout", str(computer.version)],
     }
     for command, words in asked.items():
         done = python_of(computer, "-m", "harness_evolve", *words, "--app-home", str(home))
@@ -230,6 +237,28 @@ print(json.dumps({"asked": len(asked), "missing": missing}))
     assert done.returncode == 0, done.stderr
     said = json.loads(done.stdout)
     assert said["asked"] > 50 and said["missing"] == {}
+
+
+def test_every_part_of_the_installed_python_can_be_loaded(computer: Computer) -> None:
+    """An `import` that is there in the checkout alone breaks the program at its first line, and the
+    name of its package can be right all the same."""
+    script = """
+import importlib, json, pathlib, sys
+root = pathlib.Path("python").resolve()
+broken, loaded = {}, 0
+for path in sorted(root.rglob("*.py")):
+    name = ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
+    try:
+        importlib.import_module(name)
+        loaded += 1
+    except Exception as problem:
+        broken[name] = f"{type(problem).__name__}: {problem}"
+print(json.dumps({"loaded": loaded, "broken": broken}))
+"""
+    done = python_of(computer, "-c", f"import os; os.chdir({str(computer.version)!r})\n{script}")
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout.splitlines()[-1])
+    assert said["loaded"] > 200 and said["broken"] == {}, said
 
 
 def python_of(computer: Computer, *words: str) -> subprocess.CompletedProcess[str]:

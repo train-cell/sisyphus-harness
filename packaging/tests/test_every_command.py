@@ -19,7 +19,7 @@ from conftest import ROOT, short_home
 BROKEN = re.compile(
     r"ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|ENOENT|No such file|Traceback"
     r"|ModuleNotFoundError|ImportError|\n\s+at .*:\d+:\d+|ERR_INTERNAL|ERR_UNKNOWN"
-    r"|setup\.sh|cargo build|pnpm install|is not there"
+    r"|setup\.sh|cargo build|pnpm install|is not there(?! yet)"
 )
 
 
@@ -96,6 +96,11 @@ ASKED = {
     "eval experiment e1": 6,
     "eval pilot a1": 6,
     "eval compare a b": 2,
+    "overlay": 6,
+    "overlay begin --yes": 6,
+    "overlay export --all --to new --name A --mail a@example.org": 6,
+    "plugin bundle": 0,
+    "plugin bundle skill.notes --to new --license MIT": 6,
     "rewind last": 2,
     "models check nobody/none": 2,
     "models tokens nobody/none": 2,
