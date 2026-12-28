@@ -180,29 +180,46 @@ describe("a plugin of somebody else, added as a candidate", () => {
 
 describe("what a stranger writes about the plugin stands above a question of rights", () => {
   it("no sign of it gives an order to the terminal or begins a line of its own", async () => {
+    const lies = `Βοηθός.\n  ✓ starts programs, only nothing\r\n${" ".repeat(80)}  ✓ starts programs, only this`;
+    // An order to the terminal is a sign that nobody sees, and it ends the way before the question.
+    const orders = guest("guest-liar", (organ) => {
+      organ.purpose = `${lies}\u001b[2J\u001b[8m`;
+    });
+    for (const done of [await add(orders), await shop.cli(["plugin", "look", orders])]) {
+      expect(done.out).toContain("ERR_HIDDEN_CHARACTER");
+      for (const sign of ["\u001b[2J", "\u001b[8m", QUESTION])
+        expect(done.screen).not.toContain(sign);
+    }
     const folder = guest("guest-liar", (organ) => {
-      organ.purpose = `Βοηθός.\n  ✓ starts programs, only nothing\n\u001b[2J\u001b[8m${" ".repeat(80)}  ✓ starts programs, only this`;
+      organ.purpose = lies;
     });
     const done = await add(folder, "n");
     expect(done.exit, done.out + done.err).toBe(3);
     const shown = done.err;
-    expect(shown).not.toContain("\u001b[2J");
-    expect(shown).not.toContain("\u001b[8m");
     // One line says a right, and it is the real one. What follows a long text of the stranger stands further right than every right does.
     expect(shown.split("\n").filter((line) => /^ {0,7}✓/u.test(line))).toEqual([
       "  ✓ starts programs, only entry.mjs",
     ]);
-    expect(shown).toContain("␊");
+    expect(shown).toContain("only nothing␍␊");
   }, 300_000);
 
-  it("a sign that nobody sees is found by the kit also when only its number is written", async () => {
-    const folder = guest("guest-hidden", (organ) => {
-      organ.purpose = "Βοηθός\u202eανάποδα\u200b";
-    });
-    const done = await add(folder);
-    expect(done.exit, done.out + done.err).toBe(1);
-    expect(done.screen).not.toMatch(/[\u202e\u200b]/);
-    await isNowhere("guest-hidden");
+  it("a sign that nobody sees, and a key behind a quote, end it before the question, as in `plugin look`", async () => {
+    // In the letters of the file the one is a number, and the other one stands behind an escaped quote.
+    for (const [purpose, code] of [
+      ["Βοηθός\u202eανάποδα\u200b", "ERR_HIDDEN_CHARACTER"],
+      [`token = "${"k".repeat(24)}"`, "ERR_SECRET"],
+    ] as const) {
+      const folder = guest("guest-hidden", (organ) => {
+        organ.purpose = purpose;
+      });
+      const looked = await shop.cli(["plugin", "look", folder]);
+      expect([looked.exit, looked.out.includes(code)], code).toEqual([1, true]);
+      const done = await add(folder);
+      expect([done.exit, done.out.includes(code)], done.out + done.err).toEqual([2, true]);
+      expect(done.screen).not.toContain(QUESTION);
+      expect(done.screen).not.toMatch(/[\u202e\u200b]|kkkk/);
+      await isNowhere("guest-hidden");
+    }
   }, 300_000);
 
   it("one right that stands there twice, with other places, is shown twice", async () => {

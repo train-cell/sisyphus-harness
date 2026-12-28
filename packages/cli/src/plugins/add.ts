@@ -39,6 +39,7 @@ import { candidateOf, openChange, proposeAddition } from "./add-gate.ts";
 import { type AddWords, addWords, grantText, shownText } from "./add-words.ts";
 import { chosenIn, namesLike, whyNoPlace } from "./hub.ts";
 import { concernText, hubWords, numberLines } from "./hub-words.ts";
+import { withoutOrders } from "./repeat.ts";
 import { inTheStore, referenceOf, type Standing, standingIn } from "./standing.ts";
 import { takeText, textIn } from "./texts.ts";
 import {
@@ -118,7 +119,8 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
     const numbers = numberLines(hub, compared(chosen?.listed.evidence ?? null, conformance));
     if (!conformance.passed) {
       const failing = conformance.checks.filter((check) => !check.ok);
-      output.result({ refused: "ERR_KIT", organ_id: manifest.organ_id, failing }, () =>
+      const facts = { refused: "ERR_KIT", organ_id: manifest.organ_id, failing };
+      output.result(withoutOrders(facts), () =>
         [
           look.warn(words.refused("ERR_KIT", `${manifest.organ_id} does not pass the kit`)),
           ...failing.map((check) => words.failing(check.id, everySignInALine(check.detail))),

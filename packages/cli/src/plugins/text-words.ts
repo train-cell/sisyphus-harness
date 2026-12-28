@@ -23,6 +23,9 @@ const EN = {
       `it cannot come: the name of your ${path} counts as the same name, and with two of them neither could be called`,
     model: (path: string) => `you have a profile for this model already: ${path}`,
   },
+  /** A copy among the person's own files that a hub has taken back, or one of their own with that name. */
+  withdrawnCopy: (path: string, isThisOne: boolean) =>
+    `! ${path}, among your own files, ${isThisOne ? "is one that" : "has the name of one that"} this hub has withdrawn. It stays until you remove ${path} from the folder of the harness.`,
   files: "Files:",
   itsWords: "What it says, in the words of whoever wrote it:",
   more: (folder: string) =>
@@ -68,6 +71,8 @@ const EL: typeof EN = {
       `δεν μπορεί να μπει: το όνομα του δικού σου ${path} μετράει ως το ίδιο, και με δύο τέτοια δεν θα καλούσες κανένα`,
     model: (path) => `έχεις ήδη προφίλ για αυτό το μοντέλο: ${path}`,
   },
+  withdrawnCopy: (path, isThisOne) =>
+    `! Το ${path}, στα δικά σου αρχεία, ${isThisOne ? "είναι κάτι που" : "έχει το όνομα ενός που"} αυτή η συλλογή απέσυρε. Μένει ώσπου να σβήσεις το ${path} από τον φάκελο του προγράμματος.`,
   files: "Αρχεία:",
   itsWords: "Τι λέει, με τα λόγια αυτού που το έγραψε:",
   more: (folder) =>

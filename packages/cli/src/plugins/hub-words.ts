@@ -15,6 +15,7 @@ import type {
 import { BRAND } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 import { aFact } from "./add-words.ts";
+import { repeatIn } from "./repeat.ts";
 
 const run = BRAND.command;
 
@@ -99,6 +100,7 @@ const STEPS: Readonly<Record<LookStep, Both>> = {
 };
 
 const EN = {
+  said: repeatIn("en"),
   concern: (code: keyof typeof CONCERNS) => CONCERNS[code][0],
   how: (how: How) => HOW[how][0],
   number: (name: Compared["name"]) => NUMBERS[name][0],
@@ -123,8 +125,8 @@ const EN = {
   numbersHead: "What the kit has counted here, with its own cases:",
   compared: (what: string, here: number, claimed: number | null) =>
     `${what}: ${here}${claimed === null ? "" : claimed === here ? `, as claimed` : `, and ${claimed} were CLAIMED`}`,
-  ends: (step: string, code: string, detail: string) => `✗ ${step} (${code}): ${detail}`,
-  whyWithdrawn: (why: string) => `the hub says why: ${why}`,
+  ends: (step: string, code: string, detail: string) => `✗ ${step} (${code}): ${EN.said(detail)}`,
+  whyWithdrawn: (why: string) => `the hub says why: ${EN.said(why)}`,
   standing: {
     new: "not in use here",
     away: "in your archive",
@@ -146,12 +148,13 @@ const EN = {
   lookNext: `Look at one of them: ${run} plugin look PLACE NAME`,
   addNext: (id: string) => `Add it, after a question: ${run} plugin add PLACE ${id}`,
   addFolder: `Add it, after a question: ${run} plugin add FOLDER --license TEXT`,
-  refused: (code: string, detail: string) => `${code}: ${detail}.`,
+  refused: (code: string, detail: string) => `${code}: ${EN.said(detail)}.`,
   needsName: `This folder has an index (hub.json), so it is a place with plugins and no plugin itself. \`${run} plugin look PLACE\` shows them, and \`${run} plugin add PLACE NAME\` adds one. Nothing is stored.`,
   address: `This is an address, and nothing is fetched from the net here. Get the folder yourself with \`git clone ADDRESS FOLDER\`, then look at it with \`${run} plugin look FOLDER\`. Nothing is stored.`,
 };
 
 const EL: typeof EN = {
+  said: repeatIn("el"),
   concern: (code) => CONCERNS[code][1],
   how: (how) => HOW[how][1],
   number: (name) => NUMBERS[name][1],
@@ -175,8 +178,8 @@ const EL: typeof EN = {
   numbersHead: "Τι μετρήθηκε εδώ, με τις δικές του δοκιμές:",
   compared: (what, here, claimed) =>
     `${what}: ${here}${claimed === null ? "" : claimed === here ? ", όπως δηλώθηκε" : `, ενώ ΔΗΛΩΘΗΚΑΝ ${claimed}`}`,
-  ends: (step, code, detail) => `✗ ${step} (${code}): ${detail}`,
-  whyWithdrawn: (why) => `η συλλογή λέει γιατί: ${why}`,
+  ends: (step, code, detail) => `✗ ${step} (${code}): ${EL.said(detail)}`,
+  whyWithdrawn: (why) => `η συλλογή λέει γιατί: ${EL.said(why)}`,
   standing: {
     new: "δεν είναι σε χρήση εδώ",
     away: "είναι στο αρχείο σου",
@@ -198,7 +201,7 @@ const EL: typeof EN = {
   lookNext: `Δες ένα από αυτά: ${run} plugin look PLACE NAME`,
   addNext: (id) => `Πρόσθεσέ το, μετά από ερώτηση: ${run} plugin add PLACE ${id}`,
   addFolder: `Πρόσθεσέ το, μετά από ερώτηση: ${run} plugin add FOLDER --license TEXT`,
-  refused: (code, detail) => `${code}: ${detail}.`,
+  refused: (code, detail) => `${code}: ${EL.said(detail)}.`,
   needsName: `Αυτός ο φάκελος έχει κατάλογο (hub.json), άρα είναι μια θέση με πρόσθετα και όχι πρόσθετο. Το \`${run} plugin look PLACE\` τα δείχνει, και το \`${run} plugin add PLACE NAME\` προσθέτει ένα. Δεν αποθηκεύτηκε τίποτα.`,
   address: `Αυτό είναι διεύθυνση, και εδώ δεν κατεβαίνει τίποτα από το δίκτυο. Κατέβασε τον φάκελο με \`git clone ADDRESS FOLDER\`, και δες τον με \`${run} plugin look FOLDER\`. Δεν αποθηκεύτηκε τίποτα.`,
 };

@@ -319,6 +319,10 @@ describe("a good plugin", () => {
       expect((await seen(first, ID)).value.plugins[0]?.standing).toBe("new");
       await comesIntoUse(first);
       expect((await seen(first, ID)).value.plugins[0]?.news?.step).toBe("same");
+      // What `plugin add` would refuse is not offered, and the reason stands in the place of the offer.
+      const mine = await look(first, ID);
+      expect([mine.exit, mine.out.includes("plugin add PLACE")]).toEqual([1, false]);
+      expect(inOne(mine.out)).toContain(`This very version of ${ID} is in use already`);
 
       // Another owner, more rights: the look says what is different, and the way of a renewal is closed.
       const other = next((organ) => {
@@ -328,7 +332,10 @@ describe("a good plugin", () => {
           { permission: "fs_read", scopes: ["."] },
         ];
       });
-      const shown = inOne((await look(other, ID)).out);
+      const looked = await look(other, ID);
+      expect([looked.exit, looked.out.includes("plugin add PLACE")]).toEqual([1, false]);
+      const shown = inOne(looked.out);
+      expect(shown).toContain(`put the old one away with \`sisyphus plugin off ${ID}\``);
       expect(shown).toContain("in use here with version 0.1.0: this one is newer");
       expect(shown).toContain("* its owner is somebody-else, and it was owner");
       expect(shown).toContain("+ it asks also for this: reads files, in your project");
@@ -350,7 +357,10 @@ describe("a good plugin", () => {
       });
       expect(inOne((await add(older, ID, "n")).err)).toContain("this one is OLDER");
 
-      const shownAtSecond = await comesIntoUse(next(() => {}));
+      const second = next(() => {});
+      const offered = await look(second, ID);
+      expect([offered.exit, offered.out.includes(`plugin add PLACE ${ID}`)]).toEqual([0, true]);
+      const shownAtSecond = await comesIntoUse(second);
       expect(shownAtSecond).toContain("version: 0.2.0, in the place of 0.1.0");
 
       // The hub takes it back. That marks it here, and the person puts it away.
@@ -358,7 +368,9 @@ describe("a good plugin", () => {
       const back = writeIndex(newFolder(), [], [{ id: ID, version: "0.2.0", pin: null, why }]);
       const told = await seen(back);
       expect(told.value.withdrawn_in_use).toEqual([{ id: ID, version: "0.2.0", why }]);
-      expect(inOne((await look(back)).out)).toContain(`plugin off ${ID}`);
+      const taken = inOne((await look(back)).out);
+      expect(taken).toContain(`plugin off ${ID}`);
+      expect(taken).toContain(`the hub says why: ${why}`);
       expect(await changes.live(ID)).not.toBe(null);
 
       const off = await shop.cli(["plugin", "off", ID]);
@@ -366,6 +378,9 @@ describe("a good plugin", () => {
       expect(await inUse()).toEqual(before);
       // The archive keeps its versions, as the plan asks. No folder of a candidate and no try is left in the home.
       expect((await seen(first, ID)).value.plugins[0]?.standing).toBe("away");
+      const gone = await look(first, ID);
+      expect([gone.exit, gone.out.includes("plugin add PLACE")]).toEqual([1, false]);
+      expect(inOne(gone.out)).toContain(`plugin on ${ID}`);
       for (const name of ["candidates", "try"])
         expect(existsSync(join(shop.at.home, name))).toBe(false);
     },

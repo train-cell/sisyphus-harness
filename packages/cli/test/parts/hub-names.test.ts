@@ -135,11 +135,15 @@ describe("a skill of a place", () => {
   it(
     "is found by its Greek name in either form of its letters",
     async () => {
+      expect((await look(place, "skill.σημειώσεις".normalize("NFD"))).exit).toBe(0);
       const done = await take("skill.σημειώσεις".normalize("NFD"), GREEK_COPY, GREEK);
       expect(done.exit, done.out + done.err).toBe(0);
       expect(inOne(done.err)).toContain("Δεν το έχει κρίνει κανείς");
       expect(await ownSkills()).toContain("σημειώσεις");
-      expect((await look(place, "skill.σημειώσεις".normalize("NFD"))).exit).toBe(0);
+      // It is there now, so `plugin add` would refuse it, and the look does not offer it a second time.
+      const again = await look(place, "skill.σημειώσεις".normalize("NFD"));
+      expect([again.exit, /plugin add|A yes copies/.test(again.out)]).toEqual([1, false]);
+      expect(inOne(again.out)).toContain("you have this very one already");
     },
     LONG,
   );

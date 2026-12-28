@@ -3,17 +3,29 @@
  * of them among the person's own files, the way that `import home` goes (`copyItems`): it is a text, it holds no program and gets no right, so there
  * is nothing that the kit or the gate could judge. Nothing that the person has already is ever written over.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { copyItems, headOfSkill, type Item, itemOf, readOwn, sameName } from "@harness/importers";
+import {
+  copyItems,
+  headOfSkill,
+  type Item,
+  itemOf,
+  OWN,
+  readOwn,
+  sameName,
+} from "@harness/importers";
+import { OrganError, readFolder, sha256Of, versionDigest } from "@harness/organ-sdk";
 import {
   lookAtText,
   lookThroughTexts,
+  noteAbout,
   openPlace,
   type Place,
   type Room,
   type SeenText,
   SKILL_FILE,
   type Stopped,
+  tellable,
 } from "@harness/organ-sdk/hub";
 import { readProfiles } from "@harness/router";
 import { askYes } from "../ask.ts";
@@ -26,6 +38,7 @@ import { wrapped } from "../show/look.ts";
 import { everySignInALine, everySignInLines } from "../show/signs.ts";
 import { aFact } from "./add-words.ts";
 import { concernLines, type HubWords, hubWords } from "./hub-words.ts";
+import { withoutOrders } from "./repeat.ts";
 import { type TextWords, textWords } from "./text-words.ts";
 import { isKeptName } from "./version.ts";
 
@@ -136,6 +149,46 @@ function sameNamed(name: string, { to }: Item, { known, own }: Here): Other | nu
   return twin === undefined ? null : { is: "own", what: twin.folder };
 }
 
+/** Something of the person that this hub has taken back. `is_this_one`: its files are the withdrawn ones. Otherwise only its name is known. */
+export interface WithdrawnCopy {
+  readonly id: string;
+  /** Its place in the home. */
+  readonly at: string;
+  readonly is_this_one: boolean;
+  readonly why: string;
+}
+
+/** A copied text is in no store, so its own files say whether it is one that the hub does not want to have given any more. */
+export function copiesWithdrawn({ index }: Place, appHome: string): WithdrawnCopy[] {
+  const notes = index?.withdrawn ?? [];
+  const listed = [...(index?.skills ?? []), ...(index?.profiles ?? [])];
+  return [...new Set(notes.map(({ id }) => id))].flatMap((id): WithdrawnCopy[] => {
+    // The hub writes the name, and `skill...` would be the folder above.
+    const [, sort, name] = /^(skill|profile)\.([\p{L}\p{N}_][^/]*)$/su.exec(id) ?? [];
+    if (sort === undefined) return [];
+    const at = sort === "skill" ? `${OWN.skills}/${name}` : `${OWN.profiles}/${name}.json`;
+    if (!existsSync(join(appHome, at))) return [];
+    const sha256 = digestOf(sort, join(appHome, at));
+    const note = noteAbout(notes, id, null, sha256);
+    if (note === null) return [];
+    const isListed = listed.some((one) => one.id === id && one.sha256 === sha256);
+    return [{ id, at, is_this_one: note.pin !== null || isListed, why: note.why }];
+  });
+}
+
+/** The digest that an index has of such a text, or null when it cannot be one of a hub. */
+function digestOf(sort: string, place: string): string | null {
+  try {
+    if (sort === "profile") return sha256Of(readFileSync(place));
+    return versionDigest(readFolder(place, new Set()));
+  } catch (error) {
+    // intentionally ignored: whatever a hub would refuse did not come from one, and its name is still told
+    if (error instanceof OrganError || (error as { code?: unknown }).code !== undefined)
+      return null;
+    throw error;
+  }
+}
+
 /** For a program. As with a plugin, what the index says stands under `claimed`. */
 export function textFacts({ seen, item, stopped, description, asksFor, other }: FoundText) {
   const { sort, listed, concerns } = seen;
@@ -143,7 +196,7 @@ export function textFacts({ seen, item, stopped, description, asksFor, other }: 
     ...{ id: listed.id, sort, claimed: listed, stopped, concerns },
     ...{ state: item?.state ?? null, to: item?.to ?? null, in_its_place: other },
     ...(seen.sort === "skill"
-      ? { description, asks_for: asksFor, files: seen.files.map(({ path }) => path) }
+      ? { description, asks_for: asksFor, files: seen.files.map(({ path }) => tellable(path)) }
       : { model_id: seen.profile?.model_id, model_version: seen.profile?.model_version }),
   };
 }
@@ -157,7 +210,7 @@ export function shortText(
   const { seen, stopped } = found;
   return [
     everySignInALine(headOf(own, seen)),
-    ...aboutIt(own, found, width),
+    ...aboutIt(hub, own, found, width),
     ...(stopped === null
       ? []
       : [aFact(hub.ends(hub.step(stopped.step), stopped.code, stopped.detail), width)]),
@@ -173,10 +226,10 @@ function wholeText(hub: HubWords, own: TextWords, found: FoundText, width: numbe
   if (stopped !== null || item === null) return shortText({ hub, own }, found, width);
   return [
     everySignInALine(headOf(own, seen)),
-    ...aboutIt(own, found, width),
+    ...aboutIt(hub, own, found, width),
     own.files,
     ...(seen.sort === "skill"
-      ? seen.files.map(({ path }) => aFact(`${seen.listed.folder}/${path}`, width))
+      ? seen.files.map(({ path }) => aFact(`${seen.listed.folder}/${tellable(path)}`, width))
       : [aFact(seen.listed.file, width)]),
     "",
     ...(seen.concerns.length === 0
@@ -184,22 +237,26 @@ function wholeText(hub: HubWords, own: TextWords, found: FoundText, width: numbe
       : [hub.concernsHead, ...concernLines(hub, seen.concerns, width), own.concernsEnd]),
     "",
     seen.sort === "skill" ? own.noTrial(seen.listed.id.slice("skill.".length)) : own.unproven,
-    ...(found.other === null ? [everySignInALine(own.goesTo(item.to))] : []),
+    ...(isFree(found) ? [everySignInALine(own.goesTo(item.to))] : []),
   ];
 }
+
+/** Whether a yes would copy it: nothing is ever written over what is there. */
+const isFree = ({ stopped, item, other }: FoundText): boolean =>
+  stopped === null && item?.state === "new" && other === null;
 
 const headOf = (own: TextWords, { sort, listed }: SeenText): string =>
   sort === "skill" && "license" in listed
     ? `${listed.id} · ${own.skill} · ${listed.license}`
     : `${listed.id} · ${own.profile}`;
 
-const aboutIt = (own: TextWords, found: FoundText, width: number): string[] =>
+const aboutIt = (hub: HubWords, own: TextWords, found: FoundText, width: number): string[] =>
   [
-    found.description,
+    hub.said(found.description),
     ...(found.seen.sort === "profile"
       ? [own.model(found.seen.listed.model_id, found.seen.listed.model_version)]
       : []),
-    found.asksFor === "" ? "" : own.asksFor(found.asksFor),
+    found.asksFor === "" ? "" : own.asksFor(hub.said(found.asksFor)),
     found.isOnlyByName ? own.onlyByName : "",
     found.item === null || found.other !== null ? "" : own.state[found.item.state],
     found.other === null ? "" : own.other[found.other.is](found.other.what),
@@ -237,8 +294,8 @@ function itsWords(own: TextWords, place: string, seen: SeenText, width: number):
 /** `plugin look PLACE NAME` for a text. */
 export function lookAtOne({ io, output, look }: Invocation, found: FoundText): ExitCode {
   const [hub, own] = [hubWords(languageOf(io.env)), textWords(languageOf(io.env))];
-  const canCome = found.stopped === null && found.other === null;
-  output.result(textFacts(found), () =>
+  const canCome = isFree(found);
+  output.result(withoutOrders(textFacts(found)), () =>
     [
       ...[hub.onlyRead, "", ...wholeText(hub, own, found, look.width)],
       ...(canCome ? ["", own.addNext(found.seen.listed.id)] : []),

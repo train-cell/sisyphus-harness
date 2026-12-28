@@ -27,9 +27,18 @@ import { everySignInALine } from "../show/signs.ts";
 import { ROOT } from "../trials/python.ts";
 import { type AddWords, addWords, aFact, factLines, grantText, rightLines } from "./add-words.ts";
 import { concernLines, concernText, type HubWords, hubWords } from "./hub-words.ts";
+import { withoutOrders } from "./repeat.ts";
 import { type InTheStore, inTheStore, type Standing, standingIn } from "./standing.ts";
 import { textWords } from "./text-words.ts";
-import { type FoundText, lookAtOne, shortText, textFacts, textIn, textsIn } from "./texts.ts";
+import {
+  copiesWithdrawn,
+  type FoundText,
+  lookAtOne,
+  shortText,
+  textFacts,
+  textIn,
+  textsIn,
+} from "./texts.ts";
 import { isFolder, isKeptName } from "./version.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -72,14 +81,17 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
   const found: Found[] = [];
   for (const one of seen) found.push({ seen: one, standing: await standsAs(system, one) });
   const used = await usedAndWithdrawn(system, place);
+  const copies = copiesWithdrawn(place, kernel.appHome);
   const isOne = name !== undefined || place.index === null;
 
   output.result(
     {
       place: folder,
       has_index: place.index !== null,
-      ...{ concerns: place.concerns, plugins: found.map(factsOf), withdrawn_in_use: used },
-      texts: texts.map(textFacts),
+      ...withoutOrders({
+        ...{ concerns: place.concerns, plugins: found.map(factsOf), withdrawn_in_use: used },
+        ...{ texts: texts.map(textFacts), withdrawn_copies: copies },
+      }),
     },
     () =>
       [
@@ -95,12 +107,19 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
             : shortLines(words, adding, one, look.width)),
         ]),
         ...texts.flatMap((text) => ["", ...shortText({ hub: words, own }, text, look.width)]),
-        ...(used.length === 0 ? [] : [""]),
-        ...used.map(({ id, version }) => look.warn(words.usedAndWithdrawn(id, version))),
+        ...(used.length + copies.length === 0 ? [] : [""]),
+        ...used.flatMap(({ id, version, why }) => [
+          look.warn(words.usedAndWithdrawn(id, version)),
+          aFact(words.whyWithdrawn(why), look.width),
+        ]),
+        ...copies.flatMap(({ at, is_this_one, why }) => [
+          look.warn(everySignInALine(own.withdrawnCopy(at, is_this_one))),
+          aFact(words.whyWithdrawn(why), look.width),
+        ]),
         ...(isOne ? [] : ["", words.noProof, words.lookNext]),
       ].join("\n"),
   );
-  return isOne && !found.every(canCome) ? EXIT.failedCheck : EXIT.success;
+  return isOne && !found.every((one) => canCome(adding, one)) ? EXIT.failedCheck : EXIT.success;
 
   async function standsAs(at: System, { plugin }: Seen): Promise<Found["standing"]> {
     if (plugin === null) return null;
@@ -134,9 +153,22 @@ interface Found {
   readonly standing: Standing | { readonly is: "kept" } | null;
 }
 
-/** Whether `plugin add` would get as far as the kit with it. A plugin in the archive comes back in another way, and its line says so. */
-const canCome = ({ seen: { stopped }, standing }: Found): boolean =>
-  stopped === null && standing?.is !== "kept" && standing?.is !== "taken";
+/** Whether `plugin add` would get as far as the kit with it. */
+const canCome = (adding: AddWords, found: Found): boolean =>
+  found.seen.stopped === null && whyNoPlaceHere(adding, found) === null;
+
+/** What `plugin add` would say in the place of its question, or null. The line about its name says it already for one that belongs to the harness. */
+function whyNoPlaceHere(adding: AddWords, { seen: { plugin }, standing }: Found): string | null {
+  if (plugin === null || standing === null || standing.is === "new") return null;
+  const { organ_id } = plugin.manifest;
+  if (standing.is === "away") return adding.away(organ_id, standing.byOwner);
+  if (standing.is === "damaged") return adding.damaged(organ_id);
+  if (standing.is !== "live") return "";
+  const { step, differs } = newsOf(standing, plugin);
+  if (differs.others.length + differs.more.length + differs.gone.length > 0)
+    return `${adding.otherRights(organ_id).replace(/:$/u, ".")} ${adding.wayOut(organ_id)}`;
+  return step === "same" ? adding.same(organ_id) : null;
+}
 
 /** For a program. What the index says stands under `claimed`, and everything beside it was read here. */
 function factsOf({ seen, standing }: Found) {
@@ -188,6 +220,7 @@ function wholeLines(words: HubWords, adding: AddWords, found: Found, width: numb
       ...(plugin === null ? [] : ["", ...concernText(words, concerns, width)]),
     ];
   const { manifest, pin } = plugin;
+  const why = whyNoPlaceHere(adding, found);
   return [
     adding.new(manifest.organ_id),
     ...factLines(adding, { manifest, pin, license: listed?.license ?? "–", live: null, width }),
@@ -198,9 +231,11 @@ function wholeLines(words: HubWords, adding: AddWords, found: Found, width: numb
     "",
     ...concernText(words, concerns, width),
     "",
-    ...(canCome(found)
+    ...(why === null
       ? [listed === null ? words.addFolder : words.addNext(manifest.organ_id)]
-      : []),
+      : why === ""
+        ? []
+        : [why]),
   ];
 }
 
