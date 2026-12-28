@@ -114,16 +114,20 @@ class Trial:
 
     def check(self, tells: Callable[[str], None]) -> tuple[str, ...]:
         """Raises with the names of what failed. The folder stays then, for the person to look.
-        A green check may leave a program running that it started. Nothing proves that it is ours
-        when nobody can read its environment, so it is not ended: its number is returned, for the
-        answer to name. Its working folder stands in the folder of this update."""
-        for name, words, limit_s in STEPS:
-            tells(name)
-            code, why = self._runs(name, words, limit_s)
-            if code is not None:
-                raise Refused(code, name, str(self.folder), *why, *self._failed(name))
-        standing = find_marked(process_table(), self.name).suspected
-        return tuple(str(one.pid) for one in standing)
+        A check may leave a program running that it started. With the home of this update in its
+        environment, as a kernel has it, it is ours and is ended, whatever the check has said.
+        Nothing proves that when nobody can read its environment, so such a one is not ended: its
+        number is returned, for the answer to name. Its working folder stands in our folder."""
+        try:
+            for name, words, limit_s in STEPS:
+                tells(name)
+                code, why = self._runs(name, words, limit_s)
+                if code is not None:
+                    raise Refused(code, name, str(self.folder), *why, *self._failed(name))
+        finally:
+            stop_recorded([], self.name, _GRACE_S)
+        there = find_marked(process_table(), self.name)
+        return tuple(str(one.pid) for one in (*there.ours, *there.suspected))
 
     def _runs(
         self, name: str, words: tuple[str, ...], limit_s: float
