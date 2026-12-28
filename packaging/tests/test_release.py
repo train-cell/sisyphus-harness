@@ -18,7 +18,15 @@ import sign
 from archive import private_copy
 from conftest_archive import debug_kernel, whole_release
 from contents import Refused, runtime_distributions
-from parts import Parts, check_is_release, is_for_tests, other_names, whole, without_folders
+from parts import (
+    Parts,
+    build_programs,
+    check_is_release,
+    is_for_tests,
+    other_names,
+    whole,
+    without_folders,
+)
 from release import KIT, arguments, build, npm_packages, reuse_sources
 from sbom import build_sbom, key_of, not_read_here, packages_of
 
@@ -468,6 +476,42 @@ def test_a_kernel_of_a_release_may_speak_of_the_memory() -> None:
     of_a_release = "\n".join(lines).replace("[default: memory]", "[default: system]")
     assert "keeps them in memory" in of_a_release
     assert is_for_tests(done.stdout) and not is_for_tests(of_a_release)
+
+
+# The programs of a release are built here once, into a folder of the checkout that git ignores, so
+# that the next run of this file finds them built.
+RELEASE_TARGET = ROOT / ".cache" / "release-target"
+TEST_HOOKS = (b"HARNESS_CLOCK", b"HARNESS_FAULT", b"HARNESS_SENSORS", b"HARNESS_EXAM_SEED")
+
+
+@pytest.fixture(scope="module")
+def release_kernel(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The kernel as the build of a release makes it: `--release`, with the same command."""
+    out = tmp_path_factory.mktemp("release-kernel")
+    build_programs(ROOT, out, RELEASE_TARGET)
+    return out / "bin" / "harness-kernel"
+
+
+def test_the_debug_kernel_has_the_test_hooks_so_the_next_test_can_see_them() -> None:
+    """A control: the names are in the binary when the hooks are compiled in."""
+    text = debug_kernel().read_bytes()
+    assert all(hook in text for hook in TEST_HOOKS)
+
+
+def test_the_release_kernel_has_none_of_the_test_hooks(release_kernel: Path) -> None:
+    text = release_kernel.read_bytes()
+    assert [hook for hook in TEST_HOOKS if hook in text] == []
+
+
+def test_the_release_kernel_refuses_the_memory_store(release_kernel: Path) -> None:
+    """The memory store exists only in a debug build: a release says that it has no such value."""
+    done = subprocess.run(
+        [str(release_kernel), "--secret-store", "memory", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2 and "memory" in done.stderr, (done.stdout, done.stderr)
 
 
 def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) -> None:
