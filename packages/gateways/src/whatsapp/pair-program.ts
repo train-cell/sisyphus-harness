@@ -247,6 +247,12 @@ async function main(): Promise<void> {
   }
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
+  if (forPage) {
+    // The server of the page is gone, also when it was killed: nobody sees the code any more, and whoever has a picture of it must not pair.
+    for (const stream of [process.stdin, process.stdout])
+      stream.once("close", () => controller.abort()).on("error", () => controller.abort());
+    process.stdin.resume();
+  }
   const folder = join(home, "gateways", "whatsapp", "session");
   try {
     const outcome = await pairSession(library, {
@@ -267,6 +273,9 @@ async function main(): Promise<void> {
         `the pairing could not start: ${error instanceof GatewayError ? error.code : "ERR_UNKNOWN"}`,
       );
     process.exitCode = 1;
+  } finally {
+    // It would keep this program for as long as the server is there.
+    if (forPage) process.stdin.destroy();
   }
 }
 
