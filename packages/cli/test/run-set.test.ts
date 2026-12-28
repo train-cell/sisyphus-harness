@@ -87,7 +87,12 @@ describe("run --set", () => {
     const words = JSON.stringify(EFFORTS.economy.words).slice(1, -1);
     const parts = ["--part", "α: γράψε το ένα.txt", "--part", "b: write two.txt"];
     const team = [...parts, "--mode", "accept-edits", "--set", "manner=economy"];
-    const id = await killedAtWork(shop, "Φτιάξε δύο αρχεία", undefined, team);
+    // Whoever goes on with it before the way is written down finds a task of one agent.
+    const isShared = async (run: string) => {
+      while ((await storyOf(shop.at.system, run)).agents.length === 0)
+        await new Promise((next) => setTimeout(next, 50));
+    };
+    const id = await killedAtWork(shop, "Φτιάξε δύο αρχεία", isShared, team);
     const setup = (await storyOf(shop.at.system, id)).setup;
     expect(setup?.set_once).toEqual({ manner: "economy" });
     const server = await shop.modelSays([
