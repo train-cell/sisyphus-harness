@@ -1111,6 +1111,20 @@ away.
 - **Whose words count.** Only a mark in your own words brings a picture along. One in a command, a skill or a helper that you send by its name brings none,
   because a file of a project can come from anybody.
 
+### Pictures in the conversation
+
+A picture that the model has read, that a tool has made or that you have given with `/paste` or `@` is drawn below its line, and so are the first four PNG
+and JPEG files that a task has made or changed. That works in terminals with the graphics protocol of kitty (kitty, Ghostty, WezTerm) or the inline
+pictures of iTerm2. Everywhere else the line stands alone, as before.
+
+- **The terminal is asked, and its name does not count.** At the start the program asks it for its version, and only one that answers is asked whether it
+  draws ([source](../../packages/cli/src/tui/picture/ask.ts)). Without an answer within half a second nothing is drawn.
+- **Never in tmux, screen or Zellij**, not with `--plain` or `--reader`, and never into a pipe: nothing is asked there either.
+- **Only the points of the picture reach the terminal.** The file is unpacked and written anew, so no text in it and nothing behind its end goes along.
+- A picture is never larger than it is, at most 60 letters wide and 15 lines high. The newest 24 messages keep theirs. A file with the name of one with
+  keys is not opened.
+- `"pictures": false` in `config/terminal.json` turns it off, and the terminal is not asked any more.
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:
@@ -1292,7 +1306,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off); `theme` (a name) |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim`, `guess` and `pictures`, each true or false; `reader` (auto, on or off); `theme` (a name) |
 | `config/themes/` | your own themes, one file each |
 | `config/styles/` | your own styles of the answers, one text each. `config/chosen-styles` holds which conversation has which |
 | `config/sandbox.json` | the folders that commands may use |
