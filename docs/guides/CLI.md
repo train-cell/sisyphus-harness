@@ -699,6 +699,7 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 
 When the interface closes, after Ctrl-D, a window that closes or a crash, its last line says how to go on with this conversation: `tui --session`
 with its name (`/name` gives one), or its ID when it has none. Nothing is said when no conversation has begun.
+Words that you sent just before are written down first, and when some still wait for after the task it says so: they stand there again when you come back, and nothing reads them before.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.

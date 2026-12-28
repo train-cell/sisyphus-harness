@@ -1,4 +1,5 @@
 /** A conversation from the first goal on: the real kernel, runs and files, a scripted model, and no screen (plan §14, H13). */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { BRAND } from "@harness/protocol";
 import { SessionTrees } from "@harness/runtime";
@@ -234,6 +235,32 @@ describe("an end that is not smooth", () => {
     resolve();
     await command;
   });
+});
+
+describe("words that are sent as the screen closes", () => {
+  it.each(["submit", "queue"] as const)(
+    "are written down before it is closed, by %s",
+    async (way) => {
+      await shop.scene([says(text("Αρχίζω."), text(" Ποτέ.", 1))], {
+        sleep: () => new Promise<void>(() => undefined),
+      });
+      const at = await again();
+      await at.desk.submit("/background");
+      const task = at.desk.submit("Δούλεψε πολύ");
+      await until(() => at.lines.includes("text: Αρχίζω."));
+      // Enter, and Ctrl-D at once.
+      const sent = at.desk[way]("και τρέξε τις δοκιμές");
+      await at.desk.close(20_000);
+      await at.kernel.close();
+      await Promise.all([sent, task]);
+      expect(at.givenBack).toEqual([]);
+      const target = `session/${at.desk.sessionId}`;
+      const waiting = await shop.at.system.call("ledger.outbox_pending", { target, limit: 9 });
+      expect(JSON.stringify(waiting)).toContain("και τρέξε τις δοκιμές");
+      const run_id = at.view.runId ?? "";
+      await shop.at.owner.call("run.cancel", { command_id: randomUUID(), run_id });
+    },
+  );
 });
 
 describe("a task in the background", () => {

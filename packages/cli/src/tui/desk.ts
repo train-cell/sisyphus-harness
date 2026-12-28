@@ -127,6 +127,8 @@ export class Desk {
   #opening: Promise<void> | null = null;
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
+  /** Words that the person has sent and that are not in the record yet. */
+  readonly #onTheirWay = new Set<Promise<void>>();
   /** The `/again` that is on: its pause and its words. */
   #again: Again | null = null;
   readonly #pauses: Pauses;
@@ -395,6 +397,13 @@ export class Desk {
 
   /** `isAsIs`: the words are no command and name no file, such as a choice that the model has written. */
   async #send(text: string, kind: "steer" | "queue", isAsIs = false): Promise<void> {
+    const sent = this.#writeDown(text, kind, isAsIs);
+    this.#onTheirWay.add(sent);
+    await sent;
+    this.#onTheirWay.delete(sent);
+  }
+
+  async #writeDown(text: string, kind: "steer" | "queue", isAsIs: boolean): Promise<void> {
     try {
       // A task that has just been asked for has no place yet to which the words could go.
       const known = (await this.#task?.begun) ?? null;
@@ -648,8 +657,9 @@ export class Desk {
     const late = new Promise<boolean>((done) => {
       timer = setTimeout(done, patienceMs, false);
     });
-    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long.
-    const cleaned = this.#aftermath.close();
+    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long. And words that were sent just now
+    // would be lost: the line that they could go back to is gone.
+    const cleaned = Promise.all([this.#aftermath.close(), ...this.#onTheirWay]);
     if (task === null) {
       await Promise.race([cleaned, late]);
       clearTimeout(timer);
