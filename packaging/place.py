@@ -55,7 +55,10 @@ def strangers(place: Path) -> list[str]:
         if not ours and name != DUST:
             found.append(name)
     for name in _names(place / VERSIONS):
-        if not (VERSION.fullmatch(name) or STAGING.fullmatch(name) or name == DUST):
+        # An installation makes folders there and no link.
+        is_folder = not (place / VERSIONS / name).is_symlink()
+        is_known = (VERSION.fullmatch(name) or STAGING.fullmatch(name)) and is_folder
+        if name != DUST and not is_known:
             found.append(f"{VERSIONS}/{name}")
     for name in _names(place / STATE):
         if name not in OF_STATE and name != DUST:

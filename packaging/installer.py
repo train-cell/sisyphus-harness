@@ -278,7 +278,18 @@ def _check_place(place: Path) -> None:
     if others or (place.exists() and not place.is_dir()):
         named = ", ".join(others[:5]) or "it is a file"
         raise Refused("ERR_PLACE", f"{place} holds other things ({named}): choose an empty folder")
+    if place.exists():
+        _check_is_mine(place)
 
+
+def _check_is_mine(place: Path) -> None:
+    """Whoever can write into the folder can put another program behind the name of this one."""
+    there = place.stat()
+    if there.st_uid != os.getuid():
+        raise Refused("ERR_PLACE", f"{place} belongs to somebody else: choose a folder of your own")
+    if there.st_mode & 0o022:
+        why = f"others can write into {place}: choose another folder, or take that right away with"
+        raise Refused("ERR_PLACE", f"{why} chmod go-w")
 
 
 def install(
@@ -426,6 +437,8 @@ def main(argv: list[str] | None = None) -> int:
     uninstall_cmd.add_argument("--remove-data", action="store_true", help="remove your data too")
     uninstall_cmd.add_argument("--yes", action="store_true")
     args = parser.parse_args(argv)
+    # Nobody else may change what is written here, also when the shell would allow it.
+    os.umask(os.umask(0o077) | 0o022)
     try:
         if args.command == "install":
             done = install(args.archive, args.sums, args.place, os.environ.get("PATH"))

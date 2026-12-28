@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import resource
 import shlex
 import shutil
 import signal
@@ -14,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import installer
 import pytest
 from conftest_archive import build_archive
 from contents import Refused
@@ -133,6 +135,76 @@ def test_a_place_that_may_not_be_written_is_said_in_words(life: Life, release: A
     finally:
         life.place.parent.chmod(0o700)
     assert done.code == 2 and "ERR_DISK" in done.err and "Traceback" not in done.err
+
+
+def test_a_folder_that_others_can_write_into_is_refused(life: Life, release: Archive) -> None:
+    """Whoever can write there can put another program behind the name of this one."""
+    life.place.mkdir(parents=True)
+    for right in (0o777, 0o720):
+        life.place.chmod(right)
+        done = life.install(release)
+        assert done.code == 2 and "ERR_PLACE" in done.err and "chmod go-w" in done.err
+        assert list(life.place.iterdir()) == []
+    # One that belongs to somebody else, whom nobody has to trust: this one is of root, and empty.
+    life.place = Path("/private/var/empty")
+    done = life.install(release)
+    assert done.code == 2 and "ERR_PLACE" in done.err and "somebody else" in done.err
+
+
+def test_nobody_else_can_change_the_program_whatever_the_shell_allows(
+    life: Life, release: Archive
+) -> None:
+    before = os.umask(0)
+    try:
+        assert life.install(release).code == 0
+    finally:
+        os.umask(before)
+    paths = [life.place.parent, life.place, *life.place.rglob("*")]
+    open_ = [path for path in paths if not path.is_symlink() and path.stat().st_mode & 0o022]
+    assert open_ == []
+
+
+def test_a_version_that_is_a_link_belongs_to_somebody_else(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "mine.txt").write_text("mine", encoding="utf-8")
+    (life.place / "versions").mkdir(parents=True)
+    (life.place / "versions" / "0.1.0").symlink_to(elsewhere)
+    done = life.install(release)
+    assert done.code == 2 and "ERR_PLACE" in done.err and "versions/0.1.0" in done.err
+    assert life.uninstall().code == 0
+    assert (elsewhere / "mine.txt").read_text(encoding="utf-8") == "mine"
+
+
+def test_too_little_room_is_said_before_the_first_file(
+    life: Life, release: Archive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody has a release as large as a disk, so more is kept free than this disk has."""
+    life.place.parent.mkdir(parents=True)
+    monkeypatch.setattr(installer, "RESERVE", shutil.disk_usage(life.place.parent).total)
+    with pytest.raises(Refused) as caught:
+        install(*release, life.place, os.environ["PATH"])
+    assert caught.value.code == "ERR_NO_SPACE" and "are free" in str(caught.value)
+    assert not life.place.exists()
+
+
+def test_a_disk_that_is_full_in_the_middle_leaves_nothing(life: Life, release: Archive) -> None:
+    # stands in: a full disk. This computer cannot fill one without rights, so each file that the
+    # install writes ends at one kilobyte. The private copy of the archive is the first of them.
+    def full() -> None:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+    words = ("install", "--archive", release[0], "--sums", release[1], "--place", life.place)
+    done = subprocess.run(
+        [sys.executable, str(INSTALLER), *map(str, words)],
+        capture_output=True, text=True, env=life.environment, preexec_fn=full, check=False,
+    )  # fmt: skip
+    assert done.returncode == 2 and "ERR_DISK" in done.stderr, done.stderr
+    assert not life.place.exists() and list(life.temporary.iterdir()) == []
+    assert life.install(release).code == 0
 
 
 def test_a_machine_of_another_kind_is_refused_before_anything_is_written(
