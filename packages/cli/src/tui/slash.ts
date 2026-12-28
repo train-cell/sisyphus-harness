@@ -7,6 +7,7 @@ import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
 import { changelog } from "../commands/changelog.ts";
 import { checkChanges } from "../commands/check-changes.ts";
+import { config, configSet } from "../commands/config.ts";
 import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
 import { flags } from "../commands/flags.ts";
@@ -371,6 +372,8 @@ export const SLASH: readonly Slash[] = [
   page(modelsUse),
   page(hooks),
   page(flags),
+  { ...page(config), takes: "[WORDS]" },
+  { ...page(configSet), takes: "KEY VALUE" },
   page(grow),
   pageOfLearning(learn),
   pageOfLearning(learnOn),

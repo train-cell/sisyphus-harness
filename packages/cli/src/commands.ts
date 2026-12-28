@@ -12,6 +12,7 @@ import { ciFile } from "./commands/ci-file.ts";
 import { commitWords } from "./commands/commit-words.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { completion } from "./commands/completion.ts";
+import { config, configSet } from "./commands/config.ts";
 import { context } from "./commands/context.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
@@ -210,6 +211,8 @@ export const COMMANDS: readonly Command[] = [
   evalCompare,
   evalExperiment,
   evalPilot,
+  config,
+  configSet,
   doctor,
   report,
   demo,
