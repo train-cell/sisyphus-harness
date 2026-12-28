@@ -511,13 +511,15 @@ export class Desk {
     if (goal.trim() === "-") return this.say("say in your own words what you want");
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
-    const { until, aim } = this.choices;
+    const { until, aim, style } = this.choices;
     this.choices.until = null;
     this.choices.aim = null;
+    this.choices.style = null;
     const onNothing = () => {
       // Nothing has begun, so the condition waits with the words.
       this.choices.until = until;
       this.choices.aim = aim;
+      this.choices.style = style;
       if (isAgain) return;
       this.front.putBack(goal);
       if (goal.startsWith("/")) this.say("/help lists the commands");

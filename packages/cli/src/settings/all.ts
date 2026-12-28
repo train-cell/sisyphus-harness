@@ -9,6 +9,7 @@ import type { KernelDoor } from "../kernel.ts";
 import { MODELS_FILE, readModels } from "../models/settings.ts";
 import type { TerminalSettings } from "../tui/settings.ts";
 import { EVERY_MODEL, KNOWN_FLAGS, storedFlags } from "../work/flags.ts";
+import { chosenStyle, NO_STYLE, STANDARD_STYLE } from "../work/style.ts";
 
 export interface Setting {
   readonly key: string;
@@ -151,6 +152,7 @@ export async function allSettings(kernel: KernelDoor): Promise<Setting[]> {
   return [
     ...(await modelSettings(appHome)),
     ...(await terminalSettings(appHome)),
+    await styleSetting(appHome),
     ...(await limitSettings(system)),
     ...(await Promise.all(
       FILES.map(async ({ file, what, change }) => fileSetting(appHome, file, what, change)),
@@ -224,6 +226,17 @@ async function modelSettings(appHome: string): Promise<Setting[]> {
       null,
     ),
   ];
+}
+
+async function styleSetting(appHome: string): Promise<Setting> {
+  const { name } = await chosenStyle(appHome, null);
+  return {
+    key: "style",
+    what: "The form of the answers in every conversation without its own: short, explaining, teaching, or one of your own",
+    value: name,
+    from: name === NO_STYLE ? "default" : STANDARD_STYLE,
+    change: "/style NAME --standard",
+  };
 }
 
 async function terminalSettings(appHome: string): Promise<Setting[]> {

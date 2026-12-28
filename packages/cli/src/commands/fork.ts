@@ -30,6 +30,7 @@ import { gapsOf, notKeptGap } from "../work/fork-look.ts";
 import { gapText, othersGap } from "../work/forking.ts";
 import { projectAt } from "../work/project.ts";
 import { storyOf } from "../work/story.ts";
+import { carryStyle } from "../work/style.ts";
 import type { Told } from "../work/turns.ts";
 import { applying, busyOthers, inUse, recordsFrom, type Where } from "./rewind.ts";
 
@@ -93,6 +94,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const begin = async () => {
     const { sessionId } = await trees.fork(tree, place.entry.entry_id);
     await carryAim(kernel.appHome, run.session_id, sessionId);
+    await carryStyle(kernel.appHome, run.session_id, sessionId);
     return sessionId;
   };
   const made = files

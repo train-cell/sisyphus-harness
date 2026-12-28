@@ -7,13 +7,12 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
+import { ONE_WORD } from "../one-word.ts";
 import { DARK, forBackground, LIGHT, type Palette, TONES, toneOf } from "../show/palette.ts";
 
 export const THEMES_FOLDER = "config/themes";
 const MOST_BYTES = 16 << 10;
 const MOST_THEMES = 100;
-/** No name leads into another folder. */
-export const THEME_NAME = /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,39}$/u;
 const BUILT_IN = ["dark", "light", "none"] as const;
 const isBuiltIn = (name: string): boolean => (BUILT_IN as readonly string[]).includes(name);
 const NAMES = [...TONES, "background"] as const;
@@ -110,7 +109,7 @@ export async function readTheme(appHome: string, name: string): Promise<Palette 
   if (name === "none") return null;
   if (name === "dark") return DARK;
   if (name === "light") return LIGHT;
-  if (!THEME_NAME.test(name))
+  if (!ONE_WORD.test(name))
     throw new UsageError(`"${oneLine(name, 60)}" is no name of a theme: letters, digits, - and _`);
   const place = join(appHome, fileOf(name));
   let found: Stats;

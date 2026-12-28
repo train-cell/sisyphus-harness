@@ -52,6 +52,7 @@ import { retry, rewindHere } from "./once-again.ts";
 import { reload } from "./reload.ts";
 import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
+import { style } from "./style.ts";
 import { theme } from "./themes.ts";
 
 export interface Slash {
@@ -376,6 +377,13 @@ export const SLASH: readonly Slash[] = [
     summary:
       "what you may want to say next, in grey in the empty line: one request more after each task",
     run: (desk, words) => guess(desk, words),
+  },
+  {
+    name: "style",
+    takes: "[NAME] [--standard]",
+    summary:
+      "the form of the answers: short, explaining, teaching, none or your own. Alone: the list",
+    run: (desk, words) => style(desk, words),
   },
   {
     name: "theme",

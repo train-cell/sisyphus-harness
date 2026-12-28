@@ -5,10 +5,11 @@ import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 import { appHomeOf } from "../kernel.ts";
+import { ONE_WORD } from "../one-word.ts";
 import { writePrivate } from "../private-file.ts";
 import { DARK, type Palette } from "../show/palette.ts";
 import type { NoticeSetting } from "./notice.ts";
-import { readTheme, THEME_NAME } from "./theme-files.ts";
+import { readTheme } from "./theme-files.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
 /** `less` is what the lines have always told; `more` adds the calls' full words and times, and the hour before each message. */
@@ -209,7 +210,7 @@ function settingsIn(text: string): TerminalSettings {
   if (!READERS.includes(reader as ReaderSetting))
     throw wrong(`reader is auto, on or off, not ${JSON.stringify(reader)}`);
   const theme = given.theme ?? DEFAULTS.theme;
-  if (typeof theme !== "string" || !THEME_NAME.test(theme))
+  if (typeof theme !== "string" || !ONE_WORD.test(theme))
     throw wrong(`theme is a name, such as dark, light or none, not ${JSON.stringify(theme)}`);
   const details = given.details ?? DEFAULTS.details;
   if (!DETAILS.includes(details as Details))

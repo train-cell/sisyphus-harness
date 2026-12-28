@@ -998,6 +998,17 @@ them. Every other key drops them, and nothing is sent by itself. The request is 
 every other one is. A new task waits for none, and with `--plain` there are none, because there is no line in which they could stand. A guess that would be a
 command, a line for the shell or a file is not shown. The program remembers the setting in `config/terminal.json` as `"guess": true`.
 
+### The form of the answers: `/style`
+
+`/style short` gives the answers of this conversation a form: `short` (at most five lines, the result first), `explaining` (the result, and then why) or
+`teaching` (in small steps, with an example out of your project). `none` is how it was before. `/style` alone lists them, and `/status` says which one holds.
+`/style short --standard` is for every conversation without its own. On the command line `run --style short` says it for the conversation that the task begins or goes on
+with. It counts wherever that conversation goes on, also on the page and on the phone.
+
+Your own style is a text in `config/styles`, and its name is the name of the file: `config/styles/letter.md` is `/style letter`. The model reads at most 300 tokens of it, behind
+the words of `SOUL.md` and in the same frame ([source](../../packages/cli/src/work/style.ts)): it is a wish about the form, it gives no right, and where the project asks for another
+form that counts. It goes along with every request, so another style in the middle of a conversation makes the server read it again. Scheduled jobs and helpers get none.
+
 ### The colors: `/theme`
 
 `/theme` lists the themes: `dark` (the standard), `light` for a terminal with a light background, `none` without colors, and your own. `/theme light` changes the
@@ -1119,6 +1130,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off); `theme` (a name) |
 | `config/themes/` | your own themes, one file each |
+| `config/styles/` | your own styles of the answers, one text each. `config/chosen-styles` holds which conversation has which |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |

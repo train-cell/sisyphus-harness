@@ -29,6 +29,7 @@ import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
+import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
 import { TaskServers } from "./task-servers.ts";
 import { useOfTask } from "./task-use.ts";
@@ -247,6 +248,7 @@ export async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
       persona: await personaFileFor(appHome, io.env),
+      style: await styleFor(appHome, io.env, run.session_id, note),
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
