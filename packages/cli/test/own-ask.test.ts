@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { beginRun } from "../src/gateway/begin.ts";
 import { eventsOf, hasEnded } from "../src/runs.ts";
+import type { Conversations } from "../src/show/standing.ts";
 import { askerOf } from "../src/work/asker.ts";
 import { startRun } from "./support/cut-off.ts";
 import { flat } from "./support/team.ts";
@@ -107,6 +108,27 @@ describe("a question of the model", () => {
     const ran = await running;
     expect(ran.exit, flat(ran)).toBe(0);
     expect(heard(server)[1]?.[1]).toContain("Η πρώτη");
+  });
+
+  it("makes its conversation one that waits for the person, and tell answers it with the number of a choice", async () => {
+    const server = await shop.scene([ask(), DONE]);
+    const running = run({}, "--wait-minutes", "2");
+    const { run: asks } = await asking();
+    const { session_id } = asks;
+    const listed = async () =>
+      ((await shop.cli(["sessions", "--json"])).json() as Conversations).sessions;
+    const [first] = await listed();
+    expect(first).toMatchObject({ session_id, now: { state: "waits", asks: WHICH } });
+    const { out } = await shop.cli(["sessions"]);
+    expect(out).toMatch(/\? waits for you .*Διάλεξε βάση/u);
+    expect(out).toContain("Ποια βάση θέλεις; (1) SQLite (2) PostgreSQL");
+    const [, typed = ""] = /tell (\S+) "…"/u.exec(out) ?? [];
+    expect((await shop.cli(["tell", typed, "2"])).exit).toBe(0);
+    const ran = await running;
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(heard(server)[1]?.[1]).toContain("PostgreSQL");
+    const over = (await listed()).find((one) => one.session_id === session_id);
+    expect(over?.now).toMatchObject({ state: "ended", asks: null });
   });
 
   it("is not answered by words for another run of the conversation", async () => {
