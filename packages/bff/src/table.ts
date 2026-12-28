@@ -350,10 +350,10 @@ export const TABLE: readonly Entry[] = [
     ],
     scope: "project",
     answer:
-      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
+      "RunList with the names of the projects: the newest first; is_account marks an account of the harness, in which no program ever works; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
     mobile: true,
-    via: ["run.list"],
+    via: ["run.list", "ledger.session_get"],
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
@@ -367,7 +367,7 @@ export const TABLE: readonly Entry[] = [
     answer:
       "RunView. A phone gets PhoneRunView: where the run stands and what proves it, and no folder, command or cost",
     mobile: true,
-    via: ["run.review"],
+    via: ["run.review", "ledger.session_get"],
   }),
   row("GET", "/api/v1/runs/:id/events", "runs", "session", {
     scope: "project",

@@ -52,6 +52,27 @@ export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_los
   return `State: ${what}. To go on with it: ${BRAND.command} resume ${shortId(run)}`;
 };
 
+/** The harness gives the conversations of its accounts this word for a model: they hold the money of a trial, and nobody speaks in them. */
+export const NO_MODEL = "none";
+
+/**
+ * Runs as a person has to hear of them. The kernel tells an account of the harness as lost, because it would give that run to whoever asks. But no
+ * program was ever at work there, so none is gone, and there is nothing to go on with.
+ */
+export async function withoutLostAccounts<One extends Pick<RunSummary, "session_id" | "is_lost">>(
+  system: Pick<KernelClient, "call">,
+  runs: readonly One[],
+): Promise<readonly One[]> {
+  const accounts = new Set<string>();
+  for (const session_id of new Set(
+    runs.filter((run) => run.is_lost).map((run) => run.session_id),
+  )) {
+    const { model_profile } = await system.call("ledger.session_get", { session_id });
+    if (model_profile === NO_MODEL) accounts.add(session_id);
+  }
+  return runs.map((run) => (accounts.has(run.session_id) ? { ...run, is_lost: false } : run));
+}
+
 /** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
 export async function findRun(
   kernel: KernelClient,

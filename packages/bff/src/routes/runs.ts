@@ -1,5 +1,6 @@
 /** One run: begin it, read it, follow it, stop it. */
-import { contractSchemas } from "@harness/protocol";
+import { contractSchemas, type MethodResults } from "@harness/protocol";
+import { Accounts } from "../accounts.ts";
 import { boolOptionalIn, textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
@@ -47,6 +48,7 @@ const LONGEST_REASON = 500;
 export function runRoutes(app: App, server: Server): void {
   const { ports, commands } = server;
   const projects = new ProjectNames();
+  const accounts = new Accounts(server.system);
   route(app, server, "GET", "/api/v1/runs", async (c, session) => {
     const asked = {
       ...optional("session_id", queryText(c, "session_id")),
@@ -86,7 +88,7 @@ export function runRoutes(app: App, server: Server): void {
         }))
       : await newestOf(
           { grant: session.grant, project, limit },
-          (run: RunList["runs"][number]) => run.created_at,
+          (run: MethodResults["run.list"]["runs"][number]) => run.created_at,
           async (one, ask) => {
             const { runs } = await read(session.kernel, (kernel) =>
               kernel.call("run.list", { ...asked, limit: ask, ...optional("project_id", one) }),
@@ -98,7 +100,7 @@ export function runRoutes(app: App, server: Server): void {
     for (const { project_id: id, run_id } of page.shown)
       names[id] ??= await projects.ofRun(session, id, run_id);
     const list: RunList = {
-      runs: page.shown,
+      runs: await accounts.mark(page.shown),
       has_more: page.has_more,
       next_cursor: page.next_cursor,
       projects: names,
@@ -134,9 +136,10 @@ export function runRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/runs/:id", async (c, session) => {
     const { run_id } = await runFor(session, idIn(c));
-    const { run, is_lost, effects, approvals } = await read(session.kernel, (kernel) =>
+    const { run, effects, approvals, ...told } = await read(session.kernel, (kernel) =>
       kernel.call("run.review", { run_id }),
     );
+    const is_lost = told.is_lost && !(await accounts.holds(run.session_id));
     const { answers, ...open } = approvals;
     const seen = openQuestions(session, open, server.now());
     const branch = await ports.branch(run);

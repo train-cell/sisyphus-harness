@@ -1,6 +1,6 @@
 /** `sessions` says which conversation needs the person (extras §2). The program, the kernel and the runs are real, and the model is played. */
 
-import { BRAND, ensureKernel } from "@harness/protocol";
+import { BRAND, ensureKernel, type RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   kernelBinary,
@@ -11,6 +11,7 @@ import {
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { shortId } from "../src/runs.ts";
 import { type Conversations, conversations } from "../src/show/standing.ts";
+import { ACCOUNT_SESSION, openAccount } from "./support/account.ts";
 import { killedAtWork, killedInCommand } from "./support/cut-off.ts";
 import { cli } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -168,27 +169,21 @@ describe("sessions", () => {
     expect((await shop.cli(["cancel", id])).exit).toBe(0);
   });
 
-  it("does not list the account of a part of the harness, in which nobody speaks, as one whose program is gone", async () => {
-    const { system, owner } = shop.at;
-    const session_id = "evolve-engine";
-    // What the engine of learning makes for a trial (`python/harness_evolve/propose/runs.py`): a run that has money, and never a program.
-    await system.call("ledger.session_create", {
-      ...{ command_id: "account.create", session_id, project_id: "harness" },
-      ...{ surface: "cron", mode: "ask", model_profile: "none" },
-    });
-    const newest = (await shop.at.system.call("run.list", { limit: 1 })).runs[0]?.run_id ?? "";
-    const { contract } = await system.call("run.get", { run_id: newest });
+  it("says of the account of a part of the harness, in which nobody speaks, nowhere that its program is gone", async () => {
     const run_id = "evolve-one-0";
-    await owner.call("run.submit", {
-      command_id: "account.submit",
-      contract: {
-        ...{ ...contract, run_id, session_id, goal: "Try one change." },
-        project: { ...contract.project, project_id: "harness" },
-      },
-    });
-    const isLost = async () => (await system.call("run.review", { run_id })).is_lost;
-    await expect.poll(isLost).toBe(true);
-    expect((await listed()).sessions.map((one) => one.session_id)).not.toContain(session_id);
+    await openAccount(shop.at.system, run_id, "Try one change.");
+    const word = async (...words: readonly string[]) => (await shop.cli(words)).out;
+    expect((await listed()).sessions.map((one) => one.session_id)).not.toContain(ACCOUNT_SESSION);
+    expect(await word("history", "--all", "--limit", "1")).toMatch(/· accepted +Try one change\./);
+    const { runs } = (await shop.cli(["history", "--all", "--json"])).json() as {
+      runs: RunSummary[];
+    };
+    expect(runs.find((run) => run.run_id === run_id)).toMatchObject({ is_lost: false });
+    for (const command of ["inspect", "review"]) {
+      const said = await word(command, run_id);
+      expect(said).toContain("State: accepted");
+      expect(said).not.toContain(`${BRAND.command} resume`);
+    }
     expect((await shop.cli(["cancel", run_id])).exit).toBe(0);
   });
 

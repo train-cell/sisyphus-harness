@@ -2,6 +2,7 @@
  * A run whose program was killed (plan H12, H13): in the record it works for ever, and every page says what is true, with the way on. The run,
  * its program and the kill are real; only the model is played.
  */
+import { openAccount } from "../../../packages/cli/test/support/account.ts";
 import { killedAtWork, killedInCommand } from "../../../packages/cli/test/support/cut-off.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -80,6 +81,25 @@ test("of a run with an action whose end nobody knows the pages say that, althoug
   await page.goto(`${origin}/history`);
   const line = page.getByRole("main").getByRole("link", { name: new RegExp(goal) });
   await expect(line).toContainText(unknown);
+});
+
+test("the account of a trial of the harness is no work that lost its program: the first page is silent about it, and the lists say how it stands", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "en" });
+  const goal = "Try one change";
+  await openAccount(stage.shop.at.system, "evolve-one-0", goal);
+  const { origin } = new URL(web.url);
+  await signIn(page, `${origin}/history`, await web.anotherCode());
+  const line = page.getByRole("main").getByRole("link", { name: new RegExp(goal) });
+  await expect(line).toContainText("Accepted");
+  await expect(line).not.toContainText(GONE);
+  await page.goto(`${origin}/`);
+  const works = page.getByRole("region", { name: "What works or waits" });
+  // The list is there, and this run is not in it.
+  await expect(works.getByRole("listitem").or(works.getByText("Nothing")).first()).toBeVisible();
+  await expect(works).not.toContainText(goal);
 });
 
 test("the page says it in Greek", async ({ page, context }) => {

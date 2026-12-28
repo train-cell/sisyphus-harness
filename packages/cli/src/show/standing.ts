@@ -1,6 +1,6 @@
 /** How each conversation stands: whether it waits for the person, works, has lost its program, or has ended. Three lists tell it. */
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
-import { hasEnded, isRewind } from "../runs.ts";
+import { hasEnded, isRewind, NO_MODEL } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
 
 type Session = MethodResults["ledger.session_list"]["sessions"][number];
@@ -8,8 +8,6 @@ type Session = MethodResults["ledger.session_list"]["sessions"][number];
 /** A run that has said nothing for so long is told as quiet: its model may think, or its command may run. */
 const QUIET_MS = 2 * 60_000;
 const MOST = 500;
-/** The engine of learning gives its conversations this word for a model: they hold the money of a trial, and nobody speaks in them. */
-const NO_MODEL = "none";
 
 export interface OpenQuestion {
   readonly code: string;
