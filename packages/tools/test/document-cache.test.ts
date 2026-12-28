@@ -103,4 +103,63 @@ describe("the text of a document in memory", () => {
     await never(bytesOf("big"), signal);
     expect(big.runs()).toBe(2);
   });
+
+  it("is parsed once for two pages that are read at the same moment, and counted once", async () => {
+    const counted = countingReader(40);
+    const reading = withDocumentCache(counted.reader, { documents: 10, bytes: 100 });
+    const [first, second] = await Promise.all([
+      reading(bytesOf("a"), signal),
+      reading(bytesOf("a"), signal),
+    ]);
+    expect(second).toBe(first);
+    expect(counted.runs()).toBe(1);
+    // Both texts fit into the bound. A text that was counted twice would push the first one out.
+    await reading(bytesOf("b"), signal);
+    await reading(bytesOf("a"), signal);
+    expect(counted.runs()).toBe(2);
+  });
+
+  it("parses again for a page when the reader of another one was stopped, and lets each one hear its own stop", async () => {
+    const stop = new AbortController();
+    let runs = 0;
+    const reading = withDocumentCache(async (bytes, own) => {
+      runs += 1;
+      await new Promise((next, fail) => {
+        own.addEventListener("abort", () => fail(new Error("stopped")), { once: true });
+        setTimeout(next, 30);
+      });
+      return { text: bytes.toString("utf8"), notes: [] };
+    });
+    const stopped = reading(bytesOf("a"), stop.signal);
+    const other = reading(bytesOf("a"), signal);
+    stop.abort();
+    await expect(stopped).rejects.toThrow("stopped");
+    expect((await other).text).toBe("a");
+    expect(runs).toBe(2);
+    // The one that waits hears its own stop at once, and leaves the reader of the other one alone.
+    const waits = new AbortController();
+    const long = reading(bytesOf("b"), signal);
+    const second = reading(bytesOf("b"), waits.signal);
+    waits.abort();
+    await expect(second).rejects.toThrow();
+    expect((await long).text).toBe("b");
+    expect(runs).toBe(3);
+  });
+
+  it("says a document that cannot be read once to both pages, and looks again the next time", async () => {
+    let runs = 0;
+    const reading = withDocumentCache(async () => {
+      runs += 1;
+      await new Promise((next) => setTimeout(next, 5));
+      throw new Error("broken");
+    });
+    const both = await Promise.allSettled([
+      reading(bytesOf("a"), signal),
+      reading(bytesOf("a"), signal),
+    ]);
+    expect(both.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+    expect(runs).toBe(1);
+    await expect(reading(bytesOf("a"), signal)).rejects.toThrow("broken");
+    expect(runs).toBe(2);
+  });
 });
