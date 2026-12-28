@@ -36,22 +36,35 @@ export interface AttemptFailure {
   readonly reason: string;
   readonly status: number | null;
   readonly retryAfterMs: number | null;
+  /** The moment, on the clock of the world, from which the provider says that it takes requests again. Null when it names none. */
+  readonly untilMs: number | null;
 }
 
 /** The provider takes no request at the moment. */
 const OVERLOADED: readonly number[] = [503, 529];
-const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
+const PAYMENT_REQUIRED = 402;
+/**
+ * A limit of money, which comes with the status of a limit of a minute, and at Anthropic also as a bad request. Nothing passes by waiting a
+ * moment: somebody pays, raises the limit, or its month ends (developers.openai.com/api/docs/guides/error-codes and
+ * platform.claude.com/docs/en/api/rate-limits, both read on 2026-12-28).
+ */
+const SPENT =
+  /insufficient_quota|billing|credit[ _]balance|spend_limit|usage_limit_exceeded|reached your (?:specified )?(?:workspace )?api usage limits/i;
+/** Anthropic says in words when a limit of money ends (the same page). Its clock is UTC. */
+const REGAINED = /regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) UTC/i;
 
 /**
  * What a provider says of thinking that it does not take back: it is bound to another conversation, its signature is not theirs, or it is not
  * as it was (`providers/bound.ts`). The rest of the conversation is as good as before. The words come in any order: "Invalid `signature` in
- * `thinking` block" is one of them.
+ * `thinking` block" is one of them (platform.claude.com/docs/en/api/errors, read on 2026-12-28).
  */
 const isNotItsThinking = (errorText: string): boolean =>
   /thinking/i.test(errorText) && /bound to|signature|cannot be modified/i.test(errorText);
 /**
- * The same from OpenAI at `/v1/responses`, where thinking is a closed text (`invalid_encrypted_content`) and the items of one answer belong
- * together (`providers/reasoning.ts`). These words are from reports of others: its documentation shows none.
+ * The same from OpenAI at `/v1/responses`, where thinking is a closed text and the items of one answer belong together
+ * (`providers/reasoning.ts`). The code `invalid_encrypted_content` stands in its documentation
+ * (developers.openai.com/api/docs/guides/error-codes, read on 2026-12-28). The words are from reports of others, and no page that was read
+ * has them.
  */
 const isNotItsItems = (errorText: string): boolean =>
   /invalid_encrypted_content|without its required/i.test(errorText) ||
@@ -59,12 +72,24 @@ const isNotItsItems = (errorText: string): boolean =>
 export const THINKING_NOT_TAKEN = "thinking_not_taken";
 
 /**
- * A request that is longer than the model takes: HTTP 413, or a 400 whose words say so (the wording of the providers we talk to).
- * It is shortened once and sent again; the second refusal ends the run with `TOO_LARGE_REASON`.
+ * A request that is longer than the model takes: HTTP 413, or a 400 whose words say so. It is shortened once and sent again; the second
+ * refusal ends the run with `TOO_LARGE_REASON`. On the pages of the providers stand `context_length_exceeded` (OpenAI), "prompt is too long"
+ * and 413 (Anthropic), read on 2026-12-28 at the addresses above. The others are the words that the vendor client has collected
+ * (`@earendil-works/pi-ai/dist/utils/overflow.js`): OpenAI and vLLM, Gemini, llama.cpp, LM Studio, Ollama and OpenRouter.
  */
-const TOO_LARGE =
-  /context_length_exceeded|maximum context length|prompt is too long|request_too_large|too many tokens/i;
+const TOO_LARGE = new RegExp(
+  [
+    ...["context_length_exceeded", "request_too_large", "prompt (?:is )?too long"],
+    ...["exceeds the context window", "maximum context length", "too many tokens"],
+    ...["input token count.*exceeds the maximum", "exceeds the available context size"],
+    "greater than the context length",
+  ].join("|"),
+  "i",
+);
 export const TOO_LARGE_REASON = "request_too_large";
+
+/** No money is left at the provider, or a limit of money there is reached. */
+const QUOTA_REASON = "provider_quota";
 
 /** How the receipt of a run names a failure that ended it. */
 const REASONS = {
@@ -76,9 +101,21 @@ const REASONS = {
   cut: "answer_cut",
 } as const satisfies Record<FailureClass, string>;
 
-/** The failure of the provider that ended a run, or null when something else did. */
+/**
+ * The failure of the provider that ended a run, or null when something else did. For the choice of another model a limit of money is a limit
+ * like that of a minute: this provider takes no more now, and another one that the person allows may.
+ */
 export const failureIn = (stateReason: string | undefined): FailureClass | null =>
-  FAILURE_CLASSES.find((kind) => REASONS[kind] === stateReason) ?? null;
+  stateReason === QUOTA_REASON
+    ? "rate_limit"
+    : (FAILURE_CLASSES.find((kind) => REASONS[kind] === stateReason) ?? null);
+
+/** The moment that the provider names in its words, or null. */
+function regainedAt(errorText: string): number | null {
+  const [, day, hour] = REGAINED.exec(errorText) ?? [];
+  const at = day === undefined ? Number.NaN : Date.parse(`${day}T${hour}:00Z`);
+  return Number.isNaN(at) ? null : at;
+}
 
 /** Reads what went wrong from the wire and the HTTP answer, not from the text of an error where that can be avoided. */
 export function classify(
@@ -93,8 +130,10 @@ export function classify(
     reason,
     status,
     retryAfterMs: http?.retryAfterMs ?? null,
+    untilMs: reason === QUOTA_REASON ? regainedAt(errorText) : null,
   });
-  const broken = (kind: FailureClass) => of(kind, REASONS[kind]);
+  // The provider knows better than its status whether the same request can go through.
+  const broken = (kind: FailureClass) => of(http?.isFinal === true ? null : kind, REASONS[kind]);
   // It would grow as large again.
   if (attempt.wire().tooLarge) return of(null, "answer_too_large");
   // Also when the time was over before the request could leave: nobody has refused that one.
@@ -108,9 +147,9 @@ export function classify(
     return broken("cut");
   }
   if (status === 408) return broken("timeout");
-  if (status === 429) {
-    return PERMANENT_LIMIT.test(errorText) ? of(null, "provider_quota") : broken("rate_limit");
-  }
+  if (status === PAYMENT_REQUIRED) return of(null, QUOTA_REASON);
+  if ((status === 429 || status === 400) && SPENT.test(errorText)) return of(null, QUOTA_REASON);
+  if (status === 429) return broken("rate_limit");
   if (OVERLOADED.includes(status)) return broken("overloaded");
   if (status >= 500) return broken("server_error");
   if (status === 400 && (isNotItsThinking(errorText) || isNotItsItems(errorText)))

@@ -37,8 +37,8 @@ export const DEFAULT_PATIENCE: Patience = { firstEventMs: 600_000, betweenEvents
 
 /**
  * How long a stream may stay quiet after this event. At `/v1/responses`, after a thought has begun (`start` or `thinking_start`), the
- * first-event wait applies, since a thought may stay silent for longer than a pause between two pieces of an answer (the order of this
- * form; not checked against OpenAI's docs). Everywhere else the wait between two pieces is the short one.
+ * first-event wait applies: the words of a thought are not shown there, and one can be tens of thousands of tokens long
+ * (https://developers.openai.com/api/docs/guides/reasoning, read on 2026-12-28; it does not say how long that takes). Everywhere else the wait between two pieces is the short one.
  */
 export function waitAfter(
   event: { readonly type: string },

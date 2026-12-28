@@ -1,8 +1,10 @@
 /**
  * Thinking of `/v1/responses` that goes back to the provider (plan H8, §7.3). The provider keeps nothing of it (`store: false`), so it gives
- * each piece closed, as `encrypted_content`, and the harness brings it with the next request. It fits only where it was made: behind the
- * same instructions, tools and items (developers.openai.com/api/docs/guides/reasoning, read on 2026-12-28). `bound.ts` tells why each
- * piece remembers what stood before it. Here the conversation is a flat list, so what one answer has said is a run of items in it.
+ * each piece closed, as `encrypted_content`, and the harness brings it with the next request. It fits only where it was made: from GPT-6.2 on
+ * the provider takes a piece out without an error when the conversation before it has changed, and with every model when the conversation goes
+ * to another family of models (https://developers.openai.com/api/docs/guides/reasoning, "Reasoning item removal across requests", read on
+ * 2026-12-28). `bound.ts` tells why each piece remembers what stood before it. Here the conversation is a flat list, so what one answer has
+ * said is a run of items in it.
  */
 import { createHash } from "node:crypto";
 import type { Message } from "@earendil-works/pi-ai";
@@ -10,7 +12,7 @@ import { signaturesOf, type Tied } from "./bound.ts";
 import type { Body } from "./weight.ts";
 import { type Fields, fields } from "./wire.ts";
 
-/** The word by which a request asks for closed thinking. */
+/** The word by which a request asks for closed thinking. With `store: false` OpenAI gives it without the word too, and still takes the word (the same page). */
 export const CLOSED_THINKING = "reasoning.encrypted_content";
 
 const isThinking = (item: Fields): boolean => item.type === "reasoning";
@@ -42,7 +44,8 @@ const thinkingFor = ({ id, summary, encrypted_content }: Fields): Fields => ({
 
 /**
  * What one answer has said, with its thinking or with none of it. The provider refuses thinking with nothing behind it, and an item under
- * its own ID without the thinking that led to it. So the last piece is left out when the answer ended with it, and a message whose thinking
+ * its own ID without the thinking that led to it: no page that was read says so, it is known from the vendor client and from reports of others.
+ * So the last piece is left out when the answer ended with it, and a message whose thinking
  * stays away gets an ID that the provider does not know.
  */
 function answerFor(

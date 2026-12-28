@@ -1,7 +1,8 @@
 /**
  * Reads the raw events of `/v1/responses`, the newer form of OpenAI, as strictly as `wire.ts` reads the other two. An answer is a list of
- * items, each at a place of its own, and the pieces of several calls may come mixed
- * (developers.openai.com/api/reference/resources/responses/streaming-events, read on 2026-12-28).
+ * items, each at a place of its own (`output_index`), and the pieces of several calls may come mixed. The events, their members, the reasons of
+ * `incomplete` and the codes of `failed` are those of https://developers.openai.com/api/reference/resources/responses/streaming-events (read on
+ * 2026-12-28).
  */
 import type { WireReport } from "./types.ts";
 import { type Counts, responsesCounts } from "./usage.ts";
@@ -22,7 +23,7 @@ const CALLS: Readonly<Record<string, string>> = {
 };
 const ENDS = ["completed", "incomplete", "failed"] as const;
 type End = (typeof ENDS)[number];
-/** Of the reasons for a failure these pass. After every other one the same request fails the same way. */
+/** Of the codes for a failure on that page these pass. After every other one the same request fails the same way. That is our reading: the page only names them. */
 const PASSING: readonly (string | null)[] = [
   ...[null, "server_error", "rate_limit_exceeded", "vector_store_timeout"],
 ];
