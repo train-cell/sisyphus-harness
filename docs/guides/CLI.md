@@ -566,6 +566,7 @@ These are for you, at your own terminal, and the task is told so and gives you t
 - the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
 - a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key, also in a file that is no text
 - a project whose settings of git say that its files lie in another folder
+- a project whose `.git` leads into the data of another repository, and one with a repository inside whose settings name a program for its files
 - a file that a rule of yours keeps from the model, because the history would show it, and a change larger than 64 MB
 - `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
 
