@@ -106,4 +106,14 @@ describe("the list of runs with words and without a search word", () => {
     expect(await one("list-gone")).toBe(true);
     await at_work.ends();
   });
+
+  it("leaves out a question of the harness to the index of the code also while it is open", async () => {
+    const its = { project_id: "ask-index-one", session_id: "ask-index-one" };
+    await openAccount(lab.at.system, "ask-index-one-0", "Say who uses the files.", its);
+    const server = await lab.serve({ ports: { ...lab.ports, project } });
+    const browser = await Browser.signIn(server, ALL_PROJECTS);
+    const { runs } = await browser.read<RunList>("/runs?limit=200");
+    expect(runs.map(({ run_id }) => run_id)).toContain("evolve-one-0");
+    expect(runs.map(({ run_id }) => run_id)).not.toContain("ask-index-one-0");
+  });
 });
