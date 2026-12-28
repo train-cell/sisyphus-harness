@@ -175,6 +175,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
+| `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
+| `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `doctor` | checks the setup and changes nothing |
@@ -299,6 +301,12 @@ sisyphus deny 8F3A-01BC
 Only what you type after a question answers it. What was typed before is thrown away.
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+**Your own rules.** `config/rules.toml` has the form of [the rules of the program](../../defaults/permissions/default.toml): each rule names a
+command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
+command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
+would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
+everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 

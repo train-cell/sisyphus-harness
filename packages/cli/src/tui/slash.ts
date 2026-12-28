@@ -29,6 +29,7 @@ import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { modelsAdd } from "../commands/models-add.ts";
 import { report } from "../commands/report.ts";
 import { review } from "../commands/review.ts";
+import { rules, rulesCheck } from "../commands/rules.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
 import { sessionsFind } from "../commands/sessions-find.ts";
@@ -372,6 +373,8 @@ export const SLASH: readonly Slash[] = [
   page(modelsUse),
   page(hooks),
   page(flags),
+  page(rules),
+  { ...page(rulesCheck), takes: "[FILE] [--command TEXT]" },
   { ...page(config), takes: "[WORDS]" },
   { ...page(configSet), takes: "KEY VALUE" },
   page(grow),

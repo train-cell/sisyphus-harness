@@ -68,6 +68,7 @@ import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
+import { rules, rulesCheck } from "./commands/rules.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
@@ -211,6 +212,8 @@ export const COMMANDS: readonly Command[] = [
   evalCompare,
   evalExperiment,
   evalPilot,
+  rules,
+  rulesCheck,
   config,
   configSet,
   doctor,
