@@ -4,12 +4,14 @@ import { askYes } from "../ask.ts";
 import type { Command } from "../command.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { inTurn } from "../in-turn.ts";
 import { hasPerson } from "../io.ts";
 import {
   foldersOfPath,
   openedAt,
   pathOf,
   readSandbox,
+  SANDBOX_FILE,
   type SandboxFile,
   withFolders,
   withoutFolders,
@@ -56,8 +58,14 @@ data of this program and with projects stay closed, whatever is written here.
       if (!hasPerson(io)) throw new PersonNeeded("nobody can be asked here. Add --yes");
       if (!(await askYes(io, "Open them?", UNCHANGED))) throw new PersonNeeded(UNCHANGED);
     }
-    await writeSandbox(kernel.appHome, after);
-    output.result(shown(after), () => fileText(after));
+    // Read again and written in a turn of the file, so that an open or a close that ran meanwhile stays in it.
+    const written = await inTurn(kernel, SANDBOX_FILE, async () => {
+      const now = await readSandbox(kernel.appHome);
+      const next = withFolders(now, folders);
+      await writeSandbox(kernel.appHome, next);
+      return next;
+    });
+    output.result(shown(written), () => fileText(written));
     return EXIT.success;
   },
 };
@@ -71,13 +79,16 @@ export const sandboxClose: Command = {
   async run({ given, io, output, kernel }) {
     if (given.places.length === 0) throw new UsageError("say which FOLDER");
     const folders = await Promise.all(given.places.map((place) => openedAt(place, io.cwd)));
-    const before = await readSandbox(kernel.appHome);
-    const after = withoutFolders(
-      before,
-      folders.map(({ folder }) => folder),
-    );
-    await writeSandbox(kernel.appHome, after);
-    output.result(shown(after), () => fileText(after));
+    const written = await inTurn(kernel, SANDBOX_FILE, async () => {
+      const before = await readSandbox(kernel.appHome);
+      const after = withoutFolders(
+        before,
+        folders.map(({ folder }) => folder),
+      );
+      await writeSandbox(kernel.appHome, after);
+      return after;
+    });
+    output.result(shown(written), () => fileText(written));
     return EXIT.success;
   },
 };

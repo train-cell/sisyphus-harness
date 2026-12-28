@@ -54,6 +54,9 @@ export interface Recorded {
   readonly repairs: number;
 }
 
+const callsIn = (answer: AssistantMessage) =>
+  answer.content.filter((part) => part.type === "toolCall");
+
 export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<Recorded> {
   const messages: Message[] = [];
   const uses: AttemptUse[] = [];
@@ -80,7 +83,11 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       started.add(Number(payload.call));
     } else if (event.event_type === "tool_result") {
       const message = await kept<ToolResultMessage>(store, event);
-      answered.set(Number(payload.call), message);
+      // A result goes into the conversation only for the call at its place in the open answer, and only when it names that call. Any
+      // other one is a broken record, and a provider would refuse the request for it.
+      const place = Number(payload.call);
+      if (answer !== null && callsIn(answer)[place]?.id === message.toolCallId)
+        answered.set(place, message);
       results.push({
         turn: Number(payload.turn),
         message,

@@ -181,6 +181,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
+`write` over a file that is there goes through only when `read` has shown every line of it, in one page or in pages that together reach the end. A part that was read shows the digest too, but a digest alone is no permission to write the whole file; `edit` changes only the lines it names.
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
 project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
@@ -437,6 +438,7 @@ sisyphus run --part "docs: explain --quick" --part "src: add --quick" --give par
 sisyphus external off claude
 ```
 
+- **Two switches at the same moment** keep each other's program: the file is read and written in one turn, after your answer, so a `external on` or `external off` that another terminal made meanwhile is not written over.
 - **Nothing happens by itself.** Three things are needed: your yes to the notice, the flag `orchestration.external` (the yes switches it
   on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
 - **You are asked before each start**, with the whole command, also when one of your own rules allows it. A no counts for the rest of the task,
@@ -452,6 +454,7 @@ sisyphus external off claude
   hundreds) is not taken either.
 - **When something dies on the way:** with the kernel the program dies too, and the task ends within seconds. `resume` never starts the
   same run again: a second start is a new one, and you are asked again. When nobody can know how the program has ended, the task says that.
+- **The conversation after a cut:** `resume` sends the model a conversation in which each call has its answer right behind it. An answer that the record has twice, or one that names no call of its answer, is left out. A conversation that still cannot be made so ends the run as `context_failed`, and no request goes out.
 - **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
 - **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
   them again, you are asked again.
@@ -713,6 +716,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 130 | interrupted |
 
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger that the system does not let it write is refused as `ERR_INTERNAL`, and ends with 6 as well.
 
 ## Files
 
@@ -1193,6 +1197,7 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens ([source](../../packages/cli/src/work/learn-lines.ts), [source](../../packages/cli/src/work/room.ts)). Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
+  A git that does not answer within half a minute is ended, and the copy of the try is taken away without it: what git could not take away goes with the next look. A copy of the work that git does not make within five minutes is not made, and the error says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
   as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall`, `tools.schedule` and `tools.helper` give.
   Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.

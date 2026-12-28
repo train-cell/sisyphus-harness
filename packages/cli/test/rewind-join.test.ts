@@ -95,12 +95,17 @@ describe("a task in parts whose program is killed while a part is joined", () =>
 describe("a task that one agent plans and another one does in the folder of the task", () => {
   it("is rewound with the work of that agent, because it is in the same conversation", async () => {
     await shop.scene([done("Ναι.")]);
-    // A file that is there is only written over by whoever says what it is now.
+    // A file that is there is only written over by whoever has read all of it and says what it is now.
     const digest = createHash("sha256").update("ένα\n").digest("hex").slice(0, 12);
     await twoModels(
       shop,
       [
-        calls(call("c1", "write"), args({ path: "a.txt", text: "αλλαγμένο\n", digest })),
+        calls(
+          call("r0", "read"),
+          args({ path: "a.txt" }),
+          call("c1", "write"),
+          args({ path: "a.txt", text: "αλλαγμένο\n", digest }),
+        ),
         writes("νέο.txt", "νέο\n", "c2"),
         done("Έγινε."),
       ],

@@ -95,6 +95,21 @@ it("says in doctor which programs a command does not find", async () => {
   });
 });
 
+it("keeps both folders when two opens of the sandbox file run at the same moment", async () => {
+  const one = join(tools, "..", "ένα");
+  const two = join(tools, "..", "δύο");
+  mkdirSync(one, { recursive: true });
+  mkdirSync(two, { recursive: true });
+  const cwd = join(tools, "..");
+  const [first, second] = await Promise.all([
+    shop.cli(["sandbox", "open", "ένα", "--yes"], { cwd }),
+    shop.cli(["sandbox", "open", "δύο", "--yes"], { cwd }),
+  ]);
+  expect([first.exit, second.exit]).toEqual([0, 0]);
+  const { tools: opened } = (await seen()) as { tools: string[] };
+  expect(opened).toEqual(expect.arrayContaining([realpathSync(one), realpathSync(two)]));
+});
+
 it.each([
   [["open", "nothing-here"], "is no folder"],
   [["close"], "say which FOLDER"],

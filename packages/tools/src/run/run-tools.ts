@@ -23,6 +23,7 @@ import { jobTool } from "../core/job-tool.ts";
 import { CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
+import { ShownLines } from "../core/shown-lines.ts";
 import { shortlist, toolSearchTool } from "../core/tool-search.ts";
 import { ToolError } from "../errors.ts";
 import type { DocumentReader } from "../files/document.ts";
@@ -85,10 +86,12 @@ export class RunTools implements ToolHost, ToolGate {
     const format = options.editFormat ?? lineNumbers;
     // A run that only plans has a sandbox without a place to write, and the kernel refuses it every change.
     const changes = contract.mode !== "plan";
+    // What `read` showed of each version of a file in this run: `write` replaces a file only when all of it was shown.
+    const reads = new ShownLines();
     registry.replace(CORE, [
-      readTool(kernel, format, settings.outputBytes, options),
+      readTool(kernel, format, settings.outputBytes, options, reads),
       editTool(format, options.watch, options.documents !== undefined),
-      writeTool(options.watch),
+      writeTool(options.watch, reads),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
       jobTool(kernel, settings.outputBytes),

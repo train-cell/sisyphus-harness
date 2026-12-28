@@ -45,6 +45,7 @@ import type {
   ToolClass,
 } from "../tool.ts";
 import { CORE, EDIT, READ, WRITE } from "./names.ts";
+import { ShownLines } from "./shown-lines.ts";
 
 /** The kind of the effect of a written file. Its digests say what was there and what should be there. */
 export const FILE_WRITE = "file_write";
@@ -70,6 +71,7 @@ export function readTool(
   format: EditFormat,
   outputBytes: number,
   { documents, pictures }: ReadsMore = {},
+  reads: ShownLines = new ShownLines(),
 ): Tool {
   const office = documents === undefined ? "" : "the text of a PDF or office document, ";
   const seen = pictures === undefined ? "" : "a picture (PNG, JPEG), ";
@@ -115,6 +117,7 @@ export function readTool(
                 digest: shortDigest(file.sha256),
                 hasOwnMarks: format.hasOwnMarks,
                 lines: (range) => format.lines(file, range, signal),
+                record: (from, to, total) => reads.add(file.sha256, total, from, to),
               };
               return page(shown, values, context, outputBytes);
             }
@@ -182,6 +185,8 @@ interface Shown {
   readonly about?: readonly string[];
   readonly hasOwnMarks: boolean;
   lines(range: LineRange): readonly ShownLine[] | Promise<readonly ShownLine[]>;
+  /** Notes which lines of the text the model got, so that a write over the whole of it can be judged. */
+  readonly record?: (from: number, to: number, total: number) => void;
 }
 
 /** A script gets the marks of so many lines at once. Whoever wants to edit a longer file reads a part of it. */
@@ -219,13 +224,17 @@ async function page(
       ...(marks === null ? {} : { marks }),
       ...(shown.about === undefined ? {} : { about: [...shown.about] }),
     };
+    shown.record?.(from, to, total);
     return { ok: true, text, value };
   }
   const head = [
     ...(digest === null ? [] : [`digest ${digest}`]),
     ...(shown.about ?? []).map((one) => `[${one}]`),
   ];
-  if (total === 0) return { ok: true, text: [`${name}: empty`, ...head].join("\n") };
+  if (total === 0) {
+    shown.record?.(1, 0, 0);
+    return { ok: true, text: [`${name}: empty`, ...head].join("\n") };
+  }
   const about = shown.about === undefined ? 0 : Buffer.byteLength(head.join("\n"));
   const room = outputBytes - FRAME_BYTES - Buffer.byteLength(name) - about;
   const most = fitting(lines.slice(from - 1, to), room);
@@ -236,6 +245,8 @@ async function page(
   const last = from + body.length - 1;
   const first = body[0] ?? "";
   const isCut = Buffer.byteLength(first) > room;
+  // A line that was cut is not shown whole: the rest of it stays unseen.
+  shown.record?.(from, isCut ? from - 1 : last, total);
   if (isCut) body[0] = firstBytes(Buffer.from(first, "utf8"), room);
   const notes = [
     ...(isCut
@@ -313,7 +324,7 @@ export function editTool(format: EditFormat, watch?: EditWatch, documents = fals
   };
 }
 
-export function writeTool(watch?: EditWatch): Tool {
+export function writeTool(watch?: EditWatch, reads: ShownLines = new ShownLines()): Tool {
   return {
     name: WRITE,
     source: CORE,
@@ -337,10 +348,13 @@ export function writeTool(watch?: EditWatch): Tool {
         throw new ToolError("ERR_FILE_EXISTS", text, "none");
       }
       if (file !== null && !isDigestOf(values.digest, file.sha256)) throw stale(place);
+      if (file !== null && !reads.whole(file.sha256)) throw partRead(place);
       const text = withEndsOf(file, String(values.text));
       if (file !== null) keepsCredentials(file, text);
       const version = file === null ? firstVersion(place, text) : versionOf(file, text);
       const count = linesOf(text).length;
+      // The text that the model wrote is the whole of this version, so a next write over it needs no read.
+      reads.add(version.after, count, 1, count);
       const answer = `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`;
       return written("write", [version], answer, watch);
     },
@@ -491,4 +505,10 @@ function keepsCredentials(file: TextFile, text: string): void {
 
 function missing(place: Place): ToolError {
   return new ToolError("ERR_FILE_MISSING", `there is no file ${place.relative}`, "none");
+}
+
+/** The digest of a part that was read is no permission to write the whole file: the lines that nobody was shown would be lost. */
+function partRead(place: Place): ToolError {
+  const text = `${place.relative} was not shown to you in full, so a write over it would lose the lines you did not see. Nothing was written. Read all of it, or change it with edit.`;
+  return new ToolError("ERR_PART_READ", text, "none");
 }
