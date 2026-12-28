@@ -1251,5 +1251,7 @@ says nothing about how good a model is.
 - `sisyphus doctor` names each thing that is missing, with the next step.
 - A run that was cut off (a crash, a closed computer) stands as `program gone` in `sisyphus sessions` and `sisyphus history --open`, a few
   seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
+  Right after the end nobody can know yet whether the program is gone. `resume` then says so and waits, up to 7 seconds. When somebody still
+  works on the run after that, or another terminal was faster, it says that and changes nothing. Ctrl-C ends the wait, and the run stays.
 - `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
 - How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.
