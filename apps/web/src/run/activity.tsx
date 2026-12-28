@@ -20,6 +20,7 @@ import { Button, State, TONES, type Tone } from "../ui/parts.tsx";
 import { Prose } from "../ui/safe-text.tsx";
 import { oneLine } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
+import { AsksLine } from "./asks.tsx";
 import { type Followed, useContent, wordsIn } from "./data.ts";
 import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
@@ -147,6 +148,7 @@ export function Activity({
               item={item}
               runId={run.run_id}
               isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
+              sessionId={run.receipt === undefined ? run.session_id : null}
               onAgain={readAgain}
             />
           ),
@@ -206,6 +208,8 @@ interface LineProps {
   readonly item: Item;
   readonly runId: string;
   readonly isHere: boolean;
+  /** Where a message for the run goes. Null when it reads none any more. */
+  readonly sessionId?: string | null;
   readonly onAgain: () => void;
 }
 
@@ -214,6 +218,7 @@ export const ActivityLine = memo(function ActivityLine({
   item,
   runId,
   isHere,
+  sessionId = null,
   onAgain,
 }: LineProps) {
   const words = useWords();
@@ -249,6 +254,12 @@ export const ActivityLine = memo(function ActivityLine({
           ) : (
             isHere && <p className="mt-1 text-sm text-secondary">{words.askedHere}</p>
           )}
+        </Entry>
+      );
+    case "asks":
+      return (
+        <Entry sign="ask" tone={item.isOpen ? "warn" : "quiet"} name={words.say.modelAsks}>
+          <AsksLine item={item} sessionId={sessionId} />
         </Entry>
       );
     case "gap":

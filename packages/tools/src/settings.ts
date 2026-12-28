@@ -28,6 +28,10 @@ export type ToolFlag = keyof typeof TOOL_FLAGS;
 
 /** The tools of the harness itself beyond the six (plan §7.2 "Deferred tools"). Each one is there only when its flag is on. */
 export const OWN_TOOL_FLAGS = {
+  ask: {
+    flag_id: "tools.ask",
+    what: "Gives the model the tool `ask`: it asks you a question with choices and waits for your answer, at most three times in a run. Only a run that you can answer has it",
+  },
   recall: {
     flag_id: "tools.recall",
     what: "Gives the model the tool `recall`: it searches the notes of the project, and never a private one or one that waits for your yes",
