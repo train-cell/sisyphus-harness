@@ -629,6 +629,7 @@ Without one of the two variables it only says how to set them.
 
 Ctrl-R looks for the words of the line in what you have sent before in this project, newest first and without regard to accents or capital
 letters. The same key again goes further back.
+Words that Ctrl-C clears from the line are not lost: the arrow up brings them back, and nothing is sent by it. Esc with no task working keeps the line as it is.
 
 ### Your own keys and your own line
 
