@@ -253,6 +253,7 @@ export const el: Words = {
     checks: "Τρέχει τους ελέγχους",
     asks: "Περιμένει την απάντησή σου",
     calls: "Τρέχει",
+    soFar: (count) => `${Math.round(count * 10) / 10} ως τώρα`,
     showMore: "Δείξε τα όλα",
     showLess: "Δείξε λιγότερα",
   },

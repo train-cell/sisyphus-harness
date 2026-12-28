@@ -62,6 +62,10 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
 `run --without-server NAME` leaves one out of a single run, and can be given more than once. A server that is off is off for the whole task: for every
 agent of it, for another model that takes it over, and for `resume`.
 
+**A long call says how far it is**, when its server tells it: on the screen, in the output of `run` and on the page of the run you read a share, or a count when
+nobody has said the end, and the words of the server. A short call says nothing, and the longer one takes, the more rarely it speaks. The model gets none of
+these words, a phone gets only the numbers, and a server gets no more time by them than its limit.
+
 ## Sign in at a server
 
 A server with an address can want to know who you are. A run says so then, and goes on without it:

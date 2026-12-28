@@ -234,6 +234,8 @@ describe("the events that a phone follows", () => {
     const attached = { went: ["went.png"], stayed: ["stayed.txt: closed"], root: "HIDDEN-root" };
     await status({ phase: "attached", ...attached });
     await status({ phase: "near_limit", limit: "day", percent: 71, spent: 7.25, most: 4_321 });
+    const far = { turn: 1, call: "c", tool: "mcp__demo__far", done: 4, of: 10 };
+    await status({ phase: "call_progress", ...far, text: "HIDDEN-folder" });
     await worker.event({
       event_type: "tool_start",
       payload: { turn: 1, call: 0, tool: "read", summary: "read notes.md", more: "HIDDEN-call" },

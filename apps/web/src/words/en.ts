@@ -247,6 +247,7 @@ export const en = {
     checks: "Runs the checks",
     asks: "Waits for your answer",
     calls: "Runs",
+    soFar: (count: number) => `${Math.round(count * 10) / 10} so far`,
     showMore: "Show all",
     showLess: "Show less",
   },

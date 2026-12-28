@@ -44,6 +44,8 @@ test.describe("the steps of a task", () => {
     await isAccessible(page);
     await picture(page, "steps-wide-dark-en");
     await page.setViewportSize({ width: 360, height: 780 });
+    // A narrow window shows one part at a time, as soon as the page has heard of its size.
+    await expect(page.getByRole("tab")).toHaveCount(4);
     await fitsIn(page);
     await list.getByText("1 of 4 done").click();
     await expect(list.getByText("Τρέξε τα όλα")).toBeHidden();

@@ -81,6 +81,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
   "/approvals/:id/change": () => "a question about a change: phone-changes.test.ts",
+  "/approvals/:id/always": () => "a question has a life of minutes: always.test.ts",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
   "/sessions/:id/snapshots/:turn": () => shows(`/sessions/${placed.session_id}/snapshots/${TURN}`),
@@ -101,6 +102,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/organs": () => never("parts with an ID and digests", "/organs"),
   "/skills": () => shows("/skills"),
   "/hooks": () => shows("/hooks"),
+  "/permissions": () => shows("/permissions"),
   "/context-policies": () => shows("/context-policies"),
   "/soul": () => shows("/soul"),
   "/tokenizer/status": () => never("numbers for a model", "/tokenizer/status"),
@@ -397,6 +399,11 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /approvals/:id/approve": () => ({
     at: `/approvals/${WORD}/approve`,
     ...{ body: { expected_revision: 1, payload_sha256: NOBODY }, status: 409 },
+  }),
+  "POST /approvals/:id/always": () => ({
+    at: `/approvals/${WORD}/always`,
+    body: { expected_revision: 1, payload_sha256: NOBODY, rule_sha256: NOBODY },
+    status: 409,
   }),
   "POST /approvals/:id/deny": () => ({
     at: `/approvals/${WORD}/deny`,

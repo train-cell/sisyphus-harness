@@ -83,6 +83,8 @@ const PHASES: Readonly<Record<string, Names>> = {
   run_refused: ["reason"],
   inside_call: ["parent", "inside", "tool", "summary"],
   inside_result: ["parent", "inside", "tool", "ok", "code"],
+  // How far, and none of the words of a server: they can name a folder.
+  call_progress: ["turn", "call", "parent", "inside", "tool", "done", "of"],
   check: ["check_id", "outcome", "required"],
   repair: ["round"],
 };
