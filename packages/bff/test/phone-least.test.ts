@@ -250,7 +250,8 @@ describe("the events that a phone follows", () => {
     for (const acts of [false, true]) {
       const phone = await phoneOf(server, owner, acts);
       for (const text of await told(phone, "run-least-events", "ended")) {
-        expect(text).not.toMatch(/HIDDEN-|7\.25|4321|"use"/);
+        // The numbers by themselves: the ID of a command or a time can have the same digits in it.
+        expect(text).not.toMatch(/HIDDEN-|(?<![\w.:-])(?:7\.25|4321)(?![\w.-])|"use"/u);
         // The parts from which its page is drawn are there.
         for (const part of ["the last word", "read notes.md", "ERR_TOOL", "tests", "rate_limit"])
           expect(text, part).toContain(part);
