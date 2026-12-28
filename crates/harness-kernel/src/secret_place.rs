@@ -5,7 +5,9 @@
 use harness_store::fsx;
 #[cfg(debug_assertions)]
 use harness_trust::secrets::MemoryStore;
-use harness_trust::secrets::{OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore};
+use harness_trust::secrets::{
+    Fetched, KeyCommand, OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
+};
 use harness_trust::{Code, Result, TrustError};
 use nix::fcntl::OFlag;
 use serde::{Deserialize, Serialize};
@@ -45,6 +47,8 @@ pub struct SecretPlace {
     passphrase_file: Option<PathBuf>,
     folder: PathBuf,
     opened: Mutex<Option<Arc<dyn SecretStore>>>,
+    /// What the programs of the owner have printed.
+    fetched: Arc<Fetched>,
 }
 
 /// The names of the secrets that this kernel has stored. The stores cannot list them, and the output of a command is only
@@ -107,6 +111,7 @@ impl SecretPlace {
             passphrase_file,
             folder,
             opened: Mutex::new(None),
+            fetched: Arc::default(),
         }
     }
 
@@ -176,7 +181,54 @@ impl SecretPlace {
     pub fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
         let store = self.open()?;
         self.write_down(name)?;
-        store.set(name, secret)
+        store.set(name, secret)?;
+        // One name has one key: from now on it is this one, and no program is asked.
+        self.fetched.forget(name);
+        KeyCommand::drop_of(store.as_ref(), name).map(|_| ())
+    }
+
+    /// What a program prints now for a key of this name. It can wait for a person, so nobody may hold a lock meanwhile.
+    pub fn try_out(&self, name: &SecretName, command: &KeyCommand) -> Result<Secret> {
+        self.fetched.try_out(name, command)
+    }
+
+    /// Stores the words of a program that prints this key, and has printed one now.
+    pub fn set_command(
+        &self,
+        name: &SecretName,
+        command: &KeyCommand,
+        printed: Secret,
+    ) -> Result<()> {
+        self.fetched
+            .set(self.open()?.as_ref(), name, command, printed)
+    }
+
+    /// Forgets a key, and the program that prints it. The answer says whether there was one of them.
+    pub fn delete(&self, name: &SecretName) -> Result<bool> {
+        let store = self.open()?;
+        self.fetched.forget(name);
+        let had_command = KeyCommand::drop_of(store.as_ref(), name)?;
+        Ok(store.delete(name)? || had_command)
+    }
+
+    /// Whether a program of the owner prints this key. It is not asked here.
+    pub fn has_command(&self, name: &SecretName) -> Result<bool> {
+        Ok(KeyCommand::of(self.open()?.as_ref(), name)?.is_some())
+    }
+
+    /// The store for a request to a provider, with the key of this name. A program prints it when the owner has said so, and with `may_run`
+    /// false none starts. It is asked when the request is sent, because it can wait for a person.
+    pub fn open_for_request(
+        &self,
+        name: &SecretName,
+        may_run: bool,
+    ) -> Result<Arc<dyn SecretStore>> {
+        self.fetched.store_for(self.open_for(name)?, name, may_run)
+    }
+
+    /// The keys that programs have printed to this kernel. They stand in no store, and no text may show them either.
+    pub fn printed(&self) -> Result<Vec<Secret>> {
+        self.fetched.secrets()
     }
 
     /// The store, for whoever uses this secret now. The store of the system is one for all homes of a person, so another home can have

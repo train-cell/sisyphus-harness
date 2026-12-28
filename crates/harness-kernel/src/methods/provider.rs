@@ -12,8 +12,9 @@ use crate::tokens::RunClaims;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use harness_ledger::budget::{self, Sending};
-use harness_ledger::runs;
+use harness_ledger::{runs, sessions};
 use harness_protocol::brand;
+use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::error::{Code, ContractError};
 use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{Broker, ProviderRequest};
@@ -88,7 +89,8 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let alias = SecretName::new(&ask.provider)?;
     let secrets = &context.app.trust.secrets;
     let store = match &granted.grant.secret {
-        Some(name) => secrets.open_for(name)?,
+        // A program that prints the key can ask a person, for example for a finger. Nobody is there for a job or a trial.
+        Some(name) => secrets.open_for_request(name, has_person(context, &run)?)?,
         None => secrets.open()?,
     };
     let broker = Broker::new(store, vec![granted.grant.clone()])?;
@@ -144,6 +146,12 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         context.app.growth.has_left(context.app, &call, answer);
     }
     Ok(json!({"request_id": id}))
+}
+
+/// Whether the run belongs to a conversation of a person. The calendar and the trials have conversations of their own.
+fn has_person(context: &Context<'_>, run: &runs::RunRecord) -> Result<bool, KernelError> {
+    let session = sessions::get(&context.app.ledger, &run.session_id)?;
+    Ok(!matches!(session.surface, Surface::Cron | Surface::Eval))
 }
 
 /// `provider.now`: how many requests each provider has now, and how many of them wait for the first piece of their answer. It names no run

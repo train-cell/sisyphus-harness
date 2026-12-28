@@ -22,6 +22,7 @@ pub enum Code {
     SecretInvalid,
     SecretMissing,
     SecretStore,
+    SecretCommand,
     VaultLocked,
     Denied,
     InvalidInput,
@@ -56,6 +57,7 @@ impl Code {
             Self::SecretInvalid => "ERR_SECRET_INVALID",
             Self::SecretMissing => "ERR_SECRET_MISSING",
             Self::SecretStore => "ERR_SECRET_STORE",
+            Self::SecretCommand => "ERR_SECRET_COMMAND",
             Self::VaultLocked => "ERR_VAULT_LOCKED",
             Self::Denied => "ERR_DENIED",
             Self::InvalidInput => "ERR_INVALID_INPUT",
@@ -104,6 +106,7 @@ impl Code {
             Self::SandboxUnavailable
             | Self::SecretMissing
             | Self::SecretStore
+            | Self::SecretCommand
             | Self::VaultLocked => 6,
             // A program of the run may still be there. Somebody has to look before anything goes on.
             Self::SandboxTeardown => 7,

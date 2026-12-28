@@ -231,6 +231,7 @@ pub const fn trust_family(code: harness_trust::Code) -> i32 {
         | T::SandboxUnavailable
         | T::SandboxTeardown
         | T::SecretStore
+        | T::SecretCommand
         | T::VaultLocked
         | T::ApprovalRequired
         | T::ApprovalExpired => -32005,
@@ -338,6 +339,7 @@ mod tests {
             T::SecretInvalid,
             T::SecretMissing,
             T::SecretStore,
+            T::SecretCommand,
             T::VaultLocked,
             T::Denied,
             T::InvalidInput,

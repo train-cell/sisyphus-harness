@@ -17,7 +17,7 @@ use harness_trust::approvals::{
 use harness_trust::permission::Answerer;
 use harness_trust::redact::Redactor;
 use harness_trust::rules::RuleSet;
-use harness_trust::secrets::{of_git, redactor, redactor_with};
+use harness_trust::secrets::{Secret, of_git, redactor_with};
 use harness_trust::{Code, Result, TrustError};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -346,20 +346,22 @@ impl Trust {
 
     /// Takes the stored secrets out of text that leaves a command.
     pub fn redactor(&self) -> Result<Redactor> {
-        let names = self.secrets.stored()?;
-        if names.is_empty() {
-            return Ok(Redactor::new(&[]));
-        }
-        redactor(self.secrets.open()?.as_ref(), &names)
+        self.redactor_with(Vec::new())
     }
 
-    /// The same for a command of this project: also the tokens and passwords in the settings of its git, which the command can read.
-    pub fn redactor_of(&self, root: &Path) -> Result<Redactor> {
-        let (names, more) = (self.secrets.stored()?, of_git(root));
+    /// Every secret that is stored, every key that a program of the owner has printed, and these.
+    fn redactor_with(&self, mut more: Vec<Secret>) -> Result<Redactor> {
+        let names = self.secrets.stored()?;
+        more.extend(self.secrets.printed()?);
         if names.is_empty() {
             return Ok(Redactor::new(&more));
         }
         redactor_with(self.secrets.open()?.as_ref(), &names, more)
+    }
+
+    /// The same for a command of this project: also the tokens and passwords in the settings of its git, which the command can read.
+    pub fn redactor_of(&self, root: &Path) -> Result<Redactor> {
+        self.redactor_with(of_git(root))
     }
 
     /// True when a stored secret stands in a text of this value.
@@ -375,11 +377,7 @@ impl Trust {
                 _ => {}
             }
         }
-        let names = self.secrets.stored()?;
-        if names.is_empty() {
-            return Ok(false);
-        }
-        let redactor = redactor(self.secrets.open()?.as_ref(), &names)?;
+        let redactor = self.redactor()?;
         let mut found = Vec::new();
         texts(value, &mut found);
         // The parts of a command are one text when they are put together.

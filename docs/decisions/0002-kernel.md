@@ -180,7 +180,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE`, `ERR_STALE_EXPORT` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_LANGUAGE`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_FILE_CLOSED` (the system does not let the kernel read or write a file, for example the ledger), `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_SECRET_COMMAND`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_FILE_CLOSED` (the system does not let the kernel read or write a file, for example the ledger), `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -656,6 +656,28 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   most 8 requests at once and all runs together 64, and a request whose thread breaks down gives its place back. Of those that have ended,
   the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the provider has
   counted the request.
+
+### A key that a program prints (M2.1, H12)
+
+The owner can name a program for a key, such as a password manager, with `trust.secret_command` (M2.1, the owner alone). It takes `name` and
+`command`, a list of 1 to 64 words. The first word is the whole path of a program. The words are stored under a name of the kernel in the store of
+the keys, beside no key: one name has a key or a command, and the later one takes the place of the other.
+
+- **No shell reads the words.** The program is a file of this user or of the system that nobody else can write, and so are the folders above it: none of
+  them is open to everybody, but for one with the sticky bit. A folder that a group can write is taken, because package managers give theirs to the
+  administrators. All of it is looked at when the program is stored and again before each start, behind every link.
+- **It gets little.** `HOME`, `USER`, `LOGNAME` and a fixed `PATH`, the folder `/`, no input, a process group of its own and 30 seconds. At the end
+  its whole group is stopped. A program that leaves its group on purpose is not found again: it is one that the owner has chosen.
+- **One line comes back**, of at most 4096 bytes. Everything else is `ERR_SECRET_COMMAND`, and no message, record or log has any of what it printed
+  or of its errors: `stderr` goes nowhere.
+- **When it runs.** Once when the owner names it, and nothing is stored when it prints no key. Then when a request is sent that needs the key: by the
+  thread of that request, so a program that waits for a finger keeps nobody else waiting. What it printed counts for an hour, in the memory of the
+  kernel alone, and one request at a time asks.
+- **Where nobody sits it does not run.** A run in a conversation of the calendar or of a trial uses what was printed before, or ends with
+  `ERR_SECRET_COMMAND`.
+- **What a text may not show.** Every key that a program has printed to this kernel is taken out of texts like a stored one, also after its hour. One
+  that no program has printed yet is not known to the kernel, so nothing finds it in a text.
+- `trust.secret_status` says `is_set` and `from_command`, and asks no program.
 
 ## Looking for a run or a question
 

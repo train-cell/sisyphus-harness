@@ -16191,6 +16191,53 @@
         }
       }
     },
+    "trust.secret_command": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 45000,
+      "types": {
+        "params": "SecretCommand",
+        "result": "SecretState"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "name": {
+              "t": "str"
+            },
+            "command": {
+              "t": "list",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "is_set": {
+            "t": "bool"
+          },
+          "from_command": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      }
+    },
     "trust.secret_delete": {
       "principals": [
         "owner",
@@ -16255,6 +16302,12 @@
           },
           "is_set": {
             "t": "bool"
+          },
+          "from_command": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }
@@ -16286,6 +16339,12 @@
           },
           "is_set": {
             "t": "bool"
+          },
+          "from_command": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }

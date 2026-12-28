@@ -346,6 +346,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "jobs.stop" => Some(jobs::stop),
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
+        "trust.secret_command" => Some(trust::secret_command),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
         "trust.redact" => Some(trust::redact),

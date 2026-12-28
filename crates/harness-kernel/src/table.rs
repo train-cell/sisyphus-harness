@@ -356,6 +356,11 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it stores the value again; a command would leave a digest of the value in the log",
         )),
+    // Added to Appendix B by M2.1: the owner names a program that prints the key, and the kernel runs it when a request needs the key.
+    row("trust.secret_command", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SecretCommand"))
+        .answers(Answer::Shape("SecretState"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.secret_delete",
         OWNER_SYSTEM,
@@ -3894,6 +3899,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("saved", "boolean")],
     },
     Shape {
+        name: "SecretCommand",
+        fields: &[
+            ("command_id", "?string"),
+            ("name", "string"),
+            ("command", "[string]"),
+        ],
+    },
+    Shape {
         name: "SecretDrop",
         fields: &[("command_id", "?string"), ("name", "string")],
     },
@@ -3907,7 +3920,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "SecretState",
-        fields: &[("name", "string"), ("is_set", "boolean")],
+        fields: &[
+            ("name", "string"),
+            ("is_set", "boolean"),
+            ("from_command", "?boolean"),
+        ],
     },
     Shape {
         name: "SecretValue",

@@ -232,6 +232,7 @@ fn a_device_with_the_mark_can_call_only_two_methods_more() {
         .collect();
     for method in [
         "trust.secret_set",
+        "trust.secret_command",
         "trust.secret_delete",
         "trust.device_pair",
         "trust.device_revoke",
