@@ -208,6 +208,19 @@ describe("a comment that was there before", () => {
   });
 });
 
+describe("a rule about the answers and the comments at once", () => {
+  const both = (answers: string, comments: string) =>
+    claimOfText(`Answer in ${answers}. Write the comments in ${comments}.`);
+  it.each<[string, string, string]>([
+    ["Greek", "Greek", "same"],
+    ["Greek", "English", "opposite"],
+    ["English", "Greek", "opposite"],
+  ])("against answers in %s and comments in %s is %s", (answers, comments, relation) => {
+    expect(relationOf(both("Greek", "Greek"), both(answers, comments))).toBe(relation);
+    expect(relationOf(both(answers, comments), both("Greek", "Greek"))).toBe(relation);
+  });
+});
+
 describe("the correction of the live run", () => {
   const said =
     "Όχι, τα σχόλια και τα docstrings σε αυτό το έργο τα γράφουμε πάντα στα ελληνικά. Διόρθωσέ το.";
