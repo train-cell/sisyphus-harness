@@ -215,11 +215,15 @@ describe("the command that gets a copy ready", () => {
   });
 
   it("works once for a task in parts, and each part has what it has made", async () => {
-    isReadyWith("mkdir -p cache && cp a.txt cache/made.txt", "mkdir", "cp");
+    const makes = "mkdir -p cache one/cache && cp a.txt cache/made.txt && cp a.txt one/cache/x";
+    isReadyWith(makes, "mkdir", "cp");
     await switchOn(shop, "parallel");
     const { player } = await shop.modelSays([
       partOf("part-1", bash("cat cache/made.txt > one/x.txt", "l1")),
-      partOf("part-2", writes("two/x.txt", "δύο\n")),
+      partOf(
+        "part-2",
+        bash("mkdir -p two/node_modules; echo 2 > two/node_modules/a; echo 2 > two/x.txt", "l2"),
+      ),
       partOf("part-1", says(text("Έτοιμο το ένα."))),
       partOf("part-2", says(text("Έτοιμο το δύο."))),
     ]);
@@ -232,7 +236,10 @@ describe("the command that gets a copy ready", () => {
     expect(ran.exit, flat(ran)).toBe(0);
     expect(player.requests.map(({ matched }) => matched)).toEqual([true, true, true, true]);
     expect(flat(ran).split("the copy gets ready")).toHaveLength(2);
-    expect(flat(ran)).not.toContain("git ignores");
+    // What the command has made is nobody's work. What a part has made itself is, and the person hears that no commit has it.
+    expect(flat(ran).match(/[\w-]+: git ignores \S+/g)).toEqual([
+      "part-2: git ignores two/node_modules/,",
+    ]);
   });
 });
 
