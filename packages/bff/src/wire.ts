@@ -469,6 +469,7 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   return isWaiting ? "awaiting_approval" : status;
 };
 
+export type { RunAgent, RunAgents } from "./agents.ts";
 export type { RunCosts, Share, Tokens } from "./costs.ts";
 export type { ForkedFiles, Gap, LeftFile, Look, Pins, Way } from "./fork.ts";
 /** What the program says of a note that a person forgot: the note, and where its words may still be. */

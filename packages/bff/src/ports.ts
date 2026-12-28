@@ -3,6 +3,7 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { ApprovalQuestion, KernelClient, ModelLevel } from "@harness/protocol";
+import type { RunAgents } from "./agents.ts";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
@@ -1020,6 +1021,8 @@ export interface Ports {
   }) => Promise<Begun>;
   /** What the requests of a task were for, over all of its runs. */
   readonly costsOf?: (run_id: string) => Promise<RunCosts>;
+  /** Who works for a run, as `/helpers` lists them in the terminal. The page asks again and again while the run works. */
+  readonly agentsOf?: (run_id: string) => Promise<RunAgents>;
   /**
    * The names that the person gives conversations, as `sessions name` gives them in the terminal. The lists and the head show them; the page
    * of this computer may change one, and a phone only reads. Without it the conversations have no name on the pages.

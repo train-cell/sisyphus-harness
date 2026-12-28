@@ -14,6 +14,7 @@ import { giveName, readNames, takeName } from "../names.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { oldText } from "../work/own-changes.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
+import { AgentsOfRuns } from "./agents.ts";
 import { forksOf } from "./forks.ts";
 import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
@@ -30,6 +31,7 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
+  const agents = new AgentsOfRuns();
   const models = new ModelsNowReader({
     appHome: appHomeOf(io.env),
     recorded: () => recorded.read(),
@@ -133,6 +135,8 @@ export function portsOf(
       const { costsOfRun } = await import("../work/split.ts");
       return kernelFor(io.env)(async (kernel) => costsOfRun(await kernel.system(), run_id));
     },
+    agentsOf: (run_id) =>
+      kernelFor(io.env)(async (kernel) => agents.of(await kernel.system(), run_id)),
     talk: talkTo(io),
     review: reviewFor(io),
     changes: async ({ contract }, written, signal) => {

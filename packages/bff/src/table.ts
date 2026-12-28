@@ -65,6 +65,7 @@ export type Need =
   | "site"
   | "forks"
   | "costs"
+  | "agents"
   | "review"
   | "names"
   | "order";
@@ -129,6 +130,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
   costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  agents: "this server cannot say who works for a run; the command that starts it gives a way",
   order: "this server cannot say who uses a file; the command that starts it gives a way",
   review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
@@ -154,6 +156,7 @@ export function missingOf(
     readonly site?: unknown;
     readonly forks?: unknown;
     readonly costsOf?: unknown;
+    readonly agentsOf?: unknown;
     readonly review?: unknown;
     readonly order?: unknown;
     readonly names?: unknown;
@@ -171,6 +174,7 @@ export function missingOf(
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
     if (need === "names" && ports.names === undefined) return NEEDS.names;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
+    if (need === "agents" && ports.agentsOf === undefined) return NEEDS.agents;
     if (need === "order" && ports.order === undefined) return NEEDS.order;
     if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
@@ -431,6 +435,14 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     needs: ["system", "costs"],
     via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
+  }),
+  row("GET", "/api/v1/runs/:id/agents", "runs", "session", {
+    scope: "project",
+    answer:
+      "RunAgents: who works for the run (its helpers, whoever does a part of it or judges it, and theirs), the oldest first: what each was asked, how it stands, what it has cost so far, and the newest events of one that works, without the words of its model",
+    inPlan: false,
+    needs: ["system", "agents"],
+    via: ["run.get", "run.list", "run.events"],
   }),
   row("GET", "/api/v1/costs", "runs", "session", {
     scope: "person",

@@ -83,6 +83,7 @@ describe("a session for some projects", () => {
         project: { id: PROJECT, name: PROJECT, branch: async () => "main" },
         // stands in: the readings of the program that starts the server. They ask nobody who may see the answer: the route has done that.
         costsOf: async (run_id) => ({ run_id }) as never,
+        agentsOf: async () => ({ agents: [], more: 0 }),
         talk: { unread: async () => [], compact: async () => {} } as never,
         // stands in: the same program, which would give what it has of any conversation that it is asked for.
         forks: {

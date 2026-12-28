@@ -87,6 +87,7 @@ describe("Appendix C", () => {
         "POST /api/v1/soul/count",
         "GET /api/v1/runs",
         "GET /api/v1/runs/:id/costs",
+        "GET /api/v1/runs/:id/agents",
         "GET /api/v1/runs/:id/unread",
         "GET /api/v1/cron/view",
         "GET /api/v1/daemon",

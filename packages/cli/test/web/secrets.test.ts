@@ -73,6 +73,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/runs/:id/receipt": () => never("digests, numbers", `/runs/${placed.run_id}/receipt`),
   "/runs/:id/costs": () =>
     never("numbers, and why each model was chosen", `/runs/${placed.run_id}/costs`),
+  "/runs/:id/agents": () => shows(`/runs/${placed.run_id}/agents`),
   "/runs/:id/unread": () => shows(`/runs/${placed.run_id}/unread`),
   "/sessions": () => shows("/sessions", "/sessions?limit=1"),
   "/sessions/:id": () => shows(`/sessions/${placed.other}`),

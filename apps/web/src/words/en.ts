@@ -260,6 +260,16 @@ export const en = {
     done: "done",
     dropped: "left out",
   },
+  agents: {
+    title: "Agents of this run",
+    how: (all: string, atWork: string) =>
+      atWork === "0" ? `${all}, none at work` : `${atWork} of ${all} at work`,
+    /** The number is the one of `/helpers` in the terminal. */
+    name: (at: number) => `Helper ${at}`,
+    noPrice: "no price",
+    more: (n: string) =>
+      `${n} more have worked for it. /helpers in the terminal lists all of them.`,
+  },
   call: {
     running: "runs",
     done: "done",

@@ -176,6 +176,12 @@ export function runRoutes(app: App, server: Server): void {
     return answer(c, await ports.costsOf(run_id));
   });
 
+  route(app, server, "GET", "/api/v1/runs/:id/agents", async (c, session) => {
+    const { run_id } = await runFor(session, idIn(c));
+    if (ports.agentsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.agents);
+    return answer(c, await ports.agentsOf(run_id));
+  });
+
   // The costs of this month, as the terminal's `costs` counts them (plan §15, R18). It only reads: a change of them is not a route.
   route(app, server, "GET", "/api/v1/costs", async (c) =>
     answer(c, await of(server, "costsView")()),
