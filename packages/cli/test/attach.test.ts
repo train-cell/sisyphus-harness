@@ -80,7 +80,7 @@ describe("a file that a goal names with @", () => {
     expect(all).not.toContain("secret body");
   });
 
-  it("names a folder with its names as they are, so that `read` finds them, each on one line", async () => {
+  it("names a folder with its names as they are, so that `read` finds them, and none with a line break, which no run may read", async () => {
     const server = await shop.scene([says(text("Ναι."))]);
     put("Names/README.md", "x\n");
     put("Names/Καλημέρα ς.md", "x\n");
@@ -89,7 +89,7 @@ describe("a file that a goal names with @", () => {
     const names = (attached(server)[0] ?? "").normalize("NFC").split("\n");
     expect(names).toContain("README.md");
     expect(names).toContain("Καλημέρα ς.md");
-    expect(names).not.toContain("lines.md");
+    expect(names.join()).not.toContain("two");
   });
 
   it("names what is changed and not committed with @diff, and what is staged with @staged", async () => {
