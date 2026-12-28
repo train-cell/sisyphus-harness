@@ -315,7 +315,8 @@ export class Screen implements Front {
   async offer(root: string): Promise<void> {
     const known = (await this.#desk?.completions()) ?? [];
     const changed = () => this.#options.view.files.map(({ path }) => path);
-    this.#editor.setAutocompleteProvider(completionFor(known, root, changed));
+    const columns = () => this.#options.terminal.columns;
+    this.#editor.setAutocompleteProvider(completionFor(known, root, changed, columns));
   }
 
   // What the desk asks for.

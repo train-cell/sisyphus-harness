@@ -15,6 +15,7 @@ import { LinedText } from "../preview/lined-text.tsx";
 import { usePreviewWords } from "../preview/words.ts";
 import { useFormat } from "../ui/format.ts";
 import { Icon, type Sign } from "../ui/icons.tsx";
+import { useLayout } from "../ui/layout.ts";
 import { Redacted } from "../ui/loaded.tsx";
 import { Button, State, TONES, type Tone } from "../ui/parts.tsx";
 import { Prose } from "../ui/safe-text.tsx";
@@ -26,6 +27,7 @@ import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
 import { sayingOf } from "./saying.ts";
 import { Speak } from "./speak.tsx";
+import { alongIn } from "./staying.ts";
 import type { Call, Checked, Item, Remark } from "./timeline.ts";
 
 /** So many entries come at once, when somebody asks for more of them. */
@@ -288,11 +290,13 @@ const REMARKS: Partial<Record<Remark, readonly [Sign, Tone]>> = {
 function RemarkLine({ item }: { item: Extract<Item, { kind: "remark" }> }) {
   const words = useWords();
   const format = useFormat();
+  const language = useLayout((layout) => layout.language);
+  const detail = alongIn(language, item.remark, item.detail);
   const [sign, tone] = REMARKS[item.remark] ?? ["warn", "warn"];
   return (
     <Entry sign={sign} tone={tone}>
       <p>{words.remarks[item.remark]}</p>
-      {item.detail !== "" && <p className="text-sm wrap-anywhere text-secondary">{item.detail}</p>}
+      {detail !== "" && <p className="text-sm wrap-anywhere text-secondary">{detail}</p>}
       {item.until !== undefined && (
         <p className="text-sm text-secondary">
           <time dateTime={item.until}>{format.time(item.until)}</time>
