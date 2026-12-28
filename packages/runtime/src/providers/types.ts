@@ -8,7 +8,7 @@ import type { Counts, UsageDialect } from "./usage.ts";
 import type { Weight } from "./weight.ts";
 
 /** The wire formats that an adapter speaks. */
-export type Dialect = "openai-completions" | "anthropic-messages";
+export type Dialect = "openai-completions" | "openai-responses" | "anthropic-messages";
 
 /** How much a model works on an answer. */
 export type Effort = ContractTypes["EffortLevel"];

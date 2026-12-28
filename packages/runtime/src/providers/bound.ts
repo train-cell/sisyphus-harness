@@ -25,7 +25,8 @@ export function boundTo(message: AssistantMessage, stoodBefore: string | null): 
   return { ...message, content };
 }
 
-const signaturesOf = (messages: readonly Message[]): [string, string | undefined][] =>
+/** The signature of each piece of thinking, with the name of what stood before it. */
+export const signaturesOf = (messages: readonly Message[]): [string, string | undefined][] =>
   messages.flatMap((message) =>
     message.role !== "assistant"
       ? []

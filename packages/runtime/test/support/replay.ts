@@ -12,6 +12,7 @@ import {
   type AdapterOptions,
   anthropicCompatible,
   openAiCompatible,
+  openAiResponses,
 } from "../../src/providers/adapter.ts";
 import type { FetchFunction } from "../../src/providers/transport.ts";
 import type {
@@ -21,7 +22,7 @@ import type {
   ProviderAdapter,
 } from "../../src/providers/types.ts";
 
-export const DIALECTS = ["openai", "anthropic"] as const;
+export const DIALECTS = ["openai", "openai-responses", "anthropic"] as const;
 export type TestDialect = (typeof DIALECTS)[number];
 
 export const testModel: ModelInfo = {
@@ -55,9 +56,9 @@ export function adapterFor(
   options: Partial<AdapterOptions> = {},
 ): ProviderAdapter {
   const common = { id: "local-replay", models: [testModel], ...options };
-  return dialect === "openai"
-    ? openAiCompatible({ baseUrl: `${url}/v1`, ...common })
-    : anthropicCompatible({ baseUrl: url, ...common });
+  if (dialect === "anthropic") return anthropicCompatible({ baseUrl: url, ...common });
+  const make = dialect === "openai" ? openAiCompatible : openAiResponses;
+  return make({ baseUrl: `${url}/v1`, ...common });
 }
 
 export interface Replay {

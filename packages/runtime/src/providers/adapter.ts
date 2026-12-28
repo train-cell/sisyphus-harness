@@ -1,5 +1,5 @@
 /**
- * The adapters of the two streamed dialects, over the vendor package pi-ai (plan 5.4). pi-ai writes the request and reads
+ * The adapters of the three streamed dialects, over the vendor package pi-ai (plan 5.4). pi-ai writes the request and reads
  * the stream. Everything that must be ours is around it: the transport with its keys and headers, the reader of the raw
  * events, no hidden retry, no state on the server, and a limit on the size of a response.
  */
@@ -11,6 +11,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
@@ -18,6 +19,8 @@ import { type Tied, withBoundThinking } from "./bound.ts";
 import type { CredentialBroker } from "./credentials.ts";
 import { EFFORT_LEVELS } from "./effort.ts";
 import { compatOf, habitsOf, withSignatures } from "./habits.ts";
+import { CLOSED_THINKING, withBoundReasoning } from "./reasoning.ts";
+import { ResponsesWire } from "./responses-wire.ts";
 import {
   type Carrier,
   endpointUrl,
@@ -38,18 +41,22 @@ import type {
 } from "./types.ts";
 import type { UsageDialect } from "./usage.ts";
 import { type Body, weightOf, withAnswerOf } from "./weight.ts";
-import { AnthropicWire, OpenAiWire, type WireReader } from "./wire.ts";
+import { AnthropicWire, fields, OpenAiWire, type WireReader } from "./wire.ts";
 
 /** One response is far smaller. More than this is a broken or a hostile server. */
 const DEFAULT_MAX_RESPONSE_BYTES = 32 << 20;
 const MAX_MODEL_LIST_BYTES = 4 << 20;
 /** The client of each vendor is loaded with the first request. Together they have 350 files, and most commands ask no model. */
-const [openAi, anthropic] = [openAICompletionsApi(), anthropicMessagesApi()];
+const [openAi, responses, anthropic] = [
+  openAICompletionsApi(),
+  openAIResponsesApi(),
+  anthropicMessagesApi(),
+];
 
 export interface AdapterOptions {
   /** The provider ID of the task contracts, for example `local-ollama`. */
   readonly id: string;
-  /** OpenAI-compatible: up to and with `/v1`. Anthropic: without it. */
+  /** Both forms of OpenAI: up to and with `/v1`. Anthropic: without it. */
   readonly baseUrl: string;
   readonly models: readonly ModelInfo[];
   /** Needed for every endpoint outside this computer that has no carrier. */
@@ -144,6 +151,48 @@ const OPENAI: DialectParts = {
     ),
 };
 
+/**
+ * The body without a word that the harness does not mean. The provider keeps nothing. The vendor client asks for a summary of the thinking,
+ * which nobody here would read and which some owners get only after they have shown who they are. The closed thinking is asked for only where
+ * a level of effort is named, because a model that does not think refuses a request that asks for its thinking.
+ */
+function plainly({ reasoning, include: _theirs, ...body }: Body): Body {
+  const effort = fields(reasoning)?.effort;
+  const isThinking = effort !== undefined && effort !== "none";
+  return {
+    ...body,
+    store: false,
+    ...(effort === undefined ? {} : { reasoning: { effort } }),
+    ...(isThinking ? { include: [CLOSED_THINKING] } : {}),
+  };
+}
+
+const RESPONSES: DialectParts = {
+  dialect: "openai-responses",
+  usageDialect: "openai-responses",
+  toolCallSignal: ResponsesWire.signal,
+  modelsPath: "models",
+  headers: {},
+  reader: () => new ResponsesWire(),
+  finish: (body, { context }) => withBoundReasoning(plainly(body), context.messages),
+  open: (model, provider, baseUrl, context, options) =>
+    responses.streamSimple(
+      {
+        ...modelOf("openai-responses", model, provider, baseUrl),
+        compat: {
+          supportsDeveloperRole: false,
+          // Without a word about it the provider makes the parameters of a tool strict by itself, and changes them for that.
+          supportsStrictMode: true,
+          promptCacheKeyMode: habitsOf(new URL(baseUrl).hostname).takesCacheKey
+            ? "enabled"
+            : "disabled",
+        },
+      },
+      context,
+      options,
+    ),
+};
+
 const ANTHROPIC: DialectParts = {
   dialect: "anthropic-messages",
   usageDialect: "anthropic",
@@ -168,6 +217,11 @@ const ANTHROPIC: DialectParts = {
 /** Any server with the OpenAI chat completions API: local ones (Ollama, llama.cpp, LM Studio, vLLM) and remote ones (`habits.ts`). */
 export function openAiCompatible(options: AdapterOptions): ProviderAdapter {
   return adapter(OPENAI, options);
+}
+
+/** OpenAI at `/v1/responses`, the only form in which its models from GPT-5.4 on take tools and think, and other servers that have it. */
+export function openAiResponses(options: AdapterOptions): ProviderAdapter {
+  return adapter(RESPONSES, options);
 }
 
 /** Any server with the Anthropic messages API. */
@@ -206,7 +260,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     let stoodBefore: string | null = null;
     /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
     const admit = async (written: unknown) => {
-      // Both vendor clients stream, and one of them says so only after this.
+      // Every vendor client streams, and one of them says so only after this.
       const whole: Body = { ...(written as Body), stream: true };
       const finished = parts.finish(whole, request, options.id, base.hostname);
       const { body } = finished;

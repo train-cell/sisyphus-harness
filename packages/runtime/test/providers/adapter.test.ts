@@ -1,4 +1,4 @@
-/** The two adapters against the replay server: streams, end signals, usage, model lists and limits (plan 5.4, H4, H8). */
+/** The adapters against the replay server: streams, end signals, usage, model lists and limits (plan 5.4, H4, H8). */
 import { afterEach, describe, expect, it } from "vitest";
 import { anthropicCompatible, openAiCompatible } from "../../src/providers/adapter.ts";
 import {
@@ -34,7 +34,10 @@ describe.each(DIALECTS)("an answer through %s", (dialect) => {
     const attempt = adapter.stream(request("Πες γεια"));
     const { events, message } = await read(attempt);
     expect(events.filter((event) => event.type === "text_delta")).toHaveLength(2);
-    expect(message.content).toEqual([{ type: "text", text: "Καλημέρα, world." }]);
+    // One form gives each text an ID, and wants it back with the text.
+    const own =
+      dialect === "openai-responses" ? { textSignature: '{"v":1,"id":"msg_replay_1_0"}' } : {};
+    expect(message.content).toEqual([{ type: "text", text: "Καλημέρα, world.", ...own }]);
     expect(attempt.wire()).toMatchObject({ calls: [], ended: true, cutByLength: false });
     expect(attempt.http()).toEqual({ status: 200, retryAfterMs: null });
     expect(server.player.requests[0]?.request.messages.at(-1)?.text).toBe("Πες γεια");
