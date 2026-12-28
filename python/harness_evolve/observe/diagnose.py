@@ -62,6 +62,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_LINK", "ERR_NOTE_MEMBER"),
             # It reads a page before it has opened one, or names an address where no page goes.
             *("ERR_BROWSER_NO_PAGE", "ERR_BROWSER_ADDRESS"),
+            # The same for the tool `web`, or it searches where nobody has set up a service.
+            *("ERR_WEB_ADDRESS", "ERR_WEB_NO_SEARCH"),
         }
     ),
     RETRIEVAL_FAILURE: frozenset(
