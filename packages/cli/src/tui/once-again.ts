@@ -1,16 +1,33 @@
 /** `/rewind` and `/retry`: the files as they were before a task, and the same words once more (extras 3). */
 import { SessionTrees } from "@harness/runtime";
 import { readArguments } from "../arguments.ts";
-import { rewind } from "../commands/rewind.ts";
+import { earlierChange, NOTHING, rewind } from "../commands/rewind.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
-import { firstOf } from "../runs.ts";
+import { firstOf, shortId } from "../runs.ts";
+import { fit } from "../show/look.ts";
+import { everySignInALine } from "../show/signs.ts";
 import type { Desk } from "./desk.ts";
 
-/** Brings the files of the task on the screen back. Without `--yes` it names them and changes nothing. */
+/**
+ * Brings the files of the task on the screen back, or of the run that is named. Without `--yes` it names them and changes nothing.
+ * When the task on the screen changed no file, the newest earlier one that did is named: a question after a change hides the change otherwise.
+ */
 export async function rewindHere(desk: Desk, words: readonly string[]): Promise<void> {
-  const { run_id } = await taskHere(desk);
-  if (!(await broughtBack(desk, [run_id, ...words])))
-    desk.say("nothing was changed yet. /rewind --yes brings these files back");
+  if (desk.task !== null) throw new UsageError(WORKS);
+  const isNamed = words[0] !== undefined && !words[0].startsWith("-");
+  const run_id = isNamed ? null : (await taskHere(desk)).run_id;
+  const said = await broughtBack(desk, run_id === null ? words : [run_id, ...words]);
+  if (said === null)
+    return desk.say(
+      `nothing was changed yet. /rewind ${[...words, "--yes"].join(" ")} brings these files back`,
+    );
+  if (run_id === null || !said.startsWith(NOTHING)) return;
+  const [owner, system] = [await desk.kernel.owner(), await desk.kernel.system()];
+  const earlier = await earlierChange(owner, system, run_id);
+  if (earlier === null) return;
+  desk.say(
+    `the task on the screen changed no file that can come back. An earlier one did: "${fit(everySignInALine(earlier.goal), 60)}". /rewind ${shortId(earlier)} names its files`,
+  );
 }
 
 /** The same words from before the task on the screen. The first try stays in its own conversation, and the model does not hear of it. */
@@ -20,7 +37,7 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
     throw new UsageError(`/retry takes --yes or --keep, not "${words.join(" ")}"`);
   const first = await taskHere(desk);
   const { run_id, session_id, contract } = first;
-  if (word !== "--keep" && !(await broughtBack(desk, [run_id, ...words])))
+  if (word !== "--keep" && (await broughtBack(desk, [run_id, ...words])) === null)
     return desk.say(
       "nothing was changed yet. /retry --yes brings these files back and sends the same words again, /retry --keep sends them with the files as they are",
     );
@@ -35,26 +52,28 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
   await desk.begin(contract.goal);
 }
 
+const WORKS = "a task works here. /stop ends it";
+
 /** The run with which the newest task on the screen began, also when another model has taken it over. */
 async function taskHere(desk: Desk) {
-  if (desk.task !== null) throw new UsageError("a task works here. /stop ends it");
+  if (desk.task !== null) throw new UsageError(WORKS);
   const { runId } = desk.view;
   if (runId === null) throw new UsageError("there is no task on the screen yet");
   const system = await desk.kernel.system();
   return firstOf(system, await system.call("run.get", { run_id: runId }));
 }
 
-/** False when files would change and nobody has said yes. Their names stand on the screen then. */
-async function broughtBack(desk: Desk, words: readonly string[]): Promise<boolean> {
+/** What the command has said, or null when files would change and nobody has said yes. Their names stand on the screen then. */
+async function broughtBack(desk: Desk, words: readonly string[]): Promise<string | null> {
   const given = readArguments(rewind, words);
   return desk.command(async (stop) => {
     const paper = desk.paper("human", stop);
     try {
       await rewind.run(paper.invocation(given));
       if (paper.text.trim() !== "") desk.view.page("rewind", paper.text);
-      return true;
+      return paper.text.trim();
     } catch (error) {
-      if (error instanceof PersonNeeded) return false;
+      if (error instanceof PersonNeeded) return null;
       throw error;
     }
   });

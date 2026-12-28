@@ -673,6 +673,8 @@ run with what it cost. It is a request of its own, which reads the whole convers
 
 `/rewind` names the files that the task on the screen has changed, and changes nothing yet. `/rewind --yes` brings them back as they were before
 it, and `--turn N` from turn N on. It is the command `rewind`, with [the same limits](#bring-back-what-the-harness-changed).
+When that task changed no file, for example a question after a change, `/rewind` names the newest earlier task that did, and brings nothing of it
+back by itself: `/rewind RUN` names the files of that one, and `/rewind RUN --yes` brings them back.
 
 `/retry` sends the same words once more, from before that task. The first try stays in the conversation in which it was, and the model does not
 hear of it. When the first try has changed files, they are named first: `/retry --yes` brings them back and begins, `/retry --keep` begins with the
