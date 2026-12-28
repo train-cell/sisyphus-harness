@@ -94,7 +94,9 @@ def test_every_scenario_of_the_plan_has_a_row_and_none_is_run_because_a_file_is_
         assert states[name] == "run on replay, and it ended as the plan wants"
     for name in ("A5", "A6", "A7", "A8", "G3"):
         assert states[name] == "shown by tests"
-    for name in ("A3", "A9", "B1", "B2", "B3", "B4", "G1", "G2", "G4"):
+    for name in ("B1", "B2", "B3", "B4"):
+        assert states[name].startswith("run on replay, and it ended as the plan wants")
+    for name in ("A3", "A9", "G1", "G2", "G4"):
         assert states[name] == "not run yet"
         assert "expected from" in found[name][4]
 
@@ -216,7 +218,9 @@ def test_every_stored_file_has_a_command_that_makes_it_again_and_its_time(page: 
     assert "evals/dev/arms/recorded" in places
     times = [cells[2] for cells in found]
     assert times[0] == "16 minutes from the first attempt to the last one"
-    assert times[3] == times[4] == "the file does not keep it"
+    speed = next(cells for cells in found if "speed.json" in cells[0])
+    prompt = next(cells for cells in found if "prompt-size.txt" in cells[0])
+    assert speed[2] == prompt[2] == "the file does not keep it"
 
 
 @pytest.mark.parametrize(

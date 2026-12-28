@@ -19,8 +19,9 @@ from harness_experiments.final.errors import FinalError
 REGISTRY = Path("evals/experiments/final/registry.json")
 FORMAT = "final_registry/2"
 RECORDED = "evals/experiments/recorded/"
-# `experiment` reads the results of E1 to E5, `pilot` those of the pilot (E6 and Suite A).
-READERS = frozenset({"experiment", "pilot"})
+# `experiment` reads the results of E1 to E5, `pilot` those of the pilot (E6 and Suite A), and
+# `core` those of suite B (B1 to B4).
+READERS = frozenset({"experiment", "pilot", "core"})
 MEASURE_READERS = frozenset({"speed", "prompt"})
 WAYS = ("suite", "proof", "chunk")
 CHUNK = re.compile(r"^(?:M\d+\.\d+|gate-M\d+)$")
@@ -151,7 +152,7 @@ def _scenario(item: Mapping[str, Any], results: tuple[Expected, ...]) -> Scenari
     if way == "proof":
         return Scenario(name, milestone, what, proofs=_proofs(name, item["proof"]))
     suite = item["suite"]
-    if suite not in {result.id for result in results if result.reader == "pilot"}:
+    if suite not in {result.id for result in results if result.reader != "experiment"}:
         raise _wrong(f"{name}: the suite {suite!r} is no result with parts")
     return Scenario(name, milestone, what, suite=suite)
 

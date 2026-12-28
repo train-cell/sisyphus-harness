@@ -177,7 +177,7 @@ def _status(inputs: Inputs) -> str:
 
 
 def _label(name: str) -> str:
-    return "Suite A" if name == pilots.SUITE else name.upper()
+    return {pilots.SUITE: "Suite A", pilots.CORE: "Suite B"}.get(name, name.upper())
 
 
 def _sources(inputs: Inputs) -> str:

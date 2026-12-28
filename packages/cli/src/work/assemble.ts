@@ -120,6 +120,7 @@ import { type PersonaFile, personaOf } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
+import { scopeOfRead } from "./read-scope.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
@@ -535,9 +536,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       maxBytes,
     }),
     flags: contextFlags,
-    scope: async () => ({
-      // A file can change without git seeing another state of it, so only a clean tree is known.
-      snapshot: await cleanSnapshot(git),
+    scope: async (call) => ({
+      // A file can change without git seeing another state of it, so only a clean tree is known; a read also says how its file is.
+      snapshot: await scopeOfRead(git, root, call.tool.name, call.values),
       policy: digest(JSON.stringify([rows, profile.settings])),
       model: model.name,
       toolVersion: "1",
@@ -815,11 +816,6 @@ const handlesOf = ({ message }: { readonly [name: string]: unknown }): readonly 
   Array.isArray(message) ? (message as string[]) : [];
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-
-async function cleanSnapshot(git: ReturnType<typeof gitIn>): Promise<string | null> {
-  const state = await readGit(git);
-  return state === null || state.head === null || state.changed.length > 0 ? null : state.head;
-}
 
 /** The day where the person is. */
 const today = (): string => new Intl.DateTimeFormat("sv-SE", { dateStyle: "short" }).format();

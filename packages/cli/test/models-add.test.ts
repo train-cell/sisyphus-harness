@@ -639,4 +639,20 @@ describe("models check", () => {
     expect(other.exit).toBe(2);
     expect(other.err).toContain("not on this computer");
   });
+
+  it("proposes no budget for a server on this computer that has a price written down, and says where the price is", async () => {
+    const price = {
+      input_per_mtok: 1,
+      cached_input_per_mtok: 1,
+      output_per_mtok: 1,
+      as_of: "2026-01-01",
+    };
+    const { server, at } = await around({}, { models: [{ id: MODEL_ID, price }] });
+    const said = await cli(["models", "check"], at);
+    expect(said.exit).toBe(2);
+    expect(said.err).toContain("has a price written down");
+    expect(said.err).toContain("config/models.json");
+    expect(said.err).not.toContain("--max-cost");
+    expect(server.bodies).toEqual([]);
+  });
 });

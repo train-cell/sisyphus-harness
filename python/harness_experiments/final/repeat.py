@@ -3,12 +3,14 @@ out of the stored files. A file that does not know its own time says so."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 
 from harness_eval.report import markdown as md
 
 from harness_experiments.final.accounting import number_text
 from harness_experiments.final.inputs import Inputs
+from harness_experiments.final.pilots import CORE, Pilot
 from harness_experiments.final.speed import PROMPT_COMMAND, SPEED_COMMANDS
 
 PYTHON = ".venv/bin/python -m"
@@ -20,6 +22,10 @@ EXPERIMENTS = (
 PILOT = (
     f"{PYTHON} harness_experiments.pilot run all --out {FOLDER}",
     f"{PYTHON} harness_experiments.pilot report --from <the same folder>",
+)
+CORE_RUN = (
+    f"{PYTHON} harness_experiments.core run all --out {FOLDER}",
+    f"{PYTHON} harness_experiments.core report --from <the same folder>",
 )
 RECORD = (f"{PYTHON} harness_eval.report baseline --out docs/BENCHMARKS.md",)
 PAGE = f"{PYTHON} harness_experiments.final build"
@@ -37,6 +43,7 @@ def table(inputs: Inputs) -> str:
             _experiments(inputs),
         ),
         (f"`{recorded}/e6.json`, `suite-a.json`", _words(PILOT), _pilots(inputs)),
+        (f"`{recorded}/core.json`", _words(CORE_RUN), _core(inputs)),
         ("`evals/dev/arms/recorded/`", _words(RECORD), _record(inputs)),
         ("`evals/experiments/final/speed.json`", _words(SPEED_COMMANDS), NOT_KEPT),
         ("`evals/experiments/final/prompt-size.txt`", f"`{PROMPT_COMMAND}`", NOT_KEPT),
@@ -67,9 +74,15 @@ def _experiments(inputs: Inputs) -> str:
 
 
 def _pilots(inputs: Inputs) -> str:
-    seconds = [
-        int(part["seconds"]) for pilot in inputs.pilots.values() for part in pilot.parts.values()
-    ]
+    return _timed(pilot for pilot in inputs.pilots.values() if pilot.id != CORE)
+
+
+def _core(inputs: Inputs) -> str:
+    return _timed(pilot for pilot in inputs.pilots.values() if pilot.id == CORE)
+
+
+def _timed(found: Iterable[Pilot]) -> str:
+    seconds = [int(part["seconds"]) for pilot in found for part in pilot.parts.values()]
     if not seconds:
         return md.UNKNOWN
     return (

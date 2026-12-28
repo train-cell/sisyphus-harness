@@ -15,6 +15,11 @@ export {
 export { define, lineOf } from "./core/tool-search.ts";
 export { type Fate, ToolError } from "./errors.ts";
 export type { DocumentReader, DocumentText } from "./files/document.ts";
+export {
+  DOCUMENT_CACHE,
+  type DocumentCacheBounds,
+  withDocumentCache,
+} from "./files/document-cache.ts";
 export { documentsBy } from "./files/document-program.ts";
 export {
   type Edited,

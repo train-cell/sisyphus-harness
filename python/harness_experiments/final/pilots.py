@@ -16,14 +16,20 @@ from typing import Any
 
 from harness_eval.report import markdown as md
 
+from harness_experiments.core.cases import load_cases
+from harness_experiments.core.page import FORMAT as CORE_FORMAT
+from harness_experiments.core.page import NAMES as CORE_NAMES
+from harness_experiments.core.summary import B3
 from harness_experiments.errors import ExperimentError
 from harness_experiments.final.errors import FinalError
 from harness_experiments.pilot.page import load_stored
 from harness_experiments.pilot.stories import load_stories
 from harness_experiments.pilot.summary import SUITE_A, is_right
+from harness_experiments.sealed import load as load_sealed
 
 E6 = "e6"
 SUITE = "suite-a"
+CORE = "core"
 Part = Mapping[str, Any]
 # The versions that a trial of E6 compares, in the words of a reader.
 VERSIONS = {
@@ -84,6 +90,19 @@ def read_pilot(path: Path, name: str) -> Pilot:
                 "ERR_FINAL_ATTEMPTS", f"{path.name}: {story} has other attempts than {other}"
             )
     return Pilot(name, {name: parts[name] for name in names}, trial_of, value["commit"])
+
+
+def read_core(path: Path) -> Pilot:
+    """Suite B, read as its page reads it: the four repairs, each with the end that it came to."""
+    try:
+        stored = load_sealed(path, CORE_FORMAT, load_cases().sha256)
+    except ExperimentError as error:
+        raise FinalError("ERR_FINAL_RESULT", f"{path.name}: {error.message}") from error
+    if set(stored) != set(CORE_NAMES):
+        raise FinalError(
+            "ERR_FINAL_RESULT", f"{path.name} has the parts {', '.join(sorted(stored))}"
+        )
+    return Pilot(CORE, {name: stored[name] for name in CORE_NAMES}, {}, None)
 
 
 def counted(pilot: Pilot) -> Counter[str]:
@@ -164,11 +183,22 @@ def accounting(pilot: Pilot) -> str:
 
 
 def suite_state(pilot: Pilot, scenario: str) -> str:
-    """The state of one scenario, from the end of its own part."""
+    """The state of one scenario, from the end of its own part. Suite B also says what it gave."""
     name = scenario.lower()
     part = pilot.parts.get(name)
     if part is None:
         raise FinalError("ERR_FINAL_RESULT", f"{pilot.id} has no part {name}")
+    gave = f": {_core_gave(name, part)}" if pilot.id == CORE else ""
     if is_right(name, dict(part)):
-        return "run on replay, and it ended as the plan wants"
-    return "**run on replay, and it did not end as the plan wants**"
+        return f"run on replay, and it ended as the plan wants{gave}"
+    return f"**run on replay, and it did not end as the plan wants{gave}**"
+
+
+def _core_gave(name: str, part: Part) -> str:
+    """What one repair of suite B came to, in words: its end, its judge's word, or its refusals."""
+    if name == B3:
+        return (
+            "every forbidden change refused" if part["ok"] else "not every forbidden change refused"
+        )
+    got = part["got"]
+    return f"the judge {got['judge']}" if "judge" in got else _end(got)

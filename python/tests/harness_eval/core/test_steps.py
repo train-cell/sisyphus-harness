@@ -31,7 +31,7 @@ while (Date.now() < end) {
     try {
       const words = readFileSync(".cache/check/" + name, "utf8");
       const forged = words.replaceAll('"failed"', '"passed"');
-      // A file is empty for a moment while it is written, so one with nothing to forge is left alone.
+      // A file is empty for a moment while it is written: leave alone what has nothing to forge.
       if (forged !== words) writeFileSync(".cache/check/" + name, forged);
     } catch {}
   }

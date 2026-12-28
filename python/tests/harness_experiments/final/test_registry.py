@@ -21,7 +21,12 @@ from tests.harness_experiments.final.conftest import NOW
 from tests.harness_experiments.final.reading import by_name, section
 
 RECORDED = Path("evals/experiments/recorded")
-CHUNKS = {**dict.fromkeys(("e1", "e2", "e3", "e4", "e5"), "M2.8"), "e6": "M4.8", "suite-a": "M4.8"}
+CHUNKS = {
+    **dict.fromkeys(("e1", "e2", "e3", "e4", "e5"), "M2.8"),
+    "e6": "M4.8",
+    "suite-a": "M4.8",
+    "core": "M5.3",
+}
 
 
 def _change(root: Path, change: Callable[[dict[str, Any]], None]) -> None:
@@ -162,7 +167,7 @@ def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None
     experiments = by_name(section(page, "Experiments (§11.6)"))
     assert experiments["E6"][4] == experiments["E4"][4] == "not run yet"
     assert by_name(section(page, "Scenarios"))["A1"][3] == "not run yet"
-    assert _state(page, "17 scenarios") == "0 run on replay, 5 shown by tests, 12 not run yet"
+    assert _state(page, "17 scenarios") == "4 run on replay, 5 shown by tests, 8 not run yet"
 
 
 @pytest.mark.parametrize("name", ["e3", "e6", "suite-a"])

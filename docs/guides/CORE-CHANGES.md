@@ -238,6 +238,10 @@ So `bundle` also says whether it is `current` or `outdated`. It is outdated as s
 touched a file of the folder, or the gate has said something else. Then the evidence is about a program that is not there any more, and the change has to be tried again.
 It is outdated too when the change has ended, because you have said no to it, have taken it back, or have written something else. For such a change no new folder is made.
 
+## The final report
+
+`docs/FINAL-REPORT.md` reads the stored run of suite B, `evals/experiments/recorded/core.json`, as it reads the others: B1 to B4 are shown with the end that each one gave, and a file that somebody has changed, or one without one of its four repairs, stops the build. `python -m harness_experiments.final build` writes the report, and `check` says whether it agrees with the files.
+
 ## What does not work yet
 
 - Nobody starts this by the clock. You start it, with the commands above.

@@ -4,6 +4,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import type { DocumentReader } from "../src/files/document.ts";
+import { withDocumentCache } from "../src/files/document-cache.ts";
 import { documentsBy } from "../src/files/document-program.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { removeFolders, world } from "./support/world.ts";
@@ -44,6 +46,36 @@ describe("a document", () => {
     const edits = [{ from: 1, text: "άλλο" }];
     const edit = await at.call("edit", { path: "έκθεση.docx", digest: "00000000", edits });
     expect(edit.code).toBe("ERR_FILE_BINARY");
+  });
+
+  it("is parsed once for all of its pages, and again when the file has changed", async () => {
+    let runs = 0;
+    // watches: how often the real reader is asked
+    const counted: DocumentReader = (bytes, signal) => {
+      runs += 1;
+      return documents(bytes, signal);
+    };
+    const at = await world({
+      documents: withDocumentCache(counted),
+      settings: { ...ALL_OFF, outputBytes: 4_000 },
+    });
+    writeFileSync(
+      join(at.root, "έκθεση.docx"),
+      made('docx("".join(paragraph(run(f"γραμμή {number}")) for number in range(1, 401)))'),
+    );
+    let pages = 0;
+    for (let from: number | null = 1; from !== null; pages += 1) {
+      const { ok, text } = await at.call("read", { path: "έκθεση.docx", from });
+      expect(ok, text).toBe(true);
+      const next = /\[more: read from (\d+)\]/.exec(text)?.[1];
+      from = next === undefined ? null : Number(next);
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(runs).toBe(1);
+    writeFileSync(join(at.root, "έκθεση.docx"), made('docx(paragraph(run("νέο κείμενο")))'));
+    const changed = await at.call("read", { path: "έκθεση.docx" });
+    expect(changed.text).toContain("νέο κείμενο");
+    expect(runs).toBe(2);
   });
 
   it("says what is in the file and not in the text, and reads a table and a notebook", async () => {
