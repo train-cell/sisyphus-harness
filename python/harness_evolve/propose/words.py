@@ -12,6 +12,7 @@ from harness_evolve.propose.part import Part
 
 # Why there is no proposal. The first ones say what helps instead.
 REASONS: Final[dict[str, Say]] = {
+    "locked": ("{more}", "{more}"),
     "check_input": (
         "Something was not there. Look for the input before a model is asked. A change of the "
         "harness cannot make a file appear.",
@@ -119,6 +120,11 @@ RISK: Final[Say] = (
 LESSON: Final = "lesson"
 # Nobody knows yet how something of the program does with a model.
 UNMEASURED: Final = "unmeasured"
+# `skills lock` (`packages/cli/src/commands/skills.ts`).
+LOCKED: Final[Say] = (
+    "{name} is locked by its person, so it is left alone",
+    "το {name} είναι κλειδωμένο, οπότε μένει όπως είναι",
+)
 BY_HAND: Final[Say] = (
     "{name} was changed by hand, so it is left alone",
     "το {name} άλλαξε με το χέρι, οπότε μένει όπως είναι",

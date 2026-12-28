@@ -176,6 +176,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
+| `skills` | the skills for this project: where each is from, what its line costs in every request, when it was last used, and which one is locked ([SKILLS.md](SKILLS.md#in-the-terminal)) |
+| `skills list` | the same |
+| `skills lock NAME` | the harness proposes no change of this skill and does not put it away |
+| `skills unlock NAME` | it may propose one again |
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
 | `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |

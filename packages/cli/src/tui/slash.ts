@@ -33,6 +33,7 @@ import { rules, rulesCheck } from "../commands/rules.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
 import { sessionsFind } from "../commands/sessions-find.ts";
+import { skills, skillsLock, skillsUnlock } from "../commands/skills.ts";
 import { COMMANDS } from "../commands.ts";
 import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
@@ -382,6 +383,9 @@ export const SLASH: readonly Slash[] = [
   page(flags),
   page(rules),
   { ...page(rulesCheck), takes: "[FILE] [--command TEXT]" },
+  page(skills),
+  { ...page(skillsLock), takes: "NAME" },
+  { ...page(skillsUnlock), takes: "NAME" },
   { ...page(config), takes: "[WORDS]" },
   { ...page(configSet), takes: "KEY VALUE" },
   page(grow),

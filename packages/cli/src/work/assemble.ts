@@ -27,7 +27,7 @@ import {
   runWithHooks,
   toolHooks,
 } from "@harness/hooks";
-import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
+import { instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -76,7 +76,6 @@ import {
   problems,
   RunTools,
   type Schema,
-  type SkillLine,
   skillList,
   systemPrompt,
   type Tool,
@@ -93,7 +92,7 @@ import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
-import { type Added, addedBy } from "./adds.ts";
+import { type Added, addedBy, skillLine } from "./adds.ts";
 import { aimWords, readAim } from "./aim.ts";
 import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
@@ -784,11 +783,6 @@ function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[]
     { path: "(of this project)", text: instructionText(setup.instructions) },
   ].filter(({ text }) => text !== "");
 }
-
-const skillLine = ({ name, description, folder }: FoundSkill): SkillLine => ({
-  name,
-  trigger: `${description} (read ${folder}/SKILL.md first)`,
-});
 
 /** What is wrong with arguments that a hook has changed, by the schema of the tool. */
 function misfitOf(tool: Tool | undefined, values: unknown): string | null {

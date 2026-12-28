@@ -80,6 +80,7 @@ import { sessionsFind } from "./commands/sessions-find.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
+import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.ts";
 import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -216,6 +217,10 @@ export const COMMANDS: readonly Command[] = [
   evalPilot,
   rules,
   rulesCheck,
+  skills,
+  skillsList,
+  skillsLock,
+  skillsUnlock,
   config,
   configSet,
   doctor,

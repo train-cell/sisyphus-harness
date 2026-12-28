@@ -182,6 +182,19 @@ def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
     assert done.returncode == 0, done.stderr
 
 
+def locked(desk: Desk, skill_id: str, pinned: bool) -> None:
+    """What `skills lock` and `skills unlock` leave in the kernel. A skill has an account before."""
+    known = {row["organ_id"] for row in desk.system.call("ledger.organ_accounts", {})["items"]}
+    if skill_id not in known:
+        now = desk.clock.now().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        account: Json = {"organ_id": skill_id, "organ_kind": "skill_hook", "state": "active"}
+        account |= {"provenance": "upstream", "state_since_utc": now, "last_used_utc": None}
+        account |= dict.fromkeys(("invocations_30d", "errors_30d"), 0)
+        account |= dict.fromkeys(("avg_prompt_tokens", "avg_wall_ms"), 0)
+        desk.system.call("ledger.record_organ", account | {"installed_sha256": hashed(skill_id)})
+    desk.owner.call("ledger.pin_organ", {"organ_id": skill_id, "pinned": pinned})
+
+
 def taught(desk: Desk, name: str, lines: list[str]) -> None:
     """Rules that corrections of the person have taught, in use."""
     text = "---\nname: μάθημα\n---\n" + "".join(f"- {line}\n" for line in lines)
