@@ -112,13 +112,18 @@ class Trial:
         own.ask("update-ref", "HEAD", commit)
         own.ask("read-tree", commit)
 
-    def check(self, tells: Callable[[str], None]) -> None:
-        """Raises with the names of what failed. The folder stays then, for the person to look."""
+    def check(self, tells: Callable[[str], None]) -> tuple[str, ...]:
+        """Raises with the names of what failed. The folder stays then, for the person to look.
+        A green check may leave a program running that it started. Nothing proves that it is ours
+        when nobody can read its environment, so it is not ended: its number is returned, for the
+        answer to name. Its working folder stands in the folder of this update."""
         for name, words, limit_s in STEPS:
             tells(name)
             code, why = self._runs(name, words, limit_s)
             if code is not None:
                 raise Refused(code, name, str(self.folder), *why, *self._failed(name))
+        standing = find_marked(process_table(), self.name).suspected
+        return tuple(str(one.pid) for one in standing)
 
     def _runs(
         self, name: str, words: tuple[str, ...], limit_s: float

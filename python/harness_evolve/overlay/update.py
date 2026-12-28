@@ -83,7 +83,9 @@ def update(overlay: Overlay, wish: Wish) -> Json:
             _name(overlay.checkout, hangs_on, new)
             overlay.tells("lay out")
             trial.lay(overlay.checkout, new)
-            trial.check(overlay.tells)
+            running = trial.check(overlay.tells)
+            if running:
+                overlay.notes.add("still_running", *running)
             # Fails when nobody is there any more, and then no files change.
             overlay.tells("checked")
             # That took a long time, and nobody was kept from working here meanwhile.

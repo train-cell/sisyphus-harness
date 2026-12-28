@@ -127,6 +127,8 @@ NOTES: Final[Mapping[str, str]] = {
     "has it. So what stood there before your changes is looked at too, and the project can only "
     "use the folder when it has this commit. `overlay update` brings a real release under them",
     "not_written_down": "the kernel has not written down yet that {0} is in use: {1}",
+    "still_running": "a program that a check of the release started is still running. Nothing "
+    "proves that it is yours, so it was left alone. Its number: {all}",
 }
 # How many names a sentence has.
 _SOME: Final = 10
