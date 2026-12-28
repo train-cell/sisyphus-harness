@@ -76,7 +76,11 @@ def sha256_of(path: Path) -> str:
 def read_sums(path: Path) -> dict[str, str]:
     """The file of sums: one line `digest  name` for each archive."""
     sums: dict[str, str] = {}
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise Refused("ERR_SUM", f"{path.name} is no list of sums: name SHA256SUMS") from error
+    for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
         digest, _, name = line.partition("  ")
@@ -257,7 +261,7 @@ def release_facts(archive: Path) -> Release:
     """The `release.json` of an archive. A word of it that is not what it should be stops here."""
     try:
         facts = json.loads(read_member(archive, "release.json"))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise Refused("ERR_RELEASE", "release.json does not read") from error
     if not isinstance(facts, dict):
         raise Refused("ERR_RELEASE", "release.json does not hold the facts of a release")

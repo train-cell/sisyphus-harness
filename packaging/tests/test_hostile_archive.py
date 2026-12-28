@@ -179,6 +179,12 @@ def test_a_release_that_does_not_say_what_it_is(tmp_path: Path, facts: object, c
     assert refusal(lambda: release_facts(archive)) == code
 
 
+def test_facts_that_are_nested_without_an_end_are_said_in_words(tmp_path: Path) -> None:
+    deep = b"[" * 200_000
+    archive = pack(tmp_path / "a.tar.gz", lambda tar: add(tar, "release.json", deep))
+    assert refusal(lambda: release_facts(archive)) == "ERR_RELEASE"
+
+
 def test_a_plain_release_is_read(tmp_path: Path) -> None:
     data = json.dumps({**PLAIN, "home_dir": ".x"}).encode()
     archive = pack(tmp_path / "a.tar.gz", lambda tar: add(tar, "release.json", data))
@@ -262,6 +268,13 @@ def test_a_folder_and_a_file_that_differ_only_by_their_accents(tmp_path: Path, f
 
     archive = pack(tmp_path / "a.tar.gz", fill)
     assert refusal(lambda: entries(archive)) == "ERR_DUPLICATE"
+
+
+def test_an_archive_in_the_place_of_the_sums_is_said_in_words(tmp_path: Path) -> None:
+    archive = pack(tmp_path / "a.tar.gz", lambda tar: add(tar, "brand.toml"))
+    place = tmp_path / "place"
+    assert refusal(lambda: install(archive, archive, place, os.environ["PATH"])) == "ERR_SUM"
+    assert not place.exists()
 
 
 def test_the_sum_is_of_the_bytes_that_are_unpacked(tmp_path: Path) -> None:

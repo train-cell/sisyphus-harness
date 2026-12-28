@@ -213,7 +213,7 @@ def link_workspaces(folder: Path, mapping: object) -> int:
 def _read_mapping(path: Path) -> object:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise Refused("ERR_UNSAFE", "workspaces.json does not read") from error
 
 
@@ -278,6 +278,7 @@ def _check_place(place: Path) -> None:
     if others or (place.exists() and not place.is_dir()):
         named = ", ".join(others[:5]) or "it is a file"
         raise Refused("ERR_PLACE", f"{place} holds other things ({named}): choose an empty folder")
+
 
 
 def install(
