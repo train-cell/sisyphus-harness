@@ -44,6 +44,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_HAS_SECRET", "ERR_NOTE_HIDDEN"),
             # The contract of the run does not allow a tool that is there.
             *("ERR_TOOL_UNAVAILABLE", "ERR_RING_TOO_LOW", "ERR_AWAY_REFUSED"),
+            # The person has switched this server off, or gives this model no pictures.
+            *("ERR_MCP_OFF", "ERR_PICTURE_UNSEEN"),
         }
     ),
     # A fault of the harness itself. It is told as `unknown`: a rule or a skill would only hide it.
@@ -64,8 +66,12 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_TOOL_ARGUMENTS", "ERR_TOOL_INVALID", "ERR_TOOL_NOT_LOADED", "ERR_SCRIPT"),
             *("ERR_EDIT_INVALID", "ERR_EDIT_NO_CHANGE", "ERR_EDIT_NO_MATCH", "ERR_EDIT_OVERLAP"),
             *("ERR_LINE_MISSING", "ERR_STALE_ANCHOR", "ERR_STALE_BASE", "ERR_FILE_EXISTS"),
+            # It writes over a file of which it has seen a part only.
+            "ERR_PART_READ",
             *("ERR_PATH_KIND", "ERR_PATH_INVALID", "ERR_CODE_QUESTION"),
             *("ERR_LINK", "ERR_NOTE_MEMBER"),
+            # A server that is not there, or something that it does not offer.
+            *("ERR_MCP_UNKNOWN", "ERR_MCP_UNOFFERED"),
             # It reads a page before it has opened one, or names an address where no page goes.
             *("ERR_BROWSER_NO_PAGE", "ERR_BROWSER_ADDRESS"),
             # The same for the tool `web`, or it searches where nobody has set up a service.
@@ -79,6 +85,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_CODE_SERVER_SLOW", "ERR_MEMORY_PROGRAM", "ERR_EMBEDDER", "ERR_SKILL_GONE"),
             # The memory program did not answer in time.
             "ERR_TIMEOUT",
+            # The program that reads documents did not start, or gave no answer.
+            "ERR_DOCUMENT_PROGRAM",
         }
     ),
 }

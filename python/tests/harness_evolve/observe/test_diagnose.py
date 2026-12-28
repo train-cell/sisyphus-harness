@@ -39,6 +39,8 @@ SAY_NOTHING = {
     *("ERR_TOOL_FAILED", "ERR_TOOL_STOPPED", "ERR_TOOL_TIMEOUT", "ERR_TOOL_TOO_LARGE"),
     *("ERR_ABORTED",),
     *("ERR_EDIT_TOO_LARGE", "ERR_FILE_TOO_LARGE", "ERR_SCRIPT_MEMORY", "ERR_CODE_STOPPED"),
+    # A document with too much text or that takes too long, and a picture of a kind that is not read.
+    *("ERR_DOCUMENT_TIME", "ERR_DOCUMENT_TOO_LARGE", "ERR_PICTURE"),
     *("ERR_RUN_STOPPED", "ERR_HELD_FOR_MESSAGE", "ERR_PATH_CHANGED", "ERR_COMMAND_CONFLICT"),
     # The computer, the disk, the vault or a file that a person has written.
     *("ERR_EDIT_IO", "ERR_EDIT_ENCODING", "ERR_FILE_UNREADABLE", "ERR_FILE_UNWRITABLE"),
