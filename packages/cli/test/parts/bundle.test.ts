@@ -3,6 +3,7 @@
  * that the person there has chosen. The program, both kernels, the scan of the export in Python and the files are real.
  * stands in: the word of the gate after a trial (`Changes`). Nothing else is replaced.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -227,6 +228,41 @@ describe("a setup leaves as a folder", () => {
   );
 
   it(
+    "every file is named above the question, also one that nobody has thought of, and none is taken from a history",
+    async () => {
+      const folder = newFolder();
+      const skill = own(mine, "skills/drafts");
+      const page = PAGE.replace("σημειώσεις", "drafts");
+      writeFile(skill, "SKILL.md", page);
+      writeFile(skill, ".draft of a letter.txt", "x\n");
+      const words = ["skill.drafts", "--to", join(folder, "out"), "--license", "MIT"];
+      const no = await bundle(words, { write: "n" });
+      expect(no.exit, no.out + no.err).toBe(3);
+      const said = inOne(no.err);
+      for (const name of [
+        "hub.json",
+        "skills/drafts/SKILL.md",
+        "skills/drafts/.draft of a letter.txt",
+      ])
+        expect(said.indexOf(name), name).toBeGreaterThan(-1);
+      expect(said.indexOf(".draft of a letter.txt")).toBeLessThan(said.indexOf(WRITE));
+
+      // What git keeps of older versions would leave with it, also a file that was taken out again.
+      const git = (...more: string[]) =>
+        execFileSync("git", ["-C", skill, "-c", "user.name=t", "-c", "user.email=t", ...more]);
+      git("init", "--quiet");
+      git("add", ".");
+      git("commit", "--quiet", "-m", "first");
+      const refused = await bundle(words);
+      expect([refused.exit, refused.screen.includes(WRITE)]).toEqual([2, false]);
+      expect(inOne(refused.out)).toContain("the history of git lies in it (.git)");
+      expect(readdirSync(folder)).toEqual([]);
+      rmSync(skill, { recursive: true });
+    },
+    LONG,
+  );
+
+  it(
     "goes only to a new folder outside of the harness, with a licence for what is the person's",
     async () => {
       const folder = newFolder();
@@ -280,7 +316,7 @@ describe("a setup of somebody else", () => {
       const skill = await take(place, SKILL);
       expect(skill.exit, skill.out + skill.err).toBe(0);
       expect(readFileSync(own(theirs, "skills/σημειώσεις/SKILL.md"), "utf8")).toBe(PAGE);
-      expect(inOne(skill.err)).toContain("No kit and no gate look at a text");
+      expect(inOne(skill.err)).toContain("Nobody has judged it: no kit and no gate look at a text");
       expect(inOne(skill.err)).toContain("no proof that it is good: only known shapes");
       expect(existsSync(own(theirs, "profiles"))).toBe(false);
       expect(await isInStore(theirs, ID)).toBe(false);

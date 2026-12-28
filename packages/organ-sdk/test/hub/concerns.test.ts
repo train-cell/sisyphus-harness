@@ -129,6 +129,7 @@ describe("concerns", () => {
       ["license.mjs", js],
       ["LICENSE.py", "import subprocess\nexec(text)\n"],
       ["COPYING.sh", 'launchctl load x\neval "$TEXT"\n'],
+      ["LICENSE.rb", js],
       ["helper", js],
       ["lib/LICENSE", js],
     ] as const)

@@ -30,7 +30,7 @@ import { concernLines, concernText, type HubWords, hubWords } from "./hub-words.
 import { type InTheStore, inTheStore, type Standing, standingIn } from "./standing.ts";
 import { textWords } from "./text-words.ts";
 import { type FoundText, lookAtOne, shortText, textFacts, textIn, textsIn } from "./texts.ts";
-import { isFolder } from "./version.ts";
+import { isFolder, isKeptName } from "./version.ts";
 
 type System = Pick<KernelClient, "call">;
 
@@ -38,7 +38,9 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const [words, adding] = [hubWords(languageOf(io.env)), addWords(languageOf(io.env))];
   const own = textWords(languageOf(io.env));
-  const [typed = "", name] = given.places;
+  const [typed = "", said] = given.places;
+  // A keyboard, or a name copied from a folder, can write the letters of a Greek name in two pieces.
+  const name = said?.normalize("NFC");
   const folder = resolve(io.cwd, typed);
   const refuse = (code: string, text: string): ExitCode => {
     output.result({ refused: code, place: folder }, () => look.warn(text));
@@ -95,16 +97,16 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
         ...texts.flatMap((text) => ["", ...shortText({ hub: words, own }, text, look.width)]),
         ...(used.length === 0 ? [] : [""]),
         ...used.map(({ id, version }) => look.warn(words.usedAndWithdrawn(id, version))),
-        ...(isOne ? [] : ["", words.lookNext]),
+        ...(isOne ? [] : ["", words.noProof, words.lookNext]),
       ].join("\n"),
   );
-  return isOne && found.some(({ seen: { stopped } }) => stopped !== null)
-    ? EXIT.failedCheck
-    : EXIT.success;
+  return isOne && !found.every(canCome) ? EXIT.failedCheck : EXIT.success;
 
-  function standsAs(at: System, { plugin }: Seen): Promise<Standing | null> {
-    if (plugin === null) return Promise.resolve(null);
-    return standingIn(store, at, kernel.appHome, plugin.manifest.organ_id);
+  async function standsAs(at: System, { plugin }: Seen): Promise<Found["standing"]> {
+    if (plugin === null) return null;
+    const { organ_id } = plugin.manifest;
+    if (isKeptName(organ_id)) return { is: "kept" };
+    return standingIn(store, at, kernel.appHome, organ_id);
   }
 
   /** What is in use here and was withdrawn by this hub, also when the hub does not list it any more. */
@@ -128,8 +130,13 @@ export async function lookInto(invocation: Invocation): Promise<ExitCode> {
 /** A plugin of the place, and what the store has under its name. */
 interface Found {
   readonly seen: Seen;
-  readonly standing: Standing | null;
+  /** `kept`: the harness keeps this name for itself, and `plugin add` refuses it. */
+  readonly standing: Standing | { readonly is: "kept" } | null;
 }
+
+/** Whether `plugin add` would get as far as the kit with it. A plugin in the archive comes back in another way, and its line says so. */
+const canCome = ({ seen: { stopped }, standing }: Found): boolean =>
+  stopped === null && standing?.is !== "kept" && standing?.is !== "taken";
 
 /** For a program. What the index says stands under `claimed`, and everything beside it was read here. */
 function factsOf({ seen, standing }: Found) {
@@ -191,7 +198,9 @@ function wholeLines(words: HubWords, adding: AddWords, found: Found, width: numb
     "",
     ...concernText(words, concerns, width),
     "",
-    listed === null ? words.addFolder : words.addNext(manifest.organ_id),
+    ...(canCome(found)
+      ? [listed === null ? words.addFolder : words.addNext(manifest.organ_id)]
+      : []),
   ];
 }
 

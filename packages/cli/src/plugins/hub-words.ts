@@ -129,7 +129,8 @@ const EN = {
     new: "not in use here",
     away: "in your archive",
     damaged: "in use here, and the files of the version in use cannot be read",
-    taken: "its name belongs to another part in use here",
+    taken: "its name belongs to another part in use here, so it cannot be added",
+    kept: "its name belongs to the harness itself, so it cannot be added",
   },
   news: (step: Step, version: string) =>
     ({
@@ -140,11 +141,13 @@ const EN = {
     })[step],
   usedAndWithdrawn: (id: string, version: string) =>
     `! ${id} ${version} is in use here, and this hub has withdrawn it. It stays in use until you say otherwise: \`${run} plugin off ${id}\` puts it away.`,
+  noProof:
+    "Where nothing stands below a name, nothing was found, and that is no proof that it is good.",
   lookNext: `Look at one of them: ${run} plugin look PLACE NAME`,
   addNext: (id: string) => `Add it, after a question: ${run} plugin add PLACE ${id}`,
   addFolder: `Add it, after a question: ${run} plugin add FOLDER --license TEXT`,
   refused: (code: string, detail: string) => `${code}: ${detail}.`,
-  needsName: `This folder is a place with plugins and no plugin itself. \`${run} plugin look PLACE\` shows them, and \`${run} plugin add PLACE NAME\` adds one. Nothing is stored.`,
+  needsName: `This folder has an index (hub.json), so it is a place with plugins and no plugin itself. \`${run} plugin look PLACE\` shows them, and \`${run} plugin add PLACE NAME\` adds one. Nothing is stored.`,
   address: `This is an address, and nothing is fetched from the net here. Get the folder yourself with \`git clone ADDRESS FOLDER\`, then look at it with \`${run} plugin look FOLDER\`. Nothing is stored.`,
 };
 
@@ -178,7 +181,8 @@ const EL: typeof EN = {
     new: "δεν είναι σε χρήση εδώ",
     away: "είναι στο αρχείο σου",
     damaged: "είναι σε χρήση εδώ, και τα αρχεία της έκδοσης σε χρήση δεν διαβάζονται",
-    taken: "το όνομά του ανήκει σε άλλο κομμάτι σε χρήση",
+    taken: "το όνομά του ανήκει σε άλλο κομμάτι σε χρήση, οπότε δεν μπορεί να μπει",
+    kept: "το όνομά του ανήκει στο ίδιο το πρόγραμμα, οπότε δεν μπορεί να μπει",
   },
   news: (step, version) =>
     ({
@@ -189,11 +193,13 @@ const EL: typeof EN = {
     })[step],
   usedAndWithdrawn: (id, version) =>
     `! Το ${id} ${version} είναι σε χρήση εδώ, και αυτή η συλλογή το απέσυρε. Μένει σε χρήση ώσπου να πεις κάτι άλλο: το κλείνει το \`${run} plugin off ${id}\`.`,
+  noProof:
+    "Όπου δεν γράφει κάτι κάτω από ένα όνομα, δεν βρέθηκε τίποτα, και αυτό δεν αποδεικνύει ότι είναι καλό.",
   lookNext: `Δες ένα από αυτά: ${run} plugin look PLACE NAME`,
   addNext: (id) => `Πρόσθεσέ το, μετά από ερώτηση: ${run} plugin add PLACE ${id}`,
   addFolder: `Πρόσθεσέ το, μετά από ερώτηση: ${run} plugin add FOLDER --license TEXT`,
   refused: (code, detail) => `${code}: ${detail}.`,
-  needsName: `Αυτός ο φάκελος είναι μια θέση με πρόσθετα και όχι πρόσθετο. Το \`${run} plugin look PLACE\` τα δείχνει, και το \`${run} plugin add PLACE NAME\` προσθέτει ένα. Δεν αποθηκεύτηκε τίποτα.`,
+  needsName: `Αυτός ο φάκελος έχει κατάλογο (hub.json), άρα είναι μια θέση με πρόσθετα και όχι πρόσθετο. Το \`${run} plugin look PLACE\` τα δείχνει, και το \`${run} plugin add PLACE NAME\` προσθέτει ένα. Δεν αποθηκεύτηκε τίποτα.`,
   address: `Αυτό είναι διεύθυνση, και εδώ δεν κατεβαίνει τίποτα από το δίκτυο. Κατέβασε τον φάκελο με \`git clone ADDRESS FOLDER\`, και δες τον με \`${run} plugin look FOLDER\`. Δεν αποθηκεύτηκε τίποτα.`,
 };
 

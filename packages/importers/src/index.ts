@@ -25,5 +25,5 @@ export { readOwn } from "./own.ts";
 export { type ProjectSetup, readProject } from "./project.ts";
 export { type FoundRule, PROJECT_RULES, rulesOf } from "./rules.ts";
 export type { FoundServer } from "./servers.ts";
-export { type FoundSkill, headOfSkill, skillText } from "./skills.ts";
+export { type FoundSkill, headOfSkill, sameName, skillText } from "./skills.ts";
 export { type Note, Source } from "./source.ts";

@@ -168,6 +168,8 @@ async function written(
           ...concernLines(hub, concerns.get(id) ?? [], look.width),
         ]),
         words.files(files.length),
+        // Each by its name: a folder can hold one that its owner has forgotten.
+        ...files.map(({ path }) => aFact(path, look.width)),
         ...pictureLines(words, told, look.width),
         ...(told.known > 0 ? [aFact(own.known(told.known), look.width)] : []),
         look.warn(wrapped(own.nobodyFinds, look.width)),

@@ -55,7 +55,8 @@ const LICENSE = /^[A-Za-z0-9.+() -]{1,128}$/;
 export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const [words, hub] = [addWords(languageOf(io.env)), hubWords(languageOf(io.env))];
-  const [typed = "", name] = given.places;
+  const [typed = "", said] = given.places;
+  const name = said?.normalize("NFC");
   const place = resolve(io.cwd, typed);
   let folder = place;
   const refuse = (code: string, text: string): ExitCode => {
@@ -64,9 +65,9 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   };
   const no = await whyNoPlace(hub, words, typed, place, kernel.appHome);
   if (no !== null) return refuse(no.code, no.text);
-  const isOnlyAPlace =
-    existsSync(join(place, INDEX_FILE)) && !existsSync(join(place, "organ.json"));
-  if (name === undefined && isOnlyAPlace) return refuse("ERR_NO_NAME", hub.needsName);
+  // As in `plugin look`: with an index it is a place, also when an organ.json lies beside it. The look has not shown that one.
+  if (name === undefined && existsSync(join(place, INDEX_FILE)))
+    return refuse("ERR_NO_NAME", hub.needsName);
   let license = typeof given.options.license === "string" ? given.options.license.trim() : "";
   // An index names one, and the person sees it above the question. Without an index only the person can.
   if (!LICENSE.test(license) && !(license === "" && name !== undefined))

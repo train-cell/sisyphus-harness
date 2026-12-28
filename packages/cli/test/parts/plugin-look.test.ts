@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { newFolder, removeFolders, writeFile } from "../../../organ-sdk/test/support/folder.ts";
 import { entryOf, LICENSE_TEXT, writeIndex } from "../../../organ-sdk/test/support/place.ts";
-import { POISONED, writePoisoned } from "../../../organ-sdk/test/support/poisoned.ts";
+import { POISONED, writePoisoned, writtenOut } from "../../../organ-sdk/test/support/poisoned.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { Changes } from "../support/changes.ts";
 import { changesOf, ECHO, GREEK, isInStore, type Organ, Strangers } from "../support/strangers.ts";
@@ -103,13 +103,13 @@ describe("a place with plugins of somebody else", () => {
       expect(exit, err).toBe(0);
       expect(value.plugins.map(({ id }) => id)).toEqual(POISONED.map(({ id }) => id));
       for (const [at, { id, ends }] of POISONED.entries()) {
-        const [step, code, where] = ends;
+        const [step, code, where = ""] = ends;
         const { stopped, concerns } = value.plugins[at] as Shown;
         if (step === "person")
           expect(
             concerns.map((one) => [one.code, `${one.path}:${one.line}`]),
             id,
-          ).toContainEqual([...[code, where]]);
+          ).toContainEqual([code, writtenOut(where)]);
         else if (step === "kit" || step === "gate")
           expect([stopped, concerns], id).toEqual([null, []]);
         else expect([stopped?.step, stopped?.code], id).toEqual([step, code]);
