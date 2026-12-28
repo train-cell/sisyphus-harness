@@ -336,6 +336,12 @@
           "minimum": 0,
           "maximum": 10000
         },
+        "judged": {
+          "type": "integer",
+          "description": "Only for a change of the core: tests of the base that work in a check, so that it has asked whether they still do with the change.",
+          "minimum": 0,
+          "maximum": 1000000
+        },
         "not_judged": {
           "type": "integer",
           "description": "Only for a change of the core: tests of the base that cannot run in a check, because it has no network at all, or because they read what a change is measured with. Only a check by a person says how they go.",
@@ -344,13 +350,23 @@
         },
         "not_judged_tests": {
           "type": "array",
-          "description": "The names of the first of them, by file and test.",
+          "description": "The names of the first of them, by file and test. Those of the files below come before all others.",
           "items": {
             "type": "string",
             "minLength": 1,
             "maxLength": 300
           },
           "maxItems": 200
+        },
+        "near_not_judged": {
+          "type": "array",
+          "description": "Only for a change of the core: of the old test files that know most of the changed code, those of which not every test could be judged.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 20
         },
         "not_noticed": {
           "type": "array",

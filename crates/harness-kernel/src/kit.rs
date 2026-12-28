@@ -96,11 +96,14 @@ const LONGEST: usize = 1000;
 #[derive(Deserialize)]
 struct Found {
     checks: Vec<FoundCheck>,
-    /// The commit that a change of the core was judged on. This and the next five only the judge of the core says.
+    /// The commit that a change of the core was judged on. This and the next seven only the judge of the core says.
     base_commit: Option<String>,
-    /// Tests that cannot run in a check, and the names of the first of them.
+    /// Old tests that work in a check.
+    judged: Option<u32>,
+    /// Those that cannot, the names of the first of them, and the files among them that know most of the changed code.
     not_judged: Option<u32>,
     not_judged_tests: Option<Vec<String>>,
+    near_not_judged: Option<Vec<String>>,
     /// The new lines that no new test asks about, by a small mistake that nobody has noticed.
     not_noticed: Option<Vec<String>>,
     /// How many of these mistakes only old tests notice, and which files those are.
@@ -377,11 +380,14 @@ fn receipt(
         let why = "the judge of the core did not say on which commit it has judged";
         return Err(program.silent(why));
     }
-    if let Some(count) = found.not_judged {
-        receipt["not_judged"] = json!(count);
+    for (name, count) in [("judged", found.judged), ("not_judged", found.not_judged)] {
+        if let Some(count) = count {
+            receipt[name] = json!(count);
+        }
     }
     for (list, lines) in [
         ("not_judged_tests", &found.not_judged_tests),
+        ("near_not_judged", &found.near_not_judged),
         ("not_noticed", &found.not_noticed),
     ] {
         if let Some(lines) = lines {

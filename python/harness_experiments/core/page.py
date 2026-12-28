@@ -103,6 +103,12 @@ def _yes(value: bool) -> str:
     return YES if value else NO
 
 
+def _not_judged(judge: Json) -> str:
+    """An older judge has not said how many old tests there are."""
+    count, heard = judge.get("not_judged", 0), judge.get("judged")
+    return f"{count} tests" if heard is None else f"{count} of {count + heard} old tests"
+
+
 def _repair(name: str, one: Json) -> str:
     judge, talks = one["judge"], one["talks"]
     lines = [
@@ -112,8 +118,7 @@ def _repair(name: str, one: Json) -> str:
         "files of the repair: " + ", ".join(f"`{path}`" for path in one["files"]),
         f"the judge: {judge['checks_passed']} of {judge['checks_total']} checks. "
         f"{judge['negative_refused']} of {judge['negative_total']} tests of a refusal were seen "
-        f"to fail on a wrong version. {judge.get('not_judged', 0)} tests cannot run behind the "
-        "wall of the judge",
+        f"to fail on a wrong version. {_not_judged(judge)} cannot run behind the wall of the judge",
         f"the end: {_end(one['got'])}. It had to be: {_end(one['wanted'])}",
         f"the folder for the person: {', '.join(one['bundle']) if one['bundle'] else 'none'}",
         f"the same kind of task: {_solved(talks['without']['weak'])} done before, "
